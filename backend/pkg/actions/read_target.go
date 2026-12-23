@@ -34,5 +34,5 @@ func (h *Hub) CheckRead(ctx context.Context, plugin string, request resourcev2.A
 		return err
 	}
 	defer release()
-	return h.validateActionDispatch(action.Context, plugin, action, false)
+	return h.validateActionDispatch(action.Context, plugin, action, true)
 }

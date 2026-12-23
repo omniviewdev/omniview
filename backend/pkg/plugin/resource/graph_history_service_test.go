@@ -330,7 +330,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	})
 	t.Cleanup(upkeep.Close)
 	return historyFixture{
-		service: NewGraphQueryService(admission, hub, policy), admission: admission, hub: hub, backend: backend, admitted: &admitted, validated: &validated, settings: settings,
+		service: NewGraphQueryService(admission, hub, policy, nil), admission: admission, hub: hub, backend: backend, admitted: &admitted, validated: &validated, settings: settings,
 	}
 }
 
@@ -500,6 +500,9 @@ func (historyLinkRules) Rules() []graphhistory.KeyLinkRule {
 }
 
 func (historyLinkRules) States(into []links.TypeState) []links.TypeState { return into }
+func (historyLinkRules) Entry(links.Resource, []links.Key) (links.Entry, bool) {
+	return links.Entry{Incarnation: "", Keys: nil, Revision: 0}, false
+}
 
 func TestGraphQueryHiddenAndMissingEndsHaveTheSameFailureBeforeCatalog(t *testing.T) {
 	windows, open := newActionTestWindows(t.Context(), t, nil)
@@ -714,7 +717,7 @@ func TestGraphQueryFindUsesTheWritersKeyPolicy(t *testing.T) {
 	rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "kubernetes", connection: "c1"}, &contribution)
 	hub := NewGraphHub(f.backend, f.admission, f.service.policy, nil)
 	t.Cleanup(rig.ingest.closeWatches)
-	service := NewGraphQueryService(f.admission, hub, f.service.policy)
+	service := NewGraphQueryService(f.admission, hub, f.service.policy, nil)
 
 	var queries []graphhistory.FindQuery
 	f.backend.find = func(query graphhistory.FindQuery) (graphhistory.FindResult, error) {

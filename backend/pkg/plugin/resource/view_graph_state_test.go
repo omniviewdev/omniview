@@ -39,7 +39,7 @@ func TestAResetThatLeavesTheFirstPageAsItWasIsToldAsAViewBuiltAgain(t *testing.T
 
 		var delta graphquery.Delta
 		delta.Reset = &graphquery.Reset{Cause: graphquery.ResetLinks}
-		up.keep(delta, nil)
+		up.keep(up.token(), delta, nil)
 		up.wake()
 		synctest.Wait()
 

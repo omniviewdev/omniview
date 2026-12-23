@@ -1,6 +1,6 @@
 import { GRAMMAR, MANIFEST_SHAPE, type RawManifest, type Shape } from './manifest.gen.js';
 
-// Structural limits come from the schema (`extensions.v1.schema.json`, `manifest.gen.ts`). Check them during parsing, not after building an untrusted tree.
+// Structural limits come from the schema (`extensions.v2.schema.json`, `manifest.gen.ts`). Check them during parsing, not after building an untrusted tree.
 /** A list fact holds at most this many strings, each at most this many UTF-16 units; a condition's `includes` string has the same bound. */
 export const MAX_LIST_ITEMS = 64;
 export const MAX_LIST_ITEM = 256;

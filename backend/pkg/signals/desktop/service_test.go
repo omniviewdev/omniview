@@ -206,18 +206,26 @@ func (f *fixture) calls(ctx context.Context, subjects string) map[string]error {
 	return map[string]error{"Catalog": catalog, "Query": query, "Read": read}
 }
 
+// fixtureCatalog is a provider whose load is a recipe that it evaluates itself.
 func fixtureCatalog() signals.Catalog {
 	applies := signals.Applies{Connection: true, Targets: []signals.Target{{Provider: hubtest.Alpha, Type: "*"}}}
-	return signals.Catalog{Descriptors: []signals.Descriptor{
+	evaluators := []signals.Evaluator{{Name: hubtest.Beta, Source: hubtest.Source(hubtest.Alpha)}}
+	return signals.Catalog{Evaluators: evaluators, Descriptors: []signals.Descriptor{
 		{
 			ID: "load", Kind: signals.KindSeries, Unit: unit.None, Display: "Load", Applies: applies,
 			Source: hubtest.Source(hubtest.Alpha), MinInterval: 30 * time.Second,
 			Recipe: &signals.Recipe{
-				ID: "owner-load", Evaluator: hubtest.Beta, Expression: "recipe-expression-marker",
-				Params: []signals.RecipeParam{{Name: "recipe-param-marker", Value: "recipe-value-marker"}},
+				ID: "load", Unit: unit.None, Evaluator: hubtest.Beta, Expression: "recipe-expression-marker",
+				Params: []signals.RecipeParam{
+					{Name: "recipe-param-marker", Value: "recipe-value-marker"}, {Name: "cluster", Value: ""},
+				},
 			},
 		},
-		{ID: "lines", Kind: signals.KindLogs, Display: "Lines", Applies: applies, Source: hubtest.Source(hubtest.Alpha), Stream: true},
+		{
+			ID: "lines", Kind: signals.KindLogs, Display: "Lines", Applies: applies, Source: hubtest.Source(hubtest.Alpha), Stream: true,
+			Dimensions: []signals.Dimension{{Key: "part", Label: "Part"}},
+			Options:    []signals.LogOption{{Kind: signals.LogOptionSince, Label: "Since"}},
+		},
 	}}
 }
 
@@ -673,6 +681,20 @@ func TestACancelledCallSaysSo(t *testing.T) {
 	})
 }
 
+func TestACatalogSaysWhatAClaimTakes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, options{})
+
+		catalog, err := f.service.Catalog(f.window(t), catalogOf(subjectOne))
+
+		require.NoError(t, err)
+		encoded, err := json.Marshal(catalog)
+		require.NoError(t, err)
+		assert.Contains(t, string(encoded), `"inputs":["cluster"],"dimensions":[],"options":[]`)
+		assert.Contains(t, string(encoded), `"inputs":[],"dimensions":[{"key":"part","label":"Part"}],"options":[{"kind":"since","label":"Since"}]`)
+	})
+}
+
 func TestNoAnswerHoldsARecipe(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, options{})
@@ -738,8 +760,8 @@ func TestNoBoundMethodReturnsAProvider(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{
-		"Ack", "AddBinding", "Catalog", "Close", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListPreferences",
-		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Query", "Read", "RemoveBinding", "SaveDatasource", "ServiceShutdown", "SetPreference", "Settings",
+		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListPreferences",
+		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "RemoveBinding", "SaveDatasource", "ServiceShutdown", "SetPreference", "Settings",
 		"TestDatasource", "UpdateSelection", "Watch",
 	}, bound)
 }

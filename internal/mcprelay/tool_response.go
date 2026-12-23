@@ -6,6 +6,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -80,6 +82,10 @@ func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*
 		return errorResult(toolAuthorizationExpired), nil
 	case errors.Is(err, errAgentRecordUnavailable):
 		return errorResult(agentRecordUnavailable), nil
+	case errors.Is(err, actions.ErrCannotRunActions):
+		return errorResult(actions.CannotRunActions), nil
+	case errors.Is(err, resource.ErrAgentWriteOnly):
+		return errorResult(resource.AgentWriteOnlySentence), nil
 	default:
 		// Only the closed error code selects a host-owned reply.
 		code := resourcev2.ErrorCode(err)

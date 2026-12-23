@@ -54,14 +54,14 @@ const protocol = { kind: 'view', protocol: 'workspace/panel@1', fields: {} } as 
 function pointSource(placement: 'sidebar' | 'detail-tab'): ExtensionSource {
   return {
     id: 'workspace', generation: 'owner-1', ordinaryReady: true,
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'workspace', points: [{ ...protocol, id: 'sidebar', label: 'Tools', placement,
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'workspace', points: [{ ...protocol, id: 'sidebar', label: 'Tools', placement,
       contract: { package: '@test/points', version: '1.0.0', export: 'sidebar' } }], offers: [], bindings: [] }),
   };
 }
 
 const peer: ExtensionSource = {
   id: 'peer', generation: 'peer-1', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: names.map(id => ({ ...protocol, id, label: 'Panel', requests: [] })),
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: names.map(id => ({ ...protocol, id, label: 'Panel', requests: [] })),
     bindings: names.map(offer => ({ offer, target: point })) }),
 };
 
@@ -157,15 +157,14 @@ describe('selected owner sidebar Body', () => {
 
   it('passes a detail Body only its projected input and, only when requested, an unavailable read for an unproven root', async () => {
     const a = new ExtensionAuthority();
-    const proto = { kind: 'view', protocol: 'workspace/object@1', fields: { name: 'string', denied: 'number' },
-      read: { id: 'workspace/evidence@1', row: { summary: 'string' } } };
+    const proto = { kind: 'view', protocol: 'workspace/object@1', fields: { name: 'string', denied: 'number' } };
     const target = 'workspace/object';
-    const owner = { ...pointSource('detail-tab'), manifest: JSON.stringify({ schemaVersion: 1, id: 'workspace', offers: [], bindings: [], points: [{
+    const owner = { ...pointSource('detail-tab'), manifest: JSON.stringify({ schemaVersion: 2, id: 'workspace', offers: [], bindings: [], points: [{
       ...proto, id: 'object', label: 'Object', placement: 'detail-tab', contract: { package: '@test/points', version: '1.0.0', export: 'object' },
     }] }) };
     const ids = ['plain', 'requesting'];
-    const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 1, id: peer.id, points: [], offers: ids.map(id => ({
-      ...proto, id, label: 'Object information', requests: ['name'], ...(id === 'requesting' ? { requestRead: true } : {}),
+    const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: peer.id, points: [], offers: ids.map(id => ({
+      ...proto, id, label: 'Object information', requests: ['name'], ...(id === 'requesting' ? { linked: { kinds: ['widgets'] } } : {}),
     })), bindings: ids.map(offer => ({ offer, target })) }) };
     await a.replaceSources([owner, source]);
     const holder = {};
@@ -183,12 +182,12 @@ describe('selected owner sidebar Body', () => {
     const page = render(panel(0));
     expect(await screen.findByText('{"input":{"name":"Allowed"}}')).toBeVisible();
     page.rerender(panel(1));
-    expect(await screen.findByText('{"input":{"name":"Allowed"},"related":{"state":"unavailable"}}')).toBeVisible();
+    expect(await screen.findByText('{"input":{"name":"Allowed"},"linked":{"state":"loading"}}')).toBeVisible();
     act(() => {
       a.setPlacement(holder, { ...outlet, context: { name: 'Changed' } });
     });
     expect(screen.queryByText(/Allowed/)).toBeNull();
-    expect(await screen.findByText('{"input":{"name":"Changed"},"related":{"state":"unavailable"}}')).toBeVisible();
+    expect(await screen.findByText('{"input":{"name":"Changed"},"linked":{"state":"loading"}}')).toBeVisible();
     expect(native.read).toHaveBeenCalledOnce();
     act(() => {
       a.dispose();
@@ -200,10 +199,10 @@ describe('selected owner sidebar Body', () => {
     const h = await host('detail-tab');
     const menu = { kind: 'menu', protocol: 'terminal-owner/actions@1', fields: {} };
     const target = 'terminal-owner/menu';
-    const owner: ExtensionSource = { ...h.owner, id: 'terminal-owner', manifest: JSON.stringify({ schemaVersion: 1, id: 'terminal-owner',
+    const owner: ExtensionSource = { ...h.owner, id: 'terminal-owner', manifest: JSON.stringify({ schemaVersion: 2, id: 'terminal-owner',
       points: [{ ...menu, id: 'menu', label: 'Actions', placement: 'context-menu', contract: { package: '@test/menu', version: '1.0.0', export: 'menu' } }],
       offers: [], bindings: [] }) };
-    const actor: ExtensionSource = { ...peer, id: 'actor', manifest: JSON.stringify({ schemaVersion: 1, id: 'actor',
+    const actor: ExtensionSource = { ...peer, id: 'actor', manifest: JSON.stringify({ schemaVersion: 2, id: 'actor',
       points: [], offers: [{ ...menu, id: 'info', label: 'Information', requests: [], action: { kind: 'info' } }], bindings: [{ offer: 'info', target }] }) };
     await h.authority.replaceSources([h.owner, peer, owner, actor]);
     render(<ExtensionAuthorityContext.Provider value={h.authority}><ExtensionView placement={h.placement} binding={h.binding('panel')} /></ExtensionAuthorityContext.Provider>);

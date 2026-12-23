@@ -31,8 +31,8 @@ export type WindowedRow = { readonly index: number; readonly start: number; read
  * is the same array while neither the window nor the header changes, which is what keeps the adapter's snapshot, and so React, from
  * rendering for every row the viewport crosses.
  */
-export function createPinnedExtractor(headerOf: readonly number[]): (range: Range) => number[] {
-  const stepped = createStepRangeExtractor(STEP);
+export function createPinnedExtractor(headerOf: readonly number[], step: number = STEP): (range: Range) => number[] {
+  const stepped = createStepRangeExtractor(step);
   let window: readonly number[] | undefined;
   let pinned = -1;
   let result: number[] = [];
@@ -64,6 +64,9 @@ type WindowedInput = {
   readonly headerOf: readonly number[];
   /** What the sticky header covers at the top of the list, in px: where a row that is scrolled to must stop below it. */
   readonly headerHeight: number;
+  /** Rows mounted beyond the viewport on each side, and the step the window moves in. A list with a budget of mounted rows asks for fewer. */
+  readonly overscan?: number | undefined;
+  readonly step?: number | undefined;
 };
 
 export type WindowedRows = {
@@ -76,14 +79,14 @@ export type WindowedRows = {
   readonly scrollToIndex: (index: number, options?: { readonly align?: 'start' | 'center' | 'end' | 'auto' }) => void;
 };
 
-export function useWindowedRows({ count, enabled, getScrollElement, estimateSize, getItemKey, headerOf, headerHeight }: WindowedInput): WindowedRows {
-  const rangeExtractor = useMemo(() => createPinnedExtractor(headerOf), [headerOf]);
+export function useWindowedRows({ count, enabled, getScrollElement, estimateSize, getItemKey, headerOf, headerHeight, overscan = OVERSCAN, step = STEP }: WindowedInput): WindowedRows {
+  const rangeExtractor = useMemo(() => createPinnedExtractor(headerOf, step), [headerOf, step]);
   const virtualizer = useVirtualizerSnapshot<Element, Element>({
     count: enabled ? count : 0,
     getScrollElement,
     estimateSize,
     getItemKey,
-    overscan: OVERSCAN,
+    overscan,
     rangeExtractor,
     scrollPaddingStart: headerHeight,
     // A list with no height yet (no layout, or not shown) is read as one that shows a screenful, as the picker's list is.

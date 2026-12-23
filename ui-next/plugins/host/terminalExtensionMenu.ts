@@ -1,5 +1,5 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
-import { isPlacementOf, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { PanelStore } from '../../shell/core/panel';
 import type { NoticesStore } from '../../shell';
 import type { TabsStore } from '../../shell/core/tabs';

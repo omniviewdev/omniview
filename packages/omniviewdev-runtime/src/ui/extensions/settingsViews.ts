@@ -7,7 +7,7 @@ export type SettingsViewComponent<P> = ((props: P) => unknown) | { readonly $$ty
 // What a plugin may contribute to the Settings window (placements `settings-editor` and `settings-page`): a control for one of its own settings, or a page for one of its own categories. The plugin never receives the host's settings, another
 // plugin's, or the client of the settings service: a view is given the one object of its props, and every write goes through the host's own commit (validation, apply on change, restart flags, revert baseline).
 
-/** The `extensionRegistrations` entry a plugin's bundle exports a settings editor at. The values are the host's (`@omniviewdev/runtime/internal/extensions-v1`); an author writes the string, which `@omniviewdev/runtime/ui/extensions/v1` has no runtime export for. */
+/** The `extensionRegistrations` entry a plugin's bundle exports a settings editor at. The values are the host's (`@omniviewdev/runtime/internal/extensions-v2`); an author writes the string, which `@omniviewdev/runtime/ui/extensions/v2` has no runtime export for. */
 export const SETTINGS_EDITOR_V2_POINT_ID = 'omniview/settings/editor@2';
 /** The `extensionRegistrations` entry a plugin's bundle exports a settings page at. */
 export const SETTINGS_PAGE_V1_POINT_ID = 'omniview/settings/page@1';

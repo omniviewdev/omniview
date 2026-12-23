@@ -34,6 +34,10 @@ func Canonical(text string) string { return clean(text) }
 // credential survives the cleaning). The cleaning is [Canonical]. The second pass reads the text as the agent will read it,
 // which finds a credential that a control split. What it returns is canonical, and a caller that quotes it changes nothing
 // more. A caller that checks for itself that a spelling is safe (the graph tools do) uses Redact.
+//
+// It also removes compressed data, which only text for agents must not hold, so [Redact] keeps it: see withoutCompressed.
+// The whole text is read for it before each pass of the patterns: a pattern reads one line, and could take the first line
+// of a wrapped run and leave the rest, which no longer begins as compressed data does.
 func RedactShown(text string) string {
-	return devdiag.RedactLines(clean(devdiag.RedactLines(text)))
+	return devdiag.RedactLines(withoutCompressed(clean(devdiag.RedactLines(withoutCompressed(text)))))
 }

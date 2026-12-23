@@ -1,6 +1,7 @@
 // The log view over a push feed: what a producer that pushes lines gets from it (`createPushLogFeed`). jsdom has no layout, so the geometry the list reads is stubbed on the elements that report it, as in LogView.test.tsx, and time is
 // the test's.
 import { act, render, type RenderResult } from '@testing-library/react';
+import { Activity } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPushLogFeed } from '../../log/pushFeed';
 import type { LogFeedLine } from '../../log/types';
@@ -48,6 +49,41 @@ const frame = (count = 1) => {
 const messages = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n]')].map((row) => row.querySelector('[role="gridcell"]:last-child')?.textContent);
 
 describe('LogView over a push feed', () => {
+  it('shows no line of a log whose access ended while it was hidden, from the moment it is shown again', () => {
+    const pushed = createPushLogFeed();
+    let revoked = false;
+    const listeners = new Set<() => void>();
+    const feed = {
+      ...pushed,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      getSnapshot: () => (revoked ? gone : pushed.getSnapshot()),
+    };
+    const gone = { state: 'failed', paused: false, cause: undefined, revoked: true } as const;
+    pushed.push([line(1, 'a secret')]);
+    const shown = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <LogView label="orders-api output" feed={feed} />
+      </Activity>
+    );
+    const view = render(shown('visible'));
+    frame();
+    expect(messages(view)).toEqual(['a secret']);
+    view.rerender(shown('hidden'));
+
+    revoked = true;
+    for (const listener of listeners) {
+      listener();
+    }
+
+    // No frame runs between the view being shown and this look at it.
+    view.rerender(shown('visible'));
+
+    expect(messages(view)).toEqual([]);
+    expect(view.container.textContent).not.toContain('a secret');
+  });
   it('shows the lines that were pushed before it mounted, in the order they were pushed', () => {
     const feed = createPushLogFeed();
     feed.push([line(1, 'compiling', 'info'), line(2, 'main.go:3:1: undefined: x', 'error')]);

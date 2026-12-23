@@ -35,9 +35,27 @@ export function instantOf(timestamp: string): number | undefined {
   return Number.isNaN(instant) ? undefined : instant;
 }
 
-/** The clock of `timestamp`, in local time or, with `utc`, in UTC; '' when it is empty or not a time. */
-export function formatClock(timestamp: string, { utc = false }: { readonly utc?: boolean } = {}): string {
-  const instant = instantOf(timestamp);
+/** What says when a line was written: the number of a feed that has one (`LogFeedLine.atUs`), else its text. */
+type Timed = { readonly timestamp: string; readonly atUs?: number | undefined };
+
+/** The instant of a line in ms since the epoch, with the fraction its number has; undefined when it says none. */
+export function lineInstant({ timestamp, atUs }: Timed): number | undefined {
+  return atUs !== undefined && Number.isSafeInteger(atUs) ? atUs / 1000 : instantOf(timestamp);
+}
+
+/** The time of a line written out, for a tip and an export: its own text, and for a line that has the number alone, that number as RFC 3339 in UTC to the microsecond. */
+export function timeText({ timestamp, atUs }: Timed): string {
+  if (timestamp !== '' || atUs === undefined || !Number.isSafeInteger(atUs)) {
+    return timestamp;
+  }
+
+  const micros = ((atUs % 1000) + 1000) % 1000;
+  return `${new Date((atUs - micros) / 1000).toISOString().slice(0, -1)}${String(micros).padStart(3, '0')}Z`;
+}
+
+/** The clock of `timestamp` (a text, or an instant in ms), in local time or, with `utc`, in UTC; '' when it is empty or not a time. */
+export function formatClock(timestamp: string | number | undefined, { utc = false }: { readonly utc?: boolean } = {}): string {
+  const instant = typeof timestamp === 'string' ? instantOf(timestamp) : timestamp;
   if (instant === undefined) {
     return '';
   }
@@ -54,7 +72,7 @@ export function formatClock(timestamp: string, { utc = false }: { readonly utc?:
  * The clock of a line as a row shows it and a copy carries it: `HH:MM:SS.mmm` in local time, `HH:MM:SS.mmmZ` in UTC, where the `Z` says which clock it is (the mock writes it after its UTC clock, shell-panel.js 1708).
  * Empty for a line that has no time, in either zone.
  */
-export function formatStamp(timestamp: string, timestamps: LogTimestamps): string {
+export function formatStamp(timestamp: string | number | undefined, timestamps: LogTimestamps): string {
   const utc = timestamps === 'utc';
   const clock = formatClock(timestamp, { utc });
   return utc && clock !== '' ? `${clock}Z` : clock;

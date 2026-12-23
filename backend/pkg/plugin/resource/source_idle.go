@@ -102,6 +102,7 @@ func (sc *sourceCoordinator) removeSessionLocked(s *sourceSession) {
 	s.cancelRunRefreshLocked()
 	if sc.sessions[s.key] == s {
 		delete(sc.sessions, s.key)
+		s.removed.Store(true)
 	}
 }
 

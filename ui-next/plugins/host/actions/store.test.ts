@@ -48,6 +48,35 @@ function deferredCatalog() {
 const ids = (store: ActionStore, target: ActionTargetV1) => store.items(target).map((item) => item.ref.action);
 
 describe('window action store', () => {
+  it.each([['an empty', []], ['a hidden-only', [descriptor('tidy', { hidden: true })]]] as const)(
+    'says that %s catalog was invalidated, though it offered nothing', async (_name, list) => {
+      const { store, requests } = deferredCatalog();
+      store.retain(a);
+      await requests[0].resolve(list);
+      await Promise.resolve();
+      expect(store.typeCatalog(a.pluginID, 'a', 'widget').state).toBe('ready');
+
+      const changed = vi.fn();
+      store.subscribe(changed);
+      store.invalidate(a.pluginID, 'a');
+      expect(changed).toHaveBeenCalled();
+      expect(store.typeCatalog(a.pluginID, 'a', 'widget').state).toBe('unread');
+    });
+
+  it('answers every declaration of a type it read, those it offers nobody included, and whether it was read', async () => {
+    const { store, requests } = deferredCatalog();
+    const read = () => store.typeCatalog(a.pluginID, 'a', 'widget');
+    expect(read().state).toBe('unread');
+    store.retain(a);
+    expect(read().state).toBe('unread');
+
+    await requests[0].resolve([descriptor('shown'), descriptor('hidden', { hidden: true }), descriptor('page', { effect: 'open-ui' })]);
+
+    expect(read().state).toBe('ready');
+    expect([...read().declared.keys()]).toEqual(['shown', 'hidden', 'page']);
+    expect(ids(store, a)).toEqual(['shown']);
+  });
+
   it('loads on retain, shares a catalog across instance and type, and projects only their own scopes', async () => {
     const { store, requests } = deferredCatalog();
     const connection = { pluginID: a.pluginID, route: a.route };

@@ -77,68 +77,7 @@ import type {
   GraphVersion,
   GraphVia,
   GraphViaKey,
-  GraphWatch,
-  GraphWatchDelta,
-  GraphWatchEndCause,
-  GraphWatchKeyChange,
-  GraphWatchNudge,
-  GraphWatchReset,
-  GraphWatchResetCause,
-  GraphWatchRunChange,
-  GraphWatchRunLink,
-  GraphWatchStateFlags,
 } from '../resource/v2/graph-history';
-import type {
-  GraphHistoryAttributeCount,
-  GraphHistoryCause,
-  GraphHistoryChangeKind,
-  GraphHistoryChangeRun,
-  GraphHistoryChanges,
-  GraphHistoryCount,
-  GraphHistoryCountDirection,
-  GraphHistoryCountReason,
-  GraphHistoryCountRow,
-  GraphHistoryCounts,
-  GraphHistoryCoverage,
-  GraphHistoryCoverageResult,
-  GraphHistoryDangling,
-  GraphHistoryEdge,
-  GraphHistoryEdgeChange,
-  GraphHistoryEndReason,
-  GraphHistoryFacts,
-  GraphHistoryFindCount,
-  GraphHistoryFindKey,
-  GraphHistoryFindRequest,
-  GraphHistoryGap,
-  GraphHistoryIndexState,
-  GraphHistoryIndexing,
-  GraphHistoryKeysLeft,
-  GraphHistoryLeftOut,
-  GraphHistoryLinkCut,
-  GraphHistoryMatch,
-  GraphHistoryMatches,
-  GraphHistoryNeighbourhood,
-  GraphHistoryNode,
-  GraphHistoryNodeChange,
-  GraphHistoryOrigin,
-  GraphHistoryPopulation,
-  GraphHistoryPopulationCoverage,
-  GraphHistoryRelationshipCount,
-  GraphHistoryResource,
-  GraphHistorySense,
-  GraphHistorySkipReason,
-  GraphHistorySkipped,
-  GraphHistoryStub,
-  GraphHistoryTarget,
-  GraphHistoryTruncation,
-  GraphHistoryUnit,
-  GraphHistoryUnread,
-  GraphHistoryUnreadReason,
-  GraphHistoryVersion,
-  GraphHistoryVersions,
-  GraphHistoryVia,
-  GraphHistoryViaKey,
-} from '../ui/history';
 import type { ReadChanges, ReadCoverageResult, ReadNeighbourhood, ReadVersion } from './read';
 
 // The hub's model as the host's pages read it (`resource/v2/graph-history.ts`) is written by hand, as plain data, and the answers of the hub are made of the classes that `bindings/…/graphquery` generates. These checks are of types, and the type check of the test
@@ -231,19 +170,11 @@ describe('what the model says of the hub’s answers', () => {
     expectTypeOf<GraphStatementResult['envelopeVersion']>().toExtend<number>();
   });
 
-  it('is what the generated classes hold, for what the history says of itself and for the watch', () => {
+  it('is what the generated classes hold, for what the history says of itself', () => {
     agrees<Service.GraphQueryInfo, GraphHistoryInfo>();
     agrees<Hub.Usage, GraphHistoryUsage>();
     agrees<Hub.Size, GraphHistorySize>();
     agrees<Hub.Setting, GraphHistorySetting>();
-    agrees<Hub.Watch, GraphWatch>();
-    agrees<Hub.Delta, GraphWatchDelta>();
-    agrees<Hub.Nudge, GraphWatchNudge>();
-    agrees<Hub.Reset, GraphWatchReset>();
-    agrees<Hub.StateFlags, GraphWatchStateFlags>();
-    agrees<Hub.KeyChange, GraphWatchKeyChange>();
-    agrees<Hub.RunChange, GraphWatchRunChange>();
-    agrees<Hub.RunLink, GraphWatchRunLink>();
   });
 
   // A stub stands for a resource that the caller may not read, and the hub leaves the `reference` out of the resource of one. The model types `reference` as present: a reader of a resource leaves the nodes that have a `stub` out before it reads a reference (the scene
@@ -271,8 +202,6 @@ describe('what the model says of the hub’s answers', () => {
     expectTypeOf<Sent<Hub.KeyEnd>>().toEqualTypeOf<GraphKeyEnd>();
     expectTypeOf<Sent<Hub.CountDirection>>().toEqualTypeOf<GraphCountDirection>();
     expectTypeOf<Sent<Hub.CountReason>>().toEqualTypeOf<GraphCountReason>();
-    expectTypeOf<Sent<Hub.ResetCause>>().toEqualTypeOf<GraphWatchResetCause>();
-    expectTypeOf<Sent<Hub.EndCause>>().toEqualTypeOf<GraphWatchEndCause>();
   });
 
   it('is what the helpers of the graph read', () => {
@@ -280,60 +209,5 @@ describe('what the model says of the hub’s answers', () => {
     expectTypeOf<GraphChanges>().toExtend<ReadChanges>();
     expectTypeOf<GraphVersion>().toExtend<ReadVersion>();
     expectTypeOf<GraphCoverageResult>().toExtend<ReadCoverageResult>();
-  });
-});
-
-// The page's connection-bound `ctx.history` uses the same models.
-describe('what the contract of `ctx.history` says of the same answers', () => {
-  it('is what the model says', () => {
-    expectTypeOf<GraphHistoryTarget>().toEqualTypeOf<GraphTarget>();
-    expectTypeOf<GraphHistoryStub>().toEqualTypeOf<GraphStub>();
-    expectTypeOf<GraphHistoryLinkCut>().toEqualTypeOf<GraphLinkCut>();
-    expectTypeOf<GraphHistoryIndexState>().toEqualTypeOf<GraphIndexState>();
-    expectTypeOf<GraphHistoryIndexing>().toEqualTypeOf<GraphIndexing>();
-    expectTypeOf<GraphHistoryKeysLeft>().toEqualTypeOf<GraphKeysLeft>();
-    expectTypeOf<GraphHistoryDangling>().toEqualTypeOf<GraphDangling>();
-    expectTypeOf<GraphHistoryLeftOut>().toEqualTypeOf<GraphLeftOut>();
-    expectTypeOf<GraphHistoryFindRequest>().toEqualTypeOf<GraphFindRequest>();
-    expectTypeOf<GraphHistoryFindKey>().toEqualTypeOf<GraphFindKey>();
-    expectTypeOf<GraphHistoryFindCount>().toEqualTypeOf<GraphFindCount>();
-    expectTypeOf<GraphHistoryFacts>().toEqualTypeOf<GraphFacts>();
-    expectTypeOf<GraphHistoryCount>().toEqualTypeOf<GraphCount>();
-    expectTypeOf<GraphHistoryCountDirection>().toEqualTypeOf<GraphCountDirection>();
-    expectTypeOf<GraphHistoryRelationshipCount>().toEqualTypeOf<GraphRelationshipCount>();
-    expectTypeOf<GraphHistoryAttributeCount>().toEqualTypeOf<GraphAttributeCount>();
-    expectTypeOf<GraphHistoryCounts>().toEqualTypeOf<GraphCounts>();
-    expectTypeOf<GraphHistoryCountReason>().toEqualTypeOf<GraphCountReason>();
-    expectTypeOf<GraphHistoryCountRow>().toEqualTypeOf<GraphCountRow>();
-    expectTypeOf<GraphHistoryUnit>().toEqualTypeOf<GraphUnit>();
-    expectTypeOf<GraphHistoryResource>().toEqualTypeOf<GraphResource>();
-    expectTypeOf<GraphHistoryPopulation>().toEqualTypeOf<GraphPopulation>();
-    expectTypeOf<GraphHistoryCause>().toEqualTypeOf<GraphCause>();
-    expectTypeOf<GraphHistoryTruncation>().toEqualTypeOf<GraphTruncation>();
-    expectTypeOf<GraphHistorySkipReason>().toEqualTypeOf<GraphSkipReason>();
-    expectTypeOf<GraphHistorySkipped>().toEqualTypeOf<GraphSkipped>();
-    expectTypeOf<GraphHistoryCoverage>().toEqualTypeOf<GraphCoverage>();
-    expectTypeOf<GraphHistoryUnreadReason>().toEqualTypeOf<GraphUnreadReason>();
-    expectTypeOf<GraphHistoryUnread>().toEqualTypeOf<GraphUnread>();
-    expectTypeOf<GraphHistoryNode>().toEqualTypeOf<GraphNode>();
-    expectTypeOf<GraphHistoryEdge>().toEqualTypeOf<GraphEdge>();
-    expectTypeOf<GraphHistoryNeighbourhood>().toEqualTypeOf<GraphNeighbourhood>();
-    expectTypeOf<GraphHistoryMatch>().toEqualTypeOf<GraphMatch>();
-    expectTypeOf<GraphHistoryMatches>().toEqualTypeOf<GraphMatches>();
-    expectTypeOf<GraphHistoryChangeKind>().toEqualTypeOf<GraphChangeKind>();
-    expectTypeOf<GraphHistoryNodeChange>().toEqualTypeOf<GraphNodeChange>();
-    expectTypeOf<GraphHistoryEdgeChange>().toEqualTypeOf<GraphEdgeChange>();
-    expectTypeOf<GraphHistoryChangeRun>().toEqualTypeOf<GraphChangeRun>();
-    expectTypeOf<GraphHistoryChanges>().toEqualTypeOf<GraphChanges>();
-    expectTypeOf<GraphHistorySense>().toEqualTypeOf<GraphSense>();
-    expectTypeOf<GraphHistoryOrigin>().toEqualTypeOf<GraphOrigin>();
-    expectTypeOf<GraphHistoryViaKey>().toEqualTypeOf<GraphViaKey>();
-    expectTypeOf<GraphHistoryVia>().toEqualTypeOf<GraphVia>();
-    expectTypeOf<GraphHistoryEndReason>().toEqualTypeOf<GraphEndReason>();
-    expectTypeOf<GraphHistoryVersion>().toEqualTypeOf<GraphVersion>();
-    expectTypeOf<GraphHistoryVersions>().toEqualTypeOf<GraphHistoryResult>();
-    expectTypeOf<GraphHistoryGap>().toEqualTypeOf<GraphGap>();
-    expectTypeOf<GraphHistoryPopulationCoverage>().toEqualTypeOf<GraphPopulationCoverage>();
-    expectTypeOf<GraphHistoryCoverageResult>().toEqualTypeOf<GraphCoverageResult>();
   });
 });

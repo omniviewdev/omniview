@@ -1,0 +1,13 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
+  "extends": "./api-extractor.json",
+  "mainEntryPointFilePath": "<projectFolder>/dist/ui-v2/ui/extensions/v2.d.ts",
+  "compiler": {
+    "overrideTsconfig": {
+      "files": ["dist/ui-v2/ui/extensions/v2.d.ts"]
+    }
+  },
+  "apiReport": {
+    "reportFileName": "ui-extensions-v2.api.md"
+  }
+}

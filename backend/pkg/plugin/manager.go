@@ -25,7 +25,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	pluginexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	pluginmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
@@ -122,8 +121,6 @@ type Manager interface {
 	SetRailEntryHidden(id string, hidden bool) (rail.Layout, error)
 	GetInstalledPluginReadme(id string, revision string) (string, error)
 	ReadExtensionAsset(id, generation, role string) (string, error)
-	// ResolveExtensionRead is native broker authority, never a Wails method.
-	ResolveExtensionRead(key extensionread.Binding) (extensionread.Contract, bool)
 	actions.CommandResolver
 	// PluginIcon is the image a plugin declares for itself, for the host's asset handler; never a Wails method.
 	PluginIcon(id string) (IconImage, error)
@@ -244,29 +241,30 @@ func NewManager(
 		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{ //nolint:exhaustive // Resource is the one capability whose controller owns connections.
 			capability.Resource: resourceController,
 		},
-		managers:           managers,
-		settingsProvider:   settingsProvider,
-		registryClient:     registryClient,
-		devServerCheck:     nil, // set by SetDevServerChecker
-		devServerMgr:       nil, // set by SetDevServerManager
-		pidTracker:         NewPIDTracker(stateRoot),
-		healthChecker:      nil, // set by Run
-		pluginLogMgr:       nil, // set by SetPluginLogManager
-		pluginStateRelease: nil, // set by SetPluginStateReleaser
-		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
-		uninstallObservers: nil, // set by AddUninstallObserver
-		backendFactory:     nil, // tests only
-		telemetryConfigFn:  telemetryConfigFn,
-		pluginPprofEnabled: pluginPprofEnabled,
-		emitter:            resource.NoopEmitter{},
-		pluginOpsMu:        sync.Mutex{},
-		pluginOpsLocks:     make(map[string]*sync.Mutex),
-		localSelectionsMu:  sync.Mutex{},
-		localSelections:    nil,
-		registrySettingsMu: sync.Mutex{},
-		railOnce:           sync.Once{},
-		rail:               nil, // made by railStore
-		railSettled:        atomic.Bool{},
+		managers:              managers,
+		settingsProvider:      settingsProvider,
+		registryClient:        registryClient,
+		devServerCheck:        nil, // set by SetDevServerChecker
+		devServerMgr:          nil, // set by SetDevServerManager
+		pidTracker:            NewPIDTracker(stateRoot),
+		healthChecker:         nil, // set by Run
+		pluginLogMgr:          nil, // set by SetPluginLogManager
+		pluginStateRelease:    nil, // set by SetPluginStateReleaser
+		startupEraseBudget:    0,   // zero: defaultStartupUninstallBudget
+		uninstallObservers:    nil, // set by AddUninstallObserver
+		builtinBindingChanged: nil, // set by OnBuiltinBindingChange
+		backendFactory:        nil, // tests only
+		telemetryConfigFn:     telemetryConfigFn,
+		pluginPprofEnabled:    pluginPprofEnabled,
+		emitter:               resource.NoopEmitter{},
+		pluginOpsMu:           sync.Mutex{},
+		pluginOpsLocks:        make(map[string]*sync.Mutex),
+		localSelectionsMu:     sync.Mutex{},
+		localSelections:       nil,
+		registrySettingsMu:    sync.Mutex{},
+		railOnce:              sync.Once{},
+		rail:                  nil, // made by railStore
+		railSettled:           atomic.Bool{},
 	}
 	if source, ok := resourceController.(interface {
 		SetFatalTransportCallback(func(string, plugintypes.PluginBackend, func(func()) bool))
@@ -333,20 +331,22 @@ type pluginManager struct {
 	pluginStateRelease   func(pluginID string) // set by SetPluginStateReleaser
 	startupEraseBudget   time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers   []UninstallObserver
-	backendFactory       func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
-	crashReported        func() // tests only: a controller's report is about to wait for the plugin's lock
-	emitter              resource.EventEmitter
-	telemetryConfigFn    func(string) (TelemetryEnvConfig, error)
-	pluginPprofEnabled   bool // immutable startup snapshot; changes require a host restart
-	sharing              *sharingState
-	activities           *activityBinding
-	hostGraph            *hostGraphBinding
-	telemetry            telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
-	credentialBinds      credentialBinds
-	packs                packQueue
-	visualPacks          *visualPacks
-	checkPacks           *checkPacks
-	phases               phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
+	// builtinBindingChanged is told of each saved change of a built-in's credential bindings; see OnBuiltinBindingChange.
+	builtinBindingChanged func(pluginID string)
+	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
+	crashReported         func() // tests only: a controller's report is about to wait for the plugin's lock
+	emitter               resource.EventEmitter
+	telemetryConfigFn     func(string) (TelemetryEnvConfig, error)
+	pluginPprofEnabled    bool // immutable startup snapshot; changes require a host restart
+	sharing               *sharingState
+	activities            *activityBinding
+	hostGraph             *hostGraphBinding
+	telemetry             telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
+	credentialBinds       credentialBinds
+	packs                 packQueue
+	visualPacks           *visualPacks
+	checkPacks            *checkPacks
+	phases                phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -58,7 +59,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	if err != nil {
 		return actions.ApplyPlan{}, err
 	}
-	schema, withheld := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation)
+	schema, withheld, cause := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, nil)
 	if err = source.checkStamp(ctx, stamp); err != nil {
 		return actions.ApplyPlan{}, err
 	}
@@ -72,18 +73,9 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	}
 	verified := descriptor
 	privacy := newApplyScope(ctx, schema)
-	var writeOnly resourcecatalog.WriteOnly
-	switch {
-	case schema != nil:
-		writeOnly = schema.WriteOnly(ctx)
-	case withheld:
-		// A schema that cannot be read now takes back nothing of what an earlier reading of it marked. With no such
-		// reading of the type as it is now, what the write may touch cannot be said, and it is not asked about.
-		var known bool
-		writeOnly, known = c.lastWriteOnly(pluginID, request.Route.Connection, request.Reference.Address.Type, stored.Representation)
-		if !known && c.resolvesSchemas(ctx, pluginID) {
-			return actions.ApplyPlan{}, resourcev2.NewError("UNAVAILABLE", "The schema could not be read, so this write cannot be checked. Try again.")
-		}
+	writeOnly, err := c.writeOnlyOf(ctx, pluginID, request, stored.Representation, schema, withheld, cause)
+	if err != nil {
+		return actions.ApplyPlan{}, err
 	}
 	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
@@ -96,8 +88,22 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 				return recheckErr
 			}
 			verified = current
+			// The person may have answered long after the schema was read: a newer one may mark more.
+			var seen []schemaSeen
+			again, lost, why := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, &seen)
+			marks, marksErr := c.writeOnlyOf(ctx, pluginID, request, stored.Representation, again, lost, why)
+			if marksErr != nil {
+				return marksErr
+			}
+			if !reflect.DeepEqual(marks, writeOnly) {
+				return errSchemaMoved
+			}
 			// The catalog read above can outlive the connection: the stamp is checked again after it, as delete's final fence does.
-			return c.finalMutationFence(ctx, source, stamp)
+			if fenceErr := c.finalMutationFence(ctx, source, stamp); fenceErr != nil {
+				return fenceErr
+			}
+			// Last: a newer schema can be published while the caller is rechecked.
+			return c.checkSchemasSeen(ctx, pluginID, generation, request.Route, seen)
 		},
 		Dispatch: func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
 			writer := mutator
@@ -121,6 +127,32 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 		}
 	}
 	return plan, nil
+}
+
+// writeOnlyOf is where a write of the object may touch a write-only value, as the schema that was read says (see
+// [controller.applySchema]). A schema that cannot be read now takes back nothing of what an earlier reading of it marked.
+// With no such reading of the type as it is now, what a write may touch cannot be said, and the write is refused; cause
+// is why it could not be read, and a retry is asked for only where one may help.
+func (c *controller) writeOnlyOf(ctx context.Context, pluginID string, request resourcev2.MutationRequest, representation resourcev2.Representation, schema *resourcecatalog.Schema, withheld bool, cause error) (resourcecatalog.WriteOnly, error) {
+	var none resourcecatalog.WriteOnly
+	if err := ctx.Err(); err != nil {
+		return none, err
+	}
+	switch {
+	case schema != nil:
+		return schema.WriteOnly(ctx), nil
+	case withheld:
+		writeOnly, known := c.lastWriteOnly(pluginID, request.Route.Connection, request.Reference.Address.Type, representation)
+		if !known && c.resolvesSchemas(ctx, pluginID) {
+			switch resourcev2.ErrorCode(cause) {
+			case "", sourceReadUnavailableCode, sourceTimeoutCode, scopeCodeResetRequired:
+				return none, resourcev2.NewError("UNAVAILABLE", "The schema could not be read, so this write cannot be checked. Try again.")
+			}
+			return none, resourcev2.NewError("UNSUPPORTED", "The schema of this type cannot be read, so this write cannot be checked.")
+		}
+		return writeOnly, nil
+	}
+	return none, nil
 }
 
 // applyWriteModes is how a plugin takes one update beyond a whole-object write.
@@ -200,21 +232,24 @@ func (c *controller) dryRunMutation(ctx context.Context, source actionCatalogSou
 
 // applySchema reads the declared schema of the applied type, for the privacy marks of its fields. A type that declares no schema has none, and only the
 // host's name rule applies. A schema that could not be read for any other reason withholds every value (withheld is true): the host does not show a value
-// it could not check.
-func (c *controller) applySchema(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.MutationRequest, representation resourcev2.Representation) (*resourcecatalog.Schema, bool) {
+// it could not check, and err is why. An absent schema is trusted only from an answer that passed validation.
+func (c *controller) applySchema(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.MutationRequest, representation resourcev2.Representation, seen *[]schemaSeen) (*resourcecatalog.Schema, bool, error) {
 	schemaRequest := resourcev2.SchemaRequest{Route: request.Route, Type: request.Reference.Address.Type, Target: resourcev2.SchemaTarget{Representation: &representation, Auxiliary: nil}}
 	_, admitted, err := c.admitSchemaTarget(ctx, pluginID, provider, generation, schemaRequest)
 	if err != nil {
-		return nil, true
+		return nil, true, err
 	}
 	resolution, err := admitted.entry.Resolve(ctx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
+	if seen != nil && resolution.Observation != "" {
+		*seen = append(*seen, schemaSeen{admitted: admitted, observation: resolution.Observation})
+	}
 	switch {
 	case err == nil && resolution.Schema != nil:
-		return resolution.Schema, false
-	case resolution.Binding.State == editorStatusAbsent:
-		return nil, false
+		return resolution.Schema, false, nil
+	case err == nil && resolution.Binding.State == editorStatusAbsent:
+		return nil, false, nil
 	default:
-		return nil, true
+		return nil, true, err
 	}
 }
 
@@ -326,7 +361,7 @@ func (c *controller) readApplyBase(ctx context.Context, source actionCatalogSour
 	if stored.SourceRevision == nil {
 		return none, resourcev2.NewError("UNSUPPORTED", "Apply needs a resource that reports its revision.")
 	}
-	if *stored.SourceRevision != *mutation.ExpectedRevision {
+	if mutation.ExpectedRevision != nil && *stored.SourceRevision != *mutation.ExpectedRevision {
 		return none, resourcev2.NewError("CONFLICT", "The resource changed since it was read.")
 	}
 	return stored, nil

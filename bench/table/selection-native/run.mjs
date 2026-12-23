@@ -62,7 +62,7 @@ const alias = [
   { find: /^@omniviewdev\/runtime\/ui\/v2$/, replacement: path.join(here, 'source.ts') },
   { find: /^@omniviewdev\/runtime$/, replacement: path.join(runtime, 'index.ts') },
   { find: /^@wailsio\/runtime$/, replacement: path.join(host, 'ui/wails-runtime.mock.mjs') },
-  ...Object.entries({ api: 'api', models: 'models', runtime: 'runtime', 'ui/extensions/v1': 'ui/extensions/v1', 'internal/extensions-v1': 'ui/extensions/wire' }).map(([specifier, source]) => ({
+  ...Object.entries({ api: 'api', models: 'models', runtime: 'runtime', 'ui/extensions/v2': 'ui/extensions/v2', 'internal/extensions-v2': 'ui/extensions/wire' }).map(([specifier, source]) => ({
     find: `@omniviewdev/runtime/${specifier}`, replacement: path.join(runtime, `${source}.ts`),
   })),
   ...Object.entries({ react: 'react', 'react-dom': 'react-dom', '@tanstack/react-query': '@tanstack/react-query' }).map(([name, folder]) => ({

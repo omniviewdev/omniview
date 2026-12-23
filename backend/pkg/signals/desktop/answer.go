@@ -20,6 +20,8 @@ type Signal struct {
 	Claim
 
 	Alternatives []Claim `json:"alternatives"`
+	// AlternativesCut says that there are more claims than the alternatives list.
+	AlternativesCut bool `json:"alternativesCut"`
 }
 
 // Claim is what one source says it can answer for a signal. It holds no recipe.
@@ -33,6 +35,23 @@ type Claim struct {
 	Provider      Route  `json:"provider"`
 	Status        string `json:"status"`
 	Message       string `json:"message"`
+	// Inputs are the names of the values that a person supplies for the source to read the signal.
+	Inputs []string `json:"inputs"`
+	// Dimensions and Options are what a logs signal can be grouped by and asked with.
+	Dimensions []Dimension `json:"dimensions"`
+	Options    []Option    `json:"options"`
+}
+
+// Dimension is a label of the sources of a logs signal that a view may group by.
+type Dimension struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// Option is something a read of a logs signal can be asked for.
+type Option struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
 }
 
 // Source is where the data of a signal comes from, with the member names of a frame's source.
@@ -110,7 +129,7 @@ func catalogAnswer(catalog hub.Catalog) *CatalogAnswer {
 	for _, choice := range catalog.Descriptors {
 		signal := Signal{
 			ID: choice.Selected.Descriptor.ID, Claim: claimOf(choice.Selected),
-			Alternatives: make([]Claim, 0, len(choice.Alternatives)),
+			Alternatives: make([]Claim, 0, len(choice.Alternatives)), AlternativesCut: choice.Cut,
 		}
 		for _, alternative := range choice.Alternatives {
 			signal.Alternatives = append(signal.Alternatives, claimOf(alternative))
@@ -128,7 +147,16 @@ func catalogAnswer(catalog hub.Catalog) *CatalogAnswer {
 // claimOf copies the members that a window is told, and no other: a descriptor also holds the recipe of its owner.
 func claimOf(claim hub.Claim) Claim {
 	d := &claim.Descriptor
+	dimensions := make([]Dimension, len(d.Dimensions))
+	for i, dimension := range d.Dimensions {
+		dimensions[i] = Dimension{Key: dimension.Key, Label: dimension.Label}
+	}
+	options := make([]Option, len(d.Options))
+	for i, option := range d.Options {
+		options[i] = Option{Kind: string(option.Kind), Label: option.Label}
+	}
 	return Claim{
+		Inputs: append([]string{}, claim.Inputs...), Dimensions: dimensions, Options: options,
 		Kind: string(d.Kind), Unit: string(d.Unit), Display: d.Display, Stream: d.Stream,
 		MinIntervalMs: d.MinInterval.Milliseconds(),
 		Source: Source{

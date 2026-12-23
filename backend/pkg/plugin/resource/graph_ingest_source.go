@@ -66,8 +66,7 @@ type ingestSource struct {
 	relist  chan struct{}
 	// revisited wakes the source when members were added to revisits, and revisits are the keys of the members that the index
 	// of the connection says select something else than they were last recorded to: they are recorded again, whether or not
-	// they changed. Demand for checks also uses this wake to read a local
-	// snapshot without invalidating the history baseline.
+	// they changed.
 	revisited  chan struct{}
 	revisiting sync.Mutex
 	revisits   map[string]struct{}
@@ -83,15 +82,11 @@ type ingestSource struct {
 	refused  atomic.Bool
 	watching sync.Mutex
 	observed ingestObserved
-	// checked maps admitted native addresses to the current verdict inputs.
-	// The source is its only writer; readers take watching.
-	checked graphCheckObservation
 
 	// What follows belongs to the goroutine of the source.
-	pendingChecks *graphCheckFrame
-	baseline      bool
-	watermark     sourceReadWatermark
-	attempt       string
+	baseline  bool
+	watermark sourceReadWatermark
+	attempt   string
 	// members is what the source last sent for each member it recorded, by address key: enough to name a removal and to tell
 	// a change that makes a version from one that does not. A reset ends coverage and no fact, so it leaves members as they
 	// are: the history still holds those resources, and the listing after it sends them as they were unless something a
@@ -149,7 +144,6 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, writing: nil, whole: false, action: graphActionSource{interest: nil, binding: "", identity: nil}}, leftOut: 0,
 		refused: atomic.Bool{}, cut: ingestCut{edges: 0, facts: 0}, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
 		session: conn.sourceSession(), listing: atomic.Bool{}, pollRetry: time.Time{}, pollDelay: 0,
-		checked: graphCheckObservation{lease: nil, attempt: "", authority: "", positions: nil}, pendingChecks: nil,
 	}
 	// A polled type is listed as soon as its source runs, which is the list of its connecting.
 	source.listing.Store(t.polled)
@@ -526,7 +520,6 @@ type ingestPass struct {
 
 // follow reads the interest whenever it says something changed, and returns the error that ended it.
 func (s *ingestSource) follow(interest *sourceInterest) error {
-	defer s.dropChecks()
 	changed := interest.changes()
 	ctx := invocation.HostContext(s.ctx)
 	for {
@@ -539,7 +532,6 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 		})
 		s.reportLeftOut()
 		s.conn.dispatch()
-		s.publishChecks(err)
 		var wait <-chan time.Time
 		switch {
 		case errors.Is(err, errIngestRelist):
@@ -567,7 +559,6 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 			return s.ctx.Err()
 		case <-s.relist:
 			s.baseline = false
-			s.dropChecks()
 		case <-s.revisited:
 		case <-wait:
 		case _, open := <-changed:
@@ -616,7 +607,6 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 		s.listingTaken(s.requested(), nil, false)
 	}
 	if s.baseline {
-		s.beginChecks(snapshot, coverage, false)
 		err := s.changes(ctx, snapshot)
 		switch {
 		case err == nil:
@@ -631,7 +621,6 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 			return none, err
 		}
 	}
-	s.beginChecks(snapshot, coverage, true)
 	if err := s.list(ctx, snapshot, coverage.state == readCoverageComplete); err != nil {
 		return none, err
 	}
@@ -732,7 +721,7 @@ func (l *ingestListing) end(whole bool) error {
 
 // keyMemberOf is a member as the feed of keys is told of it, with a copy of the keys it carries.
 func keyMemberOf(upsert *graphhistory.Upsert) graphextract.KeyMember {
-	return graphextract.KeyMember{Scope: upsert.Scope, Name: upsert.Name, Keys: slices.Clone(upsert.Keys)}
+	return graphextract.KeyMember{Scope: upsert.Scope, Name: upsert.Name, Incarnation: upsert.Incarnation, Keys: slices.Clone(upsert.Keys)}
 }
 
 // list writes the whole type to the history as a snapshot. The listing is complete only when the session says its
@@ -763,9 +752,6 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 		}
 	}
 	err := snapshot.rangeMembers(ctx, func(row sourceReadMember) error {
-		if s.pendingChecks != nil {
-			s.pendingChecks.add(row)
-		}
 		if row.stale {
 			uncertain = true
 			return nil
@@ -991,9 +977,6 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 			removed = append(removed, change.addressKey)
 		case sourceReadStaled:
 			// The session kept the row as the last it knew and cannot vouch for it: the history keeps what it has.
-			if s.pendingChecks != nil {
-				s.pendingChecks.invalid = true
-			}
 		}
 		return nil
 	})
@@ -1021,13 +1004,6 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 		}
 		if feed != nil {
 			feed.Update(s.keySource(), unit, upserted, gone)
-		}
-	}
-	if f := s.pendingChecks; f != nil {
-		if f.whole {
-			f.bootstrap(ctx, snapshot)
-		} else {
-			f.removed = removed
 		}
 	}
 	return nil
@@ -1085,9 +1061,6 @@ func (s *ingestSource) collectUpserts(ctx context.Context, snapshot *sourceReadS
 		row, err := snapshot.getMember(key)
 		if err != nil {
 			return err
-		}
-		if f := s.pendingChecks; f != nil && !f.whole && row.member.header != nil {
-			f.add(row)
 		}
 		projected, ok, projectErr := s.projectRow(row)
 		row.member.release()

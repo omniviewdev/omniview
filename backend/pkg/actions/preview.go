@@ -103,19 +103,14 @@ type preparedActionPreviewer interface {
 // previewResolved stays inside the caller's admission and uses its exact
 // source, descriptor and catalog pin. Neither dispatch path can call Action.
 func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *preparedAction) (sdkaction.Preview, ActionObservation, error) {
-	provider, ok := action.source.Provider.(resourcev2.ActionPreviewer)
+	provider, ok := action.source.Provider.(preparedActionPreviewer)
 	if !ok || !action.ActionPreview || action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
-		return sdkaction.Preview{}, ActionObservation{}, actionRegistryUnsupported()
-	}
-	prepared, remote := provider.(preparedActionPreviewer)
-	if remote && !action.PreparedActions {
 		return sdkaction.Preview{}, ActionObservation{}, actionRegistryUnsupported()
 	}
 	ctx, cancel := context.WithTimeout(ctx, min(actionPreviewDeadline, action.deadline()))
 	defer cancel()
-	// The SDK server enforces the pin on the wire. For an ordinary native
-	// provider, validateActionDispatch rechecks its local declaration here.
-	if err := h.validateActionDispatch(ctx, pluginID, *action, remote); err != nil {
+	// The SDK server enforces the pin on the wire.
+	if err := h.validateActionDispatch(ctx, pluginID, *action, false); err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	observation := action.observation
@@ -127,17 +122,12 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	sensitive := action.Type.History != nil && action.Type.History.Sensitive
 	// After consent the host may already have allocated the write's cancellation
 	// ID. Neither dry run is that operation; send the very same input both times.
-	input := action.Request
+	input := handedRequest(action.Request)
 	input.OperationID = ""
-	var preview sdkaction.Preview
-	if remote {
-		preview, err = prepared.PreviewActionPrepared(ctx, input, action.Type)
-		if err != nil && unexpectedPreviewResult(err) {
-			h.host.Log(ctx, logging.LevelWarn, "Plugin returned a non-preview result for a dry run; action outcome unknown", logging.String("pluginID", pluginID))
-			return sdkaction.Preview{}, ActionObservation{}, MarkOutcomeUnknown(err)
-		}
-	} else {
-		preview, err = provider.PreviewAction(ctx, input)
+	preview, err := provider.PreviewActionPrepared(ctx, input, action.Type)
+	if err != nil && unexpectedPreviewResult(err) {
+		h.host.Log(ctx, logging.LevelWarn, "Plugin returned a non-preview result for a dry run; action outcome unknown", logging.String("pluginID", pluginID))
+		return sdkaction.Preview{}, ActionObservation{}, MarkOutcomeUnknown(err)
 	}
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()
@@ -154,10 +144,13 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
+	said := preview.Warnings
 	preview, err = redactPreview(preview, sensitive)
 	if err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
+	// Kept as the plugin said them, within the SDK's bounds: the list that is shown may have given a place to the host's notice.
+	action.warnings = slices.Clone(said)
 	return preview, observation, nil
 }
 
@@ -175,6 +168,7 @@ func redactPreview(preview sdkaction.Preview, sensitive bool) (sdkaction.Preview
 	if err := resourcev2.ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
 	}
+	// The revision is opaque and the plugin's: a fix run is held to it as it is, and no window is told it.
 	preview.Changes = slices.Clone(preview.Changes)
 	for i := range preview.Changes {
 		c := &preview.Changes[i]

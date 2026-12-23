@@ -48,17 +48,17 @@ const pointRow = { ...protocol, id: point, placement: 'sidebar', label: 'Extensi
 type Offer = { readonly id: string; readonly label: string };
 const offers: readonly Offer[] = [{ id: 'manager', label: 'Tool Manager' }, { id: 'audit', label: 'Audit' }];
 const ownerSource: ExtensionSource = { id: owner, generation: 'owner-generation', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: owner, points: [pointRow], offers: [], bindings: [] }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: owner, points: [pointRow], offers: [], bindings: [] }) };
 function peerWith(roles: readonly Offer[]): ExtensionSource {
   return { id: peer, generation: 'peer-generation', ordinaryReady: false,
-    manifest: JSON.stringify({ schemaVersion: 1, id: peer, points: [], offers: roles.map(o => ({ ...protocol, ...o, requests: [] })), bindings: roles.map(o => ({ offer: o.id, target })) }) };
+    manifest: JSON.stringify({ schemaVersion: 2, id: peer, points: [], offers: roles.map(o => ({ ...protocol, ...o, requests: [] })), bindings: roles.map(o => ({ offer: o.id, target })) }) };
 }
 
 const peerSource = peerWith(offers);
 // A sidebar point that publishes a list of the connection's capabilities: the one entry that tests it is listed only where the owner's list includes its value.
 const capable = { protocol: 'inventory/capable-view@1', kind: 'view', fields: { capabilities: 'list' }, optional: ['capabilities'] };
-const capableOwner: ExtensionSource = { ...ownerSource, manifest: JSON.stringify({ schemaVersion: 1, id: owner, points: [{ ...pointRow, ...capable }], offers: [], bindings: [] }) };
-const capablePeer: ExtensionSource = { ...peerSource, manifest: JSON.stringify({ schemaVersion: 1, id: peer, points: [],
+const capableOwner: ExtensionSource = { ...ownerSource, manifest: JSON.stringify({ schemaVersion: 2, id: owner, points: [{ ...pointRow, ...capable }], offers: [], bindings: [] }) };
+const capablePeer: ExtensionSource = { ...peerSource, manifest: JSON.stringify({ schemaVersion: 2, id: peer, points: [],
   offers: [{ ...capable, id: 'manager', label: 'Tool Manager', requests: [] }, { ...capable, id: 'capable', label: 'Capable tool', requests: ['capabilities'] }],
   bindings: [{ offer: 'manager', target }, { offer: 'capable', target, when: [{ field: 'capabilities', includes: 'audit' }] }] }) };
 const view = (id = 'manager', connection: string | null = 'west'): ExtensionViewRoute => ({ kind: 'extension-view', plugin: owner, point, offer: `${peer}/${id}`, ...(connection === null ? {} : { connection }) });
@@ -104,16 +104,16 @@ async function workspace(options: Options = {}) {
   if (options.menu) {
     const menu = { id: 'open-admin', label: 'Open administration', protocol: menuPoint.protocol, kind: 'menu', fields: {}, requests: [],
       action: { kind: 'openView', point: target, offer: 'manager' } };
-    const manifest = { schemaVersion: 1, id: peer, points: [], offers: [...roles.map(role => ({ ...protocol, ...role, requests: [] })), menu],
+    const manifest = { schemaVersion: 2, id: peer, points: [], offers: [...roles.map(role => ({ ...protocol, ...role, requests: [] })), menu],
       bindings: [...roles.map(role => ({ offer: role.id, target })), { offer: menu.id, target: menuTarget }] };
     await authority.replaceSources([
-      { ...ownerSource, manifest: JSON.stringify({ schemaVersion: 1, id: owner, points: [{ ...pointRow, placement: options.menu }, menuPoint], offers: [], bindings: [] }) },
+      { ...ownerSource, manifest: JSON.stringify({ schemaVersion: 2, id: owner, points: [{ ...pointRow, placement: options.menu }, menuPoint], offers: [], bindings: [] }) },
       { ...contributor, manifest: JSON.stringify(manifest) },
     ]);
   } else if (options.item) {
     // An item of the status bar that opens the contributor's `manager` view, which is bound to the owner's sidebar point.
     const item = { id: 'show-manager', label: 'Show manager', protocol: 'host/status-item@1', kind: 'item', requests: [], action: { kind: 'openView', point: target, offer: 'manager' } };
-    const manifest = { schemaVersion: 1, id: peer, points: [], offers: [...roles.map(role => ({ ...protocol, ...role, requests: [] })), item],
+    const manifest = { schemaVersion: 2, id: peer, points: [], offers: [...roles.map(role => ({ ...protocol, ...role, requests: [] })), item],
       bindings: [...roles.map(role => ({ offer: role.id, target })), { offer: item.id, target: 'host/status-bar' }] };
     await authority.replaceSources([ownerSource, { ...contributor, manifest: JSON.stringify(manifest) }]);
   } else if (options.capable) {
@@ -815,7 +815,7 @@ describe('a conditional leaf of the sidebar point', () => {
 
   it('names the entry of a restored tab even when it is declared after the sixteenth', async () => {
     const ids = Array.from({ length: 17 }, (_, i) => `row${String(i).padStart(2, '0')}`);
-    const many: ExtensionSource = { ...capablePeer, manifest: JSON.stringify({ schemaVersion: 1, id: peer, points: [],
+    const many: ExtensionSource = { ...capablePeer, manifest: JSON.stringify({ schemaVersion: 2, id: peer, points: [],
       offers: ids.map(id => ({ ...capable, id, label: `Item ${id.slice(3)}`, requests: ['capabilities'] })),
       bindings: ids.map((id, i) => ({ offer: id, target, when: [{ field: 'capabilities', includes: i === 16 ? 'audit' : 'never' }] })) }) };
     const { tabs } = await workspace({ capable: true, contributor: many, owner: withFacts(useStored), documents: [saved('T', [list, view('row16')])] });
@@ -901,7 +901,7 @@ describe('a conditional leaf of the sidebar point', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Ask' }));
       expect(answers.first).toBe(true);
       const item = { id: 'show-manager', label: 'Show manager', protocol: 'host/status-item@1', kind: 'item', requests: [], action: { kind: 'openView', point: target, offer: 'manager' } };
-      const manifest = { schemaVersion: 1, id: peer, points: [], offers: [...offers.map(role => ({ ...protocol, ...role, requests: [] })), item],
+      const manifest = { schemaVersion: 2, id: peer, points: [], offers: [...offers.map(role => ({ ...protocol, ...role, requests: [] })), item],
         bindings: [...offers.map(role => ({ offer: role.id, target })), { offer: item.id, target: 'host/status-bar' }] };
       await act(async () => authority.replaceSources([ownerSource, { ...peerWith(offers), generation: 'peer-reloaded', manifest: JSON.stringify(manifest) }]));
       fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
@@ -909,12 +909,12 @@ describe('a conditional leaf of the sidebar point', () => {
     });
   });
 
-  it('never loads a Body for a sidebar entry that asks for a read, whichever way its binding says so', async () => {
+  it('never loads a Body for a sidebar entry that reads links', async () => {
     type Loader = Parameters<typeof loadExtensionBody>;
-    const asks = (declaration: Record<string, unknown>, read?: string) => ({ placement: 'sidebar', declaration: { kind: 'view', id: 'capable', ...declaration }, read, fields: [], offer: `${peer}/capable`, point: target,
+    const asks = (declaration: Record<string, unknown>) => ({ placement: 'sidebar', declaration: { kind: 'view', id: 'capable', ...declaration }, fields: [], offer: `${peer}/capable`, point: target,
       ownerGeneration: 'owner-generation', contributorGeneration: 'peer-generation', viewExports: Object.freeze(['capable']), featureExports: Object.freeze([]) });
     const authority = { current: () => true, point: () => [] } as unknown as Loader[0];
-    for (const binding of [asks({ requestRead: true }), asks({}, 'inventory/rows@1')]) {
+    for (const binding of [asks({ linked: { kinds: ['widgets'] } })]) {
       const demand = { binding, signal: new AbortController().signal } as unknown as Loader[1];
       await expect(loadExtensionBody(authority, demand, 'sidebar')).rejects.toThrow();
     }

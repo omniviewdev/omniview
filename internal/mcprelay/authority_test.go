@@ -21,7 +21,7 @@ func authorityFixture(t *testing.T) (*Authority, Config, ToolInfo, context.Conte
 	a := NewAuthority()
 	cfg := DefaultConfig("shared-secret")
 	cfg.Enabled = true
-	cfg.Global.Preset = PresetAll
+	cfg.Global.Preset = actions.PresetAll
 	tool := ToolInfo{MCPName: "plugin_custom", PluginID: "plugin", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
 	a.UpdatePolicy(cfg)
 	a.UpdateCatalog([]ToolInfo{tool})
@@ -52,15 +52,15 @@ func TestResourceGroupStartupAdmissionIsScopedAndRevocable(t *testing.T) {
 		require.Error(t, err)
 		_, err = boundary.Admit(callCtx, "resource.StartConnection", invocation.Target{Provider: "other", Connection: "cluster-a"})
 		require.Error(t, err)
-		actions := invocation.Target{Provider: tool.PluginID, Connection: "cluster-a", ResourceType: "pods", Scope: map[string]string{"resource-scope": "null", "authority": ""}}
-		_, err = boundary.Admit(callCtx, "resource.GetActions", actions)
+		listing := invocation.Target{Provider: tool.PluginID, Connection: "cluster-a", ResourceType: "pods", Scope: map[string]string{"resource-scope": "null", "authority": ""}}
+		_, err = boundary.Admit(callCtx, "resource.GetActions", listing)
 		require.NoError(t, err)
-		actions.Scope["authority"] = "other"
-		_, err = boundary.Admit(callCtx, "resource.GetActions", actions)
+		listing.Scope["authority"] = "other"
+		_, err = boundary.Admit(callCtx, "resource.GetActions", listing)
 		require.Error(t, err)
 		_, err = boundary.Admit(callCtx, "resource.Mutate", start)
 		require.Error(t, err)
-		cfg.Global.Preset = PresetNone
+		cfg.Global.Preset = actions.PresetNone
 		a.UpdatePolicy(cfg)
 		_, err = boundary.Admit(callCtx, "resource.StartConnection", start)
 		require.Error(t, err)
@@ -115,7 +115,7 @@ func TestResourceGroupResolvedToolPolicyAndTarget(t *testing.T) {
 		_, admitErr = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues",
 			invocation.Target{Provider: "alpha", Connection: "cluster-b"})
 		require.Error(t, admitErr, "resolved target must remain exact")
-		cfg.Global.Preset = PresetNone
+		cfg.Global.Preset = actions.PresetNone
 		a.UpdatePolicy(cfg)
 		require.Error(t, a.approveResolvedResource(callCtx), "group policy changes revoke the call")
 		return nil
@@ -380,7 +380,7 @@ func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {
 	go func() { resolved <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
 	request := receiveRelay(t, shown)
 	require.Equal(t, "host-test-session", request.SessionID)
-	cfg.Global.Preset = PresetNone
+	cfg.Global.Preset = actions.PresetNone
 	a.UpdatePolicy(cfg)
 	require.ErrorIs(t, receiveRelay(t, resolved), errConsentCancelled, "revocation must not wait for a late presenter")
 	require.Error(t, a.Approve(bound))
@@ -443,7 +443,7 @@ func TestAuthorityRetirementInvalidatesConsentAndLateResults(t *testing.T) {
 				replacement.Description = "replacement"
 				a.UpdateCatalog([]ToolInfo{replacement})
 			case "policy":
-				cfg.Global.Preset = PresetNone
+				cfg.Global.Preset = actions.PresetNone
 				a.UpdatePolicy(cfg)
 			}
 			require.Error(t, bound.Err())

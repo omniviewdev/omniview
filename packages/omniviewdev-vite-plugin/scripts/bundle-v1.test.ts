@@ -19,13 +19,17 @@ const installed = (name: string, files: Record<string, string>) => {
 
 installed('@wailsio/runtime', { 'index.js': 'export const Call = 1;' });
 installed('@omniviewdev/runtime', {
+  // The host index that the runtime carries: the modules these projects import, and the names they take.
+  'contract/index.json': JSON.stringify({ surfaces: [{ id: 'host/react@19', native: 'react', kind: ['shared-module'] }, { id: 'host/kit@0', native: '@omniviewdev/kit', kind: ['shared-module'] }] }),
+  'contract/snapshots/host__react@19.json': JSON.stringify({ items: [{ key: 'export:useState', since: 0 }] }),
+  'contract/snapshots/host__kit@0.json': JSON.stringify({ items: [{ key: 'export:Text', since: 0 }] }),
   'index.js': '',
   'dist/api.js': 'export const PluginManager = 1;',
   'dist/bindings/service.js': 'export const bound = 2;',
-  'dist/ui/extensions/v1.js': "export { points } from '../../placements-abc.js';",
+  'dist/ui/extensions/v2.js': "export { points } from '../../placements-abc.js';",
   'dist/placements-abc.js': "export const points = ['a-point'];",
 });
-write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.0.0', type: 'module', exports: { '.': './index.js', './ui/extensions/v1': './dist/ui/extensions/v1.js', './*': './*' } }));
+write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.0.0', type: 'module', exports: { '.': './index.js', './ui/extensions/v2': './dist/ui/extensions/v2.js', './*': './*' } }));
 installed('react', { 'index.js': 'export const useState = 1;' });
 installed('@omniviewdev/kit', { 'index.js': 'export const Text = 1;' });
 /** A package that reaches its own files, or another package, by its `imports` field. */
@@ -50,10 +54,10 @@ function project(entry: string | undefined, files: Record<string, string> = {}):
   return root;
 }
 
-async function bundle(root: string, options?: OmniviewBundleV1Options, before: Plugin[] = [], lines: string[] = []) {
+async function bundle(root: string, options?: OmniviewBundleV1Options, before: Plugin[] = [], lines: string[] = [], after: Plugin[] = []) {
   const logger = createLogger('silent');
   logger.info = (message) => void lines.push(message);
-  await build({ root, configFile: false, publicDir: false, customLogger: logger, plugins: [...before, omniviewBundleV1(options)], build: { minify: false, reportCompressedSize: false } });
+  await build({ root, configFile: false, publicDir: false, customLogger: logger, plugins: [...before, omniviewBundleV1(options), ...after], build: { minify: false, reportCompressedSize: false } });
   return path.join(root, 'dist/assets');
 }
 
@@ -129,12 +133,12 @@ for (const [name, use] of [
 }
 
 test('the extension contract is compiled in, with the runtime files it needs', async () => {
-  const assets = await bundle(project(`import { points } from '@omniviewdev/runtime/ui/extensions/v1';\n${page}export const used = points;`));
+  const assets = await bundle(project(`import { points } from '@omniviewdev/runtime/ui/extensions/v2';\n${page}export const used = points;`));
   assert.match(readFileSync(path.join(assets, 'entry.js'), 'utf8'), /a-point/);
 });
 
 test('a `#` name that lands on the extension contract compiles it in, as the name itself does', async () => {
-  const root = project(`import { points } from '#contract';\n${page}export const used = points;`, ownImports({ '#contract': '@omniviewdev/runtime/ui/extensions/v1' }));
+  const root = project(`import { points } from '#contract';\n${page}export const used = points;`, ownImports({ '#contract': '@omniviewdev/runtime/ui/extensions/v2' }));
   assert.match(readFileSync(path.join(await bundle(root), 'entry.js'), 'utf8'), /a-point/);
 });
 
@@ -181,15 +185,74 @@ for (const name of ['react', 'react-dom', 'react/jsx-runtime', '@omniviewdev/kit
   });
 }
 
-test('another plugin id builds the page and no extensions.v1.json, and says so once', async () => {
+test('another plugin id builds the page and no extensions.v2.json, and says so once', async () => {
   // A descriptor that does not compile: the build succeeds only when it is skipped.
   const files = { 'src/extension.ts': 'this is not a descriptor' };
   await assert.rejects(bundle(project(page, files), { pluginId: 'acme' }), 'the plugin\'s own id compiles the descriptor');
   const lines: string[] = [];
   const assets = await bundle(project(page, files), { pluginId: 'other' }, [], lines);
   assert.deepEqual(readdirSync(assets), ['entry.js']);
-  assert.equal(existsSync(path.join(assets, 'extensions.v1.json')), false);
-  assert.deepEqual(lines.filter((line) => line.includes('other')), ['[omniview] no extensions.v1.json: the descriptor declares plugin "acme" and this build is for "other"']);
+  assert.equal(existsSync(path.join(assets, 'extensions.v2.json')), false);
+  assert.deepEqual(lines.filter((line) => line.includes('other')), ['[omniview] no extensions.v2.json: the descriptor declares plugin "acme" and this build is for "other"']);
+});
+
+/** Runs `run` with the output directory that the host's managed build owns. */
+async function ownedOutput(output: string, run: () => Promise<void>) {
+  const before = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY;
+  process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = output;
+  try {
+    await run();
+  } finally {
+    if (before === undefined) delete process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY;
+    else process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = before;
+  }
+}
+
+test('a project with a page only builds into the output directory the host owns', async () => {
+  const root = project(page);
+  const output = path.join(root, '../owned output');
+  await ownedOutput(output, async () => {
+    await bundle(root);
+  });
+  assert.deepEqual(readdirSync(path.join(output, 'assets')), ['entry.js']);
+  assert.ok(existsSync(path.join(output, 'ui-facts.json')), 'the facts follow the build');
+  assert.ok(!existsSync(path.join(root, 'dist')));
+});
+
+test('a project with a page only that names another output directory is refused under an owned one', async () => {
+  const root = project(page);
+  await ownedOutput(path.join(root, '../owned'), async () => {
+    await assert.rejects(build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [omniviewBundleV1()], build: { outDir: 'elsewhere' } }), /conflicts with controlled workspace output/);
+  });
+});
+
+/** A later plugin of the project's that names an output directory in its own `config`. */
+const names = (outDir: string): Plugin => ({ name: 'later', config: () => ({ build: { outDir } }) });
+
+test('a later plugin of the project does not take the build out of the owned directory', async () => {
+  const root = project(page);
+  const output = path.join(root, '../owned output');
+  await ownedOutput(output, async () => {
+    await bundle(root, undefined, [], [], [names('dist')]);
+  });
+  assert.deepEqual(readdirSync(path.join(output, 'assets')), ['entry.js']);
+  assert.ok(!existsSync(path.join(root, 'dist')));
+});
+
+test('a later plugin that names another output directory is refused under an owned one', async () => {
+  const root = project(page);
+  await ownedOutput(path.join(root, '../owned'), async () => {
+    await assert.rejects(bundle(root, undefined, [], [], [names('elsewhere')]), /conflicts with controlled workspace output/);
+  });
+});
+
+test('the page build of a dev server keeps its own directory', async () => {
+  const root = project(page);
+  const own = path.join(root, '../dev page');
+  await ownedOutput(path.join(root, '../owned'), async () => {
+    await build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [omniviewBundleV1(), { name: 'omniview-dev-page-build' }], build: { outDir: own, minify: false } });
+  });
+  assert.deepEqual(readdirSync(path.join(own, 'assets')), ['entry.js']);
 });
 
 test('the dev server serves a page built by the helper', async () => {

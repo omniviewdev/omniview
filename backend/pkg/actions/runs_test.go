@@ -560,12 +560,6 @@ func TestActionAffectedSurvivesLiveCancellation(t *testing.T) {
 
 type preparedAffectedTestProvider struct{ *bulkTestProvider }
 
-func (p preparedAffectedTestProvider) Features(ctx context.Context) (resource.FeatureSet, error) {
-	features, err := p.bulkTestProvider.Features(ctx)
-	features.Traits = append(features.Traits, resource.FeaturePreparedActions)
-	return features, err
-}
-
 func (preparedAffectedTestProvider) StreamAction(context.Context, resource.ActionRequest, chan<- actionStreamEvent) error {
 	return errors.New("prepared action dispatched through the ordinary stream")
 }
@@ -813,7 +807,7 @@ type pendingGateRecorder struct {
 	gate     <-chan struct{}
 }
 
-func (r pendingGateRecorder) Begin(ctx context.Context, plugin string, input resource.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error) {
+func (r pendingGateRecorder) Begin(ctx context.Context, plugin string, input resource.ActionRequest, presentation *resource.ActivityPresentation, parentID string) (Recording, error) {
 	record, err := r.Recorder.Begin(ctx, plugin, input, presentation, parentID)
 	if err != nil {
 		return nil, err

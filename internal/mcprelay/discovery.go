@@ -101,6 +101,8 @@ func (r *Relay) connectionStates(ctx context.Context, pluginID string) (map[stri
 
 // readConnections reads the connections of the host into inventory, which is complete until a read fails. A failure of
 // the states that may pass is marked, so that the catalog keeps the last readiness once for the profiles still listed.
+// The policy decides by the ids that were listed from here on, before the catalog is made of them (id_view.go); a list
+// that could not be read leaves the ids of the last one that could.
 func (r *Relay) readConnections(ctx context.Context, inventory *toolcatalog.Inventory) {
 	inventory.Complete = false
 	profiles, err := r.connections.ListAllConnections(ctx)
@@ -108,6 +110,7 @@ func (r *Relay) readConnections(ctx context.Context, inventory *toolcatalog.Inve
 		return // no current profiles against which to check old IDs
 	}
 	inventory.Configured = configuredIDs(profiles)
+	r.takeView(viewOf(inventory.Configured))
 	states, err := r.connectionStates(ctx, "")
 	if err == nil {
 		inventory.Connected = connectedIDs(states)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func testService(t *testing.T) (*Service, *appstate.ScopedRoot) {
@@ -27,7 +28,7 @@ func testService(t *testing.T) (*Service, *appstate.ScopedRoot) {
 }
 
 func taskSpec(title string) sdk.Spec {
-	return sdk.Spec{Presentation: sdk.Presentation{Title: title}}
+	return sdk.Spec{Presentation: resourcev2.ActivityPresentation{Title: title}}
 }
 
 func mustRecord(t *testing.T, r sdk.Record, err error) sdk.Record {

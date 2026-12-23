@@ -1,0 +1,236 @@
+package problems
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"maps"
+	"slices"
+	"strconv"
+	"time"
+)
+
+// Category is where the snoozes are kept in the settings database.
+const Category = "problems-v1"
+
+// maxSnoozes bounds what is kept: past it the oldest goes.
+const maxSnoozes = 1000
+
+// Database is what the registry uses of the settings database.
+type Database interface {
+	LoadCategory(categoryID string) (map[string]any, error)
+	SaveCategory(categoryID string, values map[string]any) error
+}
+
+// The errors of a snooze. Their texts are fixed.
+var (
+	ErrNoRecord = errors.New("there is no such problem")
+	ErrNotSaved = errors.New("the snooze could not be saved")
+)
+
+// snooze is one record that a person does not want to see for a while.
+type snooze struct {
+	// until is when it ends, or zero for one that ends when the record says something else.
+	until       time.Time
+	fingerprint string
+	// plugin and connection are of what was snoozed, so that a removed connection leaves none.
+	plugin, connection string
+	// taken is its age: when it was taken, in nanoseconds, and after every one before it.
+	taken int64
+}
+
+func (s snooze) holds(fingerprint string, now time.Time) bool {
+	if !s.until.IsZero() {
+		return s.until.After(now)
+	}
+	return s.fingerprint == fingerprint
+}
+
+// Snooze hides one record until a time, or, with a zero time, until its sentence, severity or evidence changes. It is in
+// force also where it cannot be saved.
+func (r *Registry) Snooze(source Source, key string, until time.Time) error {
+	id := identity{source, key}
+	found := false
+	err := r.mutate(func(now time.Time) bool {
+		it := r.sources[source][key]
+		if it == nil {
+			return false
+		}
+		found = true
+		r.taken = max(r.taken+1, now.UnixNano())
+		of := it.said.Subject
+		r.snoozes[id] = snooze{
+			until: until.Round(0), fingerprint: it.fingerprint, plugin: cmp.Or(of.Plugin, source.Plugin),
+			connection: cmp.Or(of.Connection, source.Connection), taken: r.taken,
+		}
+		r.moved[id] = true
+		// One whose end has passed already is no snooze, and takes no place under the bound.
+		r.settle(now)
+		r.trim()
+		return true
+	})
+	if !found {
+		return ErrNoRecord
+	}
+	return err
+}
+
+// trim drops the oldest snoozes past the bound. mu is held.
+func (r *Registry) trim() {
+	over := len(r.snoozes) - r.kept
+	if over <= 0 {
+		return
+	}
+	oldest := slices.SortedFunc(maps.Keys(r.snoozes), func(a, b identity) int {
+		return cmp.Compare(r.snoozes[a].taken, r.snoozes[b].taken)
+	})
+	for _, id := range oldest[:over] {
+		delete(r.snoozes, id)
+		r.moved[id] = true
+	}
+}
+
+// Unsnooze ends the snooze of one record. It is in force once saved.
+func (r *Registry) Unsnooze(source Source, key string) error {
+	err := r.unsnooze(identity{source, key})
+	r.deliver()
+	return err
+}
+
+// unsnooze is the one writer from the write to the change in memory, so that no other writes the removed one back.
+func (r *Registry) unsnooze(id identity) error {
+	r.writing.Lock()
+	defer r.writing.Unlock()
+	r.mu.Lock()
+	held, ok := r.snoozes[id]
+	values := r.encode()
+	closed := r.closed
+	r.mu.Unlock()
+	if !ok || closed {
+		return nil
+	}
+	delete(values, id.name())
+	if err := r.write(values); err != nil {
+		return err
+	}
+	ended := r.apply(func(time.Time) bool {
+		// One that was taken while this was written stands.
+		if now, still := r.snoozes[id]; still && now.taken == held.taken {
+			delete(r.snoozes, id)
+			r.moved[id] = true
+		}
+		return false
+	})
+	if !ended {
+		return nil
+	}
+	// Another ended meanwhile: it is written too.
+	r.mu.Lock()
+	values = r.encode()
+	r.mu.Unlock()
+	return r.write(values)
+}
+
+// Forget drops the snoozes of what was about a connection that was removed.
+func (r *Registry) Forget(plugin, connection string) error {
+	return r.mutate(func(time.Time) bool {
+		for id, held := range r.snoozes {
+			if held.plugin == plugin && held.connection == connection {
+				delete(r.snoozes, id)
+				r.moved[id] = true
+			}
+		}
+		return true
+	})
+}
+
+// name is the key of a snooze in the category: the parts as a list, so that no two records spell one key.
+func (i identity) name() string {
+	// A list of texts always encodes.
+	out, _ := json.Marshal([]string{i.source.Name, i.source.Plugin, i.source.Connection, i.source.Window, i.key})
+	return string(out)
+}
+
+// encode is the category as it is to be saved. mu is held.
+func (r *Registry) encode() map[string]any {
+	out := make(map[string]any, len(r.snoozes))
+	for id, held := range r.snoozes {
+		until := ""
+		if !held.until.IsZero() {
+			until = held.until.UTC().Format(time.RFC3339Nano)
+		}
+		out[id.name()] = map[string]any{
+			"until": until, "fingerprint": held.fingerprint, "plugin": held.plugin, "connection": held.connection,
+			"taken": strconv.FormatInt(held.taken, 10),
+		}
+	}
+	return out
+}
+
+// load reads what was kept, the newest where there is more than the bound. A database that cannot be read is never
+// written, so that what it holds is not lost.
+func (r *Registry) load() {
+	if r.db == nil {
+		return
+	}
+	stored, err := r.db.LoadCategory(Category)
+	if err != nil {
+		r.down = true
+		return
+	}
+	for name, raw := range stored {
+		var parts []string
+		value, ok := raw.(map[string]any)
+		if !ok || json.Unmarshal([]byte(name), &parts) != nil || len(parts) != 5 {
+			continue
+		}
+		text := func(field string) string {
+			out, _ := value[field].(string)
+			return out
+		}
+		var until time.Time
+		if written := text("until"); written != "" {
+			if until, err = time.Parse(time.RFC3339Nano, written); err != nil {
+				continue
+			}
+		}
+		// One whose end has passed takes no place under the bound.
+		if !until.IsZero() && !until.After(r.now()) {
+			continue
+		}
+		taken, _ := strconv.ParseInt(text("taken"), 10, 64)
+		id := identity{Source{Name: parts[0], Plugin: parts[1], Connection: parts[2], Window: parts[3]}, parts[4]}
+		r.snoozes[id] = snooze{
+			until: until, fingerprint: text("fingerprint"), plugin: text("plugin"), connection: text("connection"), taken: taken,
+		}
+		r.taken = max(r.taken, taken)
+	}
+	r.trim()
+	clear(r.moved)
+	// What has ended since is settled by the first change, and a time that ends before one is waited for.
+	r.arm(r.nextDue())
+}
+
+// save writes the snoozes as they are in force now.
+func (r *Registry) save() error {
+	r.writing.Lock()
+	defer r.writing.Unlock()
+	r.mu.Lock()
+	values := r.encode()
+	r.mu.Unlock()
+	return r.write(values)
+}
+
+// write is held by the one writer.
+func (r *Registry) write(values map[string]any) error {
+	switch {
+	case r.db == nil:
+		return nil
+	case r.down:
+		return ErrNotSaved
+	}
+	if err := r.db.SaveCategory(Category, values); err != nil {
+		return ErrNotSaved
+	}
+	return nil
+}

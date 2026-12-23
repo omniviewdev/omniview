@@ -17,6 +17,7 @@ type candidate struct {
 	entry *Entry
 	// connections are the sorted, cut connections of the entry, and more counts those the limit left out.
 	connections []string
+	offline     []string
 	more        int
 	// family is the position of the host family that declares a host tool.
 	family int
@@ -56,8 +57,42 @@ func (f *firstIDs) sorted() []string {
 type part struct {
 	entries []*Entry
 	omitted int
+	// gaps is what is missing of the plugin.
+	gaps gapSet
 	// offered is, for the host's part only, the offering of each tool that one family can run.
 	offered map[offering]offer
+}
+
+// gapSet is what is missing, each gap once with all that it is of.
+type gapSet map[Gap]Missing
+
+func (s *gapSet) add(gap Gap, missing Missing) {
+	if *s == nil {
+		*s = gapSet{}
+	}
+	(*s)[gap] |= missing
+}
+
+// leftOut adds an entry that has no place in the index, on each connection that it runs on.
+func (s *gapSet) leftOut(entry *Entry) {
+	gap := Gap{Plugin: entry.Plugin, Owner: entry.Owner, Connection: "", Type: ""}
+	if entry.Resource != nil {
+		gap.Type = entry.Resource.Type
+	}
+	missing := MissingEntries
+	if entry.Lane == LaneAction {
+		missing |= MissingActions
+	}
+	if len(entry.Connections) == 0 && len(entry.offline) == 0 {
+		s.add(gap, missing)
+		return
+	}
+	for _, connections := range [...][]string{entry.Connections, entry.offline} {
+		for _, connection := range connections {
+			gap.Connection = connection
+			s.add(gap, missing)
+		}
+	}
 }
 
 // offering is one tool as a family declares it.
@@ -74,6 +109,7 @@ type declared struct {
 	descriptor  *sdkaction.Descriptor
 	lane        Lane
 	connections []string
+	offline     []string
 	more        int
 }
 
@@ -81,12 +117,13 @@ type declared struct {
 type selection struct {
 	actions []declared
 	omitted int
+	gaps    gapSet
 }
 
 // within is at most limit of the declarations that each yields, the first by id. Declarations of one id claim one name and
 // are judged against each other, so an id is kept with all of its declarations or with none. It passes over them at most
-// four times and holds no more than about twice limit ids to choose by.
-func within(limit int, each func(yield func(declared))) selection {
+// four times and holds no more than about twice limit ids to choose by. leftOut, where set, is given each of the others.
+func within(limit int, each func(yield func(declared)), leftOut func(declared)) selection {
 	total := 0
 	each(func(declared) { total++ })
 	below := ""
@@ -97,9 +134,11 @@ func within(limit int, each func(yield func(declared))) selection {
 	each(func(d declared) {
 		if total <= limit || d.descriptor.ID < below {
 			out = append(out, d)
+		} else if leftOut != nil {
+			leftOut(d)
 		}
 	})
-	return selection{actions: out, omitted: total - len(out)}
+	return selection{actions: out, omitted: total - len(out), gaps: nil}
 }
 
 // firstLeftOut is the first id whose declarations, with those of the ids before it, are more than limit.
@@ -156,10 +195,13 @@ func pluginPart(plugin string, read selection, previous []*Entry, maxConnections
 			refused[entry.mcpName] = true
 		}
 		claims[entry.mcpName] = id
-		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections, more: actions[i].more, family: 0})
+		candidates = append(candidates, candidate{
+			id: id, entry: entry, connections: actions[i].connections,
+			offline: actions[i].offline, more: actions[i].more, family: 0,
+		})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return refused[c.entry.mcpName] })
-	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted, offered: nil}
+	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted, gaps: read.gaps, offered: nil}
 }
 
 // hostEntry is the entry of one eligible tool of a family, or nil when nothing can run it: the published one when the tool
@@ -200,7 +242,7 @@ func hostPart(families []Family, previous part, l limits, generation uint64) par
 			}
 			if entry := hostEntry(family.ID, tool, digest, previous.entries); entry != nil {
 				claims[entry.mcpName]++
-				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0, family: position})
+				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, offline: nil, more: 0, family: position})
 			}
 		}
 	}
@@ -216,11 +258,15 @@ func hostPart(families []Family, previous part, l limits, generation uint64) par
 		offered[key] = kept
 	}
 	var omitted int
+	var gaps gapSet
 	if len(candidates) > l.perPlugin {
 		slices.SortFunc(candidates, func(a, b candidate) int { return cmp.Compare(a.id, b.id) })
+		for _, c := range candidates[l.perPlugin:] {
+			gaps.leftOut(c.entry)
+		}
 		omitted, candidates = len(candidates)-l.perPlugin, candidates[:l.perPlugin]
 	}
-	return part{entries: merge(candidates, previous.entries, l.connections, generation), omitted: omitted, offered: offered}
+	return part{entries: merge(candidates, previous.entries, l.connections, generation), omitted: omitted, gaps: gaps, offered: offered}
 }
 
 // newEntry is what a descriptor says of an entry of the connection, plugin and host lanes. merge gives it its id, its
@@ -289,7 +335,8 @@ func merge(candidates []candidate, previous []*Entry, maxConnections int, genera
 				name = variantID(id, content.content())
 			}
 			connections, more := joinedConnections(candidates[first:next], maxConnections)
-			entries = append(entries, settle(content, name, connections, more, previous, generation))
+			offline := joinedOffline(candidates[first:next], maxConnections)
+			entries = append(entries, settle(content, name, connections, offline, more, previous, generation))
 			first = next
 		}
 	}
@@ -321,11 +368,26 @@ func joinedConnections(run []candidate, limit int) ([]string, int) {
 	return joined, more + over
 }
 
+// joinedOffline are the connections that are not connected of all the candidates of one entry, sorted, each once, cut to
+// the limit. One candidate's are shared.
+func joinedOffline(run []candidate, limit int) []string {
+	if len(run) == 1 {
+		return run[0].offline
+	}
+	all := firstIDs{limit: limit, kept: nil}
+	for i := range run {
+		for _, connection := range run[i].offline {
+			all.add(connection)
+		}
+	}
+	return all.sorted()
+}
+
 // settle is the entry of content under id on connections: the published one if it says the same, else an object of this
 // generation. A published object is never written.
-func settle(content *Entry, id string, connections []string, more int, previous []*Entry, generation uint64) *Entry {
+func settle(content *Entry, id string, connections, offline []string, more int, previous []*Entry, generation uint64) *Entry {
 	if old := lookup(previous, id); old != nil && old.content() == content.content() && old.MoreConnections == more &&
-		slices.Equal(old.Connections, connections) && sameFacet(old.Resource, content.Resource) {
+		slices.Equal(old.Connections, connections) && slices.Equal(old.offline, offline) && sameFacet(old.Resource, content.Resource) {
 		return old
 	}
 	entry := content
@@ -334,5 +396,7 @@ func settle(content *Entry, id string, connections []string, more int, previous 
 		entry = &changed
 	}
 	entry.ID, entry.Connections, entry.MoreConnections, entry.Generation = id, connections, more, generation
+	entry.offline = offline
+	entry.words = wordsOfEntry(entry)
 	return entry
 }

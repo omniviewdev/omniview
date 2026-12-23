@@ -13,12 +13,16 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/promql/recipe"
 )
 
 const (
 	// maxQuestionLines is the most lines of a question's message. A native dialog does not scroll, so a question that is longer would hide what it asks about: it is
 	// not put, and is a no.
 	maxQuestionLines = 48
+	// spareQuestionLines is the room that a preview of another plugin's subject keeps, for a dialog that breaks a line
+	// elsewhere than [questionColumns].
+	spareQuestionLines = 3
 	// questionColumns is where the host wraps a line of a message. It does not decide where a native dialog breaks one, whose font and width the host does not set: what
 	// a person must see therefore comes before any text of a page or a plugin, and such text holds no space that a line could break at.
 	questionColumns = 44
@@ -179,20 +183,106 @@ func (a *signalsApprover) countNo(plugin string, asked [sha256.Size]byte) {
 // for a question that a dialog cannot show whole.
 func configQuestionText(q hubsignals.ConfigQuestion) (string, string, bool) {
 	title, asks := questionTitle(&q)
+	message, fits := questionMessage(&q, asks)
+	// A preview of another plugin's subject says more than any other question: its expression, which a recipe wrote, is
+	// cut until the rest has room, and the question is refused only when nothing is left to cut.
+	if q.Receiver != nil && (!fits || !withRoom(message)) {
+		message, fits = cutToFit(q, asks, message, fits)
+	}
+	return title, message, fits
+}
+
+// minExpressionBytes is the least of an expression that a question keeps.
+const minExpressionBytes = 40
+
+// withRoom says whether a message leaves the lines that a preview keeps spare.
+func withRoom(message string) bool {
+	return strings.Count(message, "\n") < maxQuestionLines-spareQuestionLines
+}
+
+// cutToFit is the question with the longest cut of its expression that leaves the spare lines, and where none does, the
+// longest that the question fits with. A question that no cut fits is returned as it was given.
+func cutToFit(q hubsignals.ConfigQuestion, asks, message string, fits bool) (string, bool) {
+	at := slices.IndexFunc(q.Details, func(d hubsignals.QuestionDetail) bool { return d.Kind == hubsignals.DetailExpression })
+	if at < 0 || len(q.Details[at].Value.Text) <= minExpressionBytes {
+		return message, fits
+	}
+	shown := q
+	render := func(limit int) (string, bool) {
+		shown.Details = cutExpression(q.Details, limit)
+		return questionMessage(&shown, asks)
+	}
+	whole := len(q.Details[at].Value.Text)
+	for _, enough := range [...]func(string, bool) bool{
+		func(m string, ok bool) bool { return ok && withRoom(m) },
+		func(_ string, ok bool) bool { return ok },
+	} {
+		if !enough(render(minExpressionBytes)) {
+			continue
+		}
+		// A longer cut never takes fewer lines, so the longest that is enough is found by halving.
+		low, high := minExpressionBytes, whole
+		for low < high {
+			if longer := high - (high-low)>>1; enough(render(longer)) {
+				low = longer
+			} else {
+				high = longer - 1
+			}
+		}
+		return render(low)
+	}
+	return message, fits
+}
+
+func questionMessage(q *hubsignals.ConfigQuestion, asks string) (string, bool) {
 	out := &questionLines{lines: nil}
-	out.addf("A page of Omniview asks to %s.", asks)
+	if q.Receiver != nil {
+		// The dialog's title names Omniview, and this question needs its lines.
+		out.addf("A page asks to %s.", asks)
+	} else {
+		out.addf("A page of Omniview asks to %s.", asks)
+	}
 	switch {
 	case q.Binding != nil:
-		writeBinding(out, &q)
+		writeBinding(out, q)
 	case q.Operation == hubsignals.ConfigDelete:
-		writeRemoval(out, &q)
+		writeRemoval(out, q)
 	default:
-		writeQuestion(out, &q)
+		writeQuestion(out, q)
 	}
 	out.addf("")
-	out.addf("Allow this only if you asked for it yourself.")
-	message, fits := out.wrapped()
-	return title, message, fits
+	out.addf("Allow it only if you asked for it yourself.")
+	return out.wrapped()
+}
+
+// cutExpression is the details with the expression held to limit bytes. Its length in all stays, which the line says.
+func cutExpression(details []hubsignals.QuestionDetail, limit int) []hubsignals.QuestionDetail {
+	out := slices.Clone(details)
+	for i := range out {
+		text := &out[i].Value.Text
+		if out[i].Kind != hubsignals.DetailExpression || len(*text) <= limit {
+			continue
+		}
+		end := limit
+		for end > 0 && !utf8.RuneStart((*text)[end]) {
+			end--
+		}
+		*text = (*text)[:end]
+	}
+	return out
+}
+
+// middle is the start and the end of a text that is longer than head and tail, with what is between them left out. The
+// text may be a plugin's, and not UTF-8.
+func middle(text string, head, tail int) string {
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
+	}
+	from := len(text) - tail
+	for from < len(text) && !utf8.RuneStart(text[from]) {
+		from++
+	}
+	return text[:head] + ".." + text[from:]
 }
 
 func questionTitle(q *hubsignals.ConfigQuestion) (string, string) {
@@ -219,6 +309,7 @@ func questionTitle(q *hubsignals.ConfigQuestion) (string, string) {
 // writeBinding says who is told of whose resources: what leaves, before any name, and then each side by its names and ids.
 func writeBinding(out *questionLines, q *hubsignals.ConfigQuestion) {
 	out.addf("If you allow it, the names, kinds and scopes of its resources leave one connection and are told to another plugin, until you remove this sharing.")
+	out.addf("That plugin also runs queries that the plugin of those resources wrote, with the credentials of its own connection.")
 	out.addf("That plugin may pass the names on to its own server, and its answers appear as this connection's signals.")
 	side := func(label string, c hubsignals.NamedConnection) {
 		out.addf("%s: plugin %s", label, quoted(c.PluginName))
@@ -227,14 +318,78 @@ func writeBinding(out *questionLines, q *hubsignals.ConfigQuestion) {
 		out.addf("  its id %s", quoted(c.Connection))
 	}
 	side("Receives the names", q.Binding.Told)
+	writeShared(out, q)
+	side("Whose names", q.Binding.About)
+	writeValues(out, q.Binding)
+}
+
+// writeShared says which datasources are asked once the binding is made: what it ends, and what stays beside it.
+func writeShared(out *questionLines, q *hubsignals.ConfigQuestion) {
+	kept := q.Binding.Kept
 	if q.DatasourceID == "" {
-		out.addf("  Datasource: none named")
+		out.addf("  Datasource: every datasource of that connection")
+		if len(kept) != 0 {
+			out.addf("  These keep the values that they were shared with:")
+		}
 	} else {
 		out.addf("  Datasource: %s", quoted(q.Datasource))
 		out.addf("  its id %s", quoted(q.DatasourceID))
+		if q.Binding.Wide != nil {
+			out.addf("  This ends the sharing of every datasource of that connection.")
+		}
+		if len(kept) == 0 {
+			out.addf("  Only this datasource is asked about this connection's resources.")
+		} else {
+			out.addf("  Only the shared datasources are asked about this connection's resources: this one, and those shared before:")
+		}
 	}
-	out.addf("  The plugin is told whichever datasource it reads.")
-	side("Whose names", q.Binding.About)
+	for _, binding := range kept {
+		if name := q.Binding.Names[binding.Datasource]; name != "" {
+			out.addf("    datasource %s, its id %s", quoted(name), quoted(binding.Datasource))
+			continue
+		}
+		out.addf("    datasource %s", quoted(binding.Datasource))
+	}
+}
+
+// writeValues shows the values of the binding, and against those that held for its datasource before, which are of the
+// binding that it replaces or ends, what is new, changed and removed.
+func writeValues(out *questionLines, q *hubsignals.BindingQuestion) {
+	before := q.Replaces
+	if before == nil {
+		before = q.Wide
+	}
+	var old []hubsignals.BindingValue
+	if before != nil {
+		old = before.Values
+	}
+	if len(q.Values) == 0 && len(old) == 0 {
+		return
+	}
+	named := func(name string) func(hubsignals.BindingValue) bool {
+		return func(v hubsignals.BindingValue) bool { return v.Name == name }
+	}
+	show := func(format, name, value string) {
+		out.addf(format, quoted(name), quoted(value))
+		writeWarning(out, hubsignals.QuestionSetting{Name: name, Value: value, URL: false, URLOrigins: nil, Changed: false})
+	}
+	out.addf("Values that its queries are sent with:")
+	for _, value := range q.Values {
+		switch at := slices.IndexFunc(old, named(value.Name)); {
+		case before != nil && at < 0:
+			show("  %s (new): %s", value.Name, value.Value)
+		case before != nil && old[at].Value != value.Value:
+			show("  %s (changed): %s", value.Name, value.Value)
+			out.addf("    was %s", quoted(old[at].Value))
+		default:
+			show("  %s: %s", value.Name, value.Value)
+		}
+	}
+	for _, value := range old {
+		if !slices.ContainsFunc(q.Values, named(value.Name)) {
+			show("  Removed: %s: %s", value.Name, value.Value)
+		}
+	}
 }
 
 // writeRemoval says which datasource is removed, and nothing that could keep it from being asked: a removal sends nothing.
@@ -260,19 +415,122 @@ func shortened(text string) string {
 func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 	// The connection's own source has no datasource and no settings that are not saved.
 	own := q.DatasourceID == "" && q.Operation != hubsignals.ConfigTest
-	if own {
-		out.addf("The connection's own access is used.")
-	} else {
+	switch {
+	case !own:
 		writeDestinations(out, q)
 		writeCredential(out, q)
+	case q.Receiver != nil:
+		out.addf("The access of the provider's connection is used.")
+	default:
+		out.addf("The connection's own access is used.")
 	}
-	out.addf("Plugin: %s", quoted(q.Plugin))
-	out.addf("Connection: %s", quoted(q.Connection))
+	if q.Receiver != nil && q.Subject != nil {
+		writeCrossing(out, q.Receiver, q.Subject)
+	} else {
+		out.addf("Plugin: %s", quoted(q.Plugin))
+		out.addf("Connection: %s", quoted(q.Connection))
+	}
 	writeDatasource(out, q, own)
 	writeSettings(out, q)
-	for _, detail := range q.Details {
+	subjected := false
+	details := q.Details
+	if q.Receiver != nil {
+		details = writeFromResource(out, writeRecipe(out, details))
+	}
+	for _, detail := range details {
+		// The lines of the subject stand under one heading, so that each has its width for what it names.
+		if detail.Kind == hubsignals.DetailSubject && !subjected {
+			out.addf("Subject:")
+			subjected = true
+		}
+		if q.Receiver != nil && writeOpaque(out, detail) {
+			continue
+		}
 		writeDetail(out, detail)
 	}
+}
+
+// writeRecipe writes the recipe and its evaluator on one line, where the details begin with them, and returns the rest.
+func writeRecipe(out *questionLines, details []hubsignals.QuestionDetail) []hubsignals.QuestionDetail {
+	if len(details) < 2 || details[0].Kind != hubsignals.DetailRecipe || details[1].Kind != hubsignals.DetailEvaluator {
+		return details
+	}
+	out.addf("Recipe: %s, evaluator %s", quoted(details[0].Value.Text), quoted(details[1].Value.Text))
+	return details[2:]
+}
+
+// writeFromResource writes on one line the params whose values are filled from the resource, each with its value, and
+// returns the details that are left, in their order. The line stands where the first of them stood.
+func writeFromResource(out *questionLines, details []hubsignals.QuestionDetail) []hubsignals.QuestionDetail {
+	from := func(d hubsignals.QuestionDetail) bool {
+		return d.Kind == hubsignals.DetailParam && recipe.ReservedInput(d.Value.Text) && d.Value.Bytes == len(d.Value.Text)
+	}
+	first := slices.IndexFunc(details, from)
+	if first < 0 {
+		return details
+	}
+	for _, detail := range details[:first] {
+		writeDetail(out, detail)
+	}
+	var filled []string
+	var rest []hubsignals.QuestionDetail
+	for _, detail := range details[first:] {
+		if from(detail) {
+			filled = append(filled, quoted(detail.Name)+" = "+quoted(detail.Value.Text))
+			continue
+		}
+		rest = append(rest, detail)
+	}
+	out.addf("From the resource: %s", strings.Join(filled, ", "))
+	return rest
+}
+
+// writeCrossing says who gets what when the resource is of another plugin than the one that is asked.
+func writeCrossing(out *questionLines, receiver, subject *hubsignals.NamedConnection) {
+	out.addf("This resource's name and query go to the plugin below, to run on its access.")
+	out.addf("Plugin: %s, id %s", quoted(receiver.PluginName), quoted(receiver.Plugin))
+	writeConnection(out, "The provider's connection: ", receiver)
+	out.addf("Resource of: %s, id %s", quoted(subject.PluginName), quoted(subject.Plugin))
+	writeConnection(out, "  connection ", subject)
+}
+
+const (
+	// maxConnectionNameBytes is the most of a connection's name that a preview of another plugin's subject shows whole,
+	// and the head and tail what it shows of a longer one.
+	maxConnectionNameBytes             = 40
+	connectionNameHead, connectionTail = 12, 20
+	// An incarnation that is an id, of more than shortOpaqueBytes and up to idBytes, is shown by its first and last
+	// idEnd bytes. A longer one is shown whole.
+	shortOpaqueBytes, idBytes, idEnd = 24, 40, 8
+)
+
+// writeConnection names a connection once when its name is its id, and otherwise its name, cut in its middle when it is
+// long, and then its id, which is never cut.
+func writeConnection(out *questionLines, label string, c *hubsignals.NamedConnection) {
+	if c.ConnectionName == c.Connection {
+		out.addf("%s%s", label, quoted(c.Connection))
+		return
+	}
+	if name := c.ConnectionName; len(name) > maxConnectionNameBytes {
+		out.addf("%s%s (cut, %d bytes)", label, quoted(middle(name, connectionNameHead, connectionTail)), len(name))
+	} else {
+		out.addf("%s%s", label, quoted(name))
+	}
+	out.addf("  its id %s", quoted(c.Connection))
+}
+
+// writeOpaque writes the start and the end of the part of a subject that no person reads through, an incarnation that
+// is an id, with its length, and says whether it did.
+func writeOpaque(out *questionLines, detail hubsignals.QuestionDetail) bool {
+	if detail.Kind != hubsignals.DetailSubject || detail.Name != "incarnation" {
+		return false
+	}
+	text := detail.Value.Text
+	if detail.Value.Bytes != len(text) || len(text) <= shortOpaqueBytes || len(text) > idBytes {
+		return false
+	}
+	out.addf("  %s: %s (cut, %d bytes)", quoted(detail.Name), quoted(middle(text, idEnd, idEnd)), len(text))
+	return true
 }
 
 func writeDatasource(out *questionLines, q *hubsignals.ConfigQuestion, own bool) {
@@ -319,7 +577,7 @@ func writeDestinations(out *questionLines, q *hubsignals.ConfigQuestion) {
 		out.addf("No address could be read from the settings, which are below.")
 	// A setting with no address that was read may still name one, as a host name does.
 	case slices.ContainsFunc(q.Settings, func(s hubsignals.QuestionSetting) bool { return !s.URL && len(s.URLOrigins) == 0 }):
-		out.addf("Other settings, below, may also name an address.")
+		out.addf("Other settings may also name an address.")
 	}
 }
 
@@ -395,12 +653,22 @@ func writeCredential(out *questionLines, q *hubsignals.ConfigQuestion) {
 		}
 	}
 	if q.CredentialSlot == "" {
+		// A test of values that are not saved says nothing of a token, which a passed test would be read to.
+		if q.Operation == hubsignals.ConfigTest && q.DatasourceID == "" {
+			out.addf("Credential: none%s. No credential is sent. None is tested.", was)
+			return
+		}
 		out.addf("Credential: none%s. No credential is sent.", was)
 		return
 	}
 	out.addf("Credential slot: %s%s", quoted(q.CredentialSlot), was)
 	if len(q.Origins) == 0 {
-		out.addf("The plugin has this slot pinned to no address: it goes where the settings say.")
+		// A preview of another plugin's subject has no line to spare.
+		if q.Receiver != nil {
+			out.addf("The slot is pinned to no address.")
+		} else {
+			out.addf("The slot is pinned to no address: it goes where the settings say.")
+		}
 		return
 	}
 	out.addf("The plugin says it sends it only to:")
@@ -430,7 +698,7 @@ func writeDetail(out *questionLines, detail hubsignals.QuestionDetail) {
 	case hubsignals.DetailParam:
 		label = "Parameter " + quoted(detail.Name)
 	case hubsignals.DetailSubject:
-		label = "Subject " + quoted(detail.Name)
+		label = "  " + quoted(detail.Name)
 	default:
 		label = quoted(string(detail.Kind))
 	}

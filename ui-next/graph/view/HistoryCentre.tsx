@@ -100,7 +100,7 @@ export function HistoryPanel({ model, state, say, timeZone }: Props & { readonly
       <div className={styles.versions}>
         <VersionList model={model} state={state} timeZone={timeZone} />
       </div>
-      <ActionRuns model={model} actions={state.history.actions} say={say} />
+      <ActionRuns model={model} actions={state.history.actions} request={state.request} say={say} />
     </>
   );
 }

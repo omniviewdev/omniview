@@ -145,6 +145,7 @@ function nativeConsentBuild(): Plugin {
 // worker and gives each file a fresh VM context, so a file still has its own module graph and its own window (https://vitest.dev/guide/improving-performance#test-environments).
 const componentTests = [
   'ui/**/*.{spec,test}.{ts,tsx}',
+  'bench/render/harness/**/*.test.ts',
   'ui-next/**/*.{spec,test}.{ts,tsx}',
   'consent-ui/**/*.{spec,test}.{ts,tsx}',
   'packages/omniviewdev-runtime/src/telemetry/**/*.{spec,test}.{ts,tsx}',
@@ -350,9 +351,9 @@ export default defineConfig({
       '@omniviewdev/runtime/models': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/models.ts'),
       '@omniviewdev/runtime/runtime': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/runtime.ts'),
       '@omniviewdev/runtime/ui/v2': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/v2.ts'),
-      '@omniviewdev/runtime/ui/extensions/v1': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/extensions/v1.ts'),
+      '@omniviewdev/runtime/ui/extensions/v2': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/extensions/v2.ts'),
       '@omniviewdev/runtime/ui/testing': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/testing.ts'),
-      '@omniviewdev/runtime/internal/extensions-v1': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/extensions/wire.ts'),
+      '@omniviewdev/runtime/internal/extensions-v2': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/extensions/wire.ts'),
       '@omniviewdev/runtime/internal/bundle-v1': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/bundle/imports.ts'),
       '@omniviewdev/runtime': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/index.ts'),
     },

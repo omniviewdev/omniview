@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import type { SettingsPagePropsV1, ScopedSettingsV1 } from '@omniviewdev/runtime/ui/extensions/v1';
-import { SETTINGS_PAGE_V1_POINT_ID } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { SettingsPagePropsV1, ScopedSettingsV1 } from '@omniviewdev/runtime/ui/extensions/v2';
+import { SETTINGS_PAGE_V1_POINT_ID } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeForm, schemaOf } from '../../core/fields/testing';
 import type { PageSlotContext } from '../view/slots';

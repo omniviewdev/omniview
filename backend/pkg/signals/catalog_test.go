@@ -157,7 +157,6 @@ func TestCatalogSelectsApplicableClaimsAndQueryUsesTrustedRoute(t *testing.T) {
 		remote := catalogOf(hubtest.Beta, "cpu")
 		remote.Descriptors[0].Source.Native = false
 		remote.Descriptors[0].Source.ConnectionID = "provider-route"
-		remote.Descriptors[0].Recipe = &signals.Recipe{ID: "r", Evaluator: "eval", Expression: "opaque", Params: []signals.RecipeParam{{Name: "p", Value: "value"}}}
 		b.SetCatalog(remote)
 		config := withSources(a, b)
 		h := configured(t, config)
@@ -167,7 +166,6 @@ func TestCatalogSelectsApplicableClaimsAndQueryUsesTrustedRoute(t *testing.T) {
 		require.Equal(t, hubtest.Alpha, cpu.Selected.Provider.Plugin)
 		require.Len(t, cpu.Alternatives, 1)
 		require.Equal(t, hubtest.Beta, cpu.Alternatives[0].Provider.Plugin)
-		require.Nil(t, cpu.Alternatives[0].Descriptor.Recipe)
 		request := catalogRequest(connection)
 		request.Subject.Subject.Reference = nil
 		wide, err := h.Catalog(t.Context(), host(), request)
@@ -186,7 +184,7 @@ func TestCatalogSelectsApplicableClaimsAndQueryUsesTrustedRoute(t *testing.T) {
 		require.Equal(t, "provider-route", q.Connection)
 		require.Equal(t, q.Connection, q.Subjects[0].Subject.Route.Connection)
 		require.NoError(t, q.Validate())
-		require.Equal(t, []signals.Recipe{*remote.Descriptors[0].Recipe}, q.Recipes)
+		require.Empty(t, q.Recipes)
 		require.Equal(t, connection, answer.Frames[0].Meta.Subjects[0].Subject.Route.Connection)
 		require.Equal(t, q.Subjects[0].Subject.Reference, answer.Frames[0].Meta.Subjects[0].Subject.Reference)
 	})

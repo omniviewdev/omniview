@@ -386,7 +386,7 @@ func TestRelayListsToolsPerPolicy(t *testing.T) {
 		require.True(t, tool.Annotations.ReadOnlyHint)
 	}
 
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	require.Contains(t, toolNames(t, session), "kubernetes_delete_resource")
 
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(false)}))
@@ -402,7 +402,7 @@ func TestRelayListsToolsPerPolicy(t *testing.T) {
 	found, err := h.store.LoadMCPRelayConfig(&persisted)
 	require.NoError(t, err)
 	require.True(t, found)
-	require.Equal(t, PresetAll, persisted.Global.Preset)
+	require.Equal(t, actions.PresetAll, persisted.Global.Preset)
 }
 
 func TestRelayListsResourceGroupsForDisconnectedProfile(t *testing.T) {
@@ -506,6 +506,31 @@ func (p *lazyCatalogProvider) Action(ctx context.Context, req resourcev2.ActionR
 		return resourcev2.Value{}, p.actionErr
 	}
 	return p.generatedNativeSource.Action(ctx, req)
+}
+
+func (p *lazyCatalogProvider) ActionPrepared(ctx context.Context, req resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, req)
+}
+
+func (p *lazyCatalogProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	features, err := preparedFeatures(ctx, struct {
+		*lazyCatalogProvider
+		noFeatures
+	}{lazyCatalogProvider: p})
+	if p.unprepared {
+		return withoutPrepared(features, err)
+	}
+	return features, err
+}
+
+// noFeatures beside a provider takes Features out of its method set, so that DetectFeatures reads its interfaces.
+type noFeatures struct{ Features struct{} }
+
+// preparedFeatures is what the interfaces of an undeclared provider say, with the prepared lane.
+func preparedFeatures(ctx context.Context, undeclared resourcev2.Provider) (resourcev2.FeatureSet, error) {
+	features, err := resourcev2.DetectFeatures(ctx, undeclared)
+	features.Traits = append(features.Traits, resourcev2.FeaturePreparedActions)
+	return features, err
 }
 
 func (p *lazyCatalogProvider) completedActions() int {
@@ -614,7 +639,7 @@ func TestRelayNotifiesToolListChanges(t *testing.T) {
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { changed <- struct{}{} },
 	})
 	_ = toolNames(t, session)
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	select {
 	case <-changed:
 	case <-time.After(5 * time.Second):
@@ -629,8 +654,8 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	fake.shown = map[string]string{"kubernetes/prod": "Live", "kubernetes/test": "Staging"}
 	session := h.connect(t, nil)
 
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, PresetReadOnly))
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "test"}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetReadOnly))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "test"}, actions.PresetAll))
 	require.Contains(t, toolNames(t, session), "kubernetes_delete_resource")
 
 	text, isError := callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "prod", "name": "cm"})
@@ -693,7 +718,7 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 	require.Contains(t, listing.Connections[0].EnabledTools, "kubernetes_resource_discover")
 	require.NotContains(t, listing.Connections[0].EnabledTools, "kubernetes_delete_resource")
 
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
 	rediscover(h.relay)
 	text, _ = callText(t, session, "kubernetes_list_connections", nil)
 	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
@@ -823,7 +848,7 @@ func TestRelayHTTPRunsActionsOnTheirRoutesAndPreservesIntegers(t *testing.T) {
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
 	require.NoError(t, relay.loadConfig())
-	require.NoError(t, service.ApplyPreset(settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, service.ApplyPreset(settingsCtx, Scope{}, actions.PresetAll))
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	cleanupRelayListener(t, relay)
 	h := &harness{url: service.GetStatus().Endpoint, token: relayToken(relay)}
@@ -832,7 +857,7 @@ func TestRelayHTTPRunsActionsOnTheirRoutesAndPreservesIntegers(t *testing.T) {
 		t.Run(scope, func(t *testing.T) {
 			args := map[string]any{"value": json.Number("9007199254740993")}
 			if scope == "connection" {
-				args[connectionIDArg] = "prod"
+				args[actions.MCPConnectionID] = "prod"
 			}
 			text, failed := callTextWithConsent(t, presenter, session, "arithmetic_"+scope+"_next", args, true)
 			require.False(t, failed, text)
@@ -965,7 +990,7 @@ func TestBuiltinFencesResultAfterPolicyRevocation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("builtin did not enter native listing")
 	}
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
 	unblock()
 	select {
 	case got := <-done:
@@ -1346,7 +1371,7 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 
 	// The connections another plugin borrows say the names too, though the owner gives the plugin's backend the source's.
 	cfg := DefaultConfig("test-token")
-	cfg.Global.Preset = PresetAll
+	cfg.Global.Preset = actions.PresetAll
 	tool := ToolInfo{MCPName: "flux_status", PluginID: "flux", PluginName: "Flux", Name: "status", Scope: ScopeConnection, ConnectionOwner: "kubernetes", Status: StatusOK}
 	lending := &fakeConnections{shown: fake.shown, plugins: []string{"flux", "kubernetes"}, connections: fake.connections}
 	relay := &Relay{cfg: cfg, catalog: []ToolInfo{tool}, connections: lending, registered: map[string]bool{"flux_status": true},
@@ -1354,7 +1379,7 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	relay.borrowedConnections = func(context.Context, string, string, bool) ([]sdktypes.Connection, error) {
 		return []sdktypes.Connection{{ID: "prod", Name: "Production"}}, nil
 	}
-	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "prod"}, AccessAllowed))
+	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "prod"}, actions.AccessAllowed))
 	result, err := relay.listConnections(context.Background(), &cfg, ToolInfo{PluginID: "flux"})
 	require.NoError(t, err)
 	payload, ok := result.StructuredContent.(json.RawMessage)
@@ -1401,11 +1426,11 @@ func TestRelayDenialOfABlockedConnectionNamesOnlyTheIDTheClientGave(t *testing.T
 		return []sdktypes.Connection{{ID: "prod", Name: "kind-prod"}, {ID: "test", Name: "kind-test"}}, nil
 	}
 	h.relay.mu.Lock()
-	h.relay.cfg.Global.Preset = PresetAll
+	h.relay.cfg.Global.Preset = actions.PresetAll
 	h.relay.mu.Unlock()
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "kubernetes", "prod", AccessBlocked))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "kubernetes", "test", AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "kubernetes", "prod", actions.AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "kubernetes", "test", actions.AccessAllowed))
 	rediscover(h.relay)
 	session := h.connect(t, nil)
 

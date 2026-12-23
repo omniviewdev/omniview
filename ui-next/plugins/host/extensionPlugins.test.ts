@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 
@@ -6,15 +6,15 @@ import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource } from '
 
 const point = 'owner/tabs';
 const locator = { package: '@unit/points', version: '1.2.0', export: 'tabs' };
-const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string', tag: 'string' }, optional: ['tag'], read: { id: 'owner/rows@1', row: { title: 'string' } } } as const;
+const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string', tag: 'string' }, optional: ['tag'] } as const;
 const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: locator } as const satisfies ExtensionPoint;
-const offer = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'], requestRead: true } as const satisfies ExtensionOffer;
+const offer = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
 const second = { ...definition, id: 'more', label: 'More', requests: ['kind', 'tag'] } as const satisfies ExtensionOffer;
 const edge: ExtensionEdge = { offer: 'detail', target: point };
 
 type Named = Partial<Pick<ExtensionSource, 'name' | 'version' | 'ordinaryReady' | 'generation' | 'dev'>>;
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], named: Named = {}): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
   return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, ...named };
 }
 
@@ -38,15 +38,15 @@ describe('what a plugin declares and adds', () => {
     await a.replaceSources([owner, peerMore('one', '0.4.0')]);
     expect(a.extensions('owner')).toEqual({
       version: '2.0.0',
-      points: [{ point, label: 'Detail tabs', placement: 'detail-tab', kind: 'view', protocol: 'owner/item@1', fields: ['kind', 'tag'], read: 'owner/rows@1' }],
+      points: [{ point, label: 'Detail tabs', placement: 'detail-tab', kind: 'view', protocol: 'owner/item@1', fields: ['kind', 'tag'] }],
       offers: [],
     });
     expect(a.extensions('peer')).toEqual({
       version: '0.4.0',
       points: [],
       offers: [
-        { key: `${point}|peer/detail`, offer: 'peer/detail', label: 'Detail', kind: 'view', target: point, requests: ['kind'], read: true, when: '', ownerName: 'Owner', pointLabel: 'Detail tabs', readId: 'owner/rows@1' },
-        { key: `${point}|peer/more`, offer: 'peer/more', label: 'More', kind: 'view', target: point, requests: ['kind', 'tag'], read: false, when: 'kind equals item', ownerName: 'Owner', pointLabel: 'Detail tabs' },
+        { key: `${point}|peer/detail`, offer: 'peer/detail', label: 'Detail', kind: 'view', target: point, requests: ['kind'], when: '', ownerName: 'Owner', pointLabel: 'Detail tabs' },
+        { key: `${point}|peer/more`, offer: 'peer/more', label: 'More', kind: 'view', target: point, requests: ['kind', 'tag'], when: 'kind equals item', ownerName: 'Owner', pointLabel: 'Detail tabs' },
       ],
     });
     a.dispose();
@@ -83,9 +83,9 @@ describe('what a plugin declares and adds', () => {
 describe('why a plugin has nothing to say', () => {
   it('says that its manifest was refused, with the host’s sentence, and that it is installed and not running, and nothing for a plugin that has none or is not known', async () => {
     const a = new ExtensionAuthority();
-    await a.replaceSources([owner, { ...source('broken', [], [], [], { name: 'Broken' }), error: 'extensions.v1.json could not be read.' }]);
+    await a.replaceSources([owner, { ...source('broken', [], [], [], { name: 'Broken' }), error: 'extensions.v2.json could not be read.' }]);
     a.setNotRunning([{ id: 'sleepy', name: 'Sleepy', sentence: 'Not running, so nothing of its extensions is read.' }]);
-    expect(a.absence('broken')).toBe('Its extension manifest was refused: extensions.v1.json could not be read.');
+    expect(a.absence('broken')).toBe('Its extension manifest was refused: extensions.v2.json could not be read.');
     expect(a.absence('sleepy')).toBe('Not running, so nothing of its extensions is read.');
     expect(a.absence('owner')).toBeUndefined();
     expect(a.absence('nobody')).toBeUndefined();

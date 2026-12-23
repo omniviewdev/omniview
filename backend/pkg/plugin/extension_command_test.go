@@ -14,7 +14,7 @@ import (
 )
 
 const commandOwnerManifest = `{
-  "schemaVersion":1,"id":"owner",
+  "schemaVersion":2,"id":"owner",
   "points":[
     {"id":"tasks","label":"Tasks","kind":"menu","placement":"context-menu","protocol":"owner/task@1","fields":{"tags":"list","rank":"number","area":"string"},"optional":["area"],"contract":{"package":"@fixture/owner","version":"1.0.0","export":"tasks"}},
     {"id":"other","label":"Other tasks","kind":"menu","placement":"context-menu","protocol":"owner/task@1","fields":{"tags":"list","rank":"number","area":"string"},"optional":["area"],"contract":{"package":"@fixture/owner","version":"1.0.0","export":"other"}}
@@ -22,7 +22,7 @@ const commandOwnerManifest = `{
 }`
 
 const commandContributorManifest = `{
-  "schemaVersion":1,"id":"peer","points":[],
+  "schemaVersion":2,"id":"peer","points":[],
   "offers":[
     {"id":"purge","label":"Purge task","kind":"menu","protocol":"owner/task@1","fields":{"area":"string","rank":"number","tags":"list"},"optional":["area"],"requests":["rank","tags"],"action":{"kind":"command","confirm":{"title":"Purge task?","body":"This removes queued work.","verb":"Purge","destructive":true}}},
     {"id":"probe","label":"Probe task","kind":"menu","protocol":"owner/task@1","fields":{"area":"string","rank":"number","tags":"list"},"optional":["area"],"requests":[],"action":{"kind":"command"}}
@@ -127,7 +127,7 @@ func hostCommandPlugin(t *testing.T, entry extplace.Entry, change func(offer map
 		change(offer)
 	}
 	point := extplace.HostOwner + "/" + entry.HostPoint.ID
-	manifest, err := json.Marshal(map[string]any{"schemaVersion": 1, "id": "peer", "points": []any{}, "offers": []any{offer}, "bindings": []any{map[string]any{"offer": "sweep", "target": point}}})
+	manifest, err := json.Marshal(map[string]any{"schemaVersion": 2, "id": "peer", "points": []any{}, "offers": []any{offer}, "bindings": []any{map[string]any{"offer": "sweep", "target": point}}})
 	require.NoError(t, err)
 	pm := newTestManager(t)
 	life, cancel := context.WithCancel(context.Background())

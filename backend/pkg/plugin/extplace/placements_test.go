@@ -11,7 +11,7 @@ import (
 )
 
 // catalogueFile is the path of the one data file the table is generated from, as the tests of this package read it.
-const catalogueFile = "../../../../packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json"
+const catalogueFile = "../../../../packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json"
 
 type documentMember struct {
 	Type       string `json:"type"`
@@ -35,7 +35,7 @@ type documentEntry struct {
 		Members map[string]documentMember `json:"members"`
 	} `json:"result"`
 	Actions []string `json:"actions"`
-	Read    *bool    `json:"read"`
+	Linked  *bool    `json:"linked"`
 	Scoped  *bool    `json:"scoped"`
 	Caps    struct {
 		Surface     int `json:"surface"`
@@ -67,13 +67,13 @@ func readDocument(t *testing.T) catalogueDocument {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	require.NoError(t, decoder.Decode(&decoded))
-	require.Equal(t, 1, decoded.SchemaVersion)
+	require.Equal(t, 2, decoded.SchemaVersion)
 	return decoded
 }
 
 // The catalogue file is the one source of the placements: placements_gen.go is written from it by scripts/gen-placements.mjs. A placement
 // added to the file, or a limit changed in it, without regenerating leaves the table behind, and this test fails. So does a placement
-// that was added without the facts of what its offers may carry (actions), whether they may ask for a read (read) and whether an outlet
+// that was added without the facts of what its offers may carry (actions), whether they may read links (linked) and whether an outlet
 // there has a scope key (scoped): a member the file lacks decodes to nothing here, and nothing is not a fact. A host point is held to
 // everything it has besides: the protocol it publishes, the facts it supplies and which of them may be absent, and the result it validates.
 func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
@@ -85,10 +85,10 @@ func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
 		require.Equal(t, want.Placement, got.Placement)
 		require.Equal(t, want.Kind, got.Kind, want.Placement)
 		require.NotNil(t, want.Actions, "%s has no actions member", want.Placement)
-		require.NotNil(t, want.Read, "%s has no read member", want.Placement)
+		require.NotNil(t, want.Linked, "%s has no linked member", want.Placement)
 		require.NotNil(t, want.Scoped, "%s has no scoped member", want.Placement)
 		require.Equal(t, want.Actions, got.Actions, want.Placement)
-		require.Equal(t, *want.Read, got.Read, want.Placement)
+		require.Equal(t, *want.Linked, got.Linked, want.Placement)
 		require.Equal(t, *want.Scoped, got.Scoped, want.Placement)
 		// An entry takes the actions the file lists and no other.
 		for _, action := range []string{ActionInfo, ActionOpenView, ActionCommand, ActionAction, "", "Command", "run"} {

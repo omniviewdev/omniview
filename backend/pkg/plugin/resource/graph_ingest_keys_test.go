@@ -471,7 +471,7 @@ func TestIngestKeysTheFeedAndTheHistoryAreToldTheSameFramesOfARecordedType(t *te
 	ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
 	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "", keyedBody(map[string]string{"groups": groupA}), nil))
 	rig.waitFrames(t, "both listed", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 1 })
-	next := ingestObservation(pods, "pod-2", "", keyedBody(map[string]string{"groups": groupB}), nil)
+	next := ingestObservation(pods, "pod-2", "uid-2", keyedBody(map[string]string{"groups": groupB}), nil)
 	gone := sourceTestRecord(pods.request.Target, "pod-1", "").Reference
 	sourceSend(pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
 		{Kind: resourcev2.SourceChangeUpsert, Observation: &next}, {Kind: resourcev2.SourceChangeRemove, Reference: &gone},
@@ -481,7 +481,7 @@ func TestIngestKeysTheFeedAndTheHistoryAreToldTheSameFramesOfARecordedType(t *te
 	require.Eventually(t, func() bool { return len(feed.kinds("pods")) >= 4 }, 10*time.Second, time.Millisecond)
 	assert.Equal(t, []string{"begin", "part", "end", "update"}, feed.kinds("pods")[:4])
 	update := feed.of("pods")[3]
-	assert.Equal(t, []graphextract.KeyMember{{Scope: "", Name: "pod-2", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupB, Relationship: "uses"}}}}, update.members)
+	assert.Equal(t, []graphextract.KeyMember{{Scope: "", Name: "pod-2", Incarnation: "uid-2", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupB, Relationship: "uses"}}}}, update.members)
 	assert.Equal(t, []graphextract.KeyGone{{Scope: "", Name: "pod-1"}}, update.gone)
 	assert.True(t, feed.of("pods")[2].complete, "an exhaustive listing is complete for the feed as it is for the history")
 	assert.Empty(t, feed.of("nodes"), "a type that declares no key tells the feed nothing")

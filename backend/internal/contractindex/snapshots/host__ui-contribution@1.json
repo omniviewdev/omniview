@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 0,
+  "revision": 2,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:55f78dc49ae70109804231990a748dec585aa2b1680c5d41d2dd411faae8a65e",
+  "digest": "sha256:1ae5cdc8d920b3512725f53009b9dba5a94f47fa001a6a2c80ca7c69eeef4a14",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -877,8 +877,8 @@
       "since": 0
     },
     {
-      "key": "member:ContextV1.history",
-      "since": 0
+      "key": "member:ContextV1.graph",
+      "since": 1
     },
     {
       "key": "member:ContextV1.panel",
@@ -1081,8 +1081,8 @@
       "since": 0
     },
     {
-      "key": "member:CustomPageContextV1.history",
-      "since": 0
+      "key": "member:CustomPageContextV1.graph",
+      "since": 1
     },
     {
       "key": "member:CustomPageContextV1.inspector",
@@ -3781,6 +3781,10 @@
       "since": 0
     },
     {
+      "key": "member:LogFeedSnapshotV1.revoked",
+      "since": 2
+    },
+    {
       "key": "member:LogFeedSnapshotV1.sources",
       "since": 0
     },
@@ -3903,6 +3907,10 @@
     {
       "key": "member:LogFeedSummaryV1.total",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.unlisted",
+      "since": 2
     },
     {
       "key": "member:LogFeedSummaryV1.waiting",
@@ -5233,8 +5241,8 @@
       "since": 0
     },
     {
-      "key": "member:SidebarContextV1.history",
-      "since": 0
+      "key": "member:SidebarContextV1.graph",
+      "since": 1
     },
     {
       "key": "member:SidebarContextV1.open",

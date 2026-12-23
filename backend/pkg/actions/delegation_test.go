@@ -492,18 +492,13 @@ func TestAGrantIsLiveForShutdownUntilItsReleaseRan(t *testing.T) {
 	require.Empty(t, grants.live)
 }
 
-// A plugin that did not negotiate prepared dispatch cannot run an action that borrows a connection, so an agent is not offered one
-// and nothing is asked for it. Its other actions are offered as before.
+// A plugin that did not negotiate prepared dispatch cannot run an action, so an agent is offered none of its actions, borrowed or
+// not, and nothing is asked for one.
 func TestAnOwnerActionOfAPluginWithoutPreparedDispatchIsNotOffered(t *testing.T) {
 	r := newBorrowRigWith(t, false)
 	list, _, err := r.hub.ObserveAgentActions(invocation.HostContext(t.Context()), borrowConsumer, resourcev2.AccessRoute{Connection: borrowedRoute1})
 	require.NoError(t, err)
-	ids := make([]string, 0, len(list))
-	for _, d := range list {
-		ids = append(ids, d.ID)
-	}
-	require.Contains(t, ids, "inspect")
-	require.NotContains(t, ids, "borrow")
+	require.Empty(t, list)
 }
 
 // ShutdownActions ends a delegated call that is in flight and no grant is minted once it has begun.

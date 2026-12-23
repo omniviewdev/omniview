@@ -8,7 +8,7 @@ import type { AccessRoute, ResourceReference, ScopeEntry } from './domain';
 //
 // The names: a type of the hub's model is its own name with `Graph` before it (`Node` is `GraphNode`), `GraphWatch…` is the watch's, and `GraphHistory…` is what the history says of itself: what it records and how much it holds, and what a person chose of
 // older details and of clearing it. Two types of the hub's model keep a `GraphHistory…` name for a reason: `GraphHistoryNodeState` (the kit's canvas has a `GraphNodeState` of its own, and a file that draws what it reads takes both) and `GraphHistoryInstant`
-// (a time, as the history writes it, which the types that the `ctx.history` contract shares with this file name too). The names that a plugin's pages have for the other answers are the contract's (`src/ui/history.ts`), which `ctx.graph` replaces.
+// (a time, as the history writes it). A plugin's pages have these names too (`ctx.graph`, `src/ui/graphHost.ts`).
 
 /**
  * A point in time as the host sends it: the number of microseconds since 1970-01-01T00:00:00Z in decimal, as a string.
@@ -704,6 +704,8 @@ export type GraphResource = {
   readonly route: AccessRoute;
   readonly reference: ResourceReference;
   readonly addressKey: string;
+  /** What a caller that reads through handles opens the resource with: the host sets it for a plugin, and for the rows of a contribution. */
+  readonly handle?: string;
 };
 
 /** A population: the resources of one type in one scope. */
@@ -988,7 +990,7 @@ export type GraphVia = {
   readonly with?: GraphViaKey;
 };
 
-/** One connection a watch follows, narrowed to some of its resource types when it names any (`GraphQueryClient.Watch`). */
+/** One connection a watch follows, narrowed to some of its resource types when it names any (a watch of the hub). */
 export type GraphWatchConnection = { readonly pluginID: string; readonly connection: string; readonly types?: readonly string[] };
 
 /** The neighbourhood of one resource, as the typed read of changes follows it. */
@@ -1012,27 +1014,6 @@ export type GraphWatchChanges = { readonly connections?: readonly GraphWatchConn
 
 /** The connection whose recording and record a watch follows. Naming none (both empty) follows every connection the window may read, as the Settings pages do: it never carries data. */
 export type GraphWatchState = { readonly pluginID: string; readonly connection: string };
-
-/** What a window asks the host to tell it of (`GraphQueryClient.Watch`): the changes part, the state part, or both. */
-export type GraphWatchRequest = {
-  /** What the window follows of the graph. Left out by a window that follows the state alone. */
-  readonly changes?: GraphWatchChanges;
-  /** What the window follows of the history of a connection: whether it records and what the host's record says of it. */
-  readonly state?: GraphWatchState;
-  /** The page load that asks: an identifier the page made when it loaded, which every watch of the page carries. The host lets go of the watches of a load together. Required. */
-  readonly load: string;
-  /** The load this one took the place of, when the page knows it. */
-  readonly replaces?: string;
-  /** Continues a watch that ended, or one that another page held: the `cursor` that a delta of a watch of the same changes gave. The watch then begins where that watch left off, and is told at once. Empty for a watch that begins now. */
-  readonly cursor?: string;
-};
-
-/** A watch that was taken: its token, which names it in every later call and proves nothing but who took it, and where it begins. */
-export type GraphWatch = {
-  readonly token: string;
-  /** Where the watch begins: the first read that gives it back reads what changed after it. Empty when the window may read nothing of what the watch follows yet, and then the first delta says that the reach changed. */
-  readonly cursor: string;
-};
 
 /** A key that a resource began to carry or stopped carrying. The value of the key is not told: a window learns that a resource gained or lost a key of a kind, which is enough to read again. */
 export type GraphWatchKeyChange = {
@@ -1101,7 +1082,7 @@ export type GraphWatchReset = {
 export type GraphWatchStateFlags = { readonly recording: boolean; readonly record: boolean };
 
 /**
- * What changed in what a watch follows since the cursor a read was given (`GraphQueryClient.WatchNext`): at most one page, in the reach of the window at the moment of the read. `cursor` is where to read from next, and `more` says that the window
+ * What changed in what a watch follows since the cursor a read was given (a read of a watch): at most one page, in the reach of the window at the moment of the read. `cursor` is where to read from next, and `more` says that the window
  * has another page, which the next read returns. A delta that has a `reset` holds no changes.
  */
 export type GraphWatchDelta = {
@@ -1123,7 +1104,7 @@ export type GraphWatchEndCause = 'room' | 'retired' | 'replaced';
 
 /**
  * What the host tells a window of a watch, with the `resource/graph-watch/changed` event. It carries no data and never will: no instant, no count, no resource and no population. The window reads the delta with
- * `GraphQueryClient.WatchNext`. A flag that is false is left out.
+ * a read of the watch. A flag that is false is left out.
  *
  * A native window is told by its own: the token of the watch and which of its parts have something to read. The page of a browser cannot be addressed, and an event reaches every page: it is told a nudge with nothing in it, no token
  * and no flag, which says only that something a page watches may have changed. Read every watch the page holds with `WatchNext`; a watch that ended answers as an unknown token does.

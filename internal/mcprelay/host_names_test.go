@@ -303,7 +303,7 @@ func TestHostToolsWinOverGeneratedNames(t *testing.T) {
 	descriptor := hostToolOf("inspect", sdkaction.EffectRead).Descriptor
 	descriptor.Scope = sdkaction.ScopeConnection
 	h, hub := actionNameHarness(t, family, plugin, []sdktypes.Connection{{ID: "cluster"}}, descriptor)
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	session := h.connect(t, nil)
 	names := []string{"omniview_dev_list_connections", "omniview_dev_resource_read"}
 	require.ElementsMatch(t, names, toolNames(t, session))
@@ -401,7 +401,7 @@ func TestTheHostsDeleteIsOfferedByNoLane(t *testing.T) {
 			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive), hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead),
 		}}
 		h := hostHarness(t, family, plugins)
-		require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+		require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 		h.relay.resync()
 
 		names := toolNames(t, h.connect(t, nil))

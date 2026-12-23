@@ -1,4 +1,4 @@
-// Package extmanifest is the host's one decoder of a plugin's extensions.v1.json. It holds a manifest to the shape of extensions.v1.schema.json (the members,
+// Package extmanifest is the host's one decoder of a plugin's extensions.v2.json. It holds a manifest to the shape of extensions.v2.schema.json (the members,
 // their types and their bounds, generated into manifest_gen.go) and to the grammar the window's JSON reader holds it to (packages/omniviewdev-runtime/src/ui/
 // extensions/json.ts). It takes no other decision: which members must be there, which words and ids are taken and how declarations refer to each other are the
 // rules of whoever reads the result, and the window's (wire.ts) are the ones an author is told of.
@@ -22,7 +22,7 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return "extensions.v1.json " + e.Path + ": expected " + e.Expected
+	return "extensions.v2.json " + e.Path + ": expected " + e.Expected
 }
 
 // rootPath is the path of the manifest itself.

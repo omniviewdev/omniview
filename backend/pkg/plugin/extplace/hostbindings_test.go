@@ -57,7 +57,7 @@ func manifestAt(t *testing.T, entry Entry, offer map[string]any, binding map[str
 	for member, value := range binding {
 		edge[member] = value
 	}
-	data, err := json.Marshal(map[string]any{"schemaVersion": 1, "id": "peer", "points": []any{}, "offers": []any{want}, "bindings": []any{edge}})
+	data, err := json.Marshal(map[string]any{"schemaVersion": 2, "id": "peer", "points": []any{}, "offers": []any{want}, "bindings": []any{edge}})
 	require.NoError(t, err)
 	return data
 }
@@ -108,7 +108,7 @@ func admittedAt(t *testing.T, entry Entry) {
 func refusedAt(t *testing.T, entry Entry) {
 	t.Helper()
 	own := `offer "cost"`
-	for member, value := range map[string]any{"fields": map[string]any{}, "optional": []any{}, "schema": map[string]any{}, "read": map[string]any{"id": "peer/rows@1"}} {
+	for member, value := range map[string]any{"fields": map[string]any{}, "optional": []any{}, "schema": map[string]any{}, "linked": map[string]any{"kinds": []string{"widgets"}}} {
 		refusedAs(t, manifestAt(t, entry, map[string]any{member: value}, nil), member+" of "+own)
 	}
 	refusedAs(t, manifestAt(t, entry, map[string]any{"requests": []string{"absent"}}, nil), "requests of "+own)
@@ -162,17 +162,17 @@ func TestWhatAPluginDefinesIsKeptFromTheHostAndFromItsOwners(t *testing.T) {
 	for _, entry := range hostPoints(t) {
 		for _, kind := range []string{KindMenu, KindView, KindSection} {
 			offer := `{"id":"tool","label":"Tool","kind":"` + kind + `","protocol":"peer/tools@1","fields":{},"requests":[]}`
-			manifest := `{"schemaVersion":1,"id":"peer","points":[],"offers":[` + offer + `],"bindings":[{"offer":"tool","target":"` + HostOwner + "/" + entry.HostPoint.ID + `"}]}`
+			manifest := `{"schemaVersion":2,"id":"peer","points":[],"offers":[` + offer + `],"bindings":[{"offer":"tool","target":"` + HostOwner + "/" + entry.HostPoint.ID + `"}]}`
 			refusedAs(t, []byte(manifest), `target of the binding of offer "tool"`)
 		}
 		point := `{"id":"bar","label":"Bar","kind":"` + entry.Kind + `","protocol":"` + entry.HostPoint.Protocol + `","placement":"` + entry.Placement + `"}`
-		refusedAs(t, []byte(`{"schemaVersion":1,"id":"peer","points":[`+point+`],"offers":[],"bindings":[]}`), `protocol of point "bar"`)
+		refusedAs(t, []byte(`{"schemaVersion":2,"id":"peer","points":[`+point+`],"offers":[],"bindings":[]}`), `protocol of point "bar"`)
 	}
 	for _, owner := range reservedOwners {
 		point := `{"id":"bar","label":"Bar","protocol":"` + owner + `/mine@1"}`
-		refusedAs(t, []byte(`{"schemaVersion":1,"id":"peer","points":[`+point+`],"offers":[],"bindings":[]}`), `protocol of point "bar"`)
+		refusedAs(t, []byte(`{"schemaVersion":2,"id":"peer","points":[`+point+`],"offers":[],"bindings":[]}`), `protocol of point "bar"`)
 		offer := `{"id":"mine","label":"Mine","kind":"section","protocol":"` + owner + `/mine@1","fields":{},"requests":[]}`
-		refusedAs(t, []byte(`{"schemaVersion":1,"id":"peer","points":[],"offers":[`+offer+`],"bindings":[]}`), `protocol of offer "mine"`)
+		refusedAs(t, []byte(`{"schemaVersion":2,"id":"peer","points":[],"offers":[`+offer+`],"bindings":[]}`), `protocol of offer "mine"`)
 	}
 }
 
@@ -191,8 +191,8 @@ func TestARefusalNamesAnOfferThatIsNoSegmentByItsPlace(t *testing.T) {
 func TestWhatIsNotAManifestOfHostBindingsIsLeftToTheWindow(t *testing.T) {
 	for _, manifest := range []string{
 		``, `not json`, `[]`, `{"offers":"cost"}`, `{"points":{"id":"x"}}`, `{"offers":[{"id":"cost","requests":"plugin"}]}`,
-		`{"schemaVersion":1,"id":"peer","points":[],"offers":[],"bindings":[{"offer":"absent","target":"host/status-bar"}]}`,
-		`{"schemaVersion":1,"id":"peer","points":[],"offers":[],"bindings":[]}`,
+		`{"schemaVersion":2,"id":"peer","points":[],"offers":[],"bindings":[{"offer":"absent","target":"host/status-bar"}]}`,
+		`{"schemaVersion":2,"id":"peer","points":[],"offers":[],"bindings":[]}`,
 		// An id over the schema's bound is no manifest's: the offer it names is not read.
 		`{"offers":[{"id":"` + strings.Repeat("x", idLimit+1) + `","protocol":"peer/tools@1","order":1}]}`,
 	} {

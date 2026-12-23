@@ -1,5 +1,5 @@
 import { Field, FormActions, KeyValue, Notice, SectionCard, SegmentedControl, Select, Sheet, type KeyValueRow } from '@omniviewdev/kit';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { boundTo, credentialsFor, replacesWords, slotsFor } from './core/bindings';
 import type { Declared } from './core/entry';
 import type { ApplyMode, ConnectionChoice, Row } from './core/types';
@@ -32,11 +32,15 @@ type BindSheetProps = {
   readonly connectionsOf: (plugin: string) => readonly ConnectionChoice[];
   readonly store: Pick<CredentialsStore, 'bind' | 'declared' | 'unbind'>;
   readonly onClose: () => void;
+  /** What the caller says of where the credential goes, drawn above the binding. */
+  readonly note?: ReactNode;
+  /** A connection the host fixes has nothing to start again: when the change applies is not asked. */
+  readonly builtIn?: boolean | undefined;
 };
 
 const NO_CHOICES: readonly ConnectionChoice[] = [];
 
-export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindSheetProps) {
+export function BindSheet({ mode, rows, connectionsOf, store, onClose, note, builtIn = false }: BindSheetProps) {
   const plugin = mode.kind === 'bind' ? mode.row.plugin : mode.plugin;
   const use = mode.kind === 'bind' ? undefined : mode.use;
   const current = mode.kind === 'bind' ? undefined : mode.current;
@@ -192,6 +196,7 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
           {`${BIND.moved.line} ${now === undefined ? BIND.moved.none : BIND.moved.now(now)}`}
         </Notice>
       ) : null}
+      {note}
       {ask && ready === undefined ? null : (
         <SectionCard title="Binding" level={3} pad>
           {facts.length === 0 ? null : <KeyValue rows={facts} />}
@@ -219,17 +224,19 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
               <Select value={chosenCredential?.id ?? ''} onValueChange={setCredential} options={fits.map((candidate) => ({ value: candidate.id, label: candidate.attention ? `${candidate.label} \u00b7 ${candidate.face.word}` : candidate.label }))} placeholder={BIND.pick.credential} />
             </Field>
           ) : null}
-          <Field label={BIND.apply.label} help={known && !connected ? BIND.apply.off : undefined}>
-            <SegmentedControl
-              label={BIND.apply.label}
-              value={applied}
-              onValueChange={setApply}
-              options={[
-                { value: 'next-start', label: BIND.apply.next },
-                { value: 'now', label: BIND.apply.now, disabledReason: connected ? undefined : offline },
-              ]}
-            />
-          </Field>
+          {builtIn ? null : (
+            <Field label={BIND.apply.label} help={known && !connected ? BIND.apply.off : undefined}>
+              <SegmentedControl
+                label={BIND.apply.label}
+                value={applied}
+                onValueChange={setApply}
+                options={[
+                  { value: 'next-start', label: BIND.apply.next },
+                  { value: 'now', label: BIND.apply.now, disabledReason: connected ? undefined : offline },
+                ]}
+              />
+            </Field>
+          )}
         </SectionCard>
       )}
       {applied === 'now' ? (

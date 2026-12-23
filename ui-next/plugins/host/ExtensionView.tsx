@@ -1,7 +1,7 @@
 import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
-import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
+import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
 import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { Component, createRef, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
@@ -14,17 +14,16 @@ import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
-import { pluginOf } from './extensionDeclarations';
 import { recordKey } from './extensionDiagnostics';
-import { useExtensionRelated } from './extensionRelated';
+import { linkedOfferOf, pluginOf } from './extensionDeclarations';
+import { linkedFor } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 
 type Props = {
   /** The foreground outlet owns both handles. Never derive either from a tab title, route or contributor prop. */
   readonly placement: ExtensionPlacement | undefined;
   readonly binding: ExtensionBinding | undefined;
-} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly root?: never } |
-  { readonly surface?: 'detail-tab'; readonly root?: ExtensionRootV1 | undefined; readonly onBack?: never });
+} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab'; readonly onBack?: never });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
   /** When the Body arrived: its render is timed from here to its first commit, which is the commit of the wait that stands for it when it suspends, so a wait for its data is never render time. Unset once timed. */
@@ -36,12 +35,14 @@ type State = { readonly mount: Mount | null };
 // A view can use kit presentation, not the surrounding page's link handler. Even a copied href has no owner locator.
 const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
 
-/** No native root, request handle, lease or owner context enters the contributor's props. The broker remounts on disclosure loss. */
-function RelatedBody({ authority, demand, root, Body }: {
-  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly root: ExtensionRootV1 | undefined; readonly Body: ExtensionBody;
+/** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
+function LinkedBody({ authority, demand, offer, Body }: {
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly Body: ExtensionBody;
 }) {
-  const { related, revision } = useExtensionRelated(authority, demand, root);
-  return <Body key={revision} input={demand.input} related={related} />;
+  const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
+  const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
+  const linked = useMemo(() => linkedFor(answer, offer), [answer, offer]);
+  return <Body input={demand.input} linked={linked} />;
 }
 
 /**
@@ -195,8 +196,9 @@ export class ExtensionView extends Component<Props, State> {
 
     const { mount } = this.state;
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
-    const { onBack, binding, placement, root, surface } = this.props;
+    const { onBack, binding, placement, surface } = this.props;
     const Body = mount?.Body;
+    const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
     const unavailable = (
       <Unavailable authority={this.context} binding={binding} surface={surface} onBack={onBack} onRetry={this.retry}
         retryReason={!binding || !placement ? 'This view is not currently available.' : undefined} />
@@ -210,8 +212,8 @@ export class ExtensionView extends Component<Props, State> {
             return unavailable;
           }}>
             <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
-              <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={live.demand.binding.declaration.kind === 'view' && live.demand.binding.declaration.requestRead
-                ? <RelatedBody authority={live.authority} demand={live.demand} root={root} Body={Body} />
+              <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={linked
+                ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} Body={Body} />
                 : <Body input={live.demand.input} />} />
             </Suspense>
           </PlacementBoundary>

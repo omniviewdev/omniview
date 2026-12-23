@@ -73,7 +73,7 @@ func TestFixRunOrdinaryConsentByCaller(t *testing.T) {
 }
 
 func TestFixRunAlwaysAsksForEachAttempt(t *testing.T) {
-	r := newAutomationRig(t, nil, nil)
+	r := newAutomationRig(t, declaresDryRun, nil)
 	ctx := WithOrigin(previewWindow(t), fixtureOrigin())
 	_, err := r.hub.Action(ctx, pipelineGuardPlugin, r.request)
 	require.NoError(t, err)

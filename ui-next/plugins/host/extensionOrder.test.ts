@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
+import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { arranged, arrangedView, hostOrder, sameHidden, sameOrder, type Arrangement, type Ranked } from './extensionOrder';
 
 // The order of offers at one place: the host's, and what a person did to it. What the authority does with it is in `extensionAuthority.arrangement.test.ts`; this is the part that no placement of the catalogue can show alone, because the catalogue has no placement

@@ -33,7 +33,9 @@ describe('the published UI runtime contract', () => {
   });
 
   // The snapshot as it was at revision 12, before the removal: the three exports, with a member each, beside names that only share their prefix.
-  describe('the real approved list against the revision-12 snapshot', () => {
+  describe('the approval of the useResources removal against the revision-12 snapshot', () => {
+    // An approval applies to the revision it names, so only this one is asked of this snapshot.
+    const approval = approvedRemovals.filter(({ surface, revision }) => surface === 'host/ui-runtime@2' && revision === 13);
     const named = ['useResources', 'UseResourcesOptions', 'AcquiredResourcePage'];
     const similar = ['useResourcesX', 'AcquiredResourcePageInfo'];
     const before: Snapshot = {
@@ -55,7 +57,7 @@ describe('the published UI runtime contract', () => {
     };
 
     it('permits the three names, with their members, and nothing else', () => {
-      const next = runtimeSurface(reportWith(similar), before);
+      const next = runtimeSurface(reportWith(similar), before, approval);
       expect(next.revision).toBe(13);
       const keys = next.items.map(({ key }) => key);
       expect(keys).toStrictEqual(expect.arrayContaining(similar.map((name) => `export:${name}`)));
@@ -63,7 +65,7 @@ describe('the published UI runtime contract', () => {
     });
 
     it.each(similar)('refuses the removal of %s, which the list does not name', (name) => {
-      expect(() => runtimeSurface(reportWith(similar.filter((other) => other !== name)), before)).toThrow(`export:${name}`);
+      expect(() => runtimeSurface(reportWith(similar.filter((other) => other !== name)), before, approval)).toThrow(`export:${name}`);
     });
   });
 
