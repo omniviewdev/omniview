@@ -1,6 +1,7 @@
 package toolcatalog
 
 import (
+	"math/bits"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +26,13 @@ func ranked(entries []*Entry, view View, words []string, hint Hint, recent []str
 }
 
 func scoreOf(e *Entry, words ...string) (int, int, bool) {
-	return scoreWords(words, strings.Join(words, " "), &e.words)
+	asked := make([]queryWord, len(words))
+	for i, word := range words {
+		asked[i] = newQueryWord(word)
+	}
+	left := maxTypoComparisons
+	found := scoreWords(asked, strings.Join(words, " "), &e.words, &left)
+	return found.score, bits.OnesCount16(found.words), found.named
 }
 
 // made is an entry as the builder settles it.
@@ -59,24 +66,10 @@ func plain(query string) bool {
 	return !strings.Contains(query, ":") && !strings.Contains(query, `"`) && !strings.HasPrefix(query, "-") && !strings.Contains(query, " -")
 }
 
-// unmet are the judgements of the corpus that the rules of the ranking cannot meet as the corpus is: they are reported,
-// and the corpus is not edited for them. A query that is met after all fails, so that the list stays true.
-func unmetJudgements() map[string]struct{ top1, top3 bool } {
-	return map[string]struct{ top1, top3 bool }{
-		// "scale deployment": StatefulSet's scale and every read of Deployment match one word with 600, and a read goes first.
-		"q01": {top3: true},
-		"q25": {top3: true},
-		// "explain the link between an ingress and a certificate": the tool's own words hold one of the five, which is no
-		// hit, and ingress is a whole kind.
-		"q34": {top1: true, top3: true},
-	}
-}
-
 // Every query of words gets its first result, what it must have among the first three, and what it must have at all.
 func TestRankMeetsTheCorpus(t *testing.T) {
 	corpus := loadRelevanceCorpus(t)
 	entries := corpusEntries(corpus)
-	unmet := unmetJudgements()
 	for _, query := range corpus.Queries {
 		if !plain(query.Query) {
 			continue
@@ -91,8 +84,8 @@ func TestRankMeetsTheCorpus(t *testing.T) {
 			require.NotEmpty(t, got)
 			first := got[:min(3, len(got))]
 			all3 := !slices.ContainsFunc(query.Top3, func(id string) bool { return !slices.Contains(first, id) })
-			assert.Equal(t, !unmet[query.ID].top1, got[0] == *query.Top1, "top1 is %s, want %s", got[0], *query.Top1)
-			assert.Equal(t, !unmet[query.ID].top3, all3, "first three are %v, want %v", first, query.Top3)
+			assert.Equal(t, *query.Top1, got[0])
+			assert.True(t, all3, "first three are %v, want %v", first, query.Top3)
 			for _, id := range query.InResults {
 				assert.Contains(t, got, id)
 			}
@@ -141,9 +134,9 @@ func TestLevelsAndWeights(t *testing.T) {
 	}{
 		"exact name":            {"scale-out", 600},
 		"name prefix":           {"scale", 528},
-		"start of a part":       {"out", 456},
+		"start of a name part":  {"out", 228},
 		"a hump of the title":   {"bar", 456},
-		"inside a part":         {"cale", 348},
+		"inside a name part":    {"cale", 174},
 		"whole kind":            {"widgetset", 600},
 		"plural":                {"widgetsets", 600},
 		"short name":            {"wgs", 600},
@@ -203,8 +196,10 @@ func TestCoverage(t *testing.T) {
 	got, total := ranked(entries, all, []string{"gadget", "one", "two", "three"}, Hint{}, nil, 8)
 	assert.Equal(t, []string{"gadgets"}, got, "a whole kind is enough")
 	assert.Equal(t, 1, total)
-	_, total = ranked(entries, all, []string{"get", "one", "two"}, Hint{}, nil, 8)
-	assert.Zero(t, total, "a third of the words is not")
+	noise := made(&Entry{ID: "noise", Title: "x", Name: "x", Summary: "one two"})
+	got, total = ranked(append(entries, noise), all, []string{"get", "one", "two"}, Hint{}, nil, 8)
+	assert.Equal(t, []string{"noise"}, got, "a third of the words is not")
+	assert.Equal(t, 1, total)
 	got, _ = ranked(entries, all, []string{"get", "gadg"}, Hint{}, nil, 8)
 	assert.Equal(t, []string{"gadgets", "widgets"}, got, "coverage comes before score")
 }

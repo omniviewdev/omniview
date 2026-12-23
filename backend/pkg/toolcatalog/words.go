@@ -13,6 +13,7 @@ import (
 const (
 	maxQueryWords     = 8
 	maxQueryWordRunes = 64
+	maxQueryRunes     = 256
 )
 
 // The levels of a match of a word in a text, as the palette of the window has them.
@@ -28,14 +29,20 @@ const (
 // entryWords are the words of an entry as a search matches them, made when the entry object is made.
 type entryWords struct {
 	title, name field
-	// kind is the folded kind of the resource type, and aliases the kind and the short names apart by spaces.
-	kind    string
-	aliases field
-	// keywords is one text of all of them, and context the summary, the categories and the plugin id: its name changes with
-	// no new entry.
+	// aliases are the kind, each short name and each plural of the kind, one name each.
+	aliases []field
+	// plurals is where aliases turns from names to the plurals of the kind.
+	plurals int
+	// keywords is one text of all of them, and context the summary, the categories, the plugin id and the type id: the
+	// plugin's name changes with no new entry.
 	keywords, context field
-	// terms are the words of the title, the name, the kind, the short names and the keywords, which a typo is told against.
-	terms []string
+	// all is every text above, a line each: a word that it does not hold matches no field.
+	all string
+	// terms are the words of the title, the name, the kind, the short names, the keywords and the type id, which a short
+	// word is the whole of and a typo is told against. letters is the runes of them all, and each the runes of one.
+	terms   []string
+	each    []uint64
+	letters uint64
 }
 
 // field is a folded text and where its parts start: the first byte, one after a separator, or a capital after a small
@@ -49,20 +56,38 @@ func separator(r rune) bool {
 	return unicode.IsSpace(r) || strings.ContainsRune("-_./:\u00b7\u203a()[]", r)
 }
 
-// newField folds s part by part, so that the start of each is known in the folded text.
-func newField(s string) field {
-	if s == "" {
-		return field{text: "", starts: nil}
+// fieldWriter writes the folded texts of one entry into one string, so that each field is a part of it.
+type fieldWriter struct {
+	text strings.Builder
+	// spans are the fields written so far, each with the starts of its parts counted from its own first byte.
+	spans []fieldSpan
+}
+
+type fieldSpan struct {
+	from, to int
+	starts   []int32
+}
+
+// add folds s part by part, so that the start of each is known in the folded text.
+func (w *fieldWriter) add(s string) {
+	// A letter and its mark are one before the case is looked at.
+	s = textfold.Compose(s)
+	if w.text.Len() > 0 {
+		w.text.WriteByte('\n')
 	}
-	var text strings.Builder
-	text.Grow(len(s))
-	starts := make([]int32, 0, partsHint)
+	span := fieldSpan{from: w.text.Len(), to: 0, starts: nil}
+	if s != "" {
+		span.starts = make([]int32, 0, partsHint)
+	}
+	start := func() {
+		span.starts = append(span.starts, int32(w.text.Len()-span.from)) //nolint:gosec // an entry's texts are bounded far below it
+	}
 	from := -1
 	var previous rune
 	flush := func(to int) {
 		if from >= 0 {
-			starts = append(starts, int32(text.Len())) //nolint:gosec // the texts of an entry are bounded far below it
-			text.WriteString(textfold.Fold(s[from:to]))
+			start()
+			w.text.WriteString(textfold.Fold(s[from:to]))
 			from = -1
 		}
 	}
@@ -70,7 +95,11 @@ func newField(s string) field {
 		switch {
 		case separator(r):
 			flush(at)
-			text.WriteString(s[at : at+utf8.RuneLen(r)])
+			// A separator that follows another starts a part too.
+			if at > 0 && separator(previous) {
+				start()
+			}
+			w.text.WriteString(s[at : at+utf8.RuneLen(r)])
 		case from < 0:
 			from = at
 		case unicode.IsUpper(r) && unicode.IsLower(previous):
@@ -80,7 +109,26 @@ func newField(s string) field {
 		previous = r
 	}
 	flush(len(s))
-	return field{text: text.String(), starts: starts}
+	span.to = w.text.Len()
+	w.spans = append(w.spans, span)
+}
+
+// fields are the texts that were added, in their order, and the whole of them.
+func (w *fieldWriter) fields() ([]field, string) {
+	all := strings.Clone(w.text.String())
+	out := make([]field, len(w.spans))
+	for i, span := range w.spans {
+		out[i] = field{text: all[span.from:span.to], starts: span.starts}
+	}
+	return out, all
+}
+
+// newField is the one field of s.
+func newField(s string) field {
+	var w fieldWriter
+	w.add(s)
+	fields, _ := w.fields()
+	return fields[0]
 }
 
 // level is what word is to the text: the whole of it, a prefix, the start of a part or inside it, else 0.
@@ -107,28 +155,86 @@ func (f field) level(word string) int {
 	return levelInside
 }
 
+// letters marks the runes of s: a bit for each small ASCII letter and digit, and the rest share the others.
+func letters(s string) uint64 {
+	const (
+		alphabet = 'z' - 'a' + 1
+		digits   = 10
+		others   = 64 - alphabet - digits
+	)
+	var set uint64
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z':
+			set |= 1 << (r - 'a')
+		case r >= '0' && r <= '9':
+			set |= 1 << (alphabet + r - '0')
+		default:
+			set |= 1 << (alphabet + digits + r%others)
+		}
+	}
+	return set
+}
+
+// rightSized is terms sorted, each once, in storage of their own size.
+func rightSized(terms []string) []string {
+	slices.Sort(terms)
+	return slices.Clone(slices.Compact(terms))
+}
+
 func wordsOfEntry(e *Entry) entryWords {
-	var kind string
+	var kind, typ string
 	var short, categories []string
 	if r := e.Resource; r != nil {
-		kind, short, categories = r.Kind, r.ShortNames, r.Categories
+		kind, typ, short, categories = r.Kind, r.Type, r.ShortNames, r.Categories
 	}
 	keywords := strings.Join(e.Keywords, " ")
-	aliases := strings.TrimSpace(kind + " " + strings.Join(short, " "))
 	context := e.Summary
 	if len(categories) > 0 {
 		context += " " + strings.Join(categories, " ")
 	}
 	context += " " + e.Plugin
+	if typ != "" {
+		context += " " + typ
+	}
 	var terms []string
-	for _, text := range [...]string{e.Title, e.Name, aliases, keywords} {
+	collect := func(text string) {
 		textfold.VisitTerms(text, func(term string) { terms = append(terms, term) })
 	}
-	slices.Sort(terms)
-	return entryWords{
-		title: newField(e.Title), name: newField(e.Name), kind: textfold.Fold(kind), aliases: newField(aliases),
-		keywords: newField(keywords), context: newField(context), terms: slices.Clip(slices.Compact(terms)),
+	for _, text := range [...]string{e.Title, e.Name, kind, keywords, typ} {
+		collect(text)
 	}
+	var w fieldWriter
+	for _, text := range [...]string{e.Title, e.Name, keywords, context} {
+		w.add(text)
+	}
+	const named = 4
+	if kind != "" {
+		w.add(kind)
+	}
+	for _, name := range short {
+		w.add(name)
+		collect(name)
+	}
+	plurals := len(w.spans) - named
+	if kind != "" {
+		for _, plural := range pluralsOf(textfold.Fold(kind)) {
+			if plural != "" {
+				w.add(plural)
+			}
+		}
+	}
+	fields, all := w.fields()
+	terms = rightSized(terms)
+	out := entryWords{
+		title: fields[0], name: fields[1], keywords: fields[2], context: fields[3], aliases: slices.Clone(fields[named:]), plurals: plurals,
+		all: all, terms: terms, each: make([]uint64, len(terms)), letters: 0,
+	}
+	for i, term := range terms {
+		out.each[i] = letters(term)
+		out.letters |= out.each[i]
+	}
+	return out
 }
 
 // stopWords are the words of a sentence that name nothing.
@@ -140,24 +246,31 @@ func stopWord(word string) bool {
 	return false
 }
 
+// cutRunesOf is the part of s that holds at most limit runes. It allocates nothing.
+func cutRunesOf(s string, limit int) string {
+	runes := 0
+	for at := range s {
+		if runes == limit {
+			return s[:at]
+		}
+		runes++
+	}
+	return s
+}
+
 // addWords adds the words of one free atom of a query: folded, split at white space unless it was quoted, without the
-// stop words, each cut to its bound, until there are as many as a query may have.
+// stop words, each cut to its bound, until there are as many as a query may have. The atom is cut to the bound of a query
+// before any of it is folded.
 func addWords(words []string, value string, quoted bool) []string {
+	value = cutRunesOf(value, maxQueryRunes)
 	add := func(word string) {
-		word = textfold.Fold(word)
+		// Folding can make a word longer, so it is cut again.
+		word = cutRunesOf(textfold.Fold(cutRunesOf(word, maxQueryWordRunes)), maxQueryWordRunes)
 		if quoted {
 			word = strings.Join(strings.Fields(word), " ")
 		}
 		if word == "" || !quoted && stopWord(word) || len(words) == maxQueryWords {
 			return
-		}
-		runes := 0
-		for at := range word {
-			if runes == maxQueryWordRunes {
-				word = word[:at]
-				break
-			}
-			runes++
 		}
 		words = append(words, word)
 	}
