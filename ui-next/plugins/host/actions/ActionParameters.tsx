@@ -104,8 +104,10 @@ const UNDRAWN = 'The parameters cannot be shown.';
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, pluginName, validateInput, preview, autoPreview = false, refused, keep, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, pluginName, validateInput, preview, autoPreview = false, refused, keep, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
+  /** Names what the action runs on, when the form is opened away from the resource's own page. */
+  readonly subject?: string | undefined;
   readonly pluginName?: string | undefined;
   /** Preflight the exact dispatch envelope without closing or dispatching. */
   readonly validateInput?: ((input: Value) => void) | undefined;
@@ -322,7 +324,7 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
   return (
     <Sheet
       title={descriptor.label || descriptor.id}
-      meta={autoPreview ? 'Preview' : 'Action parameters'}
+      meta={subject ?? (autoPreview ? 'Preview' : 'Action parameters')}
       data-ov-form=""
       size="narrow"
       describedBy={schema?.description ? descriptionId : undefined}

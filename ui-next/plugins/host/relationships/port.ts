@@ -22,6 +22,15 @@ export type WeakLinks = {
   readonly getSnapshot: () => boolean;
 };
 
+export type LinkedKind = {
+  /** The authority that is current for the kind: what a saved reference is read under. */
+  readonly authority: string;
+  /** One object of the kind is read by its ID. Any other read of it would list the collection that holds it. */
+  readonly pointRead: boolean;
+  /** The kind's values are not the host's to read. */
+  readonly sensitive: boolean;
+};
+
 /** What the section reads. */
 export type RelationshipsPort = {
   /**
@@ -29,6 +38,8 @@ export type RelationshipsPort = {
    * ends hold proves), and the probable ones as well (`all`) when the person turned them on (`weak`).
    */
   readonly binding: (request: RelationshipsRequest, weak: boolean) => Cancellable<NeighbourhoodBinding>;
+  /** What a row's actions need of a kind of a connection before anything of a resource is read. Refused for a kind the connection's plugin does not name. */
+  readonly kindOf: (plugin: string, connection: string, type: string) => Cancellable<LinkedKind>;
   /** Whether the person turned on the probable links. */
   readonly weakLinks: WeakLinks;
   /** Asks a connection to list again the keys that nothing keeps current, on the person's ask: the host never does it on a timer, and says what it did. */
@@ -70,6 +81,20 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
   const { authority, catalog, weakLinks, refreshLinks } = source;
   const catalogOf = createKindsPort({ catalog });
   const port: RelationshipsPort = {
+    kindOf: (plugin, connection, type) => {
+      const call = catalog(plugin, { connection });
+      const kind = Promise.all([authority.resolve(plugin, { route: { connection }, type }), call]).then(([{ target }, { types }]): LinkedKind => {
+        const declared = types.find((one) => one.type === type);
+        if (declared === undefined) {
+          throw new Error('The plugin names no such kind.');
+        }
+
+        return { authority: target.authority, pointRead: declared.queryDimensions.some(({ selectsId }) => selectsId === true), sensitive: declared.history?.sensitive === true };
+      });
+      return cancellable(kind, () => {
+        call.cancel();
+      });
+    },
     weakLinks,
     refreshLinks: (plugin, connection) => refreshLinks({ pluginID: plugin, route: { connection } }),
     binding: ({ plugin, connection, reference }, weak) => {

@@ -1,7 +1,8 @@
-import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
+import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, menuTrigger, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
+import { useLinkedActions } from './LinkedActions';
 import type { Group, Relationships, Row, RowLink } from './model';
 import type { RelationshipsPort } from './port';
 import { useRelationships, type Relisting, type RelationshipGraphData, type RelationshipsRequest } from './read';
@@ -9,13 +10,13 @@ import type { Refreshes } from './refreshes';
 import { RelationshipGraph } from './RelationshipGraph';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
-import { FAILED, GRAPH, INDEX, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS, STUBS } from './words';
+import { ACTIONS, FAILED, GRAPH, INDEX, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS, STUBS } from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
 // it names (the kit's `ResourceRef`): the mark of its kind, its kind and its name, and a link to the page that shows it, whatever plugin serves it, when the window has such a page. The window finds the page (`../resources.ts`); the section only names the resource. A resource that
 // is gone is plain text, and one that no page shows says so by a mark and opens nothing. The host keeps what the section draws current, by a watch of the hub that it holds for the window; the section follows nothing itself, and never by the clock. How it reads is
-// `read.ts`; what it says is `model.ts`; the words are `words.ts`.
+// `read.ts`; what it says is `model.ts`; the words are `words.ts`. A row that names one object also offers that object's actions (`LinkedActions.tsx`), which reads it once, when its menu is opened.
 
 /** How many rows of a group show before "Show all". */
 const FIRST = 5;
@@ -47,7 +48,7 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
+      return state.relationships.visible ? <Said port={port} relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
   }
 }
 
@@ -156,15 +157,16 @@ function LinkMarks({ row }: { readonly row: Row }) {
   );
 }
 
-type SaidProps = Pick<Props, 'openInGraph'> & {
+type SaidProps = Pick<Props, 'openInGraph' | 'port'> & {
   readonly relationships: Relationships;
   readonly graph: RelationshipGraphData | undefined;
   readonly live: boolean;
   readonly relisting: Relisting;
 };
 
-function Said({ relationships, live, graph, relisting, openInGraph }: SaidProps) {
+function Said({ port, relationships, live, graph, relisting, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
+  const linked = useLinkedActions(port, groups);
   // L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all".
   const [view, setView] = useState<GraphView | 'expanded'>('list');
   const [direction, setDirection] = useState<GraphFlowDirection>();
@@ -187,7 +189,7 @@ function Said({ relationships, live, graph, relisting, openInGraph }: SaidProps)
         <div className={styles.body}>
           {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
           {view !== 'graph' || graph === undefined ? groups.map((group) => (
-            <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} />
+            <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} menu={linked.menu} />
           )) : (
             <RelationshipGraph
               data={graph}
@@ -197,7 +199,7 @@ function Said({ relationships, live, graph, relisting, openInGraph }: SaidProps)
                 setView(next === 'list' ? 'expanded' : next); 
               }}
               openInGraph={openInGraph}
-              rowOf={rowOf}
+              rowOf={(row) => rowOf(row, linked.menu)}
             />
           )}
           {stubs.length === 0 ? null : (
@@ -229,6 +231,7 @@ function Said({ relationships, live, graph, relisting, openInGraph }: SaidProps)
           )}
         </div>
       )}
+      {linked.reader}
     </SectionCard>
   );
 }
@@ -248,9 +251,10 @@ function Indented({ depth, children }: { readonly depth: number; readonly childr
  * A row of the kit's list: a reference to the resource (the mark of its kind, its kind and its name, a link to its page when the window has one), over where it is and how it is related, and, at the end, what stands of it and since when. Every cell but the reference is the
  * kit's `CellView`, which keeps an age current by the page's one age clock. The reference is the row's one control, and the marks after it are Tab stops of their own, so that what they say can be reached.
  */
-function rowOf(row: Row): ListRow {
+function rowOf(row: Row, menu: string | undefined): ListRow {
   return {
     id: row.key,
+    aside: menu === undefined || !row.acts ? undefined : <IconButton icon="ellipsis" label={ACTIONS.of(row.name)} variant="ghost" size="row" {...menuTrigger(menu, row.key)} />,
     title: (
       <Indented depth={row.depth}>
         <ResourceRef kind={row.kind} name={row.name} visual={row.visual.visual} type={row.visual.type} target={row.resource === undefined ? undefined : { resource: row.resource }} unavailable={NO_PAGE} />
@@ -278,7 +282,7 @@ function rowOf(row: Row): ListRow {
 }
 
 /** One relationship read one way: its words and its count over its first rows, and the button that shows the rest. */
-function GroupRows({ group, atLeast, expanded }: { readonly group: Group; readonly atLeast: boolean; readonly expanded: boolean }) {
+function GroupRows({ group, atLeast, expanded, menu }: { readonly group: Group; readonly atLeast: boolean; readonly expanded: boolean; readonly menu: string | undefined }) {
   const [all, setAll] = useState(expanded);
   const more = group.rows.length > FIRST;
   return (
@@ -291,7 +295,7 @@ function GroupRows({ group, atLeast, expanded }: { readonly group: Group; readon
           <Count value={group.count} atLeast={atLeast} />
         </Line>
       </div>
-      <ListRows label={group.label} rows={(all ? group.rows : group.rows.slice(0, FIRST)).map(rowOf)} />
+      <ListRows label={group.label} rows={(all ? group.rows : group.rows.slice(0, FIRST)).map((row) => rowOf(row, menu))} />
       {more ? (
         <span className={styles.more}>
           <Button

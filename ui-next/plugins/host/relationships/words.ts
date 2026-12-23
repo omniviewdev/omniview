@@ -113,6 +113,20 @@ export const ROW_MARKS: Readonly<Record<RowState, MarkWords>> = {
 /** What the mark of a row says when the window has no page that shows its resource: the row names it and opens nothing. */
 export const NO_PAGE = 'No page';
 
+/** The menu of a row's actions, and what it says while it has none to offer. */
+export const ACTIONS = {
+  of: (name: string) => `Actions of ${name}`,
+  reading: 'Reading…',
+  changed: 'This resource changed. Open it to act on it.',
+  gone: 'This resource is gone.',
+  denied: 'You have no access to this resource.',
+  offline: 'This connection is not connected. Connect it to act on this resource.',
+  unreadable: 'The actions of this resource could not be read.',
+  open: 'Open this resource to act on it.',
+  openAction: 'Open the resource to run this action.',
+  none: 'This resource has no actions.',
+} as const;
+
 export const GRAPH = {
   view: 'Relationship view',
   open: 'Open in Graph',

@@ -27,6 +27,8 @@ type RunOptions = BulkOptions & {
   readonly retryOf?: string;
   /** Optional predecessor guard, used only until the retry request is sent. */
   readonly retryCurrent?: () => boolean;
+  /** Names what the action runs on in its parameters form, for a run that was started away from the resource's own page. */
+  readonly subject?: string;
   /** Releases caller demand after admission/failure or after any visible read result closes. */
   readonly release?: () => void;
 };
@@ -45,6 +47,7 @@ type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
 type ActionDialog = DialogBase & (
   | {
     readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
+    readonly subject: string | undefined;
     /** Present only when the action declares a dry run. */
     readonly preview: PreviewDialog | undefined;
     /** The last run of this form, refused by field. */
@@ -551,7 +554,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
   const ask = async (
     { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
-    refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined,
+    refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined, subject?: string,
   ): Promise<Value> => {
     return new Promise<Value>((resolve, reject) => {
       const abort = () => {
@@ -560,7 +563,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       signal.addEventListener('abort', abort, { once: true });
       show({
-        id, kind: 'parameters', item, validateInput, preview, refused, keep, dismiss: cancel,
+        id, kind: 'parameters', item, subject, validateInput, preview, refused, keep, dismiss: cancel,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters') {
             return;
@@ -748,7 +751,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
             assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision, catalogToken));
           }, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
-          })
+          }, options?.subject)
           : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
         check();
         const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);

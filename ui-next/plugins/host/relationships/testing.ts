@@ -228,6 +228,8 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
       };
     },
     port: {
+      // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
+      kindOf: () => Object.assign(Promise.resolve({ authority: 'current', pointRead: true, sensitive: false }), { cancel: () => undefined }),
       weakLinks: {
         subscribe: (listener) => {
           listeners.add(listener);
