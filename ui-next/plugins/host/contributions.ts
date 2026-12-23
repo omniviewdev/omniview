@@ -158,7 +158,8 @@ export type PluginChoice = {
 };
 
 /** What a mounted page publishes: the frame its hook answered, and what the host read off its view of the resource it is about (`PageAbout`), which the tab's context says (`TabContext.resourceType`, `resourceKey`). */
-export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined };
+/** What a page published of itself. `list` is where the part of the path before the page's own name leads. */
+export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined; readonly list?: Route | undefined };
 
 export type ContributionsDeps = {
   readonly plugins: PluginSource;
@@ -360,12 +361,15 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       const icon = frame?.tab.icon ?? opener?.icon ?? 'box';
       const visual = frame?.tab.visual ?? opener?.visual;
       const type = found?.kind === 'list' || found?.kind === 'filter-list' ? found.definition.tile?.type : undefined;
+      const said = pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined);
+      // Only a page of the host's says where a part of its path leads: what a plugin's page publishes is its own.
+      const list = isSchemaPage(page) ? frame?.list : undefined;
       return {
         title,
         icon,
         ...(type === undefined && visual === undefined ? {} : { subject: { visual, type, fallback: icon } }),
         pluginName: contribution.plugin.name,
-        path: pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined),
+        path: list === undefined ? said : said.map((label, index) => (index === said.length - 2 ? { label, route: list } : label)),
         scope,
         facets,
         context: tabContextOf({ entry, connection, connectionName: name, about: frame?.about }),

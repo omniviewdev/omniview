@@ -1,6 +1,6 @@
 import type { ListSourceState } from '@omniviewdev/runtime/ui/pages/v1';
 import { useConnectionReadiness, useResolvedResourceTarget, useResourceTypes, type ReadTarget, type ResourceType } from '@omniviewdev/runtime/ui/v2';
-import { useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { useReportSettled } from '../../../shell';
@@ -17,9 +17,11 @@ export type SchemaTypeRead =
 export function useSchemaType(plugin: string, connection: string | undefined, name: string): SchemaTypeRead {
   const route = { connection: connection ?? '' };
   // A connection that is not there is said, and not waited for: the catalog is read only while it is connected.
-  const { phase, retry } = useConnectionReadiness({ pluginID: plugin, connectionID: route.connection, enabled: connection !== undefined });
+  const { phase, opening, message, connect } = useOpenedConnection(plugin, connection);
   const { resourceTypes } = useResourceTypes({ pluginID: plugin, route, enabled: connection !== undefined });
   const type = resourceTypes.data?.find((candidate) => candidate.type === name);
+  // The catalog held may be from before the type was there: it is read again, once.
+  const rereading = useReadAgain(`${plugin}\n${route.connection}\n${name}`, phase === 'connected' && resourceTypes.data !== undefined && type === undefined, resourceTypes.refetch);
   // The catalog's types do not say the provider they are of: the target of the type does.
   const resolved = useResolvedResourceTarget({ pluginID: plugin, route, type: name, enabled: type !== undefined });
   // Only the target the host answers for this connection as it is now claims or binds anything: none is held over a replaced connection or a resolution that failed.
@@ -38,19 +40,88 @@ export function useSchemaType(plugin: string, connection: string | undefined, na
   }
 
   if (resourceTypes.data !== undefined && type === undefined) {
-    return { found: false, state: undefined };
+    return { found: false, state: rereading ? { kind: 'loading' } : undefined };
   }
 
   if (type !== undefined && target !== undefined) {
     return { found: true, type, target, reading: resourceTypes.isFetching };
   }
 
-  const state: ListSourceState = phase === 'checking' || phase === 'connecting' || phase === 'connected'
+  const state: ListSourceState = opening || phase === 'checking' || phase === 'connecting' || phase === 'connected'
     ? { kind: 'loading' }
-    : { kind: 'failed', message: 'The connection is not available.', retry: () => {
-      retry().catch(() => undefined);
+    : { kind: 'failed', message: message === undefined ? 'The connection is not available.' : clipText(message, CELL_LIMITS.text), retry: () => {
+      connect().catch(() => undefined);
     } };
   return { found: false, state };
+}
+
+/**
+ * The connection of a page that is on screen, started if the page finds it stopped when it comes on screen, as a plugin's page starts its own. It is asked once for each time the page is shown: one that is refused, or that stops while the page is up, waits
+ * for the person, or for the page to be shown again. A tab that is not shown runs no effect, and so starts nothing.
+ */
+function useOpenedConnection(plugin: string, connection: string | undefined) {
+  const readiness = useConnectionReadiness({ pluginID: plugin, connectionID: connection ?? '', enabled: connection !== undefined });
+  const { phase, connect } = readiness;
+  // The connection this showing of the page has its answer for: it was found started, or the start it asked for is done.
+  const [answered, setAnswered] = useState<string>();
+  if (connection !== undefined && phase === 'connected' && answered !== connection) {
+    setAnswered(connection);
+  }
+
+  // The connection this showing of the page has found started or stopped. Anything else, as a plugin that is starting says, is not yet a finding.
+  const found = useRef<string>(undefined);
+  // A page that is hidden has its effects stopped, and one shown again runs them again: it begins anew. What it last drew may be from before it was hidden, so it asks from the drawing that follows its being shown.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    let hidden = false;
+    // Told after the effects of this showing have run, so that the drawing it asks from reads the connection as it is.
+    void Promise.resolve().then(() => {
+      if (!hidden) {
+        setShown(true);
+      }
+    });
+    return () => {
+      hidden = true;
+      found.current = undefined;
+      setAnswered(undefined);
+      setShown(false);
+    };
+  }, []);
+  useEffect(() => {
+    if (!shown || connection === undefined || found.current === connection || (phase !== 'connected' && phase !== 'disconnected')) {
+      return;
+    }
+
+    found.current = connection;
+    if (phase === 'disconnected') {
+      // A start never rejects: why it failed is what the connection says.
+      connect().finally(() => {
+        setAnswered(connection);
+      }).catch(() => undefined);
+    }
+  }, [shown, connection, phase, connect]);
+  return { ...readiness, opening: phase === 'disconnected' && answered !== connection };
+}
+
+/** Reads again, once for each `place` and each time the page is shown, what was found not to hold the page's type, and says whether that read is still to answer. */
+function useReadAgain(place: string, missing: boolean, read: () => Promise<unknown>): boolean {
+  const [read_, setRead] = useState<string>();
+  const asked = useRef<string>(undefined);
+  useEffect(() => () => {
+    asked.current = undefined;
+    setRead(undefined);
+  }, []);
+  useEffect(() => {
+    if (!missing || asked.current === place) {
+      return;
+    }
+
+    asked.current = place;
+    read().finally(() => {
+      setRead(place);
+    }).catch(() => undefined);
+  }, [place, missing, read]);
+  return missing && read_ !== place;
 }
 
 /** A schema page with nothing to draw: the state the host says of it. */
