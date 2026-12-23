@@ -491,15 +491,14 @@ describe('a condition on a list fact', () => {
 describe('an offer with a test of the resource or of the connection', () => {
   const asked = [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }, { label: 'tier', equals: 'web' }, { serves: [{ provider: 'acme', type: 'widgets:acme.io/*' }, { provider: 'acme', type: '*' }] }];
 
-  it('is listed as waiting and not drawn at a point of the host, with what it asks said as words', async () => {
+  it('is not drawn at a point of the host where nothing is answered, and is listed with what it asks said as words', async () => {
     const item = { id: 'pulse', label: 'Pulse', kind: 'item', protocol: 'host/status-item@1', requests: [] } as const satisfies ExtensionOffer;
     const a = new ExtensionAuthority();
     await a.replaceSources([source('peer', [], [item], [{ offer: 'pulse', target: 'host/status-bar', when: asked }])]);
     const token = a.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, connection: 'west', visit: {}, subject: 'item', context: {} })!;
     expect(a.eligible(token)).toEqual([]);
     const entry = a.catalogue().points.find(one => one.point === 'host/status-bar')!.entries[0];
-    expect(entry.state).toBe('waiting');
-    expect(entry.sentence).toContain('This version of Omniview cannot answer its conditions yet.');
+    expect(entry.state).toBe('active');
     expect(entry.when).toBe('type is acme widgets:/cogs and label tier equals web and serves acme widgets:acme.io/* or acme *');
   });
 });

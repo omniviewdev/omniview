@@ -1,7 +1,7 @@
 import { MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
 import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
 import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind, type PlacementOf, type PublishedProtocol } from './placements.js';
-import type { Connected, Outlet, Served } from './outletTests.js';
+import type { Answered, Connected, Outlet, Served } from './outletTests.js';
 import type { Selector } from './typeselect.js';
 import type { MenuActionItemV1 } from './v2.js';
 
@@ -394,9 +394,9 @@ export type OutletTests = {
   readonly untestable: (test: object, placement: Placement) => string | undefined;
   readonly wordsOf: (test: Comparison) => string;
   readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
-  readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string | undefined;
+  readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
 };
-export type { Connected, Outlet, Served };
+export type { Answered, Connected, Outlet, Served };
 export const loadOutletTests = (): Promise<OutletTests> => import('./outletTests.js');
 /** The reader of a manifest that the strict decoder refuses, for the window: with the rules of the outlet tests, in a chunk of its own. */
 export const loadNewer = (): Promise<NewerReader> => import('./newer.js');

@@ -335,6 +335,8 @@ type controller struct {
 	authoring authoringState
 	// rechecks are the catalog reads made for windows that hold a catalog (catalog_revision.go).
 	rechecks catalogRechecks
+	// labelAsks are what the windows asked of the labels of the resources they show (label_answers.go).
+	labelAsks labelAsks
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
 	// owners and releases its entities name observed.
 	visuals      *derived.Engine

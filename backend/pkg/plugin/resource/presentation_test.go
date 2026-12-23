@@ -90,6 +90,8 @@ type hintWindow struct {
 	emitted []string
 	// revisions is what it was told of new catalog revisions, by whichever way reaches it.
 	revisions []string
+	// labels is what it was told of label answers that changed.
+	labels []string
 }
 
 func (w *hintWindow) ID() uint { return w.id }
@@ -111,6 +113,9 @@ func (w *hintWindow) record(into *[]string, name string, data any) {
 	}
 	if name == "resource/catalog/revision" && err == nil {
 		w.revisions = append(w.revisions, string(encoded))
+	}
+	if name == "resource/labels/changed" && err == nil {
+		w.labels = append(w.labels, string(encoded))
 	}
 }
 

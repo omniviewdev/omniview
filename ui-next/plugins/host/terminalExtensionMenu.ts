@@ -43,10 +43,6 @@ type Dependencies = {
 export function createTerminalExtensionMenu({ shells, panel, sessions, authority, tabs, notices, actions, name, evaluate = evaluateExtensionFeature }: Dependencies): TerminalExtensionMenu {
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = null, retire: (() => void) | undefined, serial = 0;
-  // A terminal's menu takes no newcomer once open and no page of its connection may be on screen: a live shell asks of its own.
-  shells.follow(connections => {
-    authority.showShells(connections);
-  });
   function show(next: Snapshot) {
     snapshot = next; for (const listener of listeners) {
       listener();
