@@ -20,8 +20,10 @@ export interface LogLine {
   readonly seq: number;
   /** The id of the source the line came from (for a Pod, `pod/container`); '' when the backend names none. The same string for every line of a source. */
   readonly source: string;
-  /** When the backend says the line was written, as the RFC 3339 text it sent; '' when it has no time for it. */
+  /** When the backend says the line was written, as the RFC 3339 text it sent; '' when it has no time for it, and for a line that says it as a number (`atUs`). */
   readonly timestamp: string;
+  /** When the source says the line was written, in microseconds since the Unix epoch: the time of a signal log's line. A view orders and shows the line by it. */
+  readonly atUs?: number | undefined;
   /** The line as the backend sent it, with its ANSI escapes. */
   readonly text: string;
   /** The level the backend gave the line; undefined when it gave none (it gives none today). */
@@ -216,6 +218,8 @@ export interface LogSessionSummary {
   readonly revision: number;
   /** The plugin has stopped following its catalog: the list is no longer live, and the sources that stream keep streaming. */
   readonly catalogStopped: boolean;
+  /** How many sources the catalog leaves out, when the source says (a signal log does). */
+  readonly unlisted?: number | undefined;
 }
 
 /** A key the sources of a resource vary by, as the plugin declares it, in the order that matters. */

@@ -75,6 +75,10 @@ export interface SessionOptions {
 export interface Session {
   /** Ends the session and leaves no listener, timer or fetch behind. */
   readonly close: () => void;
+  /** The id of the attempt that runs, or ran last: what the calls of a live session's catalog name. */
+  readonly id: () => string;
+  /** Settles when the host holds nothing of the last attempt, which `close` alone does not wait for. */
+  readonly released: () => Promise<void>;
   /** Opens it again after it ended or failed, as soon as the last attempt is released. */
   readonly refresh: () => void;
   /**
@@ -97,6 +101,7 @@ const maxTableEntries = 16_384;
 const lastingRefusals: ReadonlySet<string> = new Set(['INVALID_REQUEST', 'UNSUPPORTED', 'RESOURCE_LIMIT']);
 
 interface Attempt {
+  readonly id: string;
   /** Ends it without a word to the consumer. */
   readonly end: () => void;
   readonly isOver: () => boolean;
@@ -497,7 +502,7 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
   tell({ status: 'opening' });
   void run();
 
-  return { end: () => end(), isOver: () => over.signal.aborted, released };
+  return { id, end: () => end(), isOver: () => over.signal.aborted, released };
 }
 
 export function openSession(options: SessionOptions): Session {
@@ -571,6 +576,10 @@ export function openSession(options: SessionOptions): Session {
   void live();
 
   return {
+    id: () => attempt?.id ?? '',
+    released: async () => {
+      await attempt?.released;
+    },
     close: () => {
       closed = true;
       attempt?.end();

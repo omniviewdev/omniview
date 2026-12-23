@@ -12,7 +12,7 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
-  'useTableMetricObservation', 'openLogSession', 'listConnections', 'useSignalCatalog', 'useSignalQuery'];
+  'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery'];
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
@@ -24,7 +24,7 @@ const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData',
 
 function entry() {
   const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });
-  const spies: Record<string, Mock<(...args: unknown[]) => unknown>> = Object.fromEntries(BOUND.map(name => [name, vi.fn<(...args: unknown[]) => unknown>(() => (name === 'openLogSession' ? stream() : { called: name }))]));
+  const spies: Record<string, Mock<(...args: unknown[]) => unknown>> = Object.fromEntries(BOUND.map(name => [name, vi.fn<(...args: unknown[]) => unknown>(() => (name === 'openLogSession' || name === 'openSignalLogs' ? stream() : { called: name }))]));
   const runtime: typeof real = { ...real, ...spies };
   return { runtime, spies, stream };
 }

@@ -675,6 +675,7 @@ export type LogFeedSummaryV1 = {
     readonly ceiling: number;
     readonly revision: number;
     readonly catalogStopped?: boolean | undefined;
+    readonly unlisted?: number | undefined;
 };
 
 // @public

@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 25,
+      "revision": 26,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:764dc2e4b731f51d3620fd340ecd0262d05224ea030d15320932971d87b5e4cf",
+      "digest": "sha256:8975bff79e2337be6a4ea314664ad53aedc3077ab022eda71fd920cbdb8bf1da",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1125,6 +1125,10 @@
           "since": 25
         },
         {
+          "key": "export:SignalLogRequest",
+          "since": 26
+        },
+        {
           "key": "export:SignalQuery",
           "since": 25
         },
@@ -1401,6 +1405,10 @@
           "since": 0
         },
         {
+          "key": "export:openSignalLogs",
+          "since": 26
+        },
+        {
           "key": "export:parseAppError",
           "since": 0
         },
@@ -1557,12 +1565,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 1,
+      "revision": 2,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:94000f16f1a28b1f39f076f489a10920e1ce5d61e02bad650f66bd8b9d16bf92",
+      "digest": "sha256:6186a23d08c49287ec7bf02b8eb69109eb4b1facbc769017de14b5bd8e65293c",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",

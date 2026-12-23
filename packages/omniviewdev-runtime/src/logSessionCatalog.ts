@@ -1,7 +1,6 @@
 // The calls of a v2 session that are not about its lines: a page of its catalog, the values of one of its dimensions, and a new selection. The host holds the catalog and the selection (the plugin owns them); nothing of the catalog is kept here but the sources the session
 // itself lists.
 
-import type { CancellablePromise } from '@wailsio/runtime';
 import type { Facet, FacetValue, SourcePage } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
 import {
   ListFacetValues,
@@ -9,6 +8,7 @@ import {
   UpdateSelection,
 } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
 import type { LogFacet, LogFacetValue, LogFacetValuePage, LogSelectionResult, LogSessionCatalog, LogSourcePage, LogSourceQuery, LogSourceRow, LogSourceVisual, LogSourceVisualInput } from './logSessionTypes';
+import { createGuard } from './logSources';
 import { filtersWire, nonNegativeInteger, parseSource, selectionWire } from './logSessionWire';
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 
@@ -29,8 +29,6 @@ export interface CatalogSession {
   /** A source's visual keys, as the session holds them for its own list. */
   readonly visualOf: (source: LogSourceVisualInput) => LogSourceVisual | undefined;
 }
-
-const closed = (): Error => new Error('The log session is closed.');
 
 const countOf = (value: number | null | undefined): number | undefined => value ?? undefined;
 
@@ -72,39 +70,7 @@ export function createCatalog(session: CatalogSession): LogSessionCatalog {
   const { plugin, connection, id, several } = session;
   const routing = [plugin, connection, id];
 
-  /** Makes a call once the session is open, and reads its answer. One listener on the signal serves the wait and the call, and is removed when either ends. */
-  const guarded = <Answer, Read>(signal: AbortSignal | undefined, call: () => CancellablePromise<Answer>, read: (answer: Answer) => Read): Promise<Read> =>
-    new Promise<Read>((resolve, reject) => {
-      if (signal?.aborted === true) {
-        reject(signal.reason);
-        return;
-      }
-      let running: CancellablePromise<Answer> | undefined;
-      const abort = (): void => {
-        reject(signal?.reason);
-        if (running !== undefined) {
-          void Promise.resolve(running.cancel()).catch(() => undefined);
-        }
-      };
-      signal?.addEventListener('abort', abort, { once: true });
-      void (async () => {
-        try {
-          await session.ready;
-          if (signal?.aborted === true) {
-            return;
-          }
-          if (session.isClosed()) {
-            throw closed();
-          }
-          running = call();
-          resolve(read(await running));
-        } catch (error) {
-          reject(session.isClosed() ? closed() : error);
-        } finally {
-          signal?.removeEventListener('abort', abort);
-        }
-      })();
-    });
+  const guarded = createGuard(session.ready, session.isClosed);
 
   return {
     list: async (query: LogSourceQuery, cursor: string | undefined, signal?: AbortSignal): Promise<LogSourcePage> => {

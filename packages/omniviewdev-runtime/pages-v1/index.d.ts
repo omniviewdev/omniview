@@ -1158,6 +1158,8 @@ export type LogFeedSummaryV1 = {
   readonly revision: number;
   /** The feed has stopped following its catalog: the list is no longer live, and the sources that stream keep streaming. */
   readonly catalogStopped?: boolean | undefined;
+  /** How many sources the catalog leaves out, when the feed says. */
+  readonly unlisted?: number | undefined;
 };
 
 /** Which of the options a session may be opened with the feed's resource supports, each with the word a view shows for it. A view offers an option only when it is here. */

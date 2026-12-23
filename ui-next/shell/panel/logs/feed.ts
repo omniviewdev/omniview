@@ -22,6 +22,8 @@ export type LogSourceListing = LogFeedSource & {
 export type LogSummary = {
   /** How many sources the catalog holds. */
   readonly total?: number | undefined;
+  /** How many sources the catalog leaves out, when the feed says. */
+  readonly unlisted?: number | undefined;
   /** How many of them are selected. */
   readonly selected?: number | undefined;
   /** How many hold a slot. */

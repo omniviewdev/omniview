@@ -2076,6 +2076,7 @@ export interface LogFacetValuePage {
 
 // @public
 export interface LogLine {
+    readonly atUs?: number | undefined;
     readonly level: LogLineLevel | undefined;
     readonly origin: LogLineOrigin;
     readonly replay: boolean;
@@ -2230,6 +2231,7 @@ export interface LogSessionSummary {
     readonly selected?: number | undefined;
     readonly streaming: number;
     readonly total?: number | undefined;
+    readonly unlisted?: number | undefined;
     // (undocumented)
     readonly waiting?: number | undefined;
 }
@@ -2475,6 +2477,9 @@ export function openLogSession(request: LogSessionOpenRequest, options?: LogSess
 
 // @public
 export function openResource(resource: LinkedResource, activation?: LinkActivation): OpenedResource;
+
+// @public
+export function openSignalLogs(request: SignalLogRequest, options?: LogSessionOpenOptions): LogSession;
 
 // @public (undocumented)
 export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action';
@@ -3301,6 +3306,22 @@ export interface SignalFailure {
 
 // @public
 export type SignalLabel = readonly [key: string, value: string];
+
+// @public
+export interface SignalLogRequest {
+    readonly connection: string;
+    readonly follow?: boolean | undefined;
+    readonly limit?: number | undefined;
+    readonly plugin: string;
+    readonly previous?: boolean | undefined;
+    readonly selection?: LogSourceSelection | undefined;
+    readonly signal: string;
+    readonly since?: Date | undefined;
+    readonly sinceSeconds?: number | undefined;
+    readonly sourceVisual?: ((source: LogSourceVisualInput) => LogSourceVisual | undefined) | undefined;
+    readonly subject?: Pick<SignalSubjectRequest, 'reference' | 'part'> | undefined;
+    readonly tail?: number | undefined;
+}
 
 // @public (undocumented)
 export interface SignalQuery {
