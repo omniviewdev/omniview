@@ -48,10 +48,20 @@ type CheckPackReport struct {
 func (r *CheckPackReport) refuse(check, field, message string) {
 	if len(r.Refusals) < maxCheckRefusals {
 		r.Refusals = append(r.Refusals, CheckRefusal{
-			Check: boundedText(check, maxRefusalNameBytes), Field: boundedText(field, maxRefusalNameBytes),
-			Message: boundedText(message, maxRefusalBytes),
+			Check: refusalText(check, maxRefusalNameBytes), Field: refusalText(field, maxRefusalNameBytes),
+			Message: refusalText(message, maxRefusalBytes),
 		})
 	}
+}
+
+// refusalText is boundedText with no format characters either, which reorder or hide what is drawn around them.
+func refusalText(text string, limit int) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, boundedText(text, limit))
 }
 
 // boundedText is text of a plugin as it is kept: of at most limit bytes, whole runes, with no control characters but

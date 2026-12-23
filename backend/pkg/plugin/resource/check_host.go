@@ -131,7 +131,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	if signals := options.Signals; signals.Hub != nil {
 		h.binder = signalbind.New(h.ctx, signalbind.Config{
 			Hub: signals.Hub, Inputs: h.feed, Clock: options.Clock, Host: signalHost{CheckHost: h, signals: signals},
-			Saved: signals.Saved, Worded: h.announceCoverage,
+			Saved: signals.Saved, Worded: h.sourcesReworded,
 		})
 		signals.OnRetired(h.binder.Retired)
 		bindings = h.binder
@@ -182,9 +182,22 @@ func (h *CheckHost) findingsChanged(key ingestConnectionKey) {
 	h.notify(key)
 }
 
+// sourcesReworded says that why the signals of a connection of the engine are not read changed.
+func (h *CheckHost) sourcesReworded(id string) {
+	h.mu.Lock()
+	key, known := h.ids[id]
+	h.mu.Unlock()
+	if known {
+		h.announceCoverage(key)
+	}
+}
+
 // OnChange tells subscriber of every change of the findings of a connection, of what of it is read and why the rest is
 // not, of its settings and of its plugin's packs, until what it returns is called. The subscriber is called with no
 // lock held, from any goroutine, the one that made the change among them: it reads what it needs and does not block.
+// It must not call the controller, which tells of a stop of a plugin under its lifecycle lock and of a removed
+// connection under its profiles lock. It is called once for each finding of a burst, which it groups itself, and one
+// call that was under way may arrive after it has left.
 func (h *CheckHost) OnChange(subscriber func(pluginID, connection string)) func() {
 	held := &subscriber
 	h.mu.Lock()

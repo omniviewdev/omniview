@@ -621,6 +621,37 @@ func TestAWindowIsToldWhenASourceStartsToRefuse(t *testing.T) {
 	})
 }
 
+func TestOnChangeHearsASourceOfSignalsThatIsLostAndComesBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSignalRig(t, func(o *signalRigOptions) { o.descriptors = []signals.Descriptor{rigMetric()} })
+		var down atomic.Bool
+		answer := func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+			if down.Load() {
+				return signals.QueryResponse{}, errors.New("down")
+			}
+			return signals.QueryResponse{}, nil
+		}
+		rig.answer.Store(&answer)
+		rig.run(t)
+		rig.pass(2 * time.Minute)
+		require.NotContains(t, rig.why(), "unavailable")
+		heard := hearChecks(t, rig.host)
+
+		down.Store(true)
+		rig.pass(2 * time.Minute)
+
+		require.Contains(t, rig.why(), "unavailable")
+		require.Positive(t, heard.take(), "a source that is lost")
+		require.Zero(t, rig.findings().Len())
+
+		down.Store(false)
+		rig.pass(10 * time.Minute)
+
+		require.NotContains(t, rig.why(), "unavailable")
+		require.Positive(t, heard.take(), "a source that came back")
+	})
+}
+
 // A connection that another provider answers for is another connection of the engine. The engine forgets the old one only
 // once it has judged what it is judging, and the signals of the old one are read no more meanwhile.
 func TestAConnectionThatIsWithdrawnIsReadNoMoreBeforeTheEngineForgetsIt(t *testing.T) {
