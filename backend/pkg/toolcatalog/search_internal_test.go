@@ -1,0 +1,408 @@
+package toolcatalog
+
+import (
+	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+)
+
+func snapshotOf(entries ...*Entry) Snapshot {
+	slices.SortFunc(entries, func(a, b *Entry) int { return strings.Compare(a.ID, b.ID) })
+	return Snapshot{Entries: entries, ResourcesComplete: true, Plugins: map[string]string{"fixture-plugin": "Fixture", "other": "Other"}}
+}
+
+// search is a search that must succeed, with a view that hides nothing.
+func search(t *testing.T, s Snapshot, q Query) Result {
+	t.Helper()
+	result, err := Search(s, all, q)
+	require.NoError(t, err)
+	return result
+}
+
+func rowIDs(result Result) []string {
+	out := make([]string, len(result.Rows))
+	for i := range result.Rows {
+		out[i] = result.Rows[i].ID
+	}
+	return out
+}
+
+func widget(id, plugin string, effect sdkaction.Effect, connections ...string) *Entry {
+	return made(&Entry{ID: id, Plugin: plugin, Lane: LaneOp, Name: "get", Title: "Widget get", Effect: effect, Connections: connections,
+		Resource: &ResourceFacet{Type: "t:apps/widgets", Kind: "Widget", ShortNames: []string{"wd"}, Categories: []string{"all"}, ActionsIndexed: true}})
+}
+
+func TestSearchMeetsTheCorpus(t *testing.T) {
+	corpus := loadRelevanceCorpus(t)
+	snapshot := snapshotOf(corpusEntries(corpus)...)
+	var judged, whole int
+	for _, query := range corpus.Queries {
+		result := search(t, snapshot, Query{Text: query.Query, Hint: Hint{Type: query.Context["type"]}, Limit: 0})
+		got := rowIDs(result)
+		if query.ExpectNone {
+			assert.Empty(t, got, query.ID)
+			assert.Zero(t, result.Total, query.ID)
+			continue
+		}
+		require.NotEmpty(t, got, query.ID)
+		assert.Equal(t, *query.Top1, got[0], "%s %q", query.ID, query.Query)
+		judged++
+		first := got[:min(3, len(got))]
+		if !slices.ContainsFunc(query.Top3, func(id string) bool { return !slices.Contains(first, id) }) {
+			whole++
+		} else {
+			t.Logf("%s: first three are %v, want %v", query.ID, first, query.Top3)
+		}
+		for _, id := range query.InResults {
+			assert.Contains(t, got, id, query.ID)
+		}
+		for key, want := range query.RequireAll {
+			for _, id := range got {
+				at := slices.IndexFunc(corpus.Entries, func(c corpusEntry) bool { return c.ID == id })
+				assert.True(t, entrySatisfies(corpus.Entries[at], key, want), "%s: %s does not satisfy %s=%s", query.ID, id, key, want)
+			}
+		}
+	}
+	assert.GreaterOrEqual(t, 100*whole, 95*judged, "queries with all of their first three: %d of %d", whole, judged)
+}
+
+// The keys of one name are any of their values, keys of two names and the arguments of the tool must all hold, and "-"
+// takes away.
+func TestFilters(t *testing.T) {
+	read := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1")
+	write := widget("b", "fixture-plugin", sdkaction.EffectWrite, "c2")
+	destructive := widget("c", "other", sdkaction.EffectDestructive, "c1", "c2")
+	gadget := made(&Entry{ID: "d", Plugin: "other", Lane: LaneHost, Name: "d", Title: "Gadget", Effect: sdkaction.EffectRead})
+	snapshot := snapshotOf(read, write, destructive, gadget)
+	for name, one := range map[string]struct {
+		query Query
+		want  []string
+	}{
+		"plugin":                   {Query{Text: "plugin:fixture-plugin"}, []string{"a", "b"}},
+		"two values of a key":      {Query{Text: "effect:read effect:write"}, []string{"a", "d", "b"}},
+		"two keys":                 {Query{Text: "plugin:other effect:read"}, []string{"d"}},
+		"a key and a word":         {Query{Text: "lane:host gadget"}, []string{"d"}},
+		"a negated key":            {Query{Text: "-effect:read"}, []string{"b", "c"}},
+		"a negated word":           {Query{Text: "-gadg"}, []string{"a", "b", "c"}},
+		"a negated short name":     {Query{Text: "effect:read -wd"}, []string{"d"}},
+		"a connection":             {Query{Text: "conn:c2"}, []string{"b", "c"}},
+		"a connection spelled out": {Query{Text: "connection:c1"}, []string{"a", "c"}},
+		"a kind by its short name": {Query{Text: "kind:WD effect:write"}, []string{"b"}},
+		"a kind by its plural":     {Query{Text: "kind:widgets effect:write"}, []string{"b"}},
+		"a kind by its type id":    {Query{Text: "kind:t:apps/widgets effect:write"}, []string{"b"}},
+		"a category":               {Query{Text: "category:ALL effect:write"}, []string{"b"}},
+		"the plugin argument":      {Query{Plugin: "other"}, []string{"d", "c"}},
+		"arguments and text":       {Query{Text: "plugin:fixture-plugin", Plugin: "other"}, []string{}},
+		"the connection argument":  {Query{Text: "conn:c1", Connection: "c2"}, []string{"c"}},
+		"the kind argument":        {Query{Kind: "widget", Text: "effect:write"}, []string{"b"}},
+		"the effects argument":     {Query{Effects: []sdkaction.Effect{sdkaction.EffectWrite, sdkaction.EffectDestructive}}, []string{"b", "c"}},
+		"the lane argument":        {Query{Lane: LaneHost}, []string{"d"}},
+		"a quoted value":           {Query{Text: `plugin:"other" effect:read`}, []string{"d"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := search(t, snapshot, one.query)
+			assert.Equal(t, one.want, rowIDs(result))
+			assert.Equal(t, len(one.want), result.Total)
+		})
+	}
+}
+
+// Every error is a fixed text: nothing of the query is in it, and nothing of a refused query is ranked.
+func TestRefusedQueries(t *testing.T) {
+	snapshot := snapshotOf(widget("a", "fixture-plugin", sdkaction.EffectRead, "c1"))
+	long := strings.Repeat("\u00e9", 257)
+	for name, one := range map[string]struct {
+		query Query
+		want  error
+	}{
+		"too long":                {Query{Text: long}, ErrQueryTooLong},
+		"ten thousand words":      {Query{Text: strings.Repeat("w ", 10_000)}, ErrQueryTooLong},
+		"a long argument":         {Query{Kind: long}, ErrQueryTooLong},
+		"an unclosed quote":       {Query{Text: `"secret`}, ErrQuerySyntax},
+		"a quote followed":        {Query{Text: `"secret"x`}, ErrQuerySyntax},
+		"a control character":     {Query{Text: "sec\x00ret"}, ErrQuerySyntax},
+		"not UTF-8":               {Query{Text: "sec\xffret"}, ErrQuerySyntax},
+		"a control in a filter":   {Query{Plugin: "a\x1bb"}, ErrQuerySyntax},
+		"an unknown effect":       {Query{Text: "effect:secret"}, ErrQueryValue},
+		"an unknown lane":         {Query{Text: "lane:secret"}, ErrQueryValue},
+		"an empty value":          {Query{Text: "kind:"}, ErrQueryValue},
+		"an empty exclusion":      {Query{Text: `-""`}, ErrQueryValue},
+		"an unknown effect given": {Query{Effects: []sdkaction.Effect{"secret"}}, ErrQueryValue},
+		"too many effects":        {Query{Effects: make([]sdkaction.Effect, 9)}, ErrQueryValue},
+		"an unknown lane given":   {Query{Lane: "secret"}, ErrQueryValue},
+		"a cursor of no search":   {Query{Text: "widget", Cursor: "secret"}, ErrCursor},
+		"a huge offset":           {Query{Text: "widget", Cursor: "999999999999.0123456789abcdef0123456789abcdef"}, ErrCursor},
+		"a negative offset":       {Query{Text: "widget", Cursor: "-1.0123456789abcdef0123456789abcdef"}, ErrCursor},
+		"a long cursor":           {Query{Text: "widget", Cursor: "1." + strings.Repeat("0", 10_000)}, ErrCursor},
+		"a cursor with no query":  {Query{Cursor: "1.0123456789abcdef0123456789abcdef"}, ErrCursor},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, err := Search(snapshot, all, one.query)
+			require.ErrorIs(t, err, one.want)
+			assert.Equal(t, one.want.Error(), err.Error())
+			assert.Zero(t, result)
+		})
+	}
+	_, err := Search(snapshot, nil, Query{Text: "widget"})
+	require.ErrorIs(t, err, ErrNoView)
+}
+
+// The words and the ids are long, so that the budgets of a row and of a page are what bounds a page.
+func TestRowsAndPagesKeepTheirBudgets(t *testing.T) {
+	connections := make([]string, 7)
+	for i := range connections {
+		connections[i] = strconv.Itoa(i) + strings.Repeat("c", 199)
+	}
+	var entries []*Entry
+	for i := range 30 {
+		id := strconv.Itoa(100+i) + strings.Repeat("i", 297)
+		entry := made(&Entry{
+			ID: id, Plugin: "fixture-plugin", Lane: LaneAction, Name: "widget", Title: strings.Repeat("\u00c9<&>", 32),
+			Summary: strings.Repeat("\u00e9", 160), Effect: sdkaction.EffectRead, Connections: connections,
+			Resource: &ResourceFacet{Type: "t", Kind: "Widget"},
+		})
+		// The builder's merge sets this after the entry is settled.
+		entry.MoreConnections = 3
+		entries = append(entries, entry)
+	}
+	snapshot := snapshotOf(entries...)
+	for limit, budget := range map[int]int{0: 3072, 8: 3072, 9: 10_240, 20: 10_240, 1000: 10_240} {
+		result := search(t, snapshot, Query{Text: "widget", Limit: limit})
+		require.NotEmpty(t, result.Rows, "limit %d", limit)
+		wanted := min(max(limit, 0), 20)
+		if wanted == 0 {
+			wanted = 8
+		}
+		assert.LessOrEqual(t, len(result.Rows), wanted)
+		page := 0
+		for _, row := range result.Rows {
+			size := rowBytes(t, row)
+			assert.LessOrEqual(t, size, 512, "a row")
+			page += size + 1
+			assert.Len(t, row.ID, 300, "an id is never cut")
+			assert.Equal(t, 7, row.ConnectionCount, "the count stays where the ids go")
+			assert.True(t, row.ConnectionCountAtLeast)
+			assert.True(t, row.NeedsConnection)
+			assert.True(t, row.ActionsUnlisted)
+		}
+		assert.LessOrEqual(t, page+1, budget, "a page of limit %d", limit)
+		assert.Equal(t, 30, result.Total)
+		assert.NotEmpty(t, result.Cursor)
+	}
+}
+
+func rowBytes(t *testing.T, row Row) int {
+	t.Helper()
+	var out strings.Builder
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	require.NoError(t, encoder.Encode(row))
+	return out.Len() - 1
+}
+
+func TestARowSaysOfItsEntry(t *testing.T) {
+	entry := widget("a", "fixture-plugin", sdkaction.EffectWrite, "c1", "c2", "c3", "c4", "c5", "c6")
+	entry.Summary = "Reads one."
+	result := search(t, snapshotOf(entry), Query{Text: "widget"})
+	assert.Equal(t, []Row{{
+		ID: "a", Title: "Widget get", Summary: "Reads one.", Plugin: "fixture-plugin", Kind: "Widget", Effect: sdkaction.EffectWrite,
+		Connections: []string{"c1", "c2", "c3", "c4", "c5"}, ConnectionCount: 6, NeedsConnection: true,
+	}}, result.Rows)
+	assert.Empty(t, result.Cursor)
+	assert.True(t, result.Complete)
+}
+
+// paged walks every page of a query and returns the ids in the order they came.
+func paged(t *testing.T, s Snapshot, q Query) []string {
+	t.Helper()
+	var out []string
+	for range 1000 {
+		result := search(t, s, q)
+		out = append(out, rowIDs(result)...)
+		if result.Cursor == "" {
+			return out
+		}
+		require.NotEmpty(t, result.Rows)
+		q.Cursor = result.Cursor
+	}
+	t.Fatal("the pages do not end")
+	return nil
+}
+
+func TestTheCursorWalksEveryHitOnce(t *testing.T) {
+	var entries []*Entry
+	for i := range 53 {
+		entries = append(entries, widget("w"+strconv.Itoa(100+i), "fixture-plugin", sdkaction.EffectRead, "c1"))
+	}
+	snapshot := snapshotOf(entries...)
+	want := make([]string, len(entries))
+	for i := range entries {
+		want[i] = "w" + strconv.Itoa(100+i)
+	}
+	for _, limit := range []int{1, 8, 20} {
+		assert.Equal(t, want, paged(t, snapshot, Query{Text: "widget", Limit: limit}), "limit %d", limit)
+	}
+	assert.Equal(t, want, paged(t, snapshot, Query{Text: "effect:read"}))
+}
+
+// A cursor holds while what stands before it does: a change after it or of a hidden entry keeps it, and one before it,
+// another query or another view ends it.
+func TestTheCursorEndsWhereWhatItPassedMoved(t *testing.T) {
+	var entries []*Entry
+	for i := range 20 {
+		entries = append(entries, widget("w"+strconv.Itoa(100+i), "fixture-plugin", sdkaction.EffectRead, "c1"))
+	}
+	hidden := widget("w000", "other", sdkaction.EffectRead, "c1")
+	view := func(e *Entry) ([]string, bool) { return e.Connections, e.Plugin != "other" }
+	query := Query{Text: "widget"}
+	first, err := Search(snapshotOf(slices.Clone(entries)...), view, query)
+	require.NoError(t, err)
+	query.Cursor = first.Cursor
+	next := func(changed []*Entry, q Query) error {
+		_, refused := Search(snapshotOf(changed...), view, q)
+		return refused
+	}
+	require.NoError(t, next(slices.Clone(entries), query))
+	require.NoError(t, next(append(slices.Clone(entries), widget("w999", "fixture-plugin", sdkaction.EffectRead)), query))
+	require.NoError(t, next(append(slices.Clone(entries), hidden), query))
+	require.ErrorIs(t, next(append(slices.Clone(entries), widget("w001", "fixture-plugin", sdkaction.EffectRead)), query), ErrCatalogChanged)
+	require.ErrorIs(t, next(slices.Clone(entries[:4]), query), ErrCatalogChanged)
+	require.ErrorIs(t, next(slices.Clone(entries), Query{Text: "widgets", Cursor: query.Cursor}), ErrCatalogChanged)
+	require.ErrorIs(t, next(slices.Clone(entries), Query{Text: "widget", Kind: "widget", Cursor: query.Cursor}), ErrCatalogChanged)
+	require.ErrorIs(t, next(slices.Clone(entries), Query{Text: "widget", Recent: []string{"w119"}, Cursor: query.Cursor}), ErrCatalogChanged)
+}
+
+// What the view hides is in no row, total, count or overview, and a connection it keeps back is in none either, also
+// where the query names it.
+func TestSearchShowsOnlyWhatTheViewAllows(t *testing.T) {
+	shown := widget("a", "fixture-plugin", sdkaction.EffectRead, "open", "blocked")
+	hidden := widget("b", "other", sdkaction.EffectDestructive, "blocked")
+	snapshot := snapshotOf(shown, hidden)
+	snapshot.Omitted = map[string]int{"other": 5}
+	view := func(e *Entry) ([]string, bool) {
+		return slices.DeleteFunc(slices.Clone(e.Connections), func(c string) bool { return c == "blocked" }), e != hidden
+	}
+	result, err := Search(snapshot, view, Query{Text: "widget", Hint: Hint{Connection: "blocked"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a"}, rowIDs(result))
+	assert.Equal(t, 1, result.Total)
+	assert.Equal(t, []string{"open"}, result.Rows[0].Connections)
+	assert.Equal(t, 1, result.Rows[0].ConnectionCount)
+	assert.False(t, result.Rows[0].NeedsConnection)
+	assert.True(t, result.Complete, "what a hidden plugin left out says nothing")
+	result, err = Search(snapshot, view, Query{Text: "conn:blocked"})
+	require.NoError(t, err)
+	assert.Zero(t, result.Total)
+	overview, err := Search(snapshot, view, Query{})
+	require.NoError(t, err)
+	require.NotNil(t, overview.Overview)
+	assert.Equal(t, []OverviewPlugin{{ID: "fixture-plugin", Name: "Fixture"}}, overview.Overview.Plugins)
+	assert.Equal(t, 1, overview.Overview.Effects[sdkaction.EffectRead])
+	assert.Len(t, overview.Overview.Effects, 1)
+	assert.True(t, overview.Complete)
+}
+
+func TestComplete(t *testing.T) {
+	entry := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1")
+	more := widget("b", "fixture-plugin", sdkaction.EffectRead, "c1")
+	more.MoreConnections = 1
+	for name, one := range map[string]struct {
+		arrange func(s *Snapshot)
+		query   Query
+		want    bool
+	}{
+		"all read":                 {func(*Snapshot) {}, Query{Text: "widget"}, true},
+		"still reading":            {func(s *Snapshot) { s.ResourcesComplete = false }, Query{Text: "widget"}, false},
+		"a shown plugin left out":  {func(s *Snapshot) { s.Omitted = map[string]int{"fixture-plugin": 1} }, Query{Text: "nothing"}, false},
+		"another plugin left out":  {func(s *Snapshot) { s.Omitted = map[string]int{"other": 1} }, Query{Text: "widget"}, true},
+		"a connection filter":      {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Text: "conn:c1"}, false},
+		"the connection argument":  {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Connection: "c1"}, false},
+		"no connection filter":     {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Text: "widget"}, true},
+		"the overview is complete": {func(*Snapshot) {}, Query{}, true},
+		"the overview is not":      {func(s *Snapshot) { s.ResourcesComplete = false }, Query{}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			snapshot := snapshotOf(entry)
+			one.arrange(&snapshot)
+			result := search(t, snapshot, one.query)
+			assert.Equal(t, one.want, result.Complete)
+			if result.Overview != nil {
+				assert.Equal(t, one.want, result.Overview.Complete)
+			}
+		})
+	}
+}
+
+// With no words and no filter the result says what there is.
+func TestTheOverview(t *testing.T) {
+	var entries []*Entry
+	for i := range 40 {
+		kind := "Kind" + strconv.Itoa(100+i)
+		for j := range 1 + i%3 {
+			entries = append(entries, made(&Entry{
+				ID: kind + strconv.Itoa(j), Plugin: "fixture-plugin", Lane: LaneOp, Effect: sdkaction.EffectRead,
+				Resource: &ResourceFacet{Type: kind, Kind: kind},
+			}))
+		}
+	}
+	entries = append(entries, made(&Entry{ID: "tool", Plugin: "omniview", Lane: LaneHost, Effect: sdkaction.EffectWrite}))
+	for _, text := range []string{"", "  ", "the of a"} {
+		result := search(t, snapshotOf(entries...), Query{Text: text})
+		assert.Empty(t, result.Rows)
+		require.NotNil(t, result.Overview, "%q", text)
+		overview := result.Overview
+		assert.Equal(t, []OverviewPlugin{{ID: "fixture-plugin", Name: "Fixture"}, {ID: "omniview", Name: "omniview"}}, overview.Plugins)
+		assert.Equal(t, 79, overview.Lanes[LaneOp])
+		assert.Equal(t, 1, overview.Lanes[LaneHost])
+		assert.Len(t, overview.Lanes, 2)
+		assert.Equal(t, 79, overview.Effects[sdkaction.EffectRead])
+		assert.Equal(t, 1, overview.Effects[sdkaction.EffectWrite])
+		assert.Len(t, overview.Effects, 2)
+		require.Len(t, overview.Kinds, 20)
+		assert.Equal(t, OverviewKind{Kind: "Kind102", Entries: 3}, overview.Kinds[0])
+		assert.Equal(t, OverviewKind{Kind: "Kind105", Entries: 3}, overview.Kinds[1])
+	}
+}
+
+func TestTheOverviewKeepsItsBudget(t *testing.T) {
+	var entries []*Entry
+	snapshot := Snapshot{Plugins: map[string]string{}, ResourcesComplete: true}
+	for i := range 30 {
+		plugin := "plugin-" + strconv.Itoa(100+i)
+		snapshot.Plugins[plugin] = strings.Repeat("\u00c9", 40)
+		entries = append(entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Effect: sdkaction.EffectRead,
+			Resource: &ResourceFacet{Type: "t", Kind: strings.Repeat("\u00e9", 62) + strconv.Itoa(10+i)}}))
+	}
+	snapshot.Entries = entries
+	result := search(t, snapshot, Query{})
+	require.NotNil(t, result.Overview)
+	encoded, err := json.Marshal(result.Overview)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(encoded), 4096)
+	assert.Len(t, result.Overview.Plugins, 30, "the kinds go first")
+	assert.NotEmpty(t, result.Overview.Kinds)
+	assert.Less(t, len(result.Overview.Kinds), 20)
+}
+
+func TestSearchAsksNoSource(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+	b := newBuilder(t, source)
+	held(t, b)
+	source.mu.Lock()
+	reads := source.inventoryReads
+	source.mu.Unlock()
+	result := search(t, b.Snapshot(), Query{Text: "widgets"})
+	assert.NotZero(t, result.Total)
+	search(t, b.Snapshot(), Query{})
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	assert.Equal(t, reads, source.inventoryReads)
+}

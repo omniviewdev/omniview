@@ -3,6 +3,8 @@ package toolcatalog
 import (
 	"errors"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
