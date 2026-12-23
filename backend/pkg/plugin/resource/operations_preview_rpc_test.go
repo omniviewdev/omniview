@@ -107,7 +107,12 @@ func TestPreviewRPCDispatch(t *testing.T) {
 			f.provider.changed.Store(tc.changed)
 			mark := f.wire.since(actionBaselineCounts{})
 			got, _, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
-			require.Equal(t, actionBaselineCounts{actionBaselineUnary: tc.calls}, f.wire.since(mark))
+			want := actionBaselineCounts{actionBaselineUnary: tc.calls}
+			if tc.code == "" {
+				// The first preview of a type also reads its schema, once, for the values that are never told.
+				want[actionBaselineCatalog], want[actionBaselineOtherUnary] = 1, 1
+			}
+			require.Equal(t, want, f.wire.since(mark))
 			require.Zero(t, f.provider.writes.Load())
 			if tc.code == "" {
 				require.NoError(t, err)

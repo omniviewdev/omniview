@@ -228,7 +228,7 @@ func TestOnlyALiveRunIsNamedOnAFinding(t *testing.T) {
 		r.connect(t, "one", 1)
 		for state, named := range map[fix.State]string{
 			fix.StateAsking: "asking", fix.StateRunning: "running", fix.StateVerifying: "verifying", fix.StateCleared: "",
-			fix.StateRunFailed: "", fix.State("rolled-back"): "", fix.State("unproven"): "",
+			fix.StateRunFailed: "", fix.StateRolledBack: "", fix.StateUnproven: "", fix.StateNotCleared: "", fix.StateGone: "",
 		} {
 			r.fixes.runs = []fix.Run{{FixID: "restart", State: state}}
 

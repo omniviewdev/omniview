@@ -678,6 +678,23 @@ func TestAConnectionIDIsAsLongAsTheSDKAllows(t *testing.T) {
 	require.Error(t, err)
 }
 
+// calls are the names of the functions and methods that a file calls.
+func calls(file *ast.File) []string {
+	var names []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		if call, is := node.(*ast.CallExpr); is {
+			switch of := call.Fun.(type) {
+			case *ast.Ident:
+				names = append(names, of.Name)
+			case *ast.SelectorExpr:
+				names = append(names, of.Sel.Name)
+			}
+		}
+		return true
+	})
+	return names
+}
+
 // The one door to the coordinator: a change that adds another importer adds it here, and says who it lets apply a fix.
 // The coordinator itself knows nothing of the resource host. A run that calls itself a fix is made by the coordinator
 // alone: RunFix is the hub's one way to it, and WithOrigin, which names the check on a run, is called by the hub.
@@ -708,23 +725,11 @@ func TestOnlyTheWindowServiceAppliesAFix(t *testing.T) {
 			return err
 		}
 		dir := filepath.ToSlash(filepath.Dir(strings.TrimPrefix(filepath.ToSlash(path), root+"/")))
-		ast.Inspect(file, func(node ast.Node) bool {
-			call, is := node.(*ast.CallExpr)
-			if !is {
-				return true
-			}
-			var name string
-			switch of := call.Fun.(type) {
-			case *ast.Ident:
-				name = of.Name
-			case *ast.SelectorExpr:
-				name = of.Sel.Name
-			}
+		for _, name := range calls(file) {
 			if callers, pinned := calledBy[name]; pinned {
 				assert.True(t, callers[dir], "%s calls %s", path, name)
 			}
-			return true
-		})
+		}
 		for _, imported := range file.Imports {
 			target := strings.TrimPrefix(strings.Trim(imported.Path.Value, `"`), module)
 			if dir == self {

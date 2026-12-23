@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -20,6 +21,38 @@ func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, reque
 		return nil, err
 	}
 	return withholdsValue(places), nil
+}
+
+// placesKey names the schema of one representation of a type, which its revision changes with.
+type placesKey struct {
+	plugin, generation, connection, typ string
+	representation                      resourcev2.Representation
+}
+
+// maxPlacesKept is the most representations whose places are kept: all are forgotten at the next one.
+const maxPlacesKept = 1024
+
+// keptPlaces keeps the sensitive places that were read, so that a preview asks for a schema once. The zero value is
+// ready.
+type keptPlaces struct {
+	mu   sync.Mutex
+	held map[placesKey]resourcecatalog.WriteOnly
+}
+
+func (k *keptPlaces) of(key placesKey) (resourcecatalog.WriteOnly, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	places, held := k.held[key]
+	return places, held
+}
+
+func (k *keptPlaces) keep(key placesKey, places resourcecatalog.WriteOnly) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.held == nil || len(k.held) >= maxPlacesKept {
+		k.held = make(map[placesKey]resourcecatalog.WriteOnly)
+	}
+	k.held[key] = places
 }
 
 // previewPlaces is the sensitive places of the type that is previewed, in any of its representations. Where a schema of
@@ -42,15 +75,26 @@ func (c *controller) previewPlaces(ctx context.Context, pluginID string, request
 	named.Route, named.Reference = request.Route, request.Reference
 	named.Reference.Address.Type = typ
 	for _, representation := range descriptor.Representations {
-		schema, withheld, _ := c.applySchema(invocation.HostContext(ctx), pluginID, provider, generation, named, representation, nil)
-		switch {
-		case schema != nil:
-			marked := schema.Sensitive(ctx)
-			places.Everything = places.Everything || marked.Everything
-			places.Paths = append(places.Paths, marked.Paths...)
-		case withheld:
-			places.Everything = true
+		key := placesKey{
+			plugin: pluginID, generation: generation.generationID, connection: request.Route.Connection, typ: typ,
+			representation: representation,
 		}
+		marked, kept := c.previewMarks.of(key)
+		if !kept {
+			schema, withheld, _ := c.applySchema(invocation.HostContext(ctx), pluginID, provider, generation, named, representation, nil)
+			switch {
+			case schema != nil:
+				marked = schema.Sensitive(ctx)
+			case withheld:
+				marked = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
+			}
+			// What could not be read is asked again.
+			if !withheld && ctx.Err() == nil {
+				c.previewMarks.keep(key, marked)
+			}
+		}
+		places.Everything = places.Everything || marked.Everything
+		places.Paths = append(places.Paths, marked.Paths...)
 	}
 	return places, ctx.Err()
 }
@@ -78,27 +122,33 @@ func pointsAtASecret(places resourcecatalog.WriteOnly, path string) bool {
 	if path != "" {
 		for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
 			name := strings.ReplaceAll(strings.ReplaceAll(segment, "~1", "/"), "~0", "~")
-			if agentout.CredentialKey(name) {
+			next, marked := stepPlaces(live, name)
+			if marked || agentout.CredentialKey(name) {
 				return true
-			}
-			var next []resourcecatalog.WriteOnlyPlace
-			for _, place := range live {
-				// A segment of digits may be an item of a list or a member of a map.
-				candidates := []resourcecatalog.WriteOnlyPlace{place.Member(name, false)}
-				if name == "-" || strings.Trim(name, "0123456789") == "" {
-					candidates = append(candidates, place.Member(name, true))
-				}
-				for _, member := range candidates {
-					if member.Marked() {
-						return true
-					}
-					if member.Within() {
-						next = append(next, member)
-					}
-				}
 			}
 			live = next
 		}
 	}
 	return slices.ContainsFunc(live, resourcecatalog.WriteOnlyPlace.Within)
+}
+
+// stepPlaces is the places that a segment leads to from those that are live, and whether one of them is marked.
+func stepPlaces(live []resourcecatalog.WriteOnlyPlace, name string) ([]resourcecatalog.WriteOnlyPlace, bool) {
+	var next []resourcecatalog.WriteOnlyPlace
+	for _, place := range live {
+		// A segment of digits may be an item of a list or a member of a map.
+		candidates := []resourcecatalog.WriteOnlyPlace{place.Member(name, false)}
+		if name == "-" || strings.Trim(name, "0123456789") == "" {
+			candidates = append(candidates, place.Member(name, true))
+		}
+		for _, member := range candidates {
+			if member.Marked() {
+				return nil, true
+			}
+			if member.Within() {
+				next = append(next, member)
+			}
+		}
+	}
+	return next, false
 }
