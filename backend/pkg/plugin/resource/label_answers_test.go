@@ -1,0 +1,270 @@
+package resource
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// A window is told whether the resource it shows has a label, and never what the label says. What a host may not record
+// is "no", as to a check, and what it does not hold is not known.
+type labelRig struct {
+	*checkRig
+	open    scriptedSourceOpen
+	wrapper *ServiceWrapper
+	window  *hintWindow
+	ref     resourcev2.ResourceReference
+	key     string
+}
+
+func newLabelRig(t *testing.T) *labelRig {
+	t.Helper()
+	rig := newCheckRig(t)
+	loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "nodes")
+	rig.start(t, "p1", checkRigConnection)
+	open := rig.open(t, "nodes")
+	record := sourceTestRecord(open.request.Target, "one", "uid-1")
+	key, err := resourcev2.AddressKey(record.Reference.Address)
+	require.NoError(t, err)
+	return &labelRig{
+		checkRig: rig, open: open, window: &hintWindow{id: 7}, ref: record.Reference, key: key,
+		wrapper: &ServiceWrapper{Ctrl: rig.ctrl, Realm: invocation.NewWindowRealm(rig.ctrl.RetireSourceOwner)},
+	}
+}
+
+func (r *labelRig) node(labels map[string]string) {
+	ingestSnapshot(r.open, resourcev2.EnumerationExhausted,
+		ingestObservation(r.open, "one", "uid-1", map[string]resourcev2.Value{}, labels))
+	r.judge()
+}
+
+// ask asks of the resource at key whether it has the label "app", as the window.
+func (r *labelRig) ask(t *testing.T, window application.Window, key string) ([]LabelAnswer, error) {
+	t.Helper()
+	ctx := context.WithValue(t.Context(), application.WindowKey, window)
+	return r.wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, "page", 1, []LabelTest{{Label: "app"}})
+}
+
+// A manifest counts the characters of a label test, so one in another script is taken, and costs no other test its answer.
+func TestALabelTestInAnyScriptIsTaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t)
+		rig.node(map[string]string{"app": "web"})
+		value := strings.Repeat("€", 256)
+		answers, err := rig.wrapper.LabelAnswers(context.WithValue(t.Context(), application.WindowKey, rig.window), "p1", checkRigConnection,
+			rig.key, "page", 1, []LabelTest{{Label: strings.Repeat("é", 317)}, {Label: "tier", Equals: &value}, {Label: "app"}})
+		require.NoError(t, err)
+		assert.Equal(t, []LabelAnswer{LabelNo, LabelNo, LabelYes}, answers)
+	})
+}
+
+// Two asks of one page can arrive in another order than they were made in: the older is answered and not kept. A page that
+// is loaded again counts from one and replaces what the earlier life asked.
+func TestAnOlderAskThatArrivesLastReplacesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t)
+		rig.node(map[string]string{"app": "web"})
+		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
+		ask := func(page string, number int) {
+			t.Helper()
+			answers, err := rig.wrapper.LabelAnswers(ctx, "p1", checkRigConnection, rig.key, page, number, []LabelTest{{Label: "app"}})
+			require.NoError(t, err)
+			assert.Equal(t, []LabelAnswer{LabelYes}, answers)
+		}
+		release := func(page string, number int) {
+			require.NoError(t, rig.wrapper.LabelRelease(ctx, "p1", checkRigConnection, rig.key, page, number))
+		}
+		ask("first", 5)
+		ask("first", 4)
+		release("first", 4)
+		assert.Len(t, rig.ctrl.labelAsks.owners, 1, "the newer ask stands")
+		ask("second", 1)
+		release("first", 5)
+		assert.Len(t, rig.ctrl.labelAsks.owners, 1, "the ask of the later page stands")
+		release("second", 1)
+		assert.Empty(t, rig.ctrl.labelAsks.owners)
+	})
+}
+
+func TestAResourceThatArrivesDuringTheFirstAskIsAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t)
+		hold := make(chan struct{})
+		inner := rig.provider.CatalogFunc
+		rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			if calledBy(".labelAnswersFor") {
+				<-hold
+			}
+			return inner(ctx, request)
+		})
+		answered := make(chan []LabelAnswer, 1)
+		go func() {
+			answers, err := rig.ask(t, rig.window, rig.key)
+			assert.NoError(t, err)
+			answered <- answers
+		}()
+		synctest.Wait()
+		rig.node(map[string]string{"app": "web"})
+		close(hold)
+		assert.Equal(t, []LabelAnswer{LabelYes}, <-answered)
+	})
+}
+
+func TestTheAsksOfAWindowAreLimitedAndEndWithIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t)
+		rig.node(map[string]string{"app": "web"})
+		page := hintPage{rig.window}
+		answers, err := rig.ask(t, page, rig.key)
+		require.NoError(t, err)
+		assert.Equal(t, []LabelAnswer{LabelYes}, answers)
+
+		// A browser page sends what is emitted to every page, so it is told no names.
+		ingestChanged(rig.open, ingestObservation(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, map[string]string{}))
+		rig.judge()
+		assert.Equal(t, []string{`{"pluginId":"","connectionId":"","key":""}`}, rig.window.heard(&rig.window.labels))
+
+		ingestChanged(rig.open, ingestObservation(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, map[string]string{"app": "web"}))
+		rig.judge()
+		answers, err = rig.ask(t, page, rig.key)
+		require.NoError(t, err)
+		assert.Equal(t, []LabelAnswer{LabelYes}, answers)
+		told := len(rig.window.heard(&rig.window.labels))
+		sourceSend(rig.open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
+			{Kind: resourcev2.SourceChangeRemove, Reference: &rig.ref},
+		}}})
+		rig.judge()
+		assert.Len(t, rig.window.heard(&rig.window.labels), told+1, "a resource that goes is told")
+		answers, err = rig.ask(t, page, rig.key)
+		require.NoError(t, err)
+		assert.Equal(t, []LabelAnswer{LabelUnknown}, answers)
+
+		for at := 1; at < 256; at++ {
+			_, err = rig.ask(t, page, fmt.Sprintf("key-%d", at))
+			require.NoError(t, err)
+		}
+		_, err = rig.ask(t, page, "one-too-many")
+		require.Error(t, err)
+		_, err = rig.ask(t, page, rig.key)
+		require.NoError(t, err, "what is already asked can be asked again")
+
+		owners := slices.Collect(maps.Keys(rig.ctrl.labelAsks.owners))
+		require.Len(t, owners, 1)
+		rig.ctrl.RetireSourceOwner(owners[0])
+		assert.Empty(t, rig.ctrl.labelAsks.owners, "a window that closes ends its asks")
+		_, err = rig.ask(t, page, rig.key)
+		require.Error(t, err, "a window that is gone asks no more")
+	})
+}
+
+func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "nodes")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.open(t, "nodes")
+		record := sourceTestRecord(open.request.Target, "one", "uid-1")
+		key, err := resourcev2.AddressKey(record.Reference.Address)
+		require.NoError(t, err)
+
+		window := &hintWindow{id: 7}
+		wrapper := &ServiceWrapper{Ctrl: rig.ctrl, Realm: invocation.NewWindowRealm(rig.ctrl.RetireSourceOwner)}
+		ctx := context.WithValue(t.Context(), application.WindowKey, window)
+		text := func(s string) *string { return &s }
+		tests := []LabelTest{
+			{Label: "app"},
+			{Label: "app", Equals: text("web")},
+			{Label: "app", Equals: text("db")},
+			{Label: "absent"},
+			{Label: "api-token"},
+		}
+		number := 0
+		ask := func() []LabelAnswer {
+			t.Helper()
+			number++
+			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, "page", number, tests)
+			require.NoError(t, askErr)
+			return answers
+		}
+		unknown := []LabelAnswer{LabelUnknown, LabelUnknown, LabelUnknown, LabelUnknown, LabelUnknown}
+		assert.Equal(t, unknown, ask(), "nothing is held of the resource yet")
+
+		ingestSnapshot(open, resourcev2.EnumerationExhausted,
+			ingestObservation(open, "one", "uid-1", map[string]resourcev2.Value{}, map[string]string{"app": "web", "api-token": "x"}))
+		rig.judge()
+
+		told, err := json.Marshal(LabelsChange{PluginID: "p1", ConnectionID: checkRigConnection, Key: key})
+		require.NoError(t, err)
+		assert.Equal(t, []string{string(told)}, window.heard(&window.labels), "the window that asked is told that an answer changed")
+		assert.Equal(t, []LabelAnswer{LabelYes, LabelYes, LabelNo, LabelNo, LabelNo}, ask(), "a key that names a credential is never yes")
+
+		for _, held := range rig.ctrl.labelAsks.owners {
+			for _, asked := range held {
+				sensitive := *asked
+				sensitive.history = &resourcev2.HistoryPolicy{Sensitive: true}
+				assert.Equal(t, []LabelAnswer{LabelNo, LabelNo, LabelNo, LabelNo, LabelNo}, rig.ctrl.labelAnswers(&sensitive),
+					"nothing of a sensitive type is yes")
+			}
+		}
+
+		// A label that comes while the window holds the answers is told, and one that does not change them is not.
+		holder := rig.ctrl.visuals.NewHolder()
+		relabel := func(labels map[string]string) {
+			tx := holder.Begin()
+			tx.Upsert(derived.Observed{Key: key, Reference: &record.Reference, Name: "one", Labels: labels, HasLabels: true, Facts: nil})
+			tx.Commit()
+			synctest.Wait()
+		}
+		relabel(map[string]string{"app": "web", "api-token": "x", "other": "y"})
+		assert.Len(t, window.heard(&window.labels), 1, "the answers are the ones it has")
+		relabel(map[string]string{"app": "web", "absent": "now"})
+		assert.Len(t, window.heard(&window.labels), 2)
+		assert.Equal(t, []LabelAnswer{LabelYes, LabelYes, LabelNo, LabelYes, LabelNo}, ask())
+
+		require.NoError(t, wrapper.LabelRelease(ctx, "p1", checkRigConnection, key, "page", number-1))
+		relabel(map[string]string{"app": "db"})
+		assert.Len(t, window.heard(&window.labels), 3, "a release of an earlier ask ends nothing")
+		require.NoError(t, wrapper.LabelRelease(ctx, "p1", checkRigConnection, key, "page", number))
+		relabel(map[string]string{"app": "web"})
+		assert.Len(t, window.heard(&window.labels), 3, "a released resource is told of no more")
+
+		for _, refused := range [][]LabelTest{
+			make([]LabelTest, 65), {{Label: strings.Repeat("a", 952)}}, {{Label: "app", Equals: text(strings.Repeat("a", 769))}},
+		} {
+			_, err = wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, "page", number, refused)
+			require.Error(t, err)
+		}
+
+		// A resource the host holds of another provider, or of another cluster than the connection, is not known here,
+		// though a type of the connection has its name.
+		for name, address := range map[string]resourcev2.ResourceAddress{
+			"another provider": {Provider: "p2", Authority: record.Reference.Address.Authority, Type: "nodes", ID: "theirs"},
+			"another cluster":  {Provider: record.Reference.Address.Provider, Authority: "local:elsewhere", Type: "nodes", ID: "theirs"},
+		} {
+			other, keyErr := resourcev2.AddressKey(address)
+			require.NoError(t, keyErr)
+			tx := holder.Begin()
+			tx.Upsert(derived.Observed{
+				Key: other, Reference: &resourcev2.ResourceReference{Address: address}, Name: "theirs",
+				Labels: map[string]string{"app": "web"}, HasLabels: true, Facts: nil,
+			})
+			tx.Commit()
+			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, other, "page", 1, tests[:1])
+			require.NoError(t, askErr)
+			assert.Equal(t, []LabelAnswer{LabelUnknown}, answers, name)
+		}
+	})
+}

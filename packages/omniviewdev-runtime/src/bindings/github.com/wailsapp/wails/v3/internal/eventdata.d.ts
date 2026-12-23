@@ -113,6 +113,7 @@ declare module "@wailsio/runtime" {
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/estate-inventory/changed": void;
             "resource/graph-watch/changed": graphquery$0.Nudge;
+            "resource/labels/changed": resource$0.LabelsChange;
             "resource/scope-values/changed": resource$0.ScopeValuesChangedPayload;
             "settings/changed": settings$0.Change;
             "settings/state": window$0.SettingsState;

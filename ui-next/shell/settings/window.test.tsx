@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TextSizeFailures } from '../../textSizeFailures';
 import { deferred } from '../core/fields/testing';
 import { fakeHost, fakeWindows, type FakeWindows } from './model/testing';
 import type { SettingsRequest } from './model/types';
@@ -34,6 +35,16 @@ async function mountWindow(first?: SettingsRequest): Promise<{ readonly windows:
 const selectedPage = (): string | null => screen.getByRole('treeitem', { selected: true }).textContent;
 
 describe('the window', () => {
+  it('tells the person that the text size could not be saved, and nothing while it could', async () => {
+    const view = render(<TextSizeFailures value={0}><SettingsWindow client={fakeHost().client} windows={fakeWindows().client} /></TextSizeFailures>);
+    await settle();
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.unmount();
+    render(<TextSizeFailures value={1}><SettingsWindow client={fakeHost().client} windows={fakeWindows().client} /></TextSizeFailures>);
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t save the text size');
+  });
+
   it('draws Settings and no shell: a caption named Settings with Close, the pages and a page, not a dialog', async () => {
     await mountWindow();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();

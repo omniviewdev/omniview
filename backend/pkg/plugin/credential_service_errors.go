@@ -342,6 +342,13 @@ func otherWords(code string) credentialText {
 				"was changed. Try again in a minute.",
 			named: "",
 		}
+	case "CREDENTIAL_GRANT_ISSUER_NOT_RUNNING":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "Issuer not running",
+			detail: "",
+			named: "Omniview asks you what a credential does before a plugin can use it, and %s is not running to say. Start it " +
+				"and try again. Nothing was changed.",
+		}
 	case "CREDENTIAL_GRANT_BUSY":
 		return credentialText{
 			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "Question waiting",
@@ -389,6 +396,7 @@ func frontendErrorFor(err error, keychain bool) error {
 	var unavailable *CredentialsUnavailableError
 	var binding *CredentialBindingError
 	var issued *IssuedCredentialError
+	var stopped *CredentialGrantIssuerStoppedError
 	switch {
 	case errors.Is(err, context.Canceled):
 		return apperror.Cancelled()
@@ -442,6 +450,10 @@ func frontendErrorFor(err error, keychain bool) error {
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_BUSY"), "")
 	case errors.Is(err, ErrCredentialGrantRefusedRecently):
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_REFUSED_RECENTLY"), "")
+	case errors.As(err, &stopped):
+		text := otherWords("CREDENTIAL_GRANT_ISSUER_NOT_RUNNING")
+		text.detail = fmt.Sprintf(text.named, grantText(stopped.Plugin, maxGrantPluginID))
+		return credentialAppError(err, text, "")
 	case errors.Is(err, ErrRemovalListUnusable):
 		return credentialAppError(err, otherWords(apperror.CodeCredentialRemovalListUnusable), "")
 	}

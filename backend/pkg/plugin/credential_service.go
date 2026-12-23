@@ -364,7 +364,7 @@ func (s *CredentialService) SetCredentialBinding(
 	if err := s.manager.CheckCredentialBinding(ctx, pluginID, slot, id); err != nil {
 		return CredentialBindingResult{}, s.failure(err)
 	}
-	if err := s.granted(ctx, pluginID, id, GrantToBind); err != nil {
+	if err := s.granted(ctx, pluginID, id, GrantToBind, nil); err != nil {
 		return CredentialBindingResult{}, s.failure(err)
 	}
 	outcome, err := s.manager.SetCredentialBinding(ctx, pluginID, connectionID, slot, id, mode)

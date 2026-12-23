@@ -49,7 +49,7 @@ func TestClearQuarantineIsAdmittedFromThePersonsWindowAndAskedThere(t *testing.T
 		o.RefusedPluginIDs = func() ([]string, error) { return []string{"a_b"}, nil }
 	})
 	h.relay.toolsChanged()
-	quarantined := h.service.GetConfig().Quarantined
+	quarantined := h.service.configView().Quarantined
 	require.Len(t, quarantined, 2)
 	_, scope, err := h.service.Windows.AdmitCaller(h.settingsCtx)
 	require.NoError(t, err)
@@ -68,14 +68,14 @@ func TestClearQuarantineIsAdmittedFromThePersonsWindowAndAskedThere(t *testing.T
 		person := &askedBroker{answer: true}
 		setBroker(h.relay, person.broker())
 		require.ErrorIs(t, h.service.ClearQuarantine(caller.ctx), errSettingsWindow, caller.name)
-		require.Equal(t, quarantined, h.service.GetConfig().Quarantined, "%s: nothing is removed", caller.name)
+		require.Equal(t, quarantined, h.service.configView().Quarantined, "%s: nothing is removed", caller.name)
 		require.Empty(t, person.questions(), "%s: the person is asked of nothing", caller.name)
 	}
 
 	declined := &askedBroker{answer: false}
 	setBroker(h.relay, declined.broker())
 	require.Error(t, h.service.ClearQuarantine(h.settingsCtx), "the person said no in the window")
-	require.Equal(t, quarantined, h.service.GetConfig().Quarantined)
+	require.Equal(t, quarantined, h.service.configView().Quarantined)
 	asked := declined.questions()
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"clear-quarantine", asked[0].MCPName)
@@ -84,7 +84,7 @@ func TestClearQuarantineIsAdmittedFromThePersonsWindowAndAskedThere(t *testing.T
 	agreed := &askedBroker{answer: true}
 	setBroker(h.relay, agreed.broker())
 	require.NoError(t, h.service.ClearQuarantine(h.settingsCtx))
-	require.Empty(t, h.service.GetConfig().Quarantined)
+	require.Empty(t, h.service.configView().Quarantined)
 	require.Len(t, agreed.questions(), 1)
 }
 
@@ -121,7 +121,7 @@ func TestAnApprovalAskedBeforeTheQuarantineCannotRestoreAQuarantinedGrant(t *tes
 	require.Len(t, saved.Quarantine, 2, "the quarantine is what is saved")
 	require.Equal(t, "Mine", saved.Global.Preset, "the preset that was asked about is not applied")
 	require.Equal(t, []string{"alpha_ping"}, saved.UserPresets["Mine"].Tools)
-	require.Len(t, h.service.GetConfig().Quarantined, 2)
+	require.Len(t, h.service.configView().Quarantined, 2)
 }
 
 // Without a durable settings store the quarantine is made in memory only. Nobody is told that an id is settled, so the application keeps it: a restart with the store finds the id again and quarantines the
@@ -159,7 +159,7 @@ func TestAnUnreadableListOfRefusedIDsHoldsEveryGrantWithoutAnOwner(t *testing.T)
 	names := toolNames(t, session)
 	require.NotContains(t, names, "a_b_list_connections")
 	require.NotContains(t, names, "alpha_ping", "no grant without an owner applies")
-	require.True(t, h.service.GetConfig().RefusedIDsUnknown)
+	require.True(t, h.service.configView().RefusedIDsUnknown)
 	require.Zero(t, settled.Load())
 
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true)}))
@@ -168,7 +168,7 @@ func TestAnUnreadableListOfRefusedIDsHoldsEveryGrantWithoutAnOwner(t *testing.T)
 	refusals.unreadable.Store(false)
 	h.relay.toolsChanged()
 	require.Contains(t, toolNames(t, session), "a_b_list_connections", "the list is read again and refuses nothing")
-	require.False(t, h.service.GetConfig().RefusedIDsUnknown)
+	require.False(t, h.service.configView().RefusedIDsUnknown)
 }
 
 // A grant without an owner that is not applied (here: the refused ids are unknown) is no grant at all. Saving the same allow again stamps it with the tool's owner, which makes it apply: that is a new grant, and
@@ -245,7 +245,7 @@ func TestSavedGrantsOfARefusedPluginDoNotTransferToAnotherPluginsTool(t *testing
 	require.Contains(t, names, "alpha_ping", "a grant that no refused plugin could have owned still applies")
 	require.NotContains(t, names, "a_b_list_connections", "what was saved for a_b's tool is not applied to plugin a's")
 
-	view := h.service.GetConfig()
+	view := h.service.configView()
 	require.ElementsMatch(t, []QuarantinedGrantView{
 		{Kind: GrantOverride, Tool: "a_b_list_connections", Preset: "", Sentence: quarantineSentence},
 		{Kind: GrantPresetTool, Tool: "a_b_list_connections", Preset: "Mine", Sentence: quarantineSentence},
@@ -334,11 +334,11 @@ func TestClearQuarantineRemovesOnlyTheQuarantinedGrants(t *testing.T) {
 		o.RefusedPluginIDs = func() ([]string, error) { return []string{"a_b"}, nil }
 	})
 	h.relay.toolsChanged()
-	require.Len(t, h.service.GetConfig().Quarantined, 3, "two grants of a_b_list_connections and the skipped confirmation of a_b_wipe")
+	require.Len(t, h.service.configView().Quarantined, 3, "two grants of a_b_list_connections and the skipped confirmation of a_b_wipe")
 
 	require.NoError(t, h.service.ClearQuarantine(h.settingsCtx))
 
-	require.Empty(t, h.service.GetConfig().Quarantined)
+	require.Empty(t, h.service.configView().Quarantined)
 	var saved Config
 	_, err = store.LoadMCPRelayConfig(&saved)
 	require.NoError(t, err)
@@ -415,7 +415,7 @@ func TestSavedGrantsApplyWhenNoPluginIsRefused(t *testing.T) {
 	session := h.connect(t, nil)
 
 	require.Contains(t, toolNames(t, session), "a_b_list_connections")
-	require.Empty(t, h.service.GetConfig().Quarantined)
+	require.Empty(t, h.service.configView().Quarantined)
 }
 
 // A grant that the person saves now for a tool is stamped with the plugin that owns it, and is never quarantined: a name has one owner now, so a refused id cannot reclaim it.

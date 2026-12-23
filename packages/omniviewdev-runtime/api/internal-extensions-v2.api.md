@@ -23,6 +23,9 @@ type Action = {
 // @public
 export type ActionKind = 'info' | 'openView' | 'openLinked' | 'command' | 'action';
 
+// @public
+export type Answered = Served | boolean | null;
+
 // @public (undocumented)
 export function checkManifest(value: unknown, installedId: string, outlet: OutletTests | undefined, unit?: Unit): asserts value is ExtensionManifest;
 
@@ -73,7 +76,7 @@ type Comparison = {
 
 // @public
 export type Connected = {
-    readonly catalog: Served;
+    readonly catalog: Answered;
     readonly held: WeakMap<object, WeakSet<object>>;
 };
 
@@ -324,7 +327,7 @@ export type OutletTests = {
     readonly untestable: (test: object, placement: Placement) => string | undefined;
     readonly wordsOf: (test: Comparison) => string;
     readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
-    readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string | undefined;
+    readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
 };
 
 // @public

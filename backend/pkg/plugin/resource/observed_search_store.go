@@ -717,8 +717,8 @@ func observedSearchNavigationKind(key observedSearchScopeKey) string {
 
 // A display name is explicit provider presentation metadata, never a body
 // field or a label. Finite records lack it, so their opaque ID is the name.
-func observedSearchName(ref resourcev2.ResourceReference, displayName *string, sensitive bool) string {
-	if !sensitive && displayName != nil && strings.TrimSpace(*displayName) != "" && len(*displayName) <= maxObservedSearchNameBytes && utf8.ValidString(*displayName) {
+func observedSearchName(ref resourcev2.ResourceReference, displayName *string, named bool) string {
+	if named && displayName != nil && strings.TrimSpace(*displayName) != "" && len(*displayName) <= maxObservedSearchNameBytes && utf8.ValidString(*displayName) {
 		return *displayName
 	}
 	return ref.Address.ID

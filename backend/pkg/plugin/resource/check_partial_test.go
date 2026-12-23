@@ -2,6 +2,7 @@ package resource
 
 import (
 	"maps"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -205,5 +206,68 @@ func TestWhatAPartDoesNotListStaysUnconfirmedUntilAWholeListSaysItIsGone(t *test
 		rig.relist(t, open, resourcev2.EnumerationExhausted, "one")
 		require.Equal(t, map[string]string{"one": "badge"}, rig.standing("pods"))
 		require.Empty(t, rig.coverage())
+	})
+}
+
+// A part that is read again whole without a member it named says nothing of why it left, so that member's finding stays,
+// unconfirmed.
+func TestAMemberThatAWholeReadOfAPartNoLongerNamesStaysUnconfirmed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.open(t, "pods")
+		ingestSnapshot(open, resourcev2.EnumerationPartial,
+			ingestObservation(open, "one", "uid-one", map[string]resourcev2.Value{}, nil),
+			ingestObservation(open, "two", "uid-two", map[string]resourcev2.Value{}, nil))
+		rig.judge()
+		require.Equal(t, map[string]string{"one": "badge", "two": "badge"}, rig.standing("pods"))
+		f, _ := rig.host.follower(checkRigKey(), "pods")
+		rows := maps.Clone(f.rows)
+		for address, row := range rows {
+			if row.subject.Reference.Address.ID == "two" {
+				delete(rows, address)
+			}
+		}
+
+		f.publish(checkPass{part: true, whole: true, rows: rows, reason: CheckCoverageIncomplete})
+		rig.judge()
+
+		require.Equal(t, map[string]string{"one": "badge", "two": "stale"}, rig.standing("pods"))
+	})
+}
+
+// A follower that is busy while its source loses its place and lists a part again reads both as one change: a member
+// that the new part does not name cannot be told from the changes, so the part is read again whole.
+func TestAMemberThatIsStaledBetweenTwoReadsOfAPartStaysUnconfirmed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.open(t, "pods")
+		ingestSnapshot(open, resourcev2.EnumerationPartial,
+			ingestObservation(open, "one", "uid-one", map[string]resourcev2.Value{}, nil),
+			ingestObservation(open, "two", "uid-two", map[string]resourcev2.Value{}, nil))
+		rig.judge()
+		// The follower is held where it says that a badge changed, at the end of the publication of a change.
+		var armed atomic.Bool
+		held := make(chan struct{})
+		defer rig.host.OnChange(func(string, string) {
+			if armed.CompareAndSwap(true, false) {
+				<-held
+			}
+		})()
+		armed.Store(true)
+		changed := ingestObservation(open, "one", "uid-one", map[string]resourcev2.Value{}, map[string]string{"app": "web"})
+		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &changed}}}})
+		synctest.Wait()
+		require.False(t, armed.Load(), "the follower is held")
+
+		rig.relist(t, open, resourcev2.EnumerationPartial, "one")
+		close(held)
+		rig.judge()
+
+		require.Equal(t, map[string]string{"one": "badge", "two": "stale"}, rig.standing("pods"))
+		require.Equal(t, []CheckTypeCoverage{{Type: "pods", Reason: CheckCoverageIncomplete}}, rig.coverage())
 	})
 }

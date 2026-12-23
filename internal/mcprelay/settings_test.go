@@ -64,7 +64,7 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 		t.Run(attempt.name, func(t *testing.T) {
 			require.ErrorContains(t, attempt.edit(), "approval unavailable")
 			require.Equal(t, before, relaySettingsConfig(h.relay))
-			require.False(t, s.GetStatus().Running)
+			require.False(t, s.statusView().Running)
 			require.False(t, copied)
 		})
 	}
@@ -74,7 +74,7 @@ func TestGraphReadConsentAndPersistence(t *testing.T) {
 	const saved = `{"enabled":true,"port":9590,"token":"old","global":{"preset":"read-only","toolOverrides":{"omniview_graph_find":{"enabled":true}}}}`
 	store := &memoryStore{data: []byte(saved)}
 	r, service, ctx := keysRelayWith(t, store, nil)
-	require.False(t, service.GetConfig().GraphReads)
+	require.False(t, service.configView().GraphReads)
 	person := &askedBroker{answer: true}
 	r.broker = person.broker()
 	require.NoError(t, service.SetGraphReads(ctx, true))
@@ -95,7 +95,7 @@ func TestGraphReadConsentAndPersistence(t *testing.T) {
 	require.NoError(t, service.SetEnabled(ctx, false))
 	require.NoError(t, service.SetEnabled(ctx, true))
 	require.NoError(t, service.SetGraphReads(ctx, false))
-	require.False(t, service.GetConfig().GraphReads)
+	require.False(t, service.configView().GraphReads)
 	questions := person.questions()
 	require.Len(t, questions, 7)
 	for _, request := range questions {
@@ -115,7 +115,7 @@ func TestRelaySettingsPresetProtectsDisabledUndiscoveredTool(t *testing.T) {
 	// named deny. A later host-classified read tool could use that name.
 	require.ErrorContains(t, s.ApplyPreset(ctx, Scope{}, actions.PresetReadOnly), "approval unavailable")
 	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetNone))
-	require.Equal(t, actions.PresetNone, s.GetConfig().GlobalPreset)
+	require.Equal(t, actions.PresetNone, s.configView().GlobalPreset)
 }
 
 func TestRelaySettingsCannotInheritOverDormantConnectionRestrictions(t *testing.T) {
@@ -186,7 +186,7 @@ func TestRelaySettingsDeniedGrantNamesOperationWithoutCredential(t *testing.T) {
 func TestRelaySettingsRejectsUnauthenticatedOrBrowserCallersBeforeConsent(t *testing.T) {
 	h := newHarness(t)
 	s := h.service
-	require.NoError(t, s.SetEnabled(t.Context(), false))
+	require.NoError(t, s.SetEnabled(h.settingsCtx, false))
 	_, scope, err := s.Windows.AdmitCaller(h.settingsCtx)
 	require.NoError(t, err)
 	var prompts atomic.Int32
@@ -204,7 +204,7 @@ func TestRelaySettingsRejectsUnauthenticatedOrBrowserCallersBeforeConsent(t *tes
 		require.ErrorIs(t, s.CopyClientSetup(ctx, ClientSetupToken), errSettingsWindow)
 	}
 	require.Zero(t, prompts.Load())
-	require.False(t, s.GetStatus().Running)
+	require.False(t, s.statusView().Running)
 }
 
 func TestRelaySettingsNativeWindowClosureRevokesPendingApproval(t *testing.T) {
@@ -219,7 +219,7 @@ func TestRelaySettingsNativeWindowClosureRevokesPendingApproval(t *testing.T) {
 	closeWindow()
 	require.ErrorIs(t, awaitSettingsEvent(t, result), context.Canceled)
 	awaitSettingsEvent(t, revoked)
-	require.Equal(t, actions.PresetReadOnly, s.GetConfig().GlobalPreset)
+	require.Equal(t, actions.PresetReadOnly, s.configView().GlobalPreset)
 }
 
 func TestRelaySettingsRevisionRevokesPendingApproval(t *testing.T) {
@@ -236,8 +236,8 @@ func TestRelaySettingsRevisionRevokesPendingApproval(t *testing.T) {
 		require.NoError(t, awaitSettingsEvent(t, disabled))
 		require.ErrorIs(t, awaitSettingsEvent(t, result), errSettingsStale)
 		awaitSettingsEvent(t, revoked)
-		require.False(t, h.service.GetStatus().Running)
-		require.Equal(t, actions.PresetReadOnly, h.service.GetConfig().GlobalPreset)
+		require.False(t, h.service.statusView().Running)
+		require.Equal(t, actions.PresetReadOnly, h.service.configView().GlobalPreset)
 	})
 
 	t.Run("rotation revokes a clipboard copy", func(t *testing.T) {
@@ -256,8 +256,9 @@ func TestRelaySettingsRevisionRevokesPendingApproval(t *testing.T) {
 		require.NotContains(t, string(wire), before)
 		require.Contains(t, req.ArgumentsJSON, "Claude CLI command")
 
+		h.relay.broker = (&askedBroker{answer: true}).broker() // the copy is waiting; the person agrees to the rotation
 		rotated := make(chan error, 1)
-		go func() { rotated <- h.service.RotateToken() }()
+		go func() { rotated <- h.service.RotateToken(h.settingsCtx) }()
 		require.NoError(t, awaitSettingsEvent(t, rotated))
 		require.ErrorIs(t, awaitSettingsEvent(t, result), errSettingsStale)
 		awaitSettingsEvent(t, revoked)

@@ -262,7 +262,7 @@ func TestResolveExtensionCommandRetiresEitherInstallation(t *testing.T) {
 }
 
 // A `type` and a `serves` test are the window's to decide, as a test on a link is: they grant nothing, so a command that
-// asks first and has one resolves. A `label` test is answered by nothing yet.
+// asks first and has one resolves at a point of the host; so does a `label` test.
 func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 	selectors := []any{map[string]any{"provider": "kubernetes", "type": "core::v1::Pod"}}
 	entry, ok := extplace.Lookup(extplace.PlacementStatusBar)
@@ -271,9 +271,10 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 		condition map[string]any
 		resolves  bool
 	}{
-		"serves": {condition: map[string]any{"serves": selectors}, resolves: true},
-		"type":   {condition: map[string]any{"type": selectors}, resolves: true},
-		"label":  {condition: map[string]any{"label": "app"}, resolves: false},
+		"serves":       {condition: map[string]any{"serves": selectors}, resolves: true},
+		"type":         {condition: map[string]any{"type": selectors}, resolves: true},
+		"label":        {condition: map[string]any{"label": "app"}, resolves: true},
+		"label equals": {condition: map[string]any{"label": "app", "equals": "web"}, resolves: true},
 	} {
 		t.Run("host point, "+name, func(t *testing.T) {
 			pm, request, _ := hostCommandPlugin(t, entry, nil, probe.condition)
@@ -290,8 +291,8 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 			require.NoError(t, err)
 			request.ContributorGeneration = extensionGeneration(t, pm, "peer")
 			_, resolved := pm.ResolveExtensionCommand(request)
-			// A type test can never hold at a point a plugin declares: the offer is left out of the manifest.
-			require.Equal(t, probe.resolves && name != "type", resolved)
+			// A type or label test can never hold at a point a plugin declares: the offer is left out of the manifest.
+			require.Equal(t, name == "serves", resolved)
 		})
 	}
 }

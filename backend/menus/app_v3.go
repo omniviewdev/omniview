@@ -14,8 +14,8 @@ import (
 // (ui-next/plugins/host/palette.ts): every window hears it, and the one that has the focus runs the command.
 const EventCommand = "menu/command"
 
-// The events of the old shell (ui/). The new shell hears none of them, so Zoom does nothing there. The items that run
-// a command send theirs after it, so the old shell keeps them.
+// The events of the old shell (ui/), which the new shell does not hear. An item sends its command and then the old
+// shell's event, so that one click serves either shell.
 const (
 	EventTerminalCreate       = "menu/view/terminal/create"
 	EventBottomDrawerMinimize = "menu/view/bottomdrawer/minimize"
@@ -92,6 +92,15 @@ func viewCommands() []commandRow {
 		{label: "New Terminal", id: "host.terminal.new", legacy: EventTerminalCreate},
 		{label: "Next Tab", id: "host.tab.next", legacy: ""},
 		{label: "Previous Tab", id: "host.tab.previous", legacy: ""},
+	}
+}
+
+// zoomCommands step the text size in either shell.
+func zoomCommands() []commandRow {
+	return []commandRow{
+		{label: "Zoom In", id: "host.view.zoomIn", legacy: EventZoomIn},
+		{label: "Zoom Out", id: "host.view.zoomOut", legacy: EventZoomOut},
+		{label: "Reset Zoom", id: "host.view.zoomReset", legacy: EventZoomReset},
 	}
 }
 
@@ -450,7 +459,7 @@ func closeFocused(focused func() windowCloser) func(*application.Context) {
 }
 
 // addViewMenu adds the View submenu: the commands of the new shell, Reload and
-// Force Reload, and the old shell's zoom. Reload is added only when reload is true.
+// Force Reload, and zoom. Reload is added only when reload is true.
 func addViewMenu(
 	menu *application.Menu,
 	app *application.App,
@@ -473,15 +482,6 @@ func addViewMenu(
 		focusedWindow().ForceReload()
 	}), "host.window.forceReload", runtime.GOOS)
 
-	// The new shell reads no text size yet, so these three do nothing in it.
 	viewMenu.AddSeparator()
-	follow.follow(viewMenu.Add("Zoom In").OnClick(func(_ *application.Context) {
-		focusedWindow().EmitEvent(EventZoomIn)
-	}), "host.view.zoomIn", runtime.GOOS)
-	follow.follow(viewMenu.Add("Zoom Out").OnClick(func(_ *application.Context) {
-		focusedWindow().EmitEvent(EventZoomOut)
-	}), "host.view.zoomOut", runtime.GOOS)
-	follow.follow(viewMenu.Add("Reset Zoom").OnClick(func(_ *application.Context) {
-		focusedWindow().EmitEvent(EventZoomReset)
-	}), "host.view.zoomReset", runtime.GOOS)
+	addCommands(viewMenu, zoomCommands(), app.Event, runtime.GOOS, follow)
 }

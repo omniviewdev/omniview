@@ -23,6 +23,7 @@ type entity struct {
 	key       string
 	visualKey string
 	provider  string
+	authority string
 	typ       string
 	scope     []resourcev2.ScopeEntry
 	uid       string

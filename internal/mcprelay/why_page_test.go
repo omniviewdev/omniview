@@ -161,7 +161,7 @@ func TestALentConnectionWithAToolOnHasSomeTool(t *testing.T) {
 // enabled says whether a tool of the plugin is on for the connection of scope.
 func (r renaming) enabled(t *testing.T, scope Scope, name string) bool {
 	t.Helper()
-	views, err := r.service.ListTools(scope)
+	views, err := r.service.toolViews(scope)
 	require.NoError(t, err)
 	for _, view := range views {
 		if view.MCPName == name {

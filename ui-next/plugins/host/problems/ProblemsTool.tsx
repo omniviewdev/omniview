@@ -1,3 +1,4 @@
+import { FindingDetail } from '../checks/FindingDetail';
 import { ProblemsBody } from '../../../shell/panel/problems/ProblemsBody';
 import type { Problems } from '../../../shell/panel/problems/types';
 import type { OpenSubject } from '../../../shell/panel/subject';
@@ -16,5 +17,11 @@ export default function ProblemsTool({ problems, open }: { readonly problems: Ho
     LISTS.set(problems, list);
   }
 
-  return <ProblemsBody problems={list} open={open} />;
+  return (
+    <ProblemsBody
+      problems={list}
+      open={open}
+      details={(condition, finding, close) => <FindingDetail key={condition.key} host={problems} row={condition} finding={finding} open={open} close={close} />}
+    />
+  );
 }
