@@ -64,12 +64,14 @@ func TestDependencyOwnerPreservesStateAndNormalLoadPromotes(t *testing.T) {
 	consumer := config.PluginMeta{ID: "flux", Requires: &config.RequiresSpec{Connections: []config.ConnectionRequirement{{
 		Plugin: owner, Operations: []string{"catalog"}, ResourceTypes: []string{"flux/*"},
 	}}}}
-	require.NoError(t, pm.startRequiredOwners(consumer))
+	refused, err := pm.startRequiredOwners(consumer)
+	require.NoError(t, err)
+	require.Empty(t, refused)
 	require.True(t, pm.records[owner].DevMode)
 	require.Equal(t, source, pm.records[owner].DevPath)
 	require.Equal(t, 1, ctrl.dependencyStarts)
 	require.Zero(t, ctrl.promotions)
-	_, err := pm.LoadPlugin(owner, nil)
+	_, err = pm.LoadPlugin(owner, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, ctrl.promotions)
 }
@@ -78,6 +80,10 @@ type sharingBrokerController struct{ hostresource.Controller }
 
 func (sharingBrokerController) ObserveCatalog(ctx context.Context, pluginID string, route v2.AccessRoute) (v2.Catalog, hostresource.Observation, error) {
 	return (activityBrokerResources{}).ObserveCatalog(ctx, pluginID, route)
+}
+
+func (sharingBrokerController) Withheld(_ context.Context, _ string, _ v2.AccessRoute, _, _ string, records []v2.Record) ([]v2.Record, bool, error) {
+	return records, false, nil
 }
 
 func (sharingBrokerController) Catalog(ctx context.Context, pluginID string, request v2.CatalogRequest) (v2.Catalog, error) {

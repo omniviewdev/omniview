@@ -368,10 +368,12 @@ func (pm *pluginManager) loadBuiltinLocked(id string, entry CatalogEntry, opts *
 	record := newLoadRecord(id, cloneMetadata(entry.Metadata), nil)
 	record.Origin = "builtin"
 	record.FrontendModule = entry.FrontendModule
-	if err := pm.startRequiredOwners(record.Metadata); err != nil {
+	refused, err := pm.startRequiredOwners(record.Metadata)
+	if err != nil {
 		pm.storeFailedRecord(id, record, err)
 		return record.ToInfo(), err
 	}
+	record.RefusedRequirements = refused
 	if record.Metadata.HasBackendCapabilities() {
 		backend, err := pm.startBackend(id, record, record.Metadata, "", opts != nil && opts.dependencyOwner)
 		if err != nil {

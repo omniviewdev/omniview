@@ -181,6 +181,11 @@ export class PluginInfo {
     "undeclaredCapabilities"?: capability$0.Capability[];
 
     /**
+     * RefusedRequirements are the optional connection requirements that this start of the plugin left out.
+     */
+    "refusedRequirements"?: RefusedRequirement[];
+
+    /**
      * IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
      */
     "idRefused"?: IDRefusal | null;
@@ -241,6 +246,7 @@ export class PluginInfo {
         const $$createField18_0 = $$createType7;
         const $$createField19_0 = $$createType2;
         const $$createField20_0 = $$createType9;
+        const $$createField21_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -260,8 +266,11 @@ export class PluginInfo {
         if ("undeclaredCapabilities" in $$parsedSource) {
             $$parsedSource["undeclaredCapabilities"] = $$createField19_0($$parsedSource["undeclaredCapabilities"]);
         }
+        if ("refusedRequirements" in $$parsedSource) {
+            $$parsedSource["refusedRequirements"] = $$createField20_0($$parsedSource["refusedRequirements"]);
+        }
         if ("idRefused" in $$parsedSource) {
-            $$parsedSource["idRefused"] = $$createField20_0($$parsedSource["idRefused"]);
+            $$parsedSource["idRefused"] = $$createField21_0($$parsedSource["idRefused"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -295,6 +304,34 @@ export class ProtocolRange {
     }
 }
 
+/**
+ * RefusedRequirement is an optional connection requirement that gives nothing: its owner's id and the host's own code.
+ */
+export class RefusedRequirement {
+    "plugin": string;
+    "code": string;
+
+    /** Creates a new RefusedRequirement instance. */
+    constructor($$source: Partial<RefusedRequirement> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RefusedRequirement instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RefusedRequirement {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RefusedRequirement($$parsedSource as Partial<RefusedRequirement>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = ProtocolRange.createFrom;
 const $$createType1 = config$0.PluginMeta.createFrom;
@@ -304,5 +341,7 @@ const $$createType4 = ExtensionSource.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
 const $$createType6 = Incompatibility.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = IDRefusal.createFrom;
-const $$createType9 = $Create.Nullable($$createType8);
+const $$createType8 = RefusedRequirement.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = IDRefusal.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);

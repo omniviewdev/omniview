@@ -1,11 +1,12 @@
 import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { Installed, InventoryEntry } from './types';
+import { readsSentence, sharesSentence } from './words';
 
 // What the page keeps of the host's inventory (`PluginManager.ListPlugins`). The inventory comes over the wire from Go, so a list that is empty may arrive as `null`; the text in it is the plugin's own (its manifest's name,
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
 
 /** How much of each member a row and a card can hold; a longer text is cut with an ellipsis, a longer list to its first members. */
-export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12 });
+export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12, type: 80, types: 12 });
 
 /** `text` as a trimmed line of at most `max` characters, with an ellipsis where it was cut; empty for what is not text. */
 function bounded(text: unknown, max: number): string {
@@ -38,6 +39,32 @@ function wordsOf(list: unknown, max: number, count: number): readonly string[] {
   return words;
 }
 
+/** What an entry reads through other plugins, each named as the inventory names it. */
+function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string {
+  const connections = entry.metadata.requires?.connections;
+  if (!Array.isArray(connections)) {
+    return '';
+  }
+
+  return connections.slice(0, BOUNDS.requires).map((connection) => {
+    const owner = bounded(connection.plugin, BOUNDS.required);
+    const types = wordsOf(connection.resource_types, BOUNDS.type, BOUNDS.types);
+    if (owner === '' || types.length === 0) {
+      return '';
+    }
+
+    const refused = entry.refusedRequirements?.find(({ plugin }) => plugin === connection.plugin);
+    return readsSentence(nameOf(connection.plugin), types, refused?.code);
+  }).filter((sentence) => sentence !== '').join(' ');
+}
+
+/** What an entry lends of its connections. */
+function sharesOf(entry: InventoryEntry): string {
+  const lent = entry.metadata.exports?.connections;
+  const types = wordsOf(lent?.resource_types, BOUNDS.type, BOUNDS.types);
+  return types.length === 0 ? '' : sharesSentence(types, lent?.operations?.includes('update') === true);
+}
+
 /** A public web address from a manifest, or no link. Never turn a relative path or truncated value into a URL. */
 export function pluginWebAddress(text: unknown): string {
   if (typeof text !== 'string') {
@@ -63,8 +90,10 @@ export function pluginWebAddress(text: unknown): string {
 }
 
 /** One inventory entry as the page keeps it. */
-export function installedOf(entry: InventoryEntry): Installed {
+export function installedOf(entry: InventoryEntry, nameOf: (id: string) => string = (id) => bounded(id, BOUNDS.name)): Installed {
   const { metadata } = entry;
+  const reads = readsOf(entry, nameOf);
+  const shares = sharesOf(entry);
   const name = bounded(metadata.name, BOUNDS.name);
   const brand = brandMarkOfIconName(metadata.icon);
   const idRefusal = typeof entry.idRefused?.rule === 'string' ? bounded(entry.idRefused.rule, BOUNDS.description) : '';
@@ -84,6 +113,8 @@ export function installedOf(entry: InventoryEntry): Installed {
     website: pluginWebAddress(metadata.website),
     tags: wordsOf(metadata.tags, BOUNDS.tag, BOUNDS.tags),
     requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.requires),
+    ...(reads === '' ? {} : { reads }),
+    ...(shares === '' ? {} : { shares }),
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
     declarationsKnown: entry.declarationsKnown,
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),
@@ -112,10 +143,12 @@ export function listOf(entries: readonly InventoryEntry[]): readonly Installed[]
     return [];
   }
 
+  const names = new Map(entries.map((entry) => [entry.id, bounded(entry.metadata?.name, BOUNDS.name)]));
+  const nameOf = (id: string): string => names.get(id) || bounded(id, BOUNDS.name);
   const byId = new Map<string, Installed>();
   for (const entry of entries) {
     if (typeof entry.id === 'string' && entry.id !== '') {
-      byId.set(entry.id, installedOf(entry));
+      byId.set(entry.id, installedOf(entry, nameOf));
     }
   }
 

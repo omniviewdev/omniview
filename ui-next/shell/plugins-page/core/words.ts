@@ -6,6 +6,30 @@ export function undeclaredCapabilitiesSentence(names: readonly string[]): string
   return `This plugin reports capabilities its manifest does not declare: ${names.join(', ')}. They are not active.`;
 }
 
+/** A type pattern of a manifest as a person reads it: `acme.example/*` is all of a group. */
+function typesWords(types: readonly string[]): string {
+  return types.map((type) => (type.endsWith('/*') ? `all of ${type.slice(0, -2)}` : type)).join(', ');
+}
+
+/** What a plugin reads through another, or why an optional part of that gives nothing. `code` is the host's own. */
+export function readsSentence(owner: string, types: readonly string[], code: string | undefined): string {
+  if (code === 'GRANT_DENIED') {
+    return `${owner} doesn't share what it asks for.`;
+  }
+
+  if (code !== undefined) {
+    return `${owner} isn't installed or didn't start.`;
+  }
+
+  return `Through ${owner}: ${typesWords(types)}`;
+}
+
+/** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */
+export function sharesSentence(types: readonly string[], changes: boolean): string {
+  const what = types.includes('*') ? 'Every type that is not sensitive' : typesWords(types);
+  return `${what}, for ${changes ? 'reading and changing' : 'reading'}`;
+}
+
 /** What the header's chip says of a plugin that runs: the list says nothing of one (its row has no chip), so the state has no word of its own. */
 export const RUNNING = 'Running';
 

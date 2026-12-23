@@ -1,0 +1,63 @@
+package access_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+)
+
+type terms struct {
+	of  access.Terms
+	err error
+}
+
+func (t terms) Terms(context.Context, string, access.Key, string) (access.Terms, error) {
+	return t.of, t.err
+}
+
+// One table for what may be lent, whoever asks.
+func TestWhatIsLent(t *testing.T) {
+	granted := access.Terms{Running: true, Asked: true, Exported: true, Listed: true, NeverLent: false}
+	with := func(edit func(*access.Terms)) access.Terms {
+		out := granted
+		edit(&out)
+		return out
+	}
+	owner := access.Key{Plugin: "owner", Connection: "c"}
+	for name, c := range map[string]struct {
+		contributor string
+		terms       access.Terms
+		want        access.Lending
+	}{
+		"own":      {"owner", access.Terms{}, access.Lending{State: access.Lent, Reason: access.LendingOwn}},
+		"granted":  {"guest", granted, access.Lending{State: access.Lent, Reason: access.LendingGranted}},
+		"stopped":  {"guest", with(func(t *access.Terms) { t.Running = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotRunning}},
+		"unasked":  {"guest", with(func(t *access.Terms) { t.Asked = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotAsked}},
+		"withheld": {"guest", with(func(t *access.Terms) { t.Exported = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotLent}},
+		"never":    {"guest", with(func(t *access.Terms) { t.NeverLent = true }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotLent}},
+		"unread":   {"guest", with(func(t *access.Terms) { t.Listed = false }), access.Lending{State: access.LendingUnknown, Reason: access.LendingNotRead}},
+	} {
+		assert.Equal(t, c.want, access.Judge(c.contributor, owner, c.terms), name)
+	}
+}
+
+func TestMayReadAsksThePortAndRefusesWhoIsNoPlugin(t *testing.T) {
+	policy := access.New(accesstest.NewSources(), access.WithLending(terms{of: access.Terms{Running: true, Asked: true, Exported: true, Listed: true}}))
+	owner := access.Key{Plugin: "owner", Connection: "c"}
+
+	assert.Equal(t, access.LendingRefused, policy.MayRead(t.Context(), host(), owner, "t").State)
+	window := invocation.ForWindow(nil, "", nil).Principal()
+	for _, contributor := range []invocation.Principal{
+		invocation.ForPlugin("guest").Principal(), invocation.ForPluginUI("guest", window).Principal(),
+	} {
+		assert.Equal(t, access.Lent, policy.MayRead(t.Context(), contributor, owner, "t").State, "a backend and a window of it")
+	}
+	without := access.New(accesstest.NewSources())
+	assert.Equal(t, access.LendingRefused, without.MayRead(t.Context(), invocation.ForPlugin("guest").Principal(), owner, "t").State,
+		"a host that wired no lender lends nothing")
+}

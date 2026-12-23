@@ -116,6 +116,8 @@ type Controller interface {
 	// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. GetConnection, which the
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
+	// Withheld is a record of a type as it may be lent to another plugin (lending.go).
+	Withheld(context.Context, string, resource.AccessRoute, string, string, []resource.Record) ([]resource.Record, bool, error)
 	SetCrashCallback(cb func(pluginID string, backend plugintypes.PluginBackend))
 	// RediscoverConnections runs the plugin's connection discovery again and tells every window the result: new connections
 	// appear, and ones the plugin no longer finds are retired as for any other discovery change. It is what a setting that declares
