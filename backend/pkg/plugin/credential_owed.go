@@ -720,6 +720,11 @@ func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore,
 	if err == nil {
 		err = eraseIssuedBy(ctx, store, owner)
 	}
+	// Only a settlement that succeeded is a change: one that fails is tried again by the next read, and a listener that reads
+	// would wake itself for as long as it fails.
+	if err == nil {
+		c.noteChange()
+	}
 	switch {
 	case err == nil, errors.Is(err, credentialstore.ErrInvalid):
 		if err = c.owed.remove(owner); err != nil {
@@ -1077,7 +1082,9 @@ func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) e
 		o.records.noteBindingOwner(o.owner)
 	}
 	record.Owner = o.owner
-	return store.Put(ctx, record)
+	err = store.Put(ctx, record)
+	o.records.noteWrite(record.ID, err)
+	return err
 }
 
 // issuerOwing says whether the metadata is that of a recipe, or of a lease of the lease journal, whose issuer is one of the plugins that
@@ -1159,7 +1166,9 @@ func (o *OwnerRecords) deleteIn(ctx context.Context, store recordStore, id strin
 	if !owned {
 		return credentialstore.ErrNotFound
 	}
-	return store.Delete(ctx, id)
+	err = store.Delete(ctx, id)
+	o.records.noteWrite(id, err)
+	return err
 }
 
 // deleteDamaged removes the record under the id, which failed authentication, if the store lists it as damaged among the view's.
@@ -1171,5 +1180,7 @@ func (o *OwnerRecords) deleteDamaged(ctx context.Context, store recordStore, id 
 	if !damaged {
 		return credentialstore.ErrNotFound
 	}
-	return store.Delete(ctx, id)
+	err = store.Delete(ctx, id)
+	o.records.noteWrite(id, err)
+	return err
 }

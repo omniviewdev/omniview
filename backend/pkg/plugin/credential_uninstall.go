@@ -160,6 +160,10 @@ type CredentialRecords struct {
 	// observed counts the reads of the store's status that could tell (credential_status.go), under mu: the order in which the store
 	// was looked at.
 	observed uint64
+	// wake and quit are of the goroutine that runs the hook of the changes of the records (credential_change.go). They are set
+	// before plugin operations begin, and are nil for records that nothing watches.
+	wake, quit chan struct{}
+	stop       sync.Once
 }
 
 // writeGate is the gate that a write of a plugin's records and the erase of them take, one holder at a time, so that they do
@@ -296,6 +300,8 @@ func (c *CredentialRecords) erase(ctx context.Context, store recordStore, plugin
 		return err
 	}
 	defer c.leaveWrites()
+	defer c.noteChange()
+	// Once, whatever becomes of the erase: the uninstall ends the plugin's part of the records either way.
 	err := eraseOwnerOf(ctx, store, pluginID)
 	if err == nil {
 		err = eraseIssuedBy(ctx, store, pluginID)

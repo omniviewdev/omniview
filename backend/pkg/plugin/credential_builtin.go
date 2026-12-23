@@ -77,11 +77,12 @@ func (pm *pluginManager) declareBuiltinCredentials(pluginID string, inventory cr
 		attached: make(map[string]credentialAttachment), agreed: nil, backend: nil, issuer: nil,
 	}
 	pm.credentialBinds.mu.Lock()
-	defer pm.credentialBinds.mu.Unlock()
 	if pm.credentialBinds.processes == nil {
 		pm.credentialBinds.processes = make(map[string]credentialProcess)
 	}
 	pm.credentialBinds.processes[pluginID] = process
+	pm.credentialBinds.mu.Unlock()
+	pm.credentialDeclarationsChanged()
 	return &builtinCredentialPort{pm: pm, pluginID: pluginID, generation: generation}
 }
 
