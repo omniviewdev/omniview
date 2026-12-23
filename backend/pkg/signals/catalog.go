@@ -97,6 +97,22 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 	}
 	for _, id := range order {
 		options := claims[id]
+		usable := options[:0]
+		for _, option := range options {
+			if !option.desc.RecipeDropped {
+				usable = append(usable, option)
+			}
+		}
+		if len(usable) == 0 {
+			// The signal is there, and nothing can read it.
+			claim := options[0].claim()
+			if claim.Status == signals.StatusOK {
+				claim.Status, claim.Message = ClassUnsupported.Status(), ClassUnsupported.row().Sentence
+			}
+			out.Descriptors = append(out.Descriptors, Choice{Selected: claim, Alternatives: nil})
+			continue
+		}
+		options = usable
 		best := choose(r.preferences, owner, id, options)
 		choice := Choice{Selected: options[best].claim(), Alternatives: nil}
 		for i, option := range options {
@@ -155,6 +171,7 @@ func (c candidate) claim() Claim {
 	desc := *c.desc
 	desc.Recipe = nil
 	desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
+	desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
 	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: ""}
 	if failure := c.provider.failure; failure != "" {
 		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
@@ -544,6 +561,7 @@ func (d *description) describe(ctx context.Context, provider signals.Provider) (
 	for i := range catalog.Descriptors {
 		desc := &catalog.Descriptors[i]
 		desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
+		desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
 		if desc.Recipe != nil {
 			recipe := cloneRecipe(*desc.Recipe)
 			desc.Recipe = &recipe
@@ -584,7 +602,11 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 	d.bySignal = make(map[string][]*signals.Descriptor, len(d.catalog.Descriptors))
 	for i := range d.catalog.Descriptors {
 		desc := &d.catalog.Descriptors[i]
-		d.bySignal[desc.ID] = append(d.bySignal[desc.ID], desc)
+		// A recipe that the client dropped is no source: its provider does not serve the signal itself, and asked without the
+		// recipe it would answer for something else, or in place of a source that works.
+		if !desc.RecipeDropped {
+			d.bySignal[desc.ID] = append(d.bySignal[desc.ID], desc)
+		}
 	}
 	d.job, d.provider = nil, nil
 	close(d.done)

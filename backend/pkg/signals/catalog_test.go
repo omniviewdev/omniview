@@ -157,7 +157,7 @@ func TestCatalogSelectsApplicableClaimsAndQueryUsesTrustedRoute(t *testing.T) {
 		remote := catalogOf(hubtest.Beta, "cpu")
 		remote.Descriptors[0].Source.Native = false
 		remote.Descriptors[0].Source.ConnectionID = "provider-route"
-		remote.Descriptors[0].Recipe = &signals.Recipe{ID: "r", Evaluator: "eval", Expression: "opaque", Params: []signals.RecipeParam{{Name: "p", Value: "value"}}}
+		remote.Descriptors[0].Recipe = &signals.Recipe{ID: "cpu", Unit: unit.None, Evaluator: "eval", Expression: "opaque", Params: []signals.RecipeParam{{Name: "p", Value: "value"}}}
 		b.SetCatalog(remote)
 		config := withSources(a, b)
 		h := configured(t, config)
