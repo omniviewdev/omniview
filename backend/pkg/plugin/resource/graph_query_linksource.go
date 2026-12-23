@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -127,6 +128,23 @@ func (s graphLinkSource) HistoryHolds(rules []graphhistory.KeyLinkRule) bool {
 		return len(rules) == 0
 	}
 	return s.ingest.ruleSet.holds(rules)
+}
+
+// Declared is what the plans of the given connections that are open keep of what their catalogs' types declare that can link them.
+func (s graphLinkSource) Declared(allowed []access.Key) []graphquery.ConnectionDeclarations {
+	var out []graphquery.ConnectionDeclarations
+	for _, held := range s.ingest.held() {
+		if !slices.Contains(allowed, access.Key{Plugin: held.key.pluginID, Connection: held.key.connection}) {
+			continue
+		}
+		plan, planned := held.currentPlan()
+		one := graphquery.ConnectionDeclarations{Plugin: held.key.pluginID, Connection: held.key.connection, Planned: planned, Types: nil}
+		if planned {
+			one.Types = plan.declares
+		}
+		out = append(out, one)
+	}
+	return out
 }
 
 // Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those it left out, of which the host cannot say

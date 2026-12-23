@@ -767,6 +767,8 @@ type StatementResult struct {
 type CatalogRequest struct {
 	// Target is the connection to read, or every connection the caller can reach when it names none.
 	Target Target `json:"target"`
+	// Type asks, besides, which types can link to this type of the connection that Target names (see [LinkedTypes]).
+	Type string `json:"type,omitempty"`
 }
 
 // CatalogEntry is a name with how many times it occurs.
@@ -787,6 +789,8 @@ type CatalogResult struct {
 	// KeyKinds are the kinds of key that the catalogs of the connections the caller may read declare, for a caller that follows links, sorted by name. A kind that only connections it may
 	// not read name is not told, and nothing is counted of any. It is left out when there is none.
 	KeyKinds []KeyKind `json:"keyKinds,omitempty"`
+	// LinkedTypes answers [CatalogRequest.Type], for a caller that follows links.
+	LinkedTypes *LinkedTypes `json:"linkedTypes,omitempty"`
 }
 
 // KeyKind is a kind of key, as the catalogs the caller may read declare it: how a resource holds a value of it, how sure a link of it is, and whether its values are stored as a hash and

@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 2,
+  "revision": 3,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:5f31b1fafc68ece30abfef264e570d65a6f44701e942aacb059c616bf1eb6122",
+  "digest": "sha256:4561918c7e3ccc1b05ae47c0b73de6f069f36d89a63878460d8a837c9e1fdce4",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -722,6 +722,10 @@
       "since": 1
     },
     {
+      "key": "member:GraphCatalogRequest.type",
+      "since": 3
+    },
+    {
       "key": "member:GraphCatalogResult.coverage",
       "since": 1
     },
@@ -732,6 +736,10 @@
     {
       "key": "member:GraphCatalogResult.labelKeys",
       "since": 1
+    },
+    {
+      "key": "member:GraphCatalogResult.linkedTypes",
+      "since": 3
     },
     {
       "key": "member:GraphCatalogResult.relationships",
@@ -1828,6 +1836,30 @@
     {
       "key": "member:GraphLinkedRoot.nodes",
       "since": 1
+    },
+    {
+      "key": "member:GraphLinkedType.pluginID",
+      "since": 3
+    },
+    {
+      "key": "member:GraphLinkedType.type",
+      "since": 3
+    },
+    {
+      "key": "member:GraphLinkedType.weak",
+      "since": 3
+    },
+    {
+      "key": "member:GraphLinkedTypes.state",
+      "since": 3
+    },
+    {
+      "key": "member:GraphLinkedTypes.truncated",
+      "since": 3
+    },
+    {
+      "key": "member:GraphLinkedTypes.types",
+      "since": 3
     },
     {
       "key": "member:GraphMatch.attributes",
