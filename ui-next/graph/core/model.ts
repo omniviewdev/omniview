@@ -578,6 +578,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let resolvedAgain = false;
   /** An address could not be given an authority: the connection is followed until the graph has one, so that its next change asks again. */
   let unaddressed = false;
+  /** The instant from which a graph that shows now and has no binding that tells it anything follows its connection; empty while its own binding follows it. */
+  let recoveryFrom = '';
   const authorities = new Map<string, Authority>();
   /** What the binding of the inspector's history has told: its first page and how many changes. */
   let detailsFeed: { key: string; first: GraphHistoryResult; count: number } | undefined;
@@ -2611,6 +2613,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     unbound = false;
     resolvedAgain = false;
     unaddressed = false;
+    recoveryFrom = '';
     detailsFeed = undefined;
     heardState.graph = undefined;
     projection.receive(undefined);
@@ -2698,7 +2701,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       // The view of a graph the host withholds is over: what the connection tells is when it is bound again. So is an address that has no authority. A read that failed is the host's to make again.
       const graphNow = bound ? boundGraph(access) : undefined;
       unaddressed &&= graphNow === undefined;
-      return { info, feed: withheld || unaddressed ? connectionFeed : undefined, graph: graphNow, details: boundDetails() };
+      recoveryFrom = withheld || unaddressed ? recoveryFrom || instantFromMillis(clock.now()) : '';
+      const recovery: FeedBinding | undefined = recoveryFrom === '' ? undefined : { ...connectionFeed, request: { ...connectionFeed.request, from: recoveryFrom } };
+      return { info, feed: recovery, graph: graphNow, details: boundDetails() };
     }
 
     const subject = request.resource;
@@ -2970,9 +2975,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       rebindFeed ||= data.first.truncation.truncated || (data.first.next ?? '') !== '';
       // The first page of a feed that ends a comparison now is checked against what the comparison read: a change in it that the read does not hold is one to read again.
       const comparing = request.compare === 'live' && !held.ready && readsAgain([data.first], parseInstant(baseSettled));
+      // A change that came before the first answer of the feed that recovers a graph is in its first page and in no delta.
+      const missed = !held.ready && recoveryFrom !== '' && binding.request.from === recoveryFrom && data.first.nodes.length + data.first.edges.length > 0;
       held.first = data.first;
       held.ready = true;
-      news = data.deltas.length > held.counted || comparing;
+      news = data.deltas.length > held.counted || comparing || missed;
       held.counted = data.deltas.length;
     }
 
@@ -3104,6 +3111,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const held = graph.kind === 'ready' ? graph : undefined;
     // An answer that says what the last said keeps the last: nothing that is drawn is made again for it.
     const same = held !== undefined && sameNeighbourhood(held.data.read, data);
+    // A new answer is the host's word of a change, which a live graph hears from nothing else: a lookup that failed for another kind, the inspected resource's, is made again.
+    if (!same) {
+      forgetFailedLookups();
+    }
+
     // Status is drawn only of an answer the host keeps current.
     const current = keptCurrent(state);
     const liveStatus = current && graphAsked.liveStatus;

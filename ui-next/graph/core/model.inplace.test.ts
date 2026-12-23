@@ -3,7 +3,8 @@ import { LIVE_STATE } from '../../testing/graphDouble';
 import { ownState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { paramsOf } from '../route';
 import { address, changePage, changes, keyOf, match, matches, neighbourhood, node, edge, edgeChange, nodeChange, opened, REQUEST, settle, version, versions, type World } from '../testing';
-import { UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
+import { PENDING_DELAY_MS } from '@omniviewdev/kit';
+import { UPDATING_LEAST_MS } from './model';
 import { deltaOf } from '../../testing/graphDouble';
 
 // A graph that shows now is the answer of one binding of the host's graph arm: the host reads once for a change and tells only an answer that differs, and the page takes each value as the graph. It reads no changes feed for it and applies nothing.
@@ -371,12 +372,14 @@ describe('the mark that a comparison with now is being read again', () => {
     const made = await compared();
     await answer(made);
     const waiting = made.timers.pending();
+    const said: boolean[] = [];
+    made.model.subscribe(() => said.push(made.model.getSnapshot().updating));
 
     await changed(made);
-    made.advance(UPDATING_AFTER_MS - 1);
+    made.advance(PENDING_DELAY_MS - 1);
     await answer(made, BIGGER);
 
-    expect(made.model.getSnapshot().updating).toBe(false);
+    expect(said).not.toContain(true);
     expect(made.timers.pending()).toBe(waiting);
   });
 
@@ -384,7 +387,7 @@ describe('the mark that a comparison with now is being read again', () => {
     const made = await compared();
     await answer(made);
     await changed(made);
-    made.advance(UPDATING_AFTER_MS);
+    made.advance(PENDING_DELAY_MS);
     expect(made.model.getSnapshot().updating).toBe(true);
     await answer(made, BIGGER);
     const said: boolean[] = [true];
@@ -406,7 +409,7 @@ describe('the mark that a comparison with now is being read again', () => {
     const made = await compared();
     await answer(made);
     await changed(made);
-    made.advance(UPDATING_AFTER_MS);
+    made.advance(PENDING_DELAY_MS);
     await answer(made, BIGGER);
 
     await changed(made);
@@ -416,6 +419,37 @@ describe('the mark that a comparison with now is being read again', () => {
     made.advance(UPDATING_LEAST_MS);
 
     expect(made.model.getSnapshot().updating).toBe(false);
+  });
+});
+
+describe('what recovers a graph that shows now', () => {
+  it('counts a change that the newly bound connection feed already holds when it first answers', async () => {
+    const made = await live();
+    made.bindings.feed(changePage([nodeChange('modified', '2000000000', 'sprockets', 's1')]), []);
+    const reads = made.bindings.reads();
+
+    made.bindings.status('neighbourhood', ownState('denied', LIVE_STATE));
+    await settle();
+
+    expect(made.bindings.reads(), 'the graph is bound again').toBeGreaterThan(reads);
+  });
+
+  it('asks again for the authority of the inspected resource\u2019s kind when the graph gives a new answer', async () => {
+    let issued = 0;
+    // oxlint-disable-next-line typescript/promise-function-async -- the runtime's call answers a promise with a `cancel` of its own, which an async function would wrap away
+    const authority = vi.fn(() => {
+      issued += 1;
+      const call = issued === 2 ? Promise.reject(new Error('The plugin did not answer.')) : Promise.resolve({ target: { authority: `now-${String(issued)}` } });
+      return Object.assign(call, { cancel: () => undefined });
+    });
+    const made = await live({ authority, params: paramsOf(REQUEST) });
+    made.model.select({ kind: 'node', id: S1 });
+    await settle();
+    expect(made.bindings.held('history')).toEqual([]);
+
+    await commit(made, BIGGER);
+
+    expect(made.bindings.held('history')).toHaveLength(1);
   });
 });
 
