@@ -45,8 +45,9 @@ A person binds both through the same credential service, and is asked for the sa
 - It declares slots that accept the SDK's canonical types. It has no types or issuers of its own, and neither the `resource` nor the `credential` capability.
 - It gets the port from its backend factory, one for each activation. The port answers nothing once that activation has ended, and no plugin process or frontend module can reach it.
 - It keeps no secret. An unbinding, a removed grant and a deleted credential take effect at the next request, with no restart.
-- It calls `Forget` when it removes a datasource, so that a later one of the same id starts with no binding. A disabled built-in keeps its bindings.
-- It reports no destination for a request, so a slot has no origin pin: a bound secret goes wherever the datasource that a person approved sends it. A lease that its issuer restricts to an audience is refused.
+- It calls `Forget` before it deletes a datasource, so that a later one of the same id starts with no binding. A `Forget` that answers an error forgot nothing: the built-in keeps the removal pending and repeats it on the next activation's port before the id is used again. A disabled built-in keeps its bindings.
+- It reports no destination for a request, so a slot has no origin pin: a bound secret goes wherever the datasource that a person bound it for sends it. A lease that its issuer restricts to an audience is refused.
+- The grant is of a credential to the built-in, not to a datasource. A second datasource bound to a credential that is already granted raises no question, so the token goes to that datasource's address.
 
 ## Starting seams and constraints
 

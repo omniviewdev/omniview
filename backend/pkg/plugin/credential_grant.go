@@ -84,6 +84,8 @@ type GrantRequest struct {
 	Credential credentialhost.CredentialID
 	Label      string
 	Type       string
+	// Datasources says that the plugin is a built-in, whose slots are bound for its datasources and not for connections.
+	Datasources bool
 }
 
 // GrantApprover puts a grant to a person. It is the host's own: a window that plugin code can reach cannot be one.
@@ -190,8 +192,10 @@ func (s *CredentialService) grantRequest(
 	if err != nil {
 		return GrantRequest{}, ErrCredentialPluginNotBound
 	}
+	builtin, _ := s.manager.(interface{ takesBuiltinCredentials(pluginID string) bool })
 	return GrantRequest{
 		Purpose: purpose, Plugin: pluginID, PluginName: meta.Name, Credential: id, Label: info.Label, Type: info.Type,
+		Datasources: builtin != nil && builtin.takesBuiltinCredentials(pluginID),
 	}, nil
 }
 
@@ -223,7 +227,12 @@ func (r GrantRequest) Prompt() (string, string) {
 	use := "If you allow it, the plugin can read the secret values of this credential."
 	switch r.Purpose {
 	case GrantToBind:
-		use = "If you allow it, the plugin can read the secret values of this credential for as long as one of its connections is bound to it."
+		bound := "connections"
+		if r.Datasources {
+			bound = "datasources"
+		}
+		use = "If you allow it, the plugin can read the secret values of this credential for as long as one of its " + bound +
+			" is bound to it."
 	case GrantToIssue:
 		use = "If you allow it, the plugin can read the secret values of this credential to issue other credentials from it."
 	}

@@ -16,7 +16,9 @@ type CredentialPort interface {
 	// unbinding, a deleted credential and a removed datasource take effect at the next call. The error holds nothing of
 	// the datasource or of the credential.
 	Lease(ctx context.Context, datasource, slot string) (lease credential.Lease, release func(), err error)
-	// Forget has the host forget the bindings of a datasource that was removed, so that one made later under its id starts
-	// with none.
-	Forget(ctx context.Context, datasource string)
+	// Forget has the host forget the bindings of a datasource, so that one made later under its id starts with none. The
+	// built-in calls it before it deletes the datasource. The end of ctx does not stop it. An error says that nothing was
+	// forgotten, because the activation has ended: the built-in keeps the removal pending, and repeats it on the next
+	// activation's port before the id is used again.
+	Forget(ctx context.Context, datasource string) error
 }

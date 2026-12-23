@@ -5,12 +5,16 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/credentialstore"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
@@ -150,7 +154,7 @@ func TestAnotherDatasourcesSecretIsNotGiven(t *testing.T) {
 	requireSecret(t, f.port(), "two", "t-two")
 
 	// A removed datasource forgets its binding, so that one made later under its id has none.
-	f.port().Forget(t.Context(), "one")
+	require.NoError(t, f.port().Forget(t.Context(), "one"))
 	require.ErrorIs(t, requireNoSecret(t, f.port(), "one"), credentialhost.ErrNotConfigured)
 	require.Empty(t, f.listed(builtinID, "one"))
 	requireSecret(t, f.port(), "two", "t-two")
@@ -169,15 +173,18 @@ func TestAStoppedBuiltinGetsNothing(t *testing.T) {
 	require.Equal(t, DeclarationsNotLoaded, f.pm.CredentialDeclarations(builtinID).Reason)
 	_, err = f.pm.SetCredentialBinding(t.Context(), builtinID, "two", builtinSlot, id, BindingApplyAtNextStart)
 	require.ErrorIs(t, err, ErrCredentialPluginNotBound)
-	first.Forget(t.Context(), "one")
+	require.ErrorIs(t, first.Forget(t.Context(), "one"), ErrCredentialPluginNotBound)
 
 	_, err = f.pm.SetPluginEnabled(builtinID, true)
 	require.NoError(t, err)
 	f.load(builtinID)
 	// The port of an activation that ended answers nothing, whatever runs now, and removes nothing.
 	require.ErrorIs(t, requireNoSecret(t, first, "one"), ErrCredentialPluginNotBound)
-	first.Forget(t.Context(), "one")
+	require.ErrorIs(t, first.Forget(t.Context(), "one"), ErrCredentialPluginNotBound)
 	requireSecret(t, f.port(), "one", "t-one")
+	// The built-in repeats a removal that failed on the port of the activation that runs.
+	require.NoError(t, f.port().Forget(t.Context(), "one"))
+	require.ErrorIs(t, requireNoSecret(t, f.port(), "one"), credentialhost.ErrNotConfigured)
 }
 
 func TestADisabledThenEnabledBuiltinKeepsItsBinding(t *testing.T) {
@@ -223,6 +230,9 @@ func TestAProcessPluginIsStillRefusedWithoutItsBind(t *testing.T) {
 		"a type of its own": func(e *CatalogEntry) {
 			e.Credentials.Declarations.Slots[0].Accepts = []string{builtinID + ".token/v1"}
 		},
+		"a name that cannot be stored": func(e *CatalogEntry) {
+			e.Credentials.Declarations.Slots[0].Name = strings.Repeat("a", 300)
+		},
 		"a slot twice": func(e *CatalogEntry) {
 			e.Credentials.Declarations.Slots = append(e.Credentials.Declarations.Slots, e.Credentials.Declarations.Slots[0])
 		},
@@ -260,6 +270,197 @@ func TestAnAudienceBoundLeaseIsRefusedToABuiltin(t *testing.T) {
 	err := f.pm.credentialBinds.admitTarget(t.Context(), who, "an-id", []credential.Claim{{Kind: "host", Value: "a"}}, true)
 
 	require.ErrorIs(t, err, credentialhost.ErrTargetMismatch)
+}
+
+// A removal that the built-in gave up on waiting for still happens: a person's change of the same datasource holds the
+// turn to write, as it may for as long as a keychain's dialog takes.
+func TestARemovalOutlivesItsContext(t *testing.T) {
+	f := newBuiltinFixture(t)
+	f.set(builtinID, "one", builtinSlot, f.token("t-one"))
+	other := f.token("t-two")
+	held, release := holdBindingWrite(f)
+	changed := make(chan error, 1)
+	ctx := t.Context()
+	go func() {
+		_, err := f.pm.SetCredentialBinding(ctx, builtinID, "one", builtinSlot, other, BindingApplyAtNextStart)
+		changed <- err
+	}()
+	<-held
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	port := f.port()
+	forgot := make(chan error, 1)
+	go func() { forgot <- port.Forget(cancelled, "one") }()
+
+	select {
+	case err := <-forgot:
+		t.Errorf("the removal gave up with its context: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+
+	require.NoError(t, <-changed)
+	if !t.Failed() {
+		require.NoError(t, <-forgot)
+	}
+	require.ErrorIs(t, requireNoSecret(t, f.port(), "one"), credentialhost.ErrNotConfigured)
+	require.Empty(t, f.listed(builtinID, "one"))
+}
+
+// holdBindingWrite holds the next record that the store is given until release.
+func holdBindingWrite(f *builtinFixture) (<-chan struct{}, func()) {
+	held, goOn := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	f.hooked().hooks(nil, func(_ credentialstore.Record, next func() error) error {
+		once.Do(func() { close(held); <-goOn })
+		return next()
+	})
+	return held, func() { close(goOn) }
+}
+
+// heldSource holds a lease that its source has made, until release, and counts what is given back.
+type heldSource struct {
+	credentialhost.LeaseSource
+	held, goOn chan struct{}
+	once       sync.Once
+	released   atomic.Int32
+}
+
+func holdLeases(f *builtinFixture) *heldSource {
+	source := &heldSource{LeaseSource: f.pm.credentialBinds.source, held: make(chan struct{}), goOn: make(chan struct{})}
+	f.pm.credentialBinds.source = source
+	return source
+}
+
+func (s *heldSource) Lease(
+	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID,
+) (credential.Lease, error) {
+	lease, err := s.LeaseSource.Lease(ctx, who, id)
+	s.once.Do(func() { close(s.held); <-s.goOn })
+	return lease, err
+}
+
+func (s *heldSource) Release(lease credential.Lease) {
+	s.released.Add(1)
+	s.LeaseSource.Release(lease)
+}
+
+// What ends or changes a binding while a lease is being made: the lease is given back and nothing of it is served.
+func TestALeaseThatWasOvertakenIsNotServed(t *testing.T) {
+	for name, overtake := range map[string]func(t *testing.T, f *builtinFixture){
+		"a stop": func(t *testing.T, f *builtinFixture) {
+			_, err := f.pm.SetPluginEnabled(builtinID, false)
+			require.NoError(t, err)
+		},
+		"a reload": func(t *testing.T, f *builtinFixture) {
+			_, err := f.pm.ReloadPlugin(builtinID)
+			require.NoError(t, err)
+		},
+		"an unbinding": func(_ *testing.T, f *builtinFixture) { f.clear(builtinID, "one", builtinSlot) },
+		"another credential": func(_ *testing.T, f *builtinFixture) {
+			f.set(builtinID, "one", builtinSlot, f.token("t-two"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newBuiltinFixture(t)
+			f.set(builtinID, "one", builtinSlot, f.token("t-one"))
+			source := holdLeases(f)
+			port := f.port()
+			type answer struct {
+				lease credential.Lease
+				err   error
+			}
+			answered := make(chan answer, 1)
+			ctx := t.Context()
+			go func() {
+				lease, _, err := port.Lease(ctx, "one", builtinSlot)
+				answered <- answer{lease, err}
+			}()
+			<-source.held
+
+			overtake(t, f)
+			close(source.goOn)
+
+			got := <-answered
+			require.Error(t, got.err)
+			require.Nil(t, got.lease.Material)
+			require.EqualValues(t, 1, source.released.Load())
+		})
+	}
+}
+
+func TestAFailedFactoryLeavesNoPort(t *testing.T) {
+	var port plugintypes.CredentialPort
+	var ports []plugintypes.CredentialPort
+	entry := builtinEntry(&ports)
+	entry.Credentials.NewBackend = func(_ context.Context, given plugintypes.CredentialPort) (plugintypes.PluginBackend, error) {
+		port = given
+		return nil, errors.New("no backend")
+	}
+	f := newBindingFixture(t)
+	catalog, err := NewCatalog([]CatalogEntry{entry})
+	require.NoError(t, err)
+	f.pm.catalog = catalog
+	require.NoError(t, f.pm.discoverBuiltins(nil))
+
+	_, err = f.pm.LoadPlugin(builtinID, nil)
+
+	require.Error(t, err)
+	require.ErrorIs(t, requireNoSecret(t, port, "one"), ErrCredentialPluginNotBound)
+}
+
+// A recipe that is unbound while its first lease is made leaves no lease held for the built-in.
+func TestARecipeUnboundWhileItIsReadIsNotKept(t *testing.T) {
+	h := newLeaseEndHost(t)
+	f := &builtinFixture{bindingFixture: h.bindingFixture}
+	catalog, err := NewCatalog([]CatalogEntry{builtinEntry(&f.ports)})
+	require.NoError(t, err)
+	f.pm.catalog = catalog
+	require.NoError(t, f.pm.discoverBuiltins(nil))
+	f.load(builtinID)
+	id := h.recipe()
+	f.set(builtinID, "one", builtinSlot, id)
+	store := f.hooked()
+	held, goOn := make(chan struct{}), make(chan struct{})
+	var reads atomic.Int32
+	store.hooks(func(got string, next func() (credentialstore.Record, error)) (credentialstore.Record, error) {
+		record, readErr := next()
+		if got == string(id) && reads.Add(1) == 2 {
+			close(held)
+			<-goOn
+		}
+		return record, readErr
+	}, nil)
+	port := f.port()
+	answered := make(chan error, 1)
+	ctx := t.Context()
+	go func() {
+		_, _, leaseErr := port.Lease(ctx, "one", builtinSlot)
+		answered <- leaseErr
+	}()
+	<-held
+
+	f.clear(builtinID, "one", builtinSlot)
+	close(goOn)
+
+	require.Error(t, <-answered)
+	readBy, _ := h.readBy(id)
+	require.Empty(t, readBy)
+}
+
+// The question of a grant speaks of what a built-in's slots are bound for.
+func TestABuiltinsGrantQuestionSpeaksOfDatasources(t *testing.T) {
+	f := newBuiltinFixture(t)
+	approver := &answeringApprover{answer: nil}
+	service := NewCredentialService(f.pm, &testRecordingEmitter{}, approver, nil)
+
+	_, err := service.SetCredentialBinding(t.Context(), builtinID, "one", builtinSlot, string(f.token("t-one")), BindingApplyModeNextStart)
+
+	require.NoError(t, err)
+	require.Len(t, approver.asked, 1)
+	_, message := approver.asked[0].Prompt()
+	require.Contains(t, message, "one of its datasources")
+	require.NotContains(t, message, "connections")
 }
 
 func TestNoSecretIsInAnErrorOrALog(t *testing.T) {

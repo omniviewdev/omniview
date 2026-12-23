@@ -37,16 +37,18 @@ func validateBuiltinCredentials(entry CatalogEntry) error {
 		len(declared.Declarations.Issuers) != 0:
 		return errors.New("a built-in declares credential slots, and nothing else of credentials")
 	}
+	// The slots are held to what the SDK holds a plugin process's to: their names, bounds and what they accept.
+	_, err := credential.NewManager(entry.Metadata.ID, credential.PluginOpts{
+		Types: nil, Issuers: nil, Slots: declared.Declarations.Slots,
+	})
+	if err != nil {
+		return fmt.Errorf("a built-in's credential slots: %w", err)
+	}
 	canonical := make(map[string]bool)
 	for _, declaration := range credential.CanonicalTypes() {
 		canonical[declaration.ID] = true
 	}
-	names := make(map[string]bool, len(declared.Declarations.Slots))
 	for _, slot := range declared.Declarations.Slots {
-		if slot.Name == "" || names[slot.Name] || len(slot.Accepts) == 0 {
-			return errors.New("a built-in's credential slots have names of their own and accept a type")
-		}
-		names[slot.Name] = true
 		for _, typeID := range slot.Accepts {
 			if !canonical[typeID] {
 				return fmt.Errorf("a built-in's credential slot accepts canonical types alone, not %q", typeID)
@@ -131,15 +133,23 @@ func (p *builtinCredentialPort) Lease(ctx context.Context, datasource, slot stri
 	}
 	if !p.runs() || b.boundTo(p.pluginID, datasource)[slot] != id {
 		source.Release(lease)
+		// What overtook the read ended the leases that the built-in held then, and not this one.
+		p.pm.endLeases(p.pluginID, id)
 		return none(credentialhost.ErrNotConfigured)
 	}
 	return lease, func() { source.Release(lease) }, nil
 }
 
-// Forget forgets the bindings of a datasource that the built-in removed. The port of an activation that ended forgets
-// nothing: a datasource of that id may be another's since.
-func (p *builtinCredentialPort) Forget(ctx context.Context, datasource string) {
-	if p.runs() && validBindingConnection(datasource) {
-		p.pm.ForgetCredentialBindings(ctx, p.pluginID, datasource)
+// Forget forgets the bindings of a datasource that the built-in removes. The port of an activation that ended forgets
+// nothing, and says so: a datasource of that id may be another's since.
+func (p *builtinCredentialPort) Forget(ctx context.Context, datasource string) error {
+	if !p.runs() {
+		return ErrCredentialPluginNotBound
 	}
+	// An id that nothing can be bound for has nothing to forget.
+	if validBindingConnection(datasource) {
+		// The removal is made though the request that removed the datasource ends while it waits for a person's change.
+		p.pm.ForgetCredentialBindings(context.WithoutCancel(ctx), p.pluginID, datasource)
+	}
+	return nil
 }
