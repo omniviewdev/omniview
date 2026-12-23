@@ -66,8 +66,8 @@ func unmetJudgements() map[string]struct{ top1, top3 bool } {
 		// "scale deployment": StatefulSet's scale and every read of Deployment match one word with 600, and a read goes first.
 		"q01": {top3: true},
 		"q25": {top3: true},
-	// "explain the link between an ingress and a certificate": the tool's own words hold one of the five, which is no
-	// hit, and ingress is a whole kind.
+		// "explain the link between an ingress and a certificate": the tool's own words hold one of the five, which is no
+		// hit, and ingress is a whole kind.
 		"q34": {top1: true, top3: true},
 	}
 }
