@@ -87,9 +87,14 @@ func (s catalogSource) ResourceTypes(ctx context.Context, pluginID, connectionID
 	route := resourcev2.AccessRoute{Connection: connectionID}
 	catalog, err := r.connections.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err != nil {
-		// The class says whether the catalog is denied, which drops what was read, or may answer later. A plugin's
-		// transport answers in gRPC statuses, which carry no resource code.
-		return out, resourcev2.NewError(apperror.ForResource(err, "").Code, "The read of the resource types failed.")
+		// The code says whether the catalog is denied, which drops what was read, or may answer later. The SDK's own comes
+		// first: the resource lanes' classes do not have all of them. A plugin's transport answers in gRPC statuses, which
+		// carry none, and those are classed as the resource lanes class them.
+		code := resourcev2.ErrorCode(err)
+		if code == "INTERNAL" {
+			code = apperror.ForResource(err, "").Code
+		}
+		return out, resourcev2.NewError(code, "The read of the resource types failed.")
 	}
 	features, err := r.connections.Features(ctx, pluginID)
 	if err != nil {

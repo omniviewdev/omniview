@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -181,6 +182,70 @@ func TestACatalogRefusedOverTheTransportHasItsClass(t *testing.T) {
 
 		assert.Equal(t, one.class, resourcev2.ErrorCode(err), one.code.String())
 		require.NoError(t, relay.ServiceShutdown())
+	}
+}
+
+// refusingPlugin answers its catalog until it is told to refuse it.
+type refusingPlugin struct {
+	*generatedNativeSource
+	refusal atomic.Pointer[string]
+}
+
+func (p *refusingPlugin) Catalog(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	if code := p.refusal.Load(); code != nil {
+		return resourcev2.Catalog{}, resourcev2.NewError(*code, "no")
+	}
+	return p.generatedNativeSource.Catalog(ctx, request)
+}
+
+// asTheController answers as the controller does: with the host's own error over the plugin's.
+type asTheController struct{ overTransport }
+
+func (s asTheController) Catalog(ctx context.Context, plugin string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog, err := s.overTransport.Catalog(ctx, plugin, request)
+	if err != nil {
+		return catalog, apperror.ForResource(err, "")
+	}
+	return catalog, nil
+}
+
+// Every denial reaches the fill as one, from a plugin's transport and as the controller answers it, and drops what an
+// accepted catalog had given.
+func TestADeniedCatalogReachesTheFillAsADenial(t *testing.T) {
+	for _, code := range []string{"FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED", "NOT_FOUND"} {
+		for name, controller := range map[string]bool{"transport": false, "controller": true} {
+			t.Run(code+"/"+name, func(t *testing.T) {
+				epoch, err := resourcev2.NewCatalogBindingEpoch()
+				require.NoError(t, err)
+				provider := &refusingPlugin{generatedNativeSource: &generatedNativeSource{epoch: epoch, revision: "one"}}
+				relay := pluginOverTransport(t, provider, []string{"route-a"})
+				if controller {
+					service, ok := relay.connections.(overTransport)
+					require.True(t, ok)
+					relay.connections = asTheController{service}
+				}
+				builder := fillOver(t, relay, "route-a")
+				builder.Wait()
+				listed := func() int {
+					var count int
+					for _, entry := range builder.Snapshot().Entries {
+						if entry.Lane == toolcatalog.LaneOp {
+							count++
+						}
+					}
+					return count
+				}
+				require.Positive(t, listed())
+
+				provider.refusal.Store(&code)
+				_, err = catalogSource{relay: relay}.ResourceTypes(t.Context(), "fixture", "route-a")
+				t.Log("the fill sees", resourcev2.ErrorCode(err))
+				builder.Request()
+				builder.Wait()
+
+				assert.Zero(t, listed(), "the fill saw %s", resourcev2.ErrorCode(err))
+			})
+		}
 	}
 }
 
