@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol, type OutletTests, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v2';
 import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
 import type { StaticGraph } from './static';
@@ -57,15 +57,30 @@ function comparable(p: DataObject): DataObject {
 const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer' };
 
 /** The reference of a point the host declares, proven by being the SDK's own data and not by what it says it is. Its wire form is its target, `host/<id>`, and it has no contract locator. */
-function hostPointRef(p: DataObject): { ref: string; shape: DataObject } | undefined {
-  return Object.values(hostPoints).some(known => equal(p, sdkData(known)))
-    ? { ref: `${text(p.owner, 'point.owner')}/${text(p.id, 'point.id')}`, shape: protocol(p.protocol) }
-    : undefined;
+function hostPointRef(p: DataObject): { ref: string; shape: DataObject; placement: Placement } | undefined {
+  const known = Object.values(hostPoints).find(candidate => equal(p, sdkData(candidate)));
+  return known && { ref: `${text(p.owner, 'point.owner')}/${text(p.id, 'point.id')}`, shape: protocol(p.protocol), placement: known.placement };
+}
+
+/** A test as the manifest writes it: the selectors of `type` and `serves` are a list, also where an author wrote the one. */
+function written(test: Data): Data {
+  if (typeof test !== 'object' || Array.isArray(test)) {
+    return test;
+  }
+
+  const out: DataObject = { ...test };
+  for (const member of ['type', 'serves']) {
+    if (Object.hasOwn(out, member) && !Array.isArray(out[member])) {
+      out[member] = [out[member]];
+    }
+  }
+
+  return out;
 }
 
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
  * their placement and authority never come from a contributor's guess about a qualified ID. */
-export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph): { json: string; roles: Role[] } {
+export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests): { json: string; roles: Role[] } {
   closed(descriptor, 'plugin', ['id', 'points', 'offers']);
   if (descriptor.id !== installedId) {
     fail('plugin.id must match plugin.yaml');
@@ -75,7 +90,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
   const verified = new WeakMap<DataObject, DataObject>();
   const definitions = new Map<string, DataObject>();
 
-  function point(value: Data): { ref: string; wire: DataObject; shape: DataObject } {
+  function point(value: Data): { ref: string; wire: DataObject; shape: DataObject; placement: Placement } {
     const p = object(value, 'point');
     const locator = graph.locators.get(p);
     if (!locator) {
@@ -89,7 +104,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       closed(p, 'point', ['id', 'owner', 'protocol', 'label', 'placement']);
       const { owner: _owner, protocol: _protocol, ...options } = p;
       wire = { ...options, ...shape, contract: { ...locator } };
-      decodeExtensionManifest(owner, wireJSON({ schemaVersion: 2, id: owner, points: [wire], offers: [], bindings: [] }));
+      decodeExtensionManifest(owner, wireJSON({ schemaVersion: 2, id: owner, points: [wire], offers: [], bindings: [] }), outlet);
       const contract = { placement: p.placement, ...comparable(shape) };
       const previous = definitions.get(ref);
       if (previous && !equal(previous, contract)) {
@@ -100,11 +115,12 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       verified.set(p, wire);
     }
 
-    return { ref, wire, shape };
+    // The decoder above holds the point's placement to the catalogue's.
+    return { ref, wire, shape, placement: p.placement as Placement };
   }
 
   /** The point an offer is bound to: one the host declares, or one of a contract package. */
-  function reference(value: Data): { ref: string; shape: DataObject } {
+  function reference(value: Data): { ref: string; shape: DataObject; placement: Placement } {
     return hostPointRef(object(value, 'point')) ?? point(value);
   }
 
@@ -163,14 +179,23 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
         fail('target.protocol must match the complete offer protocol');
       }
 
-      bindings.push({ offer: id, target: p.ref, ...(wrapper ? { when: target.when } : {}) });
+      const when = wrapper ? list(target.when, 'target.when').map(written) : undefined;
+      for (const [i, test] of (when ?? []).entries()) {
+        // Only here is the placement of a point of another plugin known.
+        const without = typeof test === 'object' && !Array.isArray(test) ? outlet.untestable(test, p.placement) : undefined;
+        if (without !== undefined) {
+          fail(`condition ${String(i + 1)} of offer "${id}": expected ${without}`);
+        }
+      }
+
+      bindings.push({ offer: id, target: p.ref, ...(when ? { when } : {}) });
     }
 
     offers.push(wire);
   }
 
   const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings });
-  const manifest = decodeExtensionManifest(installedId, json);
+  const manifest = decodeExtensionManifest(installedId, json, outlet);
   const features: Role = { source: 'features.ts', asset: 'extensions.js', exports: [] };
   const views: Role = { source: 'views.tsx', asset: 'views.js', exports: [] };
   for (const offer of manifest.offers) {

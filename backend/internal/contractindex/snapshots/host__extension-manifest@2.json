@@ -1,12 +1,12 @@
 {
   "id": "host/extension-manifest@2",
   "native": "extensions.v2.json",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:8dc12611da81d155e7e705d068bd3e838e627a41a9c981700431875da0563493",
+  "digest": "sha256:286cebdf0965076a5066e23baf87a9cd696fb46db6791c015fce36e3c304d668",
   "items": [
     {
       "key": "key:bindings",
@@ -37,8 +37,36 @@
       "since": 0
     },
     {
+      "key": "key:bindings[].when[].label",
+      "since": 1
+    },
+    {
       "key": "key:bindings[].when[].linked",
       "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].serves",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].serves[].provider",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].serves[].type",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].type",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].type[].provider",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].type[].type",
+      "since": 1
     },
     {
       "key": "key:id",

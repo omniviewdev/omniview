@@ -51,7 +51,7 @@ const (
 const HostOwner = "host"
 
 // HostGeneration names this build of the catalogue: the generation of the host's own source in the window (HOST_GENERATION of placements.ts), which the window gives as the generation of the owner of a point the host declares.
-const HostGeneration = "63c88f851a8f25c9"
+const HostGeneration = "bc2b3e2489fd2568"
 
 // The range of an offer's order hint at a host point, and what an offer that gives none has.
 const (
@@ -98,21 +98,24 @@ type Result struct {
 }
 
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Linked says whether an offer there may read what the subject of the page is linked to, and Scoped whether an outlet there has a scope key.
+// Names is "resource" where an outlet there is at one resource, and Connection says whether it is read in a connection: a condition tests only what its outlet has.
 // A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, and the Result it validates. All are nil on an owner's placement.
 type Entry struct {
-	Placement string
-	Kind      string
-	HostPoint *HostPoint
-	Facts     map[string]string
-	Optional  []string
-	Result    *Result
-	Actions   []string
-	Linked    bool
-	Scoped    bool
-	Caps      Caps
-	Load      string
-	Orderable bool
-	Hideable  bool
+	Placement  string
+	Kind       string
+	HostPoint  *HostPoint
+	Facts      map[string]string
+	Optional   []string
+	Result     *Result
+	Actions    []string
+	Linked     bool
+	Scoped     bool
+	Names      string
+	Connection bool
+	Caps       Caps
+	Load       string
+	Orderable  bool
+	Hideable   bool
 }
 
 // Takes reports whether an offer at the placement may carry an action of this kind.
@@ -138,14 +141,14 @@ func (e Entry) clone() Entry {
 }
 
 var catalogue = []Entry{
-	{Placement: "overview-section", Kind: "section", Actions: []string{}, Linked: true, Scoped: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
-	{Placement: "context-menu", Kind: "menu", Actions: []string{"info", "openView", "openLinked", "command", "action"}, Linked: false, Scoped: true, Caps: Caps{Surface: 12, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
-	{Placement: "detail-tab", Kind: "view", Actions: []string{}, Linked: true, Scoped: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: true, Hideable: true},
-	{Placement: "sidebar", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Caps: Caps{Surface: 16, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
-	{Placement: "status-bar", Kind: "item", HostPoint: &HostPoint{ID: "status-bar", Protocol: "host/status-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string"}, Optional: []string{"plugin", "connection", "resourceType", "resourceKey"}, Result: &Result{Name: "ItemV1", Members: []ResultMember{{Name: "text", Type: "text", Max: 48}, {Name: "icon", Vocabulary: "icon", Optional: true}, {Name: "tone", Vocabulary: "tone", Optional: true}, {Name: "tip", Type: "text", Max: 256, Optional: true}, {Name: "busy", Type: "flag", Optional: true}}}, Actions: []string{"info", "openView", "command"}, Linked: false, Scoped: false, Caps: Caps{Surface: 8, Contributor: 2, EdgeWindow: 32}, Load: "idle-after-paint", Orderable: true, Hideable: true},
-	{Placement: "top-bar", Kind: "item", HostPoint: &HostPoint{ID: "top-bar", Protocol: "host/top-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string"}, Optional: []string{"plugin", "connection", "resourceType", "resourceKey"}, Result: &Result{Name: "TopItemV1", Members: []ResultMember{{Name: "icon", Vocabulary: "icon"}, {Name: "tip", Type: "text", Max: 256}, {Name: "tone", Vocabulary: "tone", Optional: true}, {Name: "count", Type: "whole", Min: 0, Max: 99, Optional: true}}}, Actions: []string{"info", "openView", "command"}, Linked: false, Scoped: false, Caps: Caps{Surface: 4, Contributor: 1, EdgeWindow: 32}, Load: "idle-after-paint", Orderable: true, Hideable: true},
-	{Placement: "settings-editor", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Caps: Caps{Surface: 2, Contributor: 32, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
-	{Placement: "settings-page", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Caps: Caps{Surface: 2, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
+	{Placement: "overview-section", Kind: "section", Actions: []string{}, Linked: true, Scoped: true, Names: "", Connection: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
+	{Placement: "context-menu", Kind: "menu", Actions: []string{"info", "openView", "openLinked", "command", "action"}, Linked: false, Scoped: true, Names: "", Connection: true, Caps: Caps{Surface: 12, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
+	{Placement: "detail-tab", Kind: "view", Actions: []string{}, Linked: true, Scoped: true, Names: "", Connection: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: true, Hideable: true},
+	{Placement: "sidebar", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Names: "", Connection: true, Caps: Caps{Surface: 16, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
+	{Placement: "status-bar", Kind: "item", HostPoint: &HostPoint{ID: "status-bar", Protocol: "host/status-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string"}, Optional: []string{"plugin", "connection", "resourceType", "resourceKey"}, Result: &Result{Name: "ItemV1", Members: []ResultMember{{Name: "text", Type: "text", Max: 48}, {Name: "icon", Vocabulary: "icon", Optional: true}, {Name: "tone", Vocabulary: "tone", Optional: true}, {Name: "tip", Type: "text", Max: 256, Optional: true}, {Name: "busy", Type: "flag", Optional: true}}}, Actions: []string{"info", "openView", "command"}, Linked: false, Scoped: false, Names: "resource", Connection: true, Caps: Caps{Surface: 8, Contributor: 2, EdgeWindow: 32}, Load: "idle-after-paint", Orderable: true, Hideable: true},
+	{Placement: "top-bar", Kind: "item", HostPoint: &HostPoint{ID: "top-bar", Protocol: "host/top-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string"}, Optional: []string{"plugin", "connection", "resourceType", "resourceKey"}, Result: &Result{Name: "TopItemV1", Members: []ResultMember{{Name: "icon", Vocabulary: "icon"}, {Name: "tip", Type: "text", Max: 256}, {Name: "tone", Vocabulary: "tone", Optional: true}, {Name: "count", Type: "whole", Min: 0, Max: 99, Optional: true}}}, Actions: []string{"info", "openView", "command"}, Linked: false, Scoped: false, Names: "resource", Connection: true, Caps: Caps{Surface: 4, Contributor: 1, EdgeWindow: 32}, Load: "idle-after-paint", Orderable: true, Hideable: true},
+	{Placement: "settings-editor", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Names: "", Connection: false, Caps: Caps{Surface: 2, Contributor: 32, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
+	{Placement: "settings-page", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Names: "", Connection: false, Caps: Caps{Surface: 2, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
 }
 
 // All returns every placement, in the order of the catalogue. Nothing the caller changes in it changes the catalogue.

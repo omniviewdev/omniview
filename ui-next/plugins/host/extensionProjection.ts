@@ -96,7 +96,8 @@ function comparisons(rule: ProjectionRule, context: unknown, current: () => bool
 
     for (const test of rule.when) {
       if (!onField(test)) {
-        if (holds?.(test.linked) !== true) {
+        // A test of the resource or of the connection has no answer yet, and what is not known is not drawn.
+        if (test.linked === undefined || holds?.(test.linked) !== true) {
           return false;
         }
 

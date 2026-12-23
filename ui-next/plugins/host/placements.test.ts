@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
+import { AT_RESOURCE, IN_CONNECTION } from '../../../packages/omniviewdev-runtime/src/ui/extensions/outlets.gen';
 // @ts-expect-error The generator is a plain script with no declarations: what it checks is called with what the test reads.
 import { readCatalogue } from '../../../scripts/gen-placements.mjs';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
@@ -48,8 +49,11 @@ describe('the placement catalogue', () => {
 
   it('is the table the runtime and the authority read, entry for entry and in order', () => {
     expect(Object.keys(PLACEMENTS)).toEqual(catalogue.placements.map((entry) => entry.placement));
-    for (const entry of catalogue.placements) {
-      expect(PLACEMENTS[entry.placement as keyof typeof PLACEMENTS]).toEqual(entry);
+    for (const { names, connection, ...entry } of catalogue.placements as ReadonlyArray<typeof catalogue.placements[number] & { readonly names?: string; readonly connection?: boolean }>) {
+      const placement = entry.placement as keyof typeof PLACEMENTS;
+      expect(PLACEMENTS[placement]).toEqual(entry);
+      // What an outlet has is generated apart, for the rules of the tests that ask of it.
+      expect([AT_RESOURCE.has(placement), IN_CONNECTION.has(placement)]).toEqual([names !== undefined, connection === true]);
     }
   });
 

@@ -35,7 +35,7 @@ func TestARefusalNamesTheMemberByItsPath(t *testing.T) {
 		`{"offers":[{},{"label":5}]}`:            "extensions.v2.json offers[1].label: expected a string of at most 256 UTF-16 units",
 		`{"points":[{"fields":{"secret":1}}]}`:   "extensions.v2.json points[0].fields: expected a string of at most 32 UTF-16 units",
 		`{"bindings":[{"when":[{"secret":1}]}]}`: "extensions.v2.json bindings[0].when[0]: expected no other member",
-		`{"offers":[{"order":[[[1]]]}]}`:         "extensions.v2.json offers[0].order[0][0]: expected at most 5 nested containers",
+		`{"offers":[{"order":[[[[[1]]]]]}]}`:     "extensions.v2.json offers[0].order[0][0][0][0]: expected at most 7 nested containers",
 		`{"offers":[{"action":{"confirm":[]}}]}`: "extensions.v2.json offers[0].action.confirm: expected an object",
 		`{"points":[],"points":[]}`:              "extensions.v2.json root: expected JSON with no member written twice",
 		`{"schemaVersion":1}`:                    "extensions.v2.json schemaVersion: expected 2",

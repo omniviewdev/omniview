@@ -7,7 +7,7 @@ import "encoding/json/jsontext"
 // What Decode holds any manifest to, before it knows what a member is.
 const (
 	MaxBytes   = 262144
-	MaxDepth   = 5
+	MaxDepth   = 7
 	MaxItems   = 1024
 	MaxMembers = 64
 )
@@ -53,6 +53,15 @@ type Comparison struct {
 	Field    *string        `json:"field"`
 	Equals   jsontext.Value `json:"equals"`
 	Includes *string        `json:"includes"`
+	Type     []Selector     `json:"type"`
+	Label    *string        `json:"label"`
+	Serves   []Selector     `json:"serves"`
+}
+
+// Selector is a selector of a manifest.
+type Selector struct {
+	Provider string `json:"provider"`
+	Type     string `json:"type"`
 }
 
 // Contract is a contract of a manifest.
@@ -138,6 +147,14 @@ var comparisonShape = objectShape(map[string]*shape{
 	"field":    stringShape(kindString, 128),
 	"equals":   stringShape(kindScalar, 256),
 	"includes": stringShape(kindString, 256),
+	"type":     listShape(16, selectorShape),
+	"label":    stringShape(kindString, 317),
+	"serves":   listShape(16, selectorShape),
+})
+
+var selectorShape = objectShape(map[string]*shape{
+	"provider": stringShape(kindString, 64),
+	"type":     stringShape(kindString, 256),
 })
 
 var contractShape = objectShape(map[string]*shape{

@@ -16,11 +16,12 @@ export type Offered = {
 };
 
 /** Whether some facts can meet both conditions. Only two `equals` tests of one scalar fact for different values cannot: a list holds any number of members, so two `includes` tests of one list can both be true. */
-const compatible = (a: When, b: When): boolean => !a?.some(x => 'equals' in x && b?.some(y => 'equals' in y && y.field === x.field && y.equals !== x.equals));
+const compatible = (a: When, b: When): boolean => !a?.some(x => x.field !== undefined && 'equals' in x && b?.some(y => 'equals' in y && y.field === x.field && y.equals !== x.equals));
 
 type Test = NonNullable<When>[number];
+// A test of the resource or of the connection is taken as like no other: an offer with one is not placed yet (`unanswered`), so none comes here.
 const same = (x: Test, y: Test): boolean => (x.linked !== undefined ? y.linked === x.linked
-  : y.field === x.field && ('equals' in x ? 'equals' in y && y.equals === x.equals : 'includes' in y && y.includes === x.includes));
+  : x.field !== undefined && y.field === x.field && ('equals' in x ? 'equals' in y && y.equals === x.equals : 'includes' in y && y.includes === x.includes));
 
 /** Whether `other` holds wherever `row` does: every test of `other` is a test of `row`, and an offer with no condition holds wherever its point is placed. */
 const holdsWith = (other: When, row: When): boolean => other?.every(x => row?.some(y => same(x, y))) !== false;

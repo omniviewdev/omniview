@@ -534,3 +534,31 @@ test('an owner of the next minor of the contract and a contributor built against
     rmSync(next, { recursive: true, force: true });
   }
 });
+
+test('an offer tests the type and the labels of the resource it is on and what its connection serves, one selector written as a list', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts');
+  const tested = "[{type:types({provider:'acme',type:'widgets:/cogs'})},{label:'tier',equals:'web'},{serves:[{provider:'acme',type:'widgets:acme.io/*'},{provider:'acme',type:'*'}]}]";
+  write(descriptor, `import {definePlugin, defineItemOffer, hostPoints, types} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ pulse: defineItemOffer(hostPoints.statusBar,{label:'Pulse',requests:[],when:${tested},action:{kind:'info'}}) }});`);
+  write(path.join(src, 'features.ts'), `import type plugin from './extension.js'; import type {ItemWatchV1} from '${SDK}';
+    export const pulse: ItemWatchV1<typeof plugin.offers.pulse> = (_input, emit) => { emit({text: 'on'}); };`);
+  write(path.join(src, 'views.tsx'), 'export {};');
+  await compile(root);
+  assert.deepEqual(JSON.parse(read(path.join(assets(root), 'extensions.v2.json'))).bindings, [{ offer:'pulse', target:'host/status-bar', when:[
+    { type: [{ provider: 'acme', type: 'widgets:/cogs' }] }, { label: 'tier', equals: 'web' },
+    { serves: [{ provider: 'acme', type: 'widgets:acme.io/*' }, { provider: 'acme', type: '*' }] },
+  ] }]);
+  // The facts of the build name each new test and the revision that added it. No host reads them yet: a host from before the tests refuses the whole manifest in its window.
+  const { uses } = JSON.parse(read(path.join(root, 'package-output/ui-facts.json'))) as { uses: ReadonlyArray<{ surface: string; required: number; items: readonly string[] }> };
+  const manifest = uses.find((use) => use.surface === 'host/extension-manifest@2')!;
+  for (const member of ['type', 'label', 'serves']) assert.ok(manifest.items.includes(`key:bindings[].when[].${member}`), member);
+  assert.ok(manifest.required >= 1, 'the revision that added the tests');
+});
+
+test('a test that the point of another plugin can never hold is refused where the point is known', async () => {
+  const root = peerProject(base), file = path.join(root, 'src/extension.ts');
+  for (const change of ["{type:{provider:'acme',type:'widgets:/cogs'}}", "{label:'tier'}"]) {
+    write(file, peerDescriptor.replace('targets:[sidebar]', `targets:[{point:sidebar,when:[${change}]}]`));
+    await assert.rejects(compile(root), /condition 1 of offer "tools-view": expected a point with a resource/);
+  }
+});
