@@ -53,7 +53,7 @@ func TestAWaitingPollKeepsNoDerivedClaim(t *testing.T) {
 		require.Len(t, h.pollers, 1)
 		for r := range h.pollers {
 			for _, route := range r.routes {
-				require.Nil(t, route.derived)
+				require.Nil(t, route.chosen)
 			}
 		}
 	})

@@ -190,12 +190,13 @@
 // CatalogAnswer (testdata/catalog.json):
 //
 //	signals:  [{id, kind, unit, display, stream, minIntervalMs, source, provider, status, message, inputs, dimensions,
-//	           options, alternatives}]
+//	           options, alternatives, alternativesCut}]
 //	failures: [{provider, class, message}]
 //
 // kind is series, numeric, logs or events. source has the member names of a frame's source; provider is {pluginId,
 // connectionId}. A claim whose status is not ok describes a signal that cannot be read now. alternatives are the other
-// sources that claim the id, each with the members of the signal but its id and alternatives. inputs are the names of the
+// sources that claim the id, each with the members of the signal but its id and alternatives; alternativesCut says that
+// there are more of them than are listed. inputs are the names of the
 // values that a person supplies for a recipe's source; dimensions is [{key, label}] and options [{kind, label}], both of a
 // logs signal alone. No answer holds a recipe.
 // failures names each source that the window may read and that could not describe itself.

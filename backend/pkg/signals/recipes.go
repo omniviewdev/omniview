@@ -65,10 +65,25 @@ func recipeDigest(recipe *signals.Recipe) [sha256.Size]byte {
 	return out
 }
 
-// derivation names what claims were derived for: a signal, and what of a subject decides which recipes apply to it.
+// derivation names what a claim was chosen for: a signal, and what of a subject decides which recipes apply to it.
 type derivation struct {
 	signal, provider, kind string
 	connection             bool
+}
+
+// selection is what a read chose for a signal of the subjects of one derivation.
+type selection struct {
+	chosen  candidate
+	found   bool
+	failure Class
+}
+
+func derivationOf(subject signals.QuerySubject, signal string) derivation {
+	asked := derivation{signal: signal, provider: "", kind: "", connection: subject.Subject.Reference == nil}
+	if ref := subject.Subject.Reference; ref != nil {
+		asked.provider, asked.kind = ref.Address.Provider, ref.Address.Type
+	}
+	return asked
 }
 
 // evaluation is a recipe and one evaluator that could compute it.
@@ -80,7 +95,8 @@ type evaluation struct {
 }
 
 // evaluations are the recipes that apply to the subject, each with an evaluator of the route that could compute it, in the
-// order of the claims that are made of them: one for each datasource of each provider, and [MaxRecipeClaims] at most.
+// fixed order of the claims that are made of them, whatever order the catalogs list them in: a choice between claims that
+// it cannot tell apart takes the first. A provider's catalog bounds its evaluators, so that there are no more of them.
 func (r *reader) evaluations(route routes, published []*signals.Descriptor, subject signals.QuerySubject) []evaluation {
 	var possible []evaluation
 	for _, desc := range published {
@@ -104,31 +120,19 @@ func (r *reader) evaluations(route routes, published []*signals.Descriptor, subj
 			cmp.Compare(a.evaluator.Name, b.evaluator.Name),
 		)
 	})
-	possible = slices.CompactFunc(possible, func(a, b evaluation) bool {
-		return a.key == b.key && a.evaluator.Source.DatasourceUID == b.evaluator.Source.DatasourceUID
-	})
-	return possible[:min(len(possible), MaxRecipeClaims)]
+	return possible
 }
 
 // recipeClaims are the claims that the recipes of the owner's catalog make of the providers of its route for a signal of a
 // subject. They are the one rule of who may be asked for a recipe: only a provider that the read reached, on its own
-// connection, for recipes of a name that its own catalog says it evaluates. One datasource of a provider makes one claim:
-// competing recipes are taken in the order of their evaluators' names, whatever order the catalogs list them in. No more
-// than [MaxRecipeClaims] are made. Only what a read asks about is derived, and it is kept while the read reads.
+// connection, for recipes of a name that its own catalog says it evaluates. Only what a read asks about is derived, and
+// the claims are not kept: a read keeps what it chose of them.
 func (r *reader) recipeClaims(owner access.Key, subject signals.QuerySubject, signal string) []candidate {
 	own := r.catalogs[owner]
 	if own == nil || len(own.recipes[signal]) == 0 {
 		return nil
 	}
-	asked := derivation{signal: signal, provider: "", kind: "", connection: subject.Subject.Reference == nil}
-	if ref := subject.Subject.Reference; ref != nil {
-		asked.provider, asked.kind = ref.Address.Provider, ref.Address.Type
-	}
-	route := r.routes[owner]
-	if claims, derived := route.derived[asked]; derived {
-		return claims
-	}
-	possible := r.evaluations(route, own.recipes[signal], subject)
+	possible := r.evaluations(r.routes[owner], own.recipes[signal], subject)
 	claims := make([]candidate, len(possible))
 	for i, e := range possible {
 		derived := new(*e.desc)
@@ -139,12 +143,58 @@ func (r *reader) recipeClaims(owner access.Key, subject signals.QuerySubject, si
 			provider: e.provider, desc: derived, failed: cmp.Or(own.failure, e.provider.failure), foreign: e.key.Plugin != owner.Plugin,
 		}
 	}
-	if route.derived == nil {
-		route.derived = make(map[derivation][]candidate)
-		r.routes[owner] = route
-	}
-	route.derived[asked] = claims
 	return claims
+}
+
+// alternatives are what a catalog lists beside the selected claim of a signal, and whether claims were cut from the list.
+// Recipes that compete for one datasource with one shape are one claim, the first. A list of more than [MaxAlternatives]
+// keeps one claim of each provider beside the selected one's, and then the others in their order.
+func alternatives(options []candidate, selected int) ([]Claim, bool) {
+	type shape struct {
+		provider   access.Key
+		datasource string
+		kind       signals.Kind
+	}
+	listed := make(map[shape]bool, len(options))
+	identify := func(option candidate) (shape, bool) {
+		return shape{option.provider.key, option.desc.Source.DatasourceUID, option.desc.Kind}, option.desc.Recipe != nil
+	}
+	if key, evaluated := identify(options[selected]); evaluated {
+		listed[key] = true
+	}
+	others := make([]int, 0, len(options))
+	for i, option := range options {
+		key, evaluated := identify(option)
+		if i == selected || (evaluated && listed[key]) {
+			continue
+		}
+		if evaluated {
+			listed[key] = true
+		}
+		others = append(others, i)
+	}
+	keep := make([]bool, len(others))
+	kept := 0
+	providers := map[access.Key]bool{options[selected].provider.key: true}
+	for at, i := range others {
+		if key := options[i].provider.key; !providers[key] && kept < MaxAlternatives {
+			providers[key], keep[at] = true, true
+			kept++
+		}
+	}
+	for at := range others {
+		if !keep[at] && kept < MaxAlternatives {
+			keep[at] = true
+			kept++
+		}
+	}
+	out := make([]Claim, 0, kept)
+	for at, i := range others {
+		if keep[at] {
+			out = append(out, options[i].claim())
+		}
+	}
+	return out, kept < len(others)
 }
 
 // needsSource says whether the signal is one that the subject's plugin only defines.

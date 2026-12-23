@@ -2,6 +2,7 @@ package signals_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -164,22 +165,95 @@ func TestCompetingRecipesAreResolvedInAFixedOrder(t *testing.T) {
 	})
 }
 
-func TestTheClaimsOfASignalAreCapped(t *testing.T) {
+// uid is the id of the i-th datasource of an evaluator, in the order of the claims.
+func uid(i int) string { return fmt.Sprintf("ds-%02d", i) }
+
+// manyDatasources is a provider of the plugin that evaluates the recipe over as many datasources as a catalog holds.
+func manyDatasources(plugin string) *hubtest.Fake {
+	var evaluators []signals.Evaluator
+	for i := range signals.MaxDatasources {
+		evaluators = append(evaluators, signals.Evaluator{
+			Name: evaluatorName, Source: signals.Source{PluginID: plugin, DatasourceUID: uid(i)},
+		})
+	}
+	fake := hubtest.NewFake()
+	fake.SetCatalog(signals.Catalog{Epoch: "1", Evaluators: evaluators})
+	fake.OnQuery(func(_ context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+		source := signals.Source{PluginID: plugin, DatasourceUID: q.Datasource}
+		return respond(numeric(source, "cpu", q.Subjects, time.Now().UnixMicro())), nil
+	})
+	return fake
+}
+
+// prefers is a person's preference for the source that it says yes to.
+type prefers func(signals.Source) bool
+
+func (p prefers) Prefer(_ access.Key, _ string, sources []signals.Source) int {
+	return slices.IndexFunc(sources, p)
+}
+
+func TestAPreferredDatasourceIsReadWhereverItSorts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var evaluators []signals.Evaluator
-		for i := range signals.MaxDatasources {
-			source := evaluated()
-			source.DatasourceUID = "ds-" + string(rune('A'+i/26)) + string(rune('a'+i%26))
-			evaluators = append(evaluators, signals.Evaluator{Name: evaluatorName, Source: source})
-		}
-		require.Greater(t, len(evaluators), hub.MaxRecipeClaims)
-		other := hubtest.NewFake()
-		other.SetCatalog(signals.Catalog{Epoch: "1", Evaluators: evaluators})
-		h := configured(t, withSources(plain(owned(recipeDescriptor("cpu", "a"))), other))
-
+		last := uid(signals.MaxDatasources - 1)
+		other := manyDatasources(hubtest.Beta)
+		config := withSources(plain(owned(recipeDescriptor("cpu", "a"))), other)
+		config.Preferences = prefers(func(s signals.Source) bool { return s.DatasourceUID == last })
+		h := configured(t, config)
 		catalog := warm(t, h)
+		require.Equal(t, last, catalog.Descriptors[0].Selected.Descriptor.Source.DatasourceUID)
 
-		require.Len(t, catalog.Descriptors[0].Alternatives, hub.MaxRecipeClaims-1)
+		answer := mustQuery(t, h, current("a", "cpu"))
+
+		require.Equal(t, signals.StatusOK, answer.Frames[0].Meta.Status)
+		require.Equal(t, last, other.Queries()[0].Datasource)
+	})
+}
+
+// The list of alternatives is cut and says so: it holds the selected claim and one of each provider all the same.
+func TestTheAlternativesAreCutAndKeepEveryProvider(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const gamma = "gamma"
+		first, second := manyDatasources(hubtest.Beta), manyDatasources(gamma)
+		config := hub.Config{
+			Providers: hubtest.Providers{hubtest.Alpha: plain(owned(recipeDescriptor("cpu", "a"))), hubtest.Beta: first, gamma: second},
+			Sources: func(access.Key) []access.Key {
+				return []access.Key{route(hubtest.Beta, "provider-route"), route(gamma, "provider-route")}
+			},
+		}
+		h := configured(t, config)
+		catalog := warm(t, h)
+		require.Len(t, catalog.Descriptors, 1)
+		choice := catalog.Descriptors[0]
+		require.Equal(t, hubtest.Beta, choice.Selected.Provider.Plugin)
+		require.Len(t, choice.Alternatives, hub.MaxAlternatives)
+		require.True(t, choice.Cut)
+		require.True(t, slices.ContainsFunc(choice.Alternatives, func(c hub.Claim) bool { return c.Provider.Plugin == gamma }))
+
+		config.Preferences = prefers(func(s signals.Source) bool { return s.PluginID == gamma })
+		preferred := configured(t, config)
+		warm(t, preferred)
+		mustQuery(t, preferred, current("a", "cpu"))
+
+		require.Len(t, second.Queries(), 1)
+		require.Empty(t, first.Queries())
+	})
+}
+
+// A recipe that answers as of now alone does not hide, from a range read, one of the same datasource that has a history.
+func TestARangeReadTakesTheSeriesRecipeOfADatasource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		current := recipeFor("pods", evaluatorName, "one")
+		current.Kind, current.RangeReuse = signals.KindNumeric, false
+		spanned := recipeFor("pods", otherEvaluator, "two")
+		spanned.Source.ProviderID = "recipes-history"
+		other := byExpression()
+		h := configured(t, withSources(plain(owned(current, spanned)), other))
+		warm(t, h)
+
+		answer := mustQuery(t, h, history(1, 3))
+
+		require.Equal(t, signals.StatusOK, answer.Frames[0].Meta.Status)
+		require.Equal(t, "two", oneExpression(t, other.Queries()[0]))
 	})
 }
 

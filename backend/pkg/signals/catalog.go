@@ -30,6 +30,8 @@ type Catalog struct {
 type Choice struct {
 	Selected     Claim
 	Alternatives []Claim
+	// Cut says that there are more claims than the alternatives list.
+	Cut bool
 }
 
 // Claim is a validated descriptor and the connection that served it. Recipes go only to the evaluator.
@@ -120,17 +122,12 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 					claim.Message = sentenceNeedsSource
 				}
 			}
-			out.Descriptors = append(out.Descriptors, Choice{Selected: claim, Alternatives: nil})
+			out.Descriptors = append(out.Descriptors, Choice{Selected: claim, Alternatives: nil, Cut: false})
 			continue
 		}
 		best := choose(r.preferences, owner, id, options)
-		choice := Choice{Selected: options[best].claim(), Alternatives: nil}
-		for i, option := range options {
-			if i != best {
-				choice.Alternatives = append(choice.Alternatives, option.claim())
-			}
-		}
-		out.Descriptors = append(out.Descriptors, choice)
+		others, cut := alternatives(options, best)
+		out.Descriptors = append(out.Descriptors, Choice{Selected: options[best].claim(), Alternatives: others, Cut: cut})
 	}
 	// Prefer is a host call too. Check after it, not before it: a grant may have changed while it ran.
 	allowed := h.permissions(r)
@@ -226,8 +223,8 @@ func denied() *Error { return &Error{Class: ClassDenied, cause: access.ErrNotPer
 type routes struct {
 	sources []access.Key
 	err     error
-	// derived are the claims of the recipes of the route's owner that were asked for (reader.recipeClaims).
-	derived map[derivation][]candidate
+	// chosen is what the read chose where recipes of the route's owner could serve, so that it is derived once.
+	chosen map[derivation]selection
 }
 
 // A reader stays registered through projection and the last permission check, including on a cache hit.

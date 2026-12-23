@@ -332,9 +332,20 @@ func identify(subject signals.QuerySubject) (subjectKey, error) {
 }
 
 // claimFor chooses the claim that serves a signal of a subject among the sources of its route. Without one it says false, and the class of the subject's own provider
-// when that could not describe. Preferences choose among the claims that can do what is asked (takes), when one can.
+// when that could not describe. The claims that can do what is asked (takes) are the candidates, when one can; preferences choose among all of them, and of
+// those that they cannot tell apart the first is taken. A read asks the same of every subject of a derivation.
 func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, takes func(*signals.Descriptor) bool) (candidate, bool, Class) {
 	owner := ownerOf(subject)
+	// Only what recipes can serve costs enough to keep: every evaluator of the route may be a claim of it.
+	own := r.catalogs[owner]
+	recipes := own != nil && len(own.recipes[signal]) != 0
+	var asked derivation
+	if recipes {
+		asked = derivationOf(subject, signal)
+		if s, made := r.routes[owner].chosen[asked]; made {
+			return s.chosen, s.found, s.failure
+		}
+	}
 	var first [1]candidate
 	options := first[:0]
 	var failure Class
@@ -354,11 +365,19 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 	if slices.ContainsFunc(options, able) {
 		options = slices.DeleteFunc(options, func(option candidate) bool { return !able(option) })
 	}
-	if len(options) == 0 {
-		var none candidate
-		return none, false, failure
+	made := selection{chosen: candidate{provider: nil, desc: nil, failed: "", foreign: false}, found: len(options) != 0, failure: failure}
+	if made.found {
+		made.chosen = options[choose(r.preferences, owner, signal, options)]
 	}
-	return options[choose(r.preferences, owner, signal, options)], true, failure
+	if recipes {
+		route := r.routes[owner]
+		if route.chosen == nil {
+			route.chosen = make(map[derivation]selection)
+			r.routes[owner] = route
+		}
+		route.chosen[asked] = made
+	}
+	return made.chosen, made.found, made.failure
 }
 
 func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {

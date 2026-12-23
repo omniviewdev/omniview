@@ -20,6 +20,8 @@ type Signal struct {
 	Claim
 
 	Alternatives []Claim `json:"alternatives"`
+	// AlternativesCut says that there are more claims than the alternatives list.
+	AlternativesCut bool `json:"alternativesCut"`
 }
 
 // Claim is what one source says it can answer for a signal. It holds no recipe.
@@ -127,7 +129,7 @@ func catalogAnswer(catalog hub.Catalog) *CatalogAnswer {
 	for _, choice := range catalog.Descriptors {
 		signal := Signal{
 			ID: choice.Selected.Descriptor.ID, Claim: claimOf(choice.Selected),
-			Alternatives: make([]Claim, 0, len(choice.Alternatives)),
+			Alternatives: make([]Claim, 0, len(choice.Alternatives)), AlternativesCut: choice.Cut,
 		}
 		for _, alternative := range choice.Alternatives {
 			signal.Alternatives = append(signal.Alternatives, claimOf(alternative))

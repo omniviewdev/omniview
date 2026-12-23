@@ -51,7 +51,8 @@
           "dimensions": [],
           "options": []
         }
-      ]
+      ],
+      "alternativesCut": false
     },
     {
       "id": "lines",
@@ -87,7 +88,8 @@
           "label": "Since"
         }
       ],
-      "alternatives": []
+      "alternatives": [],
+      "alternativesCut": false
     }
   ],
   "failures": [
