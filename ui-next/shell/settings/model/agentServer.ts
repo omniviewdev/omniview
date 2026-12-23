@@ -12,6 +12,9 @@ export type AgentServerState = {
   readonly globalPreset: string;
   readonly graphReads: boolean;
   readonly savedToolChoices: number;
+  /** What a reset would remove: the connections with a preset of their own that gives more than read-only, and the saved choices that give a tool more. */
+  readonly widerConnections: number;
+  readonly looserToolChoices: number;
 };
 
 /** What the host copies for a client. The host builds the text and puts it on the clipboard: it never reaches the window. */

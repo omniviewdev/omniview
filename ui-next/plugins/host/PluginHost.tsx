@@ -74,7 +74,13 @@ import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
 import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Problems } from '../../shell/panel/problems';
 import type { OpenSubject } from '../../shell/panel/subject';
-import { openThemeRegistry, pluginsPage } from '../../shell/plugins-page';
+import { openThemeRegistry, PLUGINS_ROUTE, pluginsPage } from '../../shell/plugins-page';
+import { hostModalOpen } from '../../shell/consent/ConsentPrompt';
+import { UpdatesContext } from '../../shell/updates/context';
+import { createUpdates, type Updates } from '../../shell/updates/store';
+import type { UpdateClient } from '../../shell/updates/types';
+import { UpdatesHost } from '../../shell/updates/UpdatesHost';
+import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { credentialsPage } from '../../shell/credentials-page';
@@ -278,6 +284,8 @@ export type PluginHostProps = {
   readonly pageGraph?: PageGraphSource | undefined;
   /** The host's word that the window's webview is unresponsive or keeps crashing (`webviewNotice.ts`): shown as notices, with Reload window for a page that stopped answering. Absent: the window hears none (a test of another part). */
   readonly webviewNotices?: WebviewNoticeSource | undefined;
+  /** The host's update service (`shell/updates`). Absent: the window shows nothing of updates. */
+  readonly updates?: UpdateClient | undefined;
   /** The host's word that Omniview quit unexpectedly last time (`crashNotice.ts`): shown as a notice per the consent level, with Review, Send and Don't send, or the safe start after a crash loop. Absent: the window shows none (a test of another part). */
   readonly crashNotices?: CrashNoticeHost | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
@@ -676,7 +684,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, graph: GraphSource | undefined, pageGraph: PageGraphSource, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, graph: GraphSource | undefined, pageGraph: PageGraphSource, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined, updates: Updates | undefined): Host {
   const frames = new PageFrames();
   const nodes = new Published<readonly SidebarNodeV1[] | null>();
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
@@ -860,7 +868,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
+    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, updates, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
       void openReportWindow(category); 
     } }), themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
@@ -2408,14 +2416,17 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, agentAccess, rail: arrangement, devtools }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, agentAccess, rail: arrangement, devtools, updates: updateClient }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
   // The window's keymap is its person's bindings from the moment the window starts until it is gone: the Keyboard page and the hooks only read them.
   const keymapBindings = useInstalledKeymap();
-  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, graph, pageGraph, resourceSearch, themePreview, keymapBindings, openReportWindow, toastDuration));
+  const [updates] = useState(() => (updateClient === undefined ? undefined : createUpdates(updateClient, { modalOpen: hostModalOpen })));
+  // Only the main window of the app owns the update dialog and its notices; a browser has one window.
+  const isMainWindow = useCallback(async () => windows === undefined || (await windows.name()) === MAIN_WINDOW, [windows]);
+  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, graph, pageGraph, resourceSearch, themePreview, keymapBindings, openReportWindow, toastDuration, updates));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
@@ -2531,16 +2542,16 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     () =>
       host.notices.attach({
         subscribe: (listener) => {
-          const stops = [host.palette.store.subscribe(listener), host.terminals.modal.subscribe(listener)];
+          const stops = [host.palette.store.subscribe(listener), host.terminals.modal.subscribe(listener), updates?.subscribe(listener)];
           return () => {
             for (const stop of stops) {
-              stop();
+              stop?.();
             }
           };
         },
-        open: () => host.palette.store.getSnapshot().open || host.terminals.modal.open(),
+        open: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true,
       }),
-    [host],
+    [host, updates],
   );
 
   // A profile that records every connection is told once, when the window sees it: "Recording connections", with Settings (`recordingNotice.ts`). A window that has no history, or a build that does not offer one, says nothing.
@@ -2890,7 +2901,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(
     () =>
       windows?.on('menu/command', (id) => {
-        if (typeof id !== 'string' || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() ||
+        if (typeof id !== 'string' || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
             host.settings.getSnapshot().open || host.actions.runner.getSnapshot() !== null) {
           return;
         }
@@ -2901,7 +2912,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           }
         });
       }),
-    [windows, host],
+    [windows, host, updates],
   );
   useEffect(() => {
     if (windows === undefined) {
@@ -2929,7 +2940,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     resolve: host.resolve, extensions: authority ?? undefined, devtools, actions: host.actions, problemActionOwners: host.problemActionOwners,
   }), [plugins, host, authority, devtools]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
-  const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open, say: host.notices.announcer.polite.announce }), [host]);
+  const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open || updates?.getSnapshot().open === true, say: host.notices.announcer.polite.announce }), [host, updates]);
   useSlotsChord(host.slots, slotGuards);
   useActionChords(host.actions, (id) => {
     void Promise.resolve(host.palette.run({ id })).then((outcome) => {
@@ -3021,86 +3032,94 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   );
 
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
+  const updatesShell = useMemo(() => (updates === undefined ? undefined : { updates, leave: host.settings.close }), [updates, host]);
+  // An update is reviewed where every release change is confirmed: the Plugins page.
+  const reviewPlugin = useCallback(({ pluginID, version, channel }: PluginUpdate) => {
+    userTabs.open({ route: { ...PLUGINS_ROUTE, params: { plugin: pluginID, version, channel } } }, { how: 'smart', source: 'notification' });
+  }, [userTabs]);
   return (
-    <WindowProviders actions={host.actions} pageContext={host.pageContext} commands={host.palette.commands} navigation={menuNavigation}>
-      {graph?.offered() && scopeConnected && knownConnections && scopeIn && onScreen?.phase === 'ready' && onScreenRoute
-        && onScreen.contribution.pages[pageOf(onScreen.contribution, onScreenRoute)]?.kind !== 'detail'
-        ? <RecordingStatus plugin={onScreen.id} connection={scopeIn} />
-        : null}
-      {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
-        <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} plugin={shown.id} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
-          <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
-        </PlacementBoundary>
-      ) : null}
-      {mount.scope !== undefined && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useOutletContext !== undefined ? (
-        <SidebarFacts plugin={shown.id} generation={shown.generation} visit={origin} route={railRoute} useOutletContext={sidebar.useOutletContext} open={host.sidebarOpen}
-          panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
-      ) : null}
-      <PrefetchHost prefetcher={host.warmup.prefetcher} resolve={host.warmup.resolve} Scope={ResourcePrefetchScope} />
-      <Shell
-        registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group, badges: railBadges })}
-        tabs={userTabs}
-        pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
-        renderPage={(tab: PageTab) => tab.location.route.kind === 'extension-view'
-          ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
-            inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
-          : (
-            // An edit of the page's object is held above every state of the page.
-            <ObjectEditorHold>
-              <HostPage
-                entries={entries}
-                route={tab.location.route}
-                tabId={tab.id}
-                location={tab.location}
-                pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
-                frames={frames}
-                names={names}
-                tabs={userTabs}
-                platform={platform}
-                inventory={inventory}
-                onRetry={onRetry}
-                onRetryInventory={onRetryInventory}
-                panelHosts={panelHosts}
-                graphs={host.graphs}
-                connectionsHosts={host.connectionsHosts}
-                connections={hostConnections}
-                openPlugin={openPlugin}
-                canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
-                source={plugins}
-                slots={host.slots}
-                settings={host.settings}
-                inspectors={host.inspectors}
-                selection={host.scopes?.selection}
-                deletes={host.deletes}
-                actions={host.actions}
-                activity={host.feed}
-                intent={host.warmup.intent}
-              />
-            </ObjectEditorHold>
-          )}
-        empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, plugins, connections: hostConnections })}
-        onChoose={choose}
-        onSidebarOpen={host.reportSidebarOpen}
-        onSidebarIntent={onSidebarIntent}
-        onSelectRail={selectRail}
-        onSelectRailFooter={selectRailFooter}
-        onMoveRail={arrangement?.onMove}
-        onHideRail={arrangement?.onHide}
-        onNewTab={newTab}
-        onCloseWindow={onCloseWindow}
-        panel={bindings}
-        palette={host.palette}
-        notices={host.notices}
-        settings={host.settings}
-        chrome={chrome}
-        tabLabels={tabLabels}
-      />
-      {navigationDialog}
-      {terminals.prompt}
-      {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
-      {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
-      <WindowActionDialogs actions={host.actions} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
-      <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
-    </WindowProviders>
+    <UpdatesContext value={updatesShell}>
+      <WindowProviders actions={host.actions} pageContext={host.pageContext} commands={host.palette.commands} navigation={menuNavigation}>
+        {graph?.offered() && scopeConnected && knownConnections && scopeIn && onScreen?.phase === 'ready' && onScreenRoute
+          && onScreen.contribution.pages[pageOf(onScreen.contribution, onScreenRoute)]?.kind !== 'detail'
+          ? <RecordingStatus plugin={onScreen.id} connection={scopeIn} />
+          : null}
+        {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
+          <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} plugin={shown.id} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
+            <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
+          </PlacementBoundary>
+        ) : null}
+        {mount.scope !== undefined && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useOutletContext !== undefined ? (
+          <SidebarFacts plugin={shown.id} generation={shown.generation} visit={origin} route={railRoute} useOutletContext={sidebar.useOutletContext} open={host.sidebarOpen}
+            panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
+        ) : null}
+        <PrefetchHost prefetcher={host.warmup.prefetcher} resolve={host.warmup.resolve} Scope={ResourcePrefetchScope} />
+        <Shell
+          registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group, badges: railBadges })}
+          tabs={userTabs}
+          pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
+          renderPage={(tab: PageTab) => tab.location.route.kind === 'extension-view'
+            ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
+              inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
+            : (
+              // An edit of the page's object is held above every state of the page.
+              <ObjectEditorHold>
+                <HostPage
+                  entries={entries}
+                  route={tab.location.route}
+                  tabId={tab.id}
+                  location={tab.location}
+                  pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
+                  frames={frames}
+                  names={names}
+                  tabs={userTabs}
+                  platform={platform}
+                  inventory={inventory}
+                  onRetry={onRetry}
+                  onRetryInventory={onRetryInventory}
+                  panelHosts={panelHosts}
+                  graphs={host.graphs}
+                  connectionsHosts={host.connectionsHosts}
+                  connections={hostConnections}
+                  openPlugin={openPlugin}
+                  canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
+                  source={plugins}
+                  slots={host.slots}
+                  settings={host.settings}
+                  inspectors={host.inspectors}
+                  selection={host.scopes?.selection}
+                  deletes={host.deletes}
+                  actions={host.actions}
+                  activity={host.feed}
+                  intent={host.warmup.intent}
+                />
+              </ObjectEditorHold>
+            )}
+          empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, plugins, connections: hostConnections })}
+          onChoose={choose}
+          onSidebarOpen={host.reportSidebarOpen}
+          onSidebarIntent={onSidebarIntent}
+          onSelectRail={selectRail}
+          onSelectRailFooter={selectRailFooter}
+          onMoveRail={arrangement?.onMove}
+          onHideRail={arrangement?.onHide}
+          onNewTab={newTab}
+          onCloseWindow={onCloseWindow}
+          panel={bindings}
+          palette={host.palette}
+          notices={host.notices}
+          settings={host.settings}
+          chrome={chrome}
+          tabLabels={tabLabels}
+        />
+        {navigationDialog}
+        {terminals.prompt}
+        {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
+        {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
+        <WindowActionDialogs actions={host.actions} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
+        <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
+        {updates === undefined ? null : <UpdatesHost updates={updates} isMain={isMainWindow} notices={host.notices.store} onReview={reviewPlugin} />}
+      </WindowProviders>
+    </UpdatesContext>
   );
 }

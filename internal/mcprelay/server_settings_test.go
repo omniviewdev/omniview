@@ -178,8 +178,8 @@ func TestResettingTheAgentToolsRemovesEverySavedChoice(t *testing.T) {
 	h := newHarness(t)
 	kubernetes := Scope{PluginID: "kubernetes", ConnectionID: "prod"}
 	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Confirm: new(true)}))
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, kubernetes, "kubernetes_list_namespaces", ToolOverride{Enabled: new(false)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Confirm: new(false)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, kubernetes, "kubernetes_list_namespaces", ToolOverride{Enabled: new(true)}))
 	require.Equal(t, 2, h.service.configView().SavedToolChoices)
 	person := &askedBroker{answer: false}
 	h.relay.broker = person.broker()
@@ -192,7 +192,7 @@ func TestResettingTheAgentToolsRemovesEverySavedChoice(t *testing.T) {
 	view := h.service.configView()
 	require.Zero(t, view.SavedToolChoices)
 	require.Equal(t, actions.PresetReadOnly, view.GlobalPreset)
-	require.Equal(t, "2", person.questions()[1].Target.Scope["saved tool choices"])
+	require.Equal(t, "2", person.questions()[1].Target.Scope["tool choices removed"])
 
 	// Graph reads alone are reason enough: the preset turns them off.
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))

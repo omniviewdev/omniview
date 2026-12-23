@@ -157,6 +157,14 @@ describe('UpdatesSettingsPage channels', () => {
     expect(await screen.findByText('Omniview is running from a disk image.')).toBeTruthy();
   });
 
+  it('shows why the app cannot replace itself and offers no download', async () => {
+    withStatus({ state: 'available', availableVersion: '2.0.0', installProblem: 'Omniview is running from a disk image.' });
+    render(<UpdatesSettingsPage />);
+    expect(await screen.findByText('Omniview is running from a disk image.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download update' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check for Updates' })).toBeTruthy();
+  });
+
   it('retries failed channel index discovery and restores feature channels', async () => {
     mocks.showFeatures = true;
     let attempts = 0;

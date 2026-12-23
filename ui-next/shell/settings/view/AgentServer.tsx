@@ -1,5 +1,5 @@
 import { Button, GroupHeader, Notice, NumberInput, SettingsRow, Stack, Text, Toggle } from '@omniviewdev/kit';
-import { useContext, useEffect, useReducer, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { hostAgentServer } from '../agentServerService';
 import { SettingsWindowShown } from '../context';
 import { failureText } from '../model/failureText';
@@ -28,7 +28,7 @@ const LANE: Partial<Record<Control, Control>> = { token: 'copy', graph: 'tools' 
 const WAITING = 'Waiting for your answer.';
 const BAD_PORT = `A port is a number from ${MIN_PORT} to ${MAX_PORT}.`;
 // One line of the row holds it: why to rotate is in the host's question.
-const PORT_CHANGED = 'Port changed. Set up every client again, then rotate the token.';
+const PORT_CHANGED = 'Port changed. Rotate the token, then set up every client again.';
 
 const COMMANDS: ReadonlyArray<{ readonly kind: AgentClientSetup; readonly label: string }> = [
   { kind: 'claude', label: 'Copy command' },
@@ -62,6 +62,14 @@ function savedLine(count: number): string {
   return count === 1 ? ' 1 saved tool choice from earlier stays in force.' : ` ${count} saved tool choices from earlier stay in force.`;
 }
 
+function widerLine(count: number): string {
+  if (count === 0) {
+    return '';
+  }
+
+  return count === 1 ? ' 1 connection has a preset of its own that gives more.' : ` ${count} connections have presets of their own that give more.`;
+}
+
 function Server({ level, client, children }: AgentServerProps & { readonly client: AgentServerClient }) {
   const [state, setState] = useState<AgentServerState>();
   const [stale, setStale] = useState(false);
@@ -69,13 +77,28 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
   const [waiting, setWaiting] = useState<ReadonlySet<Control>>(new Set<Control>());
   const [said, setSaid] = useState<ReadonlyMap<Control, Message>>(new Map());
   const [port, setPort] = useState<string>();
+  const readPort = useRef<number>(undefined);
+  const toolsStatus = useRef<HTMLSpanElement>(null);
+  const toolsDone = said.get('tools')?.kind === 'info';
 
   useEffect(() => client.onChanged(reread), [client]);
+  // The reset's own button goes once there is nothing left to reset: what it did takes the focus.
+  useEffect(() => {
+    if (toolsDone) {
+      toolsStatus.current?.focus();
+    }
+  }, [toolsDone]);
   useEffect(() => {
     let live = true;
     client.read().then(
       (next) => {
         if (live) {
+          // What was copied names the port that was: it is no longer said to have been copied.
+          if (readPort.current !== undefined && readPort.current !== next.port) {
+            setSaid((now) => new Map([...now].filter(([lane]) => lane !== 'copy')));
+          }
+
+          readPort.current = next.port;
           setState(next);
           setStale(false);
         }
@@ -183,7 +206,8 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
             }}
             onCommit={commitPort}
             onBlur={() => {
-              if (port !== undefined) {
+              // Where the window itself loses the focus the field stays the focused element: nothing is asked then.
+              if (port !== undefined && document.activeElement?.getAttribute('role') !== 'spinbutton') {
                 commitPort(port);
               }
             }}
@@ -206,7 +230,9 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
       </GroupHeader>
       {children}
       <GroupHeader title="Set Up a Client" level={heading}>
-        <Text as="p" variant="caption" tone="muted">Copying asks you first and puts the token on the clipboard. It is not shown here.</Text>
+        <Text as="p" variant="caption" tone="muted">
+          Copying asks you first and puts the token on the clipboard. It is not shown here. If a client already has an omniview entry, remove it first: claude mcp remove omniview.
+        </Text>
         <pre className={styles.setup} data-ov-selectable>{claudeCommand(state.endpoint)}</pre>
         <pre className={styles.setup} data-ov-selectable>{clientConfig(state.endpoint)}</pre>
         <span className={styles.actions}>
@@ -222,7 +248,7 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
         <span role="status" className={styles.note}>{clientSaid?.text ?? ''}</span>
       </GroupHeader>
       <Text as="p" variant="caption" tone="muted">
-        {`Agents get the tools of the preset “${state.globalPreset}”.${savedLine(state.savedToolChoices)}`}
+        {`Agents get the tools of the preset “${state.globalPreset}”.${widerLine(state.widerConnections)}${savedLine(state.savedToolChoices)}`}
       </Text>
       {state.graphReads ? (
         <SettingsRow label="Graph reads" help="Agents may read the graph." disabledReason={held('graph')}>
@@ -234,14 +260,14 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
           />
         </SettingsRow>
       ) : null}
-      {state.savedToolChoices > 0 || state.globalPreset !== 'read-only' ? (
+      {state.widerConnections > 0 || state.looserToolChoices > 0 || state.globalPreset !== 'read-only' ? (
         <span className={styles.actions}>
           <Button size="row" icon="rotate-ccw" disabledReason={held('tools')} onClick={() => {
-            void change('tools', async () => client.resetTools(), 'Couldn’t reset the tools');
+            void change('tools', async () => client.resetTools(), 'Couldn’t reset the tools', 'Agent tools are read-only.');
           }}>Reset agent tools to read-only</Button>
         </span>
       ) : null}
-      <span role="status" className={styles.note}>{toolsSaid?.text ?? ''}</span>
+      <span ref={toolsStatus} tabIndex={-1} role="status" className={styles.note}>{toolsSaid?.text ?? ''}</span>
     </Stack>
   );
 }

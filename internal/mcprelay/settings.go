@@ -242,6 +242,13 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 	}
 	next := r.cfg.clone()
 	request, err := change(&r.cfg, &next)
+	if errors.Is(err, errSettingsUnchanged) && r.unsaved {
+		// What is in force was not saved: the person who chooses it again is told of that, or it is saved now.
+		if saveErr := r.save(r.cfg); saveErr != nil {
+			return false, fmt.Errorf("%w: %w", errNotSaved, saveErr)
+		}
+		r.unsaved = false
+	}
 	if err != nil {
 		return false, err
 	}
@@ -270,11 +277,14 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		if err = r.save(next); err != nil {
 			return false, err
 		}
+		r.unsaved = false
 	}
 	r.adoptPolicyLocked(next)
 	r.projectPolicyLocked(r.configRevision, false)
 	if takesAway {
-		if err = r.save(next); err != nil {
+		err = r.save(next)
+		r.unsaved = err != nil
+		if err != nil {
 			r.log.Errorw(ctx, "mcp relay: a change that takes access away is in force and could not be saved", errorLogFields(err)...)
 			return r.inventoryReady, fmt.Errorf("%w: %w", errNotSaved, err)
 		}

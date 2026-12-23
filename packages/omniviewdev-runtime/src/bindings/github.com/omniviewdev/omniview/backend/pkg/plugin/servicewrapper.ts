@@ -162,9 +162,15 @@ export function ListPluginMetas(): $CancellablePromise<config$0.PluginMeta[]> {
     });
 }
 
+export function ListPluginUpdates(): $CancellablePromise<$models.PluginUpdates> {
+    return $Call.ByID(1717300783).then(($result: any) => {
+        return $$createType17($result);
+    });
+}
+
 export function ListPlugins(): $CancellablePromise<types$0.PluginInfo[]> {
     return $Call.ByID(550607756).then(($result: any) => {
-        return $$createType17($result);
+        return $$createType18($result);
     });
 }
 
@@ -182,7 +188,7 @@ export function MoveRailEntry(id: string, before: string): $CancellablePromise<r
 
 export function PickNewLocalPlugin(dev: boolean): $CancellablePromise<$models.LocalPluginPreview | null> {
     return $Call.ByID(1199317127, dev).then(($result: any) => {
-        return $$createType19($result);
+        return $$createType20($result);
     });
 }
 
@@ -250,6 +256,7 @@ const $$createType13 = $Create.Nullable($$createType6);
 const $$createType14 = registry$0.AvailablePlugin.createFrom;
 const $$createType15 = $Create.Array($$createType14);
 const $$createType16 = $Create.Array($$createType6);
-const $$createType17 = $Create.Array($$createType1);
-const $$createType18 = $models.LocalPluginPreview.createFrom;
-const $$createType19 = $Create.Nullable($$createType18);
+const $$createType17 = $models.PluginUpdates.createFrom;
+const $$createType18 = $Create.Array($$createType1);
+const $$createType19 = $models.LocalPluginPreview.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);

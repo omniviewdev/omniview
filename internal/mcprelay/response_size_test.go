@@ -98,7 +98,7 @@ func TestResponseSizeAChangeAsksOnlyWhenItRaises(t *testing.T) {
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"response-bytes", asked[0].MCPName)
 	require.Equal(t, "Replies to AI tools go from 32 KiB to 64 KiB. "+
-		"Clients with the relay credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
+		"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
 	require.Equal(t, map[string]string{"scope": "Reply size in bytes", "before": "32768", "after": "65536"}, detailsOf(t, asked[0]))
 
 	relay.broker = nil
@@ -157,7 +157,7 @@ func TestResponseSizeTheQuestionSaysBothSizesOnItsFace(t *testing.T) {
 			require.NoError(t, service.SetResponseBytes(ctx, c.to))
 			asked := person.questions()
 			require.Len(t, asked, 1)
-			require.Equal(t, c.wantSentence+"Clients with the relay credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
+			require.Equal(t, c.wantSentence+"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
 			require.Equal(t, c.wantAfterSize, detailsOf(t, asked[0])["after"], "the details are as they were")
 		})
 	}

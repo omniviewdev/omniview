@@ -15,6 +15,7 @@ export const hostAgentServer: AgentServerClient = {
     return {
       enabled: config.enabled, running: status.running, endpoint: config.endpoint, error: status.error, port: config.port,
       blockByDefault: config.blockConnectionsByDefault, globalPreset: config.globalPreset, graphReads: config.graphReads, savedToolChoices: config.savedToolChoices,
+      widerConnections: config.widerConnections, looserToolChoices: config.looserToolChoices,
     };
   },
   setEnabled: async (enabled) => (await relay()).SetEnabled(enabled),

@@ -35,7 +35,7 @@ func enableRelay(ctx context.Context, s *ServiceWrapper) error { return s.SetEna
 // person is asked when they switch the relay on says what the two global keys let a client be shown of what they have open, in its
 // message and in its details. Enabling the relay is an approval of that, made knowing it.
 func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *testing.T) {
-	const base = "Clients with the relay credential can use the tools and connections permitted by your policy."
+	const base = "Clients with the agent server credential can use the tools and connections permitted by your policy."
 	const (
 		off       = base + " Context sharing is off: they are shown nothing of what you have open."
 		page      = base + " Context sharing is set to page: they may be shown the page you have open"
@@ -71,7 +71,7 @@ func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *
 			asked := person.questions()
 			require.Len(t, asked, 1)
 			require.Equal(t, settingsConfirmationPrefix+"enable", asked[0].MCPName)
-			require.Equal(t, "Enable MCP relay", asked[0].Title)
+			require.Equal(t, "Enable agent server", asked[0].Title)
 			require.Equal(t, c.message, asked[0].Message)
 			require.Equal(t, map[string]string{
 				"port": "9590", "global preset": "read-only", "connection default": "allowed",
@@ -158,9 +158,9 @@ func TestContextPolicySwitchingAPluginOnSaysWhetherItsAgentContentComesWithIt(t 
 		content   string
 	}{
 		{"the agent content is on", true, "Enable plugin tools and agent content for MCP", "Enable tools and content",
-			"Clients may use this plugin's tools and agent content as allowed by your relay policy.", "on"},
+			"Clients may use this plugin's tools and agent content as allowed by your policy.", "on"},
 		{"the agent content is off", false, "Enable plugin tools for MCP", "Enable plugin tools",
-			"Clients may use this plugin's tools as allowed by your relay policy. Its agent content stays off.", "off"},
+			"Clients may use this plugin's tools as allowed by your policy. Its agent content stays off.", "off"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -347,7 +347,7 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	asked := approving.questions()
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"agent-content", asked[0].MCPName)
-	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your relay policy. Nothing is shown while the plugin is switched off.",
+	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your policy. Nothing is shown while the plugin is switched off.",
 		asked[0].Message, "the question says that the plugin's own switch is off")
 	require.Empty(t, service.configView().AgentContentOff)
 	cfg := relaySettingsConfig(relay)
@@ -359,7 +359,7 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	on.broker = person.broker()
 	apply(onCtx, t, onService, contentSwitch(fixturePlugin, true))
 	require.Len(t, person.questions(), 1)
-	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your relay policy.", person.questions()[0].Message)
+	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your policy.", person.questions()[0].Message)
 }
 
 // pluginContent is what the relay holds of a plugin that the two switches decide: the plugin's own, and the one of its content for agents.

@@ -21,8 +21,52 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 	regclient "github.com/omniviewdev/registry"
 )
+
+// withoutUpdateCheck is a registry older than the batch update check.
+func withoutUpdateCheck(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/plugins/updates" {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	})
+}
+
+func setUpdateMode(pm *pluginManager, mode string) {
+	pm.settingsProvider = pkgsettings.NewProvider(pkgsettings.ProviderOpts{PluginSettings: []pkgsettings.Category{{
+		ID: "general", Settings: map[string]pkgsettings.Setting{
+			"update_mode": {ID: "update_mode", Type: pkgsettings.Text, Default: mode},
+		},
+	}}})
+}
+
+func TestHostChannelSyncInstallsOnlyWhenAutomatic(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	pm.records["sample"] = plugintypes.NewPluginRecord("sample", config.PluginMeta{ID: "sample", Version: "1.0.0"}, lifecycle.PhaseInstalled)
+
+	pm.syncHostChannelPlugins(t.Context()) // No settings at all.
+	pm.settingsProvider = pkgsettings.NewProvider(pkgsettings.ProviderOpts{})
+	pm.syncHostChannelPlugins(t.Context()) // The setting is missing.
+	for _, mode := range []string{"", "check_only", "manual"} {
+		setUpdateMode(pm, mode)
+		pm.syncHostChannelPlugins(t.Context())
+	}
+	require.Zero(t, requests.Load())
+	setUpdateMode(pm, "automatic")
+	pm.syncHostChannelPlugins(t.Context())
+	require.Positive(t, requests.Load())
+}
 
 func TestArchiveUpdateCodeConsentMatrix(t *testing.T) {
 	shapes := []struct {
@@ -112,7 +156,7 @@ func TestPluginChannelVersionValidation(t *testing.T) {
 
 func TestHostChannelSyncSkipsExplicitAndRetriesFailures(t *testing.T) {
 	var attempts, heads atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/plugins/follow/channels":
 			switch attempts.Add(1) {
@@ -138,6 +182,7 @@ func TestHostChannelSyncSkipsExplicitAndRetriesFailures(t *testing.T) {
 	defer server.Close()
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
 	pm.syncHostChannelPlugins(t.Context())
 	require.Zero(t, attempts.Load(), "an empty profile needs no discovery or install")
 
@@ -177,7 +222,7 @@ func TestHostChannelSyncRejectsIneligibleHeads(t *testing.T) {
 		"busy":         {Channel: host, Version: next},
 	}
 	var checked atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/channels"):
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
@@ -195,6 +240,7 @@ func TestHostChannelSyncRejectsIneligibleHeads(t *testing.T) {
 	defer server.Close()
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel(host)
+	setUpdateMode(pm, "automatic")
 	for id := range heads {
 		pm.records[id] = plugintypes.NewPluginRecord(id, config.PluginMeta{ID: id, Version: "2.0.0"}, lifecycle.PhaseInstalled)
 	}
@@ -267,6 +313,7 @@ func TestHostChannelUserInstallRequiresConfirmedRelease(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel(host)
+	setUpdateMode(pm, "automatic")
 	pm.registryClient.Configure(server.URL, key)
 	require.NoError(t, pm.stateRoot.WriteFile("plugin-channel-sync.json", []byte(`{"hostChannel":"feature-ui-next"}`), 0600))
 	pm.syncHostChannelPlugins(t.Context())
@@ -323,7 +370,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	var published atomic.Bool
 	var downloads atomic.Int32
 	listedChecksum.Store(reviewTestChecksum)
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/explicit/") {
 			explicitRequests++
 			http.Error(w, "explicit plugin must not be queried", http.StatusInternalServerError)
@@ -368,6 +415,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
 	pm.registryClient.Configure(server.URL, key)
 	for _, id := range []string{"flux", "explicit"} {
 		installPluginFixture(t, pm, id, []string{"ui"}, false)
@@ -434,7 +482,7 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 	installWaiting, releaseInstall := make(chan struct{}), make(chan struct{})
 	var downloads atomic.Int32
 	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/artifact":
 			if downloads.Add(1) == 1 {
@@ -486,6 +534,7 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
 	pm.registryClient.Configure(server.URL, key)
 	installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 	require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))

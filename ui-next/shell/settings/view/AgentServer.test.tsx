@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 const OFF: AgentServerState = {
   enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, blockByDefault: false, globalPreset: 'read-only', graphReads: false,
-  savedToolChoices: 0,
+  savedToolChoices: 0, widerConnections: 0, looserToolChoices: 0,
 };
 
 const agents: AgentAccessClient = {
@@ -57,7 +57,7 @@ function host(initial: AgentServerState = OFF) {
 /** The Agent access page as the Settings window draws it. */
 async function page(initial?: AgentServerState, shown = true) {
   const made = host(initial);
-  const slot = createHostSlots(undefined, agents, made.client).pageSlots(['host:agent-access'])[0];
+  const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots(['host:agent-access'])[0];
   const drawn = render(<SettingsWindowShown value={shown}>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>);
   if (shown) {
     await screen.findByRole('switch', { name: 'Agent server' });
@@ -221,7 +221,7 @@ describe('the agent server on the Agent access page', () => {
     expect(screen.getByText('A port is a number from 1024 to 65535.')).toBeInTheDocument();
     const reads = made.client.read.mock.calls.length;
     await enter('9600');
-    expect(screen.getByText('Port changed. Set up every client again, then rotate the token.')).toBeInTheDocument();
+    expect(screen.getByText('Port changed. Rotate the token, then set up every client again.')).toBeInTheDocument();
     expect(made.client.read.mock.calls.length).toBeGreaterThan(reads);
 
     await made.change({ ...OFF, enabled: true, error: 'Another program uses port 9590.' });
@@ -239,16 +239,67 @@ describe('the agent server on the Agent access page', () => {
   });
 
   it('counts the tool choices saved earlier and has the host reset the tools', async () => {
-    const made = await page({ ...OFF, savedToolChoices: 2 });
+    const made = await page({ ...OFF, savedToolChoices: 2, looserToolChoices: 1 });
     expect(screen.getByText(/Agents get the tools of the preset/)).toHaveTextContent(
       'Agents get the tools of the preset “read-only”. 2 saved tool choices from earlier stay in force.',
     );
+    made.client.resetTools.mockImplementation(async () => {
+      await made.change({ ...OFF, savedToolChoices: 1 });
+    });
 
     await press('Reset agent tools to read-only');
-    expect(made.client.resetTools).toHaveBeenCalledOnce();
 
-    await made.change(OFF);
+    expect(made.client.resetTools).toHaveBeenCalledOnce();
+    // What only restricts stays, and leaves nothing to reset; the button that had the focus is gone.
     expect(screen.queryByRole('button', { name: 'Reset agent tools to read-only' })).not.toBeInTheDocument();
+    expect(screen.getByText('Agent tools are read-only.')).toHaveFocus();
+  });
+
+  it('offers the reset for a connection whose own preset gives more, and says that there is one', async () => {
+    await page({ ...OFF, widerConnections: 1 });
+
+    expect(screen.getByText(/Agents get the tools of the preset/)).toHaveTextContent('1 connection has a preset of its own that gives more.');
+    expect(screen.getByRole('button', { name: 'Reset agent tools to read-only' })).toBeInTheDocument();
+  });
+
+  it('says why the tools were not reset', async () => {
+    const made = await page({ ...OFF, widerConnections: 1 });
+    made.client.resetTools.mockRejectedValue(new Error('disk full'));
+
+    await press('Reset agent tools to read-only');
+
+    expect(screen.getByText('Couldn’t reset the tools: disk full')).toBeInTheDocument();
+  });
+
+  it('says how to replace a client’s old entry', async () => {
+    await page();
+
+    expect(screen.getByText(/remove it first: claude mcp remove omniview/)).toBeInTheDocument();
+  });
+
+  it('forgets that something was copied once the port changes', async () => {
+    const made = await page();
+    await press('Copy command');
+
+    await made.change({ ...OFF, port: 9600, endpoint: 'http://127.0.0.1:9600/mcp' });
+
+    expect(screen.queryByText('Copied.')).not.toBeInTheDocument();
+  });
+
+  it('does not apply a typed port because the window lost the focus, and steps from a typed one', async () => {
+    const made = await page();
+    const port = screen.getByRole('spinbutton', { name: 'Port' });
+    port.focus();
+    fireEvent.change(port, { target: { value: '9700' } });
+
+    // Another application takes the focus: the field is still the document's focused element.
+    await act(async () => {
+      fireEvent.blur(port);
+    });
+    expect(made.client.setPort).not.toHaveBeenCalled();
+
+    await press('Increase Port');
+    expect(made.client.setPort.mock.calls).toEqual([[9701]]);
   });
 
   it('offers to turn graph reads off, and only off', async () => {
@@ -270,7 +321,7 @@ describe('the agent server on the Agent access page', () => {
   it('offers to read again where the first reading fails', async () => {
     const made = host();
     made.client.read.mockRejectedValueOnce(new Error('offline'));
-    const slot = createHostSlots(undefined, agents, made.client).pageSlots(['host:agent-access'])[0];
+    const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots(['host:agent-access'])[0];
     render(<SettingsWindowShown value>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>);
     await screen.findByText('Couldn’t read the agent server.');
 

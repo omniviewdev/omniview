@@ -26,7 +26,7 @@ export function Cancel(): $CancellablePromise<void> {
 }
 
 /**
- * Check looks for an update now. Automatic mode also downloads and prepares it.
+ * Check looks for an update now. Automatic mode also downloads it.
  */
 export function Check(): $CancellablePromise<void> {
     return $Call.ByID(688929688);
@@ -40,7 +40,7 @@ export function DeleteChannelData(channel: string, stateIdentity: string): $Canc
 }
 
 /**
- * Download prepares the update that a previous check found.
+ * Download downloads the update that a previous check found.
  */
 export function Download(): $CancellablePromise<void> {
     return $Call.ByID(137313328);
@@ -59,6 +59,16 @@ export function Restart(restartDespiteActiveWork: boolean): $CancellablePromise<
     return $Call.ByID(3205679179, restartDespiteActiveWork);
 }
 
+/**
+ * ShowUpdates brings the main window forward and asks it to show updates.
+ */
+export function ShowUpdates(check: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2849524049, check);
+}
+
+/**
+ * Status reports the current state. It reads memory only.
+ */
 export function Status(): $CancellablePromise<$models.UpdateStatus> {
     return $Call.ByID(1095988866).then(($result: any) => {
         return $$createType3($result);

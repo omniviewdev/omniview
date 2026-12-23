@@ -106,8 +106,8 @@ export function RemoveConnectionRule(pluginID: string, connectionID: string): $C
 }
 
 /**
- * ResetAgentTools puts the tools agents get back to the read-only preset: every saved choice for a single tool goes, on the
- * global policy and on connections. It can open a tool that a choice had turned off, so the person is asked.
+ * ResetAgentTools leaves agents nothing that they may change (resetToReadOnly). Where the global preset was none it opens the
+ * read tools, so the person is asked.
  */
 export function ResetAgentTools(): $CancellablePromise<void> {
     return $Call.ByID(1823080187);

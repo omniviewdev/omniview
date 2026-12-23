@@ -36,6 +36,13 @@ export class ConfigView {
     "savedToolChoices": number;
 
     /**
+     * WiderConnections are the connections with a preset of their own that gives more than read-only, and LooserToolChoices the
+     * saved choices for single tools that give more. Both are what a reset removes.
+     */
+    "widerConnections": number;
+    "looserToolChoices": number;
+
+    /**
      * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
      * switch is off shows no content to agents whatever it says.
      */
@@ -86,6 +93,12 @@ export class ConfigView {
         if (!("savedToolChoices" in $$source)) {
             this["savedToolChoices"] = 0;
         }
+        if (!("widerConnections" in $$source)) {
+            this["widerConnections"] = 0;
+        }
+        if (!("looserToolChoices" in $$source)) {
+            this["looserToolChoices"] = 0;
+        }
         if (!("agentContentOff" in $$source)) {
             this["agentContentOff"] = [];
         }
@@ -104,17 +117,17 @@ export class ConfigView {
      */
     static createFrom($$source: any = {}): ConfigView {
         const $$createField6_0 = $$createType0;
-        const $$createField11_0 = $$createType0;
-        const $$createField12_0 = $$createType2;
+        const $$createField13_0 = $$createType0;
+        const $$createField14_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
             $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
-            $$parsedSource["agentContentOff"] = $$createField11_0($$parsedSource["agentContentOff"]);
+            $$parsedSource["agentContentOff"] = $$createField13_0($$parsedSource["agentContentOff"]);
         }
         if ("quarantined" in $$parsedSource) {
-            $$parsedSource["quarantined"] = $$createField12_0($$parsedSource["quarantined"]);
+            $$parsedSource["quarantined"] = $$createField14_0($$parsedSource["quarantined"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }

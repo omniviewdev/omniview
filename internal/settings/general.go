@@ -36,12 +36,12 @@ var General = settings.Category{
 			ID:      settingUpdateMode,
 			Type:    settings.Text,
 			Label:   "Update mode",
-			Default: UpdateModeAutomatic,
-			Description: "Automatic downloads and prepares updates in the background. " +
+			Default: UpdateModeCheckOnly,
+			Description: "Automatic downloads updates in the background and asks to restart. " +
 				"Check only tells you when an update is available. Manual checks only when you ask.",
 			Options: []settings.SettingOption{
-				{Value: UpdateModeAutomatic, Label: "Automatic", Description: "Check, download, and prepare updates in the background"},
-				{Value: UpdateModeCheckOnly, Label: "Check only", Description: "Check in the background and tell you when an update is available"},
+				{Value: UpdateModeAutomatic, Label: "Automatic", Description: "Download updates in the background and ask to restart"},
+				{Value: UpdateModeCheckOnly, Label: "Check only", Description: "Tell you when an update is available. Nothing is downloaded until you ask."},
 				{Value: UpdateModeManual, Label: "Manual", Description: "Check only when you ask"},
 			},
 			Validator: validateUpdateMode,

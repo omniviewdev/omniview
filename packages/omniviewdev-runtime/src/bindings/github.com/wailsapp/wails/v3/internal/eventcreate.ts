@@ -8,6 +8,9 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as main$0 from "../../../../omniviewdev/omniview/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as derived$0 from "../../../../omniviewdev/omniview/backend/pkg/derived/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -101,15 +104,17 @@ function configure() {
         "source/STATE": $$createType36,
         "telemetry/level": $$createType37,
         "telemetry/ping": $$createType38,
-        "viewdata/batch": $$createType39,
-        "webview/notice": $$createType40,
-        "windows/changed": $$createType41,
-        "windows/closed": $$createType42,
-        "windows/drag/begin": $$createType43,
-        "windows/drag/drop": $$createType44,
-        "windows/drag/end": $$createType45,
-        "windows/drag/hover": $$createType44,
-        "windows/drag/leave": $$createType46,
+        "update/open": $$createType39,
+        "update/status_changed": $$createType40,
+        "viewdata/batch": $$createType41,
+        "webview/notice": $$createType42,
+        "windows/changed": $$createType43,
+        "windows/closed": $$createType44,
+        "windows/drag/begin": $$createType45,
+        "windows/drag/drop": $$createType46,
+        "windows/drag/end": $$createType47,
+        "windows/drag/hover": $$createType46,
+        "windows/drag/leave": $$createType48,
     }));
 }
 
@@ -153,13 +158,15 @@ const $$createType35 = window$0.SettingsState.createFrom;
 const $$createType36 = resource$0.HostSourceStateEvent.createFrom;
 const $$createType37 = telemetry$0.LevelState.createFrom;
 const $$createType38 = telemetry$0.Ping.createFrom;
-const $$createType39 = viewdata$0.Batch.createFrom;
-const $$createType40 = telemetry$0.WebviewNotice.createFrom;
-const $$createType41 = window$0.WindowsChangedEvent.createFrom;
-const $$createType42 = window$0.WindowClosedEvent.createFrom;
-const $$createType43 = window$0.DragBeginEvent.createFrom;
-const $$createType44 = window$0.DragPointerEvent.createFrom;
-const $$createType45 = window$0.DragEndEvent.createFrom;
-const $$createType46 = window$0.DragLeaveEvent.createFrom;
+const $$createType39 = main$0.UpdateOpenRequest.createFrom;
+const $$createType40 = main$0.UpdateStatus.createFrom;
+const $$createType41 = viewdata$0.Batch.createFrom;
+const $$createType42 = telemetry$0.WebviewNotice.createFrom;
+const $$createType43 = window$0.WindowsChangedEvent.createFrom;
+const $$createType44 = window$0.WindowClosedEvent.createFrom;
+const $$createType45 = window$0.DragBeginEvent.createFrom;
+const $$createType46 = window$0.DragPointerEvent.createFrom;
+const $$createType47 = window$0.DragEndEvent.createFrom;
+const $$createType48 = window$0.DragLeaveEvent.createFrom;
 
 configure();

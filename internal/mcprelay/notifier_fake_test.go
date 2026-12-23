@@ -18,6 +18,8 @@ type recordingNotifier struct {
 	events    []recordedEvent
 	clipboard func(text string) bool
 	cleared   []string
+	// onClear runs before a removal is recorded, on the caller's goroutine.
+	onClear func()
 }
 
 func (n *recordingNotifier) Emit(name string, payload any) {
@@ -34,6 +36,9 @@ func (n *recordingNotifier) CopyText(text string) bool {
 }
 
 func (n *recordingNotifier) ClearCopied(text string) {
+	if n.onClear != nil {
+		n.onClear()
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.cleared = append(n.cleared, text)

@@ -14,8 +14,8 @@ type ChannelOption = { channel: string; branch: string; status: string; desktopV
 type ChannelList = { current: string; options: ChannelOption[]; error: string };
 
 const updateModes = [
-  { value: 'automatic', label: 'Automatic', description: 'Check, download, and prepare updates in the background' },
-  { value: 'check_only', label: 'Check only', description: 'Check in the background and tell you when an update is available' },
+  { value: 'automatic', label: 'Automatic', description: 'Download updates in the background and ask to restart' },
+  { value: 'check_only', label: 'Check only', description: 'Tell you when an update is available. Nothing is downloaded until you ask.' },
   { value: 'manual', label: 'Manual', description: 'Check only when you ask' },
 ];
 
@@ -231,6 +231,7 @@ export default function UpdatesSettingsPage() {
     {(error || statusError || (status?.error && !status.canceled)) && <p role='alert'>{error || statusError || status?.error}</p>}
     {state === 'downloading' && progress && progress.total > 0
       && <Progress value={Math.round(progress.written / progress.total * 100)} aria-label='Update download progress' />}
+    {status?.installProblem && <p>{status.installProblem}</p>}
     {(deletionError || identityChanged) && <p role='alert'>{deletionError || 'Channel data changed. Open a new deletion confirmation.'} <Button onClick={() => {
       setDeletionError('');
       setDeleteChannel('');
@@ -239,7 +240,7 @@ export default function UpdatesSettingsPage() {
     }}>Dismiss deletion error</Button></p>}
     {state === 'ready' && status
       ? <RestartToUpdateButton status={status} onError={setError} />
-      : state === 'available'
+      : state === 'available' && !status?.installProblem
         ? <Button disabled={busy} onClick={() => {
           void run('Download');
         }}>Download update</Button>

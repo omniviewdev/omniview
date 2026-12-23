@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -111,6 +112,10 @@ type ConfigView struct {
 	ResponseBytes int `json:"responseBytes"`
 	// SavedToolChoices is how many choices for single tools are saved, on the global policy and on connections.
 	SavedToolChoices int `json:"savedToolChoices"`
+	// WiderConnections are the connections with a preset of their own that gives more than read-only, and LooserToolChoices the
+	// saved choices for single tools that give more. Both are what a reset removes.
+	WiderConnections  int `json:"widerConnections"`
+	LooserToolChoices int `json:"looserToolChoices"`
 	// AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
 	// switch is off shows no content to agents whatever it says.
 	AgentContentOff []string `json:"agentContentOff"`
@@ -234,6 +239,9 @@ func (s *ServiceWrapper) configView() ConfigView {
 		presets = append(presets, name)
 	}
 	sort.Strings(presets)
+	// What a reset would remove, from the reset itself run on a copy.
+	copied := r.cfg.clone()
+	reset := copied.resetToReadOnly(r.readTools())
 	return ConfigView{
 		Enabled:                   r.cfg.Enabled,
 		GraphReads:                r.cfg.GraphReads,
@@ -246,6 +254,8 @@ func (s *ServiceWrapper) configView() ConfigView {
 		ContextSearchText:         r.cfg.Context.SearchText,
 		ResponseBytes:             r.cfg.Response.Bytes,
 		SavedToolChoices:          r.cfg.toolChoices(),
+		WiderConnections:          reset.Wider,
+		LooserToolChoices:         reset.Choices,
 		AgentContentOff:           r.cfg.agentContentOff(),
 		Quarantined:               r.cfg.quarantinedViews(),
 		RefusedIDsUnknown:         r.cfg.refusedUnknown,
@@ -297,8 +307,19 @@ const clipboardHold = time.Minute
 // holdCopied takes text off the clipboard after a while, or when the relay shuts down, if it is still there. A later copy
 // replaces the clipboard and the wait.
 func (r *Relay) holdCopied(text string) {
-	remove := sync.OnceFunc(func() { r.notifier.ClearCopied(text) })
+	// The removal is claimed, not waited for: it needs the main thread, which is where the application quits.
+	var claimed atomic.Bool
+	remove := func() {
+		if claimed.CompareAndSwap(false, true) {
+			r.notifier.ClearCopied(text)
+		}
+	}
 	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		remove()
+		return
+	}
 	defer r.mu.Unlock()
 	if r.stopCopied != nil {
 		r.stopCopied()
@@ -325,8 +346,8 @@ func (s *ServiceWrapper) admitCredentialCopy(ctx context.Context, kind string) (
 		return "", "", errSettingsNotLoaded
 	}
 	endpoint := r.endpointLocked()
-	request := settingsConfirmation("copy-credential", "Copy MCP relay credential",
-		"The clipboard will contain a credential. Anyone with it can use this relay as allowed by its policy. "+
+	request := settingsConfirmation("copy-credential", "Copy agent server credential",
+		"The clipboard will contain a credential. Anyone with it can use the agent server as its policy allows. "+
 			"It is taken off the clipboard after a minute, if it is still there.",
 		"Copy credential", globalPolicyScope(), map[string]string{"endpoint": endpoint, "format": format})
 	request.Stage = "credential"
@@ -379,9 +400,9 @@ func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
 		if next.BlockConnectionsByDefault {
 			defaultAccess = actions.AccessBlocked
 		}
-		return settingsConfirmation("enable", "Enable MCP relay",
-			"Clients with the relay credential can use the tools and connections permitted by your policy. "+next.Context.sentence(),
-			"Enable relay", globalPolicyScope(), map[string]string{
+		return settingsConfirmation("enable", "Enable agent server",
+			"Clients with the agent server credential can use the tools and connections permitted by your policy. "+next.Context.sentence(),
+			"Enable server", globalPolicyScope(), map[string]string{
 				"port": strconv.Itoa(next.Port), "global preset": next.Global.Preset,
 				"connection default": defaultAccess,
 				"context sharing":    string(next.Context.Sharing), "search text": onOff(next.Context.SearchText),
@@ -434,26 +455,35 @@ func (s *ServiceWrapper) SetPort(ctx context.Context, port int) error {
 	return nil
 }
 
-// ResetAgentTools puts the tools agents get back to the read-only preset: every saved choice for a single tool goes, on the
-// global policy and on connections. It can open a tool that a choice had turned off, so the person is asked.
+// readTools are the tools that the preset read-only gives. Only the host's own tools are among them.
+func (r *Relay) readTools() []string {
+	var names []string
+	for _, tool := range r.catalog {
+		if tool.agentPolicy().TrustedReadOnly() {
+			names = append(names, tool.MCPName)
+		}
+	}
+	return names
+}
+
+// ResetAgentTools leaves agents nothing that they may change (resetToReadOnly). Where the global preset was none it opens the
+// read tools, so the person is asked.
 func (s *ServiceWrapper) ResetAgentTools(ctx context.Context) error {
 	if err := s.admitPerson(ctx, "reset-tools", ""); err != nil {
 		return err
 	}
 	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
-		saved := before.toolChoices()
-		if saved == 0 && before.Global.Preset == actions.PresetReadOnly && !before.GraphReads {
+		change := next.resetToReadOnly(s.Relay.readTools())
+		if change.Choices == 0 && change.Connections == 0 && before.Global.Preset == actions.PresetReadOnly && !before.GraphReads {
 			return settingsWithoutConfirmation(errSettingsUnchanged)
 		}
-		if err := next.ApplyPreset(globalPolicyScope(), actions.PresetReadOnly); err != nil {
-			return settingsWithoutConfirmation(err)
-		}
-		next.forgetToolChoices()
 		return settingsConfirmation("reset-tools", "Reset agent tools to read-only",
-			"Removes every saved choice for a single tool, on connections too, confirmations that you required among them, and sets "+
-				"the preset to read-only. Graph reads are turned off. A preset set on a single connection stays.",
+			"Agents can change nothing afterwards: the preset becomes read-only, here and on every connection with a wider one of its own, "+
+				"and saved choices that give a tool more are removed. Blocks, tools you turned off and confirmations you require stay. "+
+				"Graph reads are turned off.",
 			"Reset tools", globalPolicyScope(), map[string]string{
-				"saved tool choices": strconv.Itoa(saved), settingsBeforeKey: before.Global.Preset, settingsAfterKey: actions.PresetReadOnly,
+				"connections that change": strconv.Itoa(change.Connections), "tool choices removed": strconv.Itoa(change.Choices),
+				settingsBeforeKey: before.Global.Preset, settingsAfterKey: actions.PresetReadOnly,
 			}), nil
 	})
 	if errors.Is(err, errSettingsUnchanged) {
@@ -495,7 +525,7 @@ func (s *ServiceWrapper) SetGraphReads(ctx context.Context, enabled bool) error 
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("graph-reads", "Allow graph reads by agents",
-				"Clients with the relay credential may use the enabled graph tools.",
+				"Clients with the agent server credential may use the enabled graph tools.",
 				"Allow graph reads", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Graph reads", settingsBeforeKey: switchOff, settingsAfterKey: switchOn,
 				}), nil
@@ -549,10 +579,10 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 		// One approval lets the plugin's tools through, and its agent content too if that switch is on: the question says which.
 		content := before.agentContentOn(pluginID)
 		title, label := "Enable plugin tools for MCP", "Enable plugin tools"
-		message := "Clients may use this plugin's tools as allowed by your relay policy. Its agent content stays off."
+		message := "Clients may use this plugin's tools as allowed by your policy. Its agent content stays off."
 		if content {
 			title, label = "Enable plugin tools and agent content for MCP", "Enable tools and content"
-			message = "Clients may use this plugin's tools and agent content as allowed by your relay policy."
+			message = "Clients may use this plugin's tools and agent content as allowed by your policy."
 		}
 		return settingsConfirmation("plugin", title, message, label, Scope{PluginID: pluginID, ConnectionID: ""},
 			map[string]string{"agent content": onOff(content)}), nil
@@ -575,7 +605,7 @@ func (s *ServiceWrapper) SetContextSharing(ctx context.Context, level ContextSha
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("context-sharing", "Share more of what is open with agents",
-				"Clients with the relay credential may be shown more of what you have open in Omniview.",
+				"Clients with the agent server credential may be shown more of what you have open in Omniview.",
 				"Share more", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.Context.Sharing), settingsAfterKey: string(level),
 				}), nil
@@ -597,7 +627,7 @@ func (s *ServiceWrapper) SetResponseBytes(ctx context.Context, bytes int) error 
 			}
 			return settingsConfirmation("response-bytes", "Send agents larger replies",
 				"Replies to AI tools go from "+sizeText(before.Response.Bytes)+" to "+sizeText(bytes)+". "+
-					"Clients with the relay credential may be sent larger replies of what they are already allowed to read.",
+					"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.",
 				"Allow larger replies", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Reply size in bytes", settingsBeforeKey: strconv.Itoa(before.Response.Bytes), settingsAfterKey: strconv.Itoa(bytes),
 				}), nil
@@ -617,7 +647,7 @@ func (s *ServiceWrapper) SetContextSearchText(ctx context.Context, include bool)
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("context-search-text", "Include search text in what agents are shown",
-				"Clients with the relay credential may be shown the text you type into search fields, as part of what they are shown of what you have open.",
+				"Clients with the agent server credential may be shown the text you type into search fields, as part of what they are shown of what you have open.",
 				"Include search text", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Include search text", settingsBeforeKey: switchOff, settingsAfterKey: switchOn,
 				}), nil
@@ -640,7 +670,7 @@ func (s *ServiceWrapper) SetAgentContent(ctx context.Context, pluginID string, e
 			if !contentWidens(before, next, pluginID) {
 				return settingsWithoutConfirmation(nil)
 			}
-			message := "Clients may be shown what this plugin offers agents, as allowed by your relay policy."
+			message := "Clients may be shown what this plugin offers agents, as allowed by your policy."
 			if !before.PluginOn(pluginID) {
 				message += " Nothing is shown while the plugin is switched off."
 			}
@@ -686,7 +716,7 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 			"confirmation before": overrideSetting(old.Confirm, "ask", "do not ask"),
 			"confirmation after":  overrideSetting(override.Confirm, "ask", "do not ask"),
 		}
-		return settingsConfirmation("tool-override", "Change MCP tool permissions",
+		return settingsConfirmation("tool-override", "Change agent tool permissions",
 			"This override can grant access or reduce confirmation. Mandatory confirmations still apply.",
 			"Allow override", scope, details), nil
 	})
@@ -726,7 +756,7 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 		if preset, ok := next.UserPresets[name]; ok {
 			details["enabled tools"] = strings.Join(preset.Tools, ", ")
 		}
-		return settingsConfirmation("apply-preset", "Change MCP tool preset",
+		return settingsConfirmation("apply-preset", "Change agent tool preset",
 			"This preset can allow more tools now or through later global changes. Applying it clears enabled and disabled overrides in this scope.",
 			"Apply preset", scope, details), nil
 	})
@@ -781,7 +811,7 @@ func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error 
 		if connections := presetConnections(before, name); len(connections) > 0 {
 			details["connections already using this preset"] = strings.Join(connections, ", ")
 		}
-		return settingsConfirmation("save-preset", "Save and apply MCP tool preset",
+		return settingsConfirmation("save-preset", "Save and apply agent tool preset",
 			"The listed tools can be enabled globally and on any connection already using this saved preset.",
 			"Save and apply", globalPolicyScope(), details), nil
 	})
@@ -918,8 +948,8 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 		details := map[string]string{
 			settingsBeforeKey: describeAccess(before, scope), settingsAfterKey: describeAccess(next, scope), settingsScopeKey: label,
 		}
-		return settingsConfirmation("connection-access", "Allow MCP connection access",
-			"Clients may use tools permitted by your relay policy on this connection.",
+		return settingsConfirmation("connection-access", "Allow agent connection access",
+			"Clients may use tools permitted by your policy on this connection.",
 			"Allow access", scope, details), nil
 	})
 	if err == nil || errors.Is(err, errNotSaved) {

@@ -122,45 +122,47 @@ type Relay struct {
 	after func(time.Duration, func()) (stop func())
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
 	stopCopied, removeCopied func()
-	log                      logging.Logger
-	store                    ConfigStore
-	connections              resource.Service
-	version                  string
-	gens                     *generations // the servers that sessions are served by, newest last (generations.go)
-	listing                  toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
-	notifier                 Notifier
-	authority                *Authority
-	broker                   *actions.Broker
-	recorder                 *actions.AgentRecorder
-	logs                     ResourceLogsReader
-	logsV2                   ResourceLogsV2Reader
-	metrics                  ResourceMetricsReader
-	facts                    ResourceFactsReader
-	borrowedConnections      func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
-	watchBorrowedRoute       func(context.Context, string, string, string) context.Context
-	hostTools                []toolcatalog.HostTools
-	names                    func(pluginID string) string
-	refusedPluginIDs         func() ([]string, error)
-	quarantineSettled        func(ids []string)
-	quarantineUnsaved        bool // the saved document does not yet hold a quarantine that is in effect in memory
-	viewUnsaved              bool // nor the rows kept for connections (takeView)
-	access                   *access.Policy
-	resourceProviders        []ResourceProvider
-	promptProviders          []PromptProvider
-	unsubscribeProviders     []func()
-	refresh                  listRefresh    // runs the passes that read the providers' lists
-	subs                     *subscriptions // the subscriptions to resources (subscriptions.go); its lock is taken with mu held, never the other way
-	readTimeout              time.Duration
-	discoveryTimeout         time.Duration
-	clock                    Clock // the time the relay reads for the trust in its inventory (discovery.go) and for its notifications (subscriptions.go)
-	transitionMu             sync.Mutex
-	stopped                  bool
-	listenerCancel           context.CancelFunc
-	unsubscribeInventory     func()
-	unsubscribeRetired       func()
-	lifecycleCtx             context.Context
-	lifecycleCancel          context.CancelFunc
-	unsubscribeBorrowed      func()
+	// unsaved says that a change in force could not be saved, so the stored document is behind.
+	unsaved              bool
+	log                  logging.Logger
+	store                ConfigStore
+	connections          resource.Service
+	version              string
+	gens                 *generations // the servers that sessions are served by, newest last (generations.go)
+	listing              toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
+	notifier             Notifier
+	authority            *Authority
+	broker               *actions.Broker
+	recorder             *actions.AgentRecorder
+	logs                 ResourceLogsReader
+	logsV2               ResourceLogsV2Reader
+	metrics              ResourceMetricsReader
+	facts                ResourceFactsReader
+	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
+	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
+	hostTools            []toolcatalog.HostTools
+	names                func(pluginID string) string
+	refusedPluginIDs     func() ([]string, error)
+	quarantineSettled    func(ids []string)
+	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
+	viewUnsaved          bool // nor the rows kept for connections (takeView)
+	access               *access.Policy
+	resourceProviders    []ResourceProvider
+	promptProviders      []PromptProvider
+	unsubscribeProviders []func()
+	refresh              listRefresh    // runs the passes that read the providers' lists
+	subs                 *subscriptions // the subscriptions to resources (subscriptions.go); its lock is taken with mu held, never the other way
+	readTimeout          time.Duration
+	discoveryTimeout     time.Duration
+	clock                Clock // the time the relay reads for the trust in its inventory (discovery.go) and for its notifications (subscriptions.go)
+	transitionMu         sync.Mutex
+	stopped              bool
+	listenerCancel       context.CancelFunc
+	unsubscribeInventory func()
+	unsubscribeRetired   func()
+	lifecycleCtx         context.Context
+	lifecycleCancel      context.CancelFunc
+	unsubscribeBorrowed  func()
 
 	instructionSource       InstructionSource
 	unsubscribeInstructions func()

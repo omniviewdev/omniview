@@ -249,6 +249,11 @@ export const PluginUpdateError = "plugin/update_error";
 export const PluginUpdateStarted = "plugin/update_started";
 
 /**
+ * Name of the custom event "plugin/updates_changed".
+ */
+export const PluginUpdatesChanged = "plugin/updates_changed";
+
+/**
  * Name of the custom event "report/launch".
  */
 export const ReportLaunch = "report/launch";
@@ -317,6 +322,16 @@ export const TelemetryPing = "telemetry/ping";
  * Name of the custom event "themes/changed".
  */
 export const ThemesChanged = "themes/changed";
+
+/**
+ * Name of the custom event "update/open".
+ */
+export const UpdateOpen = "update/open";
+
+/**
+ * Name of the custom event "update/status_changed".
+ */
+export const UpdateStatusChanged = "update/status_changed";
 
 /**
  * Name of the custom event "viewdata/batch".
