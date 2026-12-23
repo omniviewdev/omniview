@@ -532,14 +532,16 @@ The signals path of the host, from the provider's send to the window, beside log
 
 **No time was recorded.** The machine was under load (load average 80 to 130) when the rows were written. Counts,
 bytes and allocations do not depend on it and are below: 2-CPU container `ci2-linux-arm64:latest` on Apple arm64,
-`GOMAXPROCS=2`, the code of commit `e1a456e3f3`, median of five runs of 100 iterations (`-benchtime 100x -count 5`), and of
-five runs of one scenario for the stalled window and idle rows. They are a local approximation, to be re-recorded on the
-CI runner class. No test asserts them.
+`GOMAXPROCS=2`, the code of commit `a585742133` (the fetched `HostToWindow` rows: `920a95498a`), median of five runs of
+100 iterations (`-benchtime 100x -count 5`), and of five runs of one scenario for the stalled window and idle rows. They
+are a local approximation, to be re-recorded on the CI runner class. No test asserts them.
 
 ### Bytes and allocations
 
 A frame is 100 lines, or one line of 1 MiB. "Wire" is the bytes of what a window is given for a line: the event, and for
-a fetched payload the payload it reads.
+a fetched payload the payload it reads. Only the window that opened a session has its key and fetches: every other window
+is sent the notice alone (under 1 byte per line, 84 bytes for a 1 MiB line). The page's copy of a fetched payload is not
+counted in `B/op`, which is the host's.
 
 | Row | logs v2: B/op, allocs/op | signals inline | signals fetch |
 |-----|--------------------------|----------------|---------------|
@@ -548,16 +550,16 @@ a fetched payload the payload it reads.
 | `WindowAppend/escapes-120B` | 28.5 KiB, 111 | 20.5 KiB, 13 | 19.9 KiB, 13 |
 | `WindowAppend/4KB` | 416 KiB, 111 | 433 KiB, 13 | 433 KiB, 13 |
 | `WindowAppend/1MiB` | 1.00 MiB, 3 | 1.02 MiB, 13 | 1.02 MiB, 13 |
-| `HostToWindow/windows=1/plain-120B` | 125 KiB, 121 | 81.9 KiB, 19 | 65.9 KiB, 23 |
-| `HostToWindow/windows=1/json-167B` | 179 KiB, 121 | 119 KiB, 19 | 87.1 KiB, 23 |
-| `HostToWindow/windows=1/escapes-120B` | 255 KiB, 121 | 157 KiB, 19 | 65.9 KiB, 23 |
-| `HostToWindow/windows=1/4KB` | 2.69 MiB, 125 | 2.62 MiB, 28 | 2.01 MiB, 31 |
-| `HostToWindow/windows=1/1MiB` | 6.14 MiB, 15 | 5.46 MiB, 23 | 4.23 MiB, 28 |
-| `HostToWindow/windows=3/plain-120B` | 247 KiB, 137 | 180 KiB, 34 | 98.7 KiB, 39 |
-| `HostToWindow/windows=3/json-167B` | 373 KiB, 137 | 268 KiB, 35 | 131 KiB, 39 |
-| `HostToWindow/windows=3/escapes-120B` | 545 KiB, 137 | 404 KiB, 35 | 98.7 KiB, 39 |
-| `HostToWindow/windows=3/4KB` | 5.14 MiB, 143 | **5.45 MiB** (+6%), 49 | 3.01 MiB, 50 |
-| `HostToWindow/windows=3/1MiB` | 12.3 MiB, 32 | 12.1 MiB, 43 | 6.44 MiB, 47 |
+| `HostToWindow/windows=1/plain-120B` | 125 KiB, 121 | 81.9 KiB, 19 | 49.9 KiB, 22 |
+| `HostToWindow/windows=1/json-167B` | 179 KiB, 121 | 119 KiB, 19 | 66.7 KiB, 22 |
+| `HostToWindow/windows=1/escapes-120B` | 255 KiB, 121 | 157 KiB, 19 | 49.9 KiB, 22 |
+| `HostToWindow/windows=1/4KB` | 2.69 MiB, 125 | 2.62 MiB, 28 | 1.57 MiB, 29 |
+| `HostToWindow/windows=1/1MiB` | 6.14 MiB, 15 | 5.46 MiB, 23 | 3.18 MiB, 26 |
+| `HostToWindow/windows=3/plain-120B` | 247 KiB, 137 | 180 KiB, 34 | 50.6 KiB, 36 |
+| `HostToWindow/windows=3/json-167B` | 373 KiB, 137 | 268 KiB, 35 | 65.8 KiB, 36 |
+| `HostToWindow/windows=3/escapes-120B` | 545 KiB, 137 | 404 KiB, 35 | 50.6 KiB, 36 |
+| `HostToWindow/windows=3/4KB` | 5.14 MiB, 143 | **5.45 MiB** (+6%), 49 | 1.53 MiB, 42 |
+| `HostToWindow/windows=3/1MiB` | 12.3 MiB, 32 | 12.1 MiB, 43 | 3.15 MiB, 39 |
 
 | Wire bytes per line | logs v2 | signals inline | signals fetch |
 |---------------------|---------|----------------|---------------|
@@ -569,18 +571,19 @@ a fetched payload the payload it reads.
 
 The two `WindowAppend` rows are not the same work: signals writes the JSON of the lines there, and logs v2 does not.
 `B/op` is higher than logs v2's at p < 0.05 for `WindowAppend/4KB` (+4%) and `1MiB` (+2%), and inline
-`HostToWindow/windows=3/4KB` (+6%); allocations are higher for the 1 MiB rows (13 to 47 beside 3 to 32 per frame).
+`HostToWindow/windows=3/4KB` (+6%); allocations are higher for the 1 MiB rows (13 to 43 beside 3 to 32 per frame).
 
 ### Stalled window and idle
 
 The window takes what it is sent and acknowledges nothing. Lines: 3,000 frames of 100 lines of 120 bytes. Events:
-30,000 frames of one new event each.
+30,000 frames of one new event each. A session of signals is first sent one such frame, which brings its tables, so it is
+given 300,100 lines and 30,001 events; logs v2 is given 300,000 lines.
 
 | Row | logs v2 | signals inline | signals fetch |
 |-----|---------|----------------|---------------|
 | `StalledWindow`: unacknowledged payloads | 256 | 224 | 224 |
 | `StalledWindow`: waiting | 2 payloads | 100 rows | 100 rows |
-| `StalledWindow`: rows dropped of 300,000 | 278,000 | 277,600 | 277,600 |
+| `StalledWindow`: rows dropped (of 300,000; signals of 300,100) | 278,000 | 277,600 | 277,600 |
 | `StalledWindow`: heap | 0.29 MiB | 0.02 MiB | 3.5 MiB (the held payloads) |
 | `StalledWindowEvents`: unacknowledged, waiting | none | 224, 2,607 rows | 224, 2,607 rows |
 | `StalledWindowEvents`: rows dropped of 30,001 | none | 27,170 | 27,170 |
