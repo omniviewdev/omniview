@@ -1,15 +1,17 @@
-// The signals provider of the fixture: a current value and a series of each station from its history, and live lines and events. It serves from memory, holds no secret and opens no connection. Its history, its lines and its events are
-// given to it, so that signalstest can say what they hold and the process can make them from its clock. The live session of events is the one of the SDK's template (signalstest/minimal).
+// The signals provider of the fixture: a current value and a series of each station from its history, its log and its events. It serves from memory, holds no secret and opens no connection. Its history, its lines and its events are given
+// to it, so that signalstest can say what they hold and the process can make them from its clock. The log, live and as rows, is the SDK's (`signals/logs`), with its sources, its selection and its follow; the live session of events is the one
+// of the SDK's template (signalstest/minimal).
 //
 //nolint:exhaustruct // A fixture sets the members its four signals need; the SDK's other members take their zero values on purpose.
 package main
 
 import (
+	"cmp"
 	"context"
 	"io"
+	"slices"
 	"strconv"
 	"sync"
-	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -27,6 +29,10 @@ const (
 	logLines    = "fixture.logs"
 	happenings  = "fixture.events"
 
+	// lineKind is the one kind of log source, and mainSource the one source of a station.
+	lineKind   = "lines"
+	mainSource = "main"
+
 	// eventBatch is how many events a frame of a session holds at most.
 	eventBatch = 8
 	// maxEvents is how many events the memory holds: past it none is added, so that a process that runs for days is bounded.
@@ -43,9 +49,8 @@ type sample struct {
 type provider struct {
 	// history is the samples of a station up to now, oldest first.
 	history func(station string) []sample
-	// lines opens the lines that a live session of logs reads.
-	lines  func() io.ReadCloser
-	events *eventLog
+	log     *logs.Service
+	events  *eventLog
 
 	mu   sync.Mutex
 	gate chan struct{}
@@ -55,6 +60,22 @@ var (
 	_ signals.Provider = (*provider)(nil)
 	_ signals.Streamer = (*provider)(nil)
 )
+
+// newProvider makes the provider of a history, of the lines of a station's log (which go on where follow is asked, and else end with what is held) and of an event log.
+func newProvider(history func(string) []sample, lines func(follow bool) io.ReadCloser, events *eventLog) *provider {
+	log, err := logs.NewService(logs.ProviderOptions{
+		Resources: map[string]logs.Resource{resourceType: {Resolve: func(context.Context, logs.ResolveRequest) (*logs.ResolveResult, error) {
+			return &logs.ResolveResult{Sources: []logs.LogSource{{ID: mainSource, Kind: lineKind, Label: mainSource, Default: true, Instance: "1"}}}, nil
+		}}},
+		Kinds: map[string]logs.Kind{lineKind: {Open: func(_ context.Context, r logs.OpenRequest) (io.ReadCloser, error) {
+			return lines(r.Follow), nil
+		}}},
+	})
+	if err != nil { // the registration is a constant of this program
+		panic(err)
+	}
+	return &provider{history: history, log: log, events: events}
+}
 
 // hold makes the memory wait until the returned function is called, as a slow source does; signalstest holds it past a deadline.
 func (p *provider) hold() func() {
@@ -96,6 +117,10 @@ func (p *provider) Describe(_ context.Context, r signals.DescribeRequest) (signa
 }
 
 func (p *provider) Query(ctx context.Context, r signals.QueryRequest) (signals.QueryResponse, error) {
+	// A read of rows is of one signal; that of the log is the SDK's.
+	if r.Window.Rows != nil && len(r.Signals) == 1 && r.Signals[0] == logLines {
+		return p.log.Query(ctx, r)
+	}
 	src := source(r.Connection)
 	up := p.available(ctx)
 	var frames []signals.Frame
@@ -105,6 +130,12 @@ func (p *provider) Query(ctx context.Context, r signals.QueryRequest) (signals.Q
 			frames = append(frames, p.now(r, src, up))
 		case id == loadHistory && r.Window.Range != nil:
 			frames = append(frames, p.series(ctx, r, src, up)...)
+		case id == happenings && r.Window.Rows != nil && r.Window.Rows.Order == signals.OrderNewestFirst && up:
+			frame, err := p.eventRows(r, src)
+			if err != nil {
+				return signals.QueryResponse{}, err
+			}
+			frames = append(frames, frame)
 		default: // not a signal of this provider, or not a read of it: unsupported, and never a value
 			frames = append(frames, signals.NoData(frameKind(id, r.Window), signals.StatusUnsupported, ""))
 		}
@@ -123,6 +154,37 @@ func frameKind(id string, w signals.ReadWindow) signals.Kind {
 		return signals.KindLogs
 	}
 	return signals.KindNumeric
+}
+
+// eventRows answers the newest events of the window, as many as were asked for at most, each with the id that a live session gives it.
+func (p *provider) eventRows(r signals.QueryRequest, src signals.Source) (signals.Frame, error) {
+	rows := r.Window.Rows
+	held, _ := p.events.from(0)
+	places := make([]int, 0, len(held))
+	for i, e := range held {
+		if e.at >= rows.Since && (rows.Until == 0 || e.at <= rows.Until) {
+			places = append(places, i)
+		}
+	}
+	slices.SortStableFunc(places, func(a, b int) int { return cmp.Compare(held[b].at, held[a].at) })
+	places = places[:min(len(places), rows.Limit)]
+
+	b := signals.NewEvents(signals.EventsSpec{Source: src, Rows: len(places)})
+	if len(places) > 0 {
+		subject, err := b.AddSubject(r.Subjects[0].PluginID, r.Subjects[0].Subject)
+		if err != nil {
+			return signals.Frame{}, err
+		}
+		for _, i := range places {
+			b.Event(eventOf(held[i], i, subject))
+		}
+	}
+	return b.Frame()
+}
+
+// eventOf is an event of the log as a frame holds it. Its id is its place in the log, which a read and a live session share.
+func eventOf(e happening, place int, subject uint32) signals.Event {
+	return signals.Event{Time: e.at, Severity: severity.Info, Reason: "Sampled", Message: e.message, Subject: subject, ID: strconv.Itoa(place)}
 }
 
 func stationOf(s signals.QuerySubject) string {
@@ -217,58 +279,21 @@ func raw(ctx context.Context, spec signals.SeriesSpec, s signals.QuerySubject, h
 	return b.Frame()
 }
 
-// Open starts a session of the signal that the request names: of the lines, or of the events.
+// Open starts a session of the signal that the request names: of the log, which is the SDK's, or of the events.
 func (p *provider) Open(ctx context.Context, r signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
+	if r.Signals[0] != happenings {
+		return p.log.Open(ctx, r, sink)
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	s := &session{cancel: cancel, done: make(chan struct{})}
-	if r.Signals[0] == happenings {
-		go s.runEvents(ctx, r, sink, p.events)
-	} else {
-		go s.runLines(ctx, r, sink, p.lines())
-	}
+	go s.runEvents(ctx, r, sink, p.events)
 	return s, nil
 }
 
+// session is a live session of events: it has no sources to choose among.
 type session struct {
 	cancel context.CancelFunc
 	done   chan struct{}
-}
-
-// runLines reads the lines into batches and sends each as a frame; the sink holds them to the credit that the host gives.
-func (s *session) runLines(ctx context.Context, r signals.OpenRequest, sink signals.Sink, lines io.ReadCloser) {
-	defer close(s.done)
-	var (
-		batcher = logs.Batcher{Source: source(r.Connection)}
-		numbers logs.Numbering
-		intro   = &logs.Introduction{
-			Source: 1, ID: "main", TimesAreSource: true, Subject: 1,
-			NewSubject: &logs.NewSubject{PluginID: r.Origin.PluginID, Subject: r.Origin.Subject},
-		}
-	)
-	err := logs.ReadSource(ctx, lines, logs.Options{}, func(ctx context.Context, c *logs.Chunk) error {
-		batches := batcher.AddChunk(c, 1, signals.OriginCurrent, intro, time.Now())
-		intro = nil
-		if last, ok := batcher.Take(); ok {
-			batches = append(batches, last)
-		}
-		for _, batch := range batches {
-			frame, err := batch.Frame(sink.Next(), &numbers)
-			if err == nil {
-				err = sink.Send(ctx, frame)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if ctx.Err() == nil { // the session ends itself: the lines ended, or the source failed
-		cause := signals.EndCompleted
-		if err != nil {
-			cause = signals.EndFailed
-		}
-		_ = sink.Report(ctx, signals.SessionEvent{Kind: signals.SessionEnded, Cause: cause})
-	}
 }
 
 // runEvents sends the events since the start that the request asks for, says that the session is ready once the host has every one, and follows the source.
@@ -316,7 +341,7 @@ func sendAll(ctx context.Context, r signals.OpenRequest, sink signals.Sink, held
 	return nil
 }
 
-// send sends a frame of the events of a batch that are since the start of the request. first is the place of the batch in the source, which gives each event its id.
+// send sends a frame of the events of a batch that are since the start of the request. first is the place of the batch in the source.
 func send(ctx context.Context, r signals.OpenRequest, sink signals.Sink, batch []happening, first int, subject *uint32) error {
 	next := sink.Next()
 	b := signals.NewEvents(signals.EventsSpec{Source: source(r.Connection), Stream: &next, Rows: len(batch)})
@@ -333,7 +358,7 @@ func send(ctx context.Context, r signals.OpenRequest, sink signals.Sink, batch [
 			}
 			introduced = n
 		}
-		b.Event(signals.Event{Time: e.at, Severity: severity.Info, Reason: "Sampled", Message: e.message, Subject: introduced, ID: strconv.Itoa(first + i)})
+		b.Event(eventOf(e, first+i, introduced))
 		rows++
 	}
 	if rows == 0 {
@@ -350,8 +375,8 @@ func send(ctx context.Context, r signals.OpenRequest, sink signals.Sink, batch [
 	return nil
 }
 
-func (s *session) Update(_ context.Context, sel signals.Selection) (signals.SelectionResult, error) {
-	return signals.SelectionResult{Revision: 1, Limit: sel.AppliedLimit(signals.DefaultSourceLimit, signals.MaxSourceLimitCeiling)}, nil
+func (s *session) Update(context.Context, signals.Selection) (signals.SelectionResult, error) {
+	return signals.SelectionResult{}, signals.Unsupported(nil)
 }
 
 func (s *session) ListSources(context.Context, signals.SourcesRequest) (signals.SourcePage, error) {

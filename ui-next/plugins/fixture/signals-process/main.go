@@ -16,7 +16,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,8 +39,10 @@ const (
 
 	defaultLineRate = 5
 	maxLineRate     = 100_000
-	// batchEvery is how often lines are written at a rate above a line each batch.
+	// batchEvery is how often the lines that are due are written.
 	batchEvery = 10 * time.Millisecond
+	// heldLines is how many lines a read that does not follow answers with.
+	heldLines = 100
 
 	alpha = "alpha"
 	beta  = "beta"
@@ -75,7 +76,7 @@ func main() {
 
 	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: pluginID})
 	plugin.RegisterCapability("resource", &resourceplugin.GRPCPlugin{Impl: controller, SettingsProvider: plugin.SettingsProvider})
-	if err = signalsplugin.RegisterPlugin(plugin, &provider{history: clockHistory, lines: func() io.ReadCloser { return newPaced(lineRate()) }, events: events}); err != nil {
+	if err = signalsplugin.RegisterPlugin(plugin, newProvider(clockHistory, stationLines(installedRate()), events)); err != nil {
 		panic(err)
 	}
 	plugin.Serve()
@@ -101,13 +102,19 @@ func clockHistory(station string) []sample {
 	return history
 }
 
-// lineRate is what the file `line-rate` next to bin/ says, in lines a second.
-func lineRate() int {
-	executable, err := os.Executable()
+// installedRate is the line rate that the installed plugin's directory says. The process runs from a private copy of the program, so the directory is the one the SDK opens, not the program's.
+func installedRate() int {
+	root, err := state.OpenPluginRoot(pluginID)
 	if err != nil {
 		return defaultLineRate
 	}
-	text, err := os.ReadFile(filepath.Join(filepath.Dir(executable), "..", "line-rate"))
+	defer func() { _ = root.Close() }()
+	return lineRate(root)
+}
+
+// lineRate is what the file `line-rate` of the plugin's directory says, in lines a second.
+func lineRate(root *os.Root) int {
+	text, err := root.ReadFile("line-rate")
 	if err != nil {
 		return defaultLineRate
 	}
@@ -118,23 +125,45 @@ func lineRate() int {
 	return rate
 }
 
+// stationLines is the log of a station at a rate: lines that go on where follow is asked, and else the last lines that are held.
+func stationLines(rate int) func(follow bool) io.ReadCloser {
+	return func(follow bool) io.ReadCloser {
+		if follow {
+			return newPaced(rate, nil)
+		}
+		var held strings.Builder
+		for i := range heldLines {
+			held.WriteString(lineOf(i + 1))
+		}
+		return io.NopCloser(strings.NewReader(held.String()))
+	}
+}
+
+func lineOf(number int) string {
+	return "line " + strconv.Itoa(number) + " of the station log\n"
+}
+
 // paced is a stream of numbered lines that come at a rate until it is closed. It holds no more than the lines of one batch.
 type paced struct {
-	ticker  *time.Ticker
-	batch   int
+	ticks <-chan time.Time
+	stop  func()
+	rate  int
+	// owed is the lines that are due in thousandths: what a batch does not fill is carried to the next.
+	owed    int
 	written int
 	pending bytes.Buffer
 	closed  chan struct{}
 	once    sync.Once
 }
 
-func newPaced(rate int) io.ReadCloser {
-	every := batchEvery
-	batch := rate * int(batchEvery) / int(time.Second)
-	if batch < 1 {
-		every, batch = time.Second/time.Duration(rate), 1
+// newPaced makes the stream of a rate, in lines a second, written at each of the ticks, which are one every batchEvery; nil makes them of the clock.
+func newPaced(rate int, ticks <-chan time.Time) io.ReadCloser {
+	stop := func() {}
+	if ticks == nil {
+		ticker := time.NewTicker(batchEvery)
+		ticks, stop = ticker.C, ticker.Stop
 	}
-	return &paced{ticker: time.NewTicker(every), batch: batch, closed: make(chan struct{})}
+	return &paced{ticks: ticks, stop: stop, rate: rate, closed: make(chan struct{})}
 }
 
 func (p *paced) Read(into []byte) (int, error) {
@@ -143,15 +172,16 @@ func (p *paced) Read(into []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	default:
 	}
-	if p.pending.Len() == 0 {
+	for p.pending.Len() == 0 {
 		select {
 		case <-p.closed:
 			return 0, io.ErrClosedPipe
-		case <-p.ticker.C:
+		case <-p.ticks:
 		}
-		for range p.batch {
+		p.owed += p.rate * int(batchEvery/time.Millisecond)
+		for ; p.owed >= int(time.Second/time.Millisecond); p.owed -= int(time.Second / time.Millisecond) {
 			p.written++
-			p.pending.WriteString("line " + strconv.Itoa(p.written) + " of the station log\n")
+			p.pending.WriteString(lineOf(p.written))
 		}
 	}
 	return p.pending.Read(into)
@@ -159,7 +189,7 @@ func (p *paced) Read(into []byte) (int, error) {
 
 func (p *paced) Close() error {
 	p.once.Do(func() {
-		p.ticker.Stop()
+		p.stop()
 		close(p.closed)
 	})
 	return nil
