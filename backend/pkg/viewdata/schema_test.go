@@ -100,7 +100,7 @@ type fakeSchemaReader struct {
 	closed  bool
 }
 
-func (r *fakeSchemaReader) Read(ctx context.Context) (SchemaPayload, error) {
+func (r *fakeSchemaReader) Read(ctx context.Context, _ bool) (SchemaPayload, error) {
 	r.mu.Lock()
 	r.reads++
 	read := r.reads

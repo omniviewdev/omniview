@@ -52,12 +52,23 @@ func (r *countsViewReader) count(ctx context.Context, q countsQuestion) (viewdat
 		return uncounted(typ, viewdata.CountNoAccess), true
 	}
 	loading := false
+	var held *viewdata.TypeCount
 	for _, s := range c.sources.countSessions(r, q) {
-		row, held := s.count(q)
-		if held && row.Reason != viewdata.CountLoading {
+		switch row, holds := s.count(q); holds {
+		case holdsLive:
 			return row, true
+		case holdsOld:
+			if held == nil {
+				held = &row
+			}
+		case holdsNoneYet:
+			loading = true
+		case holdsNothing:
 		}
-		loading = loading || held
+	}
+	if held != nil {
+		// No list is newer, and a page shows this one too.
+		return *held, true
 	}
 	if loading || c.graphIngest.Load().listing(r.binding.Plugin, r.binding.Connection, typ) {
 		return uncounted(typ, viewdata.CountLoading), true
@@ -83,29 +94,40 @@ func (sc *sourceCoordinator) countSessions(r *countsViewReader, q countsQuestion
 		if !ok || binding.Epoch != q.admission.epoch || !want.fits(s.target) {
 			continue
 		}
-		if scopeSame(s.target.Scope, q.target.Scope) {
-			found = slices.Insert(found, 0, s)
-		} else {
-			found = append(found, s)
-		}
+		found = append(found, s)
 	}
+	slices.SortFunc(found, want.compare)
 	return found
 }
 
-// count says how many resources of the question the session holds, that it is still reading them, or false when it is of no use.
-func (s *sourceSession) count(q countsQuestion) (viewdata.TypeCount, bool) {
+// sessionHold says what a session has of a type for a count.
+type sessionHold int
+
+const (
+	// holdsNothing: the session is of no use.
+	holdsNothing sessionHold = iota
+	// holdsNoneYet: the session reads its first snapshot.
+	holdsNoneYet
+	// holdsOld: the session read the list once, or lost its stream.
+	holdsOld
+	// holdsLive: the session follows the list, or was refused it.
+	holdsLive
+)
+
+// count says how many resources of the question the session holds.
+func (s *sourceSession) count(q countsQuestion) (viewdata.TypeCount, sessionHold) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	typ := s.target.Type
 	switch {
 	case s.closed || s.readBindingRetired:
-		return uncounted(typ, ""), false
+		return uncounted(typ, ""), holdsNothing
 	case isDenialCode(s.readFailureCode):
-		return uncounted(typ, viewdata.CountNoAccess), true
+		return uncounted(typ, viewdata.CountNoAccess), holdsLive
 	case !s.hasSnapshot && s.readFailureCode != "":
-		return uncounted(typ, ""), false
+		return uncounted(typ, ""), holdsNothing
 	case !s.hasSnapshot:
-		return uncounted(typ, viewdata.CountLoading), true
+		return uncounted(typ, viewdata.CountLoading), holdsNoneYet
 	}
 	n := int64(len(s.members))
 	if !scopeSame(s.target.Scope, q.target.Scope) {
@@ -117,7 +139,11 @@ func (s *sourceSession) count(q countsQuestion) (viewdata.TypeCount, bool) {
 		}
 	}
 	whole := s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
-	return viewdata.TypeCount{Type: typ, Count: &n, Approximate: !whole, Reason: ""}, true
+	row := viewdata.TypeCount{Type: typ, Count: &n, Approximate: !whole, Reason: ""}
+	if s.status.State == sourceStateFollowing {
+		return row, holdsLive
+	}
+	return row, holdsOld
 }
 
 // countOfPlugin asks the plugin how many resources the question selects: one record, and the count of the selection. A selection of a few values of one dimension is the sum of a read of

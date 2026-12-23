@@ -23,6 +23,8 @@ import (
 // that the graph is about to list: its number comes with that listing.
 type countsViewOwner struct {
 	c *controller
+	// slots holds a place for each question to a plugin that is under way.
+	slots chan struct{}
 
 	mu      sync.Mutex
 	follows map[schemaRoute]map[*countsViewReader]struct{}
@@ -33,11 +35,14 @@ var _ viewdata.CountsOwner = (*countsViewOwner)(nil)
 const (
 	// countsInterval is how long the changes of the sessions gather before the counts are read again.
 	countsInterval = 250 * time.Millisecond
-	// countsRetry is how long the owner waits before it tries again what failed, and countsTries how often it tries in all.
-	countsRetry = 2 * time.Second
+	// countsRetry is how long the owner waits before it tries again what failed. The wait doubles up to countsRetryMost for a question to a plugin.
+	countsRetry     = 2 * time.Second
+	countsRetryMost = time.Minute
+	// countsTries is how often the catalog of the route is read before the counts are said to be unavailable.
 	countsTries = 4
-	// maxCountAsks is how many types are asked of a plugin at once.
-	maxCountAsks = 4
+	// maxCountAsks is how many types are asked of plugins at once, and countsAskLimit how long one of them may take.
+	maxCountAsks   = 4
+	countsAskLimit = 30 * time.Second
 	// maxCountScopes is how many reads the count of several values of a dimension is made of. A plugin counts one namespace, or all of them, without reading them to the end.
 	maxCountScopes = 8
 )
@@ -46,7 +51,7 @@ const (
 func (c *controller) CountsArm() *viewdata.CountsArm { return c.countsArm }
 
 func newCountsViewOwner(c *controller) *countsViewOwner {
-	return &countsViewOwner{c: c, mu: sync.Mutex{}, follows: make(map[schemaRoute]map[*countsViewReader]struct{})}
+	return &countsViewOwner{c: c, slots: make(chan struct{}, maxCountAsks), mu: sync.Mutex{}, follows: make(map[schemaRoute]map[*countsViewReader]struct{})}
 }
 
 // Admit asks the host whether the caller of ctx may read the connection. A type that the caller may not list has a row that says so (countsViewReader.count).
@@ -63,6 +68,7 @@ func (o *countsViewOwner) Reader(ctx context.Context, audience access.Audience, 
 	}
 	reader := new(countsViewReader)
 	reader.owner, reader.binding, reader.audience, reader.scope = o, b, audience, sessionScope(request.Principal(), audience)
+	reader.dirty = make(map[string]struct{}, len(b.Types))
 	return reader, nil
 }
 
@@ -74,13 +80,17 @@ type countsViewReader struct {
 	scope    *invocation.Scope
 
 	changed, retired func()
-	// pin is the plugin generation and connection epoch that the rows are of. waiting says that they were retired, and that the next catalog of the route is to be read.
-	pin     catalogAdmission
-	waiting bool
-	rows    []viewdata.TypeCount
-	// asked holds what the plugin said of each type that it was asked: that it is loading, until it answers.
-	asked map[string]viewdata.TypeCount
-	// dirty are the types to count at the next read. A read that finds none is a reader's refresh, which counts all of them and asks the plugin again.
+	// pin is the plugin generation and connection epoch that the rows are of.
+	pin  catalogAdmission
+	rows []viewdata.TypeCount
+	// questions are the types as the catalog of the pin serves them, and nil when the catalog is to be read. A change of a session is counted without a read of the catalog.
+	questions map[string]countsQuestion
+	// resolving says that the reader reads the catalog now, and catalogs counts the catalogs that were observed: one that another reader observed meanwhile is read as well.
+	resolving bool
+	catalogs  int
+	// asked holds what the plugin said of each type that it was asked.
+	asked map[string]*countsAnswer
+	// dirty are the types to count at the next read. It is never nil.
 	dirty map[string]struct{}
 	// failures counts the reads that failed since the last that did not.
 	failures int
@@ -88,13 +98,17 @@ type countsViewReader struct {
 	stop func() bool
 }
 
+// countsAnswer is what the plugin said of a type, and whether it is still being asked.
+type countsAnswer struct {
+	row      viewdata.TypeCount
+	question countsQuestion
+	asking   bool
+}
+
 var _ viewdata.CountsReader = (*countsViewReader)(nil)
 
-// markLocked marks the types to be counted again, and has the arm read after a while: what else changes until then is read with them.
+// markLocked marks the types to be counted at the next read, which the arm makes after a while: what else changes until then is read with them.
 func (r *countsViewReader) markLocked(wait time.Duration, types ...string) {
-	if r.dirty == nil {
-		r.dirty = make(map[string]struct{}, len(types))
-	}
 	for _, typ := range types {
 		r.dirty[typ] = struct{}{}
 	}
@@ -110,37 +124,24 @@ func (r *countsViewReader) markLocked(wait time.Duration, types ...string) {
 	})
 }
 
-// Read counts the types that were marked since the last read, and answers every row.
-func (r *countsViewReader) Read(ctx context.Context) (viewdata.CountsPayload, error) {
-	payload, err := r.read(r.scope.Context(ctx))
-	r.owner.mu.Lock()
-	defer r.owner.mu.Unlock()
-	if err == nil {
-		r.failures = 0
-		return payload, nil
-	}
-	if r.failures++; r.failures < countsTries && !refusedByPlugin(err) {
-		r.markLocked(countsRetry, r.binding.Types...)
-	}
-	return payload, schemaCoded(err)
-}
-
-func (r *countsViewReader) read(ctx context.Context) (viewdata.CountsPayload, error) {
-	var none viewdata.CountsPayload
-	route := resourcev2.AccessRoute{Connection: r.binding.Connection}
-	admission, catalog, err := r.owner.c.routeCatalog(ctx, r.binding.Plugin, route)
+// Read counts the types that were marked since the last read, or all of them when a person asks again, and answers every row.
+func (r *countsViewReader) Read(ctx context.Context, again bool) (viewdata.CountsPayload, error) {
+	ctx = r.scope.Context(ctx)
+	questions, err := r.resolve(ctx)
 	if err != nil {
-		return none, err
+		r.owner.mu.Lock()
+		defer r.owner.mu.Unlock()
+		if r.failures++; r.failures < countsTries && !refusedByPlugin(err) {
+			r.markLocked(countsRetry, r.binding.Types...)
+		}
+		var none viewdata.CountsPayload
+		return none, schemaCoded(err)
 	}
-	authorities, err := r.owner.c.resolveCatalogAuthorities(ctx, r.binding.Plugin, route, catalog, admission)
-	if err != nil {
-		return none, err
-	}
-	refresh := r.begin(admission.catalogAdmission)
-	counted := make(map[string]viewdata.TypeCount)
-	var unheld []countsQuestion
-	for _, typ := range refresh.types {
-		question, served := r.question(catalog, admission.catalogAdmission, authorities, typ)
+	types := r.begin(again)
+	counted := make(map[string]viewdata.TypeCount, len(types))
+	var unheld []string
+	for _, typ := range types {
+		question, served := questions[typ]
 		if !served {
 			counted[typ] = uncounted(typ, viewdata.CountUnavailable)
 			continue
@@ -149,62 +150,106 @@ func (r *countsViewReader) read(ctx context.Context) (viewdata.CountsPayload, er
 		if held {
 			counted[typ] = row
 		} else {
-			unheld = append(unheld, question)
+			unheld = append(unheld, typ)
 		}
 	}
-	return r.finish(ctx, counted, unheld, refresh.again), nil
+	return r.finish(ctx, questions, counted, unheld, again), nil
 }
 
-// countsRefresh is what one read counts, and whether it asks the plugin again for what it was asked before.
-type countsRefresh struct {
-	types []string
-	again bool
-}
+// resolve reads the catalog of the route, when it is not read yet or may be another. What was said under another plugin generation or connection epoch is let go of.
+func (r *countsViewReader) resolve(ctx context.Context) (map[string]countsQuestion, error) {
+	r.owner.mu.Lock()
+	questions, catalogs := r.questions, r.catalogs
+	r.resolving = questions == nil
+	r.owner.mu.Unlock()
+	if questions != nil {
+		return questions, nil
+	}
 
-// begin takes the marked types. What was said under another plugin generation or connection epoch is let go of.
-func (r *countsViewReader) begin(pin catalogAdmission) countsRefresh {
+	pin, questions, err := r.ofCatalog(ctx)
+
 	r.owner.mu.Lock()
 	defer r.owner.mu.Unlock()
+	r.resolving = false
+	if err != nil {
+		return nil, err
+	}
+	r.failures = 0
 	if r.pin != pin {
-		r.pin, r.waiting = pin, false
-		r.rows, r.asked = make([]viewdata.TypeCount, len(r.binding.Types)), make(map[string]viewdata.TypeCount)
+		r.pin = pin
+		r.rows, r.asked = make([]viewdata.TypeCount, len(r.binding.Types)), make(map[string]*countsAnswer)
 		for i, typ := range r.binding.Types {
 			r.rows[i] = uncounted(typ, viewdata.CountLoading)
 		}
-		r.dirty = nil
-		return countsRefresh{types: r.binding.Types, again: false}
 	}
-	if len(r.dirty) == 0 {
-		return countsRefresh{types: r.binding.Types, again: true}
+	if r.catalogs == catalogs {
+		r.questions = questions
 	}
-	types := slices.Collect(maps.Keys(r.dirty))
-	r.dirty = nil
-	return countsRefresh{types: types, again: false}
+	for _, typ := range r.binding.Types {
+		r.dirty[typ] = struct{}{}
+	}
+	return questions, nil
+}
+
+// ofCatalog resolves the types of the binding in the catalog of the route.
+func (r *countsViewReader) ofCatalog(ctx context.Context) (catalogAdmission, map[string]countsQuestion, error) {
+	var none catalogAdmission
+	route := resourcev2.AccessRoute{Connection: r.binding.Connection}
+	admission, catalog, err := r.owner.c.routeCatalog(ctx, r.binding.Plugin, route)
+	if err != nil {
+		return none, nil, err
+	}
+	authorities, err := r.owner.c.resolveCatalogAuthorities(ctx, r.binding.Plugin, route, catalog, admission)
+	if err != nil {
+		return none, nil, err
+	}
+	questions := make(map[string]countsQuestion, len(r.binding.Types))
+	for _, typ := range r.binding.Types {
+		if question, served := r.question(catalog, admission.catalogAdmission, authorities, typ); served {
+			questions[typ] = question
+		}
+	}
+	return admission.catalogAdmission, questions, nil
+}
+
+// begin takes the marked types, or all of them.
+func (r *countsViewReader) begin(all bool) []string {
+	r.owner.mu.Lock()
+	defer r.owner.mu.Unlock()
+	types := r.binding.Types
+	if !all {
+		types = slices.Collect(maps.Keys(r.dirty))
+	}
+	clear(r.dirty)
+	return types
 }
 
 // finish keeps the rows that were counted, and has the plugin asked, once, for the types that nobody holds.
-func (r *countsViewReader) finish(ctx context.Context, counted map[string]viewdata.TypeCount, unheld []countsQuestion, again bool) viewdata.CountsPayload {
+func (r *countsViewReader) finish(ctx context.Context, questions map[string]countsQuestion, counted map[string]viewdata.TypeCount, unheld []string, again bool) viewdata.CountsPayload {
 	r.owner.mu.Lock()
 	defer r.owner.mu.Unlock()
+	if r.pin.generation == nil {
+		// The counts were taken back meanwhile, and so is this answer.
+		return viewdata.CountsPayload{Rows: nil}
+	}
 	for typ, row := range counted {
-		if row.Count != nil {
-			// A session holds the type, which is newer than what the plugin said once.
+		if row.Reason != viewdata.CountLoading {
+			// A session holds the type, or was refused it, which is newer than what the plugin said once.
 			delete(r.asked, typ)
 		}
 	}
-	due := unheld[:0]
-	for _, question := range unheld {
-		typ := question.target.Type
-		answer, asked := r.asked[typ]
-		row := r.rows[slices.Index(r.binding.Types, typ)]
+	for _, typ := range unheld {
+		answer := r.asked[typ]
 		switch {
-		case asked && (!again || answer.Reason == viewdata.CountLoading):
-			counted[typ] = answer
-		case row.Count != nil && !again:
+		case answer != nil && (answer.asking || !again):
+			counted[typ] = answer.row
+		case !again && r.rows[slices.Index(r.binding.Types, typ)].Count != nil:
 			// The session that said the number closed. No number is closer.
 		default:
-			r.asked[typ] = uncounted(typ, viewdata.CountLoading)
-			due = append(due, question)
+			answer = &countsAnswer{row: uncounted(typ, viewdata.CountLoading), question: questions[typ], asking: true}
+			r.asked[typ] = answer
+			counted[typ] = answer.row
+			go r.ask(ctx, typ, answer)
 		}
 	}
 	for i, typ := range r.binding.Types {
@@ -213,39 +258,65 @@ func (r *countsViewReader) finish(ctx context.Context, counted map[string]viewda
 			r.rows[i] = row
 		}
 	}
-	if len(due) != 0 {
-		go r.ask(ctx, r.pin, due)
-	}
 	return viewdata.CountsPayload{Rows: slices.Clone(r.rows)}
 }
 
-// ask asks the plugin for the types, a few at a time, and marks each as it is answered.
-func (r *countsViewReader) ask(ctx context.Context, pin catalogAdmission, questions []countsQuestion) {
-	slots := make(chan struct{}, maxCountAsks)
-	for _, question := range questions {
-		go func() {
-			var row viewdata.TypeCount
-			for try := 1; ; try++ {
-				slots <- struct{}{}
-				answer, err := r.owner.c.countOfPlugin(ctx, r.binding.Plugin, question)
-				<-slots
-				if row = answer; err == nil || try == countsTries {
-					break
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(countsRetry):
-				}
-			}
-			r.owner.mu.Lock()
-			defer r.owner.mu.Unlock()
-			if _, waiting := r.asked[row.Type]; waiting && ctx.Err() == nil && r.pin == pin {
-				r.asked[row.Type] = row
-				r.markLocked(countsInterval, row.Type)
-			}
-		}()
+// ask asks the plugin for a type until it answers, and has each answer told. It ends when the answer is of no use any more: a session holds the type, or the plugin or the connection is
+// another.
+func (r *countsViewReader) ask(ctx context.Context, typ string, answer *countsAnswer) {
+	for wait := countsRetry; ; wait = min(wait+wait, countsRetryMost) {
+		question, wanted := r.asks(typ, answer)
+		if !wanted {
+			return
+		}
+		row, answered := r.owner.askPlugin(ctx, r.binding.Plugin, question)
+		if ctx.Err() != nil || !r.answer(answer, row, answered) || answered {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
 	}
+}
+
+// asks is the question about the type as the catalog has it now, and whether the answer is still wanted.
+func (r *countsViewReader) asks(typ string, answer *countsAnswer) (countsQuestion, bool) {
+	r.owner.mu.Lock()
+	defer r.owner.mu.Unlock()
+	if question, served := r.questions[typ]; served {
+		answer.question = question
+	}
+	return answer.question, r.asked[typ] == answer
+}
+
+// answer keeps what the plugin said, and says whether it was wanted.
+func (r *countsViewReader) answer(answer *countsAnswer, row viewdata.TypeCount, answered bool) bool {
+	r.owner.mu.Lock()
+	defer r.owner.mu.Unlock()
+	if r.asked[row.Type] != answer {
+		return false
+	}
+	if answer.asking = !answered; answer.row != row {
+		answer.row = row
+		r.markLocked(countsInterval, row.Type)
+	}
+	return true
+}
+
+// askPlugin asks for one count, once there is a place for the question. It answers false when the plugin gave no answer.
+func (o *countsViewOwner) askPlugin(ctx context.Context, pluginID string, question countsQuestion) (viewdata.TypeCount, bool) {
+	select {
+	case o.slots <- struct{}{}:
+		defer func() { <-o.slots }()
+	case <-ctx.Done():
+		return uncounted(question.target.Type, viewdata.CountUnavailable), false
+	}
+	ctx, cancel := context.WithTimeout(ctx, countsAskLimit)
+	defer cancel()
+	row, err := o.c.countOfPlugin(ctx, pluginID, question)
+	return row, err == nil
 }
 
 // Current is the final fence of a hand-off: the rows are of the plugin generation and the connection epoch that serve now.
@@ -270,7 +341,7 @@ func (r *countsViewReader) retireLocked() {
 		return
 	}
 	var none catalogAdmission
-	r.pin, r.waiting = none, true
+	r.pin, r.questions, r.asked = none, nil, nil
 	if r.retired != nil {
 		r.retired()
 	}
@@ -313,7 +384,8 @@ func (o *countsViewOwner) sourceChanged(pluginID, connection, typ string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for r := range o.follows[schemaRoute{pluginID: pluginID, connection: connection}] {
-		if slices.Contains(r.binding.Types, typ) {
+		// The first read of a catalog counts every type.
+		if r.questions != nil && slices.Contains(r.binding.Types, typ) {
 			r.markLocked(countsInterval, typ)
 		}
 	}
@@ -335,15 +407,20 @@ func (o *countsViewOwner) graphChanged(pluginID, connection string) {
 	}
 }
 
-// catalogObserved says that a catalog of the connection was read, and whether it is another. The controller calls it under pluginsMu.
-func (o *countsViewOwner) catalogObserved(pluginID, connection string, revisionChanged bool) {
+// catalogObserved says that a catalog of the connection was read, and whether it or an authority in it is another. The controller calls it under pluginsMu.
+func (o *countsViewOwner) catalogObserved(pluginID, connection string, changed bool) {
 	if o == nil {
 		return
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for r := range o.follows[schemaRoute{pluginID: pluginID, connection: connection}] {
-		if revisionChanged || r.waiting {
+		if changed {
+			r.questions = nil
+			r.catalogs++
+		}
+		// A connection whose catalog could not be read, or that was stopped, is read again once it answers anyone.
+		if changed || (r.questions == nil && !r.resolving) {
 			r.markLocked(countsInterval, r.binding.Types...)
 		}
 	}

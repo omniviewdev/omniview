@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,6 +27,11 @@ type countsRig struct {
 	says  map[string]resourcev2.Count
 	fails map[string][]error
 	asked []string
+	// catalogs counts the reads of the plugin's catalog, and slow is how long each takes.
+	catalogs atomic.Int32
+	slow     atomic.Int64
+	// hangs is a type that the plugin never answers for.
+	hangs string
 }
 
 func exactly(n int) resourcev2.Count {
@@ -56,9 +62,18 @@ func countsCatalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catal
 
 func newCountsRig(t *testing.T) *countsRig {
 	t.Helper()
-	r := &countsRig{audienceRig: newAudienceRig(t, countsCatalog), says: make(map[string]resourcev2.Count), fails: make(map[string][]error)}
-	r.provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	r := &countsRig{says: make(map[string]resourcev2.Count), fails: make(map[string][]error)}
+	r.audienceRig = newAudienceRig(t, func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		r.catalogs.Add(1)
+		time.Sleep(time.Duration(r.slow.Load()))
+		return countsCatalog(ctx, request)
+	})
+	r.provider.EnumerateFunc = func(ctx context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		var page resourcev2.SourcePage
+		if request.Target.Type == r.hangs {
+			<-ctx.Done()
+			return page, ctx.Err()
+		}
 		key := []string{request.Target.Type}
 		for _, constraint := range request.Target.Scope {
 			if constraint.Values != nil {
@@ -236,10 +251,105 @@ func TestATypeWithNoNumberSaysWhyBesideTheOthers(t *testing.T) {
 		rig.says["Node"], rig.says["Lease"] = exactly(60), resourcev2.Count{Kind: "unknown", Value: nil}
 		_, ctx := rig.window(t)
 		view := rig.counts(ctx, t, nil, "native::Pod", "Node", "Lease", "Gone")
-		require.Equal(t, []string{"Gone unavailable", "Lease unavailable", "Node loading", "native::Pod noAccess"}, rig.told(t, view))
+		require.Equal(t, []string{"Gone unavailable", "Lease unavailable", "Node unavailable", "native::Pod noAccess"}, rig.told(t, view))
 		time.Sleep(countsRetry)
 		require.Equal(t, []string{"Gone unavailable", "Lease unavailable", "Node 60", "native::Pod noAccess"}, rig.told(t, view))
 		require.Equal(t, []string{"Lease", "Node", "Node", "native::Pod"}, rig.questions(), "a refusal is not asked about again")
+	})
+}
+
+// A plugin that is out for longer than a few tries is asked again until it answers, less and less often. A question that it never answers takes no place from the others for long.
+func TestAPluginThatIsOutIsAskedUntilItAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		rig.says["Node"], rig.hangs = exactly(60), "Lease"
+		for range 10 {
+			rig.fails["Node"] = append(rig.fails["Node"], resourcev2.NewError("UNAVAILABLE", "not now"))
+		}
+		_, ctx := rig.window(t)
+		view := rig.counts(ctx, t, nil, "Node", "Lease")
+		require.Equal(t, []string{"Lease loading", "Node unavailable"}, rig.told(t, view))
+		time.Sleep(countsAskLimit)
+		require.Equal(t, []string{"Lease unavailable", "Node unavailable"}, rig.told(t, view))
+		time.Sleep(10 * countsRetryMost)
+		require.Equal(t, []string{"Lease unavailable", "Node 60"}, rig.told(t, view))
+		require.Len(t, rig.questions(), 11)
+	})
+}
+
+// A busy list costs the plugin nothing: its changes are counted without a read of the catalog and with no new question about the types that nobody holds. That holds from the start,
+// where the catalog may take longer than the changes take to come.
+func TestTheChangesOfABusyListAreCountedFromWhatTheHostHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		rig.says["Node"] = exactly(60)
+		_, ctx := rig.window(t)
+		rig.open(ctx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		answer(opens[0], podsIn(opens[0].request.Target, "a/0")...)
+		rig.slow.Store(int64(3 * countsInterval))
+		before := rig.catalogs.Load()
+		view := rig.counts(ctx, t, nil, "native::Pod", "Node")
+		change := func(from, to int) {
+			for i := from; i < to; i++ {
+				upserted(opens[0], podsIn(opens[0].request.Target, "a/"+strconv.Itoa(i))[0])
+				time.Sleep(countsInterval / 5)
+			}
+		}
+		change(1, 101)
+		require.NotEmpty(t, rig.told(t, view))
+		require.Equal(t, []string{"Node 60", "native::Pod 101"}, rig.told(t, view))
+		change(101, 201)
+		require.Equal(t, []string{"Node 60", "native::Pod 201"}, rig.told(t, view))
+		require.LessOrEqual(t, rig.catalogs.Load()-before, int32(2))
+		require.Equal(t, []string{"Node"}, rig.questions())
+	})
+}
+
+// A list that was read once beside one that is followed is the older of the two, though its scope is the very one that is counted.
+func TestAListThatIsFollowedIsCountedBeforeOneThatWasReadOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		_, ctx := rig.window(t)
+		scope := resourcev2.QueryScope{oneOfScope("namespace", "a")}
+		once := rig.request
+		once.Updates, once.Target.Scope = "none", scope
+		old, err := rig.ctrl.openView(ctx, "p1", once)
+		require.NoError(t, err)
+		require.NoError(t, rig.ctrl.syncView(ctx, "p1", old.ViewID))
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		answer(opens[0], podsIn(opens[0].request.Target, "a/1")...)
+		view := rig.counts(ctx, t, scope, "native::Pod")
+		require.Equal(t, []string{"native::Pod 1"}, rig.told(t, view))
+		rig.open(ctx, t)
+		synctest.Wait()
+		opens, _ = rig.provider.drain()
+		answer(opens[0], podsIn(opens[0].request.Target, "a/1", "a/2", "b/1")...)
+		require.Equal(t, []string{"native::Pod 2"}, rig.told(t, view))
+	})
+}
+
+// A refusal is newer than what the plugin said before it: when the page that was refused closes, the plugin is asked again.
+func TestARefusalIsNotUndoneByAnOlderAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCountsRig(t)
+		rig.ctrl.sources.linger = 0
+		rig.says["native::Pod"] = exactly(89)
+		_, ctx := rig.window(t)
+		view := rig.counts(ctx, t, nil, "native::Pod")
+		require.Equal(t, []string{"native::Pod 89"}, rig.told(t, view))
+		page := rig.open(ctx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		sourceSend(opens[0].stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "no"}})
+		require.Equal(t, []string{"native::Pod noAccess"}, rig.told(t, view))
+		rig.fails["native::Pod"] = []error{resourcev2.NewError("FORBIDDEN", "no")}
+		rig.questions()
+		require.NoError(t, rig.ctrl.closeView(ctx, "p1", page.ViewID))
+		require.Equal(t, []string{"native::Pod noAccess"}, rig.told(t, view))
+		require.Equal(t, []string{"native::Pod"}, rig.questions())
 	})
 }
 

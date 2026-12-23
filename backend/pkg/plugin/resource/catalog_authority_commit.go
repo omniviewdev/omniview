@@ -257,7 +257,7 @@ func (c *controller) finishCatalogAuthorityWrite(ctx context.Context, plugin str
 	admission.generation.catalogBindings[admission.epoch.Connection] = state
 	c.schemaViews.authoritiesChanged(plugin, admission.epoch.Connection, current)
 	if current {
-		c.countViews.catalogObserved(plugin, admission.epoch.Connection, false)
+		c.countViews.catalogObserved(plugin, admission.epoch.Connection, true)
 	}
 	c.withdrawRetiredPresentations(plugin, admission.epoch.Connection)
 	return state

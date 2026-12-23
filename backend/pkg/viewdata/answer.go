@@ -47,8 +47,9 @@ type AnswerOwner[B Binding, P any] interface {
 
 // AnswerReader reads one binding for one audience.
 type AnswerReader[P any] interface {
-	// Read makes the answer now. ctx ends when the upstream closes. It returns the answer, or an error when the owner made none.
-	Read(ctx context.Context) (P, error)
+	// Read makes the answer now. ctx ends when the upstream closes. again says that a person asked for it again, so that what a plugin said once is asked for once more. It returns the
+	// answer, or an error when the owner made none.
+	Read(ctx context.Context, again bool) (P, error)
 	// Current checks the generation and route authority captured by Read at hand-off, without making a provider call.
 	Current() bool
 	// Follow calls changed when the answer may be another (a catalog revision, for a schema) and retired when the authority of a read ends. It starts before the first read.
@@ -436,6 +437,8 @@ type answerUpstream[B Binding, P any] struct {
 	readStarted time.Time
 	// redeliver says that the next answer is told though it equals the last: a read failed since. While nothing of the kind happened (a refresh in steady state included) an equal answer is told to nobody.
 	redeliver bool
+	// again says that a person asked for the read that is owed.
+	again bool
 }
 
 func newAnswerUpstream[B Binding, P any](a *AnswerArm[B, P], key Key, binding B, reader AnswerReader[P]) *answerUpstream[B, P] {
@@ -446,7 +449,7 @@ func newAnswerUpstream[B Binding, P any](a *AnswerArm[B, P], key Key, binding B,
 	return &answerUpstream[B, P]{
 		arm: a, key: key, binding: binding, reader: reader, ctx: ctx, cancel: cancel,
 		mu: sync.Mutex{}, views: make(map[string]*answerView[B, P]), answer: pending, stop: nil, closed: false, started: false, owed: false, running: false,
-		reading: false, epoch: 0, readStarted: time.Time{}, redeliver: false,
+		reading: false, epoch: 0, readStarted: time.Time{}, redeliver: false, again: false,
 	}
 }
 
@@ -559,6 +562,7 @@ func (u *answerUpstream[B, P]) readAgain() {
 	if !u.failedLocked() && !u.readStarted.IsZero() && u.arm.now().Sub(u.readStarted) < AnswerRefreshInterval {
 		return
 	}
+	u.again = true
 	u.owedLocked()
 }
 
@@ -582,9 +586,10 @@ func (u *answerUpstream[B, P]) run() {
 		}
 		u.owed, u.reading = false, true
 		u.readStarted = u.arm.now()
-		epoch := u.epoch
+		epoch, again := u.epoch, u.again
+		u.again = false
 		u.mu.Unlock()
-		payload, err := u.reader.Read(u.ctx)
+		payload, err := u.reader.Read(u.ctx, again)
 		u.finish(epoch, payload, err)
 	}
 }
