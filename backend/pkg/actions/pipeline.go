@@ -570,6 +570,11 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 		retryAction(ctx) != "" && (!request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow) {
 		return launch, apperror.Forbidden("Access denied", "Tracked resource actions require a local invocation.")
 	}
+	if id := retryAction(ctx); id != "" {
+		if err := h.checkRetryAttempt(pluginID, id); err != nil {
+			return launch, err
+		}
+	}
 	action, cleanup, err := h.resolve(ctx, pluginID, input, nil)
 	if err != nil {
 		return launch, err

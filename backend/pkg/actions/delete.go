@@ -54,7 +54,7 @@ func DeleteHubEntry() HubEntry {
 		Confirmation: &sdkaction.Confirmation{Title: "Delete resources?", Message: "The selected resources will be deleted.", Label: deleteLabel},
 		Availability: nil, Cancellation: "", DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: false, OpenWorld: false, Keybinding: "",
 		Presentation: &sdkaction.Presentation{Primary: false, Palette: nil, Agent: new(false)}, Bulk: true, Preview: "", Follows: nil, MinIntervalMs: 0, ConnectionOwner: "",
-	}}
+	}, Run: nil, NoConnection: false}
 }
 
 const (

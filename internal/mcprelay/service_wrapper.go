@@ -945,14 +945,10 @@ func (s *ServiceWrapper) ListConnectionPolicies() ([]ConnectionPolicyView, error
 		}
 		seen[scope] = true
 		policy := cfg.scopedPolicy(scope)
-		effectivePreset := policy.Preset
-		if effectivePreset == "" {
-			effectivePreset = cfg.Global.Preset
-		}
 		view := ConnectionPolicyView{
 			PluginID: scope.PluginID, PluginName: name(scope.PluginID), OwnerID: scope.OwnerID, OwnerName: "",
 			ConnectionID: scope.ConnectionID, ConnectionName: connectionName, Access: policy.Access,
-			EffectiveAccess: cfg.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: effectivePreset,
+			EffectiveAccess: cfg.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: cfg.effectivePreset(scope),
 		}
 		if scope.OwnerID != "" {
 			view.OwnerName = name(scope.OwnerID)
