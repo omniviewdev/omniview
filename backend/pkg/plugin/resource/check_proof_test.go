@@ -105,7 +105,7 @@ func TestTheSamplePackFromConnectToStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := resource.NewProofRig(t, pack)
 		events := checksdesktop.NewEvents(func(string, string) {})
-		windows, err := checksdesktop.New(checksdesktop.Config{Engine: rig.Host().Engine(), Host: rig.Host(), Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: events})
+		windows, err := checksdesktop.New(checksdesktop.Config{Engine: rig.Host().Engine(), Host: rig.Host(), Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: events, Fixes: windowFixes(t, rig.Host())})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, windows.ServiceShutdown()) })
 		p := proof{rig: rig, service: windows}

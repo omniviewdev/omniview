@@ -654,11 +654,12 @@ func TestAConnectionIDIsAsLongAsTheSDKAllows(t *testing.T) {
 	require.Error(t, err)
 }
 
-// The door is shut: nothing of the host imports the coordinator yet, so no caller reaches it. The change that opens it
-// adds its importer here. The coordinator itself knows nothing of the resource host.
-func TestNothingAppliesAFixYet(t *testing.T) {
+// The one door to the coordinator: a change that adds another importer adds it here, and says who it lets apply a fix.
+// The coordinator itself knows nothing of the resource host.
+func TestOnlyTheWindowServiceAppliesAFix(t *testing.T) {
 	const module, self = "github.com/omniviewdev/omniview/", "backend/pkg/checks/fix"
-	openedBy := map[string]bool{}
+	// main composes the coordinator, and the window service alone asks it: no agent, rule or timer reaches it.
+	openedBy := map[string]bool{".": true, "backend/pkg/checks/desktop": true}
 	root := "../../../.."
 	require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

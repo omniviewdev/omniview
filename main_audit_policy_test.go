@@ -560,7 +560,8 @@ func TestProblemsStayDeniedToARemoteWindow(t *testing.T) {
 }
 
 // TestCheckFindingsStayDeniedToARemoteWindow pins that the audit gateway reads no finding, which holds text of the objects
-// of a connection, and hears nothing of them. It does read what the checks cover and which there are.
+// of a connection, and hears nothing of them, and asks for no fix of one. It does read what the checks cover and which
+// there are.
 func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
 	policy := auditPolicy(t)
 	const service = "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service."
@@ -575,6 +576,8 @@ func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
 	require.Equal(t, map[string]auditgate.Decision{
 		"Coverage": auditgate.Allow, "Explain": auditgate.Deny, "Get": auditgate.Deny, "List": auditgate.Deny,
 		"ListChecks": auditgate.Allow, "Suppressions": auditgate.Deny, "ExportSuppressions": auditgate.Deny,
+		"Offers": auditgate.Deny, "PreviewFix": auditgate.Deny, "ApplyFix": auditgate.Deny, "Rollback": auditgate.Deny,
+		"Fixes": auditgate.Deny,
 	}, decisions)
 	decision, rule, matched := policy.ClassifyEvent("checks:findings")
 	require.True(t, matched, "the event must be dropped by an explicit rule")

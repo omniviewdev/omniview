@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
@@ -31,7 +33,16 @@ type anyWindow struct{}
 
 func (anyWindow) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
 	var identity invocation.WindowIdentity
-	return identity, nil, nil
+	return identity, invocation.NewScope(invocation.KindWindow), nil
+}
+
+// windowFixes composes the fixes over the host as main does.
+func windowFixes(t *testing.T, host *resource.CheckHost) *fix.Coordinator {
+	t.Helper()
+	fixes := fix.New(host, host.Actions(), fix.Options{Clock: checks.SystemClock()})
+	t.Cleanup(fixes.Close)
+	host.SetFixes(fixes)
+	return fixes
 }
 
 // A secret of an object is not in what a window reads back of the finding that quotes its place.
@@ -39,7 +50,7 @@ func TestASecretIsNotReadBackThroughTheService(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host, pluginID, connection := resource.SecretInAFinding(t, "canary-secret")
 		events := checksdesktop.NewEvents(func(string, string) {})
-		service, err := checksdesktop.New(checksdesktop.Config{Engine: host.Engine(), Host: host, Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: events})
+		service, err := checksdesktop.New(checksdesktop.Config{Engine: host.Engine(), Host: host, Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: events, Fixes: windowFixes(t, host)})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })
 
