@@ -3305,12 +3305,11 @@ export type SignalLabel = readonly [key: string, value: string];
 
 // @public (undocumented)
 export interface SignalQuery {
-    // (undocumented)
     readonly error: AppError | undefined;
-    // (undocumented)
     readonly phase: 'idle' | 'loading' | 'ready' | 'error';
     readonly refresh: () => void;
     readonly resultOf: (subject: SignalSubjectRequest, signal: string) => SignalResult | undefined;
+    readonly stale: boolean;
 }
 
 // @public (undocumented)
@@ -3366,8 +3365,6 @@ export interface SignalSourceClaim {
     // (undocumented)
     readonly display: string;
     // (undocumented)
-    readonly inputs: readonly string[];
-    // (undocumented)
     readonly kind: 'series' | 'numeric' | 'logs' | 'events';
     // (undocumented)
     readonly message: string;
@@ -3390,7 +3387,7 @@ export interface SignalSourceClaim {
         readonly providerId?: string;
         readonly native?: boolean;
     };
-    readonly status: string;
+    readonly status: SignalStatus;
     // (undocumented)
     readonly stream: boolean;
     // (undocumented)

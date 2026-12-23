@@ -8114,6 +8114,10 @@
       "since": 25
     },
     {
+      "key": "member:SignalQuery.stale",
+      "since": 25
+    },
+    {
       "key": "member:SignalQueryOptions.enabled",
       "since": 25
     },

@@ -1,12 +1,12 @@
 /** `useSignalCatalog`: what signals one subject has, and which sources could not say. Equal readers share one call (`store.ts`). */
 
 import { useMemo } from 'react';
-import type { UnitId } from '@omniviewdev/kit';
+import type { SignalStatus, UnitId } from '@omniviewdev/kit';
 import { Catalog } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
-import { admitSubject, SignalRequestError, type AdmittedSubject, type SignalSubjectRequest } from './request';
+import { admitSubject, refusalOf, type AdmittedSubject, type SignalSubjectRequest } from './request';
 import { useShared, type Running } from './store';
 
 /** One source's claim to a signal. Its texts are the source's own and untrusted. */
@@ -19,9 +19,8 @@ export interface SignalSourceClaim {
   readonly source: { readonly pluginId?: string; readonly connectionId?: string; readonly providerId?: string; readonly native?: boolean };
   readonly provider: { readonly pluginId: string; readonly connectionId: string };
   /** `ok`, or why the signal cannot be read now. */
-  readonly status: string;
+  readonly status: SignalStatus;
   readonly message: string;
-  readonly inputs: readonly string[];
   readonly dimensions: readonly { readonly key: string; readonly label: string }[];
   readonly options: readonly { readonly kind: string; readonly label: string }[];
 }
@@ -60,6 +59,26 @@ const loading: CatalogSnapshot = { ...idle, phase: 'loading' };
 const keyPrefix = 'catalog ';
 
 /** The key holds the admitted subject whole. */
+/** The declared members of a claim, copied: what the host sends beside them is no part of the runtime's contract. */
+function claimOf({ kind, unit, display, stream, minIntervalMs, source, provider, status, message, dimensions, options }: SignalSourceClaim): SignalSourceClaim {
+  const { pluginId, connectionId, providerId, native } = source;
+  return {
+    kind,
+    unit,
+    display,
+    stream,
+    minIntervalMs,
+    source: { pluginId, connectionId, providerId, native },
+    provider: { pluginId: provider.pluginId, connectionId: provider.connectionId },
+    status,
+    message,
+    dimensions: dimensions.map(({ key, label }) => ({ key, label })),
+    options: options.map(({ kind: of, label }) => ({ kind: of, label })),
+  };
+}
+
+const signalOf = (claim: SignalClaim): SignalClaim => ({ ...claimOf(claim), id: claim.id, alternatives: claim.alternatives.map(claimOf), alternativesCut: claim.alternativesCut });
+
 function readCatalog(key: string, publish: (snapshot: CatalogSnapshot) => void): Running {
   const subject = JSON.parse(key.slice(keyPrefix.length)) as AdmittedSubject;
   let held = loading;
@@ -68,9 +87,18 @@ function readCatalog(key: string, publish: (snapshot: CatalogSnapshot) => void):
     void call?.cancel();
     const made = Catalog(JSON.stringify({ subject }));
     call = made;
+    if (held.phase === 'error') {
+      held = loading;
+      publish(held);
+    }
     void made.then((answer) => {
       if (call === made) {
-        held = { phase: 'ready', error: undefined, signals: (answer?.signals ?? []) as unknown as readonly SignalClaim[], failures: answer?.failures ?? [] };
+        held = {
+          phase: 'ready',
+          error: undefined,
+          signals: ((answer?.signals ?? []) as unknown as readonly SignalClaim[]).map(signalOf),
+          failures: (answer?.failures ?? []).map(({ provider, class: of, message }) => ({ provider: { pluginId: provider.pluginId, connectionId: provider.connectionId }, class: of, message })),
+        };
         publish(held);
       }
     }).catch((error: unknown) => {
@@ -101,7 +129,7 @@ export function useSignalCatalog(subject: SignalSubjectRequest | undefined): Sig
     try {
       asked = admitSubject(subject, owner);
     } catch (error) {
-      refused = error instanceof SignalRequestError ? error.appError : new SignalRequestError('The window cannot ask for these signals.').appError;
+      refused = refusalOf(error);
     }
   }
 

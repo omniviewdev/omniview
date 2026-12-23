@@ -17,6 +17,11 @@ const host = vi.hoisted(() => ({
   topics: new Map<string, (event: { data: string }) => void>(),
   queryAnswer: { frames: [] as unknown[], noData: [] as unknown[] },
   catalogAnswer: { signals: [] as unknown[], failures: [] as unknown[] },
+  /** What the next calls of `Query`, `Catalog` and `Watch` do instead of answering as above. */
+  queryCalls: [] as Array<Promise<unknown>>,
+  catalogError: undefined as Error | undefined,
+  watchError: undefined as Error | undefined,
+  closeWait: undefined as Promise<void> | undefined,
 }));
 
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
@@ -34,20 +39,25 @@ vi.mock('@wailsio/runtime', async (original) => ({
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service', () => ({
   Watch: async (request: string) => {
     host.watches.push(JSON.parse(request) as Record<string, unknown>);
+    if (host.watchError) {
+      throw host.watchError;
+    }
+
     return { key: '' };
   },
   Query: (request: string) => {
     host.queries.push(JSON.parse(request) as Record<string, unknown>);
-    return Object.assign(Promise.resolve(host.queryAnswer), { cancel: () => undefined });
+    return Object.assign(host.queryCalls.shift() ?? Promise.resolve(host.queryAnswer), { cancel: () => undefined });
   },
   Catalog: (request: string) => {
     host.catalogs.push(JSON.parse(request) as Record<string, unknown>);
-    return Object.assign(Promise.resolve(host.catalogAnswer), { cancel: () => undefined });
+    return Object.assign(host.catalogError ? Promise.reject(host.catalogError) : Promise.resolve(host.catalogAnswer), { cancel: () => undefined });
   },
   Open: async () => ({ key: '' }),
   Ack: async () => undefined,
   Close: async () => {
     host.log.push('close');
+    await host.closeWait;
   },
   ListSessions: async () => [],
 }));
@@ -101,6 +111,245 @@ afterEach(async () => {
   host.catalogs.length = 0;
   host.topics.clear();
   host.queryAnswer = { frames: [], noData: [] };
+  host.queryCalls.length = 0;
+  host.catalogError = undefined;
+  host.watchError = undefined;
+  host.closeWait = undefined;
+});
+
+/** The host's error envelope, as a bound call rejects with it. */
+const failure = (code: string) => new Error(JSON.stringify({ type: 'omniview:resource/refused', title: 'Refused', status: 400, detail: 'refused', code }));
+/** A frame of two series of one subject, the second of them cut. */
+const twoSeries = (labels: readonly string[], cut: string) => labels.map((label) => {
+  const frame = golden('series-grid') as { f: Array<{ n: string; l?: string[][] }>; m: Record<string, unknown> };
+  frame.f[1]!.l = [['zone', label]];
+  frame.m.truncated = label === cut ? { truncated: true, causes: ['rows'] } : undefined;
+  return frame;
+});
+
+describe('what a result keeps and says', () => {
+  it('is cut when any of its series is', async () => {
+    const view = watched();
+    await settle();
+    await answer(twoSeries(['a', 'b'], 'b'));
+
+    expect(view.result.current.resultOf(one, 'cpu_usage')).toMatchObject({ truncated: true });
+  });
+
+  it('keeps a series by its labels, wherever it stands', async () => {
+    const view = watched();
+    await settle();
+    await answer(twoSeries(['a', 'b'], ''));
+    const before = view.result.current.resultOf(one, 'cpu_usage')?.series ?? [];
+
+    await answer(twoSeries(['b', 'a'], ''));
+
+    const after = view.result.current.resultOf(one, 'cpu_usage')?.series ?? [];
+    expect(after[0]).toBe(before[1]);
+    expect(after[1]).toBe(before[0]);
+  });
+
+  it('tells two scopes apart whatever their texts hold, and takes a scope in one order', async () => {
+    const scoped = (scope: Array<[string, string]>): SignalSubjectRequest => ({ pluginId: 'alpha', route: { connection: 'a' }, reference: { address: { provider: 'alpha', authority: 'b', type: 't', scope: scope.map(([dimension, value]) => ({ dimension, value })), id: 'i' } } });
+    watched([scoped([['a', 'b,c'], ['a,b', 'c']])]);
+    watched([scoped([['a,b', 'c'], ['a', 'b,c']])]);
+    await settle();
+
+    expect(host.watches).toHaveLength(1);
+  });
+
+  it('takes the incarnation for part of what was asked', async () => {
+    watched([one]);
+    watched([thing('one', 'uid-later')]);
+    await settle();
+
+    expect(host.watches).toHaveLength(2);
+  });
+
+  it.each([
+    ['a text past its bound', { pluginId: 'alpha', route: { connection: 'c'.repeat(16 * 1024 + 1) } }],
+    ['17 entries of scope', { pluginId: 'alpha', route: { connection: 'a' }, reference: { address: { provider: 'a', authority: 'b', type: 't', scope: Array.from({ length: 17 }, (_, at) => ({ dimension: `d${String(at)}`, value: 'v' })), id: 'i' } } }],
+  ])('refuses a subject with %s', async (_, subject) => {
+    const view = watched([subject]);
+    await settle();
+
+    expect(view.result.current.phase).toBe('error');
+    expect(host.watches).toHaveLength(0);
+  });
+
+  it('says one error for one refused request, and nothing for a request that is not enabled', async () => {
+    const subjects = Array.from({ length: 257 }, () => one);
+    const view = renderHook(({ enabled }) => useSignalQuery({ subjects, signals: ['load'], enabled }), { initialProps: { enabled: true } });
+    const first = view.result.current.error;
+    view.rerender({ enabled: true });
+    expect(view.result.current.error).toBe(first);
+
+    view.rerender({ enabled: false });
+    expect(view.result.current).toMatchObject({ phase: 'idle', error: undefined });
+
+    const catalog = renderHook(() => useSignalCatalog({ route: { connection: 'a' } }));
+    const refused = catalog.result.current.error;
+    catalog.rerender();
+    expect(catalog.result.current.error).toBe(refused);
+  });
+});
+
+describe('a watch and a window that is hidden', () => {
+  it.each(['denied', 'failed'])('is not opened again for a watch that ended %s', async (cause) => {
+    const view = watched();
+    await settle();
+    await answer([golden('numeric')]);
+    await ended(cause);
+
+    await visibility(true);
+    await visibility(false);
+
+    expect(host.watches).toHaveLength(1);
+    expect(view.result.current.phase).toBe('error');
+  });
+
+  it('is not opened again for a watch that was refused', async () => {
+    host.watchError = failure('RESOURCE_LIMIT');
+    watched();
+    await settle();
+
+    await visibility(true);
+    await visibility(false);
+
+    expect(host.watches).toHaveLength(1);
+  });
+
+  it('is opened again only when the host has let go of the last one, and says its values are old until an answer', async () => {
+    const view = watched();
+    await settle();
+    await answer([golden('numeric')]);
+    const release = Promise.withResolvers<void>();
+    host.closeWait = release.promise;
+
+    await visibility(true);
+    expect(view.result.current).toMatchObject({ phase: 'ready', stale: true });
+    await visibility(false);
+    expect(host.watches).toHaveLength(1);
+    release.resolve();
+    await settle();
+
+    expect(host.watches).toHaveLength(2);
+    expect(view.result.current.stale).toBe(true);
+    seq = 0;
+    await answer([golden('numeric')]);
+    expect(view.result.current.stale).toBe(false);
+  });
+});
+
+describe('what a failure leaves', () => {
+  it('shows that a refresh of a failed watch works', async () => {
+    host.watchError = failure('RESOURCE_LIMIT');
+    const view = watched();
+    await settle();
+    host.watchError = undefined;
+
+    await act(async () => view.result.current.refresh());
+    await settle();
+
+    expect(view.result.current).toMatchObject({ phase: 'loading', error: undefined });
+    expect(host.watches).toHaveLength(2);
+  });
+
+  it('empties the values of a read that failed, and takes no late answer of an older one', async () => {
+    const older = Promise.withResolvers<unknown>();
+    const newer = Promise.withResolvers<unknown>();
+    const failing = Promise.withResolvers<unknown>();
+    host.queryCalls.push(older.promise, newer.promise, failing.promise);
+    const view = renderHook(() => useSignalQuery({ subjects: [one], signals: ['cpu_usage'] }));
+    await settle();
+    await act(async () => view.result.current.refresh());
+    newer.resolve({ frames: [golden('numeric')], noData: [] });
+    await settle();
+    older.resolve({ frames: [], noData: [] });
+    await settle();
+    expect(view.result.current.resultOf(one, 'cpu_usage')).toBeDefined();
+
+    await act(async () => view.result.current.refresh());
+    failing.reject(failure('UNAVAILABLE'));
+    await settle();
+
+    expect(view.result.current).toMatchObject({ phase: 'error', error: { code: 'UNAVAILABLE' } });
+    expect(view.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
+  });
+
+  it('empties the values of a watch that could not be made again', async () => {
+    const view = watched();
+    await settle();
+    await answer([golden('numeric')]);
+    host.watchError = failure('UNSUPPORTED');
+    await ended('restarted');
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await settle();
+
+    expect(view.result.current.phase).toBe('error');
+    expect(view.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
+  });
+
+  it('says that a catalog could not be read', async () => {
+    host.catalogError = failure('UNAVAILABLE');
+    const view = renderHook(() => useSignalCatalog(one));
+    await settle();
+
+    expect(view.result.current).toMatchObject({ phase: 'error', error: { code: 'UNAVAILABLE' }, signals: [] });
+  });
+});
+
+describe('a load that has ended', () => {
+  it('leaves nothing for the next load that asks the same', async () => {
+    const load = new AbortController();
+    const view = renderHook(() => endingWith(load.signal, () => useSignalQuery({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 })));
+    await settle();
+    await answer([golden('numeric')]);
+
+    // The abort and the next load's subscription come in one turn.
+    let next!: ReturnType<typeof watched>;
+    act(() => {
+      load.abort();
+      next = watched();
+    });
+    await settle();
+
+    expect(next.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
+    expect(host.watches).toHaveLength(2);
+    view.unmount();
+  });
+});
+
+describe('the plugin a catalog and a result are of', () => {
+  it('is the bound one, whatever the subject says', async () => {
+    const catalog = boundTo('paged', useSignalCatalog);
+    renderHook(() => catalog(one));
+    const bound = boundTo('paged', useSignalQuery);
+    const view = renderHook(() => bound({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 }));
+    await settle();
+    const frame = golden('numeric') as unknown as { m: { subjects: Array<{ pluginId: string }> } };
+    frame.m.subjects.forEach((subject) => {
+      subject.pluginId = 'paged';
+    });
+    await answer([frame]);
+
+    expect(host.catalogs).toEqual([{ subject: { ...one, pluginId: 'paged' } }]);
+    expect(view.result.current.resultOf(one, 'cpu_usage')).toBeDefined();
+  });
+});
+
+describe('a claim of a catalog', () => {
+  it('holds the declared members alone', async () => {
+    const source = { pluginId: 'alpha', connectionId: 'a', providerId: 'p', native: false, datasourceUid: 'ds-1', datasourceKind: 'prometheus' };
+    const claim = { kind: 'series', unit: 'cores', display: 'CPU', stream: false, minIntervalMs: 0, source, provider: { pluginId: 'alpha', connectionId: 'a' }, status: 'ok', message: '', inputs: ['x'], dimensions: [], options: [] };
+    host.catalogAnswer = { signals: [{ ...claim, id: 'cpu', alternatives: [claim], alternativesCut: false }], failures: [] };
+    const view = renderHook(() => useSignalCatalog(one));
+    await settle();
+
+    const [signal] = view.result.current.signals;
+    expect(signal).toMatchObject({ id: 'cpu', source: { providerId: 'p' } });
+    expect(JSON.stringify(signal)).not.toMatch(/datasource|inputs/);
+  });
 });
 
 describe('what a query of signals reads', () => {
@@ -277,7 +526,8 @@ describe('when a watch of signals ends', () => {
 
 describe('the catalog of a subject', () => {
   it('is asked once for equal readers and gives its claims and failures', async () => {
-    host.catalogAnswer = { signals: [{ id: 'load' }], failures: [{ class: 'failed' }] };
+    const provider = { pluginId: 'alpha', connectionId: 'a' };
+    host.catalogAnswer = { signals: [{ id: 'load', source: {}, provider, dimensions: [], options: [], alternatives: [] }], failures: [{ provider, class: 'failed', message: '' }] };
     const first = renderHook(() => useSignalCatalog(one));
     renderHook(() => useSignalCatalog(one));
     await settle();

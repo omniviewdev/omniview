@@ -76,20 +76,26 @@ export function useShared<Snapshot>(key: string | undefined, initial: Snapshot, 
     const listener = (): void => {
       changed();
     };
+    // A reader that unmounts may be mounted again in the same commit, as StrictMode does; a load that has ended is not, and the next load must find nothing of it.
     const leave = (): void => {
-      ends?.removeEventListener('abort', leave);
+      ends?.removeEventListener('abort', ended);
       if (entry.listeners.delete(listener)) {
         queueMicrotask(() => {
           release(key, entry);
         });
       }
     };
+    const ended = (): void => {
+      if (entry.listeners.delete(listener)) {
+        release(key, entry);
+      }
+    };
 
     entry.listeners.add(listener);
-    ends?.addEventListener('abort', leave, { once: true });
+    ends?.addEventListener('abort', ended, { once: true });
     return leave;
   }, [key, ends, open, initial]);
-  const snapshot = useSyncExternalStore(subscribe, () => ((key === undefined ? undefined : entries.get(key)?.snapshot) as Snapshot | undefined) ?? initial);
+  const snapshot = useSyncExternalStore(subscribe, () => ((key === undefined || ends?.aborted ? undefined : entries.get(key)?.snapshot) as Snapshot | undefined) ?? initial);
   const refresh = useCallback(() => {
     if (key !== undefined) {
       entries.get(key)?.running.refresh();

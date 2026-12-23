@@ -3,7 +3,7 @@
  */
 
 import type { AppError } from '../errors/types';
-import type { ResourceReference } from '../resource/v2/reference';
+import type { ResourceReference, ScopeEntry } from '../resource/v2/reference';
 
 /** A resource, or a connection alone, that signals are asked of. A page's own plugin is the plugin of it, whatever it says. */
 export interface SignalSubjectRequest {
@@ -26,16 +26,23 @@ export const maxSignals = 32;
 const maxScope = 16;
 const maxSubjectText = 16 * 1024;
 
+// One object for each sentence, so that the same refusal is the same error at every render.
+const errors = new Map<string, AppError>();
+
 /** A request that is refused before it is made. Its sentence says nothing of what was asked. */
 export class SignalRequestError extends Error {
   readonly appError: AppError;
-  constructor(detail: string) {
+  constructor(detail = 'The window cannot ask for these signals.') {
     super(detail);
-    this.appError = { type: 'omniview:signals/invalid-request', title: 'Signals not read', status: 400, detail, code: 'INVALID_REQUEST' };
+    this.appError = errors.get(detail) ?? { type: 'omniview:signals/invalid-request', title: 'Signals not read', status: 400, detail, code: 'INVALID_REQUEST' };
+    errors.set(detail, this.appError);
   }
 }
 
-const refuse = (detail = 'The window cannot ask for these signals.'): never => {
+/** What a failure of admission is said as. */
+export const refusalOf = (error: unknown): AppError => (error instanceof SignalRequestError ? error : new SignalRequestError()).appError;
+
+const refuse = (detail?: string): never => {
   throw new SignalRequestError(detail);
 };
 
@@ -61,6 +68,11 @@ function list(value: unknown, most: number, tooMany?: string): readonly unknown[
   const { length } = value;
   return length <= most ? Array.from({ length }, (_, at) => own(value, String(at))) : refuse(tooMany);
 }
+
+const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The one order of a scope, whatever order it was written in. */
+const byDimension = (a: ScopeEntry, b: ScopeEntry): number => order(a.dimension, b.dimension) || order(a.value, b.value);
 
 export function admitSubject(value: unknown, owner: string | undefined): AdmittedSubject {
   let left = maxSubjectText;
@@ -88,7 +100,7 @@ export function admitSubject(value: unknown, owner: string | undefined): Admitte
           provider: text(own(address, 'provider')),
           authority: text(own(address, 'authority')),
           type: text(own(address, 'type')),
-          scope: list(own(address, 'scope'), maxScope).map((entry) => ({ dimension: text(own(entry, 'dimension')), value: text(own(entry, 'value')) })),
+          scope: list(own(address, 'scope'), maxScope).map((entry) => ({ dimension: text(own(entry, 'dimension')), value: text(own(entry, 'value')) })).sort(byDimension),
           id: text(own(address, 'id')),
         },
         ...(incarnation === undefined ? {} : { incarnation: text(incarnation) }),
@@ -117,7 +129,8 @@ export function subjectKey({ pluginId, route, reference, part }: AdmittedSubject
   return JSON.stringify([
     pluginId,
     route.connection,
-    address === undefined ? null : [address.provider, address.authority, address.type, address.scope.map(({ dimension, value }) => [dimension, value]).sort(), address.id],
+    // A frame's subject says its scope in the order the host wrote it.
+    address === undefined ? null : [address.provider, address.authority, address.type, [...address.scope].sort(byDimension).map(({ dimension, value }) => [dimension, value]), address.id],
     incarnation ? (reference?.incarnation ?? null) : null,
     part === undefined ? null : [part.kind, part.name],
   ]);

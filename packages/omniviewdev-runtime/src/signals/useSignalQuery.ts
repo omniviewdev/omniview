@@ -10,7 +10,7 @@ import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { decodeFrame, type SignalField, type SignalFrame, type SignalLabel, type SignalSubject } from './frame';
-import { admitSignals, admitSubject, admitSubjects, own, SignalRequestError, subjectKey, type AdmittedSubject, type SignalSubjectRequest } from './request';
+import { admitSignals, admitSubject, admitSubjects, own, refusalOf, SignalRequestError, subjectKey, type AdmittedSubject, type SignalSubjectRequest } from './request';
 import { openSession, type EndCause, type NoData, type Session, type SessionState } from './session';
 import { documentSeen, useShared, type Running } from './store';
 
@@ -52,11 +52,15 @@ export interface SignalResult {
 }
 
 export interface SignalQuery {
+  /** `idle` where nothing is asked, `loading` while there are no values yet, `ready` with values, `error` where no more are asked for until `refresh`. */
   readonly phase: 'idle' | 'loading' | 'ready' | 'error';
+  /** Set with `error`, and with `loading` while a watch that the host ended is made again after a failure (a plugin that is restarting). */
   readonly error: AppError | undefined;
+  /** The values are those of before the document was hidden: the watch that replaces them has not answered yet. */
+  readonly stale: boolean;
   /** The result of a subject and a signal that were asked for, and `undefined` while there is none. */
   readonly resultOf: (subject: SignalSubjectRequest, signal: string) => SignalResult | undefined;
-  /** Asks again after a failure, or reads once more. */
+  /** Reads once more. Of a watch: asks again after it ended or failed, and does nothing while it runs. */
   readonly refresh: () => void;
 }
 
@@ -74,10 +78,11 @@ export interface QuerySnapshot {
   readonly phase: SignalQuery['phase'];
   readonly data: Results | undefined;
   readonly error: AppError | undefined;
+  readonly stale: boolean;
 }
 
-const idle: QuerySnapshot = { phase: 'idle', data: undefined, error: undefined };
-const loading: QuerySnapshot = { phase: 'loading', data: undefined, error: undefined };
+const idle: QuerySnapshot = { phase: 'idle', data: undefined, error: undefined, stale: false };
+const loading: QuerySnapshot = { phase: 'loading', data: undefined, error: undefined, stale: false };
 
 const statuses: readonly SignalStatus[] = ['ok', 'missing', 'unsupported', 'denied', 'invalid_context', 'invalid_mapping', 'ambiguous', 'failed'];
 const longestMs = 1_000_000_000_000;
@@ -134,6 +139,22 @@ const sameList = <Value>(a: readonly Value[], b: readonly Value[], same: (x: Val
 const sameSeries = (a: SignalSeries, b: SignalSeries): boolean => a.unit === b.unit && a.display === b.display
   && sameList(a.labels, b.labels, (x, y) => x[0] === y[0] && x[1] === y[1]) && sameList(a.times, b.times) && sameList(a.values, b.values);
 
+/** The series of `before` by their labels, in their order where several have the same. */
+function byLabels(before: readonly SignalSeries[]): Map<string, SignalSeries[]> {
+  const found = new Map<string, SignalSeries[]>();
+  for (const series of before) {
+    const labels = JSON.stringify(series.labels);
+    const same = found.get(labels);
+    if (same === undefined) {
+      found.set(labels, [series]);
+    } else {
+      same.push(series);
+    }
+  }
+
+  return found;
+}
+
 /** `next`, with everything in it that says what `before` said given as `before`'s own object. */
 function kept(next: Map<string, Building>, before: Results | undefined): Results {
   const out = new Map<string, SignalResult>();
@@ -142,9 +163,10 @@ function kept(next: Map<string, Building>, before: Results | undefined): Results
     const last = before?.get(key);
     let result: SignalResult = built;
     if (last !== undefined) {
-      const series = built.series.map((each, at) => {
-        const old = last.series[at];
-        return old !== undefined && sameSeries(old, each) ? old : each;
+      const old = byLabels(last.series);
+      const series = built.series.map((each) => {
+        const was = old.get(JSON.stringify(each.labels))?.shift();
+        return was !== undefined && sameSeries(was, each) ? was : each;
       });
       result = last.status === built.status && last.message === built.message && last.truncated === built.truncated && sameList(last.series, series) ? last : { ...built, series };
     }
@@ -164,7 +186,8 @@ function resultsOf({ subjects, signals }: AskedSignals, frames: readonly SignalF
 
   const add = (subject: AdmittedSubject, signal: string, status: SignalStatus, { meta }: SignalFrame, series: SignalSeries): void => {
     const key = pairKey(subject, signal);
-    const result = built.get(key) ?? { status, message: meta.message, series: [], truncated: meta.truncated.truncated };
+    const result = built.get(key) ?? { status, message: meta.message, series: [], truncated: false };
+    result.truncated ||= meta.truncated.truncated;
     result.series.push(series);
     built.set(key, result);
   };
@@ -220,13 +243,23 @@ const endedError = (cause: EndCause): AppError => ({
 /** A watch of what was asked. It is closed while the document is hidden, keeping what it holds, and made again when the document is seen. */
 export function watchSignals(asked: AskedSignals, publish: (snapshot: QuerySnapshot) => void): Running {
   let data: Results | undefined;
-  let session: Session | undefined;
-  const say = (phase: SignalQuery['phase'], error?: AppError): void => {
-    publish({ phase, data, error });
+  let phase: SignalQuery['phase'] = 'loading';
+  let stale = false;
+  let error: AppError | undefined;
+  const say = (next: SignalQuery['phase'], why?: AppError): void => {
+    phase = next;
+    error = why;
+    stale &&= data !== undefined;
+    publish({ phase, data, error, stale });
   };
 
   const onState = (state: SessionState): void => {
-    if (state.status === 'failed') {
+    if (state.status === 'opening') {
+      // A refresh of one that failed: it is asked again.
+      if (phase === 'error') {
+        say('loading');
+      }
+    } else if (state.status === 'failed') {
       data = undefined;
       say('error', state.error);
     } else if (state.status === 'ended' && state.cause !== 'completed') {
@@ -239,37 +272,28 @@ export function watchSignals(asked: AskedSignals, publish: (snapshot: QuerySnaps
     }
   };
 
-  const open = (): void => {
-    session = openSession({
-      kind: 'watch',
-      request: () => ({ ...requestOf(asked), intervalMs: asked.intervalMs }),
-      onPayload: (payload) => {
-        if (payload.type === 'answer') {
-          data = resultsOf(asked, payload.frames, payload.noData, data);
-          say('ready');
-        }
-      },
-      onState,
-    });
-  };
-
-  if (documentSeen()) {
-    open();
-  }
+  const session: Session = openSession({
+    kind: 'watch',
+    held: !documentSeen(),
+    request: () => ({ ...requestOf(asked), intervalMs: asked.intervalMs }),
+    onPayload: (payload) => {
+      if (payload.type === 'answer') {
+        data = resultsOf(asked, payload.frames, payload.noData, data);
+        stale = false;
+        say('ready');
+      }
+    },
+    onState,
+  });
 
   return {
-    stop: () => {
-      session?.close();
-    },
-    refresh: () => {
-      session?.refresh();
-    },
+    stop: session.close,
+    refresh: session.refresh,
     seen: (seen) => {
-      if (!seen) {
-        session?.close();
-        session = undefined;
-      } else if (session === undefined) {
-        open();
+      session.hold(!seen);
+      if (!seen && data !== undefined) {
+        stale = true;
+        say(phase, error);
       }
     },
   };
@@ -283,18 +307,18 @@ function querySignals(asked: AskedSignals, publish: (snapshot: QuerySnapshot) =>
     void call?.cancel();
     const made = Query(JSON.stringify(requestOf(asked)));
     call = made;
-    publish({ phase: data === undefined ? 'loading' : 'ready', data, error: undefined });
+    publish({ phase: data === undefined ? 'loading' : 'ready', data, error: undefined, stale: false });
     void made.then(
       (answer) => {
         if (call === made) {
           data = resultsOf(asked, (answer?.frames ?? []).map(decodeFrame), answer?.noData ?? [], data);
-          publish({ phase: 'ready', data, error: undefined });
+          publish({ phase: 'ready', data, error: undefined, stale: false });
         }
       },
     ).catch((error: unknown) => {
       if (call === made) {
         data = undefined;
-        publish({ phase: 'error', data, error: parseAppError(error) });
+        publish({ phase: 'error', data, error: parseAppError(error), stale: false });
       }
     });
   };
@@ -319,19 +343,32 @@ function openQuery(key: string, publish: (snapshot: QuerySnapshot) => void): Run
 }
 
 /**
- * The signals of `subjects`: once, or watched where `intervalMs` is given. A page or a view of a plugin reads its own plugin's subjects, whatever the subjects say.
+ * The signals of `subjects`: once, or watched where `intervalMs` is given, and then no more often than every 15 seconds. A page or a view of a plugin reads its own plugin's subjects, whatever the subjects say.
+ *
+ * A result's `display` and `labels` are a source's own text: untrusted, shown as text and never as markup or a key of a plain object. A `null` value is a gap, never 0.
+ *
+ * A chart of a range (times are microseconds, and the kit's `LineChart` takes milliseconds):
+ *
+ * ```ts
+ * const series = resultOf(subject, 'cpu.usage')?.series ?? [];
+ * <LineChart label="CPU" series={series.map((each, at) => ({ id: String(at), label: each.display ?? 'CPU', points: each.times.flatMap((time, row) => time === null ? [] : [{ timeMs: time / 1000, value: each.values[row] ?? null }]) }))} />
+ * ```
+ *
+ * The current value of a signal: `resultOf(subject, 'cpu.usage')?.series[0]?.values[0]`. Where there is none it is `null` or the result has no series, and `status` says why.
  */
 export function useSignalQuery(options: SignalQueryOptions): SignalQuery {
   const owner = useOwnerPluginId();
   let asked: AskedSignals | undefined;
   let refused: AppError | undefined;
-  try {
-    asked = admit(options, owner);
-  } catch (error) {
-    refused = error instanceof SignalRequestError ? error.appError : new SignalRequestError('The window cannot ask for these signals.').appError;
+  if (own(options, 'enabled') !== false) {
+    try {
+      asked = admit(options, owner);
+    } catch (error) {
+      refused = refusalOf(error);
+    }
   }
 
-  const wanted = asked !== undefined && asked.subjects.length > 0 && asked.signals.length > 0 && own(options, 'enabled') !== false;
+  const wanted = asked !== undefined && asked.subjects.length > 0 && asked.signals.length > 0;
   const key = wanted ? `${keyPrefix}${JSON.stringify(asked)}` : undefined;
   const [snapshot, refresh] = useShared(key, key === undefined ? idle : loading, openQuery);
   const { data } = snapshot;
@@ -346,7 +383,8 @@ export function useSignalQuery(options: SignalQueryOptions): SignalQuery {
   return useMemo(() => ({
     phase: refused === undefined ? snapshot.phase : 'error',
     error: refused ?? snapshot.error,
+    stale: refused === undefined && snapshot.stale,
     resultOf,
     refresh,
-  }), [refused, snapshot.phase, snapshot.error, resultOf, refresh]);
+  }), [refused, snapshot.phase, snapshot.error, snapshot.stale, resultOf, refresh]);
 }
