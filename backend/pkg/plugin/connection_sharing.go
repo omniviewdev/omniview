@@ -66,10 +66,49 @@ func connectionNotStarted() error {
 	return v2.NewError("CONNECTION_NOT_STARTED", "The owner connection is not started.")
 }
 
+// codeDependencyCycle is why an optional requirement that lies on a cycle of requirements is left out.
+const codeDependencyCycle = "DEPENDENCY_CYCLE"
+
 // grantConnections is the only place a grant is made. An export of every type counts: the broker and the schema
 // withholding hold back from every borrower what is never lent ([access.Judge], connshare).
 func grantConnections(consumer, owner config.PluginMeta) (config.ConnectionGrant, error) {
 	return config.GrantConnections(consumer, owner, config.LendEveryType())
+}
+
+// ownerManifest is what the manifest of the owner id says: the host's own for a plugin it has built in.
+func (pm *pluginManager) ownerManifest(id string) (config.PluginMeta, error) {
+	if entry, builtin := pm.builtin(id); builtin {
+		return entry.Metadata, nil
+	}
+	return pm.installedMetadata(id)
+}
+
+// leftOnACycle says that an optional requirement of consumer on owner is left out because it lies on a cycle: owner
+// requires consumer, itself or through others. Starting it would wait for the start that asks. It is read from the
+// manifests alone, before any owner starts, so that every plugin of the cycle sees the same answer.
+func (pm *pluginManager) leftOnACycle(consumer string, requirement config.ConnectionRequirement) bool {
+	if !requirement.Optional {
+		return false
+	}
+	seen := map[string]bool{requirement.Plugin: true}
+	for next := []string{requirement.Plugin}; len(next) != 0; {
+		id := next[len(next)-1]
+		next = next[:len(next)-1]
+		if id == consumer {
+			return true
+		}
+		meta, err := pm.ownerManifest(id)
+		if err != nil || meta.Requires == nil {
+			continue
+		}
+		for _, further := range meta.Requires.Connections {
+			if !seen[further.Plugin] {
+				seen[further.Plugin] = true
+				next = append(next, further.Plugin)
+			}
+		}
+	}
+	return false
 }
 
 // validateDependencies detects cycles before starting any owner. It never starts a connection. An optional requirement
@@ -92,13 +131,7 @@ func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 		defer delete(visiting, meta.ID)
 		if meta.Requires != nil {
 			follow := func(requirement config.ConnectionRequirement) error {
-				var owner config.PluginMeta
-				var err error
-				if entry, builtin := pm.builtin(requirement.Plugin); builtin {
-					owner = entry.Metadata
-				} else {
-					owner, err = pm.installedMetadata(requirement.Plugin)
-				}
+				owner, err := pm.ownerManifest(requirement.Plugin)
 				if err != nil || !slices.Contains(owner.Capabilities, string(capability.Resource)) {
 					return ownerUnavailable()
 				}
@@ -108,6 +141,9 @@ func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 				return visit(owner)
 			}
 			for _, requirement := range meta.Requires.Connections {
+				if pm.leftOnACycle(meta.ID, requirement) {
+					continue
+				}
 				if err := follow(requirement); err != nil && !requirement.Optional {
 					return err
 				}
@@ -136,6 +172,10 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) ([]pluginty
 	}
 	var refused []plugintypes.RefusedRequirement
 	for _, req := range meta.Requires.Connections {
+		if pm.leftOnACycle(meta.ID, req) {
+			refused = append(refused, plugintypes.RefusedRequirement{Plugin: req.Plugin, Code: codeDependencyCycle})
+			continue
+		}
 		opts := &LoadPluginOptions{dependencyOwner: true}
 		for i := range states {
 			if states[i].ID == req.Plugin {

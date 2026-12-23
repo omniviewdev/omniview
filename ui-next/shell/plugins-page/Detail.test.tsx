@@ -514,6 +514,20 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('SharesEvery type that is not sensitive, for reading');
   });
 
+  it('does not say that every type can be changed where every type is only read', async () => {
+    await open([inventoryEntry('alpha', {
+      metadata: { exports: { connections: { operations: ['catalog', 'get', 'update'], resource_types: ['*', 'acme.example/*'] } } },
+    })]);
+
+    expect(part('card')).toHaveTextContent('SharesEvery type that is not sensitive, for reading; all of acme.example can be changed too');
+  });
+
+  it('says that an owner that reads this plugin in turn is left out', async () => {
+    await open([borrower({ refusedRequirements: [{ plugin: 'gadgets', code: 'DEPENDENCY_CYCLE' }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets reads this plugin too, so it isn\'t started for it.');
+  });
+
   it('says why an optional requirement gives nothing', async () => {
     await open([borrower({ refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED' }] }), owner]);
 
