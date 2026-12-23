@@ -5,7 +5,7 @@
 
 ## Done
 
-- 2026-12-23: the checks follow at most 48 types of a connection, the number that the history records. A type that is left out says `over-limit`. A pack that selected `*` opened a session for every type of the catalog, 109 in a new cluster.
+- 2026-12-23: the checks follow at most 48 types of a connection, the number that the history records. A type that is left out says `over-limit`. A pack that selects `*` opened a session for every type that can be followed; the catalog of the test cluster has 109. No pack that ships today does.
 - 2026-12-23: a read of a check that the host has no room for at the moment keeps what was read and its session, and is made again after a while. It gave up the session and listed the type again.
 - 2026-12-23: a read that follows a record reads it in the list that the host holds, as the page of the record does. It opened a stream of its own.
 - 2026-12-23: a scan of names that reads a held list puts a page of it in order, not all that is left of it, under the lock of the list.
