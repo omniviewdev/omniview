@@ -350,7 +350,7 @@ func (w *liveWalk) countType(ctx context.Context, catalog *resourcev2.Catalog, t
 	read.cover = sourceCover{
 		pluginID: w.pluginID, window: request.Principal().Owner(), audience: audience, generation: w.admission.generation,
 		binding: sourceBinding{Descriptor: *descriptor, Representation: representation, CatalogRevision: w.revision, Epoch: w.admission.epoch},
-		target:  target, exact: true,
+		target:  target, exact: true, names: false,
 	}
 	native := liveNativeScope(descriptor, scope)
 	if native {

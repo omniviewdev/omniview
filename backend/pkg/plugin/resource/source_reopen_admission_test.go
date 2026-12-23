@@ -175,7 +175,7 @@ func requireNoSession(t *testing.T, ctrl *controller) {
 func widgetCollection(target resourcev2.ReadTarget) viewdata.ResourcesBinding {
 	return viewdata.ResourcesBinding{
 		Plugin: "p1", Connection: target.Route.Connection, Type: pointWidgetType, Scope: target.Scope,
-		Representation: target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone,
+		Representation: target.Representation, Updates: viewdata.UpdatesIfSupported,
 	}
 }
 

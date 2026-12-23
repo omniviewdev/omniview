@@ -464,6 +464,10 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
   return { authority, set, relist, relisted, ready, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
+// A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
+beforeAll(async () => {
+  await import('./openLinked');
+});
 beforeAll(() => {
   installDialog();
   installPopover();

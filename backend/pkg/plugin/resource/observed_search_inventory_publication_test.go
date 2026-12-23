@@ -215,9 +215,6 @@ func TestInventoryPublicationWatchFramesDoNotWaitForDeletion(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
 		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
-		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
-		defer closeView()
-		observedEvidenceSnapshot(stream)
 		run := inventoryProofStart(t, ctrl, owner, target, 1)
 		defer run.Close()
 		doomed := sourceTestRecord(target.Target, "doomed", "retired")
@@ -226,6 +223,9 @@ func TestInventoryPublicationWatchFramesDoNotWaitForDeletion(t *testing.T) {
 			return observedEvidencePage(doomed), nil
 		}
 		inventoryProofRead(t, run, ctrl, owner, target, nil)
+		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
+		defer closeView()
+		observedEvidenceSnapshot(stream)
 		release := holdInventoryTestWriter(t, run.scope.disk)
 		defer release()
 		observedEvidenceRemoves(stream, doomed)

@@ -44,16 +44,16 @@ func TestProxyCommitsReachTheTransport(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "")
 	require.Nil(t, proxyOf())
 
-	result, err := binding.Commit(host, map[string]any{"network.proxyMode": "manual", "network.proxyUrl": "http://corp.proxy:3128"})
+	result, err := binding.Commit(t.Context(), host, map[string]any{"network.proxyMode": "manual", "network.proxyUrl": "http://corp.proxy:3128"})
 	require.NoError(t, err)
 	require.True(t, result.Applied)
 	require.Equal(t, "corp.proxy:3128", proxyOf().Host)
 
-	_, err = binding.Commit(host, map[string]any{"network.proxyUrl": "http://user:secret@corp.proxy:3128"})
+	_, err = binding.Commit(t.Context(), host, map[string]any{"network.proxyUrl": "http://user:secret@corp.proxy:3128"})
 	require.Error(t, err)
 	require.Equal(t, "corp.proxy:3128", proxyOf().Host, "a refused value changes nothing")
 
-	_, err = binding.Commit(host, map[string]any{"network.proxyMode": "none"})
+	_, err = binding.Commit(t.Context(), host, map[string]any{"network.proxyMode": "none"})
 	require.NoError(t, err)
 	require.Nil(t, proxyOf())
 }

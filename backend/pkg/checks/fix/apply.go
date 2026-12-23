@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -28,15 +29,17 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 	if len(offerHash) != offerHashLength {
 		return Applied{}, resourcev2.NewError("INVALID_REQUEST", "An apply names the offer that was read.")
 	}
-	release, err := c.ledger.reserve(f)
+	run, err := c.reserve(f, fixID)
 	if err != nil {
 		return Applied{}, err
 	}
-	// The run that has a record holds the reservation until it ends; everything else gives it back here.
+	// A run that has a record is remembered; anything else leaves nothing behind.
 	handed := false
 	defer func() {
 		if !handed {
-			release()
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.ledger.forget(run)
 		}
 	}()
 	judged, listed, err := c.look(ctx, f)
@@ -54,36 +57,78 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		//nolint:exhaustruct // Nothing ran.
 		return Applied{Fresh: &fresh}, resourcev2.NewError("CONFLICT", "The offer is not what it was. Read it again.")
 	}
+	c.mu.Lock()
+	run.bound, run.verify, run.undo = boundTo(judged), offer.Verify, made.undo
+	c.mu.Unlock()
 	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, actions.FixRun{
 		Origin: access.Origin{
 			Kind: "fix", CheckID: judged.Check, CheckVersion: judged.CheckVersion, FindingID: f.ID, FixID: fixID,
 			EvidenceHash: offerHash, OfRun: "",
 		},
 		Context: explain(judged),
-		Fence:   c.fence(f, fixID, offerHash, made),
-		Notes:   nil,
-	}, func(actions.ActionSnapshot) { release() })
-	handed = record != ""
+		Fence:   c.fence(run, offerHash, judged, made),
+		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note {
+			c.mu.Lock()
+			if run.undo != nil {
+				run.undo.wrote = written(changes)
+			}
+			c.mu.Unlock()
+			return made.notes
+		},
+	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
+	if handed = record != ""; handed {
+		c.mu.Lock()
+		run.record, c.changed = record, true
+		c.wake()
+		c.mu.Unlock()
+	}
 	return Applied{Record: record, Fresh: nil}, err
+}
+
+func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, resourcev2.NewError("UNAVAILABLE", "Fixes are not applied while the host closes.")
+	}
+	return c.ledger.reserve(f, fixID)
 }
 
 // fence judges the finding again after the person approved, and refuses the run unless it offers what was approved. It
 // asks no plugin: the hub itself holds the run to the descriptor.
-func (c *Coordinator) fence(f Finding, fixID, offerHash string, approved *call) func(context.Context) error {
+func (c *Coordinator) fence(run *entry, offerHash string, shown checks.Judgement, approved *call) func(context.Context) error {
+	f, fixID := run.finding, run.fixID
+	// The question shows the evidence of this judgement beside the changes of a later preview.
+	version, body := shown.Version, shown.BodyRevision
 	return func(ctx context.Context) error {
 		judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
 		if err != nil {
 			return err
 		}
 		at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == fixID })
-		if at >= 0 {
+		if at >= 0 && judged.Version == version && judged.BodyRevision == body {
 			offer, made := build(f, judged, &judged.Declared[at], approved.listed)
-			if made != nil && offer.Hash == offerHash {
+			if made != nil && offer.Hash == offerHash && c.approve(run, judged) {
 				return nil
 			}
 		}
 		return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
 	}
+}
+
+// approve takes what was judged last before the write as what the run is bound to. It is false for a run that was
+// forgotten while the person was asked.
+func (c *Coordinator) approve(run *entry, judged checks.Judgement) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !slices.Contains(c.ledger, run) || run.state != StateAsking {
+		return false
+	}
+	run.state, run.bound, c.changed = StateRunning, boundTo(judged), true
+	// The run is admitted: it takes a place among those that are remembered.
+	c.ledger.trim()
+	c.wake()
+	return true
 }
 
 // explain is what the question tells of the finding, cut to what the hub takes. Text is redacted before it is cut: a cut

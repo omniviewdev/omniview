@@ -8,7 +8,7 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
   it('exports only literal author builders, the points of the host and the outlet presenters', () => {
     expect(Object.keys(sdk).sort()).toEqual([
       'defineItemOffer', 'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineViewOffer',
-      'hostPoints', 'menuOutlet', 'outlet', 'tabOutlet',
+      'hostPoints', 'menuOutlet', 'outlet', 'tabOutlet', 'types',
     ]);
   });
 

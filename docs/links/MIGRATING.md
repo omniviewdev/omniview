@@ -21,6 +21,7 @@ No plugin change: what a plugin declares of keys is what is read.
 | Before | Now |
 | --- | --- |
 | The question before a destructive run or a delete from a window counted what depends on the target, over declared relationships only, and said nothing of what a key links to it. | It also names the resources that strong key links join to the target, one hop either way: at most eight, those of other plugins first, the rest counted. One the person cannot read is a plugin and a type. Where the links could not be read it says they were not checked, and where only a part was read it says so. The read shares the count's 5 s bound and never blocks the question. An agent's, an automation's and a write's question carry nothing of it. |
+| A linked resource's row on a resource page's Relationships could only be opened. | The row also has a menu of the linked resource's actions, on a strong link or a declared reference that names one incarnation. A run names that resource's plugin and connection, and asks for consent as it does from the resource's own page. A plugin declares nothing for it. |
 
 ## Connection keys (L5)
 

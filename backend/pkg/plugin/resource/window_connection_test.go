@@ -19,8 +19,8 @@ func TestAListedProfileOfAHostOverrideSaysNoFormerID(t *testing.T) {
 	state := emptyDesiredConnections()
 	state.Profiles = []desiredConnectionProfile{{Source: "override", Configuration: profileConfig(signed)}}
 	for _, listed := range [][]ConnectionProfile{
-		listConnectionProfiles(state, []types.Connection{signed}, []types.Connection{signed}, nil),
-		listConnectionProfiles(emptyDesiredConnections(), []types.Connection{signed}, []types.Connection{signed}, nil),
+		listConnectionProfiles(claimsOfFormerIDs([]types.Connection{signed}, true), state, []types.Connection{signed}, nil),
+		listConnectionProfiles(claimsOfFormerIDs([]types.Connection{signed}, true), emptyDesiredConnections(), []types.Connection{signed}, nil),
 	} {
 		encoded, err := json.Marshal(listed)
 		require.NoError(t, err)

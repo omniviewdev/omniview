@@ -32,13 +32,15 @@ type sourceCover struct {
 	// exact asks for a snapshot that a finite query may evaluate: complete, taken at one point in time, and small enough to scan. It may be of a session that read its source once. Any
 	// other reader is fed with the changes of its cover, and needs a session that follows its source.
 	exact bool
+	// names asks only for what identifies a row, which is the same in every representation.
+	names bool
 }
 
 // fits says that the target of a session contains the target of the reader.
 func (w sourceCover) fits(have resourcev2.ReadTarget) bool {
 	want := w.target
 	return have.Route == want.Route && have.Provider == want.Provider && have.Authority == want.Authority && have.Type == want.Type &&
-		have.Representation == want.Representation && scopeCovers(have.Scope, want.Scope, w.binding.Descriptor.IdentityDimensions)
+		(w.names || have.Representation == want.Representation) && scopeCovers(have.Scope, want.Scope, w.binding.Descriptor.IdentityDimensions)
 }
 
 // coverCandidates are the sessions that might cover the reader, the one whose scope is the reader's own first. It takes the coordinator's lock, and the sessions it returns are
@@ -106,7 +108,7 @@ func (sc *sourceCoordinator) coverCurrentLocked(s *sourceSession, want sourceCov
 		return false
 	}
 	binding, ok := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	if !ok || binding.Representation != want.binding.Representation || binding.Epoch != want.binding.Epoch {
+	if !ok || !want.names && binding.Representation != want.binding.Representation || binding.Epoch != want.binding.Epoch {
 		return false
 	}
 	state := s.status.State
@@ -150,8 +152,7 @@ func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceIn
 	for _, s := range sc.coverCandidates(want) {
 		s.mu.Lock()
 		sc.mu.Lock()
-		// A list that says that rows are missing may miss those that the reader asks for.
-		whole := !s.superseded && s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
+		whole := s.holdsWholeLocked()
 		if object != nil {
 			whole = whole && s.members[object.key].header != nil
 		}
@@ -169,6 +170,12 @@ func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceIn
 		interest.part = nil
 	}
 	return false, nil
+}
+
+// holdsWholeLocked says that the session is the one that readers of its key join, and that its source told every row it has: a list that says that rows are missing may miss those that a
+// reader asks for. The caller holds the session's lock and the coordinator's.
+func (s *sourceSession) holdsWholeLocked() bool {
+	return !s.superseded && s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
 }
 
 // withoutID is the scope with every value of the dimension that selects the id of an object: the rows of a list, of which the host picks the one by its address (sourcePart.object).

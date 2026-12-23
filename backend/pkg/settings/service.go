@@ -448,6 +448,23 @@ func commitCategories(scope Scope, values map[string]any) []string {
 	return categories
 }
 
+// refusal is why a commit of the host's settings would be refused as it stands, or nil: a setting that is not one, a
+// value it does not take, or what a guard says. It writes nothing.
+func (s *Service) refusal(values map[string]any) error {
+	for id, value := range values {
+		setting, err := s.provider.GetSetting(id)
+		if err != nil {
+			return &CommitError{Validation: true, cause: err}
+		}
+		if result := setting.Validation(value); !result.Valid {
+			return &CommitError{Validation: true, cause: errors.New(result.Message)}
+		}
+	}
+	s.hostCommitMu.Lock()
+	defer s.hostCommitMu.Unlock()
+	return s.guard(values)
+}
+
 // guard runs the guard of every proposed host setting that has one, in commit id order.
 func (s *Service) guard(values map[string]any) error {
 	ids := make([]string, 0, len(values))

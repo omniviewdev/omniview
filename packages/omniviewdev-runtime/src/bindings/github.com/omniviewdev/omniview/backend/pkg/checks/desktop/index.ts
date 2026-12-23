@@ -14,12 +14,16 @@ export {
     Detail,
     Evidence,
     Explanation,
+    ExportAnswer,
     Finding,
     ListAnswer,
+    NotLoaded,
     Quarantine,
     SkippedType,
     SourceCoverage,
     Subject,
+    Suppression,
+    SuppressionsAnswer,
     Transition,
     TypeCoverage
 } from "./models.js";

@@ -33,11 +33,20 @@ export function Explain(request: string): $CancellablePromise<$models.Explanatio
 }
 
 /**
+ * ExportSuppressions answers every suppression of a connection, which the settings bound, as YAML.
+ */
+export function ExportSuppressions(request: string): $CancellablePromise<$models.ExportAnswer | null> {
+    return $Call.ByID(2637379834, request).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
+/**
  * Get answers one finding with its subject, its transitions and its evidence.
  */
 export function Get(request: string): $CancellablePromise<$models.Detail | null> {
     return $Call.ByID(869605824, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType7($result);
     });
 }
 
@@ -46,7 +55,7 @@ export function Get(request: string): $CancellablePromise<$models.Detail | null>
  */
 export function List(request: string): $CancellablePromise<$models.ListAnswer | null> {
     return $Call.ByID(17536236, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType9($result);
     });
 }
 
@@ -55,7 +64,16 @@ export function List(request: string): $CancellablePromise<$models.ListAnswer | 
  */
 export function ListChecks(request: string): $CancellablePromise<$models.ChecksAnswer | null> {
     return $Call.ByID(4107706069, request).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType11($result);
+    });
+}
+
+/**
+ * Suppressions answers one page of the suppressions of a connection.
+ */
+export function Suppressions(request: string): $CancellablePromise<$models.SuppressionsAnswer | null> {
+    return $Call.ByID(1807395792, request).then(($result: any) => {
+        return $$createType13($result);
     });
 }
 
@@ -64,9 +82,13 @@ const $$createType0 = $models.CoverageAnswer.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
 const $$createType2 = $models.Explanation.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = $models.Detail.createFrom;
+const $$createType4 = $models.ExportAnswer.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = $models.ListAnswer.createFrom;
+const $$createType6 = $models.Detail.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = $models.ChecksAnswer.createFrom;
+const $$createType8 = $models.ListAnswer.createFrom;
 const $$createType9 = $Create.Nullable($$createType8);
+const $$createType10 = $models.ChecksAnswer.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = $models.SuppressionsAnswer.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);

@@ -1,0 +1,74 @@
+// The rules of the tests of what an outlet is at: the type of its resource (`type`), a label of it (`label`) and what its connection serves (`serves`). The host's Go holds a manifest to the same
+// (`backend/pkg/plugin/extplace/conditions.go`), and refuses at the same place. They are read with the first manifest and not with the window (`loadOutletTests`).
+
+import { BOUNDS, MEMBERS } from './manifest.gen.js';
+import { AT_RESOURCE, IN_CONNECTION } from './outlets.gen.js';
+import { PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
+import { valid, type Selector } from './typeselect.js';
+
+/** A test as it is written, whose members the shape of a comparison knows. */
+type Test = Readonly<Record<string, unknown>>;
+
+/** A text of a condition that a person or a log may read: no control and no format character, which can make it read in another order than it is stored. */
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const word = (value: unknown, longest: number): value is string => typeof value === 'string' && value.length <= longest && value.trim() !== '' && !UNPRINTABLE.test(value);
+
+const only = (value: object, members: readonly string[]): string | undefined =>
+  Object.keys(value).every(key => members.includes(key)) ? undefined : `only these members: ${members.join(', ')}`;
+
+/** What a `type` or `serves` test names: 1–16 selectors of one provider, each once. */
+function selectors(value: unknown): string | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > BOUNDS.comparison.type) return `an array of 1–${String(BOUNDS.comparison.type)} entries`;
+  const types = new Set<string>();
+  const provider = (value[0] as Test | null)?.provider;
+  for (const selector of value as readonly unknown[]) {
+    if (typeof selector !== 'object' || selector === null || Array.isArray(selector)) return 'an object';
+    const unknown = only(selector, MEMBERS.selector);
+    if (unknown) return unknown;
+    const { type } = selector as Test;
+    if ((selector as Test).provider !== provider || !word(provider, BOUNDS.selector.provider) || provider.includes('*') || !word(type, BOUNDS.selector.type) || !valid(type) || types.has(type)) {
+      return 'distinct selectors of one provider, each exact, a prefix and /*, or *';
+    }
+    // The `resourceType` fact and the key of a visual write the provider in front of the type: an author who copies it names no type.
+    if (type.startsWith(`type:${provider}/`)) return `a type without "type:${provider}/", which is the key of a visual`;
+    types.add(type);
+  }
+  return undefined;
+}
+
+/** A `type`, `label` or `serves` test as a person reads it. */
+export function wordsOf(test: { readonly label?: string; readonly equals?: string | number; readonly type?: readonly Selector[]; readonly serves?: readonly Selector[] }): string {
+  if (test.label !== undefined) return test.equals === undefined ? `has label ${test.label}` : `label ${test.label} equals ${test.equals || '""'}`;
+  return `${test.type ? 'type is' : 'serves'} ${(test.type ?? test.serves)!.map((selector) => `${selector.provider} ${selector.type}`).join(' or ')}`;
+}
+
+/**
+ * What a placement cannot give a test, and nothing where it can: a test that can never hold is a mistake of the author. `type` and `label` are of the resource an outlet is at, `serves` of the connection it is read in,
+ * and the catalogue says which placement has which.
+ */
+export function untestable(test: object, placement: Placement): string | undefined {
+  const needs = ('type' in test || 'label' in test) && !AT_RESOURCE.has(placement) ? 'resource' : 'serves' in test && !IN_CONNECTION.has(placement) ? 'connection' : undefined;
+  return needs && `a point with a ${needs}, not a ${placement}`;
+}
+
+/** Why a `type`, `label` or `serves` test is refused, and nothing where it is taken. `seen` are the tests of its condition so far. `bound` is the placement of the bound point where it is known, and else any that a point of a plugin may have for an offer of this `kind` is meant. */
+export function refusalOf(test: Test, seen: Set<string>, bound: Placement | undefined, kind: PlacementKind): string | undefined {
+  const member = test.type !== undefined ? 'type' : test.serves !== undefined ? 'serves' : 'label';
+  let why = only(test, member === 'label' ? ['label', 'equals'] : [member]);
+  if (why) return why;
+  if (member === 'label') {
+    const { equals } = test;
+    if (!word(test.label, BOUNDS.comparison.label) || !(equals === undefined || (typeof equals === 'string' && equals.length <= BOUNDS.comparison.equals && !UNPRINTABLE.test(equals)))) {
+      return 'a label key, and its value for equals';
+    }
+  } else {
+    why = selectors(test[member]);
+    if (why) return why;
+  }
+  // Not the name of a fact, which a field test is told apart by.
+  const once = member === 'label' ? `label:${String(test.label)}` : `:${member}`;
+  if (seen.has(once)) return 'each test once';
+  seen.add(once);
+  const without = (bound ? [bound] : PLACEMENTS_BY_KIND[kind]).map(placement => untestable(test, placement));
+  return without.every(Boolean) ? without[0] : undefined;
+}

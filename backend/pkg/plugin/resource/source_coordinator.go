@@ -513,7 +513,7 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 		return err
 	}
 	binding, _ := opctx.Value(sourceBindingKey{}).(sourceBinding)
-	if interest.joinPolicy == joinExactCover && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, window: interest.owner, audience: audience, generation: generation, binding: binding, target: target, exact: true}) {
+	if interest.joinPolicy == joinExactCover && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, window: interest.owner, audience: audience, generation: generation, binding: binding, target: target, exact: true, names: false}) {
 		cancel()
 		return nil
 	}
@@ -525,7 +525,7 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	// The readers of a list are admitted for the list. An object is read from it only for a reader that no policy can refuse the object, and only where its binding leaves it to the host
 	// how the type is read: what else such a binding requires is checked at every frame of a session of its own (objectReadFencedLocked).
 	if interest.joinPolicy == joinWiderList && mode == resourcev2.SourceModeSnapshotAndUpdates && (object == nil || interest.unconditional && !object.guarded) {
-		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, exact: false}
+		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, exact: false, names: false}
 		want.target.Scope = withoutID(target.Scope, binding.Descriptor)
 		if joined, joinErr := sc.joinWider(opctx, interest, want, object); joined || joinErr != nil {
 			cancel()
@@ -1125,7 +1125,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	sc := c.sources
 	// A window that joins a session another reads is fed the rows it holds only if the host admits the window for the session as it is when the view is published: the
 	// answer that the lock is taken with is for the session at that moment, and is asked again if the session moved while the host answered.
-	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest, page: nil})
+	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest})
 	if !ok {
 		sc.releaseInterest(interest)
 		return viewdata.Opened{}, sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source retired.")}
@@ -1194,10 +1194,6 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.awaitListener = request.binding != nil
 	v.projection, v.fields = request.projection, sourceFields(request.projection)
 	v.loaded = request.loaded
-	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
-		// A session that reads more holds its rows, so there is no page to tell before them.
-		v.firstPage = resources.First == viewdata.FirstPage && interest.part == nil
-	}
 	v.part = interest.part
 	cursor := rand.Text()
 	v.cursors.Current = cursor
@@ -1317,10 +1313,6 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 	v.syncParent = trace.SpanContextFromContext(ctx)
 	v.mu.Unlock()
 	v.awaitListener = false
-	if v.firstPage && !s.hasSnapshot {
-		v.firstPage, v.waitingPage = false, true
-		v.offerPageLocked()
-	}
 	v.syncLocked("resync")
 	// Sync may successfully queue a failed snapshot. Report that status
 	// without changing the RPC result or retrying the read.

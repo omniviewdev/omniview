@@ -589,7 +589,9 @@ func (l *ownTypes) pending(kinds []string) []Indexing {
 
 // joinAsks is the join of a subject's keys with the index as it is now, from which the asks of a set are answered; it reports that something moved during it (see [Hub.joinEnds]).
 func (h *Hub) joinAsks(contributor invocation.Principal, set *answerSet, of *subjectKeys) (askJoin, bool) {
-	ends, moved := h.joinEnds(of, strongFirst(h.links.Rules()), func(far links.Resource) bool {
+	// The rules of the subject's connection and the contributor's own, never of every plugin (see [LinkSource.RulesFor]).
+	rules := h.links.RulesFor(append(h.contributorKeys(contributor), access.Key{Plugin: of.self.Plugin, Connection: of.self.Connection}))
+	ends, moved := h.joinEnds(of, strongFirst(rules), func(far links.Resource) bool {
 		return ContributorMayRead(contributor.Plugin(), far.Plugin, far.Type) && slices.Contains(set.kinds, far.Type)
 	})
 	return askJoin{

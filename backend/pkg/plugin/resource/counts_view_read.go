@@ -80,7 +80,7 @@ func (r *countsViewReader) count(ctx context.Context, q countsQuestion) (viewdat
 func (sc *sourceCoordinator) countSessions(r *countsViewReader, q countsQuestion) []*sourceSession {
 	var want sourceCover
 	want.pluginID, want.audience, want.generation = r.binding.Plugin, r.audience, q.admission.generation
-	want.binding.Descriptor, want.target = q.catalog.Types[0], q.target
+	want.binding.Descriptor, want.target, want.names = q.catalog.Types[0], q.target, true
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	var found []*sourceSession
@@ -88,8 +88,6 @@ func (sc *sourceCoordinator) countSessions(r *countsViewReader, q countsQuestion
 		if s.object != nil || s.pluginID != want.pluginID || s.audience.String() != want.audience.String() || s.pluginGeneration != want.generation {
 			continue
 		}
-		// How a record is written does not change how many there are.
-		want.target.Representation = s.target.Representation
 		binding, ok := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 		if !ok || binding.Epoch != q.admission.epoch || !want.fits(s.target) {
 			continue

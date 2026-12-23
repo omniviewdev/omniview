@@ -259,14 +259,13 @@ func containsNull(raw []byte, statement bool) bool {
 
 func (r *reader) resources() Binding {
 	var b ResourcesBinding
-	b.Updates, b.First = UpdatesIfSupported, FirstNone
+	b.Updates = UpdatesIfSupported
 	readText(r, "plugin", &b.Plugin)
 	readText(r, "connection", &b.Connection)
 	readText(r, "type", &b.Type)
 	r.value(memberScope, &b.Scope)
 	readText(r, "representation", &b.Representation)
 	readText(r, "updates", &b.Updates)
-	readText(r, "first", &b.First)
 	if len(b.Scope) == 0 {
 		b.Scope = nil
 	}
@@ -345,11 +344,6 @@ func (b ResourcesBinding) validate() error {
 	case UpdatesIfSupported, UpdatesNone:
 	default:
 		return refuse("updates", "must be one of "+string(UpdatesIfSupported)+", "+string(UpdatesNone))
-	}
-	switch b.First {
-	case FirstNone, FirstPage:
-	default:
-		return refuse("first", "must be one of "+string(FirstNone)+", "+string(FirstPage))
 	}
 	return nil
 }

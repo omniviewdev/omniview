@@ -118,8 +118,8 @@ export interface ViewDataEvent {
   viewId: string;
   viewGeneration: string;
   sequence: string;
-  /** `page` is the early first page of a view that asked for one: the first rows of the source, told once before the view's first snapshot, which replaces them whole. */
-  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'counts' | 'answer' | 'delta' | 'page';
+  /** A `snapshot` that carries a status holds rows of a source that is still read: some of the list, until the `snapshotEnd` of the same generation. */
+  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'counts' | 'answer' | 'delta';
   records?: ViewDataRecord[];
   upserts?: ViewDataRecord[];
   /** The route and the target label that every record of the view shares, told once with the event that ends a snapshot. */

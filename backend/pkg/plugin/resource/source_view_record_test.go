@@ -432,7 +432,7 @@ func TestTheSizeThatTheDeliveryCountsForARecordIsNeverLessThanTheRecordItTells(t
 			rig.ctrl.sources.mu.Lock()
 			v := rig.ctrl.sources.views[reader]
 			rig.ctrl.sources.mu.Unlock()
-			estimate, ok := v.sourceViewRecordSize(rig.sessionOf(facts).members[told.AddressKey], told.Record.Representation, 1<<30, false)
+			estimate, ok := v.sourceViewRecordSize(rig.sessionOf(facts).members[told.AddressKey], told.Record.Representation, 1<<30)
 			require.True(t, ok)
 			require.GreaterOrEqual(t, estimate, len(encoded), "a record is never told at a size that the delivery has not counted")
 		}

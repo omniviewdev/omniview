@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 32,
+  "revision": 33,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:de2319d98080d57e2619ba6ab5956d7d002c47c430b8646f63704a2a8815fd86",
+  "digest": "sha256:970ee2ad9b12be1fce03a6c773fc3a9576911b91d1af69b6b803072198ecb438",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -2000,10 +2000,6 @@
     {
       "key": "member:Binding.connection",
       "since": 0
-    },
-    {
-      "key": "member:Binding.first",
-      "since": 3
     },
     {
       "key": "member:Binding.handle",
@@ -7508,10 +7504,6 @@
     {
       "key": "member:ResourcesBinding.connection",
       "since": 0
-    },
-    {
-      "key": "member:ResourcesBinding.first",
-      "since": 3
     },
     {
       "key": "member:ResourcesBinding.plugin",

@@ -91,6 +91,8 @@ type Check struct {
 	Params map[string]json.RawMessage `json:"params,omitempty"`
 	// Refusals say why a check does not run on the connection though it may be on.
 	Refusals []string `json:"refusals,omitempty"`
+	// Docs is the Markdown of the plugin that explains the check, on ListChecks and Explain: draw it as inert text.
+	Docs string `json:"docs,omitempty"`
 }
 
 // Explanation is a finding and the check it came from.
@@ -103,6 +105,17 @@ type Explanation struct {
 // ChecksAnswer are the checks of the plugin of a connection.
 type ChecksAnswer struct {
 	Checks []Check `json:"checks"`
+	// NotLoaded are the checks and packs of the plugin that were refused.
+	NotLoaded []NotLoaded `json:"notLoaded"`
+	// Unreadable says the settings of the connection cannot be read: it is off until they are reset.
+	Unreadable bool `json:"unreadable"`
+}
+
+// NotLoaded is a check of the plugin, or a whole pack, that was not loaded.
+type NotLoaded struct {
+	Check   string `json:"check"`
+	Field   string `json:"field"`
+	Message string `json:"message"`
 }
 
 // TypeCoverage is a type that checks read and that is not fully read.

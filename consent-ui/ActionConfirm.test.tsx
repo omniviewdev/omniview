@@ -1224,7 +1224,7 @@ describe('the next window for a question that names its subject', () => {
     expect(row('Check version')).toHaveTextContent('1.2.0');
     expect(row('Finding')).toHaveTextContent('finding-1');
     expect(row('Fix')).toHaveTextContent('scale-up');
-    expect(row('Evidence hash')).toHaveTextContent('9f2c0d');
+    expect(row('Offer')).toHaveTextContent('9f2c0d');
     expect(details.queryByText('Rolls back run')).toBeNull();
   });
 
@@ -1235,7 +1235,7 @@ describe('the next window for a question that names its subject', () => {
     expect(details.getByText('Origin', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Rollback');
     expect(details.getByText('Rolls back run', { selector: 'dt' }).nextElementSibling).toHaveTextContent('run-9');
     expect(details.queryByText('Check version')).toBeNull();
-    expect(details.queryByText('Evidence hash')).toBeNull();
+    expect(details.queryByText('Offer')).toBeNull();
   });
 
   it('gives the current window the same rows, and no why block', async () => {

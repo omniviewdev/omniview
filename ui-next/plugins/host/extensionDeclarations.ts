@@ -1,4 +1,4 @@
-import type { ExtensionEdge } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { ExtensionEdge, OutletTests } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { line } from '../../shell/core/notices/text';
 import type { ExtensionHostPoint, ExtensionOffer, ExtensionPoint, PreparedEdge, PreparedSource } from './extensionContract';
@@ -13,9 +13,26 @@ export type PointKind = (ExtensionPoint | ExtensionHostPoint)['kind'];
 /** The plugin in a qualified ID: `<plugin>/<point>` or `<plugin>/<offer>`. */
 export const pluginOf = (qualified: string): string => qualified.slice(0, qualified.indexOf('/'));
 
+type Condition = NonNullable<ExtensionEdge['when']>[number];
+
+// The words of a test of what an outlet is at come with its rules, which a manifest that has one was decoded with.
+const testOf = (test: Condition, rules: OutletTests | undefined): string => {
+  if (test.linked !== undefined) {
+    return `linked to ${test.linked}`;
+  }
+
+  if (test.field !== undefined) {
+    return 'includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`;
+  }
+
+  return rules!.wordsOf(test);
+};
+
+/** Whether a condition asks of a resource or a connection what the window has no answer for yet: an offer with one is drawn nowhere. */
+export const unanswered = (when: ExtensionEdge['when']): boolean => !!when?.some((test) => test.field === undefined && test.linked === undefined);
+
 /** What decides whether an offer applies, as a person reads it (`kind equals Thing and manager equals tools`); empty for an offer that applies wherever its point is placed. */
-export const whenOf = (when: ExtensionEdge['when']): string =>
-  line((when ?? []).map((test) => (test.linked !== undefined ? `linked to ${test.linked}` : 'includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`)).join(' and '), 256);
+export const whenOf = (when: ExtensionEdge['when'], rules?: OutletTests): string => line((when ?? []).map((test) => testOf(test, rules)).join(' and '), 256);
 
 type ActionKind = NonNullable<Extract<PreparedEdge['offer'], { readonly kind: 'menu' | 'item' }>['action']>['kind'];
 
@@ -108,7 +125,7 @@ export function declaredPoints(prepared: PreparedSource): readonly DeclaredPoint
 }
 
 export function contributedOffers(prepared: PreparedSource): readonly ContributedOffer[] {
-  return prepared.edges.map(({ name, offer, edge }) => {
+  return prepared.edges.map(({ name, offer, edge, when }) => {
     const action = actionOf(offer);
     return {
       key: `${edge.target}|${name}`,
@@ -119,7 +136,7 @@ export function contributedOffers(prepared: PreparedSource): readonly Contribute
       target: edge.target,
       requests: [...offer.requests].sort(),
       ...(linkedOfferOf(offer) ? { linked: [...linkedOfferOf(offer)!.kinds].sort().map(kind => line(kind, 256)) } : {}),
-      when: whenOf(edge.when),
+      when,
     };
   });
 }

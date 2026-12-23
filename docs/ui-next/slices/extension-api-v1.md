@@ -156,7 +156,21 @@ export { Detail as detail };
 
 The same three states apply to a sidebar point's facts, which the owner's hook `useOutletContext` answers: an object is known; `undefined` is *not known yet* (the host keeps what it last knew, lists no entry that has a condition before the first object, and shows a restored view as loading, not unavailable); a hook that throws or suspends, or none, is *no facts* (every condition fails; an entry with none is listed). Unknown is never true.
 
-**Conditions.** A target is a point reference, or `{ point, when }` on every kind of offer. `when` is a conjunction of 1 to 4 tests, each field once, every field both declared by the point and requested by the offer. A string or number fact is tested with `equals` (a finite number, or a string of at most 256 units). A list fact is tested with `includes`: one string of at most 256 units that the list holds as a member, exactly. `equals` on a list and `includes` on a scalar are refused at build, with the offer and the field named. No regex, label selector, disjunction or callback. A non-match is **no item**, not a disabled one: nothing reveals that a condition would have matched. Only this binding is affected; conditions are checked again on selection.
+**Conditions.** A target is a point reference, or `{ point, when }` on every kind of offer. `when` is a conjunction of 1 to 4 tests, each field once, every field both declared by the point and requested by the offer (a test of the resource or the connection, below, names no field). A string or number fact is tested with `equals` (a finite number, or a string of at most 256 units). A list fact is tested with `includes`: one string of at most 256 units that the list holds as a member, exactly. `equals` on a list and `includes` on a scalar are refused at build, with the offer and the field named. No regex, label selector, disjunction or callback (a list of selectors is the one "any of"). A non-match is **no item**, not a disabled one: nothing reveals that a condition would have matched. Only this binding is affected; conditions are checked again on selection.
+
+**Tests of the resource and the connection.** Beside facts and links, a condition may test what its outlet is at. They need no `requests`, hand the offer nothing, and count among the four tests.
+
+| Test | Holds when | At which points |
+| --- | --- | --- |
+| `{ type: selector or list }` | the resource of the point is of a type that matches | those at a resource: the status bar and the top bar |
+| `{ label: key }`, `{ label: key, equals: value }` | the resource has the label, or has it with the value | the same |
+| `{ serves: selector or list }` | the connection the point is read in has a type that matches | every point read in a connection, those that plugins declare too |
+
+A selector is `{ provider, type }`: one provider, with no wildcard, and a type that is exact, `<prefix>/*` (every type that begins with the prefix and a slash) or `*`, compared byte for byte. A list is 1 to 16 selectors of one provider and holds where one does; `types(selector)` names a selector once for several tests. `type` and `serves` come at most once in a condition, and each label once. The packager and both decoders refuse a test where it can never hold, such as `type` at a point a plugin declares. The manifest writes the selectors as a list.
+
+The host answers none of these yet: an offer with one is drawn nowhere and the Extensions page lists it as waiting.
+
+**A host from before these tests** does not know them and refuses the whole `extensions.v2.json` of a plugin that uses one: all of its offers and points, and with the points the offers of other plugins at them. So a plugin that must still run on such a host uses none.
 
 **Compatibility.** The SDK path `/v2` and the manifest's `schemaVersion: 2` are the contract generation; the protocol major (`id@1`) is the meaning. Input keys, optionality, result shapes, units and kind are immutable for a major: change one by publishing a new major and a new point if both must coexist. A contributor built against another definition of the same protocol ID than the owner now declares is refused for that one binding and no other, with a sentence that names both sides.
 
