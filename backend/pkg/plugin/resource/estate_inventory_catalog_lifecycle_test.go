@@ -40,14 +40,10 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 				if revision == "new-revision" {
 					present.Revision, withdrawn.Revision, removed.Revision = "added", "withdrawn", "removed"
 				}
-				var offered, visible atomic.Pointer[resourcev2.Catalog]
+				var offered atomic.Pointer[resourcev2.Catalog]
 				offered.Store(&empty)
-				visible.Store(&empty)
-				provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-					if req.Refresh {
-						visible.Store(offered.Load())
-					}
-					return *visible.Load(), nil
+				provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+					return *offered.Load(), nil
 				})
 				provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 					return estateTestPage(req, name, nil), nil
@@ -90,6 +86,39 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestEstateInventoryAsksAProviderThatDoesNotWatchToDiscover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider := estateTestProvider(t, "route")
+		var served, offered atomic.Pointer[resourcev2.Catalog]
+		present := canonicalTestCatalog(estateTestPlugin, "dynamic::Widget")
+		empty := present
+		empty.Types = nil
+		present.Revision = "added"
+		served.Store(&empty)
+		offered.Store(&empty)
+		provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			if req.Refresh {
+				served.Store(offered.Load())
+			}
+			return *served.Load(), nil
+		})
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			return estateTestPage(req, "found", nil), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		inv := ctrl.ConfigureEstateInventory(nil)
+		defer inv.Close()
+		window, _ := estateSharedWindow(t, inv)
+		synctest.Wait()
+		offered.Store(&present)
+		time.Sleep(estateInventoryDiscoveryInterval - time.Second)
+		require.Zero(t, inv.Report().Pages)
+		time.Sleep(estateInventoryCatalogInterval + 2*time.Second)
+		synctest.Wait()
+		require.True(t, estateSharedFinds(t, ctrl, window, "found"))
+	})
 }
 
 func TestEstateInventoryUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing.T) {
@@ -169,8 +198,10 @@ func unfingerprintedCursorCatalog(provider *mockProvider, kept, revoked string, 
 	} else {
 		withdrawn = catalogWithoutInventoryGet(catalog, 1)
 	}
-	provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-		if req.Refresh {
+	var reads atomic.Int32
+	provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		// The window reads the catalog to plan, and then at each check.
+		if call, _ := invocation.FromContext(ctx); call.Principal().Kind() == invocation.KindWindow && call.Operation() == "resource.Catalog" && reads.Add(1) > 1 {
 			checked.Store(true)
 		}
 		if checked.Load() {
@@ -275,17 +306,17 @@ func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {
 		require.NoError(t, err)
 		synctest.Wait()
 		require.Zero(t, refreshes.Load(), "initial planning should reuse the start's catalog")
-		time.Sleep(estateInventoryCatalogInterval + 3*DefaultEstateInventoryPagePace)
+		time.Sleep(estateInventoryDiscoveryInterval + estateInventoryCatalogInterval)
 		synctest.Wait()
 		require.EqualValues(t, 1, refreshes.Load(), "two windows should share one rediscovery")
 		require.Zero(t, refused.Load())
 		require.Zero(t, stopped.Load())
 		first()
-		time.Sleep(estateInventoryCatalogInterval)
+		time.Sleep(estateInventoryDiscoveryInterval + estateInventoryCatalogInterval)
 		synctest.Wait()
 		require.EqualValues(t, 2, refreshes.Load(), "the remaining window should still rediscover")
 		second()
-		time.Sleep(2 * estateInventoryCatalogInterval)
+		time.Sleep(2 * estateInventoryDiscoveryInterval)
 		require.EqualValues(t, 2, refreshes.Load(), "last detach must stop rediscovery")
 	})
 }
@@ -329,7 +360,7 @@ func TestEstateInventoryCatalogRefreshCannotOverwriteNewerObservation(t *testing
 		require.NoError(t, err)
 		select {
 		case <-entered:
-		case <-time.After(estateInventoryCatalogInterval + time.Second):
+		case <-time.After(estateInventoryDiscoveryInterval + estateInventoryCatalogInterval):
 			t.Fatal("periodic catalog refresh did not start")
 		}
 		route := resourcev2.AccessRoute{Connection: "route"}
