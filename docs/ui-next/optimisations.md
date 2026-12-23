@@ -1123,7 +1123,7 @@ One entry per requirement, grouped by area. "Rows" names the register rows that 
 |---|---|---|---|---|
 | MNR-E1 | The first-screen chunk holds 0 bytes of Monaco (today 22.8% of the entry's characters); the editor loads on first mount | HSH-2, HSH-4 | G-new: build check on the `ui-next` entry | editor, 1a.11 |
 | MNR-E2 | 0 workers at app start; one worker per language label on the first model; 0 CDN and 0 blob workers; schema requests off | HSH-4, LIB-22 | G-new: a `Worker` spy | editor |
-| MNR-E3 | A schema is requested only by a mounted editor; registrations in one tick make one engine update; opening a list makes 0 schema calls | HSH-5, HSH-6, K8U-39, LIB-26 | G-existing: `host:ui/providers/monaco/schemaRegistry.spec.ts:139`, `host:ui/providers/monaco/useSchemaRegistration.test.tsx:218`. G-new: 0 `ResolveEditorSchema` calls on navigation | editor |
+| MNR-E3 | A schema is requested only by a mounted editor; registrations in one tick make one engine update; no schema read blocks a list: its open starts at most one, beside it, and no row waits | HSH-5, HSH-6, K8U-39, LIB-26 | G-existing: `host:ui/providers/monaco/schemaRegistry.spec.ts:139`, `host:ui/providers/monaco/useSchemaRegistration.test.tsx:218`. G-new: 0 `ResolveEditorSchema` calls on navigation | editor |
 | MNR-E4 | One model per URI; detach, then dispose; 40 open and close cycles leave 0 models | LIB-23 | G-existing (port): both library tests mock Monaco. G-new: `getModels().length === 0` after 40 cycles | editor |
 | MNR-E5 | Minimap, quick suggestions and validation decorations off by default; one `create` per mount; theme defined on a theme change only | LIB-24, LIB-25 | G-new: create-call and `defineTheme` counts | editor |
 

@@ -221,6 +221,30 @@ func TestAReadWhoseEntryWentUnderItIsRefused(t *testing.T) {
 	}
 }
 
+// Two reads that began cold are not one another's: the entry the first began with went with the reset, and the second made
+// its own. The first records nothing into it.
+func TestAColdReadRecordsNothingIntoAnEntryMadeAfterItsOwnWent(t *testing.T) {
+	for name, kinds := range map[string]struct{ first, second readKind }{
+		"observe, then observe": {first: observing, second: observing},
+		"observe, then plan":    {first: observing, second: planning},
+		"plan, then observe":    {first: planning, second: observing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newRuleRig(t)
+			endFirst := rig.hold(kinds.first)
+			_, _, err := rig.hub.ObserveActions(rig.ctx, pipelineGuardPlugin, rig.route, rig.resetting)
+			requirePipelineCode(t, err, actionResetRequired)
+			endSecond := rig.hold(kinds.second)
+
+			requireReset(t, endFirst(rig.says(0)))
+			require.False(t, rig.holdsEvidence())
+
+			require.NoError(t, endSecond(rig.says()))
+			require.True(t, rig.holdsEvidence())
+		})
+	}
+}
+
 // Rule 3. A recording read that saw the entry's revision when it began, and finds it there still, advances it.
 func TestARecordingReadAdvancesTheEntryItBeganWith(t *testing.T) {
 	for name, kind := range map[string]readKind{"observe": observing, "plan": planning} {

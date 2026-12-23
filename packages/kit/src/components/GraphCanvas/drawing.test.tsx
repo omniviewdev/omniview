@@ -4,6 +4,7 @@ import { useDrawing, type Drawing } from './drawing';
 import type { GraphSize } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import type { GraphLayout } from './layout';
+import { newPatience } from './patientSetter';
 import type { CanvasEdge, CanvasNode, GraphCanvasReady } from './types';
 
 const WIDE: GraphSize = { width: 800, height: 500 };
@@ -29,7 +30,7 @@ type Shown = { readonly size: GraphSize; readonly laid: Drawing | undefined };
 /** What the canvas does: it hands the drawing it showed last back to the next observation. */
 function mount(size: GraphSize) {
   const start: Shown = { size, laid: undefined };
-  const hook = renderHook((input: Shown) => useDrawing(canvas, input.size, undefined, input.laid, undefined), { initialProps: start });
+  const hook = renderHook((input: Shown) => useDrawing(canvas, input.size, undefined, input.laid, undefined, newPatience()), { initialProps: start });
   hook.rerender({ size, laid: hook.result.current.drawing });
   return {
     current: () => hook.result.current,
@@ -55,7 +56,7 @@ describe('Bundled lines in a live flow', () => {
     ['dimming', { dimmed: true }],
   ])('draws a line apart from its bundle when its %s changes, and in it again when it changes back', (_look, change) => {
     const start: Seen = { canvas: shown([parallel('a'), parallel('b')]), laid: undefined };
-    const hook = renderHook((seen: Seen) => useDrawing(seen.canvas, WIDE, undefined, seen.laid, undefined), { initialProps: start });
+    const hook = renderHook((seen: Seen) => useDrawing(seen.canvas, WIDE, undefined, seen.laid, undefined, newPatience()), { initialProps: start });
     const show = (edges: readonly CanvasEdge[]) => {
       hook.rerender({ canvas: shown(edges), laid: hook.result.current.drawing });
     };

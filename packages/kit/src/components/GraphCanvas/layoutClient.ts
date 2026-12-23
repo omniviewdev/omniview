@@ -1,5 +1,6 @@
 import type { GraphLayout } from './layout';
-import { restoreLayout, restoreShaped, runJob, wireShape, type EngineJob, type FromWorker, type JobResult, type ShapeJob, type ToWorker, type WireJob, type WireLayout } from './layoutJob';
+import { keepWords, restoreLayout, restoreShaped, runJob, wireOriginals, wordsOfJob, type EngineJob, type FromWorker, type JobResult, type LayoutJob, type ShapeJob, type ToWorker, type WireLayout, type WirePart } from './layoutJob';
+import { nextTask } from './nextTask';
 import type { ShapedGraph } from './shape';
 
 /** What the client needs of a `Worker`; a test passes a fake. */
@@ -25,12 +26,16 @@ type Entry = LayoutAnswer & { readonly job: EngineJob; readonly channel: Channel
 
 type Channel = LayoutChannel & { sent: Entry | undefined; waiting: Entry | undefined };
 
+/** The time the page writes a shaping's originals for before it lets input and paint go first. */
+const WRITE_MS = 4;
+
 /**
  * Lays out flows in a worker (see DECISIONS.md, "A flow is laid out in a worker"). The worker keeps each layout it made or was sent under a token, so a
  * seed crosses once; the page drops the token when it lets the layout go. A worker that cannot start or fails turns every request into the same call on
- * the page's thread, from the objects the client still holds.
+ * the page's thread, from the objects the client still holds. `later` runs its argument in a task of its own, and `now` is the clock that says when to: a test
+ * passes its own.
  */
-export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
+export function createLayoutEngine(spawn: () => LayoutWorker, later: (work: () => void) => void = nextTask, now: () => number = () => performance.now()): LayoutEngine {
   const tokens = new WeakMap<GraphLayout, number>();
   // The layout the worker holds with these ranks. A layout relabelled on the page keeps them, and crosses as what the relabelling changed.
   const bases = new WeakMap<NonNullable<GraphLayout['flow']>, number>();
@@ -38,14 +43,13 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
   let next = 1;
   let worker: LayoutWorker | undefined;
   let broken = false;
+  // A worker that failed holds nothing to drop.
   const post = (message: ToWorker) => {
-    worker!.postMessage(message);
+    worker?.postMessage(message);
   };
 
   const registry = new FinalizationRegistry<number>((token) => {
-    if (!broken) {
-      post({ type: 'drop', tokens: [token] });
-    }
+    post({ type: 'drop', tokens: [token] });
   });
 
   const hold = (layout: GraphLayout, token: number) => {
@@ -103,38 +107,44 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
     }
   };
 
+  const receive = (entry: Entry, data: FromWorker) => {
+    if (data.type === 'failed') {
+      // The engine's error as the worker threw it: its name, message and stack.
+      const error = new Error(data.message);
+      error.name = data.name;
+      if (data.stack !== undefined) {
+        error.stack = data.stack;
+      }
+
+      settle(entry, { error });
+    } else if (data.type === 'shaped') {
+      const { job } = entry;
+      // A request for a shape is what a shape answers.
+      settle(entry, { result: restoreShaped(data.shaped, (job as ShapeJob).input) });
+    } else if (entry.cancelled) {
+      post({ type: 'drop', tokens: [data.id] });
+      settle(entry);
+    } else {
+      const job = entry.job as LayoutJob;
+      const layout = restoreLayout(data.layout, job.op === 'tidy' ? job.previous : job.seed);
+      keepWords(layout, wordsOfJob(job, data.words));
+      hold(layout, data.id);
+      settle(entry, { result: layout });
+    }
+  };
+
   const start = (): LayoutWorker | undefined => {
     if (worker === undefined && !broken) {
       try {
         const started = spawn();
         started.onmessage = ({ data }) => {
           const entry = sent.get(data.id);
-          if (entry === undefined) {
-            return;
-          }
-
-          sent.delete(data.id);
-          if (data.type === 'failed') {
-            // The engine's error as the worker threw it: its name, message and stack.
-            const error = new Error(data.message);
-            error.name = data.name;
-            if (data.stack !== undefined) {
-              error.stack = data.stack;
-            }
-
-            settle(entry, { error });
-          } else if (data.type === 'shaped') {
-            const { job } = entry;
-            // A request for a shape is what a shape answers.
-            settle(entry, { result: restoreShaped(data.shaped, (job as ShapeJob).input) });
-          } else if (entry.cancelled) {
-            post({ type: 'drop', tokens: [data.id] });
-            settle(entry);
-          } else {
-            const { job } = entry;
-            const layout = restoreLayout(data.layout, job.op === 'tidy' ? job.previous : job.op === 'layout' ? job.seed : undefined);
-            hold(layout, data.id);
-            settle(entry, { result: layout });
+          if (entry !== undefined) {
+            sent.delete(data.id);
+            // Reading the message is a task's work by itself, and so is what the canvas makes of it.
+            later(() => {
+              receive(entry, data);
+            });
           }
         };
 
@@ -170,11 +180,42 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
 
     const id = next++;
     const { job } = entry;
-    const message: WireJob = job.op === 'shape' ? wireShape(job) : job.op === 'tidy'
-      ? { op: 'tidy', model: job.model, flow: job.flow, previous: wire(job.previous) }
-      : { op: 'layout', model: job.model, steps: job.steps, flow: job.flow, seed: job.seed === undefined ? undefined : wire(job.seed) };
     sent.set(id, entry);
-    post({ type: 'run', id, job: message });
+    if (job.op === 'shape') {
+      sendShape(id, entry, job, wireOriginals(job.input));
+    } else {
+      post({ type: 'run', id, job: job.op === 'tidy'
+        ? { op: 'tidy', model: job.model, flow: job.flow, previous: wire(job.previous), slots: job.slots }
+        : { op: 'layout', model: job.model, steps: job.steps, flow: job.flow, seed: job.seed === undefined ? undefined : wire(job.seed), slots: job.slots } });
+    }
+  }
+
+  /** Writes the originals for `WRITE_MS` in each task. A worker that fails meanwhile has taken the entry back (`fallBack`), and a cancelled request is not finished. */
+  function sendShape(id: number, entry: Entry, job: ShapeJob, parts: Iterator<WirePart, void>): void {
+    if (sent.get(id) !== entry) {
+      return;
+    }
+
+    if (entry.cancelled) {
+      sent.delete(id);
+      post({ type: 'drop', tokens: [id] });
+      settle(entry);
+      return;
+    }
+
+    const start = now();
+    for (let part = parts.next(); part.done !== true; part = parts.next()) {
+      post({ type: 'part', id, part: part.value });
+      if (now() - start >= WRITE_MS) {
+        later(() => {
+          sendShape(id, entry, job, parts);
+        });
+        return;
+      }
+    }
+
+    const { nodes: _nodes, edges: _edges, ...rest } = job.input;
+    post({ type: 'run', id, job: { op: 'shape', rest } });
   }
 
   return {

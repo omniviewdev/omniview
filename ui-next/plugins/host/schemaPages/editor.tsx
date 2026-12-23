@@ -53,6 +53,8 @@ export function useObjectEditor(): ObjectEditor {
 
 export function ObjectEditorHold({ children }: { readonly children: ReactNode }) {
   const [live, setLive] = useState<LiveObject>();
+  // The type as the page last read it: what the draft is drawn by while the page is away.
+  const [seen, setSeen] = useState<ResourceType>();
   const [editing, setEditing] = useState<EditTarget>();
   const [came, setCame] = useState<Came>();
   const [released, setReleased] = useState(false);
@@ -73,7 +75,12 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
       setReleased(false);
       setEditing(target);
     },
-    read: setLive,
+    read: (next) => {
+      setLive(next);
+      if (next !== undefined) {
+        setSeen(next.type);
+      }
+    },
   }), [sentence, held, live]);
 
   return (
@@ -86,7 +93,7 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
             plugin={editing.plugin}
             connection={editing.connection}
             name={editing.name}
-            type={live?.type ?? editing.type}
+            type={live?.type ?? seen ?? editing.type}
             base={editing.base}
             latest={live?.record}
             gone={live?.gone ?? false}

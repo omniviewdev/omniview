@@ -215,7 +215,8 @@ function configMapCatalogEvidence(page) {
     if (!reply.ok() || new URL(reply.url()).pathname !== '/wails/runtime' || reply.request().method() !== 'POST') return;
     const call = reply.request().postDataJSON()?.args;
     if (call?.args?.[0] !== 'kubernetes' || (call.methodID !== 1024282280 && !call.methodName?.endsWith('.Catalog'))) return;
-    void reply.json().then(({ types }) => {
+    void reply.json().then(({ catalog }) => {
+      const types = catalog?.types;
       if (!Array.isArray(types)) return;
       const type = types.find((entry) => entry.type === existing.type);
       observed = {

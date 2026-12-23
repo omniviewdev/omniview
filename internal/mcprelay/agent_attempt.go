@@ -187,7 +187,7 @@ func agentReplyOutcome(code string, dispatched bool) sdkaction.Outcome {
 		if !dispatched {
 			return sdkaction.OutcomeDenied
 		}
-	case "INTERNAL", codeTimeout, "UNAVAILABLE":
+	case "INTERNAL", codeTimeout, codeUnavailable:
 		if dispatched {
 			return sdkaction.OutcomeUnknown
 		}

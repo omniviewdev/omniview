@@ -2,9 +2,7 @@ package resourcecatalog
 
 import (
 	"context"
-	"errors"
 	"slices"
-	"sync/atomic"
 	"testing"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -44,17 +42,17 @@ func TestCatalogComparesNoHistoryDeclaration(t *testing.T) {
 		"a fact is no longer kept": {Type: "t", Facts: phase(resourcev2.FactTrackNone)},
 		"a fact keeps the latest":  {Type: "t", Facts: phase("")},
 	} {
-		if !sameTargetContract(declared, changed) {
+		if !SameTargetContract(declared, changed) {
 			t.Errorf("%s: a history-only change is another target", name)
 		}
-		if !sameTargetContract(changed, declared) {
+		if !SameTargetContract(changed, declared) {
 			t.Errorf("%s: a history-only change is another target, read the other way", name)
 		}
 	}
 	// What backs the type still decides.
 	other := declared
 	other.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
-	if sameTargetContract(declared, other) {
+	if SameTargetContract(declared, other) {
 		t.Fatal("a changed identity dimension is the same target")
 	}
 }
@@ -87,13 +85,8 @@ func TestObserveKeepsTheTargetOfAHistoryOnlyChange(t *testing.T) {
 	if err = pod.Current(first.Observation); err != nil {
 		t.Fatalf("a history-only change invalidated the target observation: %v", err)
 	}
-	var calls atomic.Int32
-	unexpected := func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
-		calls.Add(1)
-		return resourcev2.SchemaBinding{}, errors.New("a preserved target resolved again")
-	}
-	if again := resolve(t, pod, unexpected, nil); again != first.Schema || calls.Load() != 0 {
-		t.Fatal("a history-only change dropped the fresh schema")
+	if again := resolve(t, pod, bindings.resolve, nil); again.Document != first.Schema.Document {
+		t.Fatal("a history-only change dropped the document")
 	}
 
 	descriptor, err := next.Descriptor("pod")

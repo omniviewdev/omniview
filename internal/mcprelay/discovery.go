@@ -117,7 +117,7 @@ func (r *Relay) readConnections(ctx context.Context, inventory *toolcatalog.Inve
 		return
 	}
 	switch apperror.ForResource(err, "").Code {
-	case codeTimeout, "UNAVAILABLE", "CONNECTION_ERROR", "PROVIDER_ERROR":
+	case codeTimeout, codeUnavailable, "CONNECTION_ERROR", "PROVIDER_ERROR":
 		inventory.Transient = true
 	}
 }

@@ -3190,6 +3190,7 @@ export interface ResourceCapability {
     guarantee?: string;
     // (undocumented)
     operation: Operation;
+    patch?: boolean;
     // (undocumented)
     scope: QueryScope;
 }
@@ -3264,6 +3265,7 @@ export interface ResourceType {
     representations: readonly Representation[];
     // (undocumented)
     type: string;
+    writeOnly?: WriteOnlyValues;
 }
 
 // @public
@@ -3575,6 +3577,16 @@ export interface SourcePage {
 // @public (undocumented)
 export type SourceSessionState = 'opening' | 'snapshotting' | 'following' | 'finished' | 'resetRequired' | 'failed' | 'closed';
 
+// @public
+export interface StatusCondition {
+    // (undocumented)
+    false?: string;
+    // (undocumented)
+    true?: string;
+    // (undocumented)
+    type: string;
+}
+
 // @public (undocumented)
 export interface TableMetricObservation {
     // (undocumented)
@@ -3638,6 +3650,7 @@ export interface TypePresentation {
     group?: string;
     list?: 'none';
     readOnlyPaths?: readonly FieldPath[];
+    statusConditions?: readonly StatusCondition[];
     // (undocumented)
     statusField?: FieldPath;
     statusRoles?: {
@@ -4090,6 +4103,22 @@ export type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'p
 
 // @public
 export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>, ghost: SceneGhost<Resource>, words: SceneWords): Scene<Resource>;
+
+// @public
+export interface WriteOnlyStep {
+    Except?: readonly string[];
+    // (undocumented)
+    Kind: 'field' | 'mapValue' | 'item';
+    // (undocumented)
+    Name?: string;
+}
+
+// @public
+export interface WriteOnlyValues {
+    everything?: boolean;
+    // (undocumented)
+    paths?: readonly (readonly WriteOnlyStep[])[];
+}
 
 // Warnings were encountered during analysis:
 //

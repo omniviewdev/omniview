@@ -27,10 +27,10 @@ import (
 
 const (
 	defaultSourceMaxFrameBytes = resourcev2.MaxSourceFrameBytes
-	// Full managedFields measurements: the 16 largest observed Pods plus
-	// encoder scratch used ~195 MB of the 256 MiB transient pool; 32 used
-	// ~260 MB. This is headroom, not a guarantee for arbitrary observations.
-	defaultSourceMaxBatchItems = 16
+	// The SDK bounds a frame of several records by its bytes, not their count:
+	// 256 KiB of the densest observed Pods use half of the 256 MiB transient
+	// pool as changes, and less in a snapshot.
+	defaultSourceMaxBatchItems = resourcev2.MaxSourceBatchItems
 	maxSourceSessionMembers    = 65536
 	defaultSourceStagingBytes  = 128 << 20
 	maxSourceSessionBytes      = 256 << 20
@@ -339,7 +339,7 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	if err != nil {
 		return fail(err)
 	}
-	if captured := captureCatalogAdmission(opctx, generation); captured != admission {
+	if captured := captureCatalogAdmission(opctx, generation); captured != admission.catalogAdmission {
 		return fail(resourcev2.NewError("RESET_REQUIRED", "Source admission changed during catalog acquisition."))
 	}
 	authority, err := c.resolveAuthority(ctx, pluginID, target.Route, catalog, admission, target.Type)
@@ -1052,6 +1052,7 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataOpen)
 	var err error
 	defer func() { endSourceOpen(span, err) }()
+	caller := ctx
 	object, isObject := request.binding.(viewdata.ObjectBinding)
 	switch {
 	case isObject && request.point:
@@ -1078,6 +1079,10 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 		return viewdata.Opened{}, wireErr
 	}
 	opened, err = c.sources.finishOpen(ctx, opened)
+	if err == nil && !isObject {
+		// Beside the list, never before it: the columns a schema allows are no reason to hold a row.
+		c.readHintSchema(caller, pluginID, request.Target.Route, request.Target.Type)
+	}
 	return opened, err
 }
 

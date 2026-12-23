@@ -273,7 +273,7 @@ export function servePods(initial: Pod[]): PodsFixture {
     return result;
   };
   handleAll({
-    'resource/servicewrapper.Catalog': () => ({
+    'resource/servicewrapper.Catalog': () => ({ catalog: {
       provider, revision: 'bench-1', coverage,
       types: [{
         type, displayName: 'Pods',
@@ -285,7 +285,7 @@ export function servePods(initial: Pod[]): PodsFixture {
           { operation: 'sourceUpdates', scope: [{ dimension: 'namespace', match: 'any' }] },
         ],
       }],
-    }),
+    } }),
     'resource/servicewrapper.ResolveTarget': (_plugin: string, request: ResolveTargetRequest) => {
       if (request.type !== type) throw new Error(`Unsupported benchmark resource type: ${request.type}`);
       return {

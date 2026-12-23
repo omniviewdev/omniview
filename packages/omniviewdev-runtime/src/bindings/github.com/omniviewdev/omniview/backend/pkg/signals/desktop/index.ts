@@ -9,14 +9,20 @@ export {
 export {
     CatalogAnswer,
     Claim,
+    Facet,
+    FacetValue,
+    FacetValuesAnswer,
     Failure,
     NoData,
     QueryAnswer,
     ReadAnswer,
     Route,
+    SelectionAnswer,
     Session,
+    SessionSource,
     Signal,
     Source,
+    SourcesAnswer,
     Summary,
     Truncation
 } from "./models.js";

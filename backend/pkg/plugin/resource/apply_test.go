@@ -209,6 +209,32 @@ func TestApplyWithholdsWhatTheSchemaMarksPrivate(t *testing.T) {
 	requireNoSecret(t, f, preview)
 }
 
+// A write-only value is as withheld inside a list item or a map's value as it is as a field of its own: in the preview,
+// in the question, and in what an apply leaves behind.
+func TestApplyWithholdsWriteOnlyValuesInsideListsAndMaps(t *testing.T) {
+	f := newApplyFixture(t)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"replicas":{"type":"integer"},` +
+			`"accounts":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"code":{"type":"string","writeOnly":true}}}},` +
+			`"byName":{"type":"object","additionalProperties":{"type":"object","properties":{"phrase":{"type":"string","writeOnly":true}}}}}}`), nil
+	}
+	body := func(code, name string) (resourcev2.Value, resourcev2.Value) {
+		text := func(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
+		account := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": text(name), "code": text(code)}}
+		entry := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"phrase": text(code)}}
+		return resourcev2.Value{Kind: "list", List: []resourcev2.Value{account}}, resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"ops": entry}}
+	}
+	f.stored.Body.Map["accounts"], f.stored.Body.Map["byName"] = body(applySecret, "before")
+	accounts, byName := body(applySecretNew, "after")
+	input := f.request(t, "r1", map[string]resourcev2.Value{"accounts": accounts, "byName": byName})
+
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/byName/ops/phrase", Op: sdkaction.ChangeReplace})
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/accounts/0/code", Op: sdkaction.ChangeReplace})
+	requireNoSecret(t, f, preview)
+}
+
 // A credential the host's name rules know is withheld with no schema to say so: both rules, the projections' and the logs', apply to every member.
 func TestApplyWithholdsCredentialNamesWithNoSchema(t *testing.T) {
 	f := newApplyFixture(t)

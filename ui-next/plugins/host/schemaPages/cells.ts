@@ -68,5 +68,54 @@ export function cellAt(value: unknown, cell: ColumnHint['cell'], roles?: TypePre
   }
 }
 
+/** Whether the type says where the status of a record is. */
+export const hasStatus = (presentation: TypePresentation | undefined): boolean =>
+  presentation?.statusField !== undefined || (presentation?.conditionsField !== undefined && (presentation.statusConditions?.length ?? 0) > 0);
+
+/**
+ * The word the record's conditions give: the first listed type that the record has decides, by the word for its status, `True` or `False` in any case of letters. With no such word there is none, and no later type is tried.
+ */
+export function conditionWord(body: unknown, presentation: TypePresentation | undefined): string | undefined {
+  const listed = presentation?.statusConditions;
+  const hint = presentation?.conditionsField;
+  if (listed === undefined || hint === undefined) {
+    return undefined;
+  }
+
+  const conditions = valueAt(body, hint.path);
+  const items = own(conditions, 'kind') === 'list' ? own(conditions, 'value') : undefined;
+  if (!Array.isArray(items)) {
+    return undefined;
+  }
+
+  let first = listed.length;
+  let status: string | undefined;
+  for (const item of items as readonly unknown[]) {
+    const type = scalarText(valueAt(item, [hint.type]));
+    const at = listed.findIndex((entry) => entry.type === type);
+    if (at !== -1 && at < first) {
+      first = at;
+      status = scalarText(valueAt(item, [hint.status]))?.toLowerCase();
+      if (at === 0) {
+        break;
+      }
+    }
+  }
+
+  const word = status === 'true' ? listed[first]?.true : status === 'false' ? listed[first]?.false : undefined;
+  return word === '' ? undefined : word;
+}
+
+/** The status of a record: the word of a condition, or of the status field. */
+export function statusCell(body: unknown, presentation: TypePresentation | undefined): Cell | undefined {
+  const roles = presentation?.statusRoles;
+  const word = conditionWord(body, presentation);
+  if (word !== undefined) {
+    return cellAt({ kind: 'string', value: word }, 'status', roles);
+  }
+
+  return presentation?.statusField === undefined ? undefined : cellAt(valueAt(body, presentation.statusField), 'status', roles);
+}
+
 /** Whether the source read the whole of a record; a cut that a reader's projection made is beside the point. */
 export const readWhole = ({ record }: HostRecord): boolean => (record.coverage.projectedFrom ?? record.coverage.kind) === 'complete';

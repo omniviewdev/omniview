@@ -222,12 +222,12 @@ type controller struct {
 
 	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
 	presentationNotices sync.Map
-	// presented holds, for each route, type and window owner, what that window was served of the type's presentation,
-	// and holders, for each route, the windows that were served its catalog, by their owner. presentationMu guards
-	// both, and is taken after pluginsMu.
+	// hintRoutes holds what the host keeps of each route's hints (see routeHints). presentationMu guards it and is
+	// taken after pluginsMu. hintOrder orders the catalog reads and retirements that replace a route's record.
 	presentationMu sync.Mutex
-	presented      map[schemaRoute]map[string]map[string]hintRecord
-	holders        map[schemaRoute]map[string]application.Window
+	hintRoutes     map[schemaRoute]*routeHints
+	hintOrder      atomic.Uint64
+	catalogReads   int // under presentationMu: while there are any, retired hint records are kept
 
 	// lifecycleMu fences admission against the entire previous generation's
 	// retirement. Take it before subordinate state locks; never hold pluginsMu

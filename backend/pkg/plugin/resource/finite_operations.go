@@ -105,19 +105,19 @@ func (c *controller) currentGenerationLocked(ctx context.Context, pluginID strin
 }
 
 func (c *controller) admitOperationCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, route resourcev2.AccessRoute, authority, canonicalProvider string, request any) (context.Context, resourcev2.ResourceType, error) {
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
+	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	return c.admitFetchedOperationCatalog(ctx, pluginID, generation, route, catalog, authority, canonicalProvider, request, nil)
+	return c.admitFetchedOperationCatalog(ctx, pluginID, generation, route, catalog, read, authority, canonicalProvider, request, nil)
 }
 
-func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any, expectedCatalog *observedSearchCatalog) (context.Context, resourcev2.ResourceType, error) {
+func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, read uint64, authority, canonicalProvider string, request any, expectedCatalog *observedSearchCatalog) (context.Context, resourcev2.ResourceType, error) {
 	expected := catalogBindingExpectation{revision: expectedCatalog, authorityChanges: nil, input: nil}
-	return c.admitBoundOperationCatalog(ctx, pluginID, generation, route, catalog, authority, canonicalProvider, request, expected, nil)
+	return c.admitBoundOperationCatalog(ctx, pluginID, generation, route, catalog, read, authority, canonicalProvider, request, expected, nil)
 }
 
-func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any, expected catalogBindingExpectation, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
+func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, read uint64, authority, canonicalProvider string, request any, expected catalogBindingExpectation, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
 	if err := resourcev2.ValidateCatalog(catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
@@ -138,7 +138,7 @@ func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID st
 			return ctx, resourcev2.ResourceType{}, err
 		}
 	}
-	admission := captureCatalogAdmission(ctx, generation)
+	admission := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, generation), read: read}
 	authorities, err := c.resolveCatalogAuthoritySetWithProof(ctx, pluginID, route, catalog, admission, expected)
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
@@ -702,12 +702,12 @@ func (c *controller) admitMutation(ctx context.Context, source actionCatalogSour
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
+	catalog, read, err := c.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	address := request.Reference.Address
-	return c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, address.Authority, address.Provider, request, expected, stamp)
+	return c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, read, address.Authority, address.Provider, request, expected, stamp)
 }
 
 func (c *controller) confirmDelete(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, input resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.MutationRequest, resourcev2.ResourceType, *actions.DeleteConsent, error) {
@@ -742,7 +742,7 @@ func currentDeleteCatalog(ctx context.Context, source actionCatalogSource, stamp
 	if err := source.checkStamp(ctx, stamp); err != nil {
 		return resourcev2.Catalog{}, err
 	}
-	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
+	catalog, _, err := source.ctrl.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
 	if err != nil {
 		return resourcev2.Catalog{}, err
 	}

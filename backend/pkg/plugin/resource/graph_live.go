@@ -217,14 +217,14 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 		return nil, graphquery.ReadCatalog.Wrap(resourcev2.NewError("UNAVAILABLE", "Graph declarations require complete discovered support."))
 	}
 	ctx = context.WithValue(ctx, sourceEpochKey{}, admission.epoch)
-	provider, generation, ctx, cleanup, err := ctrl.operationGenerationExpected(ctx, pluginID, route, &admission)
+	provider, generation, ctx, cleanup, err := ctrl.operationGenerationExpected(ctx, pluginID, route, &admission.catalogAdmission)
 	if err != nil {
 		return nil, err
 	}
 	// Metadata acquisition has the lifetime of the call. Population interests keep the principal of the call separately; they never keep this canceled I/O context.
 	defer cleanup()
 	walk := &liveWalk{ //nolint:exhaustruct // the walk is made in two steps: what it reads and retains is set as it goes
-		live: l, request: request, pluginID: pluginID, route: route, operation: request.Operation, admission: admission, catalog: catalog, review: review,
+		live: l, request: request, pluginID: pluginID, route: route, operation: request.Operation, admission: admission.catalogAdmission, catalog: catalog, review: review,
 		declarations: make(map[string][]resourcev2.RelationshipDescriptor), revision: catalog.Revision, authorities: make(map[string]string),
 		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest),
 		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), unread: make(map[string]graphquery.UnreadReason),
@@ -247,7 +247,7 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 	if len(encoded) > acquisitionScratch || !walk.reserveMetadata(8*len(encoded)+1024*len(catalog.Types)) {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Graph catalog metadata is saturated.")
 	}
-	walk.observation = Observation{admission: admission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil}
+	walk.observation = Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil}
 	if !finding {
 		features, featureErr := ctrl.providerFeatures(ctx, pluginID, provider)
 		if featureErr != nil {
@@ -1285,7 +1285,7 @@ func (w *liveWalk) current(ctx context.Context) error {
 	if err != nil {
 		return graphquery.ReadCatalog.Wrap(err)
 	}
-	if admission != w.admission {
+	if admission.catalogAdmission != w.admission {
 		return resourcev2.NewError("RESET_REQUIRED", "Graph support observation retired.")
 	}
 	if catalog.Coverage.Kind != readCoverageComplete {

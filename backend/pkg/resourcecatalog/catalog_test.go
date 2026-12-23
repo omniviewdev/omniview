@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -368,14 +371,14 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	if err := keep.Current(first.Observation); err != nil {
 		t.Fatalf("unrelated support revision invalidated target observation: %v", err)
 	}
+	// The entry is preserved; what it was told under the earlier revision is not.
 	var calls atomic.Int32
-	unexpected := func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+	again := resolve(t, keep, func(ctx context.Context, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
 		calls.Add(1)
-		return resourcev2.SchemaBinding{}, errors.New("preserved entry unexpectedly re-resolved")
-	}
-	again := resolve(t, keep, unexpected, nil)
-	if again != first.Schema || calls.Load() != 0 {
-		t.Fatal("unchanged target must preserve its fresh schema")
+		return bindings.resolve(ctx, request)
+	}, nil)
+	if calls.Load() != 1 || again.Document != first.Schema.Document {
+		t.Fatalf("a new revision must be asked again for the same document: %d calls", calls.Load())
 	}
 	requireCode(t, changed.Current(old.Observation), codeResetRequired, "")
 	_, err = changed.Resolve(context.Background(), bindings.resolve, nil)
@@ -385,46 +388,129 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	}
 }
 
-func TestHeldAnswersOnlyFromAFreshResolutionOfWhatIsAskedFor(t *testing.T) {
+// A full store takes another document by letting go of those that entries hold, are no longer fresh and are not being
+// read.
+func TestAFullStoreReclaimsDocumentsThatAreStaleAndUnused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := NewCatalog(DefaultPolicy())
-		typ := typeOf("widgets", "r0")
-		s := c.Observe(key("a"), catalogOf("c1", typ))
-		representation := resourcev2.Representation{ID: "r0", Revision: "rep/1"}
-		held := func(connection, revision, authority string, descriptor resourcev2.ResourceType, representation resourcev2.Representation) *Schema {
-			return c.Held(key(connection), revision, authority, &descriptor, representation)
+		policy := DefaultPolicy()
+		policy.MaxRetainedDocuments = 2
+		c := NewCatalog(policy)
+		s := c.Observe(key("a"), catalogOf("c1", typeOf("one", "r0"), typeOf("two", "r0"), typeOf("three", "r0")))
+		read := func(typ string) error {
+			document := `{"type":"object","title":"` + typ + `"}`
+			_, err := entry(t, s, typ, "r0").Resolve(context.Background(), bindingFor(typ, inlineBinding(d2020, document, "")), nil)
+			return err
 		}
-		if held("a", "c1", "", typ, representation) != nil {
-			t.Fatal("nothing has been resolved")
+		if err := errors.Join(read("one"), read("two")); err != nil {
+			t.Fatal(err)
 		}
-		e := entry(t, s, "widgets", "r0")
-		schema := resolve(t, e, bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
-		if held("a", "c1", "", typ, representation) != schema {
-			t.Fatal("the fresh resolution is held")
+		if read("three") == nil {
+			t.Fatal("fresh documents are kept: the store is full")
 		}
-		moved := typ
-		moved.IdentityDimensions = []resourcev2.Dimension{{Name: "area"}}
-		for name, other := range map[string]*Schema{
-			"another connection":             held("b", "c1", "", typ, representation),
-			"another catalog revision":       held("a", "c2", "", typ, representation),
-			"another authority":              held("a", "c1", "other", typ, representation),
-			"another target contract":        held("a", "c1", "", moved, representation),
-			"another representation version": held("a", "c1", "", typ, resourcev2.Representation{ID: "r0", Revision: "rep/2"}),
-		} {
-			if other != nil {
-				t.Fatalf("%s holds nothing", name)
-			}
-		}
+
 		time.Sleep(Freshness)
-		if held("a", "c1", "", typ, representation) != nil {
-			t.Fatal("a resolution that is no longer fresh holds nothing")
+
+		if err := read("three"); err != nil {
+			t.Fatal(err)
 		}
-		resolve(t, e, bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
-		c.Observe(key("a"), catalogOf("c2", typ))
-		if held("a", "c2", "", typ, representation) != nil {
-			t.Fatal("a resolution under an earlier catalog revision holds nothing")
+		if err := read("one"); err != nil {
+			t.Fatal(err)
 		}
 	})
+}
+
+// The members a map step excepts are said with every path through it: past a bound, the places are not listed.
+func TestWriteOnlyListingOfManyExceptedNamesIsBounded(t *testing.T) {
+	var named, marked []string
+	for i := range 200 {
+		named = append(named, fmt.Sprintf(`"%0200d":{"type":"string"}`, i))
+		marked = append(marked, fmt.Sprintf(`"m%d":{"type":"string","writeOnly":true}`, i))
+	}
+	document := `{"type":"object","properties":{` + strings.Join(named, ",") + `},"additionalProperties":{"type":"object","properties":{` + strings.Join(marked, ",") + `}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	encoded, err := json.Marshal(schema.WriteOnly(context.Background())) //nolint:musttag // Its size is asked, not its names.
+
+	if err != nil || len(encoded) > 128<<10 {
+		t.Fatalf("%d bytes, %v", len(encoded), err)
+	}
+}
+
+func TestWriteOnlyPathsListEveryShapeOfAPlace(t *testing.T) {
+	document := `{"type":"object","properties":{
+		"tuple":{"type":"array","prefixItems":[{"type":"string","writeOnly":true}],"items":{"type":"object","properties":{"code":{"type":"string","writeOnly":true}}}},
+		"keyed":{"type":"object","patternProperties":{"^k":{"type":"string","writeOnly":true}}},
+		"either":{"anyOf":[{"type":"object","properties":{"code":{"type":"string","writeOnly":true}}},{"type":"string"}]},
+		"refd":{"$ref":"#/$defs/secret"},
+		"open":{"type":"string","format":"password"}},
+		"$defs":{"secret":{"type":"object","writeOnly":true}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	writeOnly := schema.WriteOnly(context.Background())
+
+	var got []string
+	for _, path := range writeOnly.Paths {
+		steps := make([]string, len(path))
+		for i, segment := range path {
+			steps[i] = segment.Kind + ":" + segment.Name
+		}
+		got = append(got, strings.Join(steps, " "))
+	}
+	slices.Sort(got)
+	want := []string{
+		"field:either field:code",
+		"field:keyed mapValue:",
+		"field:refd",
+		"field:tuple item:",
+		"field:tuple item: field:code",
+	}
+	if writeOnly.Everything || !slices.Equal(got, want) {
+		t.Fatalf("everything %v, paths %q", writeOnly.Everything, got)
+	}
+}
+
+func TestWriteOnlyPathsOfDifferentNamesStayDifferent(t *testing.T) {
+	document := `{"type":"object","properties":{
+		"a":{"type":"object","properties":{"b":{"type":"string","writeOnly":true}}},
+		"a\u0000field\u0000b":{"type":"string","writeOnly":true}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	if writeOnly := schema.WriteOnly(context.Background()); writeOnly.Everything || len(writeOnly.Paths) != 2 {
+		t.Fatalf("%+v", writeOnly)
+	}
+}
+
+// A reference that leaves the document may mark anything: the places cannot be listed.
+func TestWriteOnlyPlacesBehindAReferenceTheHostNeverReadAreEverything(t *testing.T) {
+	for _, document := range []string{
+		`{"type":"object","properties":{"spec":{"$ref":"https://example.test/spec.json"}}}`,
+		`{"type":"object","properties":{"spec":{"$ref":"#elsewhere"}}}`,
+		`{"type":"object","properties":{"spec":{"$dynamicRef":"other.json#node"}}}`,
+	} {
+		c := NewCatalog(DefaultPolicy())
+		s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+		schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+		if writeOnly := schema.WriteOnly(context.Background()); !writeOnly.Everything {
+			t.Errorf("%s: %+v", document, writeOnly)
+		}
+	}
+}
+
+func TestWriteOnlyMarkOfARootIsNoPlaceThatCanBeListed(t *testing.T) {
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, `{"type":"object","writeOnly":true}`, "")), nil)
+
+	if writeOnly := schema.WriteOnly(context.Background()); !writeOnly.Everything || writeOnly.Paths != nil {
+		t.Fatalf("%+v", writeOnly)
+	}
 }
 
 func TestSchemaViewRevisionDuringResolution(t *testing.T) {

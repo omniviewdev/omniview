@@ -216,7 +216,7 @@ func TestPluginActionErrorThroughTheRelayIsTheHostsSentence(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, result.IsError)
 		require.LessOrEqual(t, wireSize(t, result), size)
-		require.Equal(t, toolFailed, blockText(t, result.Content[0]))
+		require.Equal(t, callTimedOut, blockText(t, result.Content[0]))
 		require.Len(t, result.Content, 1)
 		require.NotContains(t, wireTextOf(t, result), "abc123secret", "nothing of the plugin's text reaches the agent")
 		require.NotContains(t, wireTextOf(t, result), "&&&&&")

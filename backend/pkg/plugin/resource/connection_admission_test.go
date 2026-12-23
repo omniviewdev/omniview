@@ -46,8 +46,8 @@ func TestConnectionAdmissionPinsCompleteCatalogWithoutRelationships(t *testing.T
 	require.Equal(t, 1, catalogCalls)
 	require.Zero(t, declarationCalls)
 	for _, descriptor := range catalog.Types {
-		authority, err := ctrl.resolveAuthority(testInvocationContext(), "p1", route, observed, admission, descriptor.Type)
-		require.NoError(t, err)
+		authority, resolveErr := ctrl.resolveAuthority(testInvocationContext(), "p1", route, observed, ctrl.readNow(admission), descriptor.Type)
+		require.NoError(t, resolveErr)
 		require.NotEmpty(t, authority.Authority)
 	}
 }
@@ -63,12 +63,12 @@ func TestConnectionAdmissionReacquiresOnlyItsNativeRetirement(t *testing.T) {
 	route := resourcev2.AccessRoute{Connection: "opaque/route"}
 	before, oldCatalog, err := ctrl.admitConnectionCatalog(testInvocationContext(), "p1", route)
 	require.NoError(t, err)
-	old, err := ctrl.resolveAuthority(testInvocationContext(), "p1", route, oldCatalog, before, "objects")
+	old, err := ctrl.resolveAuthority(testInvocationContext(), "p1", route, oldCatalog, ctrl.readNow(before), "objects")
 	require.NoError(t, err)
 	catalog = admissionTestCatalog(t, "after")
 	after, currentCatalog, err := ctrl.admitConnectionCatalog(testInvocationContext(), "p1", route)
 	require.NoError(t, err)
-	current, err := ctrl.resolveAuthority(testInvocationContext(), "p1", route, currentCatalog, after, "objects")
+	current, err := ctrl.resolveAuthority(testInvocationContext(), "p1", route, currentCatalog, ctrl.readNow(after), "objects")
 	require.NoError(t, err)
 	require.Greater(t, after.epoch.Epoch, before.epoch.Epoch)
 	require.NotEqual(t, old.Authority, current.Authority)
@@ -122,7 +122,7 @@ func TestConnectionAdmissionReacquiresSameEpochCatalogRevision(t *testing.T) {
 			catalog = newer
 			current, err := ctrl.ResolveTarget(parent, "p1", request)
 			require.NoError(t, err)
-			cause := ctrl.guardCatalogAuthority(parent, "p1", admission, observed.stamp)
+			cause := ctrl.guardCatalogAuthority(parent, "p1", admission.catalogAdmission, observed.stamp)
 			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(cause))
 
 			before := calls
@@ -131,7 +131,7 @@ func TestConnectionAdmissionReacquiresSameEpochCatalogRevision(t *testing.T) {
 			} else if tc.rotate {
 				catalog = bindingTestCatalog(t, bindingTestEpoch(t), "replacement", "native")
 			}
-			fresh, accepted, err := ctrl.reacquireConnectionCatalog(parent, "p1", route, stale, admission, cause)
+			fresh, accepted, err := ctrl.reacquireConnectionCatalog(parent, "p1", route, stale, admission.catalogAdmission, cause)
 			if tc.retire != nil {
 				require.Error(t, err)
 				require.Equal(t, before, calls, "retired admission must not ask the provider again")
@@ -144,7 +144,7 @@ func TestConnectionAdmissionReacquiresSameEpochCatalogRevision(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, before+1, calls)
-			require.Equal(t, admission, fresh)
+			require.Equal(t, admission.catalogAdmission, fresh)
 			require.Equal(t, newer.Revision, accepted.Revision)
 			require.True(t, ctrl.finite.authorities["p1"].Matches("p1", route.Connection, accepted.Provider, request.Type, current.Target.Authority))
 		})
@@ -167,7 +167,7 @@ func TestConnectionAdmissionReacquisitionCannotCrossProfileReset(t *testing.T) {
 	defer cleanup()
 	admission := captureCatalogAdmission(ctx, generation)
 	catalog = admissionTestCatalog(t, "after")
-	_, err = ctrl.resolveCatalogAuthoritySet(ctx, "p1", route, catalog, admission, nil)
+	_, err = ctrl.resolveCatalogAuthoritySet(ctx, "p1", route, catalog, ctrl.readNow(admission), nil)
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	expected := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection, Epoch: admission.epoch.Epoch + 1}}
 	ctrl.pluginsMu.Lock()
@@ -218,7 +218,7 @@ func TestBlockedConnectionAdmissionCannotRetireReplacement(t *testing.T) {
 	require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{route.Connection}))
 	admission, catalog, err := ctrl.admitConnectionCatalog(testInvocationContext(), "p1", route)
 	require.NoError(t, err)
-	current, err := ctrl.resolveAuthority(testInvocationContext(), "p1", route, catalog, admission, "objects")
+	current, err := ctrl.resolveAuthority(testInvocationContext(), "p1", route, catalog, ctrl.readNow(admission), "objects")
 	require.NoError(t, err)
 	disk := authorityDiskBytes(t, ctrl, route.Connection)
 	once.Do(func() { close(release) })

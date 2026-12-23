@@ -110,7 +110,7 @@ func (c *controller) currentRouteBinding(pluginID, connection string) *routeBind
 func (c *controller) bindRoute(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (*routeBinding, error) {
 	for range routeBindingAttempts {
 		bound, err := c.fetchBinding(ctx, pluginID, route)
-		if errors.Is(err, errRouteBindingChanged) || errors.Is(err, errCatalogRevisionChanged) {
+		if errors.Is(err, errRouteBindingChanged) || errors.Is(err, errCatalogRevisionChanged) || errors.Is(err, errCatalogSuperseded) {
 			continue
 		}
 		if err != nil {

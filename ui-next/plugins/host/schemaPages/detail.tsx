@@ -21,8 +21,10 @@ import { editRefusal } from './editDraft';
 import { useObjectEditor } from './editor';
 import { overviewSections } from './overview';
 import { schemaObjectOf } from './routes';
+import { useVouchedSchema } from './schema';
 import { ObjectSections } from './trees';
 import { CatalogRead, SchemaState, useSchemaType } from './type';
+import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. A type whose
 // plugin cannot read one object by its ID would be read as its whole collection, and the values of a sensitive type are not the host's to show: the page of either names the object from its route, says why it shows no more, and reads no record. Of a
@@ -35,6 +37,9 @@ const SENSITIVE = 'This type is marked sensitive, so its values are not shown.';
 const NOT_BY_ID = 'This plugin cannot read one object of this type by its ID, so its values are not shown.';
 const PARTIAL = 'Only part of this object was read, so its values are not shown.';
 const NOT_EDITABLE = 'It cannot be edited here.';
+const UNJUDGED = 'Reading the schema of this type before its values are shown.';
+const UNKNOWN = 'The host cannot say which values of this type are write-only, so they are not shown.';
+const HIDDEN = { kind: 'string', value: WITHHELD } as const;
 
 type ObjectPageProps = {
   readonly plugin: string;
@@ -56,7 +61,14 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   // The catalog held here may be older than the host's: the host is told what it has to find in its own, at every open.
   const { data: record, state, refresh } = useBinding(withheld === undefined ? { source: 'object', plugin, subject: { route: { connection }, reference: { address } }, require: 'pointNotSensitive' } : undefined);
   const notice = withheld ?? (record !== undefined && !readWhole(record) ? PARTIAL : undefined);
-  const body = notice === undefined ? record?.record.body : undefined;
+  const whole = notice === undefined ? record?.record.body : undefined;
+  // Nothing of the body is drawn before the host says which of its values are write-only, so none is drawn and then taken away.
+  const places = useMemo(() => (type.writeOnly === undefined ? undefined : withheldOf(type.writeOnly)), [type.writeOnly]);
+  const body = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, HIDDEN).body), [whole, places]);
+  const unjudged = whole !== undefined && places === undefined;
+  // While the host cannot say, the schema is read so that it can, whichever tab is shown.
+  const { unread } = useVouchedSchema(plugin, connection, unjudged ? type.type : undefined);
+  const unsaid = unjudged ? (unread ? UNKNOWN : UNJUDGED) : undefined;
   const shown = withheld !== undefined || record !== undefined;
   useReportSettled(shown || (state.phase !== 'idle' && state.phase !== 'loading'));
 
@@ -86,8 +98,8 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
       read(undefined);
     };
   }, [read, record, gone, type, reread]);
-  const uneditable = notice !== undefined ? NOT_EDITABLE : record === undefined ? undefined : editRefusal(type, record);
-  const editable = uneditable === undefined && release === undefined ? record : undefined;
+  const uneditable = notice !== undefined ? NOT_EDITABLE : record === undefined || unjudged ? undefined : editRefusal(type, record);
+  const editable = uneditable === undefined && release === undefined && !unjudged ? record : undefined;
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
   const sections = useMemo(
     () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, record?.displayName, body, type.presentation),
@@ -110,7 +122,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
           raw: {
             kind: 'custom',
             fill: true,
-            content: body === undefined ? <Notice>{notice}</Notice> : (
+            content: body === undefined ? <Notice>{notice ?? unsaid}</Notice> : (
               <Suspense fallback={<LoadingRegion label="Loading the raw object" />}>
                 <Raw plugin={plugin} connection={connection} address={address} body={body} />
               </Suspense>
@@ -162,6 +174,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
               <Notice live="status" actions={release === undefined ? undefined : <Button size="compact" onClick={release}>Show current object</Button>}>{came}</Notice>
             )}
             {notice === undefined ? null : <Notice>{notice}</Notice>}
+            {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
             {body === undefined ? null : <ObjectSections body={body} presentation={type.presentation} />}
           </>

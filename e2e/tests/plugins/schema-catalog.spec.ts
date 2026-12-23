@@ -126,7 +126,7 @@ test.describe('Schema catalog', () => {
           expect(browserSchemaCalls, 'resource navigation does not resolve schemas').toEqual([]);
         });
 
-        const catalog = await callBinding<Catalog>(request, Service.resource, 'Catalog', pluginID, { route });
+        const { catalog } = await callBinding<{ catalog: Catalog }>(request, Service.resource, 'Catalog', pluginID, { route });
         const descriptor = catalog.types.find(entry => entry.type === type);
         expect(descriptor, 'the route advertises its resource type').toBeDefined();
         const native = descriptor?.representations.find(entry => entry.id === 'native');

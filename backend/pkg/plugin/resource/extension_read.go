@@ -283,7 +283,7 @@ func (s *ExtensionReadService) read(ctx context.Context, owner string, req exten
 	}
 	admission := relatedReadAdmission{service: s, owner: owner, generation: gen, binding: &req.Binding, contract: &contract, guard: guard}
 	request := extensionread.Request{Operation: contract.Operation, Root: root, Route: route, Sources: nil}
-	result, proof := admission.collect(ctx, reader, catalogAdmission.catalog, &request)
+	result, proof := admission.collect(ctx, reader, catalogAdmission.catalog, catalogAdmission.read, &request)
 	return admission.disclose(ctx, result, proof)
 }
 
@@ -337,7 +337,7 @@ func (a *relatedReadAdmission) disclose(ctx context.Context, result ExtensionRea
 	return result
 }
 
-func (a *relatedReadAdmission) collect(ctx context.Context, provider relatedReadProvider, catalog resourcev2.Catalog, request *extensionread.Request) (ExtensionReadResult, *relatedEvidence) {
+func (a *relatedReadAdmission) collect(ctx context.Context, provider relatedReadProvider, catalog resourcev2.Catalog, read uint64, request *extensionread.Request) (ExtensionReadResult, *relatedEvidence) {
 	if !a.current(ctx) {
 		return unavailableRead(), nil
 	}
@@ -349,7 +349,8 @@ func (a *relatedReadAdmission) collect(ctx context.Context, provider relatedRead
 		return failedRead(), nil
 	}
 	ctrl := a.service.ctrl
-	authorities, err := ctrl.resolveCatalogAuthorities(ctx, a.owner, request.Route, catalog, captureCatalogAdmission(ctx, a.generation))
+	admission := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, a.generation), read: read}
+	authorities, err := ctrl.resolveCatalogAuthorities(ctx, a.owner, request.Route, catalog, admission)
 	if err != nil {
 		return unavailableRead(), nil
 	}

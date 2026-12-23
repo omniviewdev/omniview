@@ -45,13 +45,13 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: first.Route, Refresh: false})
+	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: first.Route, Refresh: false})
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
 	var stamp actions.Stamp
 	address := first.Reference.Address
-	ctx, descriptor, err := c.admitBoundOperationCatalog(ctx, pluginID, generation, first.Route, catalog, address.Authority, address.Provider, first, expected, &stamp)
+	ctx, descriptor, err := c.admitBoundOperationCatalog(ctx, pluginID, generation, first.Route, catalog, read, address.Authority, address.Provider, first, expected, &stamp)
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}

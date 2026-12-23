@@ -34,7 +34,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'ListConnections': return [{ id: 'tarn', name: 'tarn' }];
     case 'CheckConnection': case 'StartConnection': return { status: 'CONNECTED', connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
     case 'GetConnectionMetadata': case 'RefreshConnectionMetadata': return { pluginID: args[0], connectionID: args[1], supported: false, transportAvailable: true, registrationID: 'r', revision: '1' };
-    case 'Catalog': return { types: [] };
+    case 'Catalog': return { catalog: { types: [] } };
     case 'Open': return { viewId: 'view', mode: 'snapshot', pullCursor: 'cursor', target: {} };
     case 'GetSupportedResources': return [];
     case 'Enumerate': case 'NativeQuery': return { records: [], sourcePage: {} };

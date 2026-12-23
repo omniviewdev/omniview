@@ -1,7 +1,7 @@
 import { crowded, emptyGrid, put, type Grid } from './boxGrid';
 import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon, GraphSceneNode, GraphScenePath, GraphSceneRing, GraphSceneSlot } from './engine';
 import { CHAR_WIDTH, DOCKED_LIMIT, EDGE_LABEL_MAX_CHARS, flowDockBoxes, flowLabel, flowPillBox, nodeSublabel, onEllipse, truncateMiddle, unite } from './geometry';
-import type { GraphLayout, PlacedRing } from './layout';
+import type { GraphLayout, PlacedEdge, PlacedRing } from './layout';
 import { sameNodeExceptStatus, sameStatus, type GraphModel } from './model';
 import { pathPoint } from './path';
 import type { ShapedGraph } from './shape';
@@ -310,30 +310,129 @@ export function repaintEdges(scene: GraphScene, model: GraphModel, layout: Graph
   return edges === undefined ? scene : { ...scene, edges };
 }
 
+/** Where a slot goes: on its side of its node. */
+function placeSlots(layout: GraphLayout, slots: readonly GraphSlot[]): GraphSceneSlot[] {
+  const result: GraphSceneSlot[] = [];
+  for (const slot of slots) {
+    const at = layout.byId.get(slot.nodeId);
+    if (at === undefined) {
+      continue;
+    }
+
+    const width = Math.max(64, Math.ceil(slot.label.length * CHAR_WIDTH) + 28);
+    const left = at.form === undefined ? at.x - at.radius : at.box.x0;
+    const right = at.form === undefined ? at.x + at.radius : at.box.x1;
+    const x = slot.side === 'left' ? left - SLOT_GAP - width / 2 : slot.side === 'right' ? right + SLOT_GAP + width / 2 : at.x;
+    const y = slot.side === 'above' ? at.y - SLOT_DISTANCE : slot.side === 'below' ? at.y + SLOT_DISTANCE : at.y;
+    result.push({ id: slot.id, nodeId: slot.nodeId, x, y, width, label: slot.label });
+  }
+
+  return result;
+}
+
+function slotBox({ x, y, width }: GraphSceneSlot): GraphRect {
+  return { x0: x - width / 2, y0: y - SLOT_HEIGHT / 2, x1: x + width / 2, y1: y + SLOT_HEIGHT / 2 };
+}
+
+/** The word a line has: its label, cut to fit, and the count of the lines it stands for. */
+function wordsOf(edge: CanvasEdge, placed: PlacedEdge, flow: boolean): { readonly label: string | undefined; readonly count: string | undefined } {
+  const label = !flow || placed.label === edge.label ? placed.label : edge.label ? truncateMiddle(edge.label, EDGE_LABEL_MAX_CHARS) : undefined;
+  return { label, count: bundleLabel(placed.route.path) };
+}
+
+/** For each line of a layout, in its order, where its word is clear of what is drawn, or nothing: x and y in turn, NaN for none. */
+export type WordPlaces = Float64Array;
+
+function placeWords(taken: Grid, edgeOf: ReadonlyMap<string, CanvasEdge>, layout: GraphLayout): WordPlaces {
+  const flow = layout.flow !== undefined;
+  const places = new Float64Array(layout.edges.length * 2).fill(NaN);
+  for (const [index, placed] of layout.edges.entries()) {
+    const edge = edgeOf.get(placed.id);
+    if (edge === undefined) {
+      continue;
+    }
+
+    const { route } = placed;
+    const { label, count } = wordsOf(edge, placed, flow);
+    const word = label ?? count;
+    const at = word === undefined ? undefined : placeEdgeWord(route.path, route.labelAt, word, taken);
+    if (at !== undefined) {
+      places[index * 2] = at.x;
+      places[index * 2 + 1] = at.y;
+    }
+
+    // Flow words appear on interaction only. Reserve space for what stays visible: bundle counts and the clear words on rings.
+    const visible = !flow && (label === undefined || at !== undefined) ? label : count;
+    if (visible !== undefined) {
+      put(taken, wordBox(visible, at ?? route.labelAt));
+    }
+  }
+
+  return places;
+}
+
+const byEdgeId = (model: GraphModel): ReadonlyMap<string, CanvasEdge> => new Map(model.edges.map((edge) => [edge.id, edge] as const));
+
+/** The places `buildScene` gives the words of a flow's lines. The worker makes them with the layout: following every line is the larger part of making a scene. */
+export function flowWordPlaces(model: GraphModel, layout: GraphLayout, docked: ReadonlyMap<string, readonly string[]> | undefined, slots: readonly GraphSlot[] = []): WordPlaces {
+  const taken = emptyGrid();
+  for (const { id, form, box, hidden } of layout.nodes) {
+    put(taken, box);
+    const pills = form === 'card' ? docked?.get(id) : undefined;
+    if (pills !== undefined) {
+      for (const dock of flowDockBoxes(box, pills.length)) {
+        put(taken, dock);
+      }
+    }
+
+    if (form !== undefined && form !== 'dot' && hidden > 0) {
+      put(taken, flowPillBox(box, hidden, pills !== undefined));
+    }
+  }
+
+  for (const slot of placeSlots(layout, slots)) {
+    put(taken, slotBox(slot));
+  }
+
+  return placeWords(taken, byEdgeId(model), layout);
+}
+
+/** A scene and what it was made from, with the same kinds as the next one. */
+export type SceneBefore = { readonly model: GraphModel; readonly layout: GraphLayout; readonly scene: GraphScene };
+
 /**
  * The scene of a graph: the nodes in reading order with their kind's hue and the icon they draw (the kind's glyph unless `icons` has one resolved for the node), the connections with their lines, the rings with their words
  * (`ringLabel` gives each its label) and the slots, placed on their side of their node. The bounds include the slots, so that a fit shows them.
+ * `words` are the places the worker found for a flow's words. A card or line of `before` that was made from the same things is taken as it is.
  */
 export function buildScene(
   model: GraphModel, layout: GraphLayout, kinds: Readonly<Record<string, GraphKind>>, icons: ReadonlyMap<string, GraphSceneIcon>,
   ringLabel: (step: number) => string, slots: readonly GraphSlot[] = [], shaped?: ShapedGraph, originals?: ReadonlyMap<string, CanvasNode>, paint?: GraphStatus,
+  words?: WordPlaces, before?: SceneBefore,
 ): GraphScene {
   const nodes: GraphSceneNode[] = [];
-  const taken = emptyGrid();
-  for (const { box } of layout.nodes) {
-    put(taken, box);
+  // What the words keep clear of.
+  const taken = words === undefined || layout.rings.length > 0 ? emptyGrid() : undefined;
+  if (taken !== undefined) {
+    for (const { box } of layout.nodes) {
+      put(taken, box);
+    }
   }
 
   let bounds = layout.bounds;
   let content = layout.content;
   function reserve(box: GraphRect) {
-    put(taken, box);
+    if (taken !== undefined) {
+      put(taken, box);
+    }
+
     const next = unite(bounds, box);
     content = bounds === content ? next : unite(content, box);
     bounds = next;
   }
 
   const leaves = paint === undefined ? stackLeaves(shaped) : paint.stackLeaves;
+  const drawnNodes = before === undefined ? undefined : new Map(before.scene.nodes.map((node) => [node.id, node] as const));
   for (const placed of layout.nodes) {
     const node = model.byId.get(placed.id);
     if (node === undefined) {
@@ -372,6 +471,18 @@ export function buildScene(
     const findings = facts?.findings;
     const rollup = paint?.rollups.get(node.id);
     const failures = paint?.failures.get(node.id);
+    const icon = iconOf(node, kind, icons);
+    const scope = form === undefined ? undefined : layout.groupPaths?.get(node.id)?.at(-1);
+    const drawn = drawnNodes?.get(node.id);
+    // A stack or a summary has a rollup and members, and is made anew.
+    if (drawn !== undefined && members === undefined && docked === undefined && drawn.docked === undefined
+      && before!.layout.byId.get(node.id) === placed && before!.model.byId.get(node.id) === node
+      && drawn.scope === scope && drawn.failures === failures
+      && drawn.icon.glyph === icon.glyph && drawn.icon.src === icon.src && drawn.icon.mode === icon.mode && drawn.icon.tone === icon.tone) {
+      nodes.push(drawn);
+      continue;
+    }
+
     nodes.push({
       id: node.id,
       ...(status === undefined ? undefined : { status }),
@@ -387,7 +498,7 @@ export function buildScene(
       sublabel: secondLine(placed.sublabel, node, form),
       ...(form === undefined ? undefined : {
         form, box, fullLabel: node.label, fullSublabel: node.sublabel, stateLabel: node.stateLabel, reason: node.reason,
-        kindLabel: kind.label, scope: layout.groupPaths?.get(node.id)?.at(-1), members, docked, dockedBoxes, dockedVisuals,
+        kindLabel: kind.label, scope, members, docked, dockedBoxes, dockedVisuals,
       }),
       labelSide: placed.side,
       labelled: placed.labelled,
@@ -397,49 +508,44 @@ export function buildScene(
       mark: node.mark,
       dimmed: node.dimmed === true,
       hiddenConnections: placed.hidden,
-      icon: iconOf(node, kind, icons),
+      icon,
     });
   }
 
-  const placedSlots: GraphSceneSlot[] = [];
-  for (const slot of slots) {
-    const at = layout.byId.get(slot.nodeId);
-    if (at === undefined) {
-      continue;
-    }
-
-    const width = Math.max(64, Math.ceil(slot.label.length * CHAR_WIDTH) + 28);
-    const left = at.form === undefined ? at.x - at.radius : at.box.x0;
-    const right = at.form === undefined ? at.x + at.radius : at.box.x1;
-    const x = slot.side === 'left' ? left - SLOT_GAP - width / 2 : slot.side === 'right' ? right + SLOT_GAP + width / 2 : at.x;
-    const y = slot.side === 'above' ? at.y - SLOT_DISTANCE : slot.side === 'below' ? at.y + SLOT_DISTANCE : at.y;
-    placedSlots.push({ id: slot.id, nodeId: slot.nodeId, x, y, width, label: slot.label });
-    reserve({ x0: x - width / 2, y0: y - SLOT_HEIGHT / 2, x1: x + width / 2, y1: y + SLOT_HEIGHT / 2 });
+  const placedSlots = placeSlots(layout, slots);
+  for (const slot of placedSlots) {
+    reserve(slotBox(slot));
   }
 
-  // Flow words appear on interaction only. Reserve space for what stays visible: bundle counts and the clear words on rings.
   const edges: GraphSceneEdge[] = [];
-  const edgeOf = new Map(model.edges.map((edge) => [edge.id, edge] as const));
-  for (const placed of layout.edges) {
+  const edgeOf = byEdgeId(model);
+  const places = words ?? placeWords(taken!, edgeOf, layout);
+  const flow = layout.flow !== undefined;
+  const drawnEdges = before === undefined ? undefined : new Map(before.scene.edges.map((edge) => [edge.id, edge] as const));
+  const priorEdges = before === undefined ? undefined : new Set(before.model.edges);
+  for (const [index, placed] of layout.edges.entries()) {
     const edge = edgeOf.get(placed.id);
     if (edge === undefined) {
       continue;
     }
 
     const { route } = placed;
-    const label = layout.flow === undefined || placed.label === edge.label ? placed.label : edge.label ? truncateMiddle(edge.label, EDGE_LABEL_MAX_CHARS) : undefined;
-    const count = bundleLabel(route.path);
-    const word = label ?? count;
-    const at = word === undefined ? undefined : placeEdgeWord(route.path, route.labelAt, word, taken);
-    const labelled = layout.flow === undefined && (label === undefined || at !== undefined);
-    const labelAt = at ?? route.labelAt;
-    const visible = labelled ? label : count;
-    if (visible !== undefined) {
-      put(taken, wordBox(visible, labelAt));
-    }
-
+    const x = places[index * 2]!;
+    const y = places[index * 2 + 1]!;
+    const clear = !Number.isNaN(x);
     const status = paint?.edges.get(edge.id);
     const spine = layout.flow === undefined ? undefined : route.path.kind === 'elbow' || layout.flow.reversed.has(edge.id);
+    const drawn = drawnEdges?.get(edge.id);
+    // The arrowhead is made from the path.
+    if (drawn !== undefined && flow && priorEdges!.has(edge) && drawn.path === route.path && drawn.spine === spine && drawn.status === status
+      && drawn.labelAt.x === (clear ? x : route.labelAt.x) && drawn.labelAt.y === (clear ? y : route.labelAt.y)) {
+      edges.push(drawn);
+      continue;
+    }
+
+    const { label } = wordsOf(edge, placed, flow);
+    const labelled = !flow && (label === undefined || clear);
+    const labelAt = clear ? { x, y } : route.labelAt;
     const role = edge.role ?? 'reference';
     edges.push({
       id: edge.id,
@@ -462,7 +568,7 @@ export function buildScene(
     });
   }
 
-  const rings = ringsOf(layout, ringLabel, taken);
+  const rings = taken === undefined ? [] : ringsOf(layout, ringLabel, taken);
   for (const [index, ring] of rings.entries()) {
     if (ring.label !== '' && layout.rings[index]?.populated) {
       // The word of a ring that has nodes on it is drawn on its ellipse, centred on `labelAt`: it is part of what a fit shows, though the ellipse is not. The word of an empty ring is not: it would pull the picture of the nodes off the middle.
