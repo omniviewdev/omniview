@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { readDependentCounts, readNativeDetails, type DependentCounts, type NativeDetails, type NativeStage } from './NativeArguments';
+import { readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage } from './NativeArguments';
 
 const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
@@ -96,6 +96,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
   readonly dependentCounts?: DependentCounts;
+  /** The resources that keys link to that one target, under the same rule. */
+  readonly linkedEvidence?: LinkedEvidence;
 };
 
 type Confirmation = BaseConfirmation & (
@@ -270,16 +272,19 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const origin = data.origin === undefined ? undefined : decodeOrigin(data.origin);
   const context = data.context === undefined ? undefined : decodeContext(data.context);
   const dependentCounts = data.dependentCounts === undefined ? undefined : readDependentCounts(data.dependentCounts);
+  const linkedEvidence = data.linkedEvidence === undefined ? undefined : readLinkedEvidence(data.linkedEvidence);
+  // The host says what depends on a target, and what keys link to it, for the one question of a destructive action that a window started, and for no other.
+  const destroys = stage === 'exact' && data.kind === 'window' && data.effect === 'destructive';
   if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
     || (data.context !== undefined && context === undefined)
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
-    // The host counts what depends on a target for the one question of a destructive action that a window started, and for no other.
-    || (data.dependentCounts !== undefined && (dependentCounts === undefined || stage !== 'exact' || data.kind !== 'window' || data.effect !== 'destructive'))) {
+    || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
+    || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {
     return undefined;
   }
 
-  const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context, dependentCounts };
+  const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context, dependentCounts, linkedEvidence };
   const { challenge } = value;
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential') {
     return { challenge, request: { ...request, stage } };

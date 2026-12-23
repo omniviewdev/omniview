@@ -74,6 +74,24 @@ export class Connection {
     "signIn"?: link$0.SignIns;
 
     /**
+     * FormerIDs are the ids that this same connection had before, at most [MaxFormerIDs], each at most
+     * ident.MaxConnectionIDBytes: a plugin that changes how it makes ids says what a connection was called, so that a
+     * host keeps what a person set for it. When to state resourcev2.FeatureConnectionFormerIDs, and why a missed id
+     * matters, is said there. They are the plugin's: a host never writes them, and they travel only to a host that
+     * announced the trait. An effective connection carries those of the native connection with its id, whatever an
+     * override changed, and keeps them while that connection is no longer listed.
+     * 
+     * A host is told only that each is text of a bounded size. An id may name the connection itself or be given twice
+     * (the SDK's controller leaves both out), may be another connection's present id, and may be claimed by two
+     * connections. It is about the ids of the same plugin only, and it may only narrow access, never widen it. A
+     * connection that the host added, or an override whose native connection is gone (as after a restart of the
+     * plugin), counts as if the trait were not stated. An id may hold control or bidirectional characters: clean it
+     * before it is shown.
+     * +optional
+     */
+    "formerIds"?: FormerIDs;
+
+    /**
      * ID is the unique identifier for the connection that makes sense to the plugin implementation.
      * +required
      */
@@ -163,6 +181,7 @@ export class Connection {
         const $$createField3_0 = $$createType1;
         const $$createField4_0 = $$createType3;
         const $$createField5_0 = $$createType4;
+        const $$createField6_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("data" in $$parsedSource) {
             $$parsedSource["data"] = $$createField1_0($$parsedSource["data"]);
@@ -178,6 +197,9 @@ export class Connection {
         }
         if ("signIn" in $$parsedSource) {
             $$parsedSource["signIn"] = $$createField5_0($$parsedSource["signIn"]);
+        }
+        if ("formerIds" in $$parsedSource) {
+            $$parsedSource["formerIds"] = $$createField6_0($$parsedSource["formerIds"]);
         }
         return new Connection($$parsedSource as Partial<Connection>);
     }
@@ -210,7 +232,7 @@ export class ConnectionAutoConnect {
      * Creates a new ConnectionAutoConnect instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionAutoConnect {
-        const $$createField1_0 = $$createType7;
+        const $$createField1_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("triggers" in $$parsedSource) {
             $$parsedSource["triggers"] = $$createField1_0($$parsedSource["triggers"]);
@@ -275,7 +297,7 @@ export class ConnectionLifecycle {
      * Creates a new ConnectionLifecycle instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionLifecycle {
-        const $$createField0_0 = $$createType9;
+        const $$createField0_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("auto_connect" in $$parsedSource) {
             $$parsedSource["auto_connect"] = $$createField0_0($$parsedSource["auto_connect"]);
@@ -330,7 +352,7 @@ export class ConnectionStatus {
      * Creates a new ConnectionStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionStatus {
-        const $$createField0_0 = $$createType11;
+        const $$createField0_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
@@ -414,6 +436,13 @@ export enum ConnectionStatusCode {
     ConnectionStatusRequestEntityTooLarge = "REQUEST_ENTITY_TOO_LARGE",
 };
 
+/**
+ * FormerIDs are the ids that one connection had before. Decoding them from JSON holds [MaxFormerIDs] as each is read,
+ * makes no string longer than an id may be written, and keeps only ids that are text, not empty and at most
+ * ident.MaxConnectionIDBytes.
+ */
+export type FormerIDs = string[];
+
 // Private type creation functions
 const $$createType0 = $Create.Map($Create.Any, $Create.Any);
 const $$createType1 = ConnectionLifecycle.createFrom;
@@ -427,8 +456,15 @@ var $$createType4 = (function $$initCreateType4(...args: any[]): any {
 });
 const $$createType5 = link$0.SignIn.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = $Create.Array($Create.Any);
-const $$createType8 = ConnectionAutoConnect.createFrom;
-const $$createType9 = $Create.Nullable($$createType8);
-const $$createType10 = Connection.createFrom;
+var $$createType7 = (function $$initCreateType7(...args: any[]): any {
+    if ($$createType7 === $$initCreateType7) {
+        $$createType7 = $$createType8;
+    }
+    return $$createType7(...args);
+});
+const $$createType8 = $Create.Array($Create.Any);
+const $$createType9 = $Create.Array($Create.Any);
+const $$createType10 = ConnectionAutoConnect.createFrom;
 const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = Connection.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);

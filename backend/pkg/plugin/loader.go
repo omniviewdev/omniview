@@ -713,7 +713,7 @@ func (pm *pluginManager) createBackend(
 
 	// A plugin whose installed manifest declares the credential capability is launched with the transport of its
 	// process (credentialLaunch); any other is launched, and spoken to, exactly as it was before the host could bind one.
-	plugins, dialOptions := credentialLaunch(metadata, versionedPlugins(), sdk.GRPCDialOptions())
+	plugins, dialOptions := credentialLaunch(metadata, versionedPlugins(), hostDialOptions())
 	pluginClient := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: sdk.HandshakeConfig(metadata.ID),
 		// Every protocol number up to a ceiling, so that go-plugin names the protocol of any plugin instead of refusing it with a string, and the host decides from the number (protocol.go).

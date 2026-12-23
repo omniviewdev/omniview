@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -56,6 +55,8 @@ type checkConnection struct {
 	authorities map[string]string
 	// settings counts the changes of the settings that reached the connection.
 	settings uint64
+	// told is the coverage that was last announced, which only the connection's goroutine reads.
+	told string
 	// schemas holds, for each type whose bodies were read, the schema they were admitted and withheld by.
 	schemas map[string]checkSchema
 	// pending holds the types with a transition since the last badge wake.
@@ -202,8 +203,7 @@ func checkRefused(err error) bool {
 // The engine partitions by ID alone. Length prefixes keep the namespaces
 // separate even when a route contains the separators or the provider name.
 func checkConnectionOf(key ingestConnectionKey, provider string) checks.Connection {
-	id := fmt.Sprintf("%d:%s%d:%s%s", len(key.pluginID), key.pluginID, len(key.connection), key.connection, provider)
-	return checks.Connection{ID: id, Provider: provider}
+	return checks.Connection{ID: CheckConnectionID(key.pluginID, key.connection, provider), Provider: provider}
 }
 
 func newCheckConnection(h *CheckHost, key ingestConnectionKey, generation *pluginState, after *checkConnection) *checkConnection {
@@ -280,7 +280,9 @@ func (c *checkConnection) run() {
 	defer c.withdraw()
 	var retry <-chan time.Time
 	for c.ctx.Err() == nil {
-		switch again := c.reconcile(); {
+		again := c.reconcile()
+		c.announce()
+		switch {
 		case !again:
 			// It was read since, or is not to be: the wait for it is dropped.
 			retry = nil

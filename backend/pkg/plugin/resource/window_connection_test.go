@@ -12,12 +12,13 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// A profile's name and a role's ARN are not a page's to read: no answer to a window says how a connection signs in. The
-// plugin's own contexts, which the host builds from GetConnection, keep it.
+// A profile's name and a role's ARN are not a page's to read: no answer to a window says how a connection signs in, nor
+// what it was called before. The plugin's own contexts, which the host builds from GetConnection, keep both.
 func TestNoAnswerToAWindowSaysHowAConnectionSignsIn(t *testing.T) {
 	ctrl, emitter := newTestControllerWithEmitter(t)
 	signed := profileTestConnection("route", "A")
 	signed.SignIn = link.SignIns{{Kind: link.KindAWSProfile, Value: "canary@0011223344556677"}}
+	signed.FormerIDs = types.FormerIDs{"canary-former"}
 	provider := connectionOverlayTestProvider(signed)
 	answered := func(context.Context, string) (types.ConnectionStatus, error) {
 		connection := signed
@@ -73,4 +74,5 @@ func TestNoAnswerToAWindowSaysHowAConnectionSignsIn(t *testing.T) {
 	kept, err := ctrl.GetConnection(ctx, "plugin", "route")
 	require.NoError(t, err)
 	require.Equal(t, signed.SignIn, kept.SignIn)
+	require.Equal(t, signed.FormerIDs, kept.FormerIDs)
 }

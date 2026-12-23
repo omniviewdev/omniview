@@ -259,3 +259,36 @@ func TestPluginGraphContributionIsOfOneStateOfWhatItRestsOn(t *testing.T) {
 	assert.Equal(t, graphquery.LinkedUnknown, got.Asks[0].Linked, "replaced at every step")
 	assert.Empty(t, got.Asks[0].Nodes)
 }
+
+// A row's handle names the resource to the plugin UI it was sealed for, the same plugin in the same window, and to no other caller.
+func TestPluginGraphOpensTheHandleOfARowForTheUIItWasGivenTo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, own, reads := pluginGraphRig(t)
+		caller, request := contribution(reads.busy, "p1")
+		got, err := reads.service.Contribution(own.ctx, caller, request)
+		require.NoError(t, err)
+		require.Len(t, got.Asks[0].Nodes, 1)
+		handle := got.Asks[0].Nodes[0].Resource.Handle
+
+		opened, err := reads.service.Open(own.ctx, PluginGraphCaller{Plugin: "p1", Subject: nil}, handle)
+		require.NoError(t, err)
+		assert.Equal(t, "p1", opened.PluginID)
+		assert.Equal(t, "quiet", opened.Route.Connection)
+		require.NotNil(t, opened.Reference)
+		assert.Equal(t, "pod-quiet", opened.Reference.Address.ID)
+
+		for name, refused := range map[string]struct {
+			plugin string
+			handle graphquery.Handle
+		}{
+			"another plugin":         {plugin: "p2", handle: handle},
+			"a handle no hub sealed": {plugin: "p1", handle: "not-a-handle"},
+		} {
+			_, err = reads.service.Open(own.ctx, PluginGraphCaller{Plugin: refused.plugin, Subject: nil}, refused.handle)
+			assert.Equal(t, "NOT_FOUND", classOf(err), "%s: %v", name, err)
+		}
+
+		_, err = reads.service.Open(rig.reader(11).ctx, PluginGraphCaller{Plugin: "p1", Subject: nil}, handle)
+		assert.Equal(t, "FORBIDDEN", classOf(err), "not the person's own window: %v", err)
+	})
+}

@@ -177,8 +177,9 @@ func TestATypeWhoseBodiesAllFailAdmissionSaysNoBody(t *testing.T) {
 	})
 }
 
-// A badge is held on the facts version, which a change of the body alone does not move.
-func TestAChangeOfTheBodyAloneWakesNothingWhenTheBadgeStands(t *testing.T) {
+// A badge is read against the member's receipt, which any change moves: what was read between the change and its
+// publication showed none, and is read again.
+func TestAChangeOfTheBodyAloneWakesTheGraphOfABadgedMember(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var woken atomic.Int32
 		rig := newCheckRigWith(t, func(string, string) { woken.Add(1) })
@@ -196,7 +197,7 @@ func TestAChangeOfTheBodyAloneWakesNothingWhenTheBadgeStands(t *testing.T) {
 		rig.judge()
 
 		require.NotNil(t, rig.found("set"))
-		assert.Equal(t, before, woken.Load())
+		assert.Greater(t, woken.Load(), before)
 	})
 }
 
