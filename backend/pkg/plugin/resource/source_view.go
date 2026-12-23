@@ -24,6 +24,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// sourceEventSnapshot is the kind of the events that carry the rows of a snapshot.
+const sourceEventSnapshot = "snapshot"
+
 // sourceResetClosed is the reason of the reset that tells a window that a view was closed.
 const sourceResetClosed = "closed"
 
@@ -44,7 +47,6 @@ type queuedSourceViewEvent struct {
 	binding    resourcev2.Representation
 	generation string
 	provenance *sourceMemberProvenance
-	page       *stagedPage
 }
 
 type sourceSnapshotChunk struct {
@@ -119,11 +121,10 @@ type sourceView struct {
 	// A binding's listener is installed between Open and Sync. Under session.mu,
 	// hold its first successful delivery until the listener is ready.
 	awaitListener bool
-	// Under session.mu, the first Sync consumes firstPage and waits for staged rows.
-	// Once both exist the worker takes pagePending under the view's own lock.
-	firstPage   bool
-	waitingPage bool
-	pagePending bool
+	// streamed is how many entries of the session's stagedOrder the view was told of, or passed over, while the session has no snapshot. The view's lock guards it.
+	streamed int
+	// rowsReady says that the worker has a chunk of a loading session's rows to make (loadingRows). The view's lock guards it.
+	rowsReady bool
 }
 
 // A window shares its slice of the session's scratch among all of its views.
@@ -381,6 +382,9 @@ func (v *sourceView) withState(event *viewdata.Event) int {
 		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
 		state.AsOf = time.Time{}
 	}
+	if event.Kind == sourceEventSnapshot {
+		state.Coverage = viewdata.CoveragePartial // Rows of a session that is still read (loadingRows).
+	}
 	event.State = &state
 	return viewdata.StateBytes
 }
@@ -407,7 +411,7 @@ func (v *sourceView) resyncLater() {
 func (v *sourceView) takeResync() bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	resync := v.resync && !v.closed && v.synced
+	resync := v.resync && !v.closed && (v.synced || v.streamed > 0)
 	v.resync = false
 	return resync
 }
@@ -746,11 +750,7 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 		return event, nil
 	}
 	records := make([]viewdata.ViewRecord, 0, len(item.members))
-	if item.page != nil {
-		// A preview carries no display name, facts, visuals or action receipts.
-		item.projection.Facts = nil
-		item.sensitive = true
-	} else if h := item.members[0].header; h != nil && h.memberRevision != "" {
+	if h := item.members[0].header; h != nil && h.memberRevision != "" {
 		event.MemberRevisions = make([]string, len(item.members))
 	}
 	for i, member := range item.members {
@@ -771,15 +771,13 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 		if err != nil {
 			return event, err
 		}
-		if item.page == nil {
-			row.Visuals = ctrl.visualsOf(row.AddressKey)
-		}
+		row.Visuals = ctrl.visualsOf(row.AddressKey)
 		records = append(records, row)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
 		}
 	}
-	if event.Kind == "snapshot" || item.page != nil {
+	if event.Kind == sourceEventSnapshot {
 		event.Records = records
 	} else {
 		event.Upserts = records
@@ -789,13 +787,10 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 	if err != nil {
 		return event, err
 	}
-	if item.page == nil && item.bytes > viewdata.BatchBytes {
+	if item.bytes > viewdata.BatchBytes {
 		size += viewdata.ControlBytes // An indivisible record leaves room for its controls.
 	}
 	if size > viewdata.BatchBytes {
-		if item.page != nil {
-			return item.cutPage(event)
-		}
 		return event, resourcev2.NewError(scopeCodeResourceLimit, "Source view record exceeds the delivery limit.")
 	}
 	item.bytes = size
@@ -834,6 +829,7 @@ func (v *sourceView) releaseSnapshotLocked() {
 // waiting under either the session or view lock. The full required capacity
 // includes the array released here, avoiding self-wakeup retry loops.
 func (v *sourceView) retrySnapshotLocked(required int) {
+	v.withdrawStreamedLocked()
 	v.releaseSnapshotLocked()
 	v.snapshotBinding = resourcev2.Representation{}
 	v.snapshotTarget = resourcev2.ReadTarget{}
@@ -950,6 +946,7 @@ func (v *sourceView) queueResetLocked(reason, message string) {
 	v.snapshotStatus = nil
 	v.control = &event
 	v.synced = false
+	v.streamed, v.rowsReady = 0, false
 	v.signal()
 }
 
@@ -972,6 +969,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			"other",
 		)
 	}
+	v.withdrawStreamedLocked()
 	v.retireDeliveryLocked()
 	v.releaseSnapshotLocked()
 	v.snapshotBinding = resourcev2.Representation{}
@@ -1013,7 +1011,7 @@ func (v *sourceView) snapshotMemberTransient(member sourceMember) (int, bool) {
 
 // sourceViewRecordSize is a bound of what a record adds to an event. It adds up what the member was measured at when it was admitted, because a snapshot asks it for every row that the
 // session holds, under the session's lock.
-func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, limit int, page bool) (int, bool) {
+func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, limit int) (int, bool) {
 	h := member.header
 	if h == nil {
 		return 0, false
@@ -1029,26 +1027,24 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 	if output < 0 || output > limit {
 		return 0, false
 	}
-	if !page && h.memberRevision != "" {
+	if h.memberRevision != "" {
 		stampBytes := len(h.memberRevision) + len(`"",`) // Decimal digits, quotes and array separator.
 		if stampBytes > limit-output {
 			return 0, false
 		}
 		output += stampBytes
 	}
-	if !page {
-		visuals := visualsJSONBound(member)
-		if visuals > limit-output {
-			return 0, false
-		}
-		output += visuals
-		facts := factBytes(member.facts, v.projection.Facts)
-		if facts > limit-output {
-			return 0, false
-		}
-		output += facts
+	visuals := visualsJSONBound(member)
+	if visuals > limit-output {
+		return 0, false
 	}
-	name := h.toldName(v.projection, page || v.session.searchSensitive)
+	output += visuals
+	facts := factBytes(member.facts, v.projection.Facts)
+	if facts > limit-output {
+		return 0, false
+	}
+	output += facts
+	name := h.toldName(v.projection, v.session.searchSensitive)
 	output += h.output + (len(binding.ID)+len(binding.Revision)+len(name))*jsonByteExpansion
 	return output, output <= limit
 }
@@ -1073,7 +1069,7 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 		return 0, "Source view transient exceeds host limits."
 	}
 	defer v.transientLedger.release(cost)
-	size, ok := v.sourceViewRecordSize(member, v.snapshotBinding, limit, false)
+	size, ok := v.sourceViewRecordSize(member, v.snapshotBinding, limit)
 	if !ok {
 		return 0, "Source view record exceeds host limits."
 	}
@@ -1088,6 +1084,10 @@ func (v *sourceView) syncLocked(reason string) {
 	// No source membership is authoritative before the first snapshot boundary.
 	// Keep an established snapshot available while a refresh is in progress.
 	if !v.session.hasSnapshot && v.session.status.State != "failed" && v.session.status.State != "finished" {
+		if reason != "" {
+			v.restartStreamed(reason, "Source view resynchronized.")
+		}
+		v.offerRowsLocked()
 		return
 	}
 	// The rows the session holds are copied out only for a reader that the host admitted in this critical section (see admitsLocked). A session that holds no rows has none
@@ -1113,17 +1113,24 @@ func (v *sourceView) syncLocked(reason string) {
 	} else if reason != "" && v.synced {
 		v.queueResetLocked(reason, "Source view resynchronized.")
 	}
-	v.retireDeliveryLocked()
-	v.generation = uuid.NewString()
-	v.sequence = 0
+	streamed := v.streamed
+	if streamed == 0 {
+		v.retireDeliveryLocked()
+		v.generation = uuid.NewString()
+		v.sequence = 0
+		v.releaseQueueLocked()
+	}
 	v.synced = true
-	v.releaseQueueLocked()
+	v.rowsReady = false
 	v.releaseSnapshotLocked()
 	v.snapshotMode = v.session.mode
 	if object := v.object(); v.part != nil && object != nil {
 		object.observe(v.session.members[object.key].header, v.session.provenance != nil && v.session.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted)
 	}
 	rows, count := v.rowsLocked()
+	if streamed > 0 {
+		rows, count = v.session.unstreamedLocked(streamed)
+	}
 	limit := v.transientLedger.limit()
 	if count > 0 {
 		const arrayOverhead = 256
@@ -1146,7 +1153,7 @@ func (v *sourceView) syncLocked(reason string) {
 	if len(v.session.members) > 0 {
 		v.snapshotBinding = v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	}
-	base := newViewEvent(v.id, v.generation, "18446744073709551615", "snapshot")
+	base := newViewEvent(v.id, v.generation, "18446744073709551615", sourceEventSnapshot)
 	baseBytes, ok := sourceViewSize(base, sourceViewQueueBytes)
 	chunkBytes := baseBytes
 	chunkTransient := 0
@@ -1202,9 +1209,10 @@ func (v *sourceView) syncLocked(reason string) {
 		v.pinSnapshotLocked(v.snapshotArrayBytes)
 	}
 	v.synced = !v.retirementPendingLocked()
+	v.streamed = 0
 	v.snapshotOffset = 0
-	v.snapshotSequence = 0
-	v.sequence = uint64(len(v.snapshotChunks) + 1)
+	v.snapshotSequence = v.sequence
+	v.sequence += uint64(len(v.snapshotChunks) + 1)
 	v.signal()
 }
 func (v *sourceView) statusLocked() {
@@ -1274,7 +1282,7 @@ func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMemb
 	binding := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	scratch := v.transientLedger.limit() / viewChangeEvents
 	for held, member := range members {
-		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1, false)
+		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1)
 		if scratch -= member.transient; !fits || held > 0 && scratch < 0 {
 			return size, held, true
 		}
@@ -1540,7 +1548,7 @@ func (v *sourceView) emitLoop() {
 						v.waitChunkLocked(chunk.transient)
 						continue
 					}
-					item.event.Kind = "snapshot"
+					item.event.Kind = sourceEventSnapshot
 					awaitEnd = len(v.snapshotChunks) == 1
 					item.transient, item.bytes = chunk.transient, chunk.bytes
 					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
@@ -1576,11 +1584,17 @@ func (v *sourceView) emitLoop() {
 				v.snapshotSequence++
 				item.event.ViewID, item.event.ViewGeneration = v.id, v.generation
 				item.event.Sequence = strconv.FormatUint(v.snapshotSequence, 10)
-			case v.pagePending:
-				v.pagePending = false
+			case v.rowsReady:
+				v.rowsReady = false
 				v.mu.Unlock()
-				v.publishPage()
-				continue
+				rows, current := v.loadingRows()
+				v.mu.Lock()
+				if len(rows.members) == 0 || current != v.deliveryRevision {
+					v.mu.Unlock()
+					rows.release(v.transientLedger)
+					continue
+				}
+				item = rows
 			case len(v.queue) > 0:
 				item = v.queue[0]
 				v.queue[0] = queuedSourceViewEvent{}
@@ -1639,12 +1653,8 @@ func (v *sourceView) emitLoop() {
 				// This worker orders admitted deliveries ahead of the next control. The event is given to the delivery of the view's window, which tells the window in order,
 				// and no lock is held across the call that tells it.
 				bytes := max(item.bytes, viewdata.ControlBytes) + v.withState(&event)
-				var recipient viewdata.View = v
-				if item.page != nil {
-					recipient = item.page
-				}
 				v.session.coordinator.delivery.Add(viewdata.Item{
-					View: recipient, Revision: revision, Event: event, Bytes: bytes,
+					View: v, Revision: revision, Event: event, Bytes: bytes,
 					Retained: event.Status != nil && sourceStatusDenied(event.Status), Immediate: immediate, AwaitImmediate: awaitEnd && err == nil, Done: release,
 				})
 				if immediate && v.loaded != nil {

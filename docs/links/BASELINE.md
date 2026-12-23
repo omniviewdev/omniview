@@ -128,6 +128,20 @@ The Postgres runs add `-backend pg -pg-dsn <dsn>` and the layout's schema.
 
 The Postgres figure is `docs/HANDOFF.md` line 221 of graph-store at commit `d41581d`. No Postgres Large load exists on this machine, so it was not measured. The row budget is at most 1.5 times the measured rows: 6,762,696. The plan's 479 MiB is the size before the index covered closed intervals (graph-store `docs/design.md` line 164: `node_key_by_node` grew from 73.3 to 735.4 MiB), and the plan's text should say 1.46 GiB. To refresh: `go run ./cmd/graphbench size -backend sqlite -db <file> -work <dir> -profile large -days 30`.
 
+## Linked resources (L8)
+
+No figure of a host is recorded here yet. "Holds by test" is a count or a bound that a test asserts.
+
+| Budget | Target | State | What holds it, or what measures it |
+| --- | --- | --- | --- |
+| Wait added to a destructive question | None past the 5 s bound of the dependents' count | Holds by test | `TestASlowLinkReadKeepsTheCount` |
+| Link read, a target with 100 declared neighbours and 8 links | Recorded | Not recorded | `BenchmarkLinkedResources` (`backend/pkg/plugin/resource`), over the in-memory history: it times the hub and the host, not a provider |
+| A batch of 50 targets: how many are checked inside the bound, the rest said not checked | Recorded | Not recorded | No bench |
+| Reads before a row's menu opens | 0 | Holds by test | `ui-next/plugins/host/relationships/LinkedActions.test.tsx` |
+| Reads when it opens | 1 record, 1 catalog, at most 1 access ask | Holds by test | `ui-next/plugins/host/relationships/LinkedActions.test.tsx` |
+| Entry size | At most +1 kB | Not recorded | Not measured |
+| AWS calls of a power action | 1 dry run, 1 write | Holds by test | `pkg/plugin/resource/power_actions_test.go` in `omniview-plugin-aws` |
+
 ## The nightly run
 
 None of these benches is a row of the nightly `action-performance` run yet. That run times every listed row at the pinned baseline (`BASELINE_HOST_SHA` in `.github/workflows/pr.yml`) as well as at the candidate, and the pin does not contain `BenchmarkGraphIngest`, so a row listed before the pin moves would fail the run. `BenchmarkGraphIngest/upsertOf`, `/edges` and `/project` join `scripts/ci/action-benchmarks.sh` in the change that moves the pin, with the leaves of `BenchmarkGraphRead` that graph G0 and G3 add. One pin move serves all of them (links plan, open question 4).

@@ -10,9 +10,22 @@ import (
 	"github.com/stretchr/testify/require"
 
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 )
+
+// noSettings has nothing saved of any connection.
+type noSettings struct{}
+
+func (noSettings) For(string, string) settings.Document { return settings.Document{} }
+func (noSettings) Damaged(string, string) bool          { return false }
+
+// noPacks refused no check and has no document of one.
+type noPacks struct{}
+
+func (noPacks) CheckPackReport(string) plugin.CheckPackReport { return plugin.CheckPackReport{} }
 
 type anyWindow struct{}
 
@@ -26,7 +39,7 @@ func TestASecretIsNotReadBackThroughTheService(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host, pluginID, connection := resource.SecretInAFinding(t, "canary-secret")
 		events := checksdesktop.NewEvents(func(string, string) {})
-		service, err := checksdesktop.New(checksdesktop.Config{Engine: host.Engine(), Host: host, Windows: anyWindow{}, Events: events})
+		service, err := checksdesktop.New(checksdesktop.Config{Engine: host.Engine(), Host: host, Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: events})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })
 

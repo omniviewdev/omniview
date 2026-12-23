@@ -265,7 +265,7 @@ func TestAListThatIsFilteredOrNarrowerThanAnObjectNeverServesIt(t *testing.T) {
 				ctrl, provider, target := widgetsFixture(t, "team", "region")
 				_, ctx := windowScope(t, ctrl)
 				arm := ctrl.ViewArm()
-				list := viewdata.ResourcesBinding{Plugin: "p1", Connection: "conn-1", Type: "acme::Widget", Scope: tc.scope, Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone}
+				list := viewdata.ResourcesBinding{Plugin: "p1", Connection: "conn-1", Type: "acme::Widget", Scope: tc.scope, Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported}
 				listView, err := arm.Open(ctx, list, viewdata.Reader{})
 				require.NoError(t, err)
 				require.NoError(t, arm.Sync(ctx, listView.ViewID))

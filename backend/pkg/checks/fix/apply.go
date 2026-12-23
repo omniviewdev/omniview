@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -57,7 +58,7 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		return Applied{Fresh: &fresh}, resourcev2.NewError("CONFLICT", "The offer is not what it was. Read it again.")
 	}
 	c.mu.Lock()
-	run.bound, run.verify = boundTo(judged), offer.Verify
+	run.bound, run.verify, run.undo = boundTo(judged), offer.Verify, made.undo
 	c.mu.Unlock()
 	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, actions.FixRun{
 		Origin: access.Origin{
@@ -66,7 +67,14 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		},
 		Context: explain(judged),
 		Fence:   c.fence(run, offerHash, judged, made),
-		Notes:   nil,
+		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note {
+			c.mu.Lock()
+			if run.undo != nil {
+				run.undo.wrote = written(changes)
+			}
+			c.mu.Unlock()
+			return made.notes
+		},
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
 	if handed = record != ""; handed {
 		c.mu.Lock()

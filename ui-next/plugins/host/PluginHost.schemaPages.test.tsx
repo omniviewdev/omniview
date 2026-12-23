@@ -363,6 +363,23 @@ describe('the schema list of a type no page claims', () => {
     }, LONG);
   });
 
+  it('takes back the rows it was told of a list that is still read, when the host does', async () => {
+    show(at('cogs'));
+    await waitFor(() => {
+      expect(wire.calls.some((call) => call.method === 'Sync')).toBe(true);
+    }, LONG);
+    const viewId = `view-${String(wire.views)}`;
+    const state = { phase: 'loading', freshness: 'stale', coverage: 'partial', source: { owner: 'sessions', key: 'k' } };
+    const status = { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } };
+    await tell('viewdata/batch', { events: [{ viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [record('cogs', 'early', map({}))], status, state }] });
+    await screen.findByText('early', undefined, LONG);
+
+    await tell('viewdata/batch', { events: [{ viewId, viewGeneration: 'one', sequence: '2', kind: 'reset', reset: { reason: 'sourceReset', message: 'Source snapshot was read again.' } }] });
+    await waitFor(() => {
+      expect(screen.queryByText('early')).toBeNull();
+    }, LONG);
+  });
+
   it('adds the age only where the type says where its creation time is', async () => {
     show(at('stamps'));
     await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);

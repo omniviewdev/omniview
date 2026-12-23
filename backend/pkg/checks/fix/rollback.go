@@ -1,0 +1,245 @@
+package fix
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// undo is what undoes a fix, taken when it was applied: a finding that is resolved has nothing to bind it from later.
+type undo struct {
+	action string
+	params json.RawMessage
+	// hash is that of the offer the fix was applied from.
+	hash string
+	// wrote holds, by path, what the preview of the fix says it wrote there. No value is held, only digests.
+	wrote map[string]seen
+	// failed says the run of the fix failed: it may not have written.
+	failed bool
+}
+
+const (
+	noUndoNote    = "The check says this fix cannot be undone: "
+	movedNote     = "Changed since the fix wrote it: "
+	unsureNote    = "It cannot be told whether this changed since the fix: "
+	failedNote    = "The fix may not have written: its run failed or was cancelled."
+	noSuchRun     = "No rollback is offered for this run."
+	objectChanged = "The object is not the one that the fix wrote."
+	objectUnread  = "The object cannot be read now."
+	noRunNote     = "This fix cannot be undone here: the action that would undo it "
+)
+
+// Rollback runs the action that undoes a fix, with the params that were made when the fix was applied. It is offered for
+// a fix that has ended, whatever became of it, and needs no firing finding: only the object that the fix wrote, read in
+// full now. It is a run of its own, which previews and asks, and nothing starts it but this call. runID is the record of
+// the fix.
+func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID string) (Applied, error) {
+	if err := admit(ctx, Finding{Plugin: plugin, Connection: connection, ID: runID}, ""); err != nil {
+		return Applied{}, err
+	}
+	run, of, was, err := c.reserveRollback(plugin, connection, runID)
+	if err != nil {
+		return Applied{}, err
+	}
+	// A run that has a record is remembered; anything else leaves nothing behind.
+	handed := false
+	defer func() {
+		if !handed {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.ledger.forget(run)
+		}
+	}()
+	f := run.finding
+	judged, err := c.same(ctx, f, was)
+	if err != nil {
+		return Applied{}, err
+	}
+	request, err := c.undoRequest(ctx, f, judged, &of)
+	if err != nil {
+		return Applied{}, err
+	}
+	record, err := c.actions.RunFix(ctx, f.Plugin, request, actions.FixRun{
+		Origin: access.Origin{
+			Kind: "rollback", CheckID: was.check, CheckVersion: was.checkVersion, FindingID: f.ID, FixID: run.fixID,
+			EvidenceHash: of.hash, OfRun: runID,
+		},
+		//nolint:exhaustruct // Nothing was found: the hub states the changes, warnings and notes.
+		Context: access.RunContext{
+			CheckID:    was.check,
+			CheckTitle: cut(agentout.Redact(judged.CheckTitle), actions.MaxCheckTitleBytes),
+		},
+		Fence: func(ctx context.Context) error {
+			again, unread := c.same(ctx, f, was)
+			if unread == nil && !c.approve(run, again) {
+				return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
+			}
+			return unread
+		},
+		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note { return sinceTheFix(&of, changes) },
+	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
+	if handed = record != ""; handed {
+		c.mu.Lock()
+		run.record, c.changed = record, true
+		c.wake()
+		c.mu.Unlock()
+	}
+	return Applied{Record: record, Fresh: nil}, err
+}
+
+// reserveRollback holds the finding of a fix that can be undone for the run that undoes it, and returns what undoes it
+// and what the fix was bound to.
+func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry, undo, bound, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	at := slices.IndexFunc(c.ledger, func(e *entry) bool {
+		return e.record == runID && e.finding.Plugin == plugin && e.finding.Connection == connection
+	})
+	if c.closed || at < 0 || !c.ledger[at].undoable() {
+		return nil, undo{}, bound{}, resourcev2.NewError("NOT_FOUND", noSuchRun)
+	}
+	of := c.ledger[at]
+	run, err := c.ledger.reserve(of.finding, of.fixID)
+	if err != nil {
+		return nil, undo{}, bound{}, err
+	}
+	run.of, run.bound = runID, of.bound
+	taken := *of.undo
+	taken.failed = of.state == StateRunFailed
+	return run, taken, of.bound, nil
+}
+
+// same judges the finding and refuses unless it is of the object that the fix wrote, read in full now. What the check
+// says of the object does not matter, and neither does that it can no longer decide on it: that judgement too is of an
+// object that was read. A judgement of no object has no incarnation.
+func (c *Coordinator) same(ctx context.Context, f Finding, was bound) (checks.Judgement, error) {
+	judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
+	if err != nil {
+		return checks.Judgement{}, err
+	}
+	read := judged.State == checks.JudgeFires || judged.State == checks.JudgeClear ||
+		judged.State == checks.JudgeUnproven && judged.Reason == checks.JudgeUndecided
+	now := boundTo(judged)
+	switch {
+	case judged.State == checks.JudgeGone || read && now.incarnation != "" && now.incarnation != was.incarnation:
+		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectChanged)
+	case !read || now.incarnation == "":
+		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectUnread)
+	}
+	return judged, nil
+}
+
+// undoRequest is the request of the rollback, held to the action as it is listed now.
+func (c *Coordinator) undoRequest(ctx context.Context, f Finding, judged checks.Judgement, of *undo) (resourcev2.ActionRequest, error) {
+	var none resourcev2.ActionRequest
+	listed, err := c.actions.ListTypeActions(ctx, f.Plugin, resourcev2.AccessRoute{Connection: f.Connection}, judged.Reference.Address.Type)
+	if err != nil {
+		return none, err
+	}
+	cannot := resourcev2.NewError("CONFLICT", "The action that undoes the fix cannot run now.")
+	descriptor := listedAction(listing{actions: listed, failed: false}, of.action)
+	if descriptor == nil || !changesOneObject(descriptor) || descriptor.Preview != sdkaction.PreviewDryRun {
+		return none, cannot
+	}
+	params, value, reason := readParams(of.params)
+	if reason != "" || !fits(params, descriptor.ParamsSchema) {
+		return none, cannot
+	}
+	input, err := resourcev2.ValueFromNative(value)
+	if err != nil {
+		return none, cannot
+	}
+	//nolint:exhaustruct // An instance action that nothing pins yet: the hub adds the revision it previews.
+	return resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: f.Connection}, Reference: judged.Reference, Action: of.action,
+		Input: input, ExpectedDescriptor: descriptor,
+	}, nil
+}
+
+// seen is what a preview says is at a path: nothing, a value, or a value that it does not tell.
+type seen struct {
+	unknown, present bool
+	digest           [sha256.Size]byte
+}
+
+// see reads one side of a change. has says the operation leaves a value on that side: one that is not there then was
+// left out, being too long or not to be shown, and a value that holds a mark of what was taken out tells no more.
+func see(value string, has bool) seen {
+	var decoded any
+	switch {
+	case !has:
+		return seen{} //nolint:exhaustruct // Nothing is there.
+	case value == "" || json.Unmarshal([]byte(value), &decoded) != nil || marked(decoded):
+		return seen{unknown: true} //nolint:exhaustruct // Not told.
+	}
+	return seen{unknown: false, present: true, digest: sha256.Sum256([]byte(value))}
+}
+
+// written is what a preview says would be at each path that it would change.
+func written(changes []sdkaction.Change) map[string]seen {
+	wrote := make(map[string]seen, min(len(changes), sdkaction.MaxPreviewChanges))
+	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
+		wrote[change.Path] = see(change.After, change.Op != sdkaction.ChangeRemove)
+	}
+	return wrote
+}
+
+// under says one JSON Pointer is of a value inside the value of the other.
+func under(path, other string) bool { return strings.HasPrefix(path, other+"/") }
+
+// sinceTheFix is what the question of a rollback says of the object: whether the fix may not have written, which values
+// the rollback would read differently from what the fix wrote, which is another writer's edit that it would write over,
+// and which of them cannot be compared.
+func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
+	var differs, unsure []string
+	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
+		now := see(change.Before, change.Op != sdkaction.ChangeAdd)
+		was, at := of.wrote[change.Path]
+		switch {
+		case !at:
+			for path := range of.wrote {
+				if under(path, change.Path) || under(change.Path, path) {
+					unsure = append(unsure, change.Path)
+					break
+				}
+			}
+		case was.unknown || now.unknown:
+			unsure = append(unsure, change.Path)
+		case was != now:
+			differs = append(differs, change.Path)
+		}
+	}
+	var notes []access.Note
+	if of.failed {
+		notes = append(notes, access.Note{Text: failedNote, Source: access.NoteFromHost})
+	}
+	for _, said := range []struct {
+		text  string
+		paths []string
+	}{{movedNote, differs}, {unsureNote, unsure}} {
+		if len(said.paths) != 0 {
+			notes = append(notes, access.Note{Text: naming(said.text, said.paths), Source: access.NoteFromHost})
+		}
+	}
+	return notes
+}
+
+// naming is a note that names the first paths and counts the others.
+func naming(text string, paths []string) string {
+	const named = 3
+	text += strings.Join(paths[:min(len(paths), named)], ", ")
+	if more := len(paths) - named; more > 0 {
+		text += " and " + strconv.Itoa(more) + " more"
+	}
+	return cut(agentout.Redact(text), actions.MaxRunNoteBytes)
+}

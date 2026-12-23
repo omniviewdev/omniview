@@ -272,6 +272,37 @@ func (k *graphKeyCatalog) drop(key ingestConnectionKey) {
 	k.derive()
 }
 
+// rulesFor lists the rules that the contributions of the given connections alone make, in the order [graphKeyCatalog.rules] would make them: what their catalogs declare, and the kinds of the keys they
+// have configured. It says nothing of what any other connection holds.
+func (k *graphKeyCatalog) rulesFor(of []access.Key) []graphhistory.KeyLinkRule {
+	keys := make([]ingestConnectionKey, 0, len(of))
+	for _, key := range of {
+		keys = append(keys, ingestConnectionKey{pluginID: key.Plugin, connection: key.Connection})
+	}
+	slices.SortFunc(keys, func(a, b ingestConnectionKey) int {
+		return cmp.Or(cmp.Compare(a.pluginID, b.pluginID), cmp.Compare(a.connection, b.connection))
+	})
+	var contributions []keyContribution
+	configured := make(map[string][][]string)
+	k.mu.Lock()
+	for _, key := range slices.Compact(keys) {
+		if contribution, ok := k.contributions[key]; ok {
+			contributions = append(contributions, contribution)
+		}
+		if held, ok := k.configured[key]; ok {
+			configured[key.pluginID] = append(configured[key.pluginID], held)
+		}
+	}
+	k.mu.Unlock()
+	for _, plugin := range slices.Sorted(maps.Keys(configured)) {
+		if contribution := configuredKeyContribution(plugin, configured[plugin]); contribution != nil {
+			contributions = append(contributions, *contribution)
+		}
+	}
+	rules, _ := keyRulesOf(contributions)
+	return rules
+}
+
 // declaredKind returns the declaration and owner of a plugin kind, or no owner if it is unknown or ambiguous in this reach.
 func (k *graphKeyCatalog) declaredKind(allowed []access.Key, name string) (link.KindSpec, string) {
 	k.mu.Lock()

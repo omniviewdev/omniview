@@ -42,7 +42,7 @@ export interface SourceViewSnapshot {
    * How many fresh answers the host has delivered to this view (`freshAnswers`). An answer is fresh when it changes what the view holds, or when it is told after any status-only event since the last fresh answer
    * (loading, replaced, reset, failed, unavailable, denied, not found, a view opened again), even if it equals the data held: it is judged by its own event, and not by the status that came before it (the host tells a
    * recovery's changes before the `ready` that follows them, and a change can carry a `not-found` of its own). An equal answer told while the view is steadily `ready` on that data changes nothing, so it renders nothing.
-   * Each answer that is told counts, also when several are told before the readers are. An event that tells only a status, an answer that the host withholds, and the early first page are none. It is 0 before the first.
+   * Each answer that is told counts, also when several are told before the readers are. An event that tells only a status, an answer that the host withholds, and rows of a snapshot that is still read are none. It is 0 before the first.
    */
   readonly answers: number;
 }
@@ -546,8 +546,6 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
   let rejectedGeneration: string | undefined;
   let sequence = BigInt(0);
   let awaitingGeneration = true;
-  /** The view shows the early first page the host told it, and no snapshot has replaced it: the rows are some of the source's, and the state says so. */
-  let paged = false;
   let closed = false;
   let closing: Promise<void> | undefined;
   let failed = false;
@@ -603,7 +601,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     const held = hostState ?? loadingState;
     return membershipFailure ? failedState(membershipFailure.statusError.code, held)
       : status?.state === 'closed' ? ownState('idle', held)
-        : paged ? held : awaitingGeneration ? ownState('loading', held) : held;
+        : awaitingGeneration ? ownState('loading', held) : held;
   }
 
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false, answered = false) {
@@ -655,7 +653,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
       state = tracedState(state, terminal?.traceId);
     } else if (status || kind === 'changes') {
       terminal = undefined;
-      if (pending && !paged && (following || finished || state.phase === 'ready' || state.phase === 'not-found' || state.phase === 'replaced')) {
+      if (pending && (following || finished || state.phase === 'ready' || state.phase === 'not-found' || state.phase === 'replaced')) {
         pending.end(undefined, undefined, next.records.size);
         pending = undefined;
       }
@@ -680,7 +678,6 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
   function fail(message: string, cause?: unknown, code = sourceSyncFailure) {
     if (closed || failed) return;
     failed = true;
-    paged = false;
     staging = undefined;
     const span = pending ?? beginSync('snapshot', 'other');
     pending = undefined;
@@ -799,36 +796,17 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     return draft ?? snapshot.records;
   }
 
-  /**
-   * The early first page: the first rows of the source, told while its snapshot is still being read. It is the view's first event, in a generation of its own, and the snapshot that follows (a new generation, from
-   * its first sequence) replaces its rows whole: a record that both hold is one object, and one that only the page holds is let go. A page is never shown after a snapshot began, after the view failed or lost its
-   * access, or twice, so the rows of a complete snapshot never step back to the rows of a page.
-   */
-  function acceptPage(event: NativeSourceViewEvent) {
-    if (!awaitingGeneration || generation !== undefined || staging !== undefined || snapshot.complete || paged || membershipFailure) return;
-    if (event.sequence !== '1' || !event.viewGeneration || !event.status || !event.state) return;
-    const rows = new Map<string, HostRecord>();
-    for (const wire of event.records ?? []) {
-      const record = restoreRecord(wire);
-      const held = snapshot.records.get(record.key);
-      const shared = shareRecord(record, held, undefined);
-      rows.set(record.key, shared);
-      // A page says nothing about visuals. Admitting defaults would clear another view's entry.
-      holdAddress(shared.addressKey);
-    }
-    releaseAbsent(rows);
-    writable = rows;
-    paged = true;
-    hostState = replaceEqualDeep(hostState, event.state);
-    update({ records: rows, complete: false, status: replaceEqualDeep(snapshot.status, event.status) });
+  /** Takes back the rows of a snapshot that was still read, which no snapshot will confirm, with what the host said of them. The rows of a snapshot that ended stay until the next one. */
+  function withdrawLoading(): Partial<SourceViewSnapshot> {
+    if (snapshot.complete || snapshot.records.size === 0) return {};
+    writable = undefined;
+    hostState = undefined;
+    releaseHeld();
+    return { records: emptyMembers };
   }
 
   function accept(event: NativeSourceViewEvent) {
     if (closed || failed || !unsubscribe || event.viewId !== opened.viewId || snapshot.status?.state === 'closed') return;
-    if (event.kind === 'page') {
-      acceptPage(event);
-      return;
-    }
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
       if (event.reset?.reason === 'reopen') {
@@ -836,18 +814,11 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
         return;
       }
       staging = undefined;
-      paged = false;
       awaitingGeneration = true;
       if (event.reset?.reason === 'closed') {
-        // Closing can mean a plugin restart, not a denial. Only a committed snapshot
-        // can survive the close; a page remains provisional even during a resync.
-        const discardPage = !snapshot.complete && snapshot.records.size > 0;
-        if (discardPage) {
-          writable = undefined;
-          releaseHeld();
-        }
+        // Closing can mean a plugin restart, not a denial. Only a committed snapshot can survive the close.
         update({
-          ...(discardPage ? { records: emptyMembers } : {}),
+          ...withdrawLoading(),
           status: { ...snapshot.status, state: 'closed', mode: snapshot.status?.mode ?? opened.mode,
             count: snapshot.status?.count ?? { kind: 'exact', value: String(snapshot.records.size) } },
         }, 'reset');
@@ -869,7 +840,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
         bindTarget({ ...opened, target, targetId: event.targetId, mode });
         update({ records: emptyMembers, complete: false, viewGeneration: undefined, status: { state: 'snapshotting', mode, count: unknownSourceCount } }, 'reset');
       } else {
-        update({}, 'reset');
+        update(withdrawLoading(), 'reset');
       }
       return;
     }
@@ -912,6 +883,12 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
           staging.set(record.key, shared);
           shareVisuals(shared, held);
         }
+        // Rows that carry a status are of a source that is still read, and are shown at once. The list is drawn once more when the snapshot ends, not at each chunk.
+        // After a failure of the sync only that end shows rows again.
+        if (event.status && !snapshot.complete && !membershipFailure) {
+          if (event.state) hostState = replaceEqualDeep(hostState, event.state);
+          update({ records: new Map(staging), status: replaceEqualDeep(snapshot.status, event.status) });
+        }
         break;
       }
       case 'snapshotEnd': {
@@ -926,7 +903,6 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
         releaseAbsent(staging);
         const records = staging;
         staging = undefined;
-        paged = false;
         const read = stagingRead === undefined ? undefined : replaceEqualDeep(snapshot.read, stagingRead);
         stagingRead = undefined;
         if (event.viewSyncFailed === true) awaitingGeneration = true;
@@ -989,13 +965,12 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     void stopView();
     if (staging) releaseAbsent(snapshot.records);
     staging = undefined;
-    paged = false;
     generation = rejectedGeneration = witnessedGeneration = undefined;
     awaitingGeneration = true;
     failed = false;
     attempts = [];
     beginSync('reset', 'reconnect', attempt);
-    update({ viewGeneration: undefined, status: { state: 'snapshotting', mode: opened.mode, count: unknownSourceCount } }, 'reset');
+    update({ ...withdrawLoading(), viewGeneration: undefined, status: { state: 'snapshotting', mode: opened.mode, count: unknownSourceCount } }, 'reset');
   }
 
   async function recoverLatest(explicitVersion: number | undefined) {

@@ -210,6 +210,9 @@ type Suppression struct {
 	Expires time.Time
 }
 
+// Covers reports whether the suppression, set for the finding's connection, covers it.
+func (s Suppression) Covers(f *Finding) bool { return s.covers(f) }
+
 // active reports whether the suppression holds at now.
 func (s *Suppression) active(now time.Time) bool {
 	return s.Expires.IsZero() || now.Before(s.Expires)

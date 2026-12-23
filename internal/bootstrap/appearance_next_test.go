@@ -49,7 +49,7 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	}
 	commit := func(key string, value any) {
 		t.Helper()
-		result, commitErr := binding.Commit(settingsservice.Scope{Kind: "host"}, map[string]any{"appearance." + key: value})
+		result, commitErr := binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance." + key: value})
 		require.NoError(t, commitErr)
 		require.True(t, result.Applied)
 	}
@@ -102,10 +102,10 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.Equal(t, float64(100), saved["sheetOpacity"])
 	require.Equal(t, "normal", saved["motion"])
 
-	_, err = binding.Commit(settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.chromeOpacity": -1})
+	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.chromeOpacity": -1})
 	require.Error(t, err)
 	require.NoError(t, store.Close())
-	_, err = binding.Commit(settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.windowMaterial": "opaque"})
+	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.windowMaterial": "opaque"})
 	require.Error(t, err)
 	require.Equal(t, override, read(), "rejected and failed writes do not change committed paint")
 	require.Len(t, applied, 2)
