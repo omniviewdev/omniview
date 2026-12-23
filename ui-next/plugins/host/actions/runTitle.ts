@@ -8,6 +8,18 @@ export type RunTitle = { readonly title: string } | { readonly removed: true };
 export type TitledRun = { readonly actionID: string; readonly role: 'target' | 'affected' | '' };
 
 const REMOVED: RunTitle = Object.freeze({ removed: true });
+const MAX_TITLE_CHARACTERS = 200;
+
+/** A label as it is shown, bounded; nothing for a blank one, so that the id is shown. */
+function titled(label: string): RunTitle | undefined {
+  if (label.trim() === '') {
+    return undefined;
+  }
+
+  // Twice the bound in code units holds the bound in characters, so no more of a long label is copied.
+  const characters = Array.from(label.slice(0, 2 * MAX_TITLE_CHARACTERS + 1));
+  return { title: characters.length > MAX_TITLE_CHARACTERS ? `${characters.slice(0, MAX_TITLE_CHARACTERS).join('')}…` : label };
+}
 
 /**
  * The title of a run in the history of a resource of `type`, from what the window already holds: nothing is read. An action is proven
@@ -17,7 +29,7 @@ export function runTitle(store: ActionStore, pluginID: string, connection: strin
   if (isHostActionID(run.actionID)) {
     const entry = store.hostEntry(run.actionID);
     if (entry !== undefined) {
-      return { title: entry.label };
+      return titled(entry.label);
     }
 
     return store.hostState() === 'ready' ? REMOVED : undefined;
@@ -33,5 +45,5 @@ export function runTitle(store: ActionStore, pluginID: string, connection: strin
   }
 
   const descriptor = declared.get(run.actionID);
-  return descriptor === undefined ? REMOVED : { title: descriptor.label };
+  return descriptor === undefined ? REMOVED : titled(descriptor.label);
 }

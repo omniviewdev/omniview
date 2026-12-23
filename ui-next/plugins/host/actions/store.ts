@@ -49,7 +49,8 @@ export type BuiltinDeleteRegistration = {
   release(): void;
 };
 
-type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[]>;
+/** `undefined`: there is no catalog to read now, so the type's stays unread. */
+type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[] | undefined>;
 /** `unread`: no read has ended. `ready`: the last read answered. `failed`: the last read did not, and one is owed. */
 export type HostCatalogState = 'unread' | 'ready' | 'failed';
 /** What a retained catalog of a type declares, by action id, and how its read ended. */
@@ -378,7 +379,7 @@ export function createActionStore(
     // Claim the demand before calling the loader so retain/focus/online join
     // this read instead of starting one of their own.
     failedDiscovery.delete(observation);
-    let descriptors: readonly ActionDescriptor[];
+    let descriptors: readonly ActionDescriptor[] | undefined;
     for (let attempt = 0; ; attempt++) {
       if (liveCatalog(observation) !== entry) {
         return;
@@ -400,7 +401,7 @@ export function createActionStore(
       }
     }
 
-    if (liveCatalog(observation) !== entry) {
+    if (liveCatalog(observation) !== entry || descriptors === undefined) {
       return;
     }
 
@@ -486,7 +487,8 @@ export function createActionStore(
           continue;
         }
 
-        visible ||= entry.actions !== undefined;
+        // A catalog that offers nothing still titles runs.
+        visible ||= entry.declared !== undefined;
         retired.push({ entry, observation: renew(entry) });
       }
 

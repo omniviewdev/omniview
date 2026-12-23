@@ -48,6 +48,21 @@ function deferredCatalog() {
 const ids = (store: ActionStore, target: ActionTargetV1) => store.items(target).map((item) => item.ref.action);
 
 describe('window action store', () => {
+  it.each([['an empty', []], ['a hidden-only', [descriptor('tidy', { hidden: true })]]] as const)(
+    'says that %s catalog was invalidated, though it offered nothing', async (_name, list) => {
+      const { store, requests } = deferredCatalog();
+      store.retain(a);
+      await requests[0].resolve(list);
+      await Promise.resolve();
+      expect(store.typeCatalog(a.pluginID, 'a', 'widget').state).toBe('ready');
+
+      const changed = vi.fn();
+      store.subscribe(changed);
+      store.invalidate(a.pluginID, 'a');
+      expect(changed).toHaveBeenCalled();
+      expect(store.typeCatalog(a.pluginID, 'a', 'widget').state).toBe('unread');
+    });
+
   it('answers every declaration of a type it read, those it offers nobody included, and whether it was read', async () => {
     const { store, requests } = deferredCatalog();
     const read = () => store.typeCatalog(a.pluginID, 'a', 'widget');

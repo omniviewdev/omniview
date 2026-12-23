@@ -53,7 +53,7 @@ describe('the title of a run', () => {
   });
 
   it('is unknown while the catalog is unread, and where its read failed', async () => {
-    const unread = storeOf(() => new Promise<never>(() => undefined));
+    const unread = storeOf(async () => new Promise<never>(() => undefined));
     expect(title(unread, run('scale'))).toBeUndefined();
     unread.retain(target);
     expect(title(unread, run('scale'))).toBeUndefined();
@@ -64,6 +64,21 @@ describe('the title of a run', () => {
     failed.retain(target);
     await settled();
     expect(title(failed, run('scale'))).toBeUndefined();
+  });
+
+  it('is none for a blank label, so that the id is shown, and is bounded', async () => {
+    const store = storeOf(
+      async () => [descriptor('blank', ' \n '), descriptor('long', 'é'.repeat(5000)), descriptor('wide', '𝒜'.repeat(5000))],
+      [descriptor(HOST_DELETE_ENTRY, '')],
+    );
+    store.retain(target);
+    store.readHost();
+    await settled();
+
+    expect(title(store, run('blank'))).toBeUndefined();
+    expect(title(store, run(HOST_DELETE_ENTRY))).toBeUndefined();
+    expect(title(store, run('long'))).toEqual({ title: `${'é'.repeat(200)}…` });
+    expect(title(store, run('wide'))).toEqual({ title: `${'𝒜'.repeat(200)}…` });
   });
 
   it('of a host action is the host entry\'s, removed only from a host list that was read', async () => {
