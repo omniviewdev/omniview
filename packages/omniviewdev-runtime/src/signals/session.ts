@@ -81,6 +81,8 @@ const ackEveryMs = 250;
 const firstWaitMs = 1000;
 const longestWaitMs = 30_000;
 const gapMs = 5000;
+// How often an acknowledgement of a live session is sent again before the session is given up.
+const ackRetries = 5;
 // The host holds no more than this unacknowledged.
 const maxWaiting = 256;
 // The bound of the tables of a session (`pkg/signals/stream_limits.go`).
@@ -115,6 +117,24 @@ const after = (lost: () => void): (() => void) => {
   };
 };
 
+/** Closes a session until the host has taken it: any answer but success and NOT_FOUND leaves the session counted, and is tried again after a wait. A page that goes away leaves it to the sweep. */
+async function closeUntilGone(id: string): Promise<void> {
+  for (let waitMs = firstWaitMs; ; waitMs = Math.min(waitMs * 2, longestWaitMs)) {
+    try {
+      await Close(id);
+      return;
+    } catch (error) {
+      if (parseAppError(error).code === 'NOT_FOUND') {
+        return;
+      }
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, waitMs);
+    });
+  }
+}
+
 /** The payload that a fetch session holds. The key goes in the header and nowhere else. */
 async function fetchPayload(id: string, seq: number, key: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`/_/signals/${id}/${String(seq)}`, { headers: { 'X-Omniview-Signals-Key': key }, cache: 'no-store', signal });
@@ -148,6 +168,7 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
   const sources = new Map<number, SignalSource>();
   let taken = 0;
   let acknowledged = 0;
+  let ackFailures = 0;
   let ackTimer: ReturnType<typeof setTimeout> | undefined;
   let forgetGap: (() => void) | undefined;
   let off: () => void = () => undefined;
@@ -156,14 +177,14 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
   /** Tells the host that the session is over. A call that has not answered may still make it, so it is told again after the answer. NOT_FOUND says that there was none. */
   const release = async (again: boolean): Promise<boolean> => {
     if (call !== undefined) {
-      const close = async (): Promise<void> => Close(id).catch(() => undefined);
       if (!settled) {
-        const first = close();
+        // Whatever this one says, the host is told again once the call has answered.
+        const first = Close(id).catch(() => undefined);
         await call.then(() => undefined, () => undefined);
         await first;
       }
 
-      await close();
+      await closeUntilGone(id);
     }
 
     return again;
@@ -226,11 +247,26 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
     }
 
     acknowledged = taken;
-    // A watch sends nothing more until this is taken. Of a live session the next one covers it, unless the host no longer holds the session.
-    void Ack(id, taken).catch((error: unknown) => {
-      if (kind === 'watch' || parseAppError(error).code === 'NOT_FOUND') {
-        lost();
+    // A watch sends nothing more until this is taken. A live session stops too once it is owed its fill, so that no later number would cover this one: it is sent again, after a longer wait each time.
+    void Ack(id, taken).then(() => {
+      ackFailures = 0;
+    }, (error: unknown) => {
+      if (over.signal.aborted) {
+        return;
       }
+
+      ackFailures += 1;
+      if (kind === 'watch' || ackFailures > ackRetries || parseAppError(error).code === 'NOT_FOUND') {
+        lost();
+        return;
+      }
+
+      clearTimeout(ackTimer);
+      ackTimer = setTimeout(() => {
+        ackTimer = undefined;
+        acknowledged = 0;
+        acknowledge();
+      }, Math.min(firstWaitMs * 2 ** (ackFailures - 1), longestWaitMs));
     });
     // An answer of a watch is one at a time and the next waits for this; the lines of a live session are acknowledged at most every 250 ms.
     if (kind === 'live') {
@@ -352,7 +388,8 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
         try {
           body = await body;
         } catch {
-          fail();
+          // The payload is gone: a watch is made again, and a live session cannot have what it held said again.
+          lost();
           return;
         }
       }
@@ -421,6 +458,11 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
 
     try {
       const text = JSON.stringify({ ...request(), session: id, ...(transport === 'fetch' ? { transport } : {}) });
+      // Asking for the request is the caller's code, which may have closed the session.
+      if (over.signal.aborted) {
+        return;
+      }
+
       call = kind === 'watch' ? Watch(text) : Open(text);
       const opened = await call;
       settled = true;
@@ -440,7 +482,12 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
   off = Events.On(topicOf(id), ({ data }: { data: unknown }) => {
     take(data);
   });
-  offReconnect = onEventsReconnect(lost);
+  offReconnect = onEventsReconnect(() => {
+    // The page's first connection is told here too. A live session that has been sent nothing has lost nothing that a later number would not show; a watch is made again either way, since a lost first answer has nothing behind it.
+    if (kind === 'watch' || taken > 0) {
+      lost();
+    }
+  });
   tell({ status: 'opening' });
   void run();
 

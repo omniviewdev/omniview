@@ -13,7 +13,7 @@ const host = vi.hoisted(() => {
     closed: [] as string[],
     acks: [] as Array<readonly [string, number]>,
     ackError: undefined as Error | undefined,
-    closeError: true,
+    closeFailures: [] as Error[],
     reconnects: new Set<() => void>(),
     sessions: [] as Array<{ session: string }>,
     call(kind: string, request: string) {
@@ -69,8 +69,12 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
   Close: async (id: string) => {
     host.log.push('close');
     host.closed.push(id);
+    const failure = host.closeFailures.shift();
+    if (failure) {
+      throw failure;
+    }
     // Nobody holds what a page closes after a call that made no session.
-    throw new Error('{"code":"NOT_FOUND","detail":"no such session"}');
+    throw error('NOT_FOUND');
   },
   ListSessions: async () => {
     host.log.push('list');
@@ -139,6 +143,7 @@ afterEach(() => {
   host.closed.length = 0;
   host.acks.length = 0;
   host.ackError = undefined;
+  host.closeFailures.length = 0;
   host.reconnects.clear();
   host.sessions.length = 0;
   host.topics.clear();
@@ -452,17 +457,125 @@ describe('the one life of a session', () => {
     expect(waiting).toBe(0);
   });
 
-  it.each([['watch', 'restarted'], ['live', 'failed']] as const)('ends a %s session when the events connection comes back', async (kind, cause) => {
-    const { states } = await opened({ kind });
-    await answerCall();
-
+  const reconnect = async () => {
     for (const listener of [...host.reconnects]) {
       listener();
     }
 
     await settle();
+  };
+
+  it.each([['watch', 'restarted'], ['live', 'failed']] as const)('ends a %s session when the events connection comes back', async (kind, cause) => {
+    const { states } = await opened({ kind });
+    await answerCall();
+    await emit(kind === 'watch' ? answer(1) : { seq: 1, type: 'rows', frames: [] });
+
+    await reconnect();
     expect(states.at(-1)).toEqual({ status: 'ended', cause });
     expect(host.reconnects.size).toBe(0);
+  });
+
+  it('takes the first events connection for no loss of a live session that has been sent nothing', async () => {
+    const { states } = await opened({ kind: 'live' });
+    await answerCall();
+
+    await reconnect();
+
+    expect(states.at(-1)).toEqual({ status: 'open' });
+  });
+
+  it('closes again, after a wait, until the host has let go, and starts nothing meanwhile', async () => {
+    await opened();
+    await answerCall();
+    host.closeFailures.push(error('UNAVAILABLE'), error('UNAVAILABLE'));
+    await emit(ended(1, 'restarted'));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(host.closed).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.closed).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(host.watches).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.closed).toEqual([idOf(0), idOf(0), idOf(0)]);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.watches).toHaveLength(2);
+  });
+
+  it('sends the last number of a live session again when the host did not take it', async () => {
+    const { states } = await opened({ kind: 'live' });
+    await answerCall();
+    host.ackError = error('UNAVAILABLE');
+    await emit({ seq: 1, type: 'rows', frames: [] });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(host.acks).toHaveLength(1);
+    host.ackError = undefined;
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(host.acks.map(([, seq]) => seq)).toEqual([1, 1]);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(host.acks).toHaveLength(2);
+    expect(states.at(-1)).toEqual({ status: 'open' });
+  });
+
+  it('ends a live session whose acknowledgements keep failing', async () => {
+    const { states } = await opened({ kind: 'live' });
+    await answerCall();
+    host.ackError = error('UNAVAILABLE');
+    await emit({ seq: 1, type: 'rows', frames: [] });
+    await vi.advanceTimersByTimeAsync(31_000);
+
+    expect(states.at(-1)).toEqual({ status: 'ended', cause: 'failed' });
+    expect(host.acks).toHaveLength(6);
+  });
+
+  it('calls nothing when asking for the request closes it', async () => {
+    let asked = false;
+    const session = openSession({
+      kind: 'watch',
+      request: () => {
+        asked = true;
+        session.close();
+        return {};
+      },
+      onPayload: () => undefined,
+      onState: () => undefined,
+    });
+    await settle();
+
+    expect(asked).toBe(true);
+    expect(host.watches).toHaveLength(0);
+  });
+
+  it('keeps no refresh that came while it was open for the next end', async () => {
+    const { session } = await opened();
+    await answerCall();
+    session.refresh();
+    await emit(ended(1, 'denied'));
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(host.watches).toHaveLength(1);
+  });
+
+  it('does not retry a first call by itself, also when the refusal can pass', async () => {
+    const { states } = await opened();
+    latest().reject(error('UNAVAILABLE'));
+    await settle();
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(host.watches).toHaveLength(1);
+    expect(states.at(-1)).toMatchObject({ status: 'failed' });
+  });
+
+  it('waits 5 seconds for a missing number', async () => {
+    const { states } = await opened();
+    await answerCall();
+    await emit(answer(2));
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(states.at(-1)).toEqual({ status: 'open' });
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(states.at(-1)).toEqual({ status: 'ended', cause: 'restarted' });
   });
 
   it('lets go of what is retired after its consumer has heard of it', async () => {
@@ -645,16 +758,16 @@ describe('a payload that cannot be read', () => {
     expect(host.topics.size).toBe(0);
   });
 
-  it('that a fetch could not give says nothing of the key', async () => {
+  it.each([['watch', 'restarted'], ['live', 'failed']] as const)('that a fetch could not give a %s session says nothing of the key', async (kind, cause) => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('not found', { status: 404 })));
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { states } = await opened({ transport: 'fetch' });
+    const { states } = await opened({ kind, transport: 'fetch' });
     await answerCall(KEY);
 
     await emit({ seq: 1, type: 'fetch', bytes: 9_000 });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(states.at(-1)).toEqual({ status: 'ended', cause: 'failed' });
+    expect(states.at(-1)).toEqual({ status: 'ended', cause });
     expect(JSON.stringify([states, logged.mock.calls])).not.toContain(KEY);
     logged.mockRestore();
   });
