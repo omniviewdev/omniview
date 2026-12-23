@@ -156,7 +156,7 @@ func newBenchInputs(types, perType, unhealthy int) *benchInputs {
 	return in
 }
 
-func (in *benchInputs) Observe(_ context.Context, _ checks.Connection, _ []string, sink checks.InputSink) (func(), error) {
+func (in *benchInputs) Observe(_ context.Context, _ checks.Connection, _ []checks.Want, sink checks.InputSink) (func(), error) {
 	in.sink.Store(&sink)
 	var wg sync.WaitGroup
 	for _, name := range in.types {

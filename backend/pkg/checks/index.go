@@ -124,9 +124,10 @@ type typeState struct {
 	envErr  error
 	envRead bool
 
-	// pending holds the checks that wait for a scan of the type, and scanning says a goroutine will make it. The
+	// pending holds the checks that wait for a scan of the type, and scanning says a goroutine will make it. A check maps
+	// to true when it waits only because it joined the type: what it has judged since then it does not judge again. The
 	// connection's lock guards both.
-	pending  map[string]struct{}
+	pending  map[string]bool
 	scanning bool
 }
 
@@ -134,7 +135,7 @@ func newTypeState(typ string) *typeState {
 	ts := new(typeState)
 	ts.typ = typ
 	ts.table = make(map[digest]entry)
-	ts.pending = make(map[string]struct{})
+	ts.pending = make(map[string]bool)
 	return ts
 }
 
@@ -142,11 +143,11 @@ func newTypeState(typ string) *typeState {
 type connState struct {
 	conn Connection
 	// mu guards what follows. It is held only to read or change it.
-	mu       sync.Mutex
-	runs     map[string]*checkRun
-	byType   map[string][]*checkRun
-	types    map[string]*typeState
-	patterns []string
+	mu     sync.Mutex
+	runs   map[string]*checkRun
+	byType map[string][]*checkRun
+	types  map[string]*typeState
+	wants  []Want
 	// epoch counts the times a run was made or asked to judge every object again.
 	epoch uint32
 	feed  *feed

@@ -103,8 +103,12 @@ func (in *Inputs) order(connection string, typ string) *sync.Mutex {
 }
 
 // Observe implements checks.Inputs. It feeds sink a Snapshot of each type the source already holds before it returns.
-func (in *Inputs) Observe(_ context.Context, connection checks.Connection, types []string, sink checks.InputSink) (func(), error) {
-	obs := &observation{connection: connection, patterns: slices.Clone(types), sink: sink, stopped: false}
+func (in *Inputs) Observe(_ context.Context, connection checks.Connection, wants []checks.Want, sink checks.InputSink) (func(), error) {
+	types := make([]string, len(wants))
+	for i := range wants {
+		types[i] = wants[i].Type
+	}
+	obs := &observation{connection: connection, patterns: types, sink: sink, stopped: false}
 	in.mu.Lock()
 	in.observations = append(in.observations, obs)
 	var held []*population

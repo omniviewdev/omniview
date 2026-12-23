@@ -21,11 +21,11 @@ const (
 	// quarantined at once: a check that fires on that many objects is a wrong check, and a half of its findings would be
 	// a dishonest one. 5,000 is the open findings of the memory budget.
 	MaxOpenFindings = 5000
-	// MaxPluginFindings is how many findings, live and resolved, the checks of one plugin may hold on one connection: the
+	// MaxPluginFindings is how many live findings the checks of one plugin may hold on one connection: the
 	// open findings of four checks that are each at their cap. The store takes no more, and the first it has to refuse
-	// quarantines every check of the plugin on the connection. A plugin can name as many objects as it likes, every check it
-	// ships can fire on each of them (and on each part, with Each), and the store keeps what resolved for Retention: without
-	// it one plugin would choose how many findings the host holds.
+	// quarantines every check of the plugin on the connection. A plugin can name as many objects as it likes, and every
+	// check it ships can fire on each of them (and on each part, with Each): without it one plugin would choose how many
+	// findings the host holds. Resolved findings have their own bound (MaxResolved).
 	MaxPluginFindings = 4 * MaxOpenFindings
 )
 

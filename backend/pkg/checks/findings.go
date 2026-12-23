@@ -21,6 +21,9 @@ import (
 // time. An engine made with Options.DropResolved keeps none.
 const Retention = 7 * 24 * time.Hour
 
+// MaxResolved is how many resolved findings the store keeps of a connection: the one resolved longest ago is dropped first.
+const MaxResolved = 2000
+
 // MaxTransitions is how many of its latest transitions a finding keeps. A finding owns less than 2 KiB of memory without
 // its evidence when its sentence is at check.MaxMessageBytes, the detail of its stale mark at eval.MaxDetailBytes, its part at the
 // longest text the SDK allows and it holds MaxTransitions transitions: 7 is the most that fits. The store does not clip
@@ -322,9 +325,14 @@ type partition struct {
 	suppressions []Suppression
 	// applied is the time up to which the suppressions that ended have been lifted.
 	applied time.Time
-	// nextPurge is the earliest time a resolved finding can be dropped. It is a lower bound.
-	nextPurge time.Time
-	// held counts the findings of each plugin, live and resolved: what the budget of a plugin counts.
+	// resolved holds the findings that resolved, the one resolved longest ago first, for a store that keeps them. One that
+	// has reopened or been dropped since is no longer the finding of its subject, and is passed over. kept counts the
+	// resolved findings the partition holds.
+	resolved []*Finding
+	kept     int
+	// lastResolved is the time of the latest resolution: the next is given no earlier one.
+	lastResolved time.Time
+	// held counts the live findings of each plugin: what the budget of a plugin counts.
 	held map[string]int
 	// refused holds the plugins that fired on the connection while the store had no room for a finding of theirs, until the
 	// engine takes them (see Refused).
@@ -332,9 +340,9 @@ type partition struct {
 	// discard holds the keys of the subjects that resolved a finding since the store last swept, for a store that keeps no
 	// resolved finding: the sweep drops them, and looks at no other subject.
 	discard []string
-	// view is the findings in the order of a Snapshot, shared by every snapshot until the partition changes.
-	view  []*Finding
-	dirty bool
+	// view is the findings in the order of a Snapshot, shared by every snapshot until the partition changes. A change
+	// lets go of it, so that it keeps no finding that is replaced or dropped.
+	view []*Finding
 }
 
 // Store keeps the findings of the engine, the coverage of its passes and the queue in front of its sink.
@@ -342,7 +350,8 @@ type partition struct {
 // A finding is open, suppressed or resolved. It is created by a firing and found again by the fingerprint of its
 // check, subject and part, so a resolved finding that fires again reopens with its id and its history. Only a clear
 // resolves a finding by evaluation: an unknown evaluation marks it stale and leaves it where it is. The store keeps
-// live findings for as long as they hold, and resolved ones for Retention of the injected clock.
+// live findings for as long as they hold, and resolved ones, without their evidence, for Retention of the injected clock
+// and no more than MaxResolved of a connection.
 //
 // The store keeps one copy of the strings that findings of one subject share, and no entry at all for a subject with no
 // finding, so its size is that of its findings. A finding that changes is replaced by a new value, so a Snapshot and a
@@ -350,9 +359,10 @@ type partition struct {
 //
 // It is safe for concurrent use. A transition is told to the sink after the lock is released (see FindingSink).
 //
-// It takes no more than a bounded number of findings of one plugin on one connection, live and resolved together
-// (MaxPluginFindings): a plugin that names as many objects as it likes, or that makes and deletes them without end, cannot
-// make the store hold as many findings. What the store has no room for is not kept, and the connection says so (see Refused).
+// It takes no more than a bounded number of live findings of one plugin on one connection (MaxPluginFindings): a plugin
+// that names as many objects as it likes cannot make the store hold as many findings. What the store has no room for is
+// not kept, and the connection says so (see Refused). What resolved has its own bound, so that a source that makes and
+// deletes objects without end takes no room of the plugin's.
 type Store struct {
 	mu    sync.RWMutex
 	idle  *sync.Cond
@@ -406,7 +416,6 @@ func (s *Store) partition(connection string) *partition {
 	p.relisting = make(map[string]struct{})
 	p.held = make(map[string]int)
 	p.refused = make(map[string]struct{})
-	p.dirty = true
 	s.parts[p.connection] = p
 	return p
 }
@@ -425,9 +434,9 @@ func (s *Store) Apply(verdicts []Verdict) {
 	if len(verdicts) == 0 {
 		return
 	}
-	now := s.clock.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.clock.Now()
 	// A pass judges the subjects of one type of one connection against one check, so the verdicts of a turn share a
 	// partition and a row: the lookups are made again only when one of them changes.
 	var current *partition
@@ -448,6 +457,9 @@ func (s *Store) Apply(verdicts []Verdict) {
 }
 
 func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *eval.Evaluation, now time.Time) {
+	// What is due is dropped before the verdict is matched: a batch and its single steps end the same, and no firing
+	// reopens what retention or MaxResolved has ended.
+	p.purge(now, s.retention)
 	switch ev.Result.Outcome {
 	case check.OutcomeFire:
 		row.fired++
@@ -531,8 +543,13 @@ func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *eval
 	s.suppressIfCovered(p, f, now)
 }
 
-// reopen opens a resolved finding again, with its id and its history.
+// reopen opens a resolved finding again, with its id and its history. It needs room in the budget of its plugin as a new
+// finding does.
 func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *eval.Evaluation, now time.Time) {
+	if p.held[prev.Plugin] >= s.budget {
+		p.refused[prev.Plugin] = struct{}{}
+		return
+	}
 	next := *prev
 	observeFiring(&next, v, ev, now)
 	next.State = StateOpen
@@ -592,17 +609,23 @@ func (s *Store) clear(p *partition, v *Verdict, ev *eval.Evaluation, now time.Ti
 
 // resolve resolves a live finding for the reason kind says.
 func (s *Store) resolve(p *partition, prev *Finding, kind TransitionKind, now time.Time) {
+	// The queue of resolved findings is in the order of their times, which a clock that steps back would break.
+	if now.Before(p.lastResolved) {
+		now = p.lastResolved
+	}
+	p.lastResolved = now
 	next := *prev
 	next.State = StateResolved
 	next.Stale = nil
 	next.SuppressedBy = ""
+	next.Evidence = nil
 	next.Resolved = now
 	next.Transitions = pushStep(prev.Transitions, Step{Kind: kind, At: now})
 	p.swap(prev, &next)
 	if s.retention <= 0 {
 		p.discard = append(p.discard, next.Key)
-	} else if due := now.Add(s.retention); p.nextPurge.IsZero() || due.Before(p.nextPurge) {
-		p.nextPurge = due
+	} else {
+		p.resolved = append(p.resolved, &next)
 	}
 	s.announce(p, kind, &next, now)
 }
@@ -646,9 +669,9 @@ func (s *Store) markStale(p *partition, prev *Finding, cause Cause, detail strin
 // Gone resolves the live findings on a subject that a complete list of its population no longer names. It is told once
 // the engine has the whole list: a part of a list must never resolve anything.
 func (s *Store) Gone(connection, key string) {
-	now := s.clock.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.clock.Now()
 	p := s.parts[connection]
 	if p == nil {
 		return
@@ -666,9 +689,9 @@ func (s *Store) Gone(connection, key string) {
 // and its quarantine. A check turned off, removed or replaced by a new major version is withdrawn: nothing was found to
 // be well, so this is not a clear.
 func (s *Store) Withdraw(connection, checkID string) {
-	now := s.clock.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.clock.Now()
 	p := s.parts[connection]
 	if p == nil {
 		return
@@ -690,9 +713,9 @@ func (s *Store) Withdraw(connection, checkID string) {
 // Forget drops everything the store holds for a connection that the engine stops observing. Its live findings are
 // withdrawn first, so the sink hears of each, and its quarantines are released.
 func (s *Store) Forget(connection string) {
-	now := s.clock.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.clock.Now()
 	p := s.parts[connection]
 	if p == nil {
 		return
@@ -797,6 +820,23 @@ func (s *Store) sweep(now time.Time) {
 	for _, p := range s.parts {
 		p.purge(now, s.retention)
 	}
+}
+
+// liveSubjects returns the keys of the subjects of a type that have a live finding, in no order.
+func (s *Store) liveSubjects(connection, typ string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p := s.parts[connection]
+	if p == nil {
+		return nil
+	}
+	var keys []string
+	for key, recs := range p.bySubject {
+		if slices.ContainsFunc(recs, func(f *Finding) bool { return f.State.Live() && f.Type == typ }) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // Findings answers a query with the findings in the order of a Snapshot. The answer does not change when the store does.
@@ -973,27 +1013,26 @@ func (p *partition) insert(recs []*Finding, at int, f *Finding) {
 	p.bySubject[f.Key] = slices.Insert(recs, at, f)
 	p.live[f.Check]++
 	p.held[f.Plugin]++
-	p.dirty = true
+	p.view = nil
 }
 
-// uncount takes a finding that the store drops out of the count of its plugin.
-func (p *partition) uncount(f *Finding) {
-	if p.held[f.Plugin]--; p.held[f.Plugin] <= 0 {
-		delete(p.held, f.Plugin)
-	}
-}
-
-// swap replaces a finding with its next value and keeps the counts of live findings.
+// swap replaces a finding with its next value and keeps the counts of live and resolved findings.
 func (p *partition) swap(prev, next *Finding) {
 	recs := p.bySubject[prev.Key]
 	at, _ := findSlot(recs, prev.Check, prev.Part)
 	recs[at] = next
-	p.dirty = true
+	p.view = nil
 	switch {
 	case prev.State.Live() && !next.State.Live():
 		p.live[prev.Check]--
+		p.kept++
+		if p.held[prev.Plugin]--; p.held[prev.Plugin] <= 0 {
+			delete(p.held, prev.Plugin)
+		}
 	case !prev.State.Live() && next.State.Live():
 		p.live[prev.Check]++
+		p.held[prev.Plugin]++
+		p.kept--
 	}
 }
 
@@ -1040,38 +1079,50 @@ func (p *partition) nextEnd(now time.Time) (time.Time, bool) {
 	return next, found
 }
 
-// purge drops the resolved findings that are past retention, and the ones that a store which keeps none has resolved. It
-// does nothing until the earliest time one could be.
+// purge drops the resolved findings that are past retention or past MaxResolved, the one resolved longest ago first, and
+// the ones that a store which keeps none has resolved. It reads no finding that it does not drop or pass over, but for
+// the first that stays.
 func (p *partition) purge(now time.Time, retention time.Duration) {
 	p.dropDiscarded()
-	if p.nextPurge.IsZero() || now.Before(p.nextPurge) {
-		return
-	}
-	var next time.Time
-	for key, recs := range p.bySubject {
-		kept := recs[:0]
-		for _, f := range recs {
-			if f.State == StateResolved {
-				due := f.Resolved.Add(retention)
-				if !now.Before(due) {
-					p.uncount(f)
-					continue
-				}
-				if next.IsZero() || due.Before(next) {
-					next = due
-				}
-			}
-			kept = append(kept, f)
+	for len(p.resolved) > 0 {
+		f := p.resolved[0]
+		// The head is looked up only when it is due: every verdict passes here.
+		if p.kept <= MaxResolved && now.Before(f.Resolved.Add(retention)) {
+			break
 		}
-		clear(recs[len(kept):])
-		if len(kept) == 0 {
-			delete(p.bySubject, key)
-		} else {
-			p.bySubject[key] = kept
+		if at, held := p.holds(f); held {
+			p.drop(f.Key, at)
 		}
+		p.resolved[0] = nil
+		p.resolved = p.resolved[1:]
 	}
-	p.nextPurge = next
-	p.dirty = true
+	// Findings that reopened leave their place behind the first that stays. They are taken out once they are as many as
+	// the findings the store keeps, so that the work for each is constant.
+	if len(p.resolved) > 2*MaxResolved {
+		p.resolved = slices.DeleteFunc(p.resolved, func(f *Finding) bool {
+			_, held := p.holds(f)
+			return !held
+		})
+	}
+}
+
+// holds reports whether f is still the finding of its subject, check and part, and where.
+func (p *partition) holds(f *Finding) (int, bool) {
+	recs := p.bySubject[f.Key]
+	at, found := findSlot(recs, f.Check, f.Part)
+	return at, found && recs[at] == f
+}
+
+// drop forgets one resolved finding.
+func (p *partition) drop(key string, at int) {
+	recs := slices.Delete(p.bySubject[key], at, at+1)
+	if len(recs) == 0 {
+		delete(p.bySubject, key)
+	} else {
+		p.bySubject[key] = recs
+	}
+	p.kept--
+	p.view = nil
 }
 
 // dropDiscarded drops the resolved findings of the subjects that resolved one since the last sweep, in a store that keeps no
@@ -1082,7 +1133,7 @@ func (p *partition) dropDiscarded() {
 		kept := recs[:0]
 		for _, f := range recs {
 			if f.State == StateResolved {
-				p.uncount(f)
+				p.kept--
 				continue
 			}
 			kept = append(kept, f)
@@ -1097,14 +1148,14 @@ func (p *partition) dropDiscarded() {
 	if len(p.discard) > 0 {
 		clear(p.discard)
 		p.discard = p.discard[:0]
-		p.dirty = true
+		p.view = nil
 	}
 }
 
 // frozen returns the findings of the partition in the order of a Snapshot. The slice is made again only after the
 // partition changed, and a slice that was given out is never changed.
 func (p *partition) frozen() []*Finding {
-	if !p.dirty {
+	if p.view != nil {
 		return p.view
 	}
 	total := 0
@@ -1117,7 +1168,6 @@ func (p *partition) frozen() []*Finding {
 	}
 	slices.SortFunc(view, compareFindings)
 	p.view = view
-	p.dirty = false
 	return view
 }
 
