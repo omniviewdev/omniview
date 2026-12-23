@@ -12,7 +12,7 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
-  'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand'];
+  'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents'];
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];

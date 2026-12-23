@@ -64,7 +64,7 @@ export const CONNECTIONS_ID = 'fixture-f-conn';
 const CONNECTIONS = { variant: 'connections', name: 'Seam Connections', rail: { label: 'Seam Connections', order: 30 } };
 
 // The signals plugin is NOT in `PLUGINS` either; a check that wants it writes it with `writeSignalsPlugin(root, binary)`. Its process (`./signals-process`) serves signals of two stations of one connection.
-const SIGNALS = { variant: 'ok', name: 'Seam Signals', rail: { label: 'Seam Signals', order: 40, tool: 'Signal streams' } };
+const SIGNALS = { variant: 'signals', name: 'Seam Signals', rail: { label: 'Seam Signals', order: 40 } };
 
 // The ports plugin is NOT in `PLUGINS` either, for the same reason, and a check that wants it writes it with `writePortsPlugin(root, binary)`. It has one connection, `harbor`, because the host starts a forward in a connection
 // it knows, and a `networker` capability whose forwarder relays to a TCP server of the plugin's own (`./ports-process`, built by `buildPortsProcess`, and `./portforward`, the Go package it is made of). Its bundle is
@@ -125,7 +125,7 @@ function virtualOldEntry() {
 }
 
 /** The entry of the bundle of each variant that has one of its own; every other variant builds `src/entry.tsx`. */
-const ENTRIES = { connections: 'src/entry-connections.tsx', connectionSettings: 'src/entry-connection-settings.tsx', extensionOwner: 'src/entry-extension-owner.tsx', landing: 'src/entry-landing.tsx', ports: 'src/entry-ports.tsx', scopes: 'src/entry-scopes.tsx' };
+const ENTRIES = { connections: 'src/entry-connections.tsx', connectionSettings: 'src/entry-connection-settings.tsx', extensionOwner: 'src/entry-extension-owner.tsx', landing: 'src/entry-landing.tsx', ports: 'src/entry-ports.tsx', scopes: 'src/entry-scopes.tsx', signals: 'src/entry-signals.tsx' };
 
 async function buildBundle(id, variant, directory, rail) {
   const old = variant === 'old';

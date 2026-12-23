@@ -31,6 +31,7 @@ import type { LinkedResource } from '@omniviewdev/kit';
 import type { parseInstant } from '@omniviewdev/kit';
 import { QueryObserverResult } from '@tanstack/react-query';
 import { RefetchOptions } from '@tanstack/react-query';
+import type { Severity } from '@omniviewdev/kit';
 import type { SignalStatus } from '@omniviewdev/kit';
 import type { TagItem } from '@omniviewdev/kit';
 import type { TimeSpan } from '@omniviewdev/kit';
@@ -3292,6 +3293,38 @@ export interface SignalClaim extends SignalSourceClaim {
     readonly id: string;
 }
 
+// @public
+export interface SignalEventRow {
+    readonly at: number;
+    readonly count?: number | undefined;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly reason: string;
+    // (undocumented)
+    readonly severity: Severity;
+    readonly subject?: string | undefined;
+}
+
+// @public (undocumented)
+export interface SignalEvents {
+    // (undocumented)
+    readonly error: AppError | undefined;
+    readonly events: readonly SignalEventRow[];
+    readonly phase: 'idle' | 'loading' | 'ready' | 'ended' | 'error';
+    readonly refresh: () => void;
+}
+
+// @public (undocumented)
+export interface SignalEventsOptions {
+    // (undocumented)
+    readonly enabled?: boolean | undefined;
+    readonly signal: string;
+    readonly subject: SignalSubjectRequest;
+}
+
 // @public (undocumented)
 export interface SignalFailure {
     // (undocumented)
@@ -3841,6 +3874,9 @@ export const useResourceTypes: (input: {
 
 // @public
 export function useSignalCatalog(subject: SignalSubjectRequest | undefined): SignalCatalog;
+
+// @public
+export function useSignalEvents(options: SignalEventsOptions): SignalEvents;
 
 // @public
 export function useSignalQuery(options: SignalQueryOptions): SignalQuery;
