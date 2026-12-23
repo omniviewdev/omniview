@@ -270,6 +270,10 @@ func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
 			}
 			r.pairs, r.ready, r.points, r.bytes = nil, nil, 0, 0
 			clear(r.serving)
+			for key, route := range r.routes {
+				route.chosen = nil
+				r.routes[key] = route
+			}
 		}
 	}
 	h.scheduleLocked()

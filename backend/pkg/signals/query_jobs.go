@@ -253,7 +253,10 @@ func (h *Hub) batchLocked(seed *demand) *job {
 			groups[p.key.subject] = b
 		}
 		b.first = min(b.first, p.order)
-		b.signals[p.key.signal] = p
+		// Two pairs of one signal of a subject differ in their recipe. A query holds one: the seed's, or else the oldest.
+		if other := b.signals[p.key.signal]; other == nil || p == seed || (other != seed && p.order < other.order) {
+			b.signals[p.key.signal] = p
+		}
 	}
 	base := groups[seed.key.subject]
 	base.first = 0 // Another principal's older demand must not displace the seed at a cap.
@@ -346,8 +349,9 @@ func (b *bundle) matches(other *bundle) bool {
 	if len(b.signals) != len(other.signals) {
 		return false
 	}
-	for id := range other.signals {
-		if b.signals[id] == nil {
+	for id, theirs := range other.signals {
+		// A batch holds one recipe for a signal: a row that was planned with another waits for its own.
+		if b.signals[id] == nil || b.signals[id].key.recipe != theirs.key.recipe {
 			return false
 		}
 	}
@@ -438,6 +442,8 @@ func (j *job) ask() Ask {
 			request.Signals = append(request.Signals, p.key.signal)
 			if recipe := p.desc.Recipe; recipe != nil {
 				request.Recipes = append(request.Recipes, cloneRecipe(*recipe))
+				// The evaluator is asked with its own datasource: the source of the claim is its.
+				request.Datasource = p.desc.Source.DatasourceUID
 			}
 		}
 	}

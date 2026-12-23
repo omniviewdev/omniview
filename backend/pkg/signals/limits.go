@@ -48,6 +48,9 @@ const (
 	CatalogTTL = 30 * time.Second
 	// CatalogEntries keeps the catalog key limit in finite_catalog.go.
 	CatalogEntries = 64
+	// MaxAlternatives is the most claims that a catalog lists beside the selected one of a signal. The choice of the claim
+	// that serves a read is made over all of them.
+	MaxAlternatives = 32
 	// CatalogEntryBytes keeps the per-catalog limit in finite_catalog.go, also the SDK's MaxCatalogBytes.
 	CatalogEntryBytes = 64 << 10
 

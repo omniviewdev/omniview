@@ -219,6 +219,7 @@ func questionTitle(q *hubsignals.ConfigQuestion) (string, string) {
 // writeBinding says who is told of whose resources: what leaves, before any name, and then each side by its names and ids.
 func writeBinding(out *questionLines, q *hubsignals.ConfigQuestion) {
 	out.addf("If you allow it, the names, kinds and scopes of its resources leave one connection and are told to another plugin, until you remove this sharing.")
+	out.addf("That plugin also runs queries that the plugin of those resources wrote, with the credentials of its own connection.")
 	out.addf("That plugin may pass the names on to its own server, and its answers appear as this connection's signals.")
 	side := func(label string, c hubsignals.NamedConnection) {
 		out.addf("%s: plugin %s", label, quoted(c.PluginName))

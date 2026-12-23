@@ -87,6 +87,17 @@ export class Claim {
     "status": string;
     "message": string;
 
+    /**
+     * Inputs are the names of the values that a person supplies for the source to read the signal.
+     */
+    "inputs": string[];
+
+    /**
+     * Dimensions and Options are what a logs signal can be grouped by and asked with.
+     */
+    "dimensions": Dimension[];
+    "options": Option[];
+
     /** Creates a new Claim instance. */
     constructor($$source: Partial<Claim> = {}) {
         if (!("kind" in $$source)) {
@@ -116,6 +127,15 @@ export class Claim {
         if (!("message" in $$source)) {
             this["message"] = "";
         }
+        if (!("inputs" in $$source)) {
+            this["inputs"] = [];
+        }
+        if (!("dimensions" in $$source)) {
+            this["dimensions"] = [];
+        }
+        if (!("options" in $$source)) {
+            this["options"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -126,12 +146,24 @@ export class Claim {
     static createFrom($$source: any = {}): Claim {
         const $$createField5_0 = $$createType6;
         const $$createField6_0 = $$createType7;
+        const $$createField9_0 = $$createType8;
+        const $$createField10_0 = $$createType10;
+        const $$createField11_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField5_0($$parsedSource["source"]);
         }
         if ("provider" in $$parsedSource) {
             $$parsedSource["provider"] = $$createField6_0($$parsedSource["provider"]);
+        }
+        if ("inputs" in $$parsedSource) {
+            $$parsedSource["inputs"] = $$createField9_0($$parsedSource["inputs"]);
+        }
+        if ("dimensions" in $$parsedSource) {
+            $$parsedSource["dimensions"] = $$createField10_0($$parsedSource["dimensions"]);
+        }
+        if ("options" in $$parsedSource) {
+            $$parsedSource["options"] = $$createField11_0($$parsedSource["options"]);
         }
         return new Claim($$parsedSource as Partial<Claim>);
     }
@@ -200,7 +232,7 @@ export class Datasource {
      * Creates a new Datasource instance from a string or object.
      */
     static createFrom($$source: any = {}): Datasource {
-        const $$createField3_0 = $$createType10;
+        const $$createField3_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("settings" in $$parsedSource) {
             $$parsedSource["settings"] = $$createField3_0($$parsedSource["settings"]);
@@ -232,12 +264,40 @@ export class DatasourceListAnswer {
      * Creates a new DatasourceListAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): DatasourceListAnswer {
-        const $$createField0_0 = $$createType12;
+        const $$createField0_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("datasources" in $$parsedSource) {
             $$parsedSource["datasources"] = $$createField0_0($$parsedSource["datasources"]);
         }
         return new DatasourceListAnswer($$parsedSource as Partial<DatasourceListAnswer>);
+    }
+}
+
+/**
+ * Dimension is a label of the sources of a logs signal that a view may group by.
+ */
+export class Dimension {
+    "key": string;
+    "label": string;
+
+    /** Creates a new Dimension instance. */
+    constructor($$source: Partial<Dimension> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Dimension instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Dimension {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Dimension($$parsedSource as Partial<Dimension>);
     }
 }
 
@@ -300,7 +360,7 @@ export class Facet {
      * Creates a new Facet instance from a string or object.
      */
     static createFrom($$source: any = {}): Facet {
-        const $$createField1_0 = $$createType14;
+        const $$createField1_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("values" in $$parsedSource) {
             $$parsedSource["values"] = $$createField1_0($$parsedSource["values"]);
@@ -357,7 +417,7 @@ export class FacetValuesAnswer {
      * Creates a new FacetValuesAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): FacetValuesAnswer {
-        const $$createField0_0 = $$createType14;
+        const $$createField0_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("values" in $$parsedSource) {
             $$parsedSource["values"] = $$createField0_0($$parsedSource["values"]);
@@ -463,6 +523,34 @@ export class NoData {
 }
 
 /**
+ * Option is something a read of a logs signal can be asked for.
+ */
+export class Option {
+    "kind": string;
+    "label": string;
+
+    /** Creates a new Option instance. */
+    constructor($$source: Partial<Option> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Option instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Option {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Option($$parsedSource as Partial<Option>);
+    }
+}
+
+/**
  * PreferencesAnswer is the preferences of a connection.
  */
 export class PreferencesAnswer {
@@ -481,7 +569,7 @@ export class PreferencesAnswer {
      * Creates a new PreferencesAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): PreferencesAnswer {
-        const $$createField0_0 = $$createType16;
+        const $$createField0_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("preferences" in $$parsedSource) {
             $$parsedSource["preferences"] = $$createField0_0($$parsedSource["preferences"]);
@@ -513,8 +601,8 @@ export class QueryAnswer {
      * Creates a new QueryAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): QueryAnswer {
-        const $$createField0_0 = $$createType17;
-        const $$createField1_0 = $$createType19;
+        const $$createField0_0 = $$createType21;
+        const $$createField1_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("frames" in $$parsedSource) {
             $$parsedSource["frames"] = $$createField0_0($$parsedSource["frames"]);
@@ -561,10 +649,10 @@ export class ReadAnswer {
      * Creates a new ReadAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): ReadAnswer {
-        const $$createField0_0 = $$createType17;
-        const $$createField1_0 = $$createType19;
-        const $$createField2_0 = $$createType21;
-        const $$createField4_0 = $$createType22;
+        const $$createField0_0 = $$createType21;
+        const $$createField1_0 = $$createType23;
+        const $$createField2_0 = $$createType25;
+        const $$createField4_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("frames" in $$parsedSource) {
             $$parsedSource["frames"] = $$createField0_0($$parsedSource["frames"]);
@@ -629,7 +717,7 @@ export class SaveAnswer {
      * Creates a new SaveAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SaveAnswer {
-        const $$createField0_0 = $$createType11;
+        const $$createField0_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("datasource" in $$parsedSource) {
             $$parsedSource["datasource"] = $$createField0_0($$parsedSource["datasource"]);
@@ -661,7 +749,7 @@ export class SavedBinding {
      * Creates a new SavedBinding instance from a string or object.
      */
     static createFrom($$source: any = {}): SavedBinding {
-        const $$createField0_0 = $$createType23;
+        const $$createField0_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("provider" in $$parsedSource) {
             $$parsedSource["provider"] = $$createField0_0($$parsedSource["provider"]);
@@ -725,7 +813,7 @@ export class SavedPreference {
      * Creates a new SavedPreference instance from a string or object.
      */
     static createFrom($$source: any = {}): SavedPreference {
-        const $$createField1_0 = $$createType23;
+        const $$createField1_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField1_0($$parsedSource["source"]);
@@ -875,7 +963,7 @@ export class SessionSource {
      * Creates a new SessionSource instance from a string or object.
      */
     static createFrom($$source: any = {}): SessionSource {
-        const $$createField3_0 = $$createType24;
+        const $$createField3_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField3_0($$parsedSource["labels"]);
@@ -983,8 +1071,8 @@ export class SettingsAnswer {
      * Creates a new SettingsAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SettingsAnswer {
-        const $$createField0_0 = $$createType26;
-        const $$createField1_0 = $$createType28;
+        const $$createField0_0 = $$createType30;
+        const $$createField1_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fields" in $$parsedSource) {
             $$parsedSource["fields"] = $$createField0_0($$parsedSource["fields"]);
@@ -1010,7 +1098,23 @@ export class Signal {
     "provider": Route;
     "status": string;
     "message": string;
+
+    /**
+     * Inputs are the names of the values that a person supplies for the source to read the signal.
+     */
+    "inputs": string[];
+
+    /**
+     * Dimensions and Options are what a logs signal can be grouped by and asked with.
+     */
+    "dimensions": Dimension[];
+    "options": Option[];
     "alternatives": Claim[];
+
+    /**
+     * AlternativesCut says that there are more claims than the alternatives list.
+     */
+    "alternativesCut": boolean;
 
     /** Creates a new Signal instance. */
     constructor($$source: Partial<Signal> = {}) {
@@ -1044,8 +1148,20 @@ export class Signal {
         if (!("message" in $$source)) {
             this["message"] = "";
         }
+        if (!("inputs" in $$source)) {
+            this["inputs"] = [];
+        }
+        if (!("dimensions" in $$source)) {
+            this["dimensions"] = [];
+        }
+        if (!("options" in $$source)) {
+            this["options"] = [];
+        }
         if (!("alternatives" in $$source)) {
             this["alternatives"] = [];
+        }
+        if (!("alternativesCut" in $$source)) {
+            this["alternativesCut"] = false;
         }
 
         Object.assign(this, $$source);
@@ -1057,7 +1173,10 @@ export class Signal {
     static createFrom($$source: any = {}): Signal {
         const $$createField6_0 = $$createType6;
         const $$createField7_0 = $$createType7;
-        const $$createField10_0 = $$createType30;
+        const $$createField10_0 = $$createType8;
+        const $$createField11_0 = $$createType10;
+        const $$createField12_0 = $$createType12;
+        const $$createField13_0 = $$createType34;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField6_0($$parsedSource["source"]);
@@ -1065,8 +1184,17 @@ export class Signal {
         if ("provider" in $$parsedSource) {
             $$parsedSource["provider"] = $$createField7_0($$parsedSource["provider"]);
         }
+        if ("inputs" in $$parsedSource) {
+            $$parsedSource["inputs"] = $$createField10_0($$parsedSource["inputs"]);
+        }
+        if ("dimensions" in $$parsedSource) {
+            $$parsedSource["dimensions"] = $$createField11_0($$parsedSource["dimensions"]);
+        }
+        if ("options" in $$parsedSource) {
+            $$parsedSource["options"] = $$createField12_0($$parsedSource["options"]);
+        }
         if ("alternatives" in $$parsedSource) {
-            $$parsedSource["alternatives"] = $$createField10_0($$parsedSource["alternatives"]);
+            $$parsedSource["alternatives"] = $$createField13_0($$parsedSource["alternatives"]);
         }
         return new Signal($$parsedSource as Partial<Signal>);
     }
@@ -1149,8 +1277,8 @@ export class SourcesAnswer {
      * Creates a new SourcesAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SourcesAnswer {
-        const $$createField0_0 = $$createType32;
-        const $$createField5_0 = $$createType34;
+        const $$createField0_0 = $$createType36;
+        const $$createField5_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sources" in $$parsedSource) {
             $$parsedSource["sources"] = $$createField0_0($$parsedSource["sources"]);
@@ -1222,7 +1350,7 @@ export class Summary {
      * Creates a new Summary instance from a string or object.
      */
     static createFrom($$source: any = {}): Summary {
-        const $$createField3_0 = $$createType24;
+        const $$createField3_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField3_0($$parsedSource["labels"]);
@@ -1254,7 +1382,7 @@ export class TestAnswer {
      * Creates a new TestAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): TestAnswer {
-        const $$createField1_0 = $$createType36;
+        const $$createField1_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issues" in $$parsedSource) {
             $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
@@ -1305,31 +1433,35 @@ const $$createType5 = $Create.Array($$createType4);
 const $$createType6 = Source.createFrom;
 const $$createType7 = Route.createFrom;
 const $$createType8 = $Create.Array($Create.Any);
-const $$createType9 = Setting.createFrom;
+const $$createType9 = Dimension.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = Datasource.createFrom;
+const $$createType11 = Option.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = FacetValue.createFrom;
+const $$createType13 = Setting.createFrom;
 const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = SavedPreference.createFrom;
+const $$createType15 = Datasource.createFrom;
 const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = $Create.Array($Create.Any);
-const $$createType18 = NoData.createFrom;
-const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = Summary.createFrom;
-const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = Truncation.createFrom;
-const $$createType23 = SavedConnection.createFrom;
-const $$createType24 = $Create.Array($$createType8);
-const $$createType25 = SettingField.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = CredentialSlot.createFrom;
-const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = Claim.createFrom;
+const $$createType17 = FacetValue.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = SavedPreference.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = $Create.Array($Create.Any);
+const $$createType22 = NoData.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = Summary.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = Truncation.createFrom;
+const $$createType27 = SavedConnection.createFrom;
+const $$createType28 = $Create.Array($$createType8);
+const $$createType29 = SettingField.createFrom;
 const $$createType30 = $Create.Array($$createType29);
-const $$createType31 = SessionSource.createFrom;
+const $$createType31 = CredentialSlot.createFrom;
 const $$createType32 = $Create.Array($$createType31);
-const $$createType33 = Facet.createFrom;
+const $$createType33 = Claim.createFrom;
 const $$createType34 = $Create.Array($$createType33);
-const $$createType35 = Issue.createFrom;
+const $$createType35 = SessionSource.createFrom;
 const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = Facet.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = Issue.createFrom;
+const $$createType40 = $Create.Array($$createType39);
