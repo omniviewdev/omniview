@@ -1,20 +1,35 @@
 import type { NoticesStore } from '../../shell';
-import { refusedByRule, type AgentAccessClient } from '../../shell/settings/model/agentAccess';
+import { refusedByRule, type AgentAccessClient, type AgentAccessRow } from '../../shell/settings/model/agentAccess';
 import { AGENT_ACCESS_SETTINGS_TARGET } from '../../shell/settings/model/target';
 
-// The one notice that saved rules refuse agents. A connection rule follows the ids its connection had, so after an update a connection can be closed to agents by a choice the person made on another id, or by one the app saved for it. While any
+// The notice that saved rules refuse agents. A connection rule follows the ids its connection had, so after an update a connection can be closed to agents by a choice the person made on another id, or by one the app saved for it. While any
 // connection is refused that way, a window says so once, with the way to the page that says why and lifts it. The person's own choice on the connection is not news to them, and the default is not a rule.
 
+/** Whether the rule is of an id the connection had: of one that matches no connection no id changed. */
+const ofOwnID = (row: AgentAccessRow): boolean =>
+  row.blockedFromClaimed || row.noneFromClaimed || (row.inheritedBlockedBy.length > 0 && row.inheritedUnmatched.length === 0);
+
+function detailOf(rows: readonly AgentAccessRow[]): string {
+  const [first = '', second = ''] = rows.map((row) => row.connectionName);
+  const one = rows.length === 1;
+  const names = one ? first : rows.length === 2 ? `${first} and ${second}` : `${first}, ${second} and ${rows.length - 2} more`;
+  if (!rows.every(ofOwnID)) {
+    return `${names} ${one ? 'is' : 'are'} blocked by ${one ? 'a saved rule' : 'saved rules'}.`;
+  }
+
+  return `${names} ${one ? 'was' : 'were'} blocked before ${one ? 'its id' : 'their ids'} changed.`;
+}
+
 export const AGENT_ACCESS_NOTICE = {
-  title: 'Saved rules refuse agents',
   settings: 'Agent access',
   key: 'agent-access/refused',
-  detail: (count: number): string => (count === 1
-    ? '1 connection is refused by a rule saved under another id.'
-    : `${count} connections are refused by rules saved under other ids.`),
+  title: (count: number): string => `Agents are blocked from ${count} ${count === 1 ? 'connection' : 'connections'}`,
 } as const;
 
-/** Shows the notice when a connection is refused, once for this window, and then stops watching; answers what ends the watch. The connections are read when the window starts and again when the host says they changed: plugins list them late. */
+/**
+ * Tells the window which connections are refused, and tells it again only for one it has not named (plugins list late); takes
+ * the notice away when none is refused any more. Answers what ends the watch.
+ */
 export function watchAgentAccessNotice(
   client: Pick<AgentAccessClient, 'list' | 'onChanged'>,
   notices: Pick<NoticesStore, 'notify'>,
@@ -22,47 +37,63 @@ export function watchAgentAccessNotice(
 ): () => void {
   let done = false;
   let reads = 0;
-  let stop: () => void = () => undefined;
-  const end = (): void => {
-    done = true;
-    stop();
+  const named = new Set<string>();
+  let shown: { readonly dismiss: () => boolean } | undefined;
+  const say = (rows: readonly AgentAccessRow[]): void => {
+    if (rows.length === 0) {
+      shown?.dismiss();
+      shown = undefined;
+      return;
+    }
+
+    const keys = rows.map((row) => `${row.pluginID}/${row.connectionID}`);
+    if (keys.every((key) => named.has(key))) {
+      return;
+    }
+
+    for (const key of keys) {
+      named.add(key);
+    }
+
+    shown?.dismiss();
+    shown = notices.notify({
+      title: AGENT_ACCESS_NOTICE.title(rows.length),
+      detail: detailOf(rows),
+      severity: 'warning',
+      initiator: 'system',
+      // A key of its own for each telling: a record that folds keeps the title it had.
+      key: `${AGENT_ACCESS_NOTICE.key}/${named.size}`,
+      actions: [
+        {
+          id: 'agent-access',
+          label: AGENT_ACCESS_NOTICE.settings,
+          primary: true,
+          run: () => {
+            openSettings(AGENT_ACCESS_SETTINGS_TARGET);
+          },
+        },
+      ],
+    });
   };
 
   const look = (): void => {
     const read = ++reads;
     client.list().then(
       (rows) => {
-        const count = rows.filter(refusedByRule).length;
         // Only the latest read speaks.
-        if (done || read !== reads || count === 0) {
-          return;
+        if (!done && read === reads) {
+          say(rows.filter(refusedByRule));
         }
-
-        end();
-        notices.notify({
-          title: AGENT_ACCESS_NOTICE.title,
-          detail: AGENT_ACCESS_NOTICE.detail(count),
-          severity: 'warning',
-          initiator: 'system',
-          key: AGENT_ACCESS_NOTICE.key,
-          actions: [
-            {
-              id: 'agent-access',
-              label: AGENT_ACCESS_NOTICE.settings,
-              primary: true,
-              run: () => {
-                openSettings(AGENT_ACCESS_SETTINGS_TARGET);
-              },
-            },
-          ],
-        });
       },
       // A list that cannot be read says nothing: the page says it when it is opened.
       () => undefined,
     );
   };
 
-  stop = client.onChanged(look);
+  const stop = client.onChanged(look);
   look();
-  return end;
+  return () => {
+    done = true;
+    stop();
+  };
 }

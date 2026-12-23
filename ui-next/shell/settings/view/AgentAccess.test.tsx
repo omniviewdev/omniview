@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAccessClient, AgentAccessRow } from '../model/agentAccess';
 import { agentRow } from '../model/testing';
+import { SettingsWindowShown } from '../context';
 import { AgentAccessSettings } from './AgentAccess';
 
 // The Agent access page: every connection with what agents get on it, why a saved rule keeps them out, and Default, Allowed or Blocked, which the host asks about in its consent window. Invented names (Acme, east).
@@ -16,6 +17,7 @@ function host(rows: readonly AgentAccessRow[]) {
     list: vi.fn(async () => held),
     setAccess: vi.fn<AgentAccessClient['setAccess']>(async () => undefined),
     remove: vi.fn<AgentAccessClient['remove']>(async () => undefined),
+    usePreset: vi.fn<AgentAccessClient['usePreset']>(async () => undefined),
     onChanged: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -85,7 +87,7 @@ describe('Agent access', () => {
 
     const items = screen.getAllByRole('listitem').map((item) => item.getAttribute('aria-label'));
     expect(items).toEqual(['Gadgets · West', 'East']);
-    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Blocked Connections', 'Acme']);
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Closed to Agents', 'Acme']);
   });
 
   it('keeps the focus on a connection that a choice moves among the blocked ones', async () => {
@@ -117,7 +119,7 @@ describe('Agent access', () => {
 
     expect(notesOf('Acme · East')).toEqual([
       'other was blocked, and it shares an earlier id with this connection, so it is still blocked. Choose Allowed to open it.',
-      'other was set to None, and it shares an earlier id with this connection, so it is None too. This page does not change presets.',
+      'other was set to None, and it shares an earlier id with this connection, so it is None too.',
     ]);
   });
 
@@ -136,15 +138,16 @@ describe('Agent access', () => {
     await page([
       agentRow({ access: 'blocked', effectiveAccess: false, blockSavedFor: ['east-context'] }),
       agentRow({ connectionID: 'west', connectionName: 'West', access: 'blocked', effectiveAccess: false, blockedFrom: 'west-context', blockedFromClaimed: true }),
-      agentRow({ connectionID: 'north', connectionName: 'North', preset: 'none', effectivePreset: 'none', noneFrom: 'north-context', noneFromClaimed: true }),
+      agentRow({ connectionID: 'north', connectionName: 'North', preset: 'none', effectivePreset: 'none', noneFrom: 'north-context', noneFromClaimed: true, anyTool: false }),
       agentRow({ connectionID: 'south', connectionName: 'South', blockAlsoBlocks: ['south-context'] }),
     ]);
 
     expect(notesOf('Acme · East')).toEqual(['You blocked this connection. The block is also saved for east-context, so Default leaves it blocked.']);
     expect(notesOf('Acme · West')).toEqual(['west-context was blocked, and this connection had that id before, so it is still blocked. Choose Allowed to open it.']);
-    expect(within(rowOf('North')).getByText('Agents get no tools on it.')).toBeInTheDocument();
-    expect(notesOf('North')).toEqual(['north-context was set to None, and this connection had that id before, so it is None too. This page does not change presets.']);
-    expect(notesOf('South')).toEqual(['If you block this connection, its earlier id south-context is blocked too.']);
+    expect(within(rowOf('Acme · North')).getByText('Agents get no tools on it.')).toBeInTheDocument();
+    expect(notesOf('Acme · North')).toEqual(['north-context was set to None, and this connection had that id before, so it is None too. Allowing it does not give agents its tools.']);
+    // Said when Blocked is chosen, as the block that was saved, and not of a connection that is open.
+    expect(notesOf('South')).toEqual([]);
   });
 
   it('allows an inherited block with one call, and shows what the host then says', async () => {
@@ -243,6 +246,161 @@ describe('Agent access', () => {
     made.view.unmount();
 
     expect(made.listeners.size).toBe(0);
+  });
+
+  it('says that only the tools turned on are left where the preset None has some', async () => {
+    await page([agentRow({ effectivePreset: 'none', preset: 'none', anyTool: true })]);
+
+    expect(within(rowOf('East')).getByText('Preset None: agents get only the tools you turned on.')).toBeInTheDocument();
+  });
+
+  it('lifts a None that the app saved, naming the default where the empty preset would leave it', async () => {
+    const none = agentRow({ preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: 'east-context', noneFromClaimed: true, inheritedNone: true });
+    const gone = agentRow({ connectionID: 'west', connectionName: 'West', preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: 'west-context' });
+    const made = await page([none, gone]);
+    const use = async (name: string) => {
+      await act(async () => {
+        fireEvent.click(within(rowOf(name)).getByRole('button', { name: 'Use the default again' }));
+      });
+    };
+
+    await use('Acme · East');
+    await use('Acme · West');
+
+    expect(made.client.usePreset.mock.calls).toEqual([[none, 'read-only'], [gone, '']]);
+  });
+
+  it('offers no preset control where the None is the person’s own', async () => {
+    await page([agentRow({ preset: 'none', effectivePreset: 'none', anyTool: false })]);
+
+    expect(screen.queryByRole('button', { name: 'Use the default again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Keep no tools' })).toBeNull();
+  });
+
+  it('keeps what the app saved as the person’s own choice on request', async () => {
+    const blocked = agentRow({ access: 'blocked', effectiveAccess: false, blockedFrom: 'east-context', blockedFromClaimed: true });
+    const none = agentRow({ connectionID: 'west', connectionName: 'West', preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: 'west-context' });
+    const made = await page([blocked, none]);
+
+    await act(async () => {
+      fireEvent.click(within(rowOf('Acme · East')).getByRole('button', { name: 'Keep blocked' }));
+    });
+    await act(async () => {
+      fireEvent.click(within(rowOf('Acme · West')).getByRole('button', { name: 'Keep no tools' }));
+    });
+
+    expect(made.client.setAccess).toHaveBeenCalledWith(blocked, 'blocked');
+    expect(made.client.usePreset).toHaveBeenCalledWith(none, 'none');
+  });
+
+  it('says only that nothing changed after the person’s own no', async () => {
+    const made = await page([INHERITED]);
+    made.client.setAccess.mockRejectedValue(new Error('mcp relay settings approval denied'));
+
+    await press('Acme · East', 'Allowed');
+
+    await waitFor(() => {
+      expect(within(rowOf('Acme · East')).getByText('Not changed.')).toBeInTheDocument();
+    });
+  });
+
+  it('says that a removal failed, and asks it once while its question is open', async () => {
+    const gone = agentRow({ connectionID: 'old', connectionName: 'old', access: 'blocked', effectiveAccess: false, gone: true });
+    const made = await page([agentRow(), gone]);
+    const answer = Promise.withResolvers<void>();
+    made.client.remove.mockReturnValue(answer.promise);
+    const press2 = async () => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Remove the rule of Acme · old' }));
+      });
+    };
+
+    await press2();
+    await press2();
+    expect(made.client.remove).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer.reject(new Error('the rule could not be saved'));
+    });
+
+    expect(screen.getByText('Couldn’t remove the rule: the rule could not be saved')).toBeInTheDocument();
+  });
+
+  it('holds every connection whose question is open, not only the last', async () => {
+    const west = agentRow({ connectionID: 'west', connectionName: 'West' });
+    const made = await page([agentRow(), west]);
+    made.client.setAccess.mockReturnValue(Promise.withResolvers<void>().promise);
+
+    await press('East', 'Allowed');
+    await press('West', 'Allowed');
+    await press('East', 'Blocked');
+
+    expect(made.client.setAccess).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the list and says that it may be out of date where it cannot be read again', async () => {
+    const made = await page([agentRow()]);
+    made.client.list.mockRejectedValue(new Error('offline'));
+
+    await made.change([agentRow()]);
+
+    expect(rowOf('East')).toBeInTheDocument();
+    expect(screen.getByText('Couldn’t read the connections again. This list may be out of date.')).toBeInTheDocument();
+  });
+
+  it('shows what the latest read answered, whenever an earlier one ends', async () => {
+    const made = await page([agentRow()]);
+    const slow = Promise.withResolvers<readonly AgentAccessRow[]>();
+    made.client.list.mockReturnValueOnce(slow.promise);
+
+    await made.change([]);
+    await made.change([agentRow({ connectionID: 'west', connectionName: 'West' })]);
+    await act(async () => {
+      slow.resolve([agentRow({ connectionName: 'Stale' })]);
+    });
+
+    expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual(['West']);
+  });
+
+  it('reads nothing while its window is hidden', () => {
+    const made = host([agentRow()]);
+    const { container } = render(
+      <SettingsWindowShown value={false}>
+        <AgentAccessSettings level="h3" client={made.client} />
+      </SettingsWindowShown>,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+    expect(made.client.list).not.toHaveBeenCalled();
+    expect(made.listeners.size).toBe(0);
+  });
+
+  it('tells two connections of one name apart by their ids, also where they differ by a space', async () => {
+    await page([agentRow({ connectionID: 'a1', connectionName: 'prod' }), agentRow({ connectionID: 'b2', connectionName: 'prod ' })]);
+
+    expect(screen.getAllByRole('listitem').map((item) => item.querySelector('code')?.textContent)).toEqual(['a1', 'b2']);
+  });
+
+  it('says at the top that no agent gets in while the server or a plugin is off for agents', async () => {
+    await page([agentRow({ serverOff: true, pluginOff: true })]);
+
+    expect(screen.getByText('The agent server is off: no agent reaches any connection until it is on.')).toBeInTheDocument();
+    expect(screen.getByText('Agents are switched off for Acme.')).toBeInTheDocument();
+    expect(screen.getByText('Connections of plugins that are not running are not shown.')).toBeInTheDocument();
+  });
+
+  it('offers a filter from twenty connections up', async () => {
+    const many = Array.from({ length: 20 }, (_, at) => agentRow({ connectionID: `c${at}`, connectionName: `cluster-${at}` }));
+    await page(many);
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter connections' }), { target: { value: 'cluster-19' } });
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('offers no filter below twenty', async () => {
+    await page([agentRow()]);
+
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
   it('says that there is nothing to set where no connection is listed', async () => {

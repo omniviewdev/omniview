@@ -173,6 +173,14 @@ type ConnectionPolicyView struct {
 	NoneFromClaimed    bool `json:"noneFromClaimed"`
 	// ReasonsTold says that this caller is told the reasons at all; without it an empty one means nothing.
 	ReasonsTold bool `json:"reasonsTold"`
+	// InheritedNone says that a saved rule of another id keeps the connection at the preset None, and AnyTool that agents
+	// get some tool on it all the same. DefaultPreset is the default, named to replace a None that the empty preset leaves.
+	InheritedNone bool   `json:"inheritedNone"`
+	AnyTool       bool   `json:"anyTool"`
+	DefaultPreset string `json:"defaultPreset"`
+	// ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
+	ServerOff bool `json:"serverOff"`
+	PluginOff bool `json:"pluginOff"`
 	// InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
 	// listed connection.
 	InheritedBlockedBy []string `json:"inheritedBlockedBy"`
@@ -1018,6 +1026,7 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 	}
 	r.mu.Lock()
 	cfg := r.cfg.clone()
+	catalog := slices.Clone(r.catalog)
 	r.mu.Unlock()
 	person := s.personWindow(ctx)
 	name := r.shownPluginName
@@ -1032,11 +1041,17 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 		view.Gone, view.ReasonsTold = gone, person
 		if scope.OwnerID == "" && person {
 			cfg.tellSavedRules(&view, scope)
+			view.AnyTool = cfg.anyTool(scope, catalog)
 		}
 		out = append(out, view)
 	}
 	for pluginID, connections := range all {
 		for _, connection := range connections {
+			// A connection that the policy has not read yet inherits every saved row under the view of before: it is listed
+			// once the view holds it (takeView tells the windows).
+			if cfg.unread(pluginID, connection.ID) {
+				continue
+			}
 			add(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connection.ID}, connection.Name, false)
 		}
 	}

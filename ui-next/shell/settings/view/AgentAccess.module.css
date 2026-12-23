@@ -26,6 +26,12 @@
     font-size: var(--ov-fs-12);
   }
 
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
   .id {
     overflow-wrap: anywhere;
     unicode-bidi: isolate;

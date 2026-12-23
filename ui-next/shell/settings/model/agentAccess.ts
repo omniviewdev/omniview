@@ -32,6 +32,13 @@ export type AgentAccessRow = {
   readonly noneFromClaimed: boolean;
   /** Whether this window is told the reasons at all (the host tells the person's own window only): without it an empty one means nothing. */
   readonly reasonsTold: boolean;
+  /** Whether a saved rule of another id keeps the preset None, and whether agents get some tool on the connection all the same; the default preset, named to replace a None that the empty preset leaves. */
+  readonly inheritedNone: boolean;
+  readonly anyTool: boolean;
+  readonly defaultPreset: string;
+  /** No agent reaches any connection while the server is off, or one of this plugin while the plugin is off for agents. */
+  readonly serverOff: boolean;
+  readonly pluginOff: boolean;
   /** A saved rule of a connection that is no longer listed: it can only be removed. */
   readonly gone: boolean;
 };
@@ -40,6 +47,8 @@ export type AgentAccessClient = {
   readonly list: () => Promise<readonly AgentAccessRow[]>;
   /** Saves the choice. The host asks in its consent window before it opens a connection to agents, and rejects when it will not save it. */
   readonly setAccess: (row: AgentAccessRow, access: string) => Promise<void>;
+  /** Sets the preset of the connection (`''`: the default), after the host has asked where that opens more. */
+  readonly usePreset: (row: AgentAccessRow, preset: string) => Promise<void>;
   /** Removes the saved rule of a gone connection, after the host has asked. */
   readonly remove: (row: AgentAccessRow) => Promise<void>;
   /** Calls `listener` whenever the host says its policy or its connections changed. Answers the function that stops it. */
@@ -94,12 +103,13 @@ export function blockNotes(row: AgentAccessRow): readonly Note[] {
   return notes;
 }
 
-/** What saved rules restrict without keeping agents out, and what a block made now would also block. */
+/** What saved rules restrict without keeping agents out. */
 export function restrictionNotes(row: AgentAccessRow): readonly Note[] {
-  const { preset, noneFrom, noneSavedFor, inheritedFrom, inheritedBlockedBy, blockAlsoBlocks } = row;
+  const { preset, noneFrom, noneSavedFor, inheritedFrom, inheritedBlockedBy } = row;
   const notes: Note[] = [];
   if (preset === 'none' && noneFrom !== '') {
-    notes.push([{ id: noneFrom }, ` was set to None, and ${relationTo(row.noneFromClaimed)}, so it is None too. This page does not change presets.`]);
+    const stays = row.anyTool ? '' : ' Allowing it does not give agents its tools.';
+    notes.push([{ id: noneFrom }, ` was set to None, and ${relationTo(row.noneFromClaimed)}, so it is None too.${stays}`]);
   } else if (preset === 'none' && noneSavedFor.length > 0) {
     notes.push(['The preset None is also saved for ', ...named(noneSavedFor), '.']);
   }
@@ -107,12 +117,6 @@ export function restrictionNotes(row: AgentAccessRow): readonly Note[] {
   const restricting = inheritedFrom.filter((id) => !inheritedBlockedBy.includes(id) && id !== noneFrom);
   if (restricting.length > 0) {
     notes.push(['Rules saved for ', ...named(restricting), ' also restrict what agents may do on this connection.']);
-  }
-
-  // Said of a connection that agents reach only: of a blocked one it would read as one more block.
-  if (row.effectiveAccess && blockAlsoBlocks.length > 0) {
-    const one = blockAlsoBlocks.length === 1;
-    notes.push([`If you block this connection, its earlier ${one ? 'id' : 'ids'} `, ...named(blockAlsoBlocks), one ? ' is blocked too.' : ' are blocked too.']);
   }
 
   return notes;
@@ -124,30 +128,43 @@ export function stateOf(row: AgentAccessRow): string {
     return row.reasonsTold && row.access === '' && row.ownerID === '' && row.inheritedBlockedBy.length === 0 ? 'Agents are blocked by default.' : 'Agents are blocked.';
   }
 
-  return row.effectivePreset === 'none' ? 'Agents get no tools on it.' : 'Agents may use it.';
+  if (row.effectivePreset !== 'none') {
+    return 'Agents may use it.';
+  }
+
+  return row.anyTool ? 'Preset None: agents get only the tools you turned on.' : 'Agents get no tools on it.';
 }
 
 /** Whether a rule saved under another id keeps agents out of the connection, or keeps every tool from them. */
 export function refusedByRule(row: AgentAccessRow): boolean {
-  if (row.gone || row.ownerID !== '') {
+  // The person's own block is their answer, also over an inherited rule: they are not told of it again.
+  if (row.gone || row.ownerID !== '' || (row.access === 'blocked' && row.blockedFrom === '')) {
     return false;
   }
 
-  if (!row.effectiveAccess) {
-    return row.blockedFrom !== '' || row.inheritedBlockedBy.length > 0;
+  if (!row.effectiveAccess && (row.blockedFrom !== '' || row.inheritedBlockedBy.length > 0)) {
+    return true;
   }
 
-  return row.effectivePreset === 'none' && (row.noneFrom !== '' || row.inheritedFrom.length > 0);
+  // A None of a rule, not the global one, that leaves no tool.
+  return row.effectivePreset === 'none' && !row.anyTool && (row.noneFrom !== '' || (row.preset === '' && row.inheritedNone));
 }
 
 /** Whether a choice saved on the connection, or a rule of another id, keeps agents out of it: these are shown first. The default is not one. */
 export function blockedByChoice(row: AgentAccessRow): boolean {
-  return !row.gone && row.ownerID === '' && !row.effectiveAccess && (row.access === 'blocked' || row.inheritedBlockedBy.length > 0);
+  if (row.gone || row.ownerID !== '') {
+    return false;
+  }
+
+  return (!row.effectiveAccess && (row.access === 'blocked' || row.inheritedBlockedBy.length > 0)) || (row.preset === 'none' && row.noneFrom !== '');
 }
 
-/** A connection's name within its plugin; two of one name are told apart by their ids. */
-export function titleOf(row: AgentAccessRow, rows: readonly AgentAccessRow[]): string {
-  const twin = rows.some((other) => other !== row && !other.gone && other.pluginID === row.pluginID && other.ownerID === row.ownerID && other.connectionName === row.connectionName);
-  const name = twin ? `${row.connectionName} (${row.connectionID})` : row.connectionName;
-  return row.ownerID === '' ? name : `${name} (lent by ${row.ownerName})`;
+/** Whether another connection of the plugin reads as the same name. */
+export function hasTwin(row: AgentAccessRow, rows: readonly AgentAccessRow[]): boolean {
+  return rows.some((other) => other !== row && !other.gone && other.pluginID === row.pluginID && other.ownerID === row.ownerID && other.connectionName.trim() === row.connectionName.trim());
+}
+
+/** A connection's name within its plugin. */
+export function titleOf(row: AgentAccessRow): string {
+  return row.ownerID === '' ? row.connectionName : `${row.connectionName} (lent by ${row.ownerName})`;
 }

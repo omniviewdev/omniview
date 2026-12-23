@@ -10,6 +10,7 @@ export const hostAgentAccess: AgentAccessClient = {
   list: async () => (await Relay.ListConnectionPolicies()) ?? [],
   setAccess: async (row, access) => Relay.SetConnectionAccess(row.pluginID, row.ownerID, row.connectionID, access),
   remove: async (row) => Relay.RemoveConnectionRule(row.pluginID, row.connectionID),
+  usePreset: async (row, preset) => Relay.ApplyPreset({ pluginID: row.pluginID, ownerID: row.ownerID, connectionID: row.connectionID }, preset),
   onChanged: (listener) => {
     const stops = CHANGED.map((name) => Events.On(name, () => {
       listener();

@@ -159,12 +159,27 @@ func (c *Config) connectionView(scope Scope, connectionName string, name func(pl
 		EffectiveAccess: c.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: c.effectivePreset(scope),
 		InheritedFrom: []string{}, InheritedReason: "", BlockAlsoBlocks: []string{},
 		BlockedFrom: "", NoneFrom: "", BlockedFromClaimed: false, NoneFromClaimed: false, ReasonsTold: false,
+		InheritedNone: false, AnyTool: false, DefaultPreset: c.Global.Preset, ServerOff: !c.Enabled, PluginOff: !c.PluginOn(scope.PluginID),
 		InheritedBlockedBy: []string{}, InheritedUnmatched: []string{}, BlockSavedFor: []string{}, NoneSavedFor: []string{}, Gone: false,
 	}
 	if scope.OwnerID != "" {
 		view.OwnerName = name(scope.OwnerID)
 	}
 	return view
+}
+
+// unread says that the view does not hold the connection yet, of a plugin that has saved rows it could inherit.
+func (c *Config) unread(pluginID, connectionID string) bool {
+	_, held := c.ids[pluginID][connectionID]
+	return !held && len(c.Connections[pluginID]) > 0
+}
+
+// anyTool says whether some tool of the catalog is turned on for the connection of scope, whatever its access.
+func (c *Config) anyTool(scope Scope, catalog []ToolInfo) bool {
+	return slices.ContainsFunc(catalog, func(t ToolInfo) bool {
+		return t.PluginID == scope.PluginID && t.Scope == ScopeConnection && t.ConnectionOwner == "" && c.toolAllowed(t) &&
+			c.enabledIn(scope, t.agentPolicy(), c.globalScope(t), c.presetToolsOf(t), true)
+	})
 }
 
 // goneRules are the plugins' own saved rows that restrict something and whose connection is gone.
@@ -189,6 +204,7 @@ func (c *Config) tellSavedRules(view *ConnectionPolicyView, scope Scope) {
 	claimed := c.ids[scope.PluginID][scope.ConnectionID].former
 	view.BlockedFromClaimed = slices.Contains(claimed, policy.BlockedFrom)
 	view.NoneFromClaimed = slices.Contains(claimed, policy.NoneFrom)
+	view.InheritedNone = c.inheritedNone(scope)
 	if view.Gone {
 		return
 	}

@@ -200,6 +200,7 @@ const clusters = ['production', 'staging', 'development', 'sandbox', 'tools'].ma
   ...(name === 'production' || name === 'staging'
     ? { access: 'blocked', effectiveAccess: false, blockedFrom: name, blockedFromClaimed: true }
     : {}),
+  ...(name === 'tools' ? { preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: name, noneFromClaimed: true } : {}),
 }));
 let held: readonly AgentAccessRow[] = [...clusters, agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: 'old-lab', connectionName: 'old-lab', access: 'blocked', effectiveAccess: false, gone: true })];
 const agents: AgentAccessClient = {
@@ -210,6 +211,7 @@ const agents: AgentAccessClient = {
   remove: async (row) => {
     held = held.filter((other) => other.connectionID !== row.connectionID);
   },
+  usePreset: async () => undefined,
   onChanged: () => () => undefined,
 };
 const slots = createHostSlots(views, agents);
