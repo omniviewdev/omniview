@@ -344,6 +344,69 @@ func TestAReaderRetiredBeforeItPublishesItsViewCannotPublishItWhileTheRetirement
 	slow.mu.Unlock()
 }
 
+// A view is taken out of a session that others read on, and closed under no lock of it. The close of a view waits for the lock of the view and for what it tells, and what
+// the session is held for meanwhile, the opens, refreshes and recovery of its other readers, would wait with it.
+func TestASessionIsNotHeldWhileAViewOfOneReaderIsClosed(t *testing.T) {
+	for name, end := range map[string]func(rig *audienceRig, gate *readerGate, s *sourceSession, reader *invocation.Scope){
+		"the delivery finds its reader refused": func(_ *audienceRig, gate *readerGate, s *sourceSession, reader *invocation.Scope) {
+			gate.refuse(reader)
+			s.AdmitDelivery(reader.Principal().Owner())
+		},
+		"the window of its reader is gone": func(rig *audienceRig, _ *readerGate, _ *sourceSession, reader *invocation.Scope) {
+			rig.ctrl.RetireSourceOwner(reader.Principal().Owner())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newAudienceRig(t, nil)
+			gate := rig.gate()
+			_, actx := rig.window(t)
+			c, cctx := rig.window(t)
+			rig.open(actx, t)
+			viewC := rig.open(cctx, t)
+			rig.ctrl.sources.mu.Lock()
+			slow := rig.ctrl.sources.views[viewC.ViewID]
+			rig.ctrl.sources.mu.Unlock()
+			session := slow.session
+			// The close of the view is held where it ends the load that it paused: it has let the view's own lock go by then, and holds only what its caller holds.
+			closing, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			slow.loaded = func() {
+				if slow.Standing().Closed {
+					once.Do(func() {
+						close(closing)
+						<-release
+					})
+				}
+			}
+			snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "r1")
+			rig.awaitRows(t, viewC, "r1")
+
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				end(rig, gate, session, c)
+			}()
+			defer func() {
+				close(release)
+				<-ended
+			}()
+
+			select {
+			case <-closing:
+			case <-time.After(time.Minute):
+				require.FailNow(t, "the view of the reader was not closed")
+			}
+			require.Eventually(t, func() bool {
+				if !session.mu.TryLock() {
+					return false
+				}
+				defer session.mu.Unlock()
+				return session.views[viewC.ViewID] == nil
+			}, 10*time.Second, time.Millisecond, "the view left the session, and the session is free while the view is closed")
+		})
+	}
+}
+
 // awaitRows waits until the view holds exactly the rows: the events it emits are what the wait is for.
 func (r *audienceRig) awaitRows(t *testing.T, view viewdata.Opened, ids ...string) {
 	t.Helper()

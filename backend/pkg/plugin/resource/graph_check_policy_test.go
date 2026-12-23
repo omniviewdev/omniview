@@ -75,7 +75,7 @@ func TestGraphCheckPolicyWithdrawsDemandAndWithholdsEvidence(t *testing.T) {
 	ingest := new(GraphIngest)
 	ingest.settings = settings
 	policy := newGraphCheckPolicy(ingest)
-	feed := newGraphCheckFeed()
+	feed := newCheckFeed()
 	engine := checks.New(t.Context(), checks.Ports{
 		Inputs: feed, Settings: policy, Clock: checks.SystemClock(), Sink: policy, Redactor: policy,
 	}, checks.Options{})

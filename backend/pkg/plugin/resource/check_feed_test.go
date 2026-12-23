@@ -80,7 +80,7 @@ func feedWants(types ...string) []checks.Want {
 	return wants
 }
 
-func observeFeedTest(t *testing.T, f *graphCheckFeed, c checks.Connection, types []string, sink checks.InputSink) func() {
+func observeFeedTest(t *testing.T, f *checkFeed, c checks.Connection, types []string, sink checks.InputSink) func() {
 	t.Helper()
 	stop, err := f.Observe(t.Context(), c, feedWants(types...), sink)
 	if err != nil {
@@ -92,7 +92,7 @@ func observeFeedTest(t *testing.T, f *graphCheckFeed, c checks.Connection, types
 
 func TestGraphCheckFeedTargetHandoff(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
-	f := newGraphCheckFeed()
+	f := newCheckFeed()
 	var demand []bool
 	f.onDemand = func(connection checks.Connection) {
 		demand = append(demand, f.wants(connection, feedTestType))
@@ -141,7 +141,7 @@ func TestGraphCheckFeedTargetHandoff(t *testing.T) {
 
 func TestGraphCheckFeedReplayIncludesPendingTypeChanges(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
-	f := newGraphCheckFeed()
+	f := newCheckFeed()
 	observeFeedTest(t, f, c, []string{"group/*"}, new(feedTestSink))
 	f.snapshot(c, feedTestType, []checks.Subject{feedTestSubject(c, "a", 1)})
 	later := feedTestSubject(c, "b", 1)
@@ -162,7 +162,7 @@ func TestGraphCheckFeedReplayIncludesPendingTypeChanges(t *testing.T) {
 // A type that has lost its place says so to an observation as it joins: that is where its delivery of the type starts.
 func TestGraphCheckFeedJoinOfAnUnlistedTypeSaysSo(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
-	f := newGraphCheckFeed()
+	f := newCheckFeed()
 	observeFeedTest(t, f, c, []string{"*"}, new(feedTestSink))
 	f.snapshot(c, feedTestType, []checks.Subject{feedTestSubject(c, "a", 1)})
 	f.reset(c, feedTestType)
@@ -173,7 +173,7 @@ func TestGraphCheckFeedJoinOfAnUnlistedTypeSaysSo(t *testing.T) {
 
 func TestGraphCheckFeedRejectsMixedPopulation(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
-	f := newGraphCheckFeed()
+	f := newCheckFeed()
 	sink := new(feedTestSink)
 	observeFeedTest(t, f, c, []string{"*"}, sink)
 	a := feedTestSubject(c, "a", 1)
@@ -188,7 +188,7 @@ func TestGraphCheckFeedRejectsMixedPopulation(t *testing.T) {
 
 func TestGraphCheckFeedOrdersReplayBeforeChanges(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
-	f := newGraphCheckFeed()
+	f := newCheckFeed()
 	observeFeedTest(t, f, c, []string{"*"}, new(feedTestSink))
 	f.snapshot(c, feedTestType, []checks.Subject{feedTestSubject(c, "a", 1)})
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -227,7 +227,7 @@ func TestGraphCheckFeedOrdersReplayBeforeChanges(t *testing.T) {
 
 func TestGraphCheckFeedCancellationAndStop(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
-	f := newGraphCheckFeed()
+	f := newCheckFeed()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -268,7 +268,7 @@ func TestGraphCheckFeedCancellationAndStop(t *testing.T) {
 
 func TestGraphCheckFeedScan(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
-	f := newGraphCheckFeed()
+	f := newCheckFeed()
 	stop := observeFeedTest(t, f, c, []string{"*"}, new(feedTestSink))
 	rows := make([]checks.Subject, graphCheckBatch+1)
 	for i := range rows {
@@ -322,7 +322,7 @@ func TestGraphCheckFeedScan(t *testing.T) {
 
 func TestGraphCheckFeedRelistBarrier(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
-	f := newGraphCheckFeed()
+	f := newCheckFeed()
 	engine := checks.New(t.Context(), checks.Ports{
 		Inputs: f, Settings: memports.NewSettings(), Clock: memports.NewClock(time.Unix(0, 0)), Redactor: memports.NewRedactor(),
 	}, checks.Options{})

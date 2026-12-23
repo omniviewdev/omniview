@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"sync"
 	"sync/atomic"
@@ -42,6 +43,9 @@ type pluginQuit struct {
 	started  atomic.Bool
 	retiring atomic.Bool
 	timer    *time.Timer
+	// rpcBudget is what one RPC of a quit is given; zero is retirementRPCBudget. A test of what a healthy plugin is told
+	// sets it before the quit, so that the speed of the machine does not decide what the plugin hears.
+	rpcBudget time.Duration
 }
 
 func (q *pluginQuit) processContext() context.Context {
@@ -75,7 +79,7 @@ func (q *pluginQuit) interceptor(stopProcess func() error) grpc.UnaryClientInter
 		}
 		budget := time.Second
 		if retiring {
-			budget = retirementRPCBudget
+			budget = cmp.Or(q.rpcBudget, retirementRPCBudget)
 		}
 		deadline := time.Now().Add(budget)
 		if caller, ok := ctx.Deadline(); ok && !caller.After(deadline) {

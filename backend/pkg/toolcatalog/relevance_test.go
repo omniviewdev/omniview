@@ -36,6 +36,8 @@ type corpusEntry struct {
 	Effect      string      `json:"effect"`
 	Scope       string      `json:"scope"`
 	Connections []string    `json:"connections"`
+	// Provisional says that the family of a host tool has not landed: its ids and words follow the plans.
+	Provisional bool `json:"provisional"`
 }
 
 type corpusKind struct {
@@ -111,6 +113,26 @@ func checkCorpusEntry(t *testing.T, entry corpusEntry) {
 	if entry.Lane == "host" {
 		require.Equal(t, "omniview", entry.Plugin, entry.ID)
 		require.Nil(t, entry.Resource, entry.ID)
+		// The host's delete and apply have no entry: the hub runs them, and no tool is made of them.
+		require.NotContains(t, []string{HostDeleteID, "omniview/resource.apply.v1"}, entry.ID)
+	} else {
+		require.False(t, entry.Provisional, "%s: only a host family can be planned", entry.ID)
+	}
+	if entry.Resource != nil && entry.Plugin == "kubernetes" {
+		require.Regexp(t, `^(k8s|helm):`, entry.Resource.Type, entry.ID)
+	}
+	if entry.Lane == "op" {
+		require.NotEmpty(t, opGroup(entry.Name), "%s: an operation the catalog does not make", entry.ID)
+		// An operation's words are the host's: the corpus says what the builder says.
+		made := newOpEntry(entry.Plugin, entry.Name, "", &ResourceFacet{
+			Type: entry.Resource.Type, Kind: entry.Resource.Kind, Group: entry.Resource.Group,
+			ShortNames: entry.Resource.ShortNames, Categories: entry.Resource.Categories, ActionsIndexed: true,
+		}, entry.Keywords)
+		require.Equal(t, made.Title, entry.Title, entry.ID)
+		require.Equal(t, made.Summary, entry.Summary, entry.ID)
+		require.Equal(t, string(made.Effect), entry.Effect, entry.ID)
+		require.Equal(t, string(made.Scope), entry.Scope, entry.ID)
+		require.Equal(t, resourceID(entry.Plugin, LaneOp, entry.Resource.Type, entry.Name), entry.ID)
 	}
 	if entry.Lane == "op" || entry.Lane == "action" {
 		require.NotNil(t, entry.Resource, entry.ID)
@@ -153,11 +175,13 @@ func checkCorpusQuery(t *testing.T, corpus relevanceCorpus, entries map[string]c
 	}
 }
 
-// entrySatisfies reports whether an entry meets one requireAll predicate (effect,
-// lane, type, category or connection; any other key is false). The list-valued
-// fields (categories, connections) match by membership.
+// entrySatisfies reports whether an entry meets one requireAll predicate (plugin,
+// effect, lane, type, category or connection; any other key is false). The
+// list-valued fields (categories, connections) match by membership.
 func entrySatisfies(entry corpusEntry, key, want string) bool {
 	switch key {
+	case "plugin":
+		return entry.Plugin == want
 	case "effect":
 		return entry.Effect == want
 	case "lane":
