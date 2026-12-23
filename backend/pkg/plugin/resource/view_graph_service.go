@@ -137,7 +137,7 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 		return viewdata.Opened{}, resourcev2.NewError("INVALID_REQUEST", "A graph binding holds no resolved target: a request that opens one names no \"targetId\", \"expectedProvider\" or \"expectedAuthority\".")
 	}
 	// Before anything is admitted: the order in which the opens of a window arrive is the order of its documents, which admission may not keep.
-	if caller, ok := invocation.PrincipalOf(a.windowOf(ctx)); ok && !a.arrive(caller.Owner(), reader.Document) {
+	if caller, known := invocation.PrincipalOf(a.windowOf(ctx)); known && !a.arrive(caller.Owner(), reader.Document) {
 		return viewdata.Opened{}, graphViewNotFound()
 	}
 	verb, ok := graphVerbOf(b.Read)

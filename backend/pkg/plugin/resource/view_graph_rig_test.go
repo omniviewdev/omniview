@@ -120,13 +120,13 @@ type graphArmRig struct {
 	refusedOperations map[string]bool
 	refusedConnection string
 	// certifies says that the policy authorizes every resource of a type and scope that it admits, as the host's own does for its windows: links are then followed from the roots of a linked read.
-	certifies         bool
-	refusedTo         map[[2]string]bool
-	holds             map[string]chan struct{}
-	calls             map[string]int
-	connectionCalls   map[[2]string]int
-	invalid           error
-	readers           map[string]bool
+	certifies       bool
+	refusedTo       map[[2]string]bool
+	holds           map[string]chan struct{}
+	calls           map[string]int
+	connectionCalls map[[2]string]int
+	invalid         error
+	readers         map[string]bool
 }
 
 func newGraphArmRig(t testing.TB) *graphArmRig {
