@@ -130,6 +130,10 @@ type Engine struct {
 	pass   uint64
 	walk   uint64
 
+	// labelWatches are those told of a key's labels, and labelTold the ones to tell at the next unlock (labels.go).
+	labelWatches map[string]map[*labelWatch]struct{}
+	labelTold    []func()
+
 	local   []*entity
 	queue   []*entity
 	head    int
@@ -154,7 +158,7 @@ func NewEngine(opts Options) *Engine {
 		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, catalogs: map[catalogRoute]string{},
 		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,
 		styles: styles{byKey: nil, next: 0}, pass: 0, walk: 0,
-		local: nil, queue: nil, head: 0, graph: nil, path: nil,
+		local: nil, queue: nil, head: 0, graph: nil, path: nil, labelWatches: nil, labelTold: nil,
 		wake: make(chan struct{}, 1), stop: nil, stopped: sync.WaitGroup{}, cancel: nil,
 	}
 }
@@ -237,7 +241,12 @@ func (e *Engine) signal() {
 // unlockAndWake releases the lock and wakes the worker when work is queued.
 func (e *Engine) unlockAndWake() {
 	more := e.head < len(e.queue)
+	told := e.labelTold
+	e.labelTold = nil
 	e.mu.Unlock()
+	for _, changed := range told {
+		go changed()
+	}
 	if more {
 		e.signal()
 	}
@@ -355,6 +364,7 @@ func (t Tx) Upsert(o Observed) {
 	n := e.entities[o.Key]
 	if n == nil {
 		n = e.addEntity(o)
+		e.relabelled(o.Key)
 		n.holders = append(n.holders, t.h)
 		e.touchLocal(n, flagUser|flagPack|flagParts|flagDirty)
 		return
@@ -364,6 +374,9 @@ func (t Tx) Upsert(o Observed) {
 	}
 	if o.Facts != n.facts && n.facts.equal(o.Facts) {
 		o.Facts = n.facts
+	}
+	if n.hasLabels != o.HasLabels || !sameDict(n.labels, o.Labels) {
+		e.relabelled(o.Key)
 	}
 	if n.name != o.Name || n.hasLabels != o.HasLabels || n.facts != o.Facts || !sameDict(n.labels, o.Labels) {
 		if flags := e.observeChange(n, o); flags != 0 {
@@ -461,6 +474,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 func (e *Engine) deleteEntity(n *entity) {
 	n.deleted = true
 	delete(e.entities, n.key)
+	e.relabelled(n.key)
 	key := n.typeOf()
 	if members := e.byType[key]; members != nil {
 		delete(members, n)

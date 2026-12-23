@@ -337,6 +337,8 @@ type controller struct {
 	rechecks catalogRechecks
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
 	// owners and releases its entities name observed.
+	// labelAsks are what the windows asked of the labels of the resources they show (label_answers.go).
+	labelAsks labelAsks
 	visuals      *derived.Engine
 	visualDemand *visualDemand
 	// graphIngest records what the host observes of the connections whose history a person turned on (graph_ingest.go). It is
