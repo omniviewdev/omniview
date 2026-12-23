@@ -1,7 +1,7 @@
 // A manifest from a later Omniview. A host never refuses an installed plugin for what it does not know: an unknown member, word or test inside one point, offer or binding leaves out that one, by its place, and the
 // rest loads. An unknown member of the manifest itself is left out too. A document that is broken, over a bound or with characters that can disguise a text is refused whole, as any other. The window reads this way
-// only what the strict decoder refuses, so it comes in its own chunk; the packager never does, and an author's typo fails the build. The host's Go cuts the same way (`backend/pkg/plugin/extplace/newer.go`),
-// and `newer.cases.json` holds the two to one answer.
+// only what the strict decoder refuses, so it comes in its own chunk; the packager never does, and an author's typo fails the build. The window decides: the host's Go (`backend/pkg/plugin/extplace/newer.go`) cuts by the
+// rules it checks itself, which are fewer, so it may keep more than the window and never less; `newer.cases.json` holds the two to one answer on what both check.
 
 import { parseManifestJson } from './json.js';
 import { MEMBERS } from './manifest.gen.js';
@@ -95,7 +95,8 @@ function overLinked({ offers, bindings }: ExtensionManifest): ReadonlyMap<Extens
   const taken = new Map<string, Linked>();
   const take = (part: ExtensionOffer | Binding, reads: readonly Linked[]): void => {
     const more = new Map(taken);
-    for (const read of reads) more.set(JSON.stringify(read), read);
+    // The same types in another order are the selection already taken, as the bounds count it.
+    for (const read of reads) more.set(JSON.stringify([[...read.kinds].sort(), read.relationships && [...read.relationships].sort(), read.includeWeak === true]), read);
     if (more.size === taken.size) return;
     try {
       linkedBounds({ offers: [...more.values()].map(linked => ({ kind: 'view', linked })), bindings: [] } as unknown as ExtensionManifest);
@@ -152,17 +153,24 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
     tell(nameAt(member, position), 'a member that this version does not know');
   }
   type Member = 'points' | 'offers' | 'bindings';
-  const written = { points: value.points, offers: value.offers, bindings: value.bindings } as Record<Member, readonly unknown[]>;
-  const listed = (member: Member): readonly unknown[] => (Array.isArray(written[member]) ? written[member] : []);
+  const lists = { points: value.points, offers: value.offers, bindings: value.bindings } as Record<Member, readonly unknown[]>;
+  const listed = (member: Member): readonly unknown[] => (Array.isArray(lists[member]) ? lists[member] : []);
   const offerOf = (binding: unknown): unknown => (isObject(binding) ? binding.offer : undefined);
   // One id twice refuses the manifest, whether this version reads both or not.
-  for (const member of ['points', 'offers'] as const) {
+  const written = (member: 'points' | 'offers'): ReadonlySet<unknown> => {
     const ids = new Set<unknown>();
     for (const item of listed(member)) {
       const id = isObject(item) ? item.id : undefined;
       if (isExtensionIdSegment(id) && ids.has(id)) throw refusal;
       ids.add(id);
     }
+    return ids;
+  };
+  written('points');
+  // Nor may the command of an item be exported under the id of an offer, again whether this version reads both or not.
+  const offerIds = written('offers');
+  for (const item of listed('offers')) {
+    if (isObject(item) && item.kind === 'item' && isObject(item.action) && item.action.kind === 'command' && offerIds.has(`${String(item.id)}Command`)) throw refusal;
   }
   // Each binding's position among those of its offer as they are written: a place keeps its name whatever was left out before it.
   const positions = new Map<unknown, number>();
@@ -174,7 +182,7 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   }
   const placeOf = (member: Member, item: unknown): string => {
     const id = isObject(item) ? item[member === 'bindings' ? 'offer' : 'id'] : undefined;
-    if (!isExtensionIdSegment(id)) return `${member}[${written[member].indexOf(item)}]`;
+    if (!isExtensionIdSegment(id)) return `${member}[${lists[member].indexOf(item)}]`;
     return member === 'bindings' ? `offers.${id}.targets[${positions.get(item)!}]` : `${member}.${id}`;
   };
   const lost = new Set<unknown>();
@@ -202,9 +210,9 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   };
   // Keeps of each list what the decoder's own checks take.
   const read = (): void => {
-    const lists = { points: value.points, offers: value.offers, bindings: value.bindings } as Record<Member, readonly unknown[]>;
+    const current = { points: value.points, offers: value.offers, bindings: value.bindings } as Record<Member, readonly unknown[]>;
     const unit: Unit = (member, at, check) => {
-      const item = lists[member][at];
+      const item = current[member][at];
       // A binding of an offer that is left out goes with it.
       if (member === 'bindings' && lost.has(offerOf(item))) return false;
       let path = misfit(item, shapeOf(member));

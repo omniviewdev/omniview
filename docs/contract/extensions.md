@@ -16,7 +16,7 @@ What depends on a part that is left out goes with it: the bindings of an offer, 
 
 A place is named by plain ids and positions, never by a value or by a name that is not a plain id.
 
-The window (`packages/omniviewdev-runtime/src/ui/extensions/newer.ts`) and the host (`backend/pkg/plugin/extplace/newer.go`) cut the same way, held by `newer.cases.json`. The packager is strict: an author's typo fails the build.
+The window decides what loads (`packages/omniviewdev-runtime/src/ui/extensions/newer.ts`). The host reads a manifest only for a command's question (`backend/pkg/plugin/extplace/newer.go`) and leaves out the same places for what it checks, held by `newer.cases.json`. It does not check labels, the form of an offer's id or whether a condition's field was requested, so it may keep more than the window, never less. The packager is strict: an author's typo fails the build.
 
 ## Additive, in `extensions.v2.json`
 

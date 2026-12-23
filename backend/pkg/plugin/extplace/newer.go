@@ -163,6 +163,32 @@ func (r *reading) unique(list, what string) error {
 	return nil
 }
 
+// checkExports refuses a manifest in which the command of an item is exported under the id of an offer: what the role module of a manifest exports is one set of names, whether
+// this host reads both offers or not.
+func (r *reading) checkExports() error {
+	offers := r.written[memberOffers]
+	ids := make(map[string]int, len(offers))
+	for i, held := range offers {
+		ids[held.id] = i
+	}
+	for i, held := range offers {
+		var offer struct {
+			Kind   string `json:"kind"`
+			Action struct {
+				Kind string `json:"kind"`
+			} `json:"action"`
+		}
+		// An item that is no object, or whose members are no texts, carries no command.
+		if json.Unmarshal(held.raw, &offer) != nil || offer.Kind != KindItem || offer.Action.Kind != ActionCommand {
+			continue
+		}
+		if other, taken := ids[held.id+commandExportSuffix]; taken {
+			return refuse("id of "+named("offer", other, offers[other].id), "an id that is not the export of the command of "+named("offer", i, held.id))
+		}
+	}
+	return nil
+}
+
 // keptOffer is an offer that is read, with its place in the list as it is written.
 type keptOffer struct {
 	offer *extmanifest.Offer
@@ -195,16 +221,10 @@ func (r *reading) cut(manifest *extmanifest.Manifest) error {
 	if err != nil {
 		return err
 	}
-	read := r.offers()
-	list := make([]extmanifest.Offer, 0, len(read.order))
-	found := make(map[string]declared, len(read.offers))
-	for _, id := range read.order {
-		list = append(list, *read.offers[id].offer)
-		found[id] = read.offers[id].found
-	}
-	if taken := checkExports(list, found); taken != nil {
+	if taken := r.checkExports(); taken != nil {
 		return taken
 	}
+	read := r.offers()
 	read.bindings = r.bindings(manifest.ID, read.offers, points)
 
 	// What is left out takes with it what needs it, and then what the parts that are left make together is held to its bounds, in the order they are written: a part
