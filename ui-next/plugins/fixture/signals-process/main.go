@@ -25,6 +25,7 @@ import (
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
