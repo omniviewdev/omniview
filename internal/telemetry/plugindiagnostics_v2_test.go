@@ -159,20 +159,27 @@ func TestSchema2ExponentialHistogramAndExemplarReachTheHostStoreAndExport(t *tes
 
 func TestSchema1AndSchema2PluginsShareOneMetricName(t *testing.T) {
 	reset(t)
-	newer, older := newSDKPlugin(t, "newer"), newSDKPlugin(t, "older")
+	newer := newSDKPlugin(t, "newer")
 	ctx, _, _ := sampledContext()
-	for _, p := range []*sdkPlugin{newer, older} {
-		hist, err := p.reg.ExpHistogram("omniview.plugin.self.api.latency", "ms")
-		require.NoError(t, err)
-		hist.RecordContext(ctx, 10)
-		hist.RecordContext(ctx, 100)
-		g, err := p.reg.Gauge("omniview.plugin.self.queue.depth", "{item}")
-		require.NoError(t, err)
-		g.Set(4)
+	hist2, err := newer.reg.ExpHistogram("omniview.plugin.self.api.latency", "ms")
+	require.NoError(t, err)
+	hist2.RecordContext(ctx, 10)
+	hist2.RecordContext(ctx, 100)
+	g, err := newer.reg.Gauge("omniview.plugin.self.queue.depth", "{item}")
+	require.NoError(t, err)
+	g.Set(4)
+	// A plugin built before SDK 0.53 answers schema 1, which the SDK no longer serves: its reply is written out.
+	older := &lifecyclepb.GetDiagnosticsResponse{
+		SchemaVersion: legacyPluginDiagnosticsSchema, PluginId: "older", ProcessStartUnixNs: 1_000,
+		Metrics: []*lifecyclepb.DiagMetric{{
+			Name: "omniview.plugin.self.api.latency", Unit: "ms", Kind: lifecyclepb.DiagKind_DIAG_KIND_HISTOGRAM,
+			Points: []*lifecyclepb.DiagPoint{{Count: 2, Sum: 110, Bounds: []float64{50}, BucketCounts: []uint64{1, 1}}},
+		}},
 	}
 	// A schema 1 plugin keeps its explicit bounds; one with only schema 2 plugins keeps exponential buckets.
 	pollPluginDiagnostics(context.Background(), []PluginDiagnosticsTarget{
-		newer.target("newer", PluginDiagnosticsSchema), older.target("older", diagnostics.LegacySchemaVersion),
+		newer.target("newer", PluginDiagnosticsSchema),
+		{PluginID: "older", Generation: 1, Fetch: func(context.Context) (*lifecyclepb.GetDiagnosticsResponse, error) { return older, nil }},
 	})
 	settle(t, "newer")
 	settle(t, "older")
@@ -297,10 +304,10 @@ func TestMetricBudgetIs24ForSchema1And32PlusRuntimeForSchema2(t *testing.T) {
 		return out
 	}
 	v1, ok := validatePluginDiagnostics("p", &lifecyclepb.GetDiagnosticsResponse{
-		SchemaVersion: 1, PluginId: "p", ProcessStartUnixNs: 1, Metrics: metrics(diagnostics.LegacyMaxMetrics+1, "m"),
+		SchemaVersion: 1, PluginId: "p", ProcessStartUnixNs: 1, Metrics: metrics(legacyPluginDiagnosticsMetrics+1, "m"),
 	})
 	require.True(t, ok)
-	require.Len(t, v1.metrics, diagnostics.LegacyMaxMetrics)
+	require.Len(t, v1.metrics, legacyPluginDiagnosticsMetrics)
 	require.True(t, v1.truncated)
 
 	exact, ok := validatePluginDiagnostics("p", &lifecyclepb.GetDiagnosticsResponse{

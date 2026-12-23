@@ -11,11 +11,10 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// What an agent is not shown of an object of a sensitive type, and what it may not write back.
+// What an agent is not shown of an object of a type whose values agents may not read, and what it may not write back.
 
 // The kinds of the tagged values of the resource model.
 const (
@@ -32,13 +31,13 @@ const (
 // memberType is the member of a body that names what sort of its kind the object is.
 const memberType = "type"
 
-// withholdsValues says that no value of an object of the type leaves for an agent. It is the one place the relay asks: a
-// further declaration by a plugin is read here.
+// withholdsValues says that no value of an object of the type leaves for an agent. It is the one place the relay asks: what
+// the plugin says of agents (ResourceType.AgentValues), and where it says nothing whether history marks the type sensitive.
 func withholdsValues(descriptor *resourcev2.ResourceType) bool {
-	return resource.SensitiveType(descriptor)
+	return descriptor.HiddenFromAgents()
 }
 
-// withheldRecord is a record of a sensitive type as an agent reads it.
+// withheldRecord is a record of such a type as an agent reads it.
 func withheldRecord(record resourcev2.Record) resourcev2.Record {
 	record.Body, record.Derived = withheldBody(record.Body, identityOf(&record.Reference)), nil
 	return record
@@ -126,8 +125,9 @@ const verbUpdate = "update"
 // replacesWhole is what an agent is told of an update, where it is offered and where one is refused.
 const replacesWhole = "An update replaces the whole object, so a field left out is removed."
 
-// answerWithheld is what the answer of an action of a sensitive type says, so that the placeholder is not read as the answer.
-const answerWithheld = "The type is sensitive: the values of this answer are withheld."
+// answerWithheld is what the answer of an action of a type that agents may not read says, so that the placeholder is not read
+// as the answer.
+const answerWithheld = "Agents may not read the values of this type: they are withheld."
 
 // hiddenRefusal is the answer to a call that would write the placeholder at the field.
 func hiddenRefusal(field string) string {
