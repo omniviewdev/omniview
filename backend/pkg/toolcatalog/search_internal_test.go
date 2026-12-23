@@ -18,12 +18,15 @@ func snapshotOf(entries ...*Entry) Snapshot {
 	return Snapshot{Entries: entries, ResourcesComplete: true, ResourcesHost: Proof{Complete: true}, Plugins: map[string]string{"fixture-plugin": "Fixture", "other": "Other"}}
 }
 
-func everyPlugin(string) bool { return true }
+// open is the access of a caller that sees everything.
+func open() Access {
+	return Access{Entry: func(*Entry) bool { return true }, Connection: func(string, string, string) bool { return true }}
+}
 
 // search is a search that must succeed, with a view that hides nothing.
 func search(t *testing.T, s Snapshot, q Query) Result {
 	t.Helper()
-	result, err := Search(s, all, everyPlugin, q)
+	result, err := Search(s, open(), q)
 	require.NoError(t, err)
 	return result
 }
@@ -151,16 +154,16 @@ func TestRefusedQueries(t *testing.T) {
 		"a cursor with no query":  {Query{Cursor: "1.0123456789abcdef0123456789abcdef"}, ErrCursor},
 	} {
 		t.Run(name, func(t *testing.T) {
-			result, err := Search(snapshot, all, everyPlugin, one.query)
+			result, err := Search(snapshot, open(), one.query)
 			require.ErrorIs(t, err, one.want)
 			assert.Equal(t, one.want.Error(), err.Error())
 			assert.Zero(t, result)
 		})
 	}
-	_, err := Search(snapshot, nil, everyPlugin, Query{Text: "widget"})
-	require.ErrorIs(t, err, ErrNoView)
-	_, err = Search(snapshot, all, nil, Query{Text: "widget"})
-	require.ErrorIs(t, err, ErrNoView)
+	for _, access := range []Access{{}, {Entry: open().Entry}, {Connection: open().Connection}} {
+		_, err := Search(snapshot, access, Query{Text: "widget"})
+		require.ErrorIs(t, err, ErrNoView)
+	}
 }
 
 // The words and the ids are long, so that the budgets of a row and of a page are what bounds a page.
@@ -177,11 +180,15 @@ func TestRowsAndPagesKeepTheirBudgets(t *testing.T) {
 			Summary: strings.Repeat("\u00e9", 160), Effect: sdkaction.EffectRead, Connections: connections,
 			Resource: &ResourceFacet{Type: "t", Kind: "Widget"},
 		})
-		// The builder's merge sets this after the entry is settled.
+		// The builder's merge sets these after the entry is settled.
 		entry.MoreConnections = 3
 		entries = append(entries, entry)
 	}
 	snapshot := snapshotOf(entries...)
+	snapshot.Gaps = map[Gap]Missing{
+		{Plugin: "fixture-plugin", Connection: connections[0], Type: "t"}: MissingActions,
+		{Plugin: "fixture-plugin", Connection: "cut", Type: "t"}:          MissingConnections,
+	}
 	for limit, budget := range map[int]int{0: 3072, 8: 3072, 9: 10_240, 20: 10_240, 1000: 10_240} {
 		result := search(t, snapshot, Query{Text: "widget", Limit: limit})
 		require.NotEmpty(t, result.Rows, "limit %d", limit)
@@ -269,19 +276,20 @@ func TestTheCursorEndsWhereWhatItPassedMoved(t *testing.T) {
 		entries = append(entries, widget("w"+strconv.Itoa(100+i), "fixture-plugin", sdkaction.EffectRead, "c1"))
 	}
 	hidden := widget("w000", "other", sdkaction.EffectRead, "c1")
-	view := func(e *Entry) ([]string, bool) { return e.Connections, e.Plugin != "other" }
+	access := open()
+	access.Entry = func(e *Entry) bool { return e.Plugin != "other" }
 	query := Query{Text: "widget"}
-	first, err := Search(snapshotOf(slices.Clone(entries)...), view, everyPlugin, query)
+	first, err := Search(snapshotOf(slices.Clone(entries)...), access, query)
 	require.NoError(t, err)
 	query.Cursor = first.Cursor
 	next := func(changed []*Entry, q Query) error {
-		_, refused := Search(snapshotOf(changed...), view, everyPlugin, q)
+		_, refused := Search(snapshotOf(changed...), access, q)
 		return refused
 	}
 	require.NoError(t, next(slices.Clone(entries), query))
-	require.NoError(t, next(append(slices.Clone(entries), widget("w999", "fixture-plugin", sdkaction.EffectRead)), query))
+	require.NoError(t, next(append(slices.Clone(entries), widget("w999", "fixture-plugin", sdkaction.EffectRead, "c1")), query))
 	require.NoError(t, next(append(slices.Clone(entries), hidden), query))
-	require.ErrorIs(t, next(append(slices.Clone(entries), widget("w001", "fixture-plugin", sdkaction.EffectRead)), query), ErrCatalogChanged)
+	require.ErrorIs(t, next(append(slices.Clone(entries), widget("w001", "fixture-plugin", sdkaction.EffectRead, "c1")), query), ErrCatalogChanged)
 	require.ErrorIs(t, next(slices.Clone(entries[:4]), query), ErrCatalogChanged)
 	require.ErrorIs(t, next(slices.Clone(entries), Query{Text: "widgets", Cursor: query.Cursor}), ErrCatalogChanged)
 	require.ErrorIs(t, next(slices.Clone(entries), Query{Text: "widget", Kind: "widget", Cursor: query.Cursor}), ErrCatalogChanged)
@@ -294,12 +302,12 @@ func TestSearchShowsOnlyWhatTheViewAllows(t *testing.T) {
 	shown := widget("a", "fixture-plugin", sdkaction.EffectRead, "open", "blocked")
 	hidden := widget("b", "other", sdkaction.EffectDestructive, "blocked")
 	snapshot := snapshotOf(shown, hidden)
-	snapshot.Omitted = map[string]int{"other": 5}
-	sees := func(plugin string) bool { return plugin != "other" }
-	view := func(e *Entry) ([]string, bool) {
-		return slices.DeleteFunc(slices.Clone(e.Connections), func(c string) bool { return c == "blocked" }), e != hidden
+	snapshot.Gaps = map[Gap]Missing{{Plugin: "other"}: MissingEntries}
+	access := Access{
+		Entry:      func(e *Entry) bool { return e != hidden },
+		Connection: func(_, _, connection string) bool { return connection != "blocked" },
 	}
-	result, err := Search(snapshot, view, sees, Query{Text: "widget", Hint: Hint{Connection: "blocked"}})
+	result, err := Search(snapshot, access, Query{Text: "widget", Hint: Hint{Connection: "blocked"}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a"}, rowIDs(result))
 	assert.Equal(t, 1, result.Total)
@@ -307,10 +315,10 @@ func TestSearchShowsOnlyWhatTheViewAllows(t *testing.T) {
 	assert.Equal(t, 1, result.Rows[0].ConnectionCount)
 	assert.False(t, result.Rows[0].NeedsConnection)
 	assert.True(t, result.Complete, "what a hidden plugin left out says nothing")
-	result, err = Search(snapshot, view, sees, Query{Text: "conn:blocked"})
+	result, err = Search(snapshot, access, Query{Text: "conn:blocked"})
 	require.NoError(t, err)
 	assert.Zero(t, result.Total)
-	overview, err := Search(snapshot, view, sees, Query{})
+	overview, err := Search(snapshot, access, Query{})
 	require.NoError(t, err)
 	require.NotNil(t, overview.Overview)
 	assert.Equal(t, []OverviewPlugin{{ID: "fixture-plugin", Name: "Fixture"}}, overview.Overview.Plugins)
@@ -321,27 +329,33 @@ func TestSearchShowsOnlyWhatTheViewAllows(t *testing.T) {
 
 func TestComplete(t *testing.T) {
 	entry := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1")
-	more := widget("b", "fixture-plugin", sdkaction.EffectRead, "c1")
-	more.MoreConnections = 1
+	gap := func(plugin, connection string, missing Missing) func(s *Snapshot) {
+		return func(s *Snapshot) {
+			s.Gaps = map[Gap]Missing{{Plugin: plugin, Connection: connection, Type: "t:apps/widgets"}: missing}
+		}
+	}
 	for name, one := range map[string]struct {
 		arrange func(s *Snapshot)
 		query   Query
 		want    bool
 	}{
-		"all read":                 {func(*Snapshot) {}, Query{Text: "widget"}, true},
-		"still reading":            {func(s *Snapshot) { s.ResourcesHost = Proof{Reading: true} }, Query{Text: "widget"}, false},
-		"a shown plugin left out":  {func(s *Snapshot) { s.Omitted = map[string]int{"fixture-plugin": 1} }, Query{Text: "nothing"}, false},
-		"another plugin left out":  {func(s *Snapshot) { s.Omitted = map[string]int{"other": 1} }, Query{Text: "widget"}, true},
-		"a connection filter":      {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Text: "conn:c1"}, false},
-		"the connection argument":  {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Connection: "c1"}, false},
-		"no connection filter":     {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Text: "widget"}, true},
-		"the overview is complete": {func(*Snapshot) {}, Query{}, true},
-		"the overview is not":      {func(s *Snapshot) { s.ResourcesHost = Proof{Reading: true} }, Query{}, false},
+		"all read":                          {func(*Snapshot) {}, Query{Text: "widget"}, true},
+		"still reading":                     {func(s *Snapshot) { s.ResourcesHost = Proof{Reading: true} }, Query{Text: "widget"}, false},
+		"a shown connection left out":       {gap("fixture-plugin", "c1", MissingEntries), Query{Text: "nothing"}, false},
+		"a shown plugin left out":           {gap("fixture-plugin", "", MissingEntries), Query{Text: "widget"}, false},
+		"another plugin left out":           {gap("other", "", MissingEntries), Query{Text: "widget"}, true},
+		"a connection cut from an entry":    {gap("fixture-plugin", "c2", MissingConnections), Query{Text: "widget"}, false},
+		"a hidden connection cut":           {gap("fixture-plugin", "hidden", MissingConnections), Query{Text: "conn:c1"}, true},
+		"the overview is complete":          {func(*Snapshot) {}, Query{}, true},
+		"the overview is not":               {func(s *Snapshot) { s.ResourcesHost = Proof{Reading: true} }, Query{}, false},
+		"the overview of a connection left": {gap("fixture-plugin", "c2", MissingEntries), Query{}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			snapshot := snapshotOf(entry)
 			one.arrange(&snapshot)
-			result, err := Search(snapshot, all, func(plugin string) bool { return plugin != "other" }, one.query)
+			access := open()
+			access.Connection = func(plugin, _, connection string) bool { return plugin != "other" && connection != "hidden" }
+			result, err := Search(snapshot, access, one.query)
 			require.NoError(t, err)
 			assert.Equal(t, one.want, result.Complete)
 			if result.Overview != nil {
@@ -358,7 +372,7 @@ func TestTheOverview(t *testing.T) {
 		kind := "Kind" + strconv.Itoa(100+i)
 		for j := range 1 + i%3 {
 			entries = append(entries, made(&Entry{
-				ID: kind + strconv.Itoa(j), Plugin: "fixture-plugin", Lane: LaneOp, Effect: sdkaction.EffectRead,
+				ID: kind + strconv.Itoa(j), Plugin: "fixture-plugin", Lane: LaneOp, Connections: []string{"c1"}, Effect: sdkaction.EffectRead,
 				Resource: &ResourceFacet{Type: kind, Kind: kind},
 			}))
 		}
@@ -388,7 +402,7 @@ func TestTheOverviewKeepsItsBudget(t *testing.T) {
 	for i := range 30 {
 		plugin := "plugin-" + strconv.Itoa(100+i)
 		snapshot.Plugins[plugin] = strings.Repeat("\u00c9", 40)
-		entries = append(entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Effect: sdkaction.EffectRead,
+		entries = append(entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Connections: []string{"c1"}, Effect: sdkaction.EffectRead,
 			Resource: &ResourceFacet{Type: "t", Kind: strings.Repeat("\u00e9", 62) + strconv.Itoa(10+i)}}))
 	}
 	snapshot.Entries = entries
@@ -418,32 +432,40 @@ func TestSearchAsksNoSource(t *testing.T) {
 	assert.Equal(t, reads, source.inventoryReads)
 }
 
-// What is not read of a plugin the caller may not see says nothing: not that the answer is incomplete, nor that asking
-// again would help.
-func TestCompletenessIsOfThePluginsTheCallerSees(t *testing.T) {
-	shown := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1")
-	sees := func(plugin string) bool { return plugin == "fixture-plugin" }
-	view := func(e *Entry) ([]string, bool) { return e.Connections, sees(e.Plugin) }
+// What is not read of a connection the caller may not see says nothing: not that the answer is incomplete, nor that
+// asking again would help.
+func TestCompletenessIsOfTheConnectionsTheCallerSees(t *testing.T) {
+	shown := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1", "c2")
+	access := Access{
+		Entry:      func(e *Entry) bool { return e.Plugin == "fixture-plugin" },
+		Connection: func(plugin, _, connection string) bool { return plugin == "fixture-plugin" && connection != "c2" },
+	}
+	hidden, other, mine, ours := ConnectionRef{"fixture-plugin", "c2"}, ConnectionRef{"other", "c1"},
+		ConnectionRef{"fixture-plugin", "c1"}, ConnectionRef{"fixture-plugin", ""}
 	for name, one := range map[string]struct {
 		host              Proof
-		plugins           map[string]Proof
+		connections       map[ConnectionRef]Proof
+		omitted           ConnectionRef
 		complete, reading bool
 	}{
-		"all read":                     {Proof{Complete: true}, nil, true, false},
-		"the host is reading":          {Proof{Reading: true}, nil, false, true},
-		"a hidden plugin is reading":   {Proof{Complete: true}, map[string]Proof{"other": {Reading: true}}, true, false},
-		"a hidden plugin was refused":  {Proof{Complete: true}, map[string]Proof{"other": {}}, true, false},
-		"a shown plugin is reading":    {Proof{Complete: true}, map[string]Proof{"fixture-plugin": {Reading: true}}, false, true},
-		"a shown plugin was refused":   {Proof{Complete: true}, map[string]Proof{"fixture-plugin": {}}, false, false},
-		"a shown plugin with no entry": {Proof{Complete: true}, map[string]Proof{"fixture-plugin": {}, "other": {Reading: true}}, false, false},
+		"all read":                       {host: Proof{Complete: true}, complete: true},
+		"the host is reading":            {host: Proof{Reading: true}, reading: true},
+		"a hidden connection is reading": {host: Proof{Complete: true}, connections: map[ConnectionRef]Proof{hidden: {Reading: true}}, complete: true},
+		"a hidden plugin was refused":    {host: Proof{Complete: true}, connections: map[ConnectionRef]Proof{other: {}}, complete: true},
+		"a shown connection is reading":  {host: Proof{Complete: true}, connections: map[ConnectionRef]Proof{mine: {Reading: true}}, reading: true},
+		"a shown connection was refused": {host: Proof{Complete: true}, connections: map[ConnectionRef]Proof{mine: {}}},
+		"a hidden connection left out":   {host: Proof{Complete: true}, omitted: hidden, complete: true},
+		"a shown connection left out":    {host: Proof{Complete: true}, omitted: mine},
+		"a shown plugin left out":        {host: Proof{Complete: true}, omitted: ours},
 	} {
 		t.Run(name, func(t *testing.T) {
 			snapshot := snapshotOf(shown)
-			snapshot.ResourcesHost, snapshot.ResourcesByPlugin = one.host, one.plugins
-			overall := one.host.Complete && len(one.plugins) == 0
-			snapshot.ResourcesComplete = overall
+			snapshot.ResourcesHost, snapshot.ResourcesByConnection = one.host, one.connections
+			if one.omitted != (ConnectionRef{}) {
+				snapshot.Gaps = map[Gap]Missing{{Plugin: one.omitted.Plugin, Connection: one.omitted.Connection}: MissingEntries}
+			}
 			for _, query := range []Query{{Text: "widget"}, {}} {
-				result, err := Search(snapshot, view, sees, query)
+				result, err := Search(snapshot, access, query)
 				require.NoError(t, err)
 				assert.Equal(t, one.complete, result.Complete, "complete")
 				assert.Equal(t, one.reading, result.Reading, "reading")
@@ -453,6 +475,21 @@ func TestCompletenessIsOfThePluginsTheCallerSees(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A row says that actions are unlisted only for a connection that the view returned.
+func TestActionsUnlistedIsOfTheConnectionsOfTheRow(t *testing.T) {
+	entry := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1", "c2")
+	snapshot := snapshotOf(entry)
+	snapshot.Gaps = map[Gap]Missing{{Plugin: "fixture-plugin", Connection: "c2", Type: "t:apps/widgets"}: MissingActions}
+	for connection, want := range map[string]bool{"c1": false, "c2": true} {
+		access := open()
+		access.Connection = func(_, _, of string) bool { return of == connection }
+		result, err := Search(snapshot, access, Query{Text: "widget"})
+		require.NoError(t, err)
+		require.Len(t, result.Rows, 1)
+		assert.Equal(t, want, result.Rows[0].ActionsUnlisted, connection)
 	}
 }
 
@@ -482,10 +519,10 @@ func TestConnectionIDsGoBeforeTheWords(t *testing.T) {
 
 // What can never fit a row, its ids being what they are, is not listed, and the answer says that more may be.
 func TestAnEntryThatNoRowHoldsIsNotListed(t *testing.T) {
-	long := made(&Entry{ID: strings.Repeat("i", 273), Plugin: strings.Repeat("p", 63), Lane: LaneOp, Title: "Widget",
+	long := made(&Entry{ID: strings.Repeat("i", 273), Plugin: strings.Repeat("p", 63), Lane: LaneOp, Connections: []string{"c1"}, Title: "Widget",
 		Effect: sdkaction.EffectDestructive})
-	quoted := made(&Entry{ID: strings.Repeat(`"`, 256), Plugin: "p", Lane: LaneOp, Title: "Widget", Effect: sdkaction.EffectRead})
-	fits := made(&Entry{ID: strings.Repeat("i", 200), Plugin: "fixture-plugin", Lane: LaneOp, Title: "Widget", Effect: sdkaction.EffectRead,
+	quoted := made(&Entry{ID: strings.Repeat(`"`, 256), Plugin: "p", Lane: LaneOp, Connections: []string{"c1"}, Title: "Widget", Effect: sdkaction.EffectRead})
+	fits := made(&Entry{ID: strings.Repeat("i", 200), Plugin: "fixture-plugin", Lane: LaneOp, Connections: []string{"c1"}, Title: "Widget", Effect: sdkaction.EffectRead,
 		Summary: strings.Repeat("s", 160)})
 	for _, query := range []Query{{Text: "widget"}, {}} {
 		result := search(t, snapshotOf(long, quoted, fits), query)
@@ -500,11 +537,18 @@ func TestAnEntryThatNoRowHoldsIsNotListed(t *testing.T) {
 			assert.LessOrEqual(t, rowBytes(t, row), 512)
 		}
 	}
+	// One that the view hides says nothing.
+	access := open()
+	access.Entry = func(e *Entry) bool { return e != long && e != quoted }
+	result, err := Search(snapshotOf(long, quoted, fits), access, Query{Text: "widget"})
+	require.NoError(t, err)
+	assert.True(t, result.Complete)
+	assert.Equal(t, []string{fits.ID}, rowIDs(result))
 }
 
 // Stored and asked are folded alike.
 func TestFiltersFoldBothSides(t *testing.T) {
-	entry := made(&Entry{ID: "a", Plugin: "Stra\u00dfe-plugin", Lane: LaneOp, Title: "Stra\u00dfe", Effect: sdkaction.EffectRead,
+	entry := made(&Entry{ID: "a", Plugin: "Stra\u00dfe-plugin", Lane: LaneOp, Connections: []string{"c1"}, Title: "Stra\u00dfe", Effect: sdkaction.EffectRead,
 		Resource: &ResourceFacet{Type: "x:Stra\u00dfe", Kind: "Gizmo", Categories: []string{"Ma\u00dfe"}}})
 	snapshot := snapshotOf(entry)
 	for text, want := range map[string]int{
@@ -528,7 +572,7 @@ func TestAWordLosesThePunctuationThatEndsIt(t *testing.T) {
 func TestTheBoundsOfRowsAndRecentIDs(t *testing.T) {
 	var entries []*Entry
 	for i := range 60 {
-		entries = append(entries, made(&Entry{ID: "w" + strconv.Itoa(100+i), Plugin: "p", Lane: LaneOp, Title: "W", Name: "w",
+		entries = append(entries, made(&Entry{ID: "w" + strconv.Itoa(100+i), Plugin: "p", Lane: LaneOp, Connections: []string{"c1"}, Title: "W", Name: "w",
 			Effect: sdkaction.EffectRead}))
 	}
 	snapshot := snapshotOf(entries...)
@@ -562,7 +606,7 @@ func TestAnOverviewThatIsCutSaysSo(t *testing.T) {
 	for i := range 512 {
 		plugin := "plugin-" + strconv.Itoa(1000+i)
 		snapshot.Plugins[plugin] = "Name"
-		snapshot.Entries = append(snapshot.Entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Effect: sdkaction.EffectRead}))
+		snapshot.Entries = append(snapshot.Entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Connections: []string{"c1"}, Effect: sdkaction.EffectRead}))
 	}
 	result := search(t, snapshot, Query{})
 	require.NotNil(t, result.Overview)
@@ -586,4 +630,41 @@ func TestAHitKeepsFiveConnectionsAndTheirCount(t *testing.T) {
 	require.Len(t, hits, 1)
 	assert.Len(t, hits[0].connections, 5)
 	assert.Equal(t, 100, hits[0].count)
+}
+
+// Whether an entry is listed does not depend on how many connections it has, hidden ones among them.
+func TestWhetherAnEntryFitsDoesNotDependOnItsConnections(t *testing.T) {
+	many := make([]string, 1000)
+	for i := range many {
+		many[i] = "c" + strconv.Itoa(1000+i)
+	}
+	plugin := strings.Repeat("p", 63)
+	for length := 200; length < 300; length++ {
+		entry := Entry{ID: strings.Repeat("i", length), Plugin: plugin, Effect: sdkaction.EffectRead}
+		one, all := entry, entry
+		one.Connections, all.Connections = many[:1], many
+		require.Equal(t, neverFits(&all), neverFits(&one), "an id of %d bytes", length)
+	}
+}
+
+// Search filters the connections of an entry itself, by the plugin that lends them too: an entry none of whose connections
+// is seen is not listed.
+func TestAccessFiltersTheConnectionsOfAnEntry(t *testing.T) {
+	entry := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1", "c2")
+	entry.Owner = "lender"
+	for seen, want := range map[string][]string{"lender/c2": {"c2"}, "/c2": nil} {
+		access := open()
+		access.Connection = func(plugin, owner, connection string) bool {
+			return plugin == "fixture-plugin" && owner+"/"+connection == seen
+		}
+		result, err := Search(snapshotOf(entry), access, Query{Text: "widget"})
+		require.NoError(t, err)
+		if want == nil {
+			assert.Empty(t, result.Rows)
+			continue
+		}
+		require.Len(t, result.Rows, 1)
+		assert.Equal(t, want, result.Rows[0].Connections)
+		assert.Equal(t, 1, result.Rows[0].ConnectionCount)
+	}
 }

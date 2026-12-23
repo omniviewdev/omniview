@@ -46,9 +46,6 @@ type Query struct {
 	Cursor string
 }
 
-// PluginRule is the caller's rule of the plugins it may see: what is missing of another is said nowhere.
-type PluginRule func(plugin string) bool
-
 // Result is one page of a search, or, with no words and no filter, the overview.
 type Result struct {
 	// Total counts the hits of all pages.
@@ -62,14 +59,16 @@ type Result struct {
 	Overview *Overview
 }
 
-// Search ranks the entries of s that view allows for q. It reads nothing but its arguments: no source and no plugin, and it
-// takes no lock. view is asked once for each entry, before anything else; what it hides is in no row, count or overview,
-// and what is missing of a plugin that sees hides does not show in Complete or Reading.
-func Search(s Snapshot, view View, sees PluginRule, q Query) (Result, error) {
+// Search ranks for q the entries of s that the caller may see by access. It reads nothing but its arguments: no source and
+// no plugin, and it takes no lock. access.Entry is asked once for each entry, before anything else, and access.Connection
+// about the connections of those it allows and about what is missing; what they hide is in no row, count or overview, and
+// does not show in Complete or Reading.
+func Search(s Snapshot, access Access, q Query) (Result, error) {
 	var none Result
-	if view == nil || sees == nil {
+	if access.Entry == nil || access.Connection == nil {
 		return none, ErrNoView
 	}
+
 	asked, err := parseQuery(&q)
 	if err != nil {
 		return none, err
@@ -82,7 +81,7 @@ func Search(s Snapshot, view View, sees PluginRule, q Query) (Result, error) {
 		if q.Cursor != "" {
 			return none, ErrCursor
 		}
-		return overviewResult(overviewOf(&s, view, sees)), nil
+		return overviewResult(overviewOf(&s, access)), nil
 	}
 	limit := q.Limit
 	if limit <= 0 {
@@ -93,15 +92,17 @@ func Search(s Snapshot, view View, sees PluginRule, q Query) (Result, error) {
 	if offset > len(s.Entries) {
 		return none, ErrCatalogChanged
 	}
-	proof := s.proof(sees)
-	hits, total := rank(s.Entries, asked.allowing(view, &proof), ranking{
+	plugins, unlistable := map[string]bool{}, false
+	hits, total := rank(s.Entries, asked.allowing(access.view(plugins), &unlistable), ranking{
 		words: asked.words, hint: q.Hint, recent: q.Recent[:min(len(q.Recent), maxRecent)], first: asked.wanted(q.Hint),
 		keep: offset + limit, compared: nil,
 	})
 	if offset > 0 && (offset > len(hits) || asked.mark(hits[:offset]) != mark) {
 		return none, ErrCatalogChanged
 	}
-	rows := page(hits[offset:], limit)
+	proof := s.proof(access, plugins)
+	proof.Complete = proof.Complete && !unlistable
+	rows := page(hits[offset:], limit, func(entry *Entry) (bool, bool) { return s.lacks(access, entry) })
 	out := Result{Total: total, Rows: rows, Cursor: "", Complete: proof.Complete, Reading: proof.Reading, Overview: nil}
 	if next := offset + len(rows); next < total && len(rows) > 0 {
 		out.Cursor = formatCursor(next, asked.mark(hits[:next]))
@@ -109,19 +110,16 @@ func Search(s Snapshot, view View, sees PluginRule, q Query) (Result, error) {
 	return out, nil
 }
 
-// allowing is view narrowed to what the query filters by. It takes from proof what a shown entry left out: it may be a
-// hit that is not there, as may an entry that no row holds.
-func (p *parsedQuery) allowing(view View, proof *Proof) View {
-	byConnection := p.filtersConnections()
+// allowing is view narrowed to what the query filters by. It sets unlistable where a shown entry is one that no row holds:
+// it may be a hit that is not there.
+func (p *parsedQuery) allowing(view viewFunc, unlistable *bool) viewFunc {
 	return func(entry *Entry) ([]string, bool) {
 		connections, visible := view(entry)
 		if !visible {
 			return nil, false
 		}
-		if byConnection && entry.MoreConnections > 0 || entry.words.unlistable {
-			proof.Complete = false
-		}
 		if entry.words.unlistable {
+			*unlistable = true
 			return nil, false
 		}
 		return connections, p.passes(entry, connections)
@@ -131,23 +129,6 @@ func (p *parsedQuery) allowing(view View, proof *Proof) View {
 // overviewResult is the result of a query that asks nothing.
 func overviewResult(overview *Overview) Result {
 	return Result{Total: 0, Rows: []Row{}, Cursor: "", Complete: overview.Complete, Reading: overview.Reading, Overview: overview}
-}
-
-// proof is what s proves to a caller of the host and of the plugins it may see, of which alone anything is said: what is
-// not read of them, and what was left out of them.
-func (s *Snapshot) proof(sees PluginRule) Proof {
-	out := s.ResourcesHost
-	for plugin, proof := range s.ResourcesByPlugin {
-		if sees(plugin) {
-			out = out.and(proof)
-		}
-	}
-	for plugin, omitted := range s.Omitted {
-		if omitted > 0 && sees(plugin) {
-			out.Complete = false
-		}
-	}
-	return out
 }
 
 // bounded refuses a text of a query that is too long, is not UTF-8 or holds a control character that is no white space.

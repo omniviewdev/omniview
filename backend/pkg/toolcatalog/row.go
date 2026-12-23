@@ -52,17 +52,16 @@ func neverFits(e *Entry) bool {
 }
 
 // rowOf is the row of a hit. Its connections are those that the view left of the entry, never the entry's own.
-func rowOf(found *hit) Row {
+func rowOf(found *hit, unlisted, more bool) Row {
 	entry := found.entry
 	var kind string
-	var unlisted bool
 	if r := entry.Resource; r != nil {
-		kind, unlisted = r.Kind, !r.ActionsIndexed
+		kind = r.Kind
 	}
 	return Row{
 		ID: entry.ID, Title: entry.Title, Summary: entry.Summary, Plugin: entry.Plugin, Kind: kind, Effect: entry.Effect,
 		Connections:     append([]string{}, found.connections...),
-		ConnectionCount: found.count, ConnectionCountAtLeast: entry.MoreConnections > 0,
+		ConnectionCount: found.count, ConnectionCountAtLeast: more,
 		NeedsConnection: found.count > 1, ActionsUnlisted: unlisted,
 	}
 }
@@ -100,7 +99,7 @@ func (r *Row) fit(out *bytes.Buffer) int {
 
 // page is the rows of the first hits: at most limit of them, and no more than the budget of a page of that limit holds, so
 // that a page can have fewer rows than asked. It is the one rule of what fits.
-func page(hits []hit, limit int) []Row {
+func page(hits []hit, limit int, lacks func(*Entry) (bool, bool)) []Row {
 	budget := smallPageBytes
 	if limit > defaultRows {
 		budget = largePageBytes
@@ -110,7 +109,8 @@ func page(hits []hit, limit int) []Row {
 	// The brackets of the list, and a comma before every row but the first.
 	used := len("[]")
 	for i := range hits[:min(len(hits), limit)] {
-		row := rowOf(&hits[i])
+		unlisted, more := lacks(hits[i].entry)
+		row := rowOf(&hits[i], unlisted, more)
 		size := row.fit(&out)
 		if len(rows) > 0 {
 			size += len(",")

@@ -16,7 +16,7 @@ import (
 func all(e *Entry) ([]string, bool) { return e.Connections, true }
 
 // ranked is the ids that words find in entries, best first.
-func ranked(entries []*Entry, view View, words []string, hint Hint, recent []string, limit int) ([]string, int) {
+func ranked(entries []*Entry, view viewFunc, words []string, hint Hint, recent []string, limit int) ([]string, int) {
 	hits, total := rank(entries, view, ranking{words: words, hint: hint, recent: recent, keep: limit})
 	out := make([]string, len(hits))
 	for i := range hits {
@@ -37,7 +37,7 @@ func scoreOf(e *Entry, words ...string) (int, int, bool) {
 
 // made is an entry as the builder settles it.
 func made(e *Entry) *Entry {
-	return settle(e, e.ID, e.Connections, 0, nil, 1)
+	return settle(e, e.ID, e.Connections, nil, 0, nil, 1)
 }
 
 func kindEntry(id, title, kind string, shortNames ...string) *Entry {

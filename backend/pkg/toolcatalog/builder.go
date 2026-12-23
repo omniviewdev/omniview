@@ -40,6 +40,24 @@ func (p Proof) and(other Proof) Proof {
 	return Proof{Complete: p.Complete && other.Complete, Reading: p.Reading || other.Reading}
 }
 
+// ConnectionRef names a connection of a plugin. A Connection of "" is what is of the plugin and of no connection.
+type ConnectionRef struct{ Plugin, Connection string }
+
+// Gap names what is missing: of which plugin, on which connection, "" being of no connection, and of which type, "" being
+// of no type. Owner is the plugin that lends the connection, where one does.
+type Gap struct{ Plugin, Owner, Connection, Type string }
+
+// Missing says what a gap is of.
+type Missing uint8
+
+const (
+	// MissingEntries are entries that are not in the index, MissingActions actions of the type among them, and
+	// MissingConnections a connection that an entry of the index does not list.
+	MissingEntries Missing = 1 << iota
+	MissingActions
+	MissingConnections
+)
+
 // Snapshot is one published generation of the index. Its maps, slices and entries are shared with every reader and are not
 // changed.
 type Snapshot struct {
@@ -61,10 +79,12 @@ type Snapshot struct {
 	// ResourcesReading says that something is still to be read that a later generation can bring: ask again then. It is
 	// false when what keeps the entries from being complete will not change by waiting.
 	ResourcesReading bool
-	// ResourcesHost is the part of the two above that is of no plugin, and ResourcesByPlugin the plugins of which they are
-	// not all read or are still reading, so that a consumer counts only the plugins that its caller may see.
-	ResourcesHost     Proof
-	ResourcesByPlugin map[string]Proof
+	// ResourcesHost is the part of the two above that is of no connection, and ResourcesByConnection the connections of
+	// which they are not all read or are still reading. Gaps is all that the index limits and rules left out. A consumer
+	// counts only what its caller may see.
+	ResourcesHost         Proof
+	ResourcesByConnection map[ConnectionRef]Proof
+	Gaps                  map[Gap]Missing
 
 	// The fields below are what was read, for a consumer that judges each declaration itself: nothing is left out of them
 	// for a limit of the index or a rule of admission.
@@ -546,7 +566,7 @@ func (b *Builder) actionLists(ctx context.Context, plugin string, inventory Inve
 
 // pluginActions keeps at most limit of the actions of one plugin, each with the connections it runs on.
 func (b *Builder) pluginActions(plugin string, lists [][]sdkaction.Descriptor, inventory Inventory, connected map[string][]string, limit int) selection {
-	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}}
+	runs := runsOn{plugin: plugin, connected: connected[plugin], configured: inventory.Configured[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}, left: nil, whole: false}
 	return selectActions(lists, limit, &runs)
 }
 
@@ -561,10 +581,11 @@ func selectActions(lists [][]sdkaction.Descriptor, limit int, runs *runsOn) sele
 				}
 			}
 		}
-	})
+	}, runs.leave)
 	for i := range chosen.actions {
 		runs.place(&chosen.actions[i])
 	}
+	chosen.gaps = runs.gaps()
 	return chosen
 }
 
@@ -572,20 +593,97 @@ func selectActions(lists [][]sdkaction.Descriptor, limit int, runs *runsOn) sele
 type runsOn struct {
 	plugin    string
 	connected []string
-	loans     []Loan
-	limit     int
-	byOwner   map[string]cutIDs // "" for the plugin's own
+	// configured are the plugin's connections, connected or not.
+	configured []string
+	loans      []Loan
+	limit      int
+	byOwner    map[string]cutIDs // "" for the plugin's own
+	// left are the owners of the connection actions that are left out, and whole says that another action is.
+	left  map[string]bool
+	whole bool
+}
+
+// leave takes note of a declaration that is left out. It resolves no connection: omittedOn does that once, for all.
+func (r *runsOn) leave(out declared) {
+	if out.lane != LaneConnectionAction {
+		r.whole = true
+		return
+	}
+	if r.left == nil {
+		r.left = map[string]bool{}
+	}
+	r.left[out.descriptor.ConnectionOwner] = true
+}
+
+// gaps is what is missing of the plugin's actions: the connections that what is left out runs on, "" where it runs on none,
+// and those that a kept action has no room for.
+func (r *runsOn) gaps() gapSet {
+	var out gapSet
+	gap := Gap{Plugin: r.plugin, Owner: "", Connection: "", Type: ""}
+	mark := func(owner, connection string, missing Missing) {
+		gap.Owner, gap.Connection = owner, connection
+		out.add(gap, missing)
+	}
+	found := map[string]bool{}
+	r.each(func(owner, connection string) {
+		if r.left[owner] {
+			found[owner] = true
+			mark(owner, connection, MissingEntries)
+		}
+		if runs := r.byOwner[owner]; runs.more > 0 {
+			if _, listed := slices.BinarySearch(runs.ids, connection); !listed {
+				mark(owner, connection, MissingConnections)
+			}
+		}
+	})
+	if r.left[""] {
+		for _, connection := range r.offline() {
+			found[""] = true
+			mark("", connection, MissingEntries)
+		}
+	}
+	if r.whole || len(found) < len(r.left) {
+		mark("", "", MissingEntries)
+	}
+	return out
+}
+
+// offline are the plugin's configured connections that are not connected.
+func (r *runsOn) offline() []string {
+	live := make(map[string]bool, len(r.connected))
+	for _, id := range r.connected {
+		live[id] = true
+	}
+	var out []string
+	for _, id := range r.configured {
+		if !live[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// each visits the connections that the plugin's actions run on, with their owner.
+func (r *runsOn) each(visit func(owner, connection string)) {
+	for _, connection := range r.connected {
+		visit("", connection)
+	}
+	for _, loan := range r.loans {
+		if loan.Consumer == r.plugin {
+			visit(loan.Owner, loan.Connection)
+		}
+	}
 }
 
 // cutIDs are the connections of an entry within its limit, and how many more there are.
 type cutIDs struct {
-	ids  []string
-	more int
+	ids, offline []string
+	more         int
 }
 
 // offered is an action with its lane, unless it is not one that an agent is offered.
 func offered(d *sdkaction.Descriptor) (declared, bool) {
-	next := declared{descriptor: d, lane: LanePluginAction, connections: nil, more: 0}
+	next := declared{descriptor: d, lane: LanePluginAction, connections: nil, offline: nil, more: 0}
 	if !Eligible(d) || !OptedIn(d) {
 		return next, false
 	}
@@ -613,7 +711,7 @@ func (r *runsOn) place(next *declared) {
 		runs = r.connections(owner)
 		r.byOwner[owner] = runs
 	}
-	next.connections, next.more = runs.ids, runs.more
+	next.connections, next.offline, next.more = runs.ids, runs.offline, runs.more
 }
 
 // connections are the plugin's connected ones, or for a delegated action those that owner lends it: the first of them by id
@@ -636,7 +734,15 @@ func (r *runsOn) connections(owner string) cutIDs {
 			}
 		}
 	}
-	return cutIDs{ids: first.sorted(), more: max(total-r.limit, 0)}
+	var offline []string
+	if owner == "" {
+		gone := firstIDs{limit: r.limit, kept: nil}
+		for _, id := range r.offline() {
+			gone.add(id)
+		}
+		offline = gone.sorted()
+	}
+	return cutIDs{ids: first.sorted(), offline: offline, more: max(total-r.limit, 0)}
 }
 
 // listingConnection names a connection to read the connection actions of plugin under. The descriptors do not depend on the
@@ -825,6 +931,14 @@ func (b *Builder) compose(number uint64, names map[string]string, host part, plu
 			}
 			next.Omitted[plugin] += omitted
 		}
+		missing := gapSet(next.Gaps)
+		for gap, what := range p.gaps {
+			missing.add(gap, what)
+		}
+		for _, entry := range p.entries[len(kept):] {
+			missing.leftOut(entry)
+		}
+		next.Gaps = missing
 		same = same && offset+len(kept) <= len(previous) && slices.Equal(previous[offset:offset+len(kept)], kept)
 		offset += len(kept)
 		return kept
