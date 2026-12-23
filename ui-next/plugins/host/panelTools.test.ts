@@ -650,9 +650,9 @@ describe('letting go', () => {
 describe('Problems: the extensions of the window', () => {
   const tabs = { id: 'tabs', kind: 'view', protocol: 'owner/item@1', fields: {}, placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.0.0', export: 'tabs' } };
   const broken = { id: 'broken', kind: 'view', protocol: 'owner/item@1', fields: {}, label: 'Broken', requests: [] };
-  const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, name: 'Owner', manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [tabs], offers: [], bindings: [] }) };
+  const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, name: 'Owner', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [tabs], offers: [], bindings: [] }) };
   const peer: ExtensionSource = { id: 'peer', generation: 'one', ordinaryReady: false, name: 'Peer Tools',
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: [broken], bindings: [{ offer: 'broken', target: 'owner/tabs' }] }) };
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [broken], bindings: [{ offer: 'broken', target: 'owner/tabs' }] }) };
   const plugins = [ready('owner', 'Owner'), ready('peer', 'Peer Tools')];
 
   it('lists a contribution that failed, attributed to <plugin>/<offer> and named by the authority, and takes the row away when its step completes', async () => {

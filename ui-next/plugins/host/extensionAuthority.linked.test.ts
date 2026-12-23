@@ -19,7 +19,7 @@ const owner = source('owner', [tabs], [], []);
 const peer = source('peer', [], [related, plain], [{ offer: 'related', target: point, when: [{ linked: 'volumes' }] }, { offer: 'plain', target: point }]);
 const visit = {};
 const ready = (rows: ReadonlyArray<{ readonly type: string }>): LinkedAnswer => ({
-  state: 'ready', truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, since: '', skipped: [] },
+  state: 'ready', truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
   rows: rows.map(({ type }) => ({ type, relationship: 'uses', sense: 'outgoing', plugin: 'peer', connectionLabel: 'north', name: 'a', displayName: 'a', handle: 'h', interval: { from: '', to: '' } })),
 });
 

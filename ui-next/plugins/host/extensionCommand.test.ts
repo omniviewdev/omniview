@@ -34,16 +34,16 @@ const offers = [
 ];
 const note = { ...menu, id: 'note', label: 'About', requests: ['tag'], action: { kind: 'info' } };
 const sibling: ExtensionSource = { id: 'sibling', generation: 'sibling-one', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'sibling', points: [], offers: [note], bindings: [{ offer: 'note', target: 'owner/actions' }] }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'sibling', points: [], offers: [note], bindings: [{ offer: 'note', target: 'owner/actions' }] }) };
 /** The owner, with its one menu point at `placement`. */
 const ownedAt = (placement: Placement): ExtensionSource => ({ id: 'owner', generation: 'owner-one', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [], points: [
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [], points: [
     { ...menu, id: 'actions', label: 'Actions', placement, contract: { package: '@unit/points', version: '1.0.0', export: 'actions' } }] }) });
 const owner = ownedAt('context-menu');
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings: offers.map(offer => ({ offer: offer.id, target: 'owner/actions' })) }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers, bindings: offers.map(offer => ({ offer: offer.id, target: 'owner/actions' })) }) };
 /** The contributor, with the label of its `run` offer another one. */
-const labelled = (label: string): ExtensionSource => ({ ...peer, manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [],
+const labelled = (label: string): ExtensionSource => ({ ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
   offers: offers.map(offer => (offer.id === 'run' ? { ...offer, label } : offer)), bindings: offers.map(offer => ({ offer: offer.id, target: 'owner/actions' })) }) });
 
 function response(source: string): PromiseLike<string> & { readonly cancel: () => Promise<void> } {

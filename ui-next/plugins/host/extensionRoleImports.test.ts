@@ -25,9 +25,9 @@ const offers = [
 ];
 const bindings = [{ offer: 'card', target: 'owner/facts' }, { offer: 'panel', target: 'owner/views' }];
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points, offers: [], bindings: [] }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points, offers: [], bindings: [] }) };
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers, bindings }) };
 
 const exported = (role: 'views' | 'features'): string => (role === 'views' ? 'panel' : 'card');
 

@@ -381,8 +381,8 @@ func (c *call) completeLive(ctx context.Context, walked *liveJoin, answer *Linke
 		}
 		from := len(root.Nodes)
 		appendEnds(&answer.Truncation, root, &found, uncounted, walked.limit, false)
-		if err := c.showEnds(root, from); err != nil {
-			return err
+		if joinErr = c.showEnds(root, from); joinErr != nil {
+			return joinErr
 		}
 	}
 	c.linkCoverage(&answer.Coverage, true, false)

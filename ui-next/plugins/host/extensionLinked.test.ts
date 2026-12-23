@@ -2,12 +2,12 @@ import type { GraphCoverage, GraphLinked } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { holdsLink, linkedAnswerOf, linkedFor, wantsOf, type LinkedAnswer } from './extensionLinked';
 
-const covered: GraphCoverage = { partial: false, unobserved: [], unobservedTotal: 0, since: '', skipped: [] };
+const covered: GraphCoverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
 const node = (plugin: string, connection: string, type: string, id: string, handle: string) => ({
   resource: { pluginID: plugin, route: { connection }, reference: { address: { provider: plugin, authority: 'a', type, scope: [], id } }, addressKey: `key-${id}`, handle },
   depth: 1, state: 'live', unresolved: false,
 }) as unknown as GraphLinked['roots'][number]['nodes'][number];
-const edge = (source: number, target: number, type: string, over: object = {}) => ({ source, target, type, label: '', from: '100', to: '', ...over }) as GraphLinked['roots'][number]['edges'][number];
+const edge = (source: number, target: number, type: string, over: Partial<GraphLinked['roots'][number]['edges'][number]> = {}): GraphLinked['roots'][number]['edges'][number] => ({ source, target, type, label: '', from: '100', to: '', ...over });
 const answered = (coverage: Partial<GraphCoverage> = {}): GraphLinked => ({
   roots: [{
     found: true, count: { n: 3, atLeast: false },

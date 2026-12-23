@@ -119,7 +119,8 @@ export function DetailFact({ scope, placement, binding, label }: {
   const observation = useMemo(() => observeFact(scope, placement, binding), [scope, placement, binding]);
   // A card that reads links is asked again when what the host read of them changes.
   const { authority, visit } = scope;
-  const linked = useSyncExternalStore(authority.subscribeLinked, () => (linkedOfferOf(binding.declaration) ? authority.linkedAnswer(visit, binding.offer) : undefined));
+  const subscribeLinked = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
+  const linked = useSyncExternalStore(subscribeLinked, () => (linkedOfferOf(binding.declaration) ? authority.linkedAnswer(visit, binding.offer) : undefined));
   useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked]);
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
   return <SectionCard title={label} pad>{invocation

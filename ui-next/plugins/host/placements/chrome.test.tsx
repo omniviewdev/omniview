@@ -169,7 +169,7 @@ function contributor(plugin: string, items: readonly Wanted[], placement: ItemPl
     bindings.push({ offer: VIEW.offer, target: VIEW.point });
   }
 
-  return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: plugin, points: [], offers, bindings }) };
+  return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: plugin, points: [], offers, bindings }) };
 }
 
 /** A navigation of the window whose sidebar is mounted for the connections `can` says, and that opens a view where it can, while the guard it is given holds. */

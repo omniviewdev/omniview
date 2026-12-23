@@ -106,7 +106,7 @@ function contributor(id: string, items: readonly Wanted[], generation = 'one'): 
     bindings.push({ offer: TOOLS, target: SIDEBAR });
   }
 
-  return { id, generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers, bindings }) };
+  return { id, generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers, bindings }) };
 }
 
 const one = (id: string, placement: ItemPlacement, extra: Partial<Wanted> = {}) => contributor(id, [{ id: 'item', placement, ...extra }]);

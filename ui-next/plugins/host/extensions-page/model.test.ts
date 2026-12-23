@@ -78,7 +78,7 @@ describe('the rows of the Extensions page', () => {
       source: id => (id === 'owner' ? { name: 'Owner', version: '2.0.0', generation: 'abcdef0123456789', dev: true } : undefined),
     }), NO_FILTER);
     expect(view.rows[0]).toMatchObject({ kind: 'owner', id: 'owner', name: 'Owner', version: '2.0.0', generation: 'abcdef0123456789', dev: true, points: 2, extensions: 5 });
-    expect(view.rows[1] as PointRow).toMatchObject({ label: 'Detail tabs', what: 'Detail tab · owner/item@1 · contract 1.2.0', facts: 'Facts: kind, tag · Read: owner/rows@1', declared: true, summary: '1 failed · 1 refused · 1 over the limit · 1 off · 1 active' });
+    expect(view.rows[1] as PointRow).toMatchObject({ label: 'Detail tabs', what: 'Detail tab · owner/item@1 · contract 1.2.0', facts: 'Facts: kind, tag', declared: true, summary: '1 failed · 1 refused · 1 over the limit · 1 off · 1 active' });
     expect(view.rows[7]).toMatchObject({ kind: 'point', label: 'Header menu', facts: 'No facts', summary: 'Empty' });
   });
 
@@ -284,7 +284,7 @@ describe('the rows of the real authority', () => {
   const pointOf = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: locator } as const satisfies ExtensionPoint;
   const offerOf = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
   const source = (id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], more: Partial<ExtensionSource> = {}): ExtensionSource => {
-    const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+    const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
     return { id, generation: `g-${id}`, manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, ...more };
   };
 

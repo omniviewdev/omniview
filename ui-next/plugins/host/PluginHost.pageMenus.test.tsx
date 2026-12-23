@@ -131,7 +131,7 @@ const edges: readonly ExtensionEdge[] = [
 ];
 const toolEdges: readonly ExtensionEdge[] = [{ target: 'owner/tools', offer: 'tool' }, { target: 'owner/actions', offer: 'open-tool' }];
 const manifest = (id: string, parts: { readonly points?: readonly ExtensionPoint[]; readonly offers?: readonly ExtensionOffer[]; readonly bindings?: readonly ExtensionEdge[] }) =>
-  JSON.stringify({ schemaVersion: 1, id, points: parts.points ?? [], offers: parts.offers ?? [], bindings: parts.bindings ?? [] });
+  JSON.stringify({ schemaVersion: 2, id, points: parts.points ?? [], offers: parts.offers ?? [], bindings: parts.bindings ?? [] });
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true, manifest: manifest('owner', { points }) };
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-life', ordinaryReady: false, manifest: manifest('peer', { offers, bindings: edges }) };
 const ownerTools: ExtensionSource = { ...owner, manifest: manifest('owner', { points: [...points, toolPoint] }) };

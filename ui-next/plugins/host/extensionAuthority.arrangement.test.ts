@@ -12,7 +12,7 @@ const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'st
 const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: locator } as const satisfies ExtensionPoint;
 const offer = (id: string): ExtensionOffer => ({ ...definition, id, label: id, requests: ['kind'] });
 const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, name: 'Owner',
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [tabs], offers: [], bindings: [] } satisfies ExtensionManifest) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [tabs], offers: [], bindings: [] } satisfies ExtensionManifest) };
 
 /** A contributor that offers each of `ids` at the point; an offer applies while the kind of the object is `applies`, and always when that is absent. */
 function contributor(id: string, ids: readonly string[], applies?: string): ExtensionSource {
@@ -27,7 +27,7 @@ function conditional(id: string, offers: Readonly<Record<string, string | undefi
     return { offer: name, target: point, ...(applies === undefined ? {} : { when: [{ field: 'kind', equals: applies }] }) };
   });
   return { id, generation: 'one', ordinaryReady: false, name: id,
-    manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: ids.map(offer), bindings } satisfies ExtensionManifest) };
+    manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: ids.map(offer), bindings } satisfies ExtensionManifest) };
 }
 
 const visit = {};
@@ -318,9 +318,9 @@ describe('what the catalogue lets a person arrange', () => {
       }
 
       case 'view': {
-        const view = { ...base, kind: 'view', ...(entry.read ? { read } : {}) };
+        const view = { ...base, kind: 'view' };
 
-        return { point: view, offer: { ...view, id: 'o', label: 'O', requests: ['tag'], ...(entry.read ? { requestRead: true } : {}) } };
+        return { point: view, offer: { ...view, id: 'o', label: 'O', requests: ['tag'], ...(entry.linked ? { linked: { kinds: ['widgets'] } } : {}) } };
       }
     }
 
@@ -329,10 +329,10 @@ describe('what the catalogue lets a person arrange', () => {
 
   async function authorityAt(entry: Entry) {
     const { point: declared, offer: offered } = shapeOf(entry);
-    const ownerAt: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [],
+    const ownerAt: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [],
       points: [{ ...declared, id: 'where', label: 'Where', placement: entry.placement, contract: locator }] }) };
     // `Zed` is before `peer` in ASCII order and after it in a locale's: what the host takes them in is the one, and never the other.
-    const peers = ['Zed', 'peer'].map((id): ExtensionSource => ({ id, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [offered],
+    const peers = ['Zed', 'peer'].map((id): ExtensionSource => ({ id, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [offered],
       bindings: [{ offer: 'o', target: 'owner/where' }] }) }));
     const a = new ExtensionAuthority();
     await a.replaceSources([...peers, ownerAt]);
@@ -395,9 +395,9 @@ describe('what the catalogue lets a person arrange', () => {
 describe('who is told of a change', () => {
   /** A second point of the same owner, placed with a place of its own. */
   const more = { ...definition, id: 'more', placement: 'detail-tab', label: 'More tabs', contract: { ...locator, export: 'more' } } as const satisfies ExtensionPoint;
-  const second: ExtensionSource = { ...owner, manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [tabs, more], offers: [], bindings: [] } satisfies ExtensionManifest) };
+  const second: ExtensionSource = { ...owner, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [tabs, more], offers: [], bindings: [] } satisfies ExtensionManifest) };
   const both = (id: string, ids: readonly string[]): ExtensionSource => ({ ...contributor(id, ids),
-    manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: ids.map(offer),
+    manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: ids.map(offer),
       bindings: ids.flatMap((name): ExtensionEdge[] => [{ offer: name, target: point }, { offer: name, target: 'owner/more' }]) } satisfies ExtensionManifest) });
   const placeMore = 'details/owner/other/tabs';
 

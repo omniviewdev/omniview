@@ -8,7 +8,7 @@ export type LinkedAnswer = LinkedV2;
 /** The one read a contributor's offers ask of a page's subject. */
 export type LinkedWant = { readonly contributor: string; readonly kinds: readonly string[]; readonly relationships: readonly string[] | undefined; readonly includeWeak: boolean };
 /** What one offer bound to a point of the page reads: what it declares, and what its binding's condition asks. */
-export type LinkedUse = { readonly contributor: string; readonly linked: OfferLinkedV2 | undefined; readonly when: ReadonlyArray<{ readonly linked?: string; readonly field?: string }> | undefined };
+export type LinkedUse = { readonly contributor: string; readonly linked: OfferLinkedV2 | undefined; readonly when: ReadonlyArray<{ readonly linked?: string | undefined; readonly field?: string | undefined; readonly equals?: unknown }> | undefined };
 
 const LOADING: LinkedAnswer = Object.freeze({ state: 'loading' });
 const NO_ROWS: readonly LinkedRowV2[] = Object.freeze([]);
@@ -73,7 +73,7 @@ function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, conne
 /** The rows of a linked read of one subject, as a contributor is shown them: each by its handle, with no address. */
 export function linkedAnswerOf(result: GraphLinked, labelOf: (plugin: string, connection: string) => string): LinkedAnswer {
   const root = result.roots[0];
-  const rows = root?.nodes.flatMap((node, i) => rowOf(node, root.edges[i]!, labelOf) ?? []) ?? [];
+  const rows = root?.nodes.flatMap((node, i) => rowOf(node, root.edges[i], labelOf) ?? []) ?? [];
   return Object.freeze({
     state: 'ready', rows: rows.length ? Object.freeze(rows) : NO_ROWS, coverage: result.coverage,
     truncated: result.truncation.truncated || (root !== undefined && root.count.n > root.nodes.length),

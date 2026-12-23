@@ -1,7 +1,7 @@
 import { parseAppError } from '@omniviewdev/runtime';
 import { useGraphBinding, type Cancellable } from '@omniviewdev/runtime/api';
 import type { GraphLinked, GraphLinkedRequest, GraphTarget } from '@omniviewdev/runtime/models';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { linkedAnswerOf, type LinkedAnswer, type LinkedWant } from './extensionLinked';
 import type { NeighbourhoodBinding, RelationshipsPort } from './relationships/port';
@@ -45,7 +45,9 @@ export function useLinkedContributions(
   const [made, setMade] = useState<{ readonly of: RelationshipsRequest; readonly binding: NeighbourhoodBinding }>();
 
   const latest = useRef(source);
-  latest.current = source;
+  useLayoutEffect(() => {
+    latest.current = source;
+  });
 
   useEffect(() => {
     if (!needed || !held || !authority || !visit) {

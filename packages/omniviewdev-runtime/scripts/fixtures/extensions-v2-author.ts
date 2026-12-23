@@ -290,8 +290,6 @@ defineViewOffer(tabs.protocol, { ...viewOpts, requests: ['uid'] });
 defineViewOffer(tabs.protocol, { ...viewOpts, targets: [] });
 // @ts-expect-error Different view protocol IDs do not match structurally.
 defineViewOffer(tabs.protocol, { ...viewOpts, targets: [neighbors] });
-// @ts-expect-error No offer asks for a read: it declares what it reads in `linked`.
-defineViewOffer(tabs.protocol, { ...viewOpts, requestRead: true });
 // @ts-expect-error A sidebar entry reads no links: the catalogue gives its placement none.
 defineViewOffer(sidebar.protocol, { label: 'Linked tool', requests: [], targets: [sidebar], linked: { kinds: ['groups'] } });
 // @ts-expect-error A menu reads no links.

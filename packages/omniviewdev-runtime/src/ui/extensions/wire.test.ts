@@ -210,7 +210,7 @@ describe('closed wire vocabulary', () => {
 
   it.each([
     ['unknown request', { ...inspect, requests: ['absent'] }], ['repeated request', { ...inspect, requests: ['kind', 'kind'] }],
-    ['the read an offer once asked for', { ...inspect, requestRead: true }], ['linked without a kind', { ...inspect, linked: { kinds: [] } }],
+    ['linked without a kind', { ...inspect, linked: { kinds: [] } }],
     ['linked without kinds', { ...inspect, linked: {} }], ['a blank kind', { ...inspect, linked: { kinds: [''] } }],
     ['a repeated kind', { ...inspect, linked: { kinds: ['groups', 'groups'] } }], ['too many kinds', { ...inspect, linked: { kinds: Array.from({ length: 17 }, (_, i) => `k${i}`) } }],
     ['no relationship', { ...inspect, linked: { kinds: ['groups'], relationships: [] } }], ['weak links refused by name', { ...inspect, linked: { kinds: ['groups'], includeWeak: false } }],

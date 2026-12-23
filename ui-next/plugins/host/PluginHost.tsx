@@ -1521,7 +1521,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const linked = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined ? undefined : {
     subject: { plugin: entry.id, connection: readIn, reference: resourceReference },
     source: {
-      port: () => import('./relationships/port').then(({ relationshipsPortOf }) => relationshipsPortOf(relationshipsSource)),
+      port: async () => (await import('./relationships/port')).relationshipsPortOf(relationshipsSource),
       weakLinks: relationshipsSource.weakLinks,
       read: hostContribution,
       labelOf: (plugin: string, key: string) => names.listed(plugin, key) ?? key,

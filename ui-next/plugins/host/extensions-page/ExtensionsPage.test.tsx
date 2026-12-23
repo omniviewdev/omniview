@@ -40,7 +40,7 @@ const gated = { ...definition, id: 'gated', label: 'Gated', requests: ['kind'] }
 const stale = { ...definition, id: 'stale', label: 'Stale', requests: ['kind'], fields: { kind: 'string', extra: 'string' } } as const satisfies ExtensionOffer;
 
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], name: string, more: Partial<ExtensionSource> = {}): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
   return { id, generation: `generation-${id}`, manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, name, ...more };
 }
 

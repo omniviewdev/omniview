@@ -10,13 +10,13 @@ import { ExtensionsCard } from './ExtensionsCard';
 afterEach(cleanup);
 
 const point = 'owner/tabs';
-const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string', tag: 'string' }, optional: ['tag'], read: { id: 'owner/rows@1', row: { title: 'string' } } } as const;
+const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string', tag: 'string' }, optional: ['tag'] } as const;
 const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' } } as const satisfies ExtensionPoint;
-const detail = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'], requestRead: true } as const satisfies ExtensionOffer;
+const detail = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
 const more = { ...definition, id: 'more', label: 'More', requests: ['kind', 'tag'] } as const satisfies ExtensionOffer;
 
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], rest: Partial<ExtensionSource> = {}): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
   return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, ...rest };
 }
 
@@ -35,7 +35,7 @@ const expand = () => {
 };
 
 describe('the card', () => {
-  it('lists what a plugin lets others add, with its place, its facts and its read', async () => {
+  it('lists what a plugin lets others add, with its place and its facts', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([owner, peer]);
     drawn(authority, 'owner');
@@ -45,12 +45,12 @@ describe('the card', () => {
     expect(within(card).getByRole('heading', { name: 'Lets other plugins add' })).toBeInTheDocument();
     expect(within(card).getByText('Detail tabs')).toBeInTheDocument();
     expect(within(card).getByText('Detail tab · owner/tabs')).toBeInTheDocument();
-    expect(within(card).getByText('Facts: kind, tag · Read: owner/rows@1')).toBeInTheDocument();
+    expect(within(card).getByText('Facts: kind, tag')).toBeInTheDocument();
     expect(within(card).queryByRole('heading', { name: 'Adds' })).toBeNull();
     authority.dispose();
   });
 
-  it('lists what a plugin adds to other plugins, by the owner and the point, with the facts and the read it uses and the condition it shows under', async () => {
+  it('lists what a plugin adds to other plugins, by the owner and the point, with the facts it uses and the condition it shows under', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([owner, peer]);
     drawn(authority, 'peer');
@@ -58,7 +58,7 @@ describe('the card', () => {
     const card = screen.getByRole('region', { name: 'Extensions' });
     expect(within(card).getByRole('heading', { name: 'Adds' })).toBeInTheDocument();
     expect(within(card).getByText('Detail → Owner › Detail tabs')).toBeInTheDocument();
-    expect(within(card).getByText('View · reads kind · uses owner/rows@1')).toBeInTheDocument();
+    expect(within(card).getByText('View · reads kind')).toBeInTheDocument();
     expect(within(card).getByText('More → Owner › Detail tabs')).toBeInTheDocument();
     expect(within(card).getByText('View · reads kind, tag · only when kind equals item and tag equals on')).toBeInTheDocument();
     expect(within(card).queryByRole('heading', { name: 'Lets other plugins add' })).toBeNull();

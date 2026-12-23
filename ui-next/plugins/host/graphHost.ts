@@ -12,6 +12,7 @@ import type { LinkedSource } from './useLinkedContributions';
 // history's language: a statement is the host's. Beside it, what the window's own sections read the graph through.
 
 /** The host's read of a page's subject for one contributor to the page. */
+// oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
 export const hostContribution: LinkedSource['read'] = (contributor, subject, request) => PluginGraphClient.Contribution(contributor, subject, request);
 
 /** Whether this build has a history at all. */

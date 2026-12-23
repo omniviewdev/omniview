@@ -13,7 +13,7 @@ const detail = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'
 const quiet = { ...definition, id: 'quiet', label: 'Quiet', requests: ['kind'] } as const satisfies ExtensionOffer;
 
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], name: string): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
   return { id, generation: `g-${id}`, manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, name };
 }
 

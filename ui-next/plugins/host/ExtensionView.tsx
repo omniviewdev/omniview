@@ -39,7 +39,8 @@ const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No pa
 function LinkedBody({ authority, demand, offer, Body }: {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly Body: ExtensionBody;
 }) {
-  const answer = useSyncExternalStore(authority.subscribeLinked, () => authority.linkedOf(demand));
+  const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
+  const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
   const linked = useMemo(() => linkedFor(answer, offer), [answer, offer]);
   return <Body input={demand.input} linked={linked} />;
 }

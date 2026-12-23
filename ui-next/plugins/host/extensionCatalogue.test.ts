@@ -4,16 +4,16 @@ import { ExtensionAuthority, type CatalogueEntry, type ExtensionOutlet, type Ext
 
 const point = 'owner/tabs';
 const locator = { package: '@unit/points', version: '1.2.0', export: 'tabs' };
-const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string', tag: 'string' }, optional: ['tag'], read: { id: 'owner/rows@1', row: { title: 'string' } } } as const;
+const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string', tag: 'string' }, optional: ['tag'] } as const;
 const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: locator } as const satisfies ExtensionPoint;
-const offer = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'], requestRead: true } as const satisfies ExtensionOffer;
+const offer = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
 const edge: ExtensionEdge = { offer: 'detail', target: point };
 const panel = { kind: 'view', protocol: 'owner/panel@1', fields: {} } as const;
 const side = { ...panel, id: 'side', placement: 'sidebar', label: 'Side panels', contract: { ...locator, export: 'side' } } as const satisfies ExtensionPoint;
 
 type Named = Partial<Pick<ExtensionSource, 'name' | 'version' | 'ordinaryReady' | 'generation'>>;
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], named: Named = {}): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
   return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, ...named };
 }
 
@@ -43,7 +43,7 @@ describe('the catalogue', () => {
       ['host/status-bar', 'Status bar', 'status-bar', 'host/status-item@1', 0], ['host/top-bar', 'Top bar', 'top-bar', 'host/top-item@1', 0],
     ]);
     expect({ ...a.catalogue(), points: a.catalogue().points.filter((candidate) => candidate.owner !== 'host') }).toEqual({
-      points: [{ point, owner: 'owner', version: '2.0.0', label: 'Detail tabs', placement: 'detail-tab', protocol: 'owner/item@1', fields: ['kind', 'tag'], read: 'owner/rows@1', entries: [
+      points: [{ point, owner: 'owner', version: '2.0.0', label: 'Detail tabs', placement: 'detail-tab', protocol: 'owner/item@1', fields: ['kind', 'tag'], entries: [
         { point, offer: 'aaa/detail', label: 'Other', state: 'active', sentence: '' },
         { point, offer: 'peer/detail', label: 'Detail', version: '0.4.0', state: 'active', sentence: '' },
       ] }],
@@ -56,7 +56,7 @@ describe('the catalogue', () => {
 
   it('says each refusal, wait and failure short, from the parts of the sentence, so that a name that is also a word or a protocol is never cut out of it', async () => {
     const a = new ExtensionAuthority();
-    const same = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined, read: undefined, requestRead: undefined }], [edge], { name: 'it' });
+    const same = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined }], [edge], { name: 'it' });
     const other = source('newer', [], [{ ...offer, protocol: 'owner/item@2' }], [edge], { name: 'the' });
     await a.replaceSources([source('owner', [tabs], [], [], { name: 'owner' }), same, other]);
     expect(entriesOf(a).map((e) => [e.offer, e.brief])).toEqual([
@@ -79,7 +79,7 @@ describe('the catalogue', () => {
 
   it('refuses an offer built for another definition than its owner declares, with a sentence that names both sides', async () => {
     const a = new ExtensionAuthority();
-    const sameId = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined, read: undefined, requestRead: undefined }], [edge], { name: 'Older' });
+    const sameId = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined }], [edge], { name: 'Older' });
     const otherId = source('newer', [], [{ ...offer, protocol: 'owner/item@2' }], [edge], { name: 'Newer' });
     await a.replaceSources([owner, sameId, otherId]);
     expect(entriesOf(a).map(e => [e.offer, e.state, e.sentence])).toEqual([
@@ -93,7 +93,7 @@ describe('the catalogue', () => {
   it('waits for an owner whose page is not ready and for a point that no running plugin declares', async () => {
     const a = new ExtensionAuthority();
     // The second offer is built for a point of a plugin that is not installed.
-    const away = { ...offer, id: 'away', label: 'Away', protocol: 'absent/item@1', read: { ...definition.read, id: 'absent/rows@1' } };
+    const away = { ...offer, id: 'away', label: 'Away', protocol: 'absent/item@1' };
     const elsewhere = source('peer', [], [offer, away], [edge, { offer: 'away', target: 'absent/panel' }], { name: 'Peer' });
     await a.replaceSources([{ ...owner, ordinaryReady: false }, elsewhere]);
     expect(entriesOf(a).map(e => [e.offer, e.state, e.sentence])).toEqual([['peer/detail', 'waiting', 'Peer › Detail is waiting for Owner to finish loading its pages.']]);
@@ -106,13 +106,13 @@ describe('the catalogue', () => {
   it('lists a plugin whose manifest was refused with the host’s sentence, whoever refused it', async () => {
     const a = new ExtensionAuthority();
     const rows: ExtensionSource[] = [
-      { ...peer, id: 'undecodable', manifest: '{"schemaVersion":2}' },
+      { ...peer, id: 'undecodable', manifest: '{"schemaVersion":1}' },
       { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' },
       owner, peer,
     ];
     await a.replaceSources(rows);
     expect([...a.catalogue().refusedSources]).toEqual([
-      ['undecodable', 'Extension manifest schemaVersion: expected 1'],
+      ['undecodable', 'Extension manifest schemaVersion: expected 2'],
       ['unreadable', 'extensions.v2.json could not be read.'],
     ]);
     await a.replaceSources([owner, { ...peer, manifest: JSON.stringify({ ...JSON.parse(peer.manifest) as Record<string, unknown>, bindings: [] }) }]);
@@ -140,7 +140,7 @@ describe('the catalogue', () => {
 
   it('draws a plugin’s own words, its name and its labels, through the host’s text gate', async () => {
     const a = new ExtensionAuthority();
-    const evil = source('older', [], [{ ...offer, label: 'Evil\u202E detail\u001b[31m', fields: { kind: 'string' }, optional: undefined, read: undefined, requestRead: undefined }], [edge], { name: 'Ol\u200Bder' });
+    const evil = source('older', [], [{ ...offer, label: 'Evil\u202E detail\u001b[31m', fields: { kind: 'string' }, optional: undefined }], [edge], { name: 'Ol\u200Bder' });
     const fine = source('peer', [], [{ ...offer, label: 'Fine\u202E' }], [edge], { name: 'Peer' });
     await a.replaceSources([source('owner', [tabs], [], [], { name: 'Own\u202Eer' }), evil, fine]);
     expect(entriesOf(a).map(e => [e.label, e.sentence])).toEqual([
@@ -168,7 +168,7 @@ describe('the catalogue', () => {
 
   it('answers what is refused from the index alone, with the sentences of the catalogue, as the same object until something changes', async () => {
     const a = new ExtensionAuthority();
-    const older = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined, read: undefined, requestRead: undefined }], [edge], { name: 'Older' });
+    const older = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined }], [edge], { name: 'Older' });
     const unreadable: ExtensionSource = { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' };
     await a.replaceSources([owner, older, unreadable]);
     const first = a.refusals();

@@ -14,7 +14,7 @@ type Item = { readonly id: string; readonly hint?: number };
 /** A route-less contributor that offers each of its items at the point of an entry, asking for nothing. */
 function peerAt(entry: HostEntry, id: string, items: readonly Item[], generation = 'one'): ExtensionSource {
   const offers = items.map(({ id: offer, hint }) => ({ id: offer, label: offer, kind: entry.kind, protocol: entry.hostPoint.protocol, requests: [], ...(hint === undefined ? {} : { order: hint }) }));
-  return { id, generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers, bindings: offers.map(({ id: offer }) => ({ offer, target: targetOf(entry) })) }) };
+  return { id, generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers, bindings: offers.map(({ id: offer }) => ({ offer, target: targetOf(entry) })) }) };
 }
 
 const outletAt = (entry: HostEntry, patch: Partial<ExtensionOutlet> = {}): ExtensionOutlet => ({
@@ -145,7 +145,7 @@ describe('what a lease of a host point shows', () => {
 describe('the command of an item at a host point', () => {
   const carrying = (entry: HostEntry, id: string, action?: Record<string, unknown>, requests: readonly string[] = []): ExtensionSource => {
     const offer = { id: 'x', label: 'X', kind: entry.kind, protocol: entry.hostPoint.protocol, requests, ...(action === undefined ? {} : { action }) };
-    return { id, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [offer], bindings: [{ offer: 'x', target: targetOf(entry) }] }) };
+    return { id, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [offer], bindings: [{ offer: 'x', target: targetOf(entry) }] }) };
   };
 
   const asking = { kind: 'command', confirm: { title: 'Sweep the cache', body: 'Everything it holds is lost.', verb: 'Sweep' } };

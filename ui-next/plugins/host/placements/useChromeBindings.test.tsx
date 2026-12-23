@@ -66,7 +66,7 @@ function contributor(plugin: string, placement: ItemPlacement = 'status-bar'): E
   const { hostPoint } = PLACEMENTS[placement];
   const offers = [{ id: 'item', label: 'item', kind: 'item', protocol: hostPoint.protocol, requests: [] }];
   const bindings = [{ offer: 'item', target: `host/${hostPoint.id}` }];
-  return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: plugin, points: [], offers, bindings }) };
+  return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: plugin, points: [], offers, bindings }) };
 }
 
 const layouts: { readonly chrome: ChromeLayoutStore } = {

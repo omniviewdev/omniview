@@ -1036,27 +1036,17 @@ export class ExtensionAuthority {
     return this.#linked.get(visit)?.get(pluginOf(offer));
   }
 
-  linkedOf(token: ExtensionDemand): LinkedAnswer | undefined {
-    const demand = this.#demands.get(token);
-    return demand && this.linkedAnswer(demand.lease.outlet.visit, token.binding.offer);
-  }
-
-  readonly subscribeLinked = (listener: () => void): (() => void) => {
+  /** Calls `listener` when what the host read of a visit's links changes. */
+  subscribeLinked(listener: () => void): () => void {
     this.#linkedListeners.add(listener);
     return () => {
       this.#linkedListeners.delete(listener);
     };
-  };
+  }
 
-  /** What a binding's condition asks of its contributor's links, in one placement. */
-  #holds(lease: Lease, row: Row): ((kind: string) => boolean) | undefined {
-    if (!row.rule.when?.some(test => test.linked !== undefined)) {
-      return undefined;
-    }
-
-    const contributor = pluginOf(row.binding.offer);
-    const includeWeak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
-    return kind => holdsLink(this.#linked.get(lease.outlet.visit)?.get(contributor), contributor, kind, includeWeak);
+  linkedOf(token: ExtensionDemand): LinkedAnswer | undefined {
+    const demand = this.#demands.get(token);
+    return demand && this.linkedAnswer(demand.lease.outlet.visit, token.binding.offer);
   }
 
   endDemand(token: ExtensionDemand): void {
@@ -1110,6 +1100,17 @@ export class ExtensionAuthority {
     this.#stopDiagnostics();
     this.#watchers.clear();
     this.#slotWatchers.clear();
+  }
+
+  /** What a binding's condition asks of its contributor's links, in one placement. */
+  #holds(lease: Lease, row: Row): ((kind: string) => boolean) | undefined {
+    if (!row.rule.when?.some(test => test.linked !== undefined)) {
+      return undefined;
+    }
+
+    const contributor = pluginOf(row.binding.offer);
+    const includeWeak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
+    return kind => holdsLink(this.#linked.get(lease.outlet.visit)?.get(contributor), contributor, kind, includeWeak);
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {

@@ -30,9 +30,9 @@ const offers = [
 const bindings = offers.map(o => ({ offer: o.id, target: `owner/${o.kind === 'section' ? (o.id === 'second' || o.id === 'third' ? 'more' : 'facts') : o.kind === 'menu' ? 'actions' : 'views'}`,
   ...(o.id === 'describe' ? { when: [{ field: 'fact', equals: 'yes' }] } : {}) }));
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points, offers: [], bindings: [] }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points, offers: [], bindings: [] }) };
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers, bindings }) };
 function response(source: string | Promise<string>): PromiseLike<string> & { readonly cancel: () => Promise<void> } {
   return Object.assign(Promise.resolve(source), { cancel: vi.fn(async () => undefined) });
 }
@@ -447,9 +447,9 @@ describe('a feature at each placement of the catalogue', () => {
 } }; });`;
     native.mockImplementation(() => response(code));
     invoke.mockImplementation((name) => name.startsWith('info') ? { text: name } : { label: name, value: 'on' });
-    const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [],
+    const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [],
       points: declared.map(({ entry, point }, i) => ({ ...point, id: entry.placement, label: 'Where', placement: entry.placement, contract: { package: '@unit/points', version: '1.0.0', export: `where${String(i)}` } })) }) };
-    const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [],
+    const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
       offers: declared.map(({ offer }) => offer), bindings: declared.map(({ entry, offer }) => ({ offer: offer.id, target: `owner/${entry.placement}` })) }) };
     const a = new ExtensionAuthority();
     await a.replaceSources([peer, owner]);
@@ -507,8 +507,8 @@ describe('a section whose owner may not know one of its facts', () => {
   const where = { ...zoned, id: 'where', label: 'Where', placement: 'overview-section', contract: { package: '@unit/points', version: '1.0.0', export: 'where' } };
   const cards = [{ ...zoned, id: 'zone', label: 'Zone', requests: ['name', 'zone'] }, { ...zoned, id: 'eu', label: 'In eu', requests: ['zone'] }];
   const links = [{ offer: 'zone', target: 'owner/where' }, { offer: 'eu', target: 'owner/where', when: [{ field: 'zone', equals: 'eu' }] }];
-  const zoneOwner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [where], offers: [], bindings: [] }) };
-  const zonePeer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: cards, bindings: links }) };
+  const zoneOwner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [where], offers: [], bindings: [] }) };
+  const zonePeer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: cards, bindings: links }) };
   const zoneCode = `System.register([], function (publish) { return { execute: function () {
   const identity = {}; publish({ eu: (input, signal) => __roleInvocation('eu', input, signal, identity), zone: (input, signal) => __roleInvocation('zone', input, signal, identity) });
 } }; });`;

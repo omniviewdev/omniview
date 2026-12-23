@@ -12,7 +12,7 @@ import { loadExtensionBody } from './extensionRoleLoader';
 import { labelsOf, type SlotFacts } from './slotLabels';
 
 // The placement catalogue (`packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json`) is the one place that says which places the host draws what plugins offer, with what limits, which action kinds an offer there may carry, whether it may ask for
-// its owner's read and whether an outlet there has a scope key. `scripts/gen-placements.mjs` writes the two tables that read it, `placements.ts` for the runtime, the packager and this host, and `placements_gen.go` for Go. A file the generator would write differently,
+// whether it reads links and whether an outlet there has a scope key. `scripts/gen-placements.mjs` writes the two tables that read it, `placements.ts` for the runtime, the packager and this host, and `placements_gen.go` for Go. A file the generator would write differently,
 // or a table that says other than the JSON, fails here and in `backend/pkg/plugin/extplace/placements_test.go`. The gates that read the table are tested for every entry of it, so that a placement added to the file is covered without a new test: the authority's and the
 // loader's here, the command's in `extensionCommand.test.ts`, the feature's in `extensionFeature.test.ts`, the decoder's in `wire.test.ts` of the runtime, and the builders' types in the author fixture of `v1.test.ts`.
 
@@ -28,7 +28,7 @@ const catalogue = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-
     readonly optional?: readonly string[];
     readonly result?: { readonly name: string; readonly members: Readonly<Record<string, unknown>> };
     readonly actions: readonly string[];
-    readonly read: boolean;
+    readonly linked: boolean;
     readonly scoped: boolean;
     readonly caps: { readonly surface: number; readonly contributor: number; readonly edgeWindow: number };
     readonly load: string;
@@ -103,10 +103,10 @@ function pluginsAt(entry: Entry): { readonly owner: ExtensionSource; readonly pe
       }
 
       case 'view': {
-        // A view protocol declares a read exactly where the catalogue gives the placement one, and the offer asks for it.
-        const view = { ...definition, kind: 'view', ...(entry.read ? { read } : {}) };
+        // An offer reads links exactly where the catalogue lets its placement.
+        const view = { ...definition, kind: 'view' };
 
-        return { point: view, offers: [{ ...view, id: 'tab', label: 'Tab', requests: ['tag'], ...(entry.read ? { requestRead: true } : {}) }] };
+        return { point: view, offers: [{ ...view, id: 'tab', label: 'Tab', requests: ['tag'], ...(entry.linked ? { linked: { kinds: ['widgets'] } } : {}) }] };
       }
     }
 
@@ -116,9 +116,9 @@ function pluginsAt(entry: Entry): { readonly owner: ExtensionSource; readonly pe
   const { point, offers } = shape();
   const declared = { ...point, id: 'where', label: 'Where', placement: entry.placement, contract: { package: '@unit/points', version: '1.0.0', export: 'where' } };
   return {
-    owner: { id: 'owner', generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [declared], offers: [], bindings: [] }) },
+    owner: { id: 'owner', generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [declared], offers: [], bindings: [] }) },
     peer: { id: 'peer', generation: 'one', ordinaryReady: false,
-      manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings: offers.map((offer) => ({ offer: offer.id, target: 'owner/where' })) }) },
+      manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers, bindings: offers.map((offer) => ({ offer: offer.id, target: 'owner/where' })) }) },
   };
 }
 
@@ -181,15 +181,6 @@ describe('the authority at each placement of the catalogue', () => {
 
     a.dispose();
   });
-
-  it.each(entries)('gives a Body the scope of the owner\'s read at $placement exactly where the catalogue gives the placement one', async (entry) => {
-    const a = await authorityAt(entry);
-    const token = a.setPlacement({}, outletAt(entry))!;
-    const scopes = a.eligible(token).map((binding) => a.readScope(a.beginDemand(token, binding)!));
-    expect(scopes.length).toBeGreaterThan(0);
-    expect(scopes).toEqual(scopes.map(() => entry.read ? { subject: 'item', connection: 'west', scopeKey: 'first' } : undefined));
-    a.dispose();
-  });
 });
 
 describe('the helpers of a menu at each placement of the catalogue', () => {
@@ -233,16 +224,15 @@ describe('the Body loader', () => {
   const asked = { current: () => {
     throw WENT_ON;
   } } as unknown as ExtensionAuthority;
-  const demandAt = (placement: Placement, declaration: Record<string, unknown>, read?: string) => ({
-    binding: { placement, declaration, ...(read === undefined ? {} : { read }) }, signal: new AbortController().signal,
+  const demandAt = (placement: Placement, declaration: Record<string, unknown>) => ({
+    binding: { placement, declaration }, signal: new AbortController().signal,
   }) as unknown as ExtensionDemand;
 
-  it.each(entries.filter((entry) => entry.kind === 'view'))('refuses a view at $placement that asks for the owner\'s read exactly where the catalogue gives the placement none', async (entry) => {
+  it.each(entries.filter((entry) => entry.kind === 'view'))('refuses a view at $placement that reads links exactly where the catalogue gives the placement none', async (entry) => {
     const { placement } = entry;
     const shapes = [
-      ['asks for none', demandAt(placement, { kind: 'view' }), true],
-      ['requests one', demandAt(placement, { kind: 'view', requestRead: true }), entry.read],
-      ['is bound to a point that declares one', demandAt(placement, { kind: 'view' }, 'owner/rows@1'), entry.read],
+      ['reads none', demandAt(placement, { kind: 'view' }), true],
+      ['reads links', demandAt(placement, { kind: 'view', linked: { kinds: ['widgets'] } }), entry.linked],
     ] as const;
     for (const [what, demand, loads] of shapes) {
       const outcome = expect(loadExtensionBody(asked, demand, placement), `${placement}: a view that ${what}`).rejects;
@@ -322,7 +312,7 @@ describe('the generator', () => {
     expect(() => readCatalogue({ ...document, extra: 1 })).toThrow('placements.v2.json the document.extra: expected no such member');
   });
 
-  it.each(['actions', 'read', 'scoped'])('refuses a placement that is added without its %s: a fact nobody wrote is not read as the one that holds', (member) => {
+  it.each(['actions', 'linked', 'scoped'])('refuses a placement that is added without its %s: a fact nobody wrote is not read as the one that holds', (member) => {
     const index = catalogue.placements.length;
     const document = added({});
     const refused = Object.fromEntries(Object.entries(document.placements[index]).filter(([key]) => key !== member));
@@ -334,9 +324,9 @@ describe('the generator', () => {
     ['an action twice', { kind: 'menu', actions: ['info', 'info'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, command, action'],
     ['actions that are no list', { kind: 'menu', actions: 'info' }, 'actions', 'a list of distinct action kinds, each one of info, openView, command, action'],
     ['an action on an offer that has none', { kind: 'view', actions: ['info'] }, 'actions', 'an empty list: an offer of kind view has no action'],
-    ['a read that is no boolean', { read: 'yes' }, 'read', 'true or false'],
+    ['a linked that is no boolean', { linked: 'yes' }, 'linked', 'true or false'],
     ['a scope key that is no boolean', { scoped: 0 }, 'scoped', 'true or false'],
-    ['a read on an offer that is not a view', { kind: 'menu', read: true }, 'read', 'false: only a view offer asks for a read, and this one is of kind menu'],
+    ['links on an offer that is no view and no section', { kind: 'menu', linked: true }, 'linked', 'false: only a view or a section reads links, and this one is of kind menu'],
   ])('refuses %s', (_what, change, member, expected) => {
     const index = catalogue.placements.length;
     expect(() => readCatalogue(added(change))).toThrow(`placements.v2.json placements[${String(index)}].${member}: expected ${expected}`);

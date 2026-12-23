@@ -24,16 +24,17 @@ const point = 'owner/tabs';
 const tabs = {
   id: 'tabs', kind: 'view', protocol: 'owner/item@1', fields: { kind: 'string' }, placement: 'detail-tab', label: 'Detail', contract: { package: '@unit/points', version: '1.0.0', export: 'tabs' },
 } as const satisfies ExtensionPoint;
-const offer = (id: string, linked: ExtensionOffer extends infer O ? object : never) => ({ id, label: id, kind: 'view', protocol: 'owner/item@1', fields: { kind: 'string' }, requests: ['kind'], linked }) as unknown as ExtensionOffer;
+const offer = (id: string, linked: Record<string, unknown>) => ({ id, label: id, kind: 'view', protocol: 'owner/item@1', fields: { kind: 'string' }, requests: ['kind'], linked }) as unknown as ExtensionOffer;
 
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[]): ExtensionSource {
   const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings: offers.map(one => ({ offer: one.id, target: point })) };
   return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0 };
 }
 
-const answer: GraphLinked = { roots: [{ found: true, count: { n: 0, atLeast: false }, nodes: [], edges: [] }], coverage: { partial: false, unobserved: [], unobservedTotal: 0, since: '', skipped: [] }, truncation: { truncated: false, causes: [] } };
+const answer: GraphLinked = { roots: [{ found: true, count: { n: 0, atLeast: false }, nodes: [], edges: [] }], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, truncation: { truncated: false, causes: [] } };
 const coded = (code: string) => new Error(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'Not this window.', code }));
 
+// oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
 async function page(read: LinkedSource['read'] = () => Object.assign(Promise.resolve(answer), { cancel: () => undefined })) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([
@@ -48,7 +49,7 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
   const asked: Array<readonly [string, unknown, unknown]> = [];
   const port = createPortDouble();
   const linked: LinkedSource = {
-    port: () => Promise.resolve(port.port),
+    port: async () => port.port,
     weakLinks: port.port.weakLinks,
     read: (contributor, subject, request) => {
       asked.push([contributor, subject, request]);
@@ -99,6 +100,7 @@ describe('the reads of what a subject is linked to', () => {
   });
 
   it('tells the authority what each read came to', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- as above
     const { authority, visit } = await page((contributor) => Object.assign(
       contributor === 'peer' ? Promise.resolve(answer) : Promise.reject<GraphLinked>(coded('FORBIDDEN')),
       { cancel: () => undefined },
