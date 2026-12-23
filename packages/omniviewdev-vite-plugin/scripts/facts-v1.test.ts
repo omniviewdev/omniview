@@ -36,7 +36,7 @@ const surfaces: ReadonlyArray<readonly [id: string, native: string, kind: readon
     ['member:ContributionV1.plugin', 0], ['member:ContributionV1.plugin.name', 0], ['member:ContributionV1.plugin.accent', 2], ['member:ContributionV1.home', 0],
     ['member:ContributionV1.landing', 4], ['member:ContributionV1.pages', 0], ['member:ContributionV1.pages[kind=custom].kind', 0], ['member:ContributionV1.pages[kind=custom].title', 1],
     ['member:ContributionV1.pages[kind=custom].icon', 3], ['member:ContributionV1.pages[kind=custom].Body', 0], ['member:ContributionV1.pages[kind=detail].kind', 0],
-    ['member:ContributionV1.pages[kind=detail].usePage', 0], ['member:ContributionV1.pages[kind=detail].usePrefetch', 9], ['member:DetailPage.sections', 0], ['member:DetailPage.note', 5],
+    ['member:ContributionV1.pages[kind=detail].usePage', 0], ['member:ContributionV1.pages[kind=detail].load', 0], ['member:ContributionV1.pages[kind=detail].usePrefetch', 9], ['member:DetailPage.sections', 0], ['member:DetailPage.note', 5],
     ['member:Section.id', 0], ['member:Section.action', 6], ['member:Section.count', 8], ['member:ContributionV1.extra', 30]]],
   ['host/ui-extensions@2', '@omniviewdev/runtime/ui/extensions/v2', ['ts', 'protocol'], [['export:definePlugin', 2], ['export:OfferInput', 5]]],
   ['host/extension-manifest@2', 'extensions.v2.json', ['schema'], [['key:id', 0], ['key:offers', 0], ['key:offers[].id', 4], ['key:offers[].label', 1]]],
@@ -57,7 +57,7 @@ installed('@omniviewdev/runtime', '1.2.3', {
 export type DetailPage = { readonly sections: readonly Section[]; readonly note?: string };
 export type PageV1 =
   | { readonly kind: 'custom'; readonly title: string; readonly icon?: string; readonly Body: () => unknown }
-  | { readonly kind: 'detail'; readonly usePage: () => DetailPage; readonly usePrefetch?: () => void };
+  | { readonly kind: 'detail'; readonly usePage: () => DetailPage; readonly usePrefetch?: () => void; readonly load?: () => Promise<DetailPage> };
 export type ContributionV1 = {
   readonly plugin: { readonly name: string; readonly accent?: string };
   readonly home: string;
@@ -376,10 +376,71 @@ test('what cannot be followed adds nothing, and the build says so once with the 
   assert.deepEqual(members(root), ['member:ContributionV1.home', 'member:ContributionV1.pages']);
   const said = warnings.filter((warning) => warning.includes('could not be followed'));
   assert.equal(said.length, 1, warnings.join('\n'));
-  assert.match(said[0]!, /src\/entry\.ts:2:\d+/);
+  assert.match(said[0]!, /^\s*pages\.\*: src\/entry\.ts:2$/m);
 });
 
 test('a value that holds itself ends', async () => {
   const root = await built("function nodes(): { plugin: unknown } { return { plugin: nodes() }; }\nconst loop: { home: string; self?: unknown } = { home: 'h' };\nloop.self = loop;\nexport const contributionV1 = { ...loop, ...nodes(), pages: { p: nodes() } };");
   assert.ok(members(root)?.includes('member:ContributionV1.home'));
+});
+
+/** Builds a page whose own modules take `made` from a package, and gives the members and what the build warned of. */
+async function told(entry: string, files: Record<string, string> = {}) {
+  installed('widgets-pages', '1.0.0', { 'index.js': 'export const made = () => ({});\nexport const useMemo = (make) => make();' });
+  const root = project(entry, files);
+  const warnings: string[] = [];
+  await build({ root, configFile: false, publicDir: false, logLevel: 'warn', plugins: [omniviewBundleV1({ bundle: ['widgets-pages'] })], build: { minify: false, rollupOptions: { onwarn: (warning) => { warnings.push(warning.message); } } } });
+  return { items: members(root) ?? [], said: warnings.filter((warning) => warning.includes('could not be followed')).join('\n') };
+}
+const made = "import { made } from 'widgets-pages';\n";
+
+test('an object whose kind is not known is no branch, and is told', async () => {
+  const { items, said } = await told(`${made}export const contributionV1 = { pages: { p: { kind: made(), title: 't', usePrefetch: () => {} } } };`);
+  assert.deepEqual(items.filter((item) => item.includes('[kind=')), []);
+  assert.match(said, /^\s*pages\.\*: src\/entry\.ts:2$/m);
+});
+
+test('a return under a condition that the build decides is not written', async () => {
+  const { items } = await told(`const whole = () => { if (import.meta.env.DEV) { return { landing: 'x' }; } if (false) { return { plugin: {} }; } return { home: 'h' }; };
+export const contributionV1 = whole();`);
+  assert.deepEqual(items, ['member:ContributionV1.home']);
+});
+
+test('a method is a function that is written, and no method breaks a build', async () => {
+  const followed = await told(`export const contributionV1 = { pages: { d: { kind: 'detail', usePage() { return { sections: [{ id: 'a', action: 'x' }] }; } } } };`);
+  assert.ok(followed.items.includes('member:Section.action'), followed.items.join(' '));
+  const misplaced = await told(`export const contributionV1 = { home: 'h', plugin() { return { name: 'a' }; } };`);
+  assert.ok(misplaced.items.includes('member:ContributionV1.home'));
+  assert.match(misplaced.said, /^\s*plugin: src\/entry\.ts:1$/m);
+});
+
+test('what would be lost in silence is told: an unknown spread, function or change of a const', async () => {
+  const spread = await told(`${made}export const contributionV1 = { home: 'h', ...made() };`);
+  assert.match(spread.said, /src\/entry\.ts:2$/m);
+  const handler = await told(`${made}export const contributionV1 = { pages: { d: { kind: 'detail', usePage: made } } };`);
+  assert.match(handler.said, /^\s*pages\.\*\.usePage: src\/entry\.ts:2$/m);
+  const changed = await told(`const whole: Record<string, unknown> = { home: 'h' };\nwhole.landing = 'x';\nexport const contributionV1 = whole;`);
+  assert.deepEqual(changed.items, ['member:ContributionV1.home']);
+  assert.match(changed.said, /src\/entry\.ts/);
+});
+
+test('a helper applied twice and a promised page are followed', async () => {
+  const { items } = await told(`const same = <T,>(value: T) => ({ ...value });
+export const contributionV1 = { ...same(same({ plugin: { name: 'a' } })), pages: { d: { kind: 'detail', load: async () => ({ sections: [], note: 'n' }) } } };`);
+  assert.ok(items.includes('member:ContributionV1.plugin.name') && items.includes('member:DetailPage.note'), items.join(' '));
+});
+
+test('useMemo, filter and the entries of an object are followed', async () => {
+  const { items, said } = await told(`import { useMemo } from 'widgets-pages';
+const sections = [{ id: 'a', action: 'x' }].filter((section) => section.id);
+const kinds = { one: { id: 'b', count: 1 } };
+const usePage = () => useMemo(() => ({ sections, note: 'n' }), []);
+export const contributionV1 = { pages: {
+  d: { kind: 'detail', usePage },
+  ...Object.fromEntries(Object.entries(kinds).map(([name, section]) => [name, { kind: 'detail', usePage: () => ({ sections: [section] }) }])),
+} };`);
+  for (const item of ['member:DetailPage.note', 'member:Section.action', 'member:Section.count']) {
+    assert.ok(items.includes(item), `${item}: ${items.join(' ')} ${said}`);
+  }
+  assert.equal(said, '');
 });

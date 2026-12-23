@@ -9,7 +9,7 @@ import { version as presetVersion } from '../../package.json';
 import { devPageBuildMarker } from '../extensions/dev';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
 import { ownModules } from '../workspace';
-import { type Build, writtenMembers } from './members';
+import { type Build, type Written, writtenMembers } from './members';
 
 /*
  * `ui-facts.json`, written beside `assets/` by a build: what the build read of itself, in the format `omniview.ui-facts/v1` that the plugin packager makes a plugin's facts from. Nothing in it is typed by an author.
@@ -196,10 +196,18 @@ function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evi
   const contributor = page ? chunks.find(chunk => chunk.isEntry && chunk.exports.includes(contribution)) : undefined;
   if (contributor) {
     const source = contributor.facadeModuleId;
-    const written = source && /\.[cm]?[jt]sx?$/u.test(source) ? writtenMembers(root, source, build) : undefined;
+    let written: Written | undefined;
+    try {
+      written = source && /\.[cm]?[jt]sx?$/u.test(source) ? writtenMembers(root, source, build) : undefined;
+    } catch (cause) {
+      // Whatever a plugin writes, reading it for its facts does not fail its build.
+      warn(`ui-facts: the contribution could not be read, so no member of it is in the facts; state in plugin.yaml the Omniview version the plugin needs. (${cause instanceof Error ? cause.message : String(cause)})`);
+    }
+
     list(surface('@omniviewdev/runtime/ui/pages/v1'), written?.keys);
     if (written && written.missed.length > 0) {
-      warn(`ui-facts: ${String(written.missed.length)} values of the contribution could not be followed (a call into a package, or a value made as the plugin runs), so their members are not in the facts: ${written.missed.slice(0, 3).map(at => path.relative(root, at)).join(', ')}. If the plugin needs a newer Omniview for one of them, state it in plugin.yaml.`);
+      const places = written.missed.map(({ at, file: from, line }) => `  ${at === '' ? 'contributionV1' : at}: ${path.relative(root, from)}:${String(line)}`).sort();
+      warn(`ui-facts: some values of the contribution could not be followed, so their members are not in the facts; state in plugin.yaml the Omniview version the plugin needs if one of them needs a newer one.\n${places.join('\n')}`);
     }
   }
 
