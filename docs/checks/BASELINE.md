@@ -217,6 +217,21 @@ Confirmed: the six changes are P11's scope, and P11 is the only action phase che
 - The existing CEL window stops a scan at 16,384 rows and at 100,000 cumulative cost units, so the checks engine needs its own per-pass accounting rather than reusing `FiniteWindow`.
 - Two workers gave 1.5 times the throughput of one, not 2 times. Allocation in the CEL path is the likely limit [INFERENCE]; C2's benchmark should report allocations per evaluation.
 
+## C1 measurements (the evaluator in the SDK)
+
+The C2 rows above were measured on the host's own evaluator. The evaluator is `plugin-sdk/pkg/check/eval` now. No benchmark has been run again in the container, so no row has a figure.
+
+| Row | Benchmark | Where | Measured |
+| --- | --- | --- | --- |
+| Pack compile, 1,000 checks under 200 ms | `BenchmarkCompilePack` | SDK `pkg/check/eval` | Not recorded |
+| The engine's load of 1,000 checks | `BenchmarkCompilePackLoad` | `backend/pkg/checks` | Not recorded |
+| One evaluation | `BenchmarkEvaluate`, `BenchmarkEvaluateSubject`, `BenchmarkEvaluatePack` | SDK `pkg/check/eval` | Not recorded |
+| Cost unit | `BenchmarkCostUnit` | SDK `pkg/check/eval` | Not recorded |
+| Full pass, incremental, memory | `BenchmarkFullPass`, `BenchmarkIncremental`, `BenchmarkMemory` | `backend/pkg/checks` | Not recorded |
+| Typed facts: compile time for a type with 10 facts, cache hit rate over a full pass | none yet | | Not recorded |
+
+The review of the cutover counted 9.07 allocations for an evaluation of the full pass before it and 9.09 after.
+
 ## Ideas for a later optimization pass
 
 These are ideas, not commitments. No phase owns them, none is scheduled, and none changes a target. They start from what this page measured and from the engine as the plan describes it (`index.go`, `eval.go`, `scheduler.go`, `budget.go`; a pool of workers with 4,096 evaluations per lock turn; one CEL program per check). Each says what, why a named measurement suggests it could help, and how to find out whether it does. An idea whose measurement does not show the effect is dropped. A full pass of the per-type reading already meets its targets on the stand-in, so this pass matters only if C2's `BenchmarkFullPass` on the real packs misses them, or if a stress case (all checks on all objects) becomes a real use.

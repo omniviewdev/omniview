@@ -117,6 +117,41 @@ func TestWhatTheHostLeavesOutTakesNoIDAndMovesNoPosition(t *testing.T) {
 	}
 }
 
+// An id that another plugin holds is reported at the check that would have loaded, not at an earlier one of the same id
+// that was left out or refused.
+func TestAnIDThatIsTakenIsReportedAtTheCheckThatWouldLoad(t *testing.T) {
+	theirs := widgetCheck()
+	theirs.ID = "user/Widget"
+	broken := theirs
+	broken.When = "1 +"
+	for name, first := range map[string]check.Check{"left out": bound(theirs), "refused": broken} {
+		lib := newLibrary()
+		lib.load("one", []check.Pack{packOf(theirs)})
+		issues := lib.load("two", []check.Pack{packOf(first, theirs)})
+		taken := slices.IndexFunc(issues, func(i check.Issue) bool {
+			return i.Message == "the plugin one has loaded a check with this id"
+		})
+		if taken < 0 || issues[taken].Check != "packs[0].checks[1]" {
+			t.Errorf("%s: issues = %v, want the id taken at packs[0].checks[1]", name, issues)
+		}
+	}
+}
+
+// A pack of another schema is skipped whole, so no check of it is the one that would have loaded.
+func TestAnIDThatIsTakenIsNotReportedInAPackOfAnotherSchema(t *testing.T) {
+	theirs := widgetCheck()
+	theirs.ID = "user/Widget"
+	lib := newLibrary()
+	lib.load("one", []check.Pack{packOf(theirs)})
+	issues := lib.load("two", []check.Pack{{Schema: "other", Checks: []check.Check{theirs}}, packOf(theirs)})
+	taken := slices.IndexFunc(issues, func(i check.Issue) bool {
+		return i.Message == "the plugin one has loaded a check with this id"
+	})
+	if taken < 0 || issues[taken].Check != "packs[1].checks[0]" {
+		t.Errorf("issues = %v, want the id taken at packs[1].checks[0]", issues)
+	}
+}
+
 func TestAnOverflowOfAdviceAloneIsNoRefusal(t *testing.T) {
 	list := make([]check.Check, 0, check.MaxIssues+1)
 	for i := range check.MaxIssues + 1 {

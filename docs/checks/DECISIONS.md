@@ -223,3 +223,71 @@ What the engine of `backend/pkg/checks` (`engine.go`, `pass.go`, `scheduler.go`,
 | R-16 | What does the engine tell about itself? | `Evaluations` (judgments made, whether or not CEL ran), `Prefiltered` (of those, decided by an anchor) and `Stats` (the store's counts and the depth of the queue in front of the sink, which is 0 once the sink has been told: BenchmarkMemory reports it). They are what the idle test and the benchmarks read; nothing polls them. `Flush` waits for the scans and settings reads that are running and for the sink |
 | R-17 | In what order does `Close` stop? | It marks the engine closed, which ends every wait for a worker and every timer; stops the settings watch and the adapters; waits for the calls and scans that are inside; and then closes the store, so the sink hears everything that was recorded. Nothing runs afterwards, which the tests check by running the engine in a bubble of `testing/synctest`, where a goroutine left behind fails the test |
 | R-18 | What may one plugin make the store hold? | At most `MaxPluginFindings` (20,000: the cap of four checks) findings on one connection, live and resolved together, for the checks of one owner, a plugin or `user`. A plugin names as many objects as it likes, every check it ships can fire on each of them, and a check with `each` on each of 256 parts of each; and what resolves stays for 7 days, so objects that a plugin makes and deletes would fill the host's memory whatever the cap of a check is. The store refuses the finding that would pass the bound (it reopens and confirms what it holds, which takes no room) and notes the plugin; the engine takes the note after the turn (`Store.Refused`) and quarantines every check of the plugin on the connection, with the cause `budget`: which of them to stop would be arbitrary, and a half of their findings would say nothing true. Their findings stay, stale (`over-budget`), until `Reenable` or until the connection goes; a check that is turned back on while the store is still full is stopped again at its next turn that fires. A host that only counts what is open sets `Options.DropResolved`: a finding that resolves is told to the sink and forgotten in the same hold of the lock (the sweep visits only the subjects that resolved one), so that the findings of objects that came and went take no room from the next, and nothing is held for Retention; the graph does. `Options.PluginFindings` sets another bound, as `Options.Turn` does another turn, for tests. The plugin manager admits at most 256 checks of a plugin across its packs (a pack that would pass it is refused whole, as one that does not parse is), so that the checks that judge one subject are bounded too |
+
+## C1: the check SDK
+
+C1 moved the pack format, the validator, the CEL profile and the evaluator into `plugin-sdk`, and added `checktest` and the sample pack. The C1 brief numbered its decisions C1-1 to C1-14. Joshua answered its six open questions on Dec 22; those rows are **Decided**. The others are **Proposed**.
+
+| # | Question | Answer | Mark |
+| --- | --- | --- | --- |
+| C1-1 | Where does the evaluator live? | In the SDK: `pkg/celprofile` and `pkg/check/eval`. The host engine keeps the index, passes, scheduler, findings, coverage, quarantine, sink and ports. `pkg/check` holds no CEL | Decided (question 1) |
+| C1-2 | How are the rules split? | `check.Validate` holds every rule that needs no CEL; `eval.Compile` runs it first and adds the CEL rules. `check.Issue` replaces the host's `LoadError`. Every issue is returned, in pack, check and field order, capped at 64 and a count of the rest | Proposed |
+| C1-3 | The cel-go fork for plugin authors | `checktest.Run` refuses to run without the fork and prints the `replace` line. Go does not inherit a dependency's `replace`, so a plugin adds it to its own `go.mod` | Decided (question 2) |
+| C1-4 | How does `checktest` type `self.body`? | As `dyn`. A host finds a misspelt body field only where it compiles with the schema of the body; for a type without one, and in the graph today, it is not found at load | Decided (question 3) |
+| C1-5 | Binding declarations and value shapes | `related` (at most 3 hops, 250 nodes), `history` (at most 1,000 versions), `metric` (window at most 1 h), `events` (at most 1 h and 256 events), `findings`, `detector`, with the values of `eval.BindingValue`. S9 and C7 produce them | Proposed |
+| C1-6 | Detectors | All of it moves to C7. C1 defines the `detector` binding and lets `checktest` give fixture values | Decided (question 4) |
+| C1-7 | Typed facts (`host/check-facts@1`) | `self.facts` is typed by the resource type: the host facts and `ResourceType.Facts`. A fact the type does not declare is a compile issue for that type: the check is skipped there and coverage names the fact once. A declared fact that a subject lacks stays `missing` | Decided (question 6) |
+| C1-8 | `uses` vocabulary | `host/check-pack@1`, `host/check-facts@1` and `host/action@1`, computed by `eval.Uses`, never stored in a pack | Proposed |
+| C1-9 | What may a fix call? | A plugin action, or a host action `omniview/<area>.<verb>.v<major>` | Decided (question 5) |
+| C1-10 | Bounds `Validate` adds | The check id is `<owner>/<name>` of at most 128 bytes, the name `^[a-z0-9][a-z0-9.-]*$`; the version at most 32 bytes; a fix id a plain name of at most 128 bytes. These are the bounds of the action journal (`graphhistory.ActionOrigin`), so a valid pack makes no origin it refuses. Title 1 to 128 bytes, description at most 2,048, message at most 512, class at most 128 | Proposed |
+| C1-11 | `explains`, `same_as`, levels | An `explains` class matches a check of the set; `same_as` may name any well-formed class. No cause cycle, and no check reads the findings of a check that reads findings | Proposed |
+| C1-12 | Fixture format | One YAML document a fixture: types, `now`, params, subjects, expectations. The subject key is `check.DurableSubjectKey`, so fingerprints are stable | Proposed |
+| C1-13 | Where do pack limits live? | `check.MaxPackBytes`, `MaxChecksPerPack`, `MaxPackDepth`, `MaxPackChildren` | Proposed |
+| C1-14 | Where do the sample pack's checks point? | At the neutral provider `example`, with the types declared in the fixtures | Proposed |
+
+### Where the SDK differs from the host engine of C2
+
+| Rule | What it is now |
+| --- | --- |
+| A check with `bind` | Refused by the host at load, `unsupported binding kind <kind>`, until C7 and S9 give the engine the port. It holds no id. The SDK compiles it |
+| Checks owned by `user` in a plugin's packs | The host's rule is kept: it compiles them with owner `user`. The SDK's rule is that the owner of an id is the caller's owner. The plugin reader refuses them |
+| Format rules (C1-9 to C1-11) and pack bounds | Refuse at load. A rule that is newer than the member it holds is advice (`AuthorOnly`): the check of an installed plugin loads |
+| Pack decode | A null param, a binding of no one kind, an integer written with a fraction and `rollback.none` written as `yes`, `on`, `off` or `n` are refused |
+| CEL library | The profile and `ToCEL` refuse to run without the cel-go fork. `celprofile.ProgramOptions` returns an error |
+| Issue text | No free text of the pack. A fact name that fits the grammar of a name may be quoted; a name of a map the pack chose is `*`, a check with an ill-formed id is its position, and a CEL problem is a fixed sentence with its position |
+| `self` | Read only as `self.facts` or `self.body` |
+| Params | Integers are exact when an int64 holds them; other numbers are read as before. Override errors hold no text. `Params` belong to the check that bound them. More overrides than params, or one over 1 MiB, is refused unread |
+| Undeclared fact | Refuses the check for the type, including `has(self.facts.x) ? self.facts.x : true`, which fired before. A fix that reads one is disabled. A declared fact used as another kind is advice only |
+| Fix and rollback params | Compiled. A broken one disables its fix and is advice |
+| A binding named as a CEL type | Not declared, so the name keeps its meaning; advice |
+| Bindings without a reader | One that no expression of the verdict names is skipped; one that is named is `unavailable`. Read before the anchor prefilter |
+| Sensitive subject | An `each` key read from the subject is `forbidden`, and no part is emitted |
+| Escaping | Literal message text, values a message quotes and fact names in details have control, format and line separator characters written as `\uXXXX`, joiners of emoji and Persian text included. Evidence keeps the value |
+| Body | One over the protocol's value limits is `over-budget`; a malformed one is `invalid` |
+| Last `each` element over the cost limit | The whole list is unknown; it fired before |
+| Context that ended | An error and no result |
+| `bytes` evidence over the cap | Refused by its length, before the text is built |
+| `Redactor` | A nil one withholds everything. The host's `ErrWithheld` is handed to the evaluator as `eval.ErrWithheld` |
+| Cross-plugin ids, reuse on reload | The engine's own, not the SDK's: a taken id is refused, and an unchanged check keeps its programs |
+
+### Rules for a host of the evaluator
+
+- Bind `Params` and compile `Program` from the same `*eval.Check`, and bind again on reload.
+- One `Evaluator` for each worker. A `Redactor` that they share is safe for concurrent use. Programs are shared.
+- Evidence and `Part.Name` are raw data of the subject. Storage does not escape them; whoever draws them does.
+- Offer no fix that `Program.DisabledFixes` names.
+- Skip a check for a type whose facts refuse it, say so once, and leave the check and the plugin's other checks alone. Its findings on the type are stale, not resolved.
+- A new limit never makes a host refuse an installed plugin.
+
+### What C1 leaves
+
+| Follow-up | Where |
+| --- | --- |
+| Programs multiply by distinct fact declarations (8.5 KB each, about 100 MB at the limits): share the program and cache only the refusal and advice for each facts key | SDK |
+| The reason of an `explains` link keeps its placeholders unfilled | C7 |
+| The pack decoder rounds `9007199254740993.0` | SDK |
+| `eval.Request.Fired` has no cap | SDK |
+| `FactReader` cannot say that an input is withheld | SDK |
+| The engine has no port for any binding kind; `sdk_parity_test.go` lists the fixtures that wait for one | C7, S9 |
+| `CoverageRow.Refused` has no surface yet | C4 |
+| Cross-check links (`eval.DeclaredLinks`) are not called by the host | C7 |
