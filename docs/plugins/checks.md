@@ -24,7 +24,9 @@ Every check names a fixture for each of `fires`, `clears` and `unknown` under `t
 
 ## What the host runs today
 
-An installed plugin's checks may use its subject's facts alone. The host's reader refuses a whole pack file when any check in it declares `needs` or `clock`, so the other checks of the file are not loaded either. The SDK's sample pack uses both: keep such checks out of the pack you ship.
+An installed plugin's checks may read their subject's facts, its body (`needs: [body]`) and the clock (`clock`). A body is read without its sensitive values, and only under a schema the host can tell them from.
+
+A pack runs on its own plugin's connections only, and each check on those whose provider is its `target.provider`. A check that targets a provider no connection of the plugin serves, such as another plugin's, never runs: the host warns of it in its log once a connection is read, and lists the check with the refusal `provider`.
 
 The engine also refuses a check that declares a binding (`bind`), until it can compute that kind. That refuses the one check, not its pack. `checktest` runs one with the values its fixture gives.
 
