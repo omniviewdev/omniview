@@ -473,6 +473,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	logger.Debugw(context.Background(), "OnPluginInit")
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
+	c.graphIngest.Load().pluginInstalled(pluginID)
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
