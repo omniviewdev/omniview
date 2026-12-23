@@ -65,7 +65,7 @@ const view = (id = 'manager', connection: string | null = 'west'): ExtensionView
 const list: Route = { plugin: owner, contribution: 'deployments', params: { connection: 'west' } };
 const detail: Route = { plugin: owner, contribution: 'deployment', params: { connection: 'west', name: 'gateway-sample' } };
 const standalone: Route = { plugin: peer, contribution: 'manager', params: { connection: 'foreign' } };
-const managerBody = 'Manager Body {"input":{}}';
+const managerBody = 'Manager Body {"input":{},"graph":{}}';
 const custom = (title: string, scope: 'plugin' | 'connection' = 'connection'): CustomPageV1 => ({ kind: 'custom', title, scope, icon: 'box', Body: () => <p>{title} standalone</p> });
 const deployment: DetailPageV1 = {
   kind: 'detail', resourceType: 'type:acme/deployments', definition: { kind: 'Deployment', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'deployments', label: 'Deployments' },
@@ -681,7 +681,7 @@ describe('a conditional leaf of the sidebar point', () => {
     const leaf = item('Capable tool');
     expect(item('Tool Manager')).toBeVisible();
     fireEvent.click(leaf);
-    expect(await screen.findByText('Capable Body {"input":{"capabilities":["logs","audit"]}}')).toBeVisible();
+    expect(await screen.findByText('Capable Body {"input":{"capabilities":["logs","audit"]},"graph":{}}')).toBeVisible();
     // The visit that began released the rail's lease and took another: the group and its entries are the nodes that were drawn, not drawn again.
     expect(item('Extensions')).toBe(extensions);
     expect(item('Capable tool')).toBe(leaf);
@@ -703,7 +703,7 @@ describe('a conditional leaf of the sidebar point', () => {
     expect(screen.getByText(/Capable Body/)).toBeVisible();
     expect(item('Capable tool')).toBeVisible();
     change(['audit', 'logs']); // A list that still includes the value: the view is told it, in place.
-    expect(await screen.findByText('Capable Body {"input":{"capabilities":["audit","logs"]}}')).toBeVisible();
+    expect(await screen.findByText('Capable Body {"input":{"capabilities":["audit","logs"]},"graph":{}}')).toBeVisible();
     change(['logs']);
     expect(screen.queryByText(/Capable Body/)).toBeNull();
     expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();

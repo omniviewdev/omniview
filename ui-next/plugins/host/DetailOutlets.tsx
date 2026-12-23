@@ -6,6 +6,7 @@ import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
 import { OverviewOutlets } from './OverviewOutlets';
 import { ExtensionView } from './ExtensionView';
+import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
@@ -14,9 +15,26 @@ import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contrib
 import { ExtensionMenuNavigationContext, menuDestination } from './extensionMenuNavigation';
 import { contributorName } from './notices';
 import type { PluginEntry } from './pluginStore';
+import { ANCHOR, type Graphs } from './graphHost';
 import type { LinkedPage } from './LinkedFollower';
 
 const LinkedFollower = lazy(async () => import('./LinkedFollower'));
+
+/** [viewReads], the same object for as long as the contributor and the page's resource are: a view follows its graph, and would read again for each new one. */
+function useViewReads(graphOf: Graphs['page'], contributor: string | undefined, subject: string | undefined, shown: (() => boolean) | undefined) {
+  return useMemo(() => (contributor === undefined ? undefined : viewReads(graphOf, contributor, subject, shown)), [graphOf, contributor, subject, shown]);
+}
+
+/** What a view of a contributor reads the graph through on the page: rooted at the page's resource where the page has one (`subject`, as text). */
+function viewReads(graphOf: Graphs['page'], contributor: string, subject: string | undefined, shown: (() => boolean) | undefined) {
+  if (subject === undefined) {
+    return { graph: graphOf(contributor) };
+  }
+
+  const { plugin, connection, reference } = JSON.parse(subject) as LinkedPage['subject'];
+  return { graph: graphOf(contributor, { pluginID: plugin, route: { connection }, reference }, shown), anchor: ANCHOR };
+}
+
 type Face = TabsItem & { readonly binding: ExtensionBinding };
 type Selection = { readonly placement: ExtensionPlacement; readonly offer: string; readonly generation: number; readonly focusPanel: boolean };
 const NO_FACES: readonly Face[] = [];
@@ -133,18 +151,18 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 }
 
 /** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. `about` is the page's heading, which the header's commands say they were chosen for. */
-export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string, linked?: LinkedPage) {
+export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string, graphOf: Graphs['page'], linked?: LinkedPage) {
   const owner = useOwnerScope(host);
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about);
   const { entry, route, tabs, tabId, source } = host;
   return {
     extendMenu,
-    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} linked={linked} route={route} tabs={tabs} tabId={tabId} source={source} />,
+    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };
 }
 
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
-function DetailOutlets({ strip, owner, linked, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope; readonly linked: LinkedPage | undefined }) {
+function DetailOutlets({ strip, owner, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
   const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
@@ -207,6 +225,10 @@ function DetailOutlets({ strip, owner, linked, ...host }: Pick<DetailHost, 'rout
   }, [choice, strip.id, peerId, scope]);
 
   const selectedId = selected?.id ?? strip.selected;
+  const contributor = selected && pluginOf(selected.binding.offer);
+  // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
+  const subject = linked && JSON.stringify(linked.subject);
+  const reads = useViewReads(graphOf, contributor, subject, scope?.current);
   return <DetailFocus id={strip.id} selected={selectedId}>
     {linked && scope && <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense>}
     <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
@@ -221,7 +243,7 @@ function DetailOutlets({ strip, owner, linked, ...host }: Pick<DetailHost, 'rout
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : overview?.requests.map(request => request.point).join(' ')}>
-        {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding} />
+        {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding} reads={reads} />
           : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
       </TabPanel>
     </ViewFrame>

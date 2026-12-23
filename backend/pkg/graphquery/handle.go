@@ -237,7 +237,7 @@ func (h *Hub) OpenPageHandle(ctx context.Context, principal, contributor invocat
 		return none, notFound()
 	}
 	target, opened := key.open(handle)
-	if !opened || target.PluginID != contributor.Plugin() {
+	if !opened || !ContributorMayRead(contributor.Plugin(), target.PluginID, target.Reference.Address.Type) {
 		return none, notFound()
 	}
 	return target, nil
