@@ -100,7 +100,9 @@ func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T)
 			}}}}
 			err := manager.bindConnectionSharing(consumer, child.backend)
 			if mode == "host-wire1" {
-				require.Equal(t, "OWNER_UNAVAILABLE", v2.ErrorCode(err))
+				facts, refused := plugintypes.IncompatibilityOf(err)
+				require.True(t, refused, "%v", err)
+				require.True(t, facts.Wire)
 				require.Empty(t, manager.sharing.processes)
 				return
 			}

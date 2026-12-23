@@ -122,12 +122,22 @@ type LoadPluginOptions struct {
 	restoredThemes  *[]themepack.Family // rollback publishes only after recovery completes
 	packageRevision string
 	dependencyOwner bool
+	waitingFor      string // Load only if the plugin still waits for this owner, or runs by now; the rest of the options is what its record says then.
 }
 
 // LoadPlugin loads a plugin from its installation directory.
 // If the plugin is already loaded and running, this is a no-op.
 func (pm *pluginManager) LoadPlugin(id string, opts *LoadPluginOptions) (_ plugintypes.PluginInfo, resultErr error) {
 	devMode := opts != nil && (opts.DevMode || (opts.ExistingState != nil && opts.ExistingState.DevMode))
+	// An owner that is started for a borrower has that borrower's load waiting for it already, and an install starts the borrowers once it is committed.
+	if opts == nil || (!opts.dependencyOwner && opts.archive == nil) {
+		// Deferred before the lock is taken, so it runs after the lock is released: a borrower's load takes its owner's.
+		defer func() {
+			if resultErr == nil {
+				pm.loadWaiting(id)
+			}
+		}()
+	}
 	end := pm.lifecycleOp("plugin.Load", id, attribute.Bool("dev_mode", devMode))
 	started := time.Now()
 	defer func() {
@@ -145,13 +155,13 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, context.Canceled
 	}
 	loadStarted := time.Now()
-	// An owner that is started for a borrower has that borrower's load waiting for it already.
-	if opts == nil || !opts.dependencyOwner {
-		defer func() {
-			if resultErr == nil {
-				pm.loadWaiting(id)
-			}
-		}()
+	if opts != nil && opts.waitingFor != "" {
+		current, waits := pm.stillWaiting(id, opts.waitingFor)
+		if !waits {
+			var none plugintypes.PluginInfo
+			return none, nil
+		}
+		opts = current
 	}
 	if entry, ok := pm.builtin(id); ok {
 		return pm.loadBuiltinLocked(id, entry, opts)
@@ -472,6 +482,9 @@ func (pm *pluginManager) startBackend(
 	pm.attachTelemetryConfig(id, backend)
 	if err := pm.bindConnectionSharing(metadata, backend); err != nil {
 		pm.storeFailedRecord(id, record, err)
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+			return nil, incompatibleLoad(err, facts, id)
+		}
 		return nil, err
 	}
 	if err := pm.bindActivities(id, backend); err != nil {
@@ -528,24 +541,45 @@ func (pm *pluginManager) startBackend(
 	return backend, nil
 }
 
-// loadWaiting starts the plugins that could not start before owner had an update, now that owner runs. What each load ends in is that plugin's own state.
+// loadWaiting starts the plugins that could not start before owner had an update, where owner runs now. The caller holds no plugin's lifecycle lock. What each load ends in is that plugin's own state.
 func (pm *pluginManager) loadWaiting(owner string) {
-	var waiting []plugintypes.PluginStateRecord
+	if pm.quit.started.Load() {
+		return
+	}
+	var waiting []string
 	pm.recordsMu.RLock()
 	if record := pm.records[owner]; record != nil && record.Phase == lifecycle.PhaseRunning {
-		for _, other := range pm.records {
-			if other.Enabled && other.Incompatible != nil && other.Incompatible.WaitsFor == owner {
-				waiting = append(waiting, other.ToStateRecord())
+		for id, other := range pm.records {
+			if other.Incompatible != nil && other.Incompatible.WaitsFor == owner {
+				waiting = append(waiting, id)
 			}
 		}
 	}
 	pm.recordsMu.RUnlock()
-	for i := range waiting {
-		// The load logs its failure and leaves it on the record.
+	for _, id := range waiting {
 		var again LoadPluginOptions
-		again.ExistingState = &waiting[i]
-		_, _ = pm.LoadPlugin(waiting[i].ID, &again)
+		again.waitingFor = owner
+		// The load logs its failure and leaves it on the record.
+		_, _ = pm.LoadPlugin(id, &again)
 	}
+}
+
+// stillWaiting reads the record of a plugin that waited for owner again, under that plugin's lifecycle lock, and answers the options of its load. A plugin that was unloaded or disabled meanwhile is left alone. One
+// that runs by now was started for another plugin's sake, and this load promotes it.
+func (pm *pluginManager) stillWaiting(id, owner string) (*LoadPluginOptions, bool) {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	record := pm.records[id]
+	if record == nil || !record.Enabled {
+		return nil, false
+	}
+	if record.Phase != lifecycle.PhaseRunning && (record.Incompatible == nil || record.Incompatible.WaitsFor != owner) {
+		return nil, false
+	}
+	state := record.ToStateRecord()
+	var opts LoadPluginOptions
+	opts.ExistingState, opts.packageRevision = &state, record.Revision
+	return &opts, true
 }
 
 // validateForLoad validates the installed plugin at location before it is loaded.
@@ -847,7 +881,11 @@ func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error)
 	started := time.Now()
 	end := pm.lifecycleOp("plugin.Reload", id)
 	pm.endWaitingRecovery(id)
-	return pm.tracedReload(id, started, end)
+	info, err := pm.tracedReload(id, started, end) // end releases the plugin's lock
+	if err == nil {
+		pm.loadWaiting(id)
+	}
+	return info, err
 }
 
 // endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place. A reload

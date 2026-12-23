@@ -698,6 +698,8 @@ func (pm *pluginManager) installPluginArchive(
 		}
 		return nil, err
 	}
+	// The update is committed and its recovery marker is gone: the plugins that waited for it can start it.
+	pm.loadWaiting(metadata.ID)
 
 	pm.forgetPluginSyncFailure(metadata.ID)
 	return metadata, nil

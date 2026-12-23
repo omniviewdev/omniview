@@ -569,6 +569,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 			"pluginID", pluginID, "attempts", attempt)
 
 		hc.pm.emitter.Emit(EventRecovered, PluginErrorPayload{PluginID: pluginID})
+		hc.pm.loadWaiting(pluginID)
 		return
 	}
 }
