@@ -742,7 +742,7 @@ func (b *Binder) apply(r *round, ended *result) {
 	case !live:
 	case j.watch != nil:
 		if !r.expired {
-			b.followed(r, j, ended)
+			b.followed(j, ended)
 		}
 	case j.group == nil:
 		if !r.expired {
@@ -775,14 +775,11 @@ func (b *Binder) answered(r *round, j *job, ended *result) {
 	}
 }
 
-// followed takes the catalog of the events of a connection.
-func (b *Binder) followed(r *round, j *job, ended *result) {
-	c, waiting := j.conn, j.conn.asking
+// followed takes the catalog of the events of a connection. It does not name what applies to objects alone, so it
+// stands in for the catalog of no type: each is asked for itself.
+func (b *Binder) followed(j *job, ended *result) {
 	b.follow(j, ended.catalog, ended.err)
-	b.giveUp(r, c, ended)
-	if waiting > 0 && c.asking == 0 {
-		b.queueReads(r, c, b.config.Clock.Now())
-	}
+	b.mark(j.conn, timedOut(&ended.catalog, ended.err))
 }
 
 // timedOut says that a source did not describe itself in time: the call failed so, or the catalog says so of one of

@@ -7,10 +7,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 )
 
 func count(n int) *int { return &n }
@@ -338,5 +340,93 @@ func TestARetiredSubjectIsForgotten(t *testing.T) {
 		}) {
 			w.t.Errorf("events %+v", events)
 		}
+	})
+}
+
+func TestASignalThatCannotBeFollowedLeavesTheListUnknown(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		polled := eventsSignal("widget.polled")
+		polled.Stream = false
+		w.hub.set(func() { w.hub.descriptors = []signals.Descriptor{eventsSignal(happened), polled} })
+		c := w.connect("one", []checks.Read{seen(quarter, nil, nil)}, "a")
+		pass(time.Second)
+		w.session("one", happened).ready()
+		w.wantUnknown(c, "a")
+		if got := w.reasons(c); got != "map[unsupported:1]" {
+			t.Errorf("sources %v", got)
+		}
+	})
+}
+
+func TestAnUpdateThatIsNoLongerAskedRemovesTheEvent(t *testing.T) {
+	for name, change := range map[string]func(s *fakeSession, e *fakeEvent){
+		"of another reason":   func(_ *fakeSession, e *fakeEvent) { e.reason = "Pulled" },
+		"of another provider": func(_ *fakeSession, e *fakeEvent) { e.about.Address.Provider = "other-plugin" },
+		"of a retired subject": func(s *fakeSession, _ *fakeEvent) {
+			var report signals.SessionEvent
+			report.Kind, report.Retired.Subjects = signals.SessionRetired, []uint32{0}
+			s.report(report)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inWorld(t, func(t *testing.T, w *world) {
+				c := w.follows([]checks.Read{back(quarter)}, "a")
+				s := w.session("one", happened)
+				s.ready()
+				e := event("e1", "a", time.Minute)
+				s.send(e)
+				w.wantMessages(c, "a", back(quarter), "it backed off")
+				pass(20 * time.Second)
+				w.engine.taken(c.ID)
+
+				change(s, &e)
+				s.send(e)
+
+				w.wantMessages(c, "a", back(quarter))
+				synctest.Wait()
+				if got := w.engine.taken(c.ID); len(got) != 1 {
+					t.Errorf("judged again %v, want once", got)
+				}
+			})
+		})
+	}
+}
+
+// A catalog with a failure may name a signal by another source only because the one that serves it failed.
+func TestASparedRoundKeepsTheSessionThatIsFollowed(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		c := w.listens("a")
+		s := w.session("one", happened)
+		s.ready()
+		s.send(event("e1", "a", time.Minute))
+		w.hub.set(func() {
+			w.hub.provider = access.Key{Plugin: "source-plugin", Connection: "watcher"}
+			w.hub.failures = []hubsignals.CatalogFailure{{Class: hubsignals.ClassUnavailable}}
+		})
+		pass(time.Minute)
+		if s.ctx.Err() != nil || len(w.hub.opened()) != 1 {
+			t.Fatalf("%d sessions, the first ended %v", len(w.hub.opened()), s.ctx.Err())
+		}
+		w.wantMessages(c, "a", seen(quarter, nil, nil), "it backed off")
+		pass(time.Minute)
+		if s.ctx.Err() == nil || len(w.hub.opened()) != 2 {
+			t.Fatalf("%d sessions after a second such catalog", len(w.hub.opened()))
+		}
+	})
+}
+
+// The catalog of the connection does not name what applies to objects alone, so it answers for no type.
+func TestAPartialLiveCatalogStandsInForNoCatalogOfAType(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		w.hub.set(func() {
+			w.hub.descriptors = []signals.Descriptor{eventsSignal(happened), descriptor(usage, unit.Ratio, 0)}
+			w.hub.live = func(out *hubsignals.Catalog) {
+				out.Descriptors = out.Descriptors[:1]
+				out.Failures = []hubsignals.CatalogFailure{{Class: hubsignals.ClassDeadline}}
+			}
+		})
+		c := w.connect("one", []checks.Read{seen(quarter, nil, nil), avg()}, "a")
+		pass(5 * time.Second)
+		w.wantValue(c, "a", avg(), 0.5)
 	})
 }

@@ -77,9 +77,11 @@ type fakeHub struct {
 	providers map[string]access.Key
 	delay     time.Duration
 	failures  []hubsignals.CatalogFailure
-	refuses   func(connection string) error
-	sessions  []*fakeSession
-	openErr   error
+	// live changes what the catalog of the live claims says, and not that of a type.
+	live     func(*hubsignals.Catalog)
+	refuses  func(connection string) error
+	sessions []*fakeSession
+	openErr  error
 	// stuck keeps every Open from returning while its session is held.
 	stuck     bool
 	inflight  map[string]int
@@ -197,6 +199,9 @@ func (h *fakeHub) Catalog(ctx context.Context, caller invocation.Principal, requ
 			from = other
 		}
 		out.Descriptors = append(out.Descriptors, hubsignals.Choice{Selected: hubsignals.Claim{Descriptor: d, Provider: from, Status: h.claim}})
+	}
+	if h.live != nil && request.Live {
+		h.live(&out)
 	}
 	return out, nil
 }

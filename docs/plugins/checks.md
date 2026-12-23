@@ -39,7 +39,7 @@ These rules hold once the host computes `metric` bindings.
 
 These rules hold once the host computes `events` bindings.
 
-- An event is seen by a check of the object that it is about, and of no other: an event about an object that another one owns is not seen by a check of the owner. An event that names no incarnation is matched by the object's address, and one from before the object was made is left out.
-- `count` is the source's total of how often the event has happened, which is not how often it happened inside the `window`.
-- The events of the last hour are kept. A list is unknown, never empty, while the host cannot say that it is following every part of the source, and when more than 256 events match.
+- An event is seen by a check of the object that it is about, and of no other: an event about an object that another one owns is not seen by a check of the owner. An event that names no incarnation is matched by the object's address. One from before the object was made is left out, where the source of the object says when it was made.
+- `count` is the source's total of how often the event has happened, which is not how often it happened inside the `window`. An event whose source gives no count has a `count` of 1.
+- The events of the last hour are kept, up to 10,000 events or 16 MiB of them for a connection, past which the oldest are dropped and a list whose `window` reaches them is unknown. A list is unknown, never empty, while the host cannot say that it is following every part of the source, and when more than 256 events match.
 - Some sources record a repeated event again only every 30 minutes, so a check with a shorter `window` clears and fires again while the problem lasts. Where the object has a fact that says the same, such as its phase, use the fact.

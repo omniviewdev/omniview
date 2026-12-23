@@ -254,9 +254,9 @@ func (in *Inputs) Put(connection checks.Connection, typ string, objects ...Objec
 }
 
 // versionFor returns the version of an object that replaces held: the one it had when only its body changed, because the
-// version says the facts did, and a new one otherwise. in.mu is held.
+// version says the facts did, or when it was made, and a new one otherwise. in.mu is held.
 func (in *Inputs) versionFor(held *stored, copied Object) uint64 {
-	if held != nil && reflect.DeepEqual(held.object.Facts, copied.Facts) {
+	if held != nil && reflect.DeepEqual(held.object.Facts, copied.Facts) && held.object.Created.Equal(copied.Created) {
 		return held.version
 	}
 	in.next++

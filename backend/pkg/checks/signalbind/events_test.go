@@ -15,6 +15,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 )
 
 func TestEventsAreUnknownUntilTheSessionIsReady(t *testing.T) {
@@ -350,8 +351,7 @@ func TestARetiredNumberNamesNothing(t *testing.T) {
 func TestEveryEventsSignalOfAConnectionIsFollowed(t *testing.T) {
 	inWorld(t, func(t *testing.T, w *world) {
 		w.hub.set(func() {
-			w.hub.descriptors = []signals.Descriptor{eventsSignal("a.events"), eventsSignal("b.events"), eventsSignal(usage)}
-			w.hub.descriptors[2].Stream = false
+			w.hub.descriptors = []signals.Descriptor{eventsSignal("a.events"), eventsSignal("b.events"), descriptor(usage, unit.Ratio, 0)}
 		})
 		c := w.connect("one", []checks.Read{seen(quarter, nil, nil)}, "a")
 		pass(time.Second)

@@ -283,6 +283,7 @@ func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error) {
 	} else {
 		w.misses = 0
 	}
+	// A spared round also keeps the sessions that run, and opens those of the signals that it newly names.
 	spared := w.misses == 1 && w.listed && w.gap == ""
 	w.listed = true
 	if failure != nil {
@@ -295,12 +296,15 @@ func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error) {
 	if !spared {
 		w.gap = gap
 	}
-	b.matchLocked(w, sources, len(catalog.Failures) == 0)
+	if !spared {
+		b.closeLocked(w, sources, len(catalog.Failures) == 0)
+	}
+	b.openLocked(w, sources)
 }
 
-// matchLocked makes the sessions those of the sources. A session whose signal is not among them goes on where the
-// catalog is not all of them.
-func (b *Binder) matchLocked(w *watch, sources map[string]access.Key, all bool) {
+// closeLocked ends the sessions whose signal another connection serves now, and, where the catalog is all of them,
+// those whose signal is not among the sources.
+func (b *Binder) closeLocked(w *watch, sources map[string]access.Key, all bool) {
 	for signal, s := range w.sessions {
 		// A signal that the catalog names no more, or that another connection serves now.
 		source, named := sources[signal]
@@ -310,6 +314,10 @@ func (b *Binder) matchLocked(w *watch, sources map[string]access.Key, all bool) 
 			delete(w.sessions, signal)
 		}
 	}
+}
+
+// openLocked opens a session for each source that has none, and opens again one that was refused or failed.
+func (b *Binder) openLocked(w *watch, sources map[string]access.Key) {
 	for _, signal := range slices.Sorted(maps.Keys(sources)) {
 		switch s := w.sessions[signal]; {
 		case s != nil:
@@ -336,9 +344,12 @@ func eventSources(catalog *hubsignals.Catalog) (Reason, map[string]access.Key) {
 	for i := range catalog.Descriptors {
 		claim := &catalog.Descriptors[i].Selected
 		switch descriptor := &claim.Descriptor; {
-		case descriptor.Kind != signals.KindEvents || !descriptor.Stream:
+		case descriptor.Kind != signals.KindEvents:
 		case claim.Status != signals.StatusOK:
 			_, gap = claimed(claim.Status)
+		// What can be asked of and not followed is not in the list.
+		case !descriptor.Stream:
+			gap = ReasonUnsupported
 		case len(sources) == maxEventSignals:
 			gap = ReasonOverLimit
 		default:
@@ -498,7 +509,7 @@ func (s *session) endLocked(refusal Reason) {
 // Frame implements signals.LiveSink.
 func (s *session) Frame(frame signals.Frame) {
 	// Read before the lock is taken: redacting a message is work that no evaluation waits for.
-	events := s.read(&frame)
+	events, gone := s.read(&frame)
 	b := s.binder
 	now := b.config.Clock.Now()
 	b.mu.Lock()
@@ -520,6 +531,12 @@ func (s *session) Frame(frame signals.Frame) {
 	}
 	w := s.watch
 	w.store.expire(now.Add(-eventsKept).UnixMicro())
+	for _, id := range gone {
+		if held := w.store.byID[eventID{signal: s.signal, id: string(id)}]; held != nil {
+			w.store.remove(held)
+			news = true
+		}
+	}
 	for _, event := range events {
 		if w.store.put(event) {
 			news = true
@@ -531,8 +548,8 @@ func (s *session) Frame(frame signals.Frame) {
 }
 
 // read adds the subjects that a frame introduces to the table of the session, and returns the events about one that
-// some binding asks for.
-func (s *session) read(frame *signals.Frame) []*storedEvent {
+// some binding asks for, and the ids of the others: one that replaces an event that is held takes it away.
+func (s *session) read(frame *signals.Frame) ([]*storedEvent, [][]byte) {
 	for i := range frame.Meta.Subjects {
 		entry := &frame.Meta.Subjects[i]
 		reference := entry.Subject.Reference
@@ -553,18 +570,18 @@ func (s *session) read(frame *signals.Frame) []*storedEvent {
 		s.table[entry.N] = about
 	}
 	events := make([]*storedEvent, 0, frame.Rows)
+	var gone [][]byte
 	for row := range frame.Rows {
 		about, known := s.table[frame.Fields[aboutColumn].Refs[row]]
-		if !known || about.provider != s.provider {
-			continue
+		if known && about.provider == s.provider {
+			if reason := eventText(frame.Fields[reasonColumn].Bytes(row)); s.asked.wants(about.typ, reason) {
+				events = append(events, s.event(frame, row, about, reason))
+				continue
+			}
 		}
-		reason := eventText(frame.Fields[reasonColumn].Bytes(row))
-		if !s.asked.wants(about.typ, reason) {
-			continue
-		}
-		events = append(events, s.event(frame, row, about, reason))
+		gone = append(gone, frame.Fields[idColumn].Bytes(row))
 	}
-	return events
+	return events, gone
 }
 
 func (s *session) event(frame *signals.Frame, row int, about eventSubject, reason string) *storedEvent {
