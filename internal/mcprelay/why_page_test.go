@@ -101,6 +101,48 @@ func TestALaterNoneOfAnAnsweredIDCounts(t *testing.T) {
 	require.Equal(t, actions.PresetNone, r.view(t, "one").EffectivePreset)
 }
 
+// The app's mark on a connection can outlive the None it was written for. A lift then answers no None that is not there, so
+// the next one of the earlier id counts. Where the plugin claims the id again before the lift, the app writes the None
+// under it once more, and the person's next choice of None there is still a new one.
+func TestANoneChosenOnTheEarlierIDAfterALiftCounts(t *testing.T) {
+	alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+	for name, atLift := range map[string][]string{"the earlier id no longer none": {"alpha", "one"}, "none written under it again": {"one<alpha"}} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := newClaiming(t, nil, "alpha")
+			require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
+			r.claim(t, "one<alpha")
+			r.claim(t, "alpha")
+			require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetReadOnly))
+			r.claim(t, atLift...)
+			require.NoError(t, r.service.LiftInheritedNone(r.settingsCtx, "widgets", "one"))
+
+			r.claim(t, "alpha")
+			require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
+			r.claim(t, "one<alpha")
+
+			require.Equal(t, actions.PresetNone, r.view(t, "one").EffectivePreset)
+		})
+	}
+}
+
+// A lift ends the None of the connection's own row too: what answered that one answers no later None of it.
+func TestALiftEndsTheAnswersGivenToTheLiftedRow(t *testing.T) {
+	alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+	one := Scope{PluginID: "widgets", ConnectionID: "one"}
+	r, _ := newClaiming(t, nil, "alpha")
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
+	r.claim(t, "one<alpha")
+	r.claim(t, "two<one")
+	require.NoError(t, r.service.LiftInheritedNone(r.settingsCtx, "widgets", "two"))
+	r.claim(t, "one<alpha")
+	require.NoError(t, r.service.LiftInheritedNone(r.settingsCtx, "widgets", "one"))
+
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, one, actions.PresetNone))
+	r.claim(t, "two<one")
+
+	require.Equal(t, actions.PresetNone, r.view(t, "two").EffectivePreset)
+}
+
 // A lent connection has the tools of its owner, not the plugin's own: one that is on is some tool.
 func TestALentConnectionWithAToolOnHasSomeTool(t *testing.T) {
 	r, _ := newClaiming(t, nil, "alpha")
