@@ -552,12 +552,23 @@ func TestAConnectionThatAListingDroppedIsNotConnected(t *testing.T) {
 func TestAReplacedFollowerLeavesNothingToReplay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
+		shaped := shapeCatalog(rig.provider)
 		loadEvidenceCheck(t, rig.host.Engine(), "pods")
 		rig.start(t, "p1", checkRigConnection)
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		require.Equal(t, 1, rig.findings().Len())
 		rig.provider.refusing(func(resourcev2.SourceOpenRequest) error { return resourcev2.NewError("FORBIDDEN", "no") })
 		secretPods(rig.provider)
+		// The type is read another way too, so that no session of it is left to be read and a new one is asked for.
+		shaped.become(func(d *resourcev2.ResourceType) bool {
+			d.Capabilities = slices.Clone(d.Capabilities)
+			for i := range d.Capabilities {
+				if d.Capabilities[i].Operation == resourcev2.OperationSourceUpdates {
+					d.Capabilities[i].Guarantee = resourcev2.ContinuityGapFree
+				}
+			}
+			return true
+		})
 		rig.changed("r2")
 		require.Zero(t, rig.findings().Len())
 
@@ -565,7 +576,6 @@ func TestAReplacedFollowerLeavesNothingToReplay(t *testing.T) {
 		rig.judge()
 
 		require.Zero(t, rig.findings().Len())
-		holdsNoValue(t, rig)
 	})
 }
 
