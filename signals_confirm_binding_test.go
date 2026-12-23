@@ -17,7 +17,7 @@ func TestAPreviewOfAnotherPluginsSubjectNamesIt(t *testing.T) {
 		Subject: &hubsignals.NamedConnection{Plugin: "alpha", PluginName: "Alpha", Connection: "c1", ConnectionName: "first"},
 	}
 	got := lines(t, q)
-	assert.Contains(t, got, `The query is about a resource of another plugin: plugin "Alpha"`)
+	assert.Contains(t, got, `Resource of plugin: "Alpha"`)
 	assert.Contains(t, got, `  its id "alpha"`)
 	assert.Contains(t, got, `  connection "first"`)
 	assert.Contains(t, got, `  its id "c1"`)
