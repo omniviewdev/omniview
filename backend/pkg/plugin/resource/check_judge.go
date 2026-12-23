@@ -122,7 +122,8 @@ func (h *CheckHost) judgeSubject(ctx context.Context, population *checkPopulatio
 		judged.State, judged.Reason = checks.JudgeFires, ""
 		// The params of a fix come from the values as they are, which those of a sensitive type are not to leave.
 		if !subject.Sensitive {
-			judged.Fixes = offer.Calls
+			// The body that is looked at is the one that bound the params: the population is held.
+			judged.Fixes = clearedCalls(ctx, subject, offer)
 		}
 	case check.OutcomeClear:
 		judged.State, judged.Reason = checks.JudgeClear, ""
