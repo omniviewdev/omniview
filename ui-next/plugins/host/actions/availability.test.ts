@@ -84,7 +84,7 @@ describe('action availability evidence', () => {
     expect(judge(rule('spec', 'paused'))).toBeUndefined();
     expect(judge(rule('spec', 'paused', 'since'))).toBeUndefined();
     expect(judge(rule('a/b'))).toBeUndefined();
-    expect(judge({ ...rule('spec', 'paused'), op: 'present' })).toBe(attributed);
+    expect(judge({ field: ['spec', 'paused'], op: 'present' })).toBe(attributed);
     expect(judge(rule('spec', 'pausedAt'))).toMatch(/unavailable/i);
     expect(judge(rule('spec'))).toBe(attributed);
     expect(judge(rule('spec', 'paused'), { projectedFrom: 'partial', paths: ['/spec'] }), 'what the source could not read is unknown').toMatch(/unavailable/i);
