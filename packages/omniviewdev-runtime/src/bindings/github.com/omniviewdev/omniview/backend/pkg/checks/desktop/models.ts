@@ -603,7 +603,7 @@ export class SourceCoverage {
     "reason": string;
 
     /**
-     * Subjects is how many objects the reason keeps a value from. A browser page is told none.
+     * Subjects is how many objects the reason keeps a value from. A browser page is told none, nor Plugin and Connection.
      */
     "subjects"?: number;
     "since": string;
