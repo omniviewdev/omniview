@@ -135,6 +135,8 @@ describe('a signal about the presentation of a catalog', () => {
     await signal(later);
     await act(async () => early.resolve(only(hinted)));
 
+    // What the cache holds, which the answer writes as it arrives: a screen is told later, on the query client's own timer.
+    expect(client.getQueriesData<Catalog>({})[0]?.[1]?.types[0]?.presentation).toEqual(status);
     expect(screen.result.current.data?.[0]?.presentation).toEqual(status);
   });
 
