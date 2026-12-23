@@ -16,21 +16,48 @@ type Over = {
   signals?: () => Promise<readonly CatalogSignal[]>;
   add?: () => Promise<void>;
   list?: (plugin: string) => Promise<readonly Datasource[]>;
+  /** The plugin that has no data source settings. */
+  bare?: string;
 };
+
+const unsupported = async () => Promise.reject(refusal('omniview:signals/refused', 'UNSUPPORTED', 501, 'This plugin takes no data sources.'));
 
 function world(over: Over = {}) {
   let bindings = over.bindings ?? [];
   let preferences = over.preferences ?? [];
   const lists: string[] = [];
   const stored: Record<string, Datasource[]> = { alpha: [ds('ds-1', 'Metrics'), ds('ds-2', 'Logs')], delta: [ds('ds-9', 'Traces')] };
+  // The host runs one operation of a connection at a time.
+  const running = new Set<string>();
+  const alone = async <T,>(targets: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>, call: () => Promise<T>): Promise<T> => {
+    const keys = targets.map((target) => `${target.plugin}/${target.connection}`);
+    if (keys.some((key) => running.has(key))) {
+      throw refusal('omniview:signals/refused', 'UNAVAILABLE', 503, 'Another operation on this connection is running.');
+    }
+
+    keys.forEach((key) => running.add(key));
+    try {
+      await Promise.resolve();
+      return await call();
+    } finally {
+      keys.forEach((key) => running.delete(key));
+    }
+  };
+
   const client = {
     providers: async () => [
       { pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] },
       { pluginId: 'beta', name: 'Beta', connections: [] },
       { pluginId: 'delta', name: 'Delta', connections: [{ connection: 'default', name: 'Own' }] },
     ],
-    settings: async () => ({ fields: [], credentialSlots: [] }),
-    list: async (target: { readonly plugin: string }) => ({ datasources: await (over.list?.(target.plugin) ?? Promise.resolve(stored[target.plugin] ?? [])), droppedValues: 0 }),
+    settings: async (target: { readonly plugin: string; readonly connection: string }) => alone([target], async () => (target.plugin === over.bare ? unsupported() : { fields: [], credentialSlots: [] })),
+    list: vi.fn(async (target: { readonly plugin: string; readonly connection: string }) => alone([target], async () => {
+      if (target.plugin === over.bare) {
+        return unsupported();
+      }
+
+      return { datasources: await (over.list?.(target.plugin) ?? Promise.resolve([...(stored[target.plugin] ?? [])])), droppedValues: 0 };
+    })),
     save: async () => undefined,
     remove: async () => undefined,
     test: async () => ({ ok: true, issues: [] }),
@@ -38,7 +65,7 @@ function world(over: Over = {}) {
       lists.push('bindings');
       return bindings;
     }),
-    addBinding: vi.fn(async () => over.add?.()),
+    addBinding: vi.fn(async (about: { readonly plugin: string; readonly connection: string }, provider: { readonly plugin: string; readonly connection: string }, _datasource: string) => alone([about, provider], async () => over.add?.())),
     removeBinding: vi.fn(async () => {
       lists.push('remove');
       bindings = [];
@@ -49,7 +76,7 @@ function world(over: Over = {}) {
     }),
     signals: over.signals ?? (async () => [CPU]),
   } satisfies DatasourcesClient;
-  return { client, lists };
+  return { client, lists, stored };
 }
 
 const flush = async () => {
@@ -89,7 +116,13 @@ const press = async (name: string | RegExp, scope = routes()) => {
 
 const bindTo = async (label: RegExp) => {
   await choose(/Bind to/, label);
+  await choose(/Data source/, /^Every/);
   await press('Bind');
+};
+
+const refresh = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await flush();
 };
 
 beforeAll(() => {
@@ -189,33 +222,125 @@ describe('the sources of a connection', () => {
   });
 
   it('drops the data sources of a source that is no longer chosen, and binds nothing until those of the chosen one are read', async () => {
-    let first!: (list: Datasource[]) => void;
-    let second!: (list: Datasource[]) => void;
-    const { client } = world();
+    const waiting = new Map<string, (list: Datasource[]) => void>();
+    const { client } = world({ list: async (plugin) => new Promise<Datasource[]>((resolve) => {
+      waiting.set(plugin, resolve);
+    }) });
     await open(client);
-    client.list = async (target: { readonly plugin: string }) => ({
-      datasources: await new Promise<Datasource[]>((resolve) => {
-        if (target.plugin === 'alpha') {
-          first = resolve;
-        } else {
-          second = resolve;
-        }
-      }),
-      droppedValues: 0,
-    });
     await choose(/Bind to/, /Built in/);
     await choose(/Bind to/, /Own/);
     await press('Bind');
     expect(client.addBinding).not.toHaveBeenCalled();
     await act(async () => {
-      second([ds('ds-9', 'Traces')]);
+      waiting.get('delta')!([ds('ds-9', 'Traces')]);
     });
     await act(async () => {
-      first([ds('ds-1', 'Metrics')]);
+      waiting.get('alpha')!([ds('ds-1', 'Metrics')]);
     });
     await flush();
 
     expect(offered(/Data source/)).toEqual(['Every data source, also ones added later', 'Traces']);
+  });
+
+  it('runs one operation of a connection at a time on the whole page, and uses the list its card has', async () => {
+    const { client } = world();
+    await open(client);
+    await choose(/Bind to/, /Built in/);
+    client.list.mockClear();
+    await refresh();
+
+    expect(document.body).not.toHaveTextContent('Another operation on this connection is running.');
+    expect(client.list.mock.calls.filter(([target]) => target.plugin === 'alpha')).toHaveLength(1);
+  });
+
+  it('offers the whole connection of a source with no data source settings', async () => {
+    const { client } = world({ bare: 'delta' });
+    await open(client);
+    await choose(/Bind to/, /Own/);
+    expect(routes().queryByRole('combobox', { name: /Data source/ })).toBeNull();
+    expect(routes().queryByRole('alert')).toBeNull();
+    await press('Bind');
+
+    expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-1' }, { plugin: 'delta', connection: 'default' }, '');
+  });
+
+  it('chooses no data source by itself, and drops the chosen one that a Refresh finds gone', async () => {
+    const { client, stored } = world();
+    await open(client);
+    await choose(/Bind to/, /Built in/);
+    expect(box(/Data source/).value).toBe('');
+    await press('Bind');
+    await choose(/Data source/, /^Logs/);
+    const all = stored.alpha ?? [];
+    stored.alpha = [ds('ds-1', 'Metrics')];
+    await refresh();
+    expect(box(/Data source/).value).toBe('');
+    stored.alpha = all;
+    await refresh();
+    expect(box(/Data source/).value).toBe('');
+    await press('Bind');
+
+    expect(client.addBinding).not.toHaveBeenCalled();
+  });
+
+  it('binds nothing until the bindings are read', async () => {
+    const { client } = world();
+    client.bindings.mockImplementation(async () => Promise.reject(refusal('omniview:signals/refused', 'UNAVAILABLE', 503, 'The bindings were not read.')));
+    await open(client);
+    await choose(/Bind to/, /Built in/);
+    await choose(/Data source/, /^Every/);
+    await press('Bind');
+
+    expect(client.addBinding).not.toHaveBeenCalled();
+  });
+
+  it('shows the bindings before the names of their data sources are read', async () => {
+    const { client } = world({ bindings: [BOUND] });
+    client.list.mockImplementation(async () => new Promise<never>(() => undefined));
+    await open(client);
+
+    expect(routes().getByRole('button', { name: 'Remove Alpha · Built in, ds-1' })).toBeVisible();
+  });
+
+  it('keeps the focus on the signal that a choice was made for', async () => {
+    const other: CatalogSignal = { ...CPU, id: 'memory.used', display: 'Memory' };
+    const { client } = world({ signals: async () => [CPU, other] });
+    await open(client);
+    box(/Memory/).focus();
+    await choose(/Memory/, /Built in, Metrics/);
+
+    expect(document.activeElement).toBe(box(/Memory/));
+  });
+
+  it('shows nothing as bound when the bindings are not read, and says it no more once they are', async () => {
+    const { client } = world({ bindings: [BOUND] });
+    client.bindings.mockImplementationOnce(async () => Promise.reject(refusal('omniview:signals/refused', 'UNAVAILABLE', 503, 'The bindings were not read.')));
+    await open(client);
+    expect(routes().getByRole('alert')).toHaveTextContent('The bindings were not read.');
+    expect(bound()).toHaveLength(0);
+    expect(section()).not.toHaveTextContent('Nothing is bound');
+    await refresh();
+
+    expect(routes().queryByRole('alert')).toBeNull();
+    expect(bound()).toHaveLength(1);
+  });
+
+  it('does not offer the connection itself as its source', async () => {
+    const { client } = world();
+    await open(client);
+
+    expect(offered(/Bind to/)).toEqual(['Alpha · Built in', 'Delta · Own']);
+  });
+
+  it('offers a choice of a signal only where two sources claim it or one is saved', async () => {
+    const one: CatalogSignal = { id: 'memory.used', display: 'Memory', ...claim('alpha', 'default'), alternatives: [] };
+    const saved: CatalogSignal = { id: 'disk.used', display: 'Disk', ...claim('alpha', 'default'), alternatives: [] };
+    const { client } = world({ signals: async () => [CPU, one, saved], preferences: [{ signal: 'disk.used', source: { pluginId: 'alpha', connection: 'default' }, datasource: '' }] });
+    await open(client);
+
+    expect(routes().queryByRole('combobox', { name: /Memory/ })).toBeNull();
+    expect(box(/CPU/)).toBeVisible();
+    expect(box(/Disk/)).toBeVisible();
   });
 
   it('says that the data sources could not be read, binds nothing then, and tries again', async () => {

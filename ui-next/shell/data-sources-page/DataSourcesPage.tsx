@@ -9,6 +9,7 @@ import type { CredentialsClient } from '../credentials-page/core/types';
 import { createCredentialsStore, type ConnectionSource, type CredentialsStore } from '../credentials-page/store';
 import { useMaybeNotices } from '../notices/context';
 import styles from './DataSourcesPage.module.css';
+import { oneAtATime } from './oneAtATime';
 import { RoutesSection } from './Routes';
 import type { Datasource, DatasourcesClient, Form, Provider, SettingField, Target, TestResult } from './types';
 import { sentenceOf } from './words';
@@ -250,13 +251,15 @@ type CardProps = {
   readonly turn: number;
   /** Says whether the connection turned out to take no datasource. */
   readonly onHidden: (hidden: boolean) => void;
+  /** Says what the connection's list holds, or that it was not read: the rest of the page asks it no second time. */
+  readonly onListed: (target: Target, datasources: readonly Datasource[] | undefined) => void;
   readonly openCredentials: (() => void) | undefined;
 };
 
 type Listed = { readonly datasources: readonly Datasource[]; readonly droppedValues: number };
 type FormState = { readonly kind: 'loading' } | { readonly kind: 'hidden' } | { readonly kind: 'failed'; readonly sentence: string } | { readonly kind: 'ready'; readonly form: Form };
 
-function ConnectionCard({ client, shown: { target, title, connectionName, fixed, connected }, credentials, turn, onHidden, openCredentials }: CardProps) {
+function ConnectionCard({ client, shown: { target, title, connectionName, fixed, connected }, credentials, turn, onHidden, onListed, openCredentials }: CardProps) {
   const [state, setState] = useState<FormState>({ kind: 'loading' });
   const [list, setList] = useState<Listed | undefined>(undefined);
   const [unread, setUnread] = useState<string | undefined>(undefined);
@@ -298,13 +301,15 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
       const next = await client.list({ plugin, connection });
       setList(next);
       setUnread(undefined);
+      onListed({ plugin, connection }, next.datasources);
       return next.datasources;
     } catch (error) {
       setList(undefined);
       setUnread(sentenceOf(error));
+      onListed({ plugin, connection }, undefined);
       return undefined;
     }
-  }, [client, plugin, connection]);
+  }, [client, plugin, connection, onListed]);
   const load = useCallback(async (): Promise<void> => {
     let form: Form;
     try {
@@ -486,6 +491,21 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
 const keyOf = (target: Target): string => `${target.plugin}\n${target.connection}`;
 
 function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourcesPageDeps; readonly connections: HostPageProps['connections']; readonly tabs: TabsStore }) {
+  const [client] = useState(() => oneAtATime(deps.client));
+  const [lists, setLists] = useState<ReadonlyMap<string, readonly Datasource[]>>(() => new Map());
+  const onListed = useCallback((target: Target, datasources: readonly Datasource[] | undefined): void => {
+    setLists((before) => {
+      const next = new Map(before);
+      if (datasources === undefined) {
+        next.delete(keyOf(target));
+      } else {
+        next.set(keyOf(target), datasources);
+      }
+
+      return next;
+    });
+  }, []);
+  const listOf = (target: Target): readonly Datasource[] | undefined => lists.get(keyOf(target));
   const source = connections?.store ?? NO_CONNECTIONS;
   const { connections: listed } = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const notices = useMaybeNotices();
@@ -575,14 +595,14 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
       <Stack gap={24}>
         {shown.map((each) => (
           <ConnectionCard
-            key={keyOf(each.target)} client={deps.client} shown={each} credentials={credentials} turn={turn} onHidden={reporterOf(keyOf(each.target))}
+            key={keyOf(each.target)} client={client} shown={each} credentials={credentials} turn={turn} onHidden={reporterOf(keyOf(each.target))} onListed={onListed}
             openCredentials={openCredentials === undefined ? undefined : () => {
               openCredentials(tabs);
             }}
           />
         ))}
         {shown.every((each) => hidden.has(keyOf(each.target))) && listed.length === 0 ? none : null}
-        {listed.length === 0 ? null : <RoutesSection turn={turn} client={deps.client} serving={providers} connections={listed} providers={shown} />}
+        {listed.length === 0 ? null : <RoutesSection turn={turn} client={client} listOf={listOf} serving={providers} connections={listed} providers={shown} />}
       </Stack>
     );
   }
