@@ -492,7 +492,7 @@ What a plugin changes: nothing. To have a status read from conditions, a plugin 
 
 Changed, in the new UI (`ui-next`), for `omniview.schema` and `omniview.schema-object`:
 
-- A page on screen whose connection is not started when it opens starts it, as a plugin's page does; a tab that is not shown starts nothing. A refusal is said on the page, and Retry starts the connection again. A connection stopped while the page is up is not started again.
+- A page on screen whose connection is not started when it opens starts it, as a plugin's page does; a tab that is not shown starts nothing. A refusal is said on the page, and Retry starts the connection again. A connection stopped while the page is up is not started again until the person returns to the tab: as with a plugin's page, showing a tab again starts its stopped connection, one the person disconnected on purpose too.
 - The page of one object has the status in its header, a line of its type, scope and age, and its path leads back to the list of the type. Write-only values are in neither.
 - A list takes the columns that the catalog gains while it is up.
 - A type that the window's catalog does not hold is read from the catalog again, once, before the page says it is not available. The host does not tell a window that a connection's types changed.

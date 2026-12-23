@@ -56,38 +56,61 @@ export function useSchemaType(plugin: string, connection: string | undefined, na
 }
 
 /**
- * The connection of a page that is on screen, started if the page finds it stopped when it opens, as a plugin's page starts its own. It is asked once for each connection the page reads: one that is refused, or that stops while the page is up, waits for the
- * person. A tab that is not shown runs no effect, and so starts nothing.
+ * The connection of a page that is on screen, started if the page finds it stopped when it comes on screen, as a plugin's page starts its own. It is asked once for each time the page is shown: one that is refused, or that stops while the page is up, waits
+ * for the person, or for the page to be shown again. A tab that is not shown runs no effect, and so starts nothing.
  */
 function useOpenedConnection(plugin: string, connection: string | undefined) {
   const readiness = useConnectionReadiness({ pluginID: plugin, connectionID: connection ?? '', enabled: connection !== undefined });
   const { phase, connect } = readiness;
-  // What the connection was found to be when the page first heard of it, and whether what that asked of the page is done.
-  const [found, setFound] = useState<{ readonly connection: string; readonly stopped: boolean }>();
-  const [answered, setAnswered] = useState<typeof found>();
-  if (connection !== undefined && phase !== 'checking' && found?.connection !== connection) {
-    setFound({ connection, stopped: phase === 'disconnected' });
+  // The connection this showing of the page has its answer for: it was found started, or the start it asked for is done.
+  const [answered, setAnswered] = useState<string>();
+  if (connection !== undefined && phase === 'connected' && answered !== connection) {
+    setAnswered(connection);
   }
 
-  const asked = useRef<typeof found>(undefined);
+  // The connection this showing of the page has found started or stopped. Anything else, as a plugin that is starting says, is not yet a finding.
+  const found = useRef<string>(undefined);
+  // A page that is hidden has its effects stopped, and one shown again runs them again: it begins anew. What it last drew may be from before it was hidden, so it asks from the drawing that follows its being shown.
+  const [shown, setShown] = useState(false);
   useEffect(() => {
-    if (found?.stopped !== true || asked.current === found) {
+    let hidden = false;
+    // Told after the effects of this showing have run, so that the drawing it asks from reads the connection as it is.
+    void Promise.resolve().then(() => {
+      if (!hidden) {
+        setShown(true);
+      }
+    });
+    return () => {
+      hidden = true;
+      found.current = undefined;
+      setAnswered(undefined);
+      setShown(false);
+    };
+  }, []);
+  useEffect(() => {
+    if (!shown || connection === undefined || found.current === connection || (phase !== 'connected' && phase !== 'disconnected')) {
       return;
     }
 
-    asked.current = found;
-    // A start never rejects: why it failed is what the connection says.
-    connect().finally(() => {
-      setAnswered(found);
-    }).catch(() => undefined);
-  }, [found, connect]);
-  return { ...readiness, opening: phase === 'disconnected' && (found?.connection !== connection || (found?.stopped === true && answered !== found)) };
+    found.current = connection;
+    if (phase === 'disconnected') {
+      // A start never rejects: why it failed is what the connection says.
+      connect().finally(() => {
+        setAnswered(connection);
+      }).catch(() => undefined);
+    }
+  }, [shown, connection, phase, connect]);
+  return { ...readiness, opening: phase === 'disconnected' && answered !== connection };
 }
 
-/** Reads again, once for each `place`, what was found not to hold the page's type, and says whether that read is still to answer. */
+/** Reads again, once for each `place` and each time the page is shown, what was found not to hold the page's type, and says whether that read is still to answer. */
 function useReadAgain(place: string, missing: boolean, read: () => Promise<unknown>): boolean {
   const [read_, setRead] = useState<string>();
   const asked = useRef<string>(undefined);
+  useEffect(() => () => {
+    asked.current = undefined;
+    setRead(undefined);
+  }, []);
   useEffect(() => {
     if (!missing || asked.current === place) {
       return;

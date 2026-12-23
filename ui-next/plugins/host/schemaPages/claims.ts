@@ -22,12 +22,6 @@ export function listOf(pages: Pages, provider: string, type: ResourceType): { re
     }
   }
 
-  for (const page of Object.values(pages)) {
-    if (page.kind === 'detail' && page.resourceType === key && page.definition.list !== undefined) {
-      return { page: page.definition.list.page, params: {} };
-    }
-  }
-
   return listedByHost(pages, provider, type) ? { page: SCHEMA_LIST_PAGE, params: { type: type.type } } : undefined;
 }
 

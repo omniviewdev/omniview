@@ -362,7 +362,8 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       const visual = frame?.tab.visual ?? opener?.visual;
       const type = found?.kind === 'list' || found?.kind === 'filter-list' ? found.definition.tile?.type : undefined;
       const said = pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined);
-      const list = frame?.list;
+      // Only a page of the host's says where a part of its path leads: what a plugin's page publishes is its own.
+      const list = isSchemaPage(page) ? frame?.list : undefined;
       return {
         title,
         icon,

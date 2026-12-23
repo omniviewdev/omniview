@@ -1382,6 +1382,59 @@ describe('a schema page of a connection that is not started', () => {
     }, LONG);
   });
 
+  const shows = async (user: ReturnType<typeof userEvent.setup>, title: RegExp) => user.click(screen.getAllByRole('tab', { name: title })[0]);
+
+  it('is started again when a tab is shown again and finds it stopped', async () => {
+    wire.checked = 'CONNECTED';
+    const user = userEvent.setup();
+    reopen({ one: at('pumps'), two: at('nothing') }, 'one');
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    await shows(user, /nothing/);
+    await screen.findByText('This list is not available.', undefined, LONG);
+
+    wire.checked = 'DISCONNECTED';
+    await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
+    await settled();
+    expect(starts()).toBe(0);
+    await shows(user, /Pump/);
+
+    await waitFor(() => {
+      expect(starts()).toBe(1);
+    }, LONG);
+  });
+
+  it('is started once for two tabs that are gone between', async () => {
+    const user = userEvent.setup();
+    reopen({ one: at('pumps'), two: at('cogs') }, 'one');
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+
+    for (const title of [/cogs|Cog/, /pumps|Pump/, /cogs|Cog/, /pumps|Pump/]) {
+      await shows(user, title);
+      await settled();
+    }
+
+    expect(starts()).toBe(1);
+  });
+
+  it('is started when the plugin, starting as the page opened, has started', async () => {
+    wire.checked = 'FAILED';
+    reopen({ one: at('pumps') }, 'one');
+    await screen.findByText('The connection is not ready.', undefined, LONG);
+    expect(starts()).toBe(0);
+
+    wire.checked = 'DISCONNECTED';
+    await tell('plugin/state_change', { pluginID: 'acme', from: 'Starting', to: 'Running', reason: '' });
+
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    expect(starts()).toBe(1);
+  });
+
   it('is not started again when it stops while the page is up', async () => {
     wire.checked = 'CONNECTED';
     reopen({ one: at('pumps') }, 'one');
@@ -1427,6 +1480,22 @@ describe('Home after a schema page', () => {
 });
 
 const header = () => document.querySelector<HTMLElement>('[data-detail-part="header"]')!;
+
+describe('a long scope value in the header of one object', () => {
+  it('is cut to a word, so that the age stays on the line', async () => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { createdField: ['made'] } })];
+    const bay = 'e'.repeat(400);
+    show(objectAt('pumps', 'alpha', { 'scope.bay': `=${bay}` }));
+    const told = whole('pumps', 'alpha', map({ made: { kind: 'timestamp', value: new Date(Date.now() - 3 * 86_400_000).toISOString() } }));
+    await object({ ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, scope: [{ dimension: 'bay', value: bay }] } } } });
+
+    await waitFor(() => {
+      expect(header()).toHaveTextContent('3d');
+    }, LONG);
+    expect(header().textContent).toContain(`${'e'.repeat(127)}…`);
+    expect(header().textContent).not.toContain('e'.repeat(129));
+  });
+});
 
 describe('the header of the schema page of one object', () => {
   const WITH_AGE: TypePresentation = { createdField: ['made'], statusField: ['phase'], statusRoles: { Spinning: 'running' } };
@@ -1549,6 +1618,25 @@ describe('a type the catalog did not hold', () => {
     await rows([record('cogs', 'beta', map({}))]);
     expect(await table('Cog')).toBeInTheDocument();
     expect(catalogs() - before).toBe(2);
+  });
+
+  it('is read again when its tab is shown again, once for each time', async () => {
+    const user = userEvent.setup();
+    wire.types = TYPES.filter(({ type }) => type !== 'cogs');
+    reopen({ one: at('cogs'), two: at('sprockets') }, 'one');
+    await screen.findByText('This list is not available.', undefined, LONG);
+    await settled();
+    expect(catalogs()).toBe(2);
+    await user.click(screen.getAllByRole('tab', { name: /Sprocket|sprockets/ })[0]);
+    await table('Sprocket');
+
+    // The type is installed while the tab is hidden.
+    wire.types = [...TYPES];
+    await user.click(screen.getAllByRole('tab', { name: /cogs|Cog/ })[0]);
+
+    expect(await table('Cog')).toBeInTheDocument();
+    await settled();
+    expect(catalogs()).toBe(3);
   });
 
   it('is read again once, and then is not available', async () => {

@@ -115,7 +115,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   const facts = [
     { text: title },
     // The line holds four facts, and the age is kept.
-    ...object.scope.filter(({ value }) => value !== '').slice(0, 2).map(({ value }) => ({ text: clipText(value, CELL_LIMITS.text) })),
+    ...object.scope.filter(({ value }) => value !== '').slice(0, 2).map(({ value }) => ({ text: clipText(value, CELL_LIMITS.word) })),
     ...(age === '' ? [] : [{ text: age }]),
   ];
   const chip: DetailView['state'] = status?.kind === 'status' ? { label: status.label, role: status.role } : undefined;
