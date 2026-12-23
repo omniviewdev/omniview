@@ -1,6 +1,7 @@
 import { MenuHost } from '@omniviewdev/kit';
 import type { ActionDescriptor, HostRecord, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type * as Api from '@omniviewdev/runtime/api';
 import * as Wails from '@wailsio/runtime';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { GetActions } from '../../../../../packages/omniviewdev-runtime/src/action/host';
@@ -15,6 +16,7 @@ import { pluginSource, unusedVerbs } from '../../homeTesting';
 import { PluginHost } from '../../PluginHost';
 import { fakeProblemsService } from '../../problems/testing';
 // The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
+import '../../operations/OperationsTool';
 import '../../problems/ProblemsTool';
 import type { Row } from '../../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { createActionStore } from '../store';
@@ -49,6 +51,12 @@ vi.mock('@wailsio/runtime', async original => {
       Call: vi.fn(runtime.Call.Call),
     },
   };
+});
+
+// The host's settings have not answered: a read that fails is made again on a clock, and would be counted in the traffic whenever the test ran that long.
+vi.mock('@omniviewdev/runtime/api', async original => {
+  const api = await original<typeof Api>();
+  return { ...api, SettingsService: { ...api.SettingsService, GetSnapshot: vi.fn(async () => new Promise<never>(() => undefined)) } };
 });
 
 const pluginID = 'acme';

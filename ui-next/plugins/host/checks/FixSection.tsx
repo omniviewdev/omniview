@@ -74,6 +74,7 @@ export function FixSection({ snapshot, view, live }: { readonly snapshot: Findin
           {offers.fixes.map((offer) => <Offer key={offer.id} offer={offer} snapshot={snapshot} view={view} />)}
         </ul>
       )}
+      {runs.length === 0 ? null : <h4>Runs</h4>}
       {runs.length === 0 ? null : (
         <ul className={styles.list} aria-label="Runs">
           {runs.map((run) => (

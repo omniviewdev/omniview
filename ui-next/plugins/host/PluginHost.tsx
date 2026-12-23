@@ -72,7 +72,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -2248,8 +2248,8 @@ function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
 
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
-/** The sheet of a finding, for the Operations tool: fetched when one is first opened from it. */
-const FindingDetail = lazy(async () => ({ default: (await import('./checks/FindingDetail')).FindingDetail }));
+/** The body of the Operations tool, with the sheet of a finding that it opens: fetched when the tool is first drawn. */
+const OperationsTool = lazy(async () => import('./operations/OperationsTool'));
 
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
@@ -3018,15 +3018,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
         return toolId === OPERATIONS_TOOL_ID ? (
           <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title="Couldn't show Operations" onRetry={retry} />}>
-            <OperationsBody
-              operations={host.operations}
-              open={host.openers.operations}
-              finding={(finding, close) => (
-                <Suspense fallback={null}>
-                  <FindingDetail host={host.problems} finding={finding} open={host.openers.operations} close={close} />
-                </Suspense>
-              )}
-            />
+            <Suspense fallback={null}>
+              <OperationsTool operations={host.operations} problems={host.problems} open={host.openers.operations} />
+            </Suspense>
           </PlacementBoundary>
         ) : undefined;
       },

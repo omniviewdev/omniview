@@ -28,6 +28,8 @@ import { memoryStorage } from '../../shell/session/testing';
 import { acme } from '../testing';
 import { projectHeader } from './actions/project/header';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
+// The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
+import './operations/OperationsTool';
 import { createActionStore } from './actions/store';
 import type { ActionTargetV1 } from './actions/types';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
@@ -1044,7 +1046,7 @@ async function showOperations(report: (current: number) => void) {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Panel' }));
   await user.click(screen.getByRole('tab', { name: 'Operations' }));
-  const progress = screen.getByRole('progressbar', { name: 'Restart' });
+  const progress = await screen.findByRole('progressbar', { name: 'Restart' });
   expect(progress).toHaveAttribute('aria-valuetext', '0 of 100 items');
   return progress;
 }

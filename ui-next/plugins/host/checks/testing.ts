@@ -33,7 +33,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   let explanation = initial;
   let coverage: Partial<CoverageAnswer> = {};
   let suppressions: readonly Suppression[] = [];
-  let problem: Partial<Row> | undefined = { id: 'r-1', source: 'checks', key: 'f:f-1', state: 'open' };
+  let problem: Partial<Row> | undefined = { id: 'r-1', source: 'checks', key: 'f:f-1', state: 'open', subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1' } };
   /** Pages of other rows that a search answers before the finding's own. */
   let before: ReadonlyArray<ReadonlyArray<Partial<Row>>> = [];
   const searched: string[] = [];

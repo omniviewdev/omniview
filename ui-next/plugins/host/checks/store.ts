@@ -118,7 +118,8 @@ async function listed(api: FindingApi, { plugin, connection, id }: FindingRef, c
   let cursor = '';
   do {
     const page = await api.search(JSON.stringify({ query, cursor, limit: 500 }));
-    const found = page?.rows.find((one) => one.source === 'checks' && one.key === `${FINDING_KEY}${id}`);
+    // The search ignores case, and two connections can hold a finding of one id: the row is of this connection, spelled as it is.
+    const found = page?.rows.find((one) => one.source === 'checks' && one.key === `${FINDING_KEY}${id}` && one.subject.plugin === plugin && one.subject.connection === connection);
     if (found !== undefined) {
       return found;
     }
