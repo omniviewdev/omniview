@@ -695,6 +695,11 @@ describe('a command item', () => {
 });
 
 describe('a menu item that opens what the subject is linked to', () => {
+  // The menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
+  beforeAll(async () => {
+    await import('./openLinked');
+  });
+
   const offer = (id: string, ...kinds: readonly string[]) => ({ offer: { ...menu, id, label: 'Open', requests: [], action: { kind: 'openLinked' } }, binding: { offer: id, target: 'owner/actions', when: kinds.map(linked => ({ linked })) } });
   const opener = (id: string, ...offers: ReadonlyArray<ReturnType<typeof offer>>): ExtensionSource => ({ id, generation: `${id}-life`, ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: offers.map(one => one.offer), bindings: offers.map(one => one.binding) }) });
