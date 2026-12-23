@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/promql/recipe"
 )
 
 // The saved routes are what a person chose about the signals of a connection: which other plugins are told of its resources (bindings), and which source serves a
@@ -29,6 +30,9 @@ const (
 	MaxPreferences = 1024
 	// MaxSavedBytes is the most bytes of a saved document, which is checked before it is decoded.
 	MaxSavedBytes = 256 << 10
+	// MaxBindingValues is the most values of one binding, and MaxBindingValueBytes the most bytes of one.
+	MaxBindingValues     = 16
+	MaxBindingValueBytes = 1 << 10
 )
 
 // The documents of the saved routes, by the names that they are stored under.
@@ -46,6 +50,14 @@ type Binding struct {
 	Subject, Provider access.Key
 	// Datasource is the datasource of the provider's connection that the person named, and empty for none. The provider is told of the resources whichever it reads.
 	Datasource string
+	// Values are what the person gave for the inputs of recipes, by name.
+	Values []BindingValue
+}
+
+// BindingValue is the value of an input of a recipe.
+type BindingValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // Preference is the source that serves a signal of the subject's connection when more than one claims it. A preference with no source is none.
@@ -83,10 +95,17 @@ type Saved struct {
 	// version counts the changes of set, and durable is the one that the store holds.
 	version, durable uint64
 	// erasures counts the erasures, and erasedAt the one that last removed a plugin (no connection) or a connection: a change that was admitted before it saves
-	// nothing of them.
-	erasures uint64
-	erasedAt map[erasure]uint64
+	// nothing of them. A removal of a binding takes its place in the same order, when it is asked: removedAt is the last one
+	// of each pair of connections that an addition is under way for (adding counts them), and an addition that was asked
+	// before it is dropped. Both are forgotten when the pair's last addition ends.
+	erasures  uint64
+	erasedAt  map[erasure]uint64
+	removedAt map[pairOfConnections]uint64
+	adding    map[pairOfConnections]int
 }
+
+// pairOfConnections is the connection whose resources a binding names, and the one that is told of them.
+type pairOfConnections struct{ subject, provider access.Key }
 
 // erasure names what is erased: a plugin, or one connection of it.
 type erasure struct {
@@ -134,6 +153,8 @@ type documentBinding struct {
 	About      documentKey `json:"about"`
 	Datasource string      `json:"datasource"`
 	Told       documentKey `json:"told"`
+	// Values is left out when there are none, so that a document of before them reads as it was written.
+	Values []BindingValue `json:"values,omitempty"`
 }
 
 type documentPreference struct {
@@ -159,7 +180,7 @@ type erasedJSON struct {
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
 		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
-		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{},
+		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{}, adding: map[pairOfConnections]int{},
 	}
 	set, err := s.loadRoutes()
 	var owed []erasure
@@ -214,8 +235,8 @@ func (s *Saved) loadRoutes() (routeSet, error) {
 		return set, errSavedUnreadable
 	}
 	for _, b := range in.Bindings {
-		binding := Binding{Subject: access.Key(b.About), Provider: access.Key(b.Told), Datasource: b.Datasource}
-		if !binding.valid() || slices.Contains(set.bindings, binding) || boundTo(set.bindings, binding.Subject) == MaxBindingsPerConnection {
+		binding := Binding{Subject: access.Key(b.About), Provider: access.Key(b.Told), Datasource: b.Datasource, Values: b.Values}
+		if !binding.valid() || slices.ContainsFunc(set.bindings, binding.sameRoute) || boundTo(set.bindings, binding.Subject) == MaxBindingsPerConnection {
 			return routeSet{bindings: nil, preferences: nil}, errSavedUnreadable
 		}
 		set.bindings = append(set.bindings, binding)
@@ -252,7 +273,9 @@ func (s *Saved) saveErased(erased []erasure) error {
 func (s *Saved) save(set routeSet) error {
 	out := routesJSON{Version: savedVersion, Bindings: nil, Preferences: nil}
 	for _, b := range set.bindings {
-		out.Bindings = append(out.Bindings, documentBinding{About: documentKey(b.Subject), Datasource: b.Datasource, Told: documentKey(b.Provider)})
+		out.Bindings = append(out.Bindings, documentBinding{
+			About: documentKey(b.Subject), Datasource: b.Datasource, Told: documentKey(b.Provider), Values: b.Values,
+		})
 	}
 	for _, p := range set.preferences {
 		out.Preferences = append(out.Preferences, documentPreference{
@@ -287,9 +310,57 @@ func savedKey(key access.Key) bool {
 	return savedID(key.Plugin, signals.MaxIDBytes) && savedID(key.Connection, signals.MaxIDBytes)
 }
 
+// valid holds a binding to its shape. Its values are in the order of their names, each once, so that one binding is
+// written one way.
 func (b Binding) valid() bool {
+	if len(b.Values) > MaxBindingValues {
+		return false
+	}
+	for i, value := range b.Values {
+		// A value that begins as a word of a recipe about the subject would be read as one.
+		if !savedID(value.Name, signals.MaxNameBytes) || !savedID(value.Value, MaxBindingValueBytes) || recipe.ReservedInput(value.Value) ||
+			(i > 0 && b.Values[i-1].Name >= value.Name) {
+			return false
+		}
+	}
+	return b.routed()
+}
+
+// routed reports whether the binding names two connections and a datasource that can be saved.
+func (b Binding) routed() bool {
 	return savedKey(b.Subject) && savedKey(b.Provider) && b.Subject != b.Provider &&
 		(b.Datasource == "" || savedID(b.Datasource, signals.MaxDatasourceIDBytes))
+}
+
+// underWay says that an addition of the pair has begun, so that a removal of it from here on is kept for it, and returns
+// what says that it has ended.
+func (s *Saved) underWay(pair pairOfConnections) func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.adding[pair]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.adding[pair]--; s.adding[pair] == 0 {
+			delete(s.adding, pair)
+			delete(s.removedAt, pair)
+		}
+	}
+}
+
+// holdsCredential reports whether a value reads as a credential, or is named for one, as a preview refuses them.
+func holdsCredential(values []BindingValue) bool {
+	return slices.ContainsFunc(values, func(v BindingValue) bool { return namedForCredential(v.Name) || looksSecret(v.Value) })
+}
+
+// sameRoute says whether the two bind one datasource of one connection to one other, whatever their values.
+func (b Binding) sameRoute(other Binding) bool {
+	return b.Subject == other.Subject && b.Provider == other.Provider && b.Datasource == other.Datasource
+}
+
+// same says whether the two are the binding that a person allowed.
+func (b Binding) same(other Binding) bool {
+	return b.sameRoute(other) && slices.Equal(b.Values, other.Values)
 }
 
 func (p Preference) valid() bool {
@@ -331,6 +402,7 @@ func (s *Saved) Bindings(subject access.Key) []Binding {
 	var out []Binding
 	for _, b := range s.set.bindings {
 		if b.Subject == subject {
+			b.Values = slices.Clone(b.Values)
 			out = append(out, b)
 		}
 	}
@@ -457,13 +529,15 @@ func (s *Saved) erasedSinceLocked(fence uint64, keys ...access.Key) bool {
 }
 
 // commit saves what change makes of the set and then has it serve. change answers false when there is nothing to do, and is asked again of the set as it is after the
-// save, which a removal may have changed. What was erased after the fence is not saved. The caller holds writing.
-func (s *Saved) commit(fence uint64, keys []access.Key, change func(routeSet) (routeSet, bool, error)) error {
+// save, which a removal may have changed. What was erased after the fence is not saved, nor is a change that a later request overtook (overtaken, which is asked
+// with mu held, and is nil for a change that nothing overtakes). The caller holds writing.
+func (s *Saved) commit(fence uint64, keys []access.Key, overtaken func() bool, change func(routeSet) (routeSet, bool, error)) error {
 	if err := s.flush(); err != nil {
 		return err
 	}
+	gone := func() bool { return s.erasedSinceLocked(fence, keys...) || (overtaken != nil && overtaken()) }
 	s.mu.RLock()
-	set, version, damaged, erased := s.set, s.version, s.damaged, s.erasedSinceLocked(fence, keys...)
+	set, version, damaged, erased := s.set, s.version, s.damaged, gone()
 	s.mu.RUnlock()
 	switch {
 	case damaged:
@@ -479,7 +553,7 @@ func (s *Saved) commit(fence uint64, keys []access.Key, change func(routeSet) (r
 		return err
 	}
 	s.mu.Lock()
-	erased = s.erasedSinceLocked(fence, keys...)
+	erased = gone()
 	if !erased {
 		unchanged := s.version == version
 		if !unchanged {
@@ -504,10 +578,35 @@ func (s *Saved) commit(fence uint64, keys []access.Key, change func(routeSet) (r
 	return nil
 }
 
-// holds reports whether the binding is saved, and otherwise whether there is room for it.
+// replaced says what of the saved bindings of its two connections a binding changes: the one of its own datasource, whose
+// place it takes, and, for the binding of one datasource, the one of every datasource, which it narrows and so ends. The
+// others stay.
+func (s routeSet) replaced(binding Binding) (*Binding, *Binding, []Binding) {
+	var replaces, wide *Binding
+	var kept []Binding
+	for _, other := range s.bindings {
+		other.Values = slices.Clone(other.Values)
+		switch {
+		case other.Subject != binding.Subject || other.Provider != binding.Provider:
+		case binding.sameRoute(other):
+			replaces = &other
+		case other.Datasource == "" && binding.Datasource != "":
+			wide = &other
+		default:
+			kept = append(kept, other)
+		}
+	}
+	return replaces, wide, kept
+}
+
+// holds reports whether the binding is saved as it is asked for, and otherwise whether there is room for it.
 func (s routeSet) holds(binding Binding) (bool, error) {
-	if slices.Contains(s.bindings, binding) {
+	replaces, wide, _ := s.replaced(binding)
+	if wide == nil && slices.ContainsFunc(s.bindings, binding.same) {
 		return true, nil
+	}
+	if replaces != nil || wide != nil {
+		return false, nil
 	}
 	if len(s.bindings) >= MaxBindings || boundTo(s.bindings, binding.Subject) >= MaxBindingsPerConnection {
 		return false, NewError(ClassTooLarge)
@@ -521,13 +620,24 @@ func (s *Saved) add(fence uint64, binding Binding, still func() error) error {
 	if err := still(); err != nil {
 		return err
 	}
-	return s.commit(fence, []access.Key{binding.Subject, binding.Provider}, func(set routeSet) (routeSet, bool, error) {
+	pair := pairOfConnections{binding.Subject, binding.Provider}
+	removed := func() bool { return s.removedAt[pair] > fence }
+	return s.commit(fence, []access.Key{binding.Subject, binding.Provider}, removed, func(set routeSet) (routeSet, bool, error) {
 		held, err := set.holds(binding)
 		if held || err != nil {
 			return set, false, err
 		}
 		next := set.clone()
-		next.bindings = append(next.bindings, binding)
+		if binding.Datasource != "" {
+			next.bindings = slices.DeleteFunc(next.bindings, func(other Binding) bool {
+				return other.Datasource == "" && other.Subject == binding.Subject && other.Provider == binding.Provider
+			})
+		}
+		if at := slices.IndexFunc(next.bindings, binding.sameRoute); at >= 0 {
+			next.bindings[at] = binding
+		} else {
+			next.bindings = append(next.bindings, binding)
+		}
 		return next, true, nil
 	})
 }
@@ -539,7 +649,12 @@ func (s *Saved) remove(binding Binding) (bool, error) {
 	if s.damaged {
 		return false, NewError(ClassFailed)
 	}
-	at := slices.Index(s.set.bindings, binding)
+	// It takes its place in the order though the binding is not there yet: it may be being added.
+	if pair := (pairOfConnections{binding.Subject, binding.Provider}); s.adding[pair] != 0 {
+		s.erasures++
+		s.removedAt[pair] = s.erasures
+	}
+	at := slices.IndexFunc(s.set.bindings, binding.sameRoute)
 	if at < 0 {
 		return false, nil
 	}
@@ -558,7 +673,7 @@ func (s *Saved) prefer(fence uint64, preference Preference) error {
 	if !clearing {
 		keys = append(keys, preference.Source)
 	}
-	return s.commit(fence, keys, func(set routeSet) (routeSet, bool, error) {
+	return s.commit(fence, keys, nil, func(set routeSet) (routeSet, bool, error) {
 		at := slices.IndexFunc(set.preferences, preference.sameSignal)
 		switch {
 		case clearing && at < 0, !clearing && at >= 0 && set.preferences[at] == preference:
@@ -654,15 +769,20 @@ func (h *Hub) AddBinding(ctx context.Context, caller invocation.Principal, call 
 
 func (h *Hub) addBinding(ctx context.Context, caller invocation.Principal, call BindCall) error {
 	binding := call.Binding
+	// The hub's own copy, in the one order in which values are kept, shown and compared.
+	binding.Values = slices.Clone(binding.Values)
+	slices.SortFunc(binding.Values, func(a, b BindingValue) int { return strings.Compare(a.Name, b.Name) })
+	call.Binding = binding
 	// Taken before the caller is admitted: what is erased from here on is not saved.
 	var fence uint64
 	if h.saved != nil {
 		fence = h.saved.fence()
+		defer h.saved.underWay(pairOfConnections{binding.Subject, binding.Provider})()
 	}
 	if err := h.routesFor(caller, binding.Subject, binding.Provider); err != nil {
 		return err
 	}
-	if !binding.valid() || call.Names == nil || call.Current == nil {
+	if !binding.valid() || holdsCredential(binding.Values) || call.Names == nil || call.Current == nil {
 		return NewError(ClassInvalid)
 	}
 	// Nothing succeeds while the store is behind.
@@ -722,23 +842,46 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 	if err != nil {
 		return target, question, err
 	}
-	question.Binding = &BindingQuestion{About: about, Told: told}
+	set, _ := h.saved.current()
+	question.Binding = &BindingQuestion{About: about, Told: told, Values: slices.Clone(binding.Values), Replaces: nil, Wide: nil, Kept: nil, Names: nil}
+	question.Binding.Replaces, question.Binding.Wide, question.Binding.Kept = set.replaced(binding)
 	provider, found := h.providers.Provider(binding.Provider.Plugin)
 	if !found || provider == nil {
 		return target, question, NewError(ClassUnavailable)
 	}
 	target.provider = provider
+	settings, ok := provider.(signals.Configurer)
+	if ok {
+		target.settings = settings
+		if len(question.Binding.Kept) != 0 {
+			question.Binding.Names = h.datasourceNames(target)
+		}
+	}
 	if binding.Datasource == "" {
 		return target, question, nil
 	}
-	settings, ok := provider.(signals.Configurer)
 	if !ok {
 		return target, question, NewError(ClassUnsupported)
 	}
-	target.settings = settings
 	held, _, err := h.listed(target, binding.Datasource)
 	question.Datasource = held.Name
 	return target, question, err
+}
+
+// datasourceNames are the names of the provider's datasources by their ids, and none when its plugin cannot list them:
+// a question then says their ids alone.
+func (h *Hub) datasourceNames(target configTarget) map[string]string {
+	var ask signals.ConfigureRequest
+	ask.List = &signals.ListDatasources{}
+	response, err := h.lookUp(target, ask)
+	if err != nil {
+		return nil
+	}
+	names := make(map[string]string, len(response.List.Datasources))
+	for _, datasource := range response.List.Datasources {
+		names[datasource.ID] = datasource.Name
+	}
+	return names
 }
 
 // RemoveBinding removes a binding, which stops at once: the reads, watches and sessions of the subject's connection end. It asks no person, as it takes reach away, and
@@ -746,6 +889,9 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 func (h *Hub) RemoveBinding(_ context.Context, caller invocation.Principal, binding Binding) error {
 	if err := h.routesFor(caller, binding.Subject); err != nil {
 		return err
+	}
+	if !binding.routed() {
+		return NewError(ClassInvalid)
 	}
 	removed, err := h.saved.remove(binding)
 	if err != nil {

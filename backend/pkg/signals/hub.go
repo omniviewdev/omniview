@@ -45,7 +45,9 @@ type Hub struct {
 	policy      Policy
 	preferences Preferences
 	sources     func(access.Key) []access.Key
-	saved       *Saved
+	// bindings is saved when its bindings are the sources, and nil when the config says them.
+	bindings *Saved
+	saved    *Saved
 
 	// mu is the only lock. It guards admission, dispatch, retirement and both caches. Never call a port,
 	// provider or sink under it. Published catalogs and pair results are immutable, even after eviction.
@@ -97,8 +99,9 @@ func New(config Config) (*Hub, error) {
 		return nil, errors.New("signals: the hub needs a policy for who may read")
 	}
 	preferences, sources := config.Preferences, config.Sources
+	var bindings *Saved
 	if config.Saved != nil && sources == nil {
-		sources = config.Saved.Sources
+		bindings, sources = config.Saved, config.Saved.Sources
 	}
 	if config.Saved != nil && preferences == nil {
 		preferences = config.Saved
@@ -108,6 +111,7 @@ func New(config Config) (*Hub, error) {
 	}
 	h := new(Hub)
 	h.providers, h.policy, h.preferences, h.sources, h.saved = config.Providers, config.Policy, preferences, sources, config.Saved
+	h.bindings = bindings
 	h.readers = make(map[*reader]bool)
 	h.shares = make(map[principalKey]*share)
 	h.catalogs = make(map[access.Key]*description)

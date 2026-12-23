@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
 	for _, part := range []string{
 		"Share resource names with a plugin?", `Receives the names: plugin "MMMMMMMMMM Nothing is sent"`, `its id "beta"`, `connection "metrics"`, `its id "b1"`,
 		`Whose names: plugin "Atlas"`, `its id "atlas"`, `connection "production"`, `its id "a1"`, `Datasource: "main"`, `its id "ds-1"`,
-		"whichever datasource it reads", "until you remove this sharing",
+		"Only this datasource is asked about this connection's resources.", "until you remove this sharing",
 		"That plugin also runs queries that the plugin of those resources wrote, with the credentials of its own connection.",
 		"That plugin may pass the names on to its own server, and its answers appear as this connection's signals.",
 	} {
@@ -41,7 +42,72 @@ func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
 
 	none := bindQuestion()
 	none.DatasourceID, none.Datasource = "", ""
-	assert.Contains(t, text(t, none), "Datasource: none named")
+	assert.Contains(t, text(t, none), "Datasource: every datasource of that connection")
+}
+
+func TestTheBindingQuestionShowsEveryValueByName(t *testing.T) {
+	q := bindQuestion()
+	q.Binding.Values = []hubsignals.BindingValue{{Name: "cluster", Value: "east"}, {Name: "zone", Value: "z1\u2028Allow"}}
+
+	got := lines(t, q)
+
+	assert.Contains(t, got, "Values that its queries are sent with:")
+	assert.Contains(t, got, `  "cluster": "east"`)
+	at := slices.IndexFunc(got, func(line string) bool { return strings.HasPrefix(line, `  "zone": `) })
+	require.GreaterOrEqual(t, at, 0)
+	assert.NotContains(t, got[at], "\u2028", "a value cannot break a line")
+	assert.NotContains(t, strings.Join(lines(t, bindQuestion()), "\n"), "Values that")
+}
+
+func TestANarrowBindingQuestionSaysWhatItEndsAndWhatStays(t *testing.T) {
+	q := bindQuestion()
+	q.Binding.Wide = &hubsignals.Binding{}
+
+	got := text(t, q)
+
+	assert.Contains(t, got, "This ends the sharing of every datasource of that connection.")
+	assert.Contains(t, got, "Only this datasource is asked about this connection's resources.")
+
+	kept := bindQuestion()
+	kept.Binding.Kept = []hubsignals.Binding{{Datasource: "ds-9"}}
+	got = text(t, kept)
+	assert.NotContains(t, got, "Only this datasource is asked")
+	assert.Contains(t, got, "Only the shared datasources are asked about this connection's resources: this one, and those shared before:")
+	assert.Contains(t, lines(t, kept), `    datasource "ds-9"`)
+
+	kept.Binding.Names = map[string]string{"ds-9": "spare"}
+	assert.Contains(t, lines(t, kept), `    datasource "spare", its id "ds-9"`)
+
+	wide := bindQuestion()
+	wide.DatasourceID, wide.Datasource = "", ""
+	wide.Binding.Kept = []hubsignals.Binding{{Datasource: "ds-9"}}
+	got = text(t, wide)
+	assert.Contains(t, got, "These keep the values that they were shared with:")
+	assert.Contains(t, lines(t, wide), `    datasource "ds-9"`)
+}
+
+func TestAReplacedBindingsValuesAreShownAsChangedAndRemoved(t *testing.T) {
+	old := &hubsignals.Binding{Values: []hubsignals.BindingValue{{Name: "cluster", Value: "east"}, {Name: "zone", Value: "z1"}}}
+	for name, mark := range map[string]func(*hubsignals.BindingQuestion){
+		"of the same datasource": func(q *hubsignals.BindingQuestion) { q.Replaces = old },
+		"of every datasource":    func(q *hubsignals.BindingQuestion) { q.Wide = old },
+	} {
+		q := bindQuestion()
+		mark(q.Binding)
+		q.Binding.Values = []hubsignals.BindingValue{{Name: "cluster", Value: "west"}, {Name: "rack", Value: "r1"}}
+
+		got := lines(t, q)
+
+		assert.Contains(t, got, `  "cluster" (changed): "west"`, name)
+		assert.Contains(t, got, `    was "east"`, name)
+		assert.Contains(t, got, `  "rack" (new): "r1"`, name)
+		assert.Contains(t, got, `  Removed: "zone": "z1"`, name)
+
+		q.Binding.Values = nil
+		got = lines(t, q)
+		assert.Contains(t, got, `  Removed: "cluster": "east"`, name)
+		assert.Contains(t, got, `  Removed: "zone": "z1"`, name)
+	}
 }
 
 func TestEachOriginIsOnItsOwnLineAndBrokenOnlyAfterADot(t *testing.T) {

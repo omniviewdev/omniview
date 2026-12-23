@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	sentenceNamesTooLong = "The names of these connections are too long to show whole in a question, so nothing was bound."
+	sentenceNamesTooLong = "The names of these connections, or the values, are too long to show whole in a question, so nothing was bound."
 	sentenceNoSignals    = "This connection's plugin serves no signals, so sharing its names with another plugin would do nothing."
 )
 
@@ -25,6 +25,8 @@ type SavedConnection struct {
 type SavedBinding struct {
 	Provider   SavedConnection `json:"provider"`
 	Datasource string          `json:"datasource"`
+	// Values are what the person gave for the inputs of recipes.
+	Values []hub.BindingValue `json:"values"`
 }
 
 // BindingsAnswer is the bindings of a connection.
@@ -52,6 +54,8 @@ type bindingRequest struct {
 	About      connectionRequest `json:"about"`
 	Provider   connectionRequest `json:"provider"`
 	Datasource string            `json:"datasource"`
+	// Values are of AddBinding alone.
+	Values []hub.BindingValue `json:"values"`
 }
 
 type preferenceRequest struct {
@@ -67,7 +71,7 @@ func (c connectionRequest) key() access.Key {
 }
 
 func (b bindingRequest) binding() hub.Binding {
-	return hub.Binding{Subject: b.About.key(), Provider: b.Provider.key(), Datasource: b.Datasource}
+	return hub.Binding{Subject: b.About.key(), Provider: b.Provider.key(), Datasource: b.Datasource, Values: b.Values}
 }
 
 // admitted admits the window that calls, and then reads its request.
@@ -94,6 +98,7 @@ func (s *Service) ListBindings(ctx context.Context, request string) (*BindingsAn
 	for _, b := range bindings {
 		out.Bindings = append(out.Bindings, SavedBinding{
 			Provider: SavedConnection{PluginID: b.Provider.Plugin, Connection: b.Provider.Connection}, Datasource: b.Datasource,
+			Values: append([]hub.BindingValue{}, b.Values...),
 		})
 	}
 	return out, nil
