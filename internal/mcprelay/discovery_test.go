@@ -527,6 +527,8 @@ func TestABurstOfEveryKindOfSignalCostsOneMoreDiscovery(t *testing.T) {
 func TestAHiddenConnectionsChangeTellsNoSession(t *testing.T) {
 	f := newDiscoveryFixture(t)
 	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
+	// test has a decision of its own, so that the rule of prod does not stand for it while prod is not listed.
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "test", actions.AccessAllowed))
 	rediscover(f.relay)
 	told := make(chan string, 16)
 	session := f.connect(t, &mcp.ClientOptions{ToolListChangedHandler: func(_ context.Context, req *mcp.ToolListChangedRequest) {

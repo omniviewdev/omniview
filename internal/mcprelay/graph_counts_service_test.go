@@ -190,6 +190,8 @@ func TestRelayGraphStatementAdmitsOnlyReadableConnectionsBeforeInfo(t *testing.T
 	h := hostHarness(t, family, nil, func(options *Options) { options.Authority = a })
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", actions.AccessBlocked))
+	// The person allows the other one: a connection that no read listed would answer as c1 does.
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "unknown", actions.AccessAllowed))
 	rediscover(h.relay)
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)

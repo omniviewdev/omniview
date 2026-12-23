@@ -126,6 +126,7 @@ func TestValidateRejectsBadValues(t *testing.T) {
 
 func TestConnectionPolicyLayering(t *testing.T) {
 	cfg := DefaultConfig("tok")
+	cfg.ids = viewOf(map[string][]string{"kubernetes": {"prod", "test", "staging"}})
 	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetReadOnly))
 	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "test"}, actions.PresetAll))
 
