@@ -21,6 +21,7 @@ function instead(name: string): string {
     ? 'Import "@omniviewdev/runtime/ui/v2" instead.'
     : 'The host shares no name for it: remove the import.';
 }
+
 const packageName = (source: string): string => source.split('/', source.startsWith('@') ? 2 : 1).join('/');
 const fileOf = (id: string): string => id.split('?', 1)[0] ?? id;
 
