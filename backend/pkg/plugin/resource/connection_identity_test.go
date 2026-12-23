@@ -2,13 +2,45 @@ package resource
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
+
+// The relay reads the identities while a plugin's list is published: what the publication writes, the read locks.
+func TestIdentitiesAreReadWhileAListIsPublished(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "plugin", connectionOverlayTestProvider())
+	generation := ctrl.plugins["plugin"]
+	generation.features = resource.FeatureSet{Traits: []resource.Feature{resource.FeatureConnectionFormerIDs, resource.FeatureConnectionOverlay}}
+	generation.featuresReady = true
+	ctx := testInvocationContext()
+	listed := []types.Connection{profileTestConnection("alpha", "A")}
+	var working sync.WaitGroup
+	working.Go(func() {
+		for range 500 {
+			ctrl.profilesMu.Lock()
+			err := ctrl.publishProfileConnections(ctx, "plugin", generation, listed, listed)
+			ctrl.profilesMu.Unlock()
+			if !assert.NoError(t, err) {
+				return
+			}
+		}
+	})
+	working.Go(func() {
+		// Without the admission of the call, whose own locks would order the two by chance.
+		for range 500 {
+			ctrl.heldIdentities()
+		}
+	})
+	working.Wait()
+}
 
 // The plugin lists each connection under a new id with the one it had; the host holds an override kept under the old id and a
 // profile a person added. Only what the plugin lists itself has a claim, also after the plugin changes its list by itself.
@@ -52,7 +84,7 @@ func TestOnlyWhatAPluginListsItselfClaimsAFormerID(t *testing.T) {
 	}
 	require.Equal(t, map[string]ConnectionIdentity{
 		"alpha": {ID: "alpha", Stated: true},
-		"mine":  {ID: "mine", Added: true},
+		"mine":  {ID: "mine", Added: true, Manual: true},
 	}, identities())
 
 	// The plugin renames its connection and its watched list says so: the host asked it for that list only.
@@ -65,7 +97,22 @@ func TestOnlyWhatAPluginListsItselfClaimsAFormerID(t *testing.T) {
 	require.Equal(t, map[string]ConnectionIdentity{
 		"alpha-1111111111": {ID: "alpha-1111111111", Stated: true, FormerIDs: []string{"alpha"}},
 		"alpha":            {ID: "alpha", Added: true},
-		"mine":             {ID: "mine", Added: true},
+		"mine":             {ID: "mine", Added: true, Manual: true},
+	}, identities())
+
+	// The plugin lists, and cannot say what of it is its own: nothing is, and every connection keeps its claim.
+	listed := native
+	provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return listed, nil }
+	// A list that comes with the error is no list: it claims nothing either.
+	provider.NativeConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+		return listed, errors.New("the sources cannot be read")
+	}
+	_, err = ctrl.refreshWatchedConnections(ctx, "plugin", provider, generation)
+	require.NoError(t, err)
+	require.Equal(t, map[string]ConnectionIdentity{
+		"alpha-1111111111": {ID: "alpha-1111111111", Added: true, FormerIDs: []string{"alpha"}},
+		"alpha":            {ID: "alpha", Added: true},
+		"mine":             {ID: "mine", Added: true, Manual: true},
 	}, identities())
 
 	// A plugin that states nothing claims nothing and has nothing added to tell apart.

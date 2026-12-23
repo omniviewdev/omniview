@@ -104,7 +104,7 @@ func TestABlockedConnectionStaysBlockedWhenItIsListedUnderANewID(t *testing.T) {
 	r.list(t, "alpha-1111111111")
 	require.NotContains(t, toolNames(t, session), "widgets_inspect", "no connection is left that the tool may run on")
 
-	r.access(t, "widgets", "", "alpha-1111111111", actions.AccessInherit)
+	require.Error(t, r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "alpha-1111111111", actions.AccessInherit))
 	require.False(t, graphReadable(r.relay, "widgets", "alpha-1111111111"), "Default does not lift an inherited block")
 }
 

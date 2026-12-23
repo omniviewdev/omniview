@@ -46,6 +46,9 @@ type Policy struct {
 type ConnectionPolicy struct {
 	Access string `json:"access"`
 	Policy
+	// AllowedOver are the former ids of the connection whose rows were blocked when the person allowed it (idView). A block of
+	// a former id that is not among them wins over the allowance until the person chooses again.
+	AllowedOver []string `json:"allowedOver,omitempty"`
 }
 
 // UserPreset is a user-saved set of enabled MCP tool names.
@@ -628,7 +631,8 @@ func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
 
 // scopeAccess is the person's access decision of one connection. A connection that a plugin borrows is reached only on the person's
 // explicit allowance under its owner: no default, and no row saved before borrowed connections were decided for their owner, stands
-// for it. A plugin's own connection is as its row says; where that says nothing, a block that it inherits comes before the default.
+// for it. A plugin's own connection is as its row says; where that says nothing, a block that it inherits comes before the default,
+// and an allowance does not stand against a former id blocked since it was given.
 func (c *Config) scopeAccess(scope Scope) bool {
 	policy := c.scopedPolicy(scope)
 	if scope.OwnerID != "" {
@@ -636,6 +640,9 @@ func (c *Config) scopeAccess(scope Scope) bool {
 	}
 	if policy.Access == actions.AccessInherit &&
 		c.anyInherited(scope, func(row ConnectionPolicy) bool { return row.Access == actions.AccessBlocked }) {
+		return false
+	}
+	if policy.Access == actions.AccessAllowed && c.blockedSince(scope, policy.AllowedOver) {
 		return false
 	}
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
@@ -657,11 +664,7 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 	carried := ConnectionPolicy{Access: actions.AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
 	carried.restrictAs(saved[scope.ConnectionID])
 	for _, old := range c.ids[scope.OwnerID][scope.ConnectionID].former {
-		// The row under an id that the borrowing plugin lists itself is that connection's.
-		held, own := c.ids[scope.PluginID][old]
-		if c.ids.standsFor(scope.OwnerID, old, scope.ConnectionID) && (!own || held.added) {
-			carried.restrictAs(saved[old])
-		}
+		carried.restrictAs(saved[old])
 	}
 	if carried.Access == actions.AccessInherit && carried.Preset == "" && len(carried.ToolOverrides) == 0 {
 		return nothing, false
@@ -956,8 +959,7 @@ func (c *Config) DeleteUserPreset(name string) error {
 }
 
 // SetConnectionAccess sets the access of one connection: a plugin's own when the scope names no owner, else one it borrows from
-// the owner. A plugin's own connection gets the same access under the former ids that it alone claims, so that the person's
-// choice reaches the row it inherits; a former id that has no row is given none for the default.
+// the owner.
 func (c *Config) SetConnectionAccess(scope Scope, access string) error {
 	switch access {
 	case actions.AccessInherit, actions.AccessAllowed, actions.AccessBlocked:
@@ -971,29 +973,14 @@ func (c *Config) SetConnectionAccess(scope Scope, access string) error {
 		return errors.New("scope needs both pluginID and connectionID")
 	}
 	policy := c.connectionRow(scope)
-	policy.Access = access
+	policy.Access, policy.AllowedOver = access, nil
+	if access == actions.AccessAllowed && scope.OwnerID == "" {
+		for _, old := range c.ids[scope.PluginID][scope.ConnectionID].former {
+			if c.blockedBy(scope.PluginID, old, scope.ConnectionID) {
+				policy.AllowedOver = append(policy.AllowedOver, old)
+			}
+		}
+	}
 	c.connectionPolicies(scope)[scope.ConnectionID] = policy
-	if scope.OwnerID != "" {
-		return nil
-	}
-	for _, old := range c.ids.writable(scope.PluginID, scope.ConnectionID) {
-		former := Scope{PluginID: scope.PluginID, OwnerID: "", ConnectionID: old}
-		if access == actions.AccessInherit && !c.hasRow(former) {
-			continue
-		}
-		row := c.connectionRow(former)
-		row.Access = access
-		c.connectionPolicies(former)[old] = row
-	}
 	return nil
-}
-
-// liftsBlock says whether next no longer blocks a plugin's own connection under an id that before blocked.
-func liftsBlock(before, next *Config, pluginID string) bool {
-	for id, row := range before.Connections[pluginID] {
-		if row.Access == actions.AccessBlocked && next.Connections[pluginID][id].Access != actions.AccessBlocked {
-			return true
-		}
-	}
-	return false
 }

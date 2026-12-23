@@ -13,17 +13,22 @@ import (
 // after an update. So a saved row can restrict a connection that it is not saved under (standsFor). An inherited row only takes
 // away, and what the person sets on a connection itself wins over it (policy.go). No row is moved or removed.
 //
-// A plugin that states the former ids of its connections says which rows are a connection's: those of the ids it had. What is
-// closed of such a connection is also written under its own id, and, where it alone claims a former id, under that one
-// (closedRows), so that a block holds when the claim goes and for a host that knows nothing of former ids. Of a plugin that
-// states none, the host cannot tell a new id from a new connection, so a saved row of an id that is not listed restricts every
-// listed connection of the plugin. A connection that is not listed is restricted by every other saved row of its plugin.
+// A plugin that states the former ids of its connections says which rows are a connection's: those of the ids it had, also one
+// that is listed now, since inheriting only takes away. What is closed of such a connection is also written under its own id,
+// and, where it alone claims a former id that is not listed, under that one (closedRows), so that a block holds when the claim
+// goes and for a host that knows nothing of former ids. Nothing else is ever written to a former id: a connection can drop out
+// of the list for a moment while another claims its id. Of a plugin that states none, the host cannot tell a new id from a new
+// connection, so a saved row of an id that is not listed restricts every listed connection of the plugin. A connection that is
+// not listed is restricted by every other saved row of its plugin.
 
 // listedID is a listed connection as the view holds it.
 type listedID struct {
 	// stated says that former holds every id the connection had; added that the host's profiles list it, not its plugin.
 	stated, added bool
 	former        []string
+	// others are the ids that the listed connections claim, held for a connection that a person added: a row of one is the
+	// claimer's, not an unmatched one.
+	others map[string]bool
 }
 
 // idView is the connections that each plugin lists, as the relay last read them. It is never saved, and never changed: the
@@ -34,16 +39,28 @@ func viewOf(listed map[string][]resource.ConnectionIdentity) idView {
 	view := make(idView, len(listed))
 	for pluginID, connections := range listed {
 		ids := make(map[string]listedID, len(connections))
+		claimed := map[string]bool{}
 		for _, connection := range connections {
-			ids[connection.ID] = listedID{stated: connection.Stated, added: connection.Added, former: connection.FormerIDs}
+			for _, old := range connection.FormerIDs {
+				claimed[old] = true
+			}
+		}
+		for _, connection := range connections {
+			held := listedID{stated: connection.Stated, added: connection.Added, former: connection.FormerIDs, others: nil}
+			if connection.Manual {
+				held.others = claimed
+			}
+			ids[connection.ID] = held
 		}
 		view[pluginID] = ids
 	}
 	return view
 }
 
-// standsFor says whether the row saved under row restricts connection of pluginID besides the connection's own row. A claim is
-// the plugin's word, so it never reaches the row of a connection that the plugin lists itself.
+// standsFor says whether the row saved under row restricts connection of pluginID besides the connection's own row. A
+// connection that is not stated, because the plugin does not list it itself or cannot say now that it does, inherits the rows
+// of the ids that are not listed, and those that it claims of the other connections of that kind. One that a person added
+// inherits none that a listed connection claims.
 func (v idView) standsFor(pluginID, row, connection string) bool {
 	if row == connection {
 		return false
@@ -51,15 +68,21 @@ func (v idView) standsFor(pluginID, row, connection string) bool {
 	asked, listed := v[pluginID][connection]
 	holder, rowListed := v[pluginID][row]
 	if listed && asked.stated {
-		return (!rowListed || holder.added) && slices.Contains(asked.former, row)
+		return slices.Contains(asked.former, row)
 	}
-	return !listed || !rowListed
+	if asked.others[row] {
+		return false
+	}
+	return !listed || !rowListed || (holder.added && slices.Contains(asked.former, row))
 }
 
-// writable are the former ids of connection under which what is decided of it is written too: those that it alone claims and
-// that no listed connection has.
+// writable are the former ids of connection under which what is closed of it is written too: those that it alone claims and
+// that no listed connection has. Only what its plugin states writes.
 func (v idView) writable(pluginID, connection string) []string {
 	ids := v[pluginID]
+	if !ids[connection].stated {
+		return nil
+	}
 	var former []string
 	for _, old := range ids[connection].former {
 		if _, listed := ids[old]; listed || old == "" {
@@ -120,6 +143,19 @@ func (c *Config) viewAlters(ids idView) bool {
 	return false
 }
 
+// blockedBy says whether the row saved under old is a block that connection of pluginID inherits.
+func (c *Config) blockedBy(pluginID, old, connection string) bool {
+	return c.Connections[pluginID][old].Access == actions.AccessBlocked && c.ids.standsFor(pluginID, old, connection)
+}
+
+// blockedSince says whether a former id of the connection of scope is blocked that was not when the person allowed it: one
+// that is not in allowedOver.
+func (c *Config) blockedSince(scope Scope, allowedOver []string) bool {
+	return slices.ContainsFunc(c.ids[scope.PluginID][scope.ConnectionID].former, func(old string) bool {
+		return c.blockedBy(scope.PluginID, old, scope.ConnectionID) && !slices.Contains(allowedOver, old)
+	})
+}
+
 // restrictedBy says whether the row saved under row takes anything from connection of pluginID by inheritance.
 func (c *Config) restrictedBy(pluginID, row, connection string) bool {
 	return c.Connections[pluginID][row].restricts() && c.ids.standsFor(pluginID, row, connection)
@@ -142,10 +178,9 @@ func (c *Config) narrowsAny(after *Config) bool {
 // closedRows are the rows to write so that a connection that is blocked, or has the preset none, stays so under every id it
 // has: under its own id where it inherits that and sets nothing itself, and under the former ids that it alone claims. Only
 // those two values are written, which nothing is narrower than, and only for the plugins that state former ids, whose claims
-// are exact. former says that a row of a former id is among them, which restricts whatever else it stands for.
-func (c *Config) closedRows() (map[Scope]ConnectionPolicy, bool) {
+// are exact.
+func (c *Config) closedRows() map[Scope]ConnectionPolicy {
 	var rows map[Scope]ConnectionPolicy
-	former := false
 	put := func(scope Scope, row ConnectionPolicy) {
 		if rows == nil {
 			rows = map[Scope]ConnectionPolicy{}
@@ -157,24 +192,26 @@ func (c *Config) closedRows() (map[Scope]ConnectionPolicy, bool) {
 			continue
 		}
 		for id, listed := range connections {
-			if len(listed.former) == 0 {
-				continue
-			}
-			scope := Scope{PluginID: pluginID, OwnerID: "", ConnectionID: id}
-			own, changed := c.closedByInheritance(scope)
-			if changed {
-				put(scope, own)
-			}
-			for _, old := range c.ids.writable(pluginID, id) {
-				to := Scope{PluginID: pluginID, OwnerID: "", ConnectionID: old}
-				if row, closed := c.connectionRow(to).closedAs(own); closed {
-					put(to, row)
-					former = true
-				}
+			if listed.stated && len(listed.former) != 0 {
+				c.closedUnder(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: id}, put)
 			}
 		}
 	}
-	return rows, former
+	return rows
+}
+
+// closedUnder puts the rows of one stated connection that closedRows writes.
+func (c *Config) closedUnder(scope Scope, put func(Scope, ConnectionPolicy)) {
+	own, changed := c.closedByInheritance(scope)
+	if changed {
+		put(scope, own)
+	}
+	for _, old := range c.ids.writable(scope.PluginID, scope.ConnectionID) {
+		to := Scope{PluginID: scope.PluginID, OwnerID: "", ConnectionID: old}
+		if row, closed := c.connectionRow(to).closedAs(own); closed {
+			put(to, row)
+		}
+	}
 }
 
 // closedByInheritance is the row of a listed connection with the block and the preset none that it inherits and sets nothing
@@ -182,9 +219,6 @@ func (c *Config) closedRows() (map[Scope]ConnectionPolicy, bool) {
 func (c *Config) closedByInheritance(scope Scope) (ConnectionPolicy, bool) {
 	own, changed := c.connectionRow(scope), false
 	for _, old := range c.ids[scope.PluginID][scope.ConnectionID].former {
-		if !c.ids.standsFor(scope.PluginID, old, scope.ConnectionID) {
-			continue
-		}
 		row := c.Connections[scope.PluginID][old]
 		if row.Access == actions.AccessBlocked && own.Access == actions.AccessInherit {
 			own.Access, changed = actions.AccessBlocked, true
@@ -196,14 +230,33 @@ func (c *Config) closedByInheritance(scope Scope) (ConnectionPolicy, bool) {
 	return own, changed
 }
 
-// closedAs is p closed wherever other is, and whether that adds to it.
+// closedAs is p closed wherever other is, and whether that adds to it. Under the preset none no tool stays turned on: the
+// earlier release reads an enabled tool over the preset. p's overrides are copied before one is changed.
 func (p ConnectionPolicy) closedAs(other ConnectionPolicy) (ConnectionPolicy, bool) {
 	changed := false
 	if other.Access == actions.AccessBlocked && p.Access != actions.AccessBlocked {
 		p.Access, changed = actions.AccessBlocked, true
 	}
-	if other.Preset == actions.PresetNone && p.Preset != actions.PresetNone {
+	if other.Preset != actions.PresetNone {
+		return p, changed
+	}
+	if p.Preset != actions.PresetNone {
 		p.Preset, changed = actions.PresetNone, true
+	}
+	overrides, copied := p.ToolOverrides, false
+	for name, override := range overrides {
+		if override.Enabled == nil || !*override.Enabled {
+			continue
+		}
+		if !copied {
+			p.ToolOverrides, copied, changed = cloneOverrides(overrides), true, true
+		}
+		override.Enabled = nil
+		if override.empty() {
+			delete(p.ToolOverrides, name)
+		} else {
+			p.ToolOverrides[name] = override
+		}
 	}
 	return p, changed
 }
@@ -215,19 +268,15 @@ func (c *Config) putRows(rows map[Scope]ConnectionPolicy) {
 }
 
 // takeView makes ids the view that the policy decides by, and keeps under every id what is closed (closedRows). It is no new
-// revision of the policy for the calls that run: only those whose own answer it changes end (Authority.relist). A settings
-// question is withdrawn only when rows were written, which its answer would otherwise save over. A save that fails leaves the
-// rows in force in memory, which only restricts, and the relay owes the save until one succeeds.
+// revision of the policy for the calls that run: only those whose own answer it changes end (Authority.narrow), before
+// anything is saved. A settings question is withdrawn only when rows were written, which its answer would otherwise save over.
+// A save that fails leaves the rows in force in memory, which only restricts, and the relay owes the save until one succeeds.
 func (r *Relay) takeView(ids idView) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	next := r.cfg
 	next.ids = ids
-	var rows map[Scope]ConnectionPolicy
-	former := false
-	if r.loaded {
-		rows, former = next.closedRows()
-	}
+	rows := next.closedRows()
 	if len(rows) > 0 {
 		next = next.clone()
 		next.putRows(rows)
@@ -237,6 +286,13 @@ func (r *Relay) takeView(ids idView) {
 			r.settingsCtx, r.settingsCancel = nil, nil
 		}
 	}
+	altered := len(rows) > 0 || r.cfg.viewAlters(ids)
+	r.cfg = next
+	if altered {
+		r.authority.narrow(next)
+	} else {
+		r.authority.relist(ids)
+	}
 	if len(rows) > 0 || r.viewUnsaved {
 		err := r.save(next)
 		r.viewUnsaved = err != nil
@@ -244,14 +300,9 @@ func (r *Relay) takeView(ids idView) {
 			r.log.Warnw(context.Background(), "mcp relay: could not save the rules kept for connections", "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}
-	altered := former || r.cfg.viewAlters(ids)
-	r.cfg = next
-	if len(rows) == 0 && !altered {
-		r.authority.relist(ids)
-		return
+	if altered {
+		r.emit(EventConfigChanged, "")
 	}
-	r.authority.narrow(next)
-	r.emit(EventConfigChanged, "")
 }
 
 // relist takes a view that alters no answer (Relay.takeView).
@@ -280,8 +331,8 @@ func (a *Authority) narrow(next Config) {
 }
 
 // narrowedLocked says whether the answer of the call c, admitted under before, is now another: its tool is no longer allowed
-// on its connection, or must be confirmed and was admitted as one that need not be. A read of a provider's content, and a tool
-// that reads the graph, may have read of any connection, so it ends when any listed connection has lost something.
+// on its connection, or must be confirmed and did not have to be. A read of a provider's content, the list of the connections
+// and a tool that reads the graph may answer of any connection, so they end when any listed connection has lost something.
 func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 	if c.read != nil {
 		return before.narrowsAny(&a.cfg)
@@ -289,15 +340,9 @@ func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 	if !a.allowedLocked(c) {
 		return true
 	}
-	if len(c.tool.nativeOperations) > 0 && before.narrowsAny(&a.cfg) {
+	// The list of the connections and a tool that reads the graph answer for every connection.
+	if (c.tool.BuiltIn || len(c.tool.nativeOperations) > 0) && before.narrowsAny(&a.cfg) {
 		return true
 	}
-	if c.connection == "" || c.confirm {
-		return false
-	}
-	operation := c.tool
-	if c.resolved != nil {
-		operation = *c.resolved
-	}
-	return a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, operation)
+	return a.cfg.Confirm(c.tool.PluginID, c.connection, c.tool) && !before.Confirm(c.tool.PluginID, c.connection, c.tool)
 }

@@ -147,6 +147,7 @@ type fakeConnections struct {
 	// connections ("plugin/id") of theirs that the host's profiles added.
 	claiming map[string]bool
 	added    map[string]bool
+	manual   map[string]bool // the added ones that a person added
 }
 
 func (f *fakeConnections) ListConnectionIdentities(context.Context) (map[string][]resource.ConnectionIdentity, error) {
@@ -159,9 +160,9 @@ func (f *fakeConnections) identities(listed map[string][]sdktypes.Connection) ma
 	for pluginID, connections := range listed {
 		all[pluginID] = []resource.ConnectionIdentity{}
 		for _, connection := range connections {
-			identity := resource.ConnectionIdentity{ID: connection.ID, Added: f.added[pluginID+"/"+connection.ID]}
-			if f.claiming[pluginID] && !identity.Added {
-				identity.Stated, identity.FormerIDs = true, connection.FormerIDs
+			identity := resource.ConnectionIdentity{ID: connection.ID, Added: f.added[pluginID+"/"+connection.ID], Manual: f.manual[pluginID+"/"+connection.ID]}
+			if f.claiming[pluginID] {
+				identity.Stated, identity.FormerIDs = !identity.Added, connection.FormerIDs
 			}
 			all[pluginID] = append(all[pluginID], identity)
 		}

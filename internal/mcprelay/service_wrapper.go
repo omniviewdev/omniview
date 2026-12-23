@@ -548,6 +548,10 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 		if err := next.ApplyPreset(scope, name); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
+		none := func(row ConnectionPolicy) bool { return row.Preset == actions.PresetNone }
+		if name == "" && before.effectivePreset(scope) == actions.PresetNone && next.anyInherited(scope, none) {
+			return settingsWithoutConfirmation(errDefaultKeepsNone)
+		}
 		if !presetWidens(before.grantsInForce(), next.grantsInForce(), scope) && !inheritanceRemovesRestriction(before, scope, name) {
 			return settingsWithoutConfirmation(nil)
 		}
@@ -649,6 +653,13 @@ func (s *ServiceWrapper) borrowedScopeLabel(ctx context.Context, scope Scope) (s
 	return fmt.Sprintf("%s · %s (lent by %s)", r.shownPluginName(scope.PluginID), connection, r.shownPluginName(scope.OwnerID)), nil
 }
 
+// errDefaultKeepsBlock refuses the default on a connection that stays blocked under it, and errDefaultKeepsNone the default
+// preset on one that stays at None.
+var (
+	errDefaultKeepsBlock = errors.New("a saved block that this connection inherits stays under Default: choose Allowed to lift it")
+	errDefaultKeepsNone  = errors.New("a saved preset None that this connection inherits stays under the default preset: choose another preset to lift it")
+)
+
 // SetConnectionAccess sets the access of one connection of pluginID: its own when ownerID is empty, else the connection that it
 // borrows from ownerID. Every edit comes from the person's own native window, and a borrowed connection must be lent. The change
 // discovers the plugins' tools again: what a borrowing plugin lists follows the access.
@@ -664,11 +675,12 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 		}
 		old := before.scopedPolicy(scope).Access
 		grant := level == actions.AccessAllowed && old != actions.AccessAllowed
-		// A block can be the row of the connection, one that it inherits, or one under a former id that the choice is written to.
-		unblock := old == actions.AccessBlocked && level == actions.AccessInherit
-		if scope.OwnerID == "" {
-			unblock = liftsBlock(before, next, pluginID) || !before.scopeAccess(scope) && next.scopeAccess(scope)
+		blocked := func(row ConnectionPolicy) bool { return row.Access == actions.AccessBlocked }
+		if level == actions.AccessInherit && !before.scopeAccess(scope) && next.anyInherited(scope, blocked) {
+			// Saved, it would change no answer, and the control would seem to do nothing.
+			return settingsWithoutConfirmation(errDefaultKeepsBlock)
 		}
+		unblock := old == actions.AccessBlocked && level == actions.AccessInherit || !before.scopeAccess(scope) && next.scopeAccess(scope)
 		if !grant && !unblock {
 			return settingsWithoutConfirmation(nil)
 		}

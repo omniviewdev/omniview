@@ -19,13 +19,14 @@ import (
 )
 
 // identitiesOf reads connections as a test writes them: "now<before,older" is a connection its plugin lists with former ids,
-// "now" one with none, and "+now" one that the host's profiles added.
+// "now" one with none, "+now" one that the host keeps after the plugin stopped listing it, and "*now" one that a person added.
 func identitiesOf(specs ...string) []resource.ConnectionIdentity {
 	identities := make([]resource.ConnectionIdentity, len(specs))
 	for i, spec := range specs {
-		listed, added := strings.CutPrefix(spec, "+")
+		listed, kept := strings.CutPrefix(spec, "+")
+		listed, manual := strings.CutPrefix(listed, "*")
 		id, former, claims := strings.Cut(listed, "<")
-		identities[i] = resource.ConnectionIdentity{ID: id, Stated: !added, Added: added}
+		identities[i] = resource.ConnectionIdentity{ID: id, Stated: !kept && !manual, Added: kept || manual, Manual: manual}
 		if claims {
 			identities[i].FormerIDs = strings.Split(former, ",")
 		}
@@ -39,12 +40,13 @@ func (r renaming) claim(t *testing.T, specs ...string) {
 	settle(r.relay)
 	identities := identitiesOf(specs...)
 	connections := make([]sdktypes.Connection, len(identities))
-	added := map[string]bool{}
+	added, manual := map[string]bool{}, map[string]bool{}
 	for i, identity := range identities {
 		connections[i] = sdktypes.Connection{ID: identity.ID, Name: "Widgets " + identity.ID, FormerIDs: identity.FormerIDs}
 		added["widgets/"+identity.ID] = identity.Added
+		manual["widgets/"+identity.ID] = identity.Manual
 	}
-	r.hub.claiming, r.hub.added = map[string]bool{"widgets": true}, added
+	r.hub.claiming, r.hub.added, r.hub.manual = map[string]bool{"widgets": true}, added, manual
 	r.hub.connections["widgets"] = connections
 	r.lent["gadgets/widgets"] = connections
 	rediscover(r.relay)
@@ -55,6 +57,7 @@ type documentStore struct {
 	memoryStore
 	saves   atomic.Int32
 	failing atomic.Bool
+	onSave  func()
 }
 
 func (s *documentStore) SaveMCPRelayConfig(cfg any) error {
@@ -62,6 +65,9 @@ func (s *documentStore) SaveMCPRelayConfig(cfg any) error {
 		return errors.New("the document cannot be saved")
 	}
 	s.saves.Add(1)
+	if s.onSave != nil {
+		s.onSave()
+	}
 	return s.memoryStore.SaveMCPRelayConfig(cfg)
 }
 
@@ -88,6 +94,11 @@ func newClaiming(t *testing.T, configure func(*Options), ids ...string) (renamin
 	}, ids...)
 	require.NoError(t, r.service.SetGraphReads(r.settingsCtx, true))
 	return r, store
+}
+
+// allowedOver is a row that the person allowed while these former ids were blocked.
+func allowedOver(ids ...string) ConnectionPolicy {
+	return ConnectionPolicy{Access: actions.AccessAllowed, AllowedOver: ids}
 }
 
 // Which saved rows stand for a connection, one case for each row of H4's decision.
@@ -120,11 +131,19 @@ func TestWhichSavedRowsStandForAConnection(t *testing.T) {
 		"two claimers, the first":            {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("one<alpha", "two<alpha"), ask: "one", want: shut},
 		"two claimers, the second":           {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("one<alpha", "two<alpha"), ask: "two", want: shut},
 		"an allowance is not inherited":      {rows: map[string]ConnectionPolicy{"alpha": allowed}, listed: identitiesOf("now<alpha"), ask: "now", blockDefault: true, want: shut},
-		"the own row wins":                   {rows: map[string]ConnectionPolicy{"alpha": blocked, "now": allowed}, listed: identitiesOf("now<alpha"), ask: "now", want: open},
-		"a claim of a listed id":             {rows: map[string]ConnectionPolicy{"real": blocked}, listed: identitiesOf("evil<real", "real"), ask: "evil", want: open},
-		"the own id claimed":                 {rows: map[string]ConnectionPolicy{"now": allowed, "alpha": blocked}, listed: identitiesOf("now<now,alpha"), ask: "now", want: open},
+		"an allowance over the block":        {rows: map[string]ConnectionPolicy{"alpha": blocked, "now": allowedOver("alpha")}, listed: identitiesOf("now<alpha"), ask: "now", want: open},
+		"an allowance older than the block":  {rows: map[string]ConnectionPolicy{"alpha": blocked, "now": allowed}, listed: identitiesOf("now<alpha"), ask: "now", want: shut},
+		"an allowance over one of two":       {rows: map[string]ConnectionPolicy{"alpha": blocked, "older": blocked, "now": allowedOver("alpha")}, listed: identitiesOf("now<alpha,older"), ask: "now", want: shut},
+		"an allowance over an unmatched row": {rows: map[string]ConnectionPolicy{"gone": blocked, "now": allowed}, listed: []resource.ConnectionIdentity{{ID: "now"}}, ask: "now", want: open},
+		"a hand-added one beside a claimer":  {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("one<alpha", "*mine"), ask: "mine", want: open},
+		"a hand-added one, a row unclaimed":  {rows: map[string]ConnectionPolicy{"gone": blocked}, listed: identitiesOf("one<alpha", "*mine"), ask: "mine", want: shut},
+		"a kept override beside a claimer":   {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("one<alpha", "+old"), ask: "old", want: shut},
+		"a claim of a listed id":             {rows: map[string]ConnectionPolicy{"real": blocked}, listed: identitiesOf("evil<real", "real"), ask: "evil", want: shut},
+		"an added connection's claim":        {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("+one<alpha", "+alpha"), ask: "one", want: shut},
+		"a row an added one does not claim":  {rows: map[string]ConnectionPolicy{"real": blocked}, listed: identitiesOf("*mine", "real"), ask: "mine", want: open},
+		"the own id claimed":                 {rows: map[string]ConnectionPolicy{"now": allowedOver("alpha"), "alpha": blocked}, listed: identitiesOf("now<now,alpha"), ask: "now", want: open},
 		"an override kept under the old id":  {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("now<alpha", "+alpha"), ask: "now", want: shut},
-		"an added connection claims nothing": {rows: map[string]ConnectionPolicy{"gone": blocked}, listed: identitiesOf("now", "+mine"), ask: "mine", want: shut},
+		"an added connection claims nothing": {rows: map[string]ConnectionPolicy{"gone": blocked}, listed: identitiesOf("now", "*mine"), ask: "mine", want: shut},
 		"a renamed connection is new":        {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("renamed<renamed"), ask: "renamed", want: open},
 		"no trait, an unmatched rule":        {rows: map[string]ConnectionPolicy{"gone": blocked}, listed: []resource.ConnectionIdentity{{ID: "now"}}, ask: "now", want: shut},
 		"no trait, a listed rule":            {rows: map[string]ConnectionPolicy{"other": blocked}, listed: []resource.ConnectionIdentity{{ID: "now"}, {ID: "other"}}, ask: "now", want: open},
@@ -248,66 +267,122 @@ func TestTheUpgradeKeepsWhatWasSaved(t *testing.T) {
 	require.NotContains(t, rows, "beta-2222222222", "a preset that is not none is computed and never written")
 }
 
-// A block set after the update holds through a downgrade, and every access choice of the person's reaches the former row.
-func TestAnAccessChoiceIsWrittenUnderTheFormerID(t *testing.T) {
+// A block set after the update holds through a downgrade: it is written under the former id too. An allowance never is, so
+// the former id keeps what was closed, and Default on the new id closes it again.
+func TestABlockIsWrittenUnderTheFormerIDAndAnAllowanceIsNot(t *testing.T) {
 	r, store := newClaiming(t, nil, "alpha-1111111111")
 	r.claim(t, "alpha-1111111111<alpha")
 	require.Empty(t, store.saved(t), "no row, no write")
 
+	r.access(t, "widgets", "", "alpha-1111111111", actions.AccessAllowed)
+	require.NotContains(t, store.saved(t), "alpha", "an allowance makes no former row")
 	r.access(t, "widgets", "", "alpha-1111111111", actions.AccessBlocked)
 	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access)
 	r.access(t, "widgets", "", "alpha-1111111111", actions.AccessAllowed)
-	require.Equal(t, actions.AccessAllowed, store.saved(t)["alpha"].Access)
+	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access, "nor loosens one")
+	require.True(t, graphReadable(r.relay, "widgets", "alpha-1111111111"), "the new id's own row wins")
 	r.access(t, "widgets", "", "alpha-1111111111", actions.AccessInherit)
-	require.Equal(t, actions.AccessInherit, store.saved(t)["alpha"].Access)
-	rediscover(r.relay)
-	require.True(t, graphReadable(r.relay, "widgets", "alpha-1111111111"))
+	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access)
+	require.False(t, graphReadable(r.relay, "widgets", "alpha-1111111111"))
 }
 
-func TestDefaultOnAnInheritedBlockAsksAndTwoClaimersStayBlocked(t *testing.T) {
+// Default on an inherited block would change no answer, so it is refused with the reason, and asks nothing and writes nothing.
+func TestDefaultNeverLiftsAnInheritedBlock(t *testing.T) {
 	var asked []string
-	var allow atomic.Bool
 	approver := settingsApproverFunc(func(_ context.Context, request access.Confirmation) (bool, error) {
 		asked = append(asked, request.MCPName)
-		return allow.Load(), nil
+		return true, nil
 	})
-	allow.Store(true)
 	r, store := newClaiming(t, func(o *Options) { o.Broker = actions.NewBroker(approver) }, "alpha")
 	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
-	r.claim(t, "one<alpha")
-
-	asked, saves := nil, store.saves.Load()
-	allow.Store(false)
-	require.Error(t, r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "one", actions.AccessInherit))
+	for _, listed := range [][]string{{"one<alpha"}, {"one<alpha", "two<alpha"}} {
+		r.claim(t, listed...)
+		asked = nil
+		saves := store.saves.Load()
+		err := r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "one", actions.AccessInherit)
+		require.ErrorContains(t, err, "choose Allowed to lift it")
+		require.Empty(t, asked)
+		require.Equal(t, saves, store.saves.Load())
+	}
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
 	require.Equal(t, []string{"relay.settings.connection-access"}, asked)
-	require.Equal(t, saves, store.saves.Load(), "denied writes nothing")
-
-	allow.Store(true)
-	r.claim(t, "one<alpha", "two<alpha")
-	r.access(t, "widgets", "", "one", actions.AccessInherit)
-	rediscover(r.relay)
-	require.False(t, graphReadable(r.relay, "widgets", "one"))
+	require.True(t, graphReadable(r.relay, "widgets", "one"))
 	require.False(t, graphReadable(r.relay, "widgets", "two"))
-	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access, "no write while two claim it")
+	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access)
+}
 
-	r.claim(t, "one<alpha")
-	r.access(t, "widgets", "", "one", actions.AccessInherit)
-	require.True(t, graphReadable(r.relay, "widgets", "one"), "the sole claimer's choice reaches the rule")
+// A connection can drop out of the list for a moment while another claims its id. Nothing that is then chosen for the claimer
+// opens the connection when it returns: not with a rule of its own, and not under block-by-default, where it has none.
+func TestAChoiceOnAClaimerNeverOpensTheConnectionItClaims(t *testing.T) {
+	for name, blocked := range map[string]func(t *testing.T, r renaming){
+		"a blocked connection": func(t *testing.T, r renaming) {
+			t.Helper()
+			r.access(t, "widgets", "", "real", actions.AccessBlocked)
+		},
+		"block by default and no row": func(t *testing.T, r renaming) {
+			t.Helper()
+			require.NoError(t, r.service.SetBlockConnectionsByDefault(r.settingsCtx, true))
+		},
+	} {
+		for _, choice := range []string{actions.AccessAllowed, actions.AccessInherit} {
+			t.Run(name+" and "+accessLabel(choice), func(t *testing.T) {
+				r, _ := newClaiming(t, nil, "real")
+				blocked(t, r)
+				r.claim(t, "evil<real")
+				_ = r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "evil", actions.AccessAllowed)
+				_ = r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "evil", choice)
+				r.claim(t, "evil<real", "real")
+				require.False(t, graphReadable(r.relay, "widgets", "real"))
+			})
+		}
+	}
 }
 
 // A claim is the plugin's word: one that names the id of a listed connection never edits that connection's row.
 func TestAClaimOfAListedIDNeverWritesItsRow(t *testing.T) {
 	r, store := newClaiming(t, nil, "real")
-	r.access(t, "widgets", "", "real", actions.AccessBlocked)
+	r.access(t, "widgets", "", "real", actions.AccessAllowed)
 	r.claim(t, "evil<real", "real")
-	r.access(t, "widgets", "", "evil", actions.AccessAllowed)
-	require.Equal(t, actions.AccessBlocked, store.saved(t)["real"].Access)
-	require.False(t, graphReadable(r.relay, "widgets", "real"))
+	r.access(t, "widgets", "", "evil", actions.AccessBlocked)
+	require.Equal(t, actions.AccessAllowed, store.saved(t)["real"].Access)
+	require.True(t, graphReadable(r.relay, "widgets", "real"))
 }
 
-// The person decides about one claimer: a second one that is listed meanwhile would be allowed by the same write. This one has
-// an access of its own, so its arrival writes nothing, which would withdraw the question by itself.
-func TestASecondClaimerDuringAQuestionWithdrawsTheWrite(t *testing.T) {
+// When the plugin cannot say what it lists itself, its connections keep their claims, so that what was restricted under a
+// former id stays so, also where a kept override still lists that id.
+func TestAnAddedConnectionKeepsTheRestrictionsItClaims(t *testing.T) {
+	read := resourceGroupTools("widgets", "Widgets")
+	r, store := newClaiming(t, nil, "alpha")
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{}, actions.PresetAll))
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}, actions.PresetReadOnly))
+	saves := store.saves.Load()
+
+	r.claim(t, "+alpha-1111111111<alpha", "+alpha")
+
+	cfg := relaySettingsConfig(r.relay)
+	for _, tool := range read {
+		require.Equal(t, tool.ReadOnly, cfg.ConnectionEnabled("widgets", "alpha-1111111111", tool), tool.MCPName)
+	}
+	require.Equal(t, saves, store.saves.Load(), "only what the plugin lists itself writes")
+}
+
+// What a read takes away is gone from the policy in force before it is saved.
+func TestAReadRevokesBeforeItSaves(t *testing.T) {
+	r, store := newClaiming(t, nil, "now")
+	require.NoError(t, r.service.SetGraphReads(r.settingsCtx, true))
+	r.claim(t, "now", "gone")
+	r.access(t, "widgets", "", "gone", actions.AccessBlocked)
+	r.claim(t, "now")
+	require.True(t, graphReadable(r.relay, "widgets", "now"))
+	var reachedAtSave atomic.Bool
+	store.onSave = func() { reachedAtSave.Store(graphReadable(r.relay, "widgets", "now")) }
+	r.claim(t, "now<gone")
+	require.False(t, graphReadable(r.relay, "widgets", "now"))
+	require.False(t, reachedAtSave.Load())
+}
+
+// Allowing one claimer allows no other: a second one that is listed while the person decides stays blocked.
+func TestASecondClaimerDuringAQuestionStaysBlocked(t *testing.T) {
 	var r renaming
 	var during atomic.Bool
 	approver := settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
@@ -318,14 +393,14 @@ func TestASecondClaimerDuringAQuestionWithdrawsTheWrite(t *testing.T) {
 	})
 	var store *documentStore
 	r, store = newClaiming(t, func(o *Options) { o.Broker = actions.NewBroker(approver) }, "alpha")
-	r.claim(t, "one<alpha", "two")
-	r.access(t, "widgets", "", "two", actions.AccessAllowed)
-	r.claim(t, "alpha")
 	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
 	r.claim(t, "one<alpha")
 	during.Store(true)
+	// The arrival writes the block on the second claimer, which withdraws the question; asked again, it is allowed.
 	require.Error(t, r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "one", actions.AccessAllowed))
-	require.False(t, during.Load())
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
+	require.True(t, graphReadable(r.relay, "widgets", "one"))
+	require.False(t, graphReadable(r.relay, "widgets", "two"))
 	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access)
 }
 
@@ -337,28 +412,138 @@ func TestAPresetNoneIsWrittenUnderTheFormerIDAtOnce(t *testing.T) {
 	require.Equal(t, actions.PresetNone, store.saved(t)["alpha"].Preset)
 }
 
-// A document can hold an allowance of the new id beside a block of the old one, from before the host read claims. Default then
-// changes no answer for the connection, and still drops a block, so it asks.
-func TestAChoiceThatDropsABlockOfAFormerIDAsks(t *testing.T) {
+// The connection allowed on its new id is blocked again under the old one, as an earlier release of the app would do it. The
+// block wins until the person chooses again, which is asked, and the read writes nothing over their allowance.
+func TestABlockMadeAfterAnAllowanceWinsUntilThePersonChoosesAgain(t *testing.T) {
 	var asked []string
-	var deny atomic.Bool
 	approver := settingsApproverFunc(func(_ context.Context, request access.Confirmation) (bool, error) {
 		asked = append(asked, request.MCPName)
-		return !deny.Load(), nil
+		return true, nil
 	})
-	saved := DefaultConfig("saved-token")
-	saved.Connections["widgets"] = map[string]ConnectionPolicy{
-		"alpha": {Access: actions.AccessBlocked}, "one": {Access: actions.AccessAllowed},
-	}
-	document, err := json.Marshal(saved)
-	require.NoError(t, err)
-	store := &documentStore{memoryStore: memoryStore{data: document}}
-	r := newRenaming(t, func(o *Options) { o.Store, o.Broker = store, actions.NewBroker(approver) }, "one")
+	r, store := newClaiming(t, func(o *Options) { o.Broker = actions.NewBroker(approver) }, "alpha")
 	r.claim(t, "one<alpha")
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
+	r.claim(t, "alpha")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+
+	r.claim(t, "one<alpha")
+	require.False(t, graphReadable(r.relay, "widgets", "one"))
+	require.Equal(t, actions.AccessAllowed, store.saved(t)["one"].Access)
+
 	asked = nil
-	deny.Store(true)
-	require.Error(t, r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "one", actions.AccessInherit))
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
 	require.Equal(t, []string{"relay.settings.connection-access"}, asked)
+	require.True(t, graphReadable(r.relay, "widgets", "one"))
+	require.Equal(t, []string{"alpha"}, store.saved(t)["one"].AllowedOver)
+	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access)
+}
+
+// A block of the connection's own, with none behind it, asks before Default drops it, also where the default blocks as well.
+func TestDroppingAnOwnBlockAsks(t *testing.T) {
+	var asked []string
+	approver := settingsApproverFunc(func(_ context.Context, request access.Confirmation) (bool, error) {
+		asked = append(asked, request.MCPName)
+		return true, nil
+	})
+	r, _ := newClaiming(t, func(o *Options) { o.Broker = actions.NewBroker(approver) }, "alpha")
+	require.NoError(t, r.service.SetBlockConnectionsByDefault(r.settingsCtx, true))
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	asked = nil
+	r.access(t, "widgets", "", "alpha", actions.AccessInherit)
+	require.Equal(t, []string{"relay.settings.connection-access"}, asked)
+}
+
+// What the person set on the new id is not overwritten by what it inherits.
+func TestAReadWritesNoPresetOverTheConnectionsOwn(t *testing.T) {
+	r, store := newClaiming(t, nil, "alpha")
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}, actions.PresetNone))
+	r.claim(t, "one<alpha")
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "one"}, actions.PresetAll))
+	r.claim(t, "one<alpha")
+	require.Equal(t, actions.PresetAll, store.saved(t)["one"].Preset)
+}
+
+// The default preset over an inherited None would change nothing, and is refused with the reason.
+func TestTheDefaultPresetNeverLiftsAnInheritedNone(t *testing.T) {
+	r, store := newClaiming(t, nil, "alpha")
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}, actions.PresetNone))
+	r.claim(t, "one<alpha")
+	saves := store.saves.Load()
+	err := r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "one"}, "")
+	require.ErrorContains(t, err, "choose another preset to lift it")
+	require.Equal(t, saves, store.saves.Load())
+}
+
+// None set on the new id holds for a host that reads no claims: a tool turned on for the former id is not left on.
+func TestNoneOnTheNewIDTurnsOffWhatTheFormerRowHadOn(t *testing.T) {
+	for name, former := range map[string]string{"a row with no preset": "", "a row already none": actions.PresetNone} {
+		t.Run(name, func(t *testing.T) {
+			r, store := newClaiming(t, nil, "alpha")
+			alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+			if former != "" {
+				require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, former))
+			}
+			require.NoError(t, r.service.SetToolOverride(r.settingsCtx, alpha, "widgets_remove", ToolOverride{Enabled: new(true)}))
+			r.claim(t, "one<alpha")
+			require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "one"}, actions.PresetNone))
+
+			row := store.saved(t)["alpha"]
+			require.Equal(t, actions.PresetNone, row.Preset)
+			require.Nil(t, row.ToolOverrides["widgets_remove"].Enabled)
+		})
+	}
+}
+
+// A settings question is withdrawn when a read writes rows: the claim may be gone by the time it is answered, and the answer
+// would save the document as it was before them.
+func TestAReadThatWritesRowsWithdrawsAQuestion(t *testing.T) {
+	r, _ := newClaiming(t, nil, "alpha", "other")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	started, decide, withdrawn := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	r.relay.broker = actions.NewBroker(settingsApproverFunc(func(ctx context.Context, _ access.Confirmation) (bool, error) {
+		close(started)
+		<-ctx.Done()
+		close(withdrawn)
+		<-decide
+		return true, nil // An approval returned after the question was withdrawn cannot save.
+	}))
+	asked := make(chan error, 1)
+	go func() {
+		asked <- r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "other", actions.AccessAllowed)
+	}()
+	receiveRelay(t, started)
+	r.claim(t, "one<alpha", "other")
+	receiveRelay(t, withdrawn)
+	r.claim(t, "one", "other")
+	close(decide)
+	require.Error(t, receiveRelay(t, asked))
+	require.False(t, graphReadable(r.relay, "widgets", "one"))
+}
+
+// The rows can be written after the person approved and before the answer is saved, where nothing is left to withdraw: the
+// answer is stale all the same. The check that a loan still stands runs there.
+func TestRowsWrittenAfterAnApprovalMakeItStale(t *testing.T) {
+	r, _ := newClaiming(t, nil, "alpha", "other")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	var approved, during atomic.Bool
+	r.relay.broker = actions.NewBroker(settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
+		approved.Store(true)
+		return true, nil
+	}))
+	// The relay's discovery asks for the loans too: only the question's own asks act.
+	type asking struct{}
+	lent := r.relay.borrowedConnections
+	r.relay.borrowedConnections = func(ctx context.Context, consumer, owner string, started bool) ([]sdktypes.Connection, error) {
+		if ctx.Value(asking{}) != nil && approved.Load() && during.CompareAndSwap(false, true) {
+			r.claim(t, "one<alpha", "other")
+			r.claim(t, "one", "other")
+		}
+		return lent(ctx, consumer, owner, started)
+	}
+	settingsCtx := context.WithValue(r.settingsCtx, asking{}, true)
+	require.Error(t, r.service.SetConnectionAccess(settingsCtx, "gadgets", "widgets", "other", actions.AccessAllowed))
+	require.True(t, during.Load())
+	require.False(t, graphReadable(r.relay, "widgets", "one"))
 }
 
 // A list that gives a connection a rule requiring confirmation ends a running call that was admitted without one, and every
@@ -373,6 +558,9 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 	}}}
 	cfg.ids = listedAs(map[string][]string{"widgets": {"alpha", "beta"}})
 	require.True(t, cfg.ConnectionEnabled("widgets", "beta", tool))
+	list := listConnectionsInfo("widgets", "Widgets")
+	graph := tool
+	graph.MCPName, graph.Group, graph.nativeOperations = "widgets_graph", "", []string{"graph.read"}
 	for name, c := range map[string]struct {
 		next []string
 		ends bool
@@ -383,7 +571,7 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			authority := NewAuthority()
 			authority.UpdatePolicy(cfg)
-			authority.UpdateCatalog([]ToolInfo{tool})
+			authority.UpdateCatalog([]ToolInfo{tool, list, graph})
 			admit := func(call *authorityCall) context.Context {
 				ctx, cancel := context.WithCancel(t.Context())
 				t.Cleanup(cancel)
@@ -397,11 +585,15 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 			}
 			content := admit(&authorityCall{read: &readBinding{}})
 			call := admit(&authorityCall{tool: tool, connection: "beta"})
+			listing := admit(&authorityCall{tool: list})
+			reading := admit(&authorityCall{tool: graph})
 			next := cfg
 			next.ids = listedAs(map[string][]string{"widgets": c.next})
 			authority.narrow(next)
 			require.Equal(t, c.ends, call.Err() != nil, "the tool call")
 			require.Equal(t, c.ends, content.Err() != nil, "the content read")
+			require.Equal(t, c.ends, listing.Err() != nil, "the list of connections")
+			require.Equal(t, c.ends, reading.Err() != nil, "the tool that reads the graph")
 		})
 	}
 }
