@@ -1,3 +1,5 @@
+import { openHostPage } from '../../plugins/host/hostPages';
+import { credentialsPage } from '../credentials-page';
 import { credentialsClient } from '../credentials-page/service';
 import { createDataSourcesPage } from './DataSourcesPage';
 import { datasourcesClient } from './service';
@@ -7,4 +9,10 @@ import { datasourcesClient } from './service';
 export { createDataSourcesPage, DATA_SOURCES_PAGE, DATA_SOURCES_ROUTE } from './DataSourcesPage';
 export type { DataSourcesPageDeps } from './DataSourcesPage';
 
-export const dataSourcesPage = createDataSourcesPage({ client: datasourcesClient, credentials: credentialsClient });
+export const dataSourcesPage = createDataSourcesPage({
+  client: datasourcesClient,
+  credentials: credentialsClient,
+  openCredentials: (tabs) => {
+    openHostPage(tabs, credentialsPage, 'data-sources');
+  },
+});

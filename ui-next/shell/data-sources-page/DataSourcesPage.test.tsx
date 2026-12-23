@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { connection, createTwin, fakeConnections, filled, refusal, stored } from '../credentials-page/testing';
+import { bound, connection, createTwin, fakeConnections, filled, refusal, stored, type Twin } from '../credentials-page/testing';
 import { createDataSourcesPage } from './DataSourcesPage';
 import type { Datasource, DatasourcesClient, Form, Provider } from './types';
 
@@ -19,23 +19,23 @@ const FIXED: Provider = { pluginId: 'alpha', name: 'Alpha', connections: [{ conn
 function world(over: { saved?: Datasource[]; providers?: Provider[]; save?: () => Promise<void>; droppedValues?: number; name?: string } = {}) {
   let saved = over.saved ?? [];
   const calls: string[] = [];
-  const client: DatasourcesClient = {
+  const client = {
     providers: async () => over.providers ?? [over.name === undefined ? FIXED : { ...FIXED, name: over.name }],
-    settings: async () => FORM,
-    list: async () => {
+    settings: async (_target: { readonly plugin: string }) => FORM,
+    list: async (_target: { readonly plugin: string }) => {
       calls.push('list');
       return { datasources: saved, droppedValues: over.droppedValues ?? 0 };
     },
     save: vi.fn(async (_target, datasource: Datasource) => {
       calls.push('save');
       await over.save?.();
-      saved = [...saved, { ...datasource, id: 'ds-new' }];
+      saved = datasource.id === '' ? [...saved, { ...datasource, id: 'ds-new' }] : saved.map((each) => (each.id === datasource.id ? datasource : each));
     }),
     remove: vi.fn(async () => {
       saved = [];
     }),
-    test: vi.fn(async () => ({ ok: false, issues: [{ field: 'url', code: 'unreachable' }] })),
-  };
+    test: vi.fn(async (_target: unknown, _datasource: Datasource) => ({ ok: false, issues: [{ field: 'url', code: 'unreachable' }] })),
+  } satisfies DatasourcesClient;
   return { client, calls };
 }
 
@@ -54,6 +54,20 @@ async function open(client: DatasourcesClient, twin = createTwin(filled(Date.UTC
   await flush();
   return { view, twin };
 }
+
+/** A plugin `alpha` with one credential and one slot, `token`; bound to `target` where one is named. */
+function credentialWorld(plugin: string, target?: string, origins: string[] = []): Twin {
+  const at = '2026-11-20T08:00:00.000Z';
+  return createTwin({
+    ...filled(Date.UTC(2026, 9, 1)),
+    plugins: [{ id: plugin, name: plugin, running: true }],
+    credentials: { [plugin]: [stored({ id: 'cr-a', label: 'api token', type: 'core.bearer/v1', created: at, updated: at })] },
+    bindings: target === undefined ? {} : { [plugin]: [bound(target, 'token', 'cr-a')] },
+    declarations: { [plugin]: { reason: '', maxLabelBytes: 64, types: [], slots: [{ name: 'token', title: `API access ${origins.join('')}`.trim(), description: '', accepts: ['core.bearer/v1'] }] } },
+  });
+}
+
+const region = (name: RegExp) => within(screen.getByRole('region', { name }));
 
 const press = async (name: string | RegExp, within_ = screen as ReturnType<typeof within>) => {
   fireEvent.click(within_.getByRole('button', { name }));
@@ -172,6 +186,146 @@ describe('the Data sources page', () => {
     expect(view.baseElement.querySelector('input[type="password"]')).toBeNull();
     expect(view.baseElement).toHaveTextContent('2 values were left out for reading as secrets.');
     expect(sheet().getByRole('textbox', { name: 'URL' })).toHaveValue('https://a.example');
+  });
+
+  it('says which credential a data source has, and after a save that lost it, to bind it again', async () => {
+    const twin = credentialWorld('alpha', 'ds-1');
+    const { client } = world({ saved: [SAVED], save: async () => {
+      // The plugin forgets the token with the change of address, and no event says so.
+      twin.set({ bindings: {} });
+    } });
+    await open(client, twin);
+    expect(region(/Built in/).getByText('Credential: api token')).toBeVisible();
+
+    await press('Edit Main');
+    fireEvent.change(sheet().getByRole('textbox', { name: 'URL' }), { target: { value: 'https://b.example' } });
+    await press('Save', sheet());
+
+    expect(region(/Built in/).getByText('No credential')).toBeVisible();
+    expect(screen.getByRole('region', { name: /Built in/ })).toHaveTextContent('Bind the credential again.');
+  });
+
+  it('shows where the credential goes before it is bound, plain HTTP in words', async () => {
+    const { client } = world({ saved: [{ ...SAVED, settings: [{ name: 'url', value: 'http://metrics.example:9090/api' }] }] });
+    await open(client, credentialWorld('alpha'));
+    await press('Credential for Main');
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('Sent to http://metrics.example:9090 over plain HTTP: it is not encrypted on the way.');
+    // A built-in connection has nothing to restart.
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('next start');
+  });
+
+  it('names the connection that the credential is bound to, and that its other data sources get it too', async () => {
+    const { client } = world({ saved: [SAVED], providers: [{ pluginId: 'beta', name: 'Beta', connections: [] }] });
+    await open(client, credentialWorld('beta'));
+    await press('Credential for Main');
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('East');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Every data source on East that uses this slot gets the credential.');
+  });
+
+  it('says of values that are not saved that the credential is still to be tested, and of nothing bound that none is', async () => {
+    const { client } = world({ saved: [SAVED] });
+    let answer = { ok: true, issues: [] as Array<{ field: string; code: string }> };
+    client.test.mockImplementation(async () => answer);
+    await open(client, credentialWorld('alpha'));
+    await press('Add data source');
+    await fill('Mine', 'https://a.example');
+    await press('Test', sheet());
+    expect(screen.getByRole('dialog')).toHaveTextContent('The address answered. The credential is tested after you save and bind it.');
+    await press('Cancel', sheet());
+
+    answer = { ok: false, issues: [{ field: '', code: 'unauthorized' }] };
+    await press('Edit Main');
+    await press('Test', sheet());
+    expect(screen.getByRole('dialog')).toHaveTextContent('No credential is bound.');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('refused');
+  });
+
+  it('locks the fields while a call runs', async () => {
+    const { client } = world({ save: async () => new Promise<void>(() => undefined) });
+    await open(client);
+    await press('Add data source');
+    await fill('Mine', 'https://a.example');
+    await press('Save', sheet());
+
+    expect(sheet().getByRole('textbox', { name: 'URL' })).toBeDisabled();
+  });
+
+  it('hides a connection that takes no data source, and offers to try again one that could not be asked', async () => {
+    const { client } = world({ providers: [FIXED, { pluginId: 'beta', name: 'Beta', connections: [] }] });
+    let broken = true;
+    client.settings = async (target) => {
+      if (target.plugin === 'beta') {
+        throw refusal('omniview:signals/refused', 'UNSUPPORTED', 400, 'No.');
+      }
+
+      if (broken) {
+        throw refusal('omniview:signals/refused', 'UNAVAILABLE', 503, 'The plugin is not running.');
+      }
+
+      return FORM;
+    };
+
+    await open(client);
+
+    expect(screen.queryByRole('region', { name: /East/ })).toBeNull();
+    expect(screen.getByRole('region', { name: /Built in/ })).toHaveTextContent('The plugin is not running.');
+    broken = false;
+    await press('Try again', region(/Built in/));
+    expect(region(/Built in/).getByRole('button', { name: 'Add data source' })).toBeVisible();
+  });
+
+  it('tries the list again', async () => {
+    const { client } = world({ saved: [SAVED] });
+    const list = client.list;
+    let broken = true;
+    client.list = async (target) => {
+      if (broken) {
+        throw refusal('omniview:signals/refused', 'UNAVAILABLE', 503, 'The list was not read.');
+      }
+
+      return list(target);
+    };
+
+    await open(client);
+    broken = false;
+    await press('Try again');
+
+    expect(screen.getByRole('button', { name: 'Edit Main' })).toBeVisible();
+  });
+
+  it('goes on as an edit of the data source that a save of unknown outcome made', async () => {
+    const world_ = world({ save: async () => Promise.reject(refusal('omniview:signals/refused', 'UNAVAILABLE', 503, 'The plugin did not say whether it was saved.')) });
+    const saved: Datasource[] = [];
+    world_.client.list = async () => ({ datasources: saved, droppedValues: 0 });
+    const save = vi.fn(async (_target: unknown, datasource: Datasource) => {
+      if (saved.length === 0) {
+        saved.push({ ...datasource, id: 'ds-made' });
+        throw refusal('omniview:signals/refused', 'UNAVAILABLE', 503, 'The plugin did not say whether it was saved.');
+      }
+    });
+    world_.client.save = save;
+    await open(world_.client);
+    await press('Add data source');
+    await fill('Mine', 'https://a.example');
+    await press('Save', sheet());
+    await press('Save', sheet());
+
+    expect(save.mock.calls.map(([, datasource]) => datasource.id)).toEqual(['', 'ds-made']);
+  });
+
+  it('tests a changed form as values, not by its id, and drops the result of before an edit', async () => {
+    const { client } = world({ saved: [SAVED] });
+    await open(client);
+    await press('Edit Main');
+    await press('Test', sheet());
+    expect(screen.getByRole('dialog')).toHaveTextContent('It could not be reached.');
+    fireEvent.change(sheet().getByRole('textbox', { name: 'URL' }), { target: { value: 'https://b.example' } });
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('It could not be reached.');
+    await press('Test', sheet());
+
+    expect(client.test.mock.calls.map(([, asked]) => asked.id)).toEqual(['ds-1', '']);
   });
 
   it('says what a test found at its field, and deletes only through the host', async () => {
