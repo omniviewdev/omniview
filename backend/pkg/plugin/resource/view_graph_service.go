@@ -60,6 +60,8 @@ type GraphViewArm struct {
 	mu        sync.Mutex
 	upstreams map[graphUpstreamKey]*graphUpstream
 	views     map[string]*graphView
+	// documents is the document that each window last opened a view from.
+	documents map[string]string
 }
 
 var _ viewdata.Arm = (*GraphViewArm)(nil)
@@ -111,7 +113,7 @@ func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 func newGraphViewArm(queries *GraphQueryService, delivery *viewdata.Delivery, taps graphNudgeTaps, now func() time.Time, after func(time.Duration, func()) func() bool) *GraphViewArm {
 	arm := &GraphViewArm{
 		queries: queries, delivery: delivery, taps: taps, now: now, after: after,
-		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView),
+		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView), documents: make(map[string]string),
 	}
 	if queries.ingest != nil {
 		queries.ingest.views.Store(arm)
@@ -187,7 +189,28 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	return a.attach(ctx, opener, key, b, verb, read, detail)
+	a.retireDocuments(opener.Principal().Owner(), reader.Document)
+	return a.attach(ctx, opener, key, b, verb, read, detail, reader.Document)
+}
+
+// retireDocuments closes the views that a window opened from another document than the one that asks now. A window that reloads tells the host nothing of what its old document held, and
+// keeps its owner.
+func (a *GraphViewArm) retireDocuments(owner, document string) {
+	if document == "" {
+		return
+	}
+	a.mu.Lock()
+	prior := a.documents[owner]
+	a.documents[owner] = document
+	a.mu.Unlock()
+	if prior == "" || prior == document {
+		return
+	}
+	for _, v := range a.viewsOf(owner) {
+		if v.up.document != document {
+			a.detach(v, false)
+		}
+	}
 }
 
 // graphBoundaryTarget is what the boundary is asked about for a target of a read: the resource, or the connection.
@@ -215,7 +238,7 @@ func (a *GraphViewArm) admitReader(ctx context.Context, targets []graphquery.Tar
 // together: the delivery counts them, and the view takes its place at publication, under the arm's lock, and gives it back once, when it leaves the arm (detach). A window that was retired
 // takes none, and a view that was published as its window was retired is detached again.
 func (a *GraphViewArm) attach(
-	ctx context.Context, opener invocation.Request, key viewdata.Key, b viewdata.GraphBinding, verb graphVerb, read graphRead, detail graphquery.Detail,
+	ctx context.Context, opener invocation.Request, key viewdata.Key, b viewdata.GraphBinding, verb graphVerb, read graphRead, detail graphquery.Detail, document string,
 ) (viewdata.Opened, error) {
 	owner := opener.Principal().Owner()
 	a.mu.Lock()
@@ -233,6 +256,7 @@ func (a *GraphViewArm) attach(
 	created := up == nil
 	if created {
 		up = newGraphUpstream(ctx, a, owner, key, b, verb, read, detail)
+		up.document = document
 		a.upstreams[upstream] = up
 	}
 	cursor := rand.Text()

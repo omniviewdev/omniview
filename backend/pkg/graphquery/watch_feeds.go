@@ -1136,7 +1136,12 @@ func (h *Hub) takeRuns(ctx context.Context, win *windowRead) (bool, error) {
 		return true, h.failedWindow(ctx, win, err)
 	}
 	page := &feed.out
-	runs, err := win.c.runChangesOf(ctx, page, win.next.detail, &out.Truncation)
+	// A page's feed is told nothing of a run, and so nothing of how much of one was left out.
+	truncation := &out.Truncation
+	if win.entry.changes.Recorded {
+		truncation = &Truncation{Truncated: false, Causes: nil}
+	}
+	runs, err := win.c.runChangesOf(ctx, page, win.next.detail, truncation)
 	if err != nil {
 		return false, err
 	}

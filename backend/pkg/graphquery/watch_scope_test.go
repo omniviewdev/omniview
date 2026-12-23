@@ -450,3 +450,27 @@ func TestScopeWithin(t *testing.T) {
 		assert.Equal(t, test.want, scopeWithin(test.scope, test.key), name)
 	}
 }
+
+// A page's feed of one resource is read when that resource, or a run that touched it, moved: an update of another member of its population wakes nobody, so no reader reads for it.
+func TestRecordedRootWatchSleepsThroughAnUnrelatedUpdate(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("root", "far")
+	rig.settle()
+	window, ctx := rig.window()
+	root := rig.rootOf("root", false)
+	root.Recorded = true
+	held := rig.watchRoot(window, ctx, root)
+	update := func(name, revision string) int {
+		rig.updatePod(name, revision)
+		rig.settle()
+		rig.advance(WatchInterval)
+		return len(rig.log.of(held.Token))
+	}
+	// The first commit of the population is where the watch learns where it stands.
+	woken := update("far", "2")
+	cursor := rig.next(window, ctx, held, held.Cursor).Cursor
+
+	assert.Equal(t, woken, update("far", "3"), "an unrelated update wakes nobody")
+	assert.Equal(t, woken+1, update("root", "2"), "an update of the resource wakes its watch")
+	require.NotEmpty(t, rig.next(window, ctx, held, cursor).Nodes)
+}

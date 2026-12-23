@@ -1,3 +1,4 @@
+import type { GraphPageChangesRequest } from '../ui/graphHost';
 import type { QueryScope, TypeActionTarget, Value } from '../resource/v2/domain';
 import type {
   GraphChanges, GraphChangesReadRequest, GraphCoverageRequest, GraphCoverageResult, GraphDiffRequest, GraphExplainRequest, GraphExplanation, GraphFindRequest, GraphHistoryInfo,
@@ -164,7 +165,7 @@ export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info' | '
  * What follows: `history` and `changes` (feeds: the first page, then each delta the history records, a run of an action included, told as a delta with no run in it) and `info` are followed and their state is `live`. `neighbourhood`, `find` and
  * `coverage` can depend on a live source and are snapshots: their state is not `live`, nothing wakes them, and they are read again when you call `refresh`. To keep one of those current, read it again (`ctx.graph`) when a feed or `info` that you bind moves.
  */
-export type PluginGraphBinding = { readonly [Read in PluginGraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: GraphRequests[Read] } }[PluginGraphRead];
+export type PluginGraphBinding = { readonly [Read in PluginGraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: Read extends 'changes' ? GraphPageChangesRequest : GraphRequests[Read] } }[PluginGraphRead];
 
 /**
  * What a feed holds: its first page, and each delta of the watch since, in the order the watch told them. A delta can repeat a change that the first page holds: a change is in the page when its instant is not after the page's `settled`. When the host

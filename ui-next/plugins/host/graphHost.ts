@@ -124,6 +124,14 @@ async function ended<Answer>(start: () => Cancellable<Answer>, options: GraphRea
   return promise;
 }
 
+/** Whether a request, or anything it names (a target, a connection), is of another plugin than the page's. */
+const namesAnother = (plugin: string, request: object): boolean =>
+  [request, ...Object.values(request).flatMap((value: unknown) => (Array.isArray(value) ? (value as unknown[]) : [value]))]
+    .some((value) => typeof value === 'object' && value !== null && 'pluginID' in value && value.pluginID !== plugin);
+
+/** What the host says of a request that names another plugin, said here before anything is asked: neither the authority's answer nor its time may tell whether what was named exists. */
+const refusal = (): Error => Object.assign(new Error('A page reads only the connections of its own plugin.'), { code: 'INVALID_REQUEST', title: 'Invalid request' });
+
 /** What `ctx.graph` is for one plugin. */
 function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: OpenGraph): GraphHostV1 {
   // The reads that name one resource are made with the authority that is current for its kind.
@@ -137,20 +145,29 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
     find: (request) => reads.find(plugin, request),
   }, authority);
 
+  // Every read is refused here for another plugin, and then made.
+  const own = async <Answer>(request: object, start: () => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> => {
+    if (namesAnother(plugin, request)) {
+      throw refusal();
+    }
+
+    return ended(start, options);
+  };
+
   return Object.freeze({
-    info: async (request, options) => ended(() => named.info(request), options),
-    neighbourhood: async (request, options) => ended(() => named.neighbourhood(request), options),
-    linked: async (request, options) => ended(() => reads.linked(plugin, request), options),
-    history: async (request, options) => ended(() => named.history(request), options),
-    changes: async (request, options) => ended(() => named.changes(request), options),
-    find: async (request, options) => ended(() => named.find(request), options),
-    path: async (request, options) => ended(() => reads.path(plugin, request), options),
-    diff: async (request, options) => ended(() => reads.diff(plugin, request), options),
-    explain: async (request, options) => ended(() => reads.explain(plugin, request), options),
-    dependents: async (request, options) => ended(() => reads.dependents(plugin, request), options),
-    coverage: async (request, options) => ended(() => named.coverage(request), options),
-    catalog: async (request, options) => ended(() => reads.catalog(plugin, request), options),
-    actionRuns: async (request, options) => ended(() => named.actionRuns(request), options),
+    info: async (request, options) => own(request, () => named.info(request), options),
+    neighbourhood: async (request, options) => own(request, () => named.neighbourhood(request), options),
+    linked: async (request, options) => own(request, () => reads.linked(plugin, request), options),
+    history: async (request, options) => own(request, () => named.history(request), options),
+    changes: async (request, options) => own(request, () => named.changes(request), options),
+    find: async (request, options) => own(request, () => named.find(request), options),
+    path: async (request, options) => own(request, () => reads.path(plugin, request), options),
+    diff: async (request, options) => own(request, () => reads.diff(plugin, request), options),
+    explain: async (request, options) => own(request, () => reads.explain(plugin, request), options),
+    dependents: async (request, options) => own(request, () => reads.dependents(plugin, request), options),
+    coverage: async (request, options) => own(request, () => named.coverage(request), options),
+    catalog: async (request, options) => own(request, () => reads.catalog(plugin, request), options),
+    actionRuns: async (request, options) => own(request, () => named.actionRuns(request), options),
     show: ({ target, at }: GraphShowRequestV1): GraphShowResultV1 => {
       const connection = target.route.connection;
       if (target.pluginID !== plugin || !isText(connection) || !isReference(target.reference)) {

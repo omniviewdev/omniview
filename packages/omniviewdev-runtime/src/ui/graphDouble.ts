@@ -1,10 +1,8 @@
 import type {
-  GraphActionRunsRequest,
   GraphActionRunsResult,
   GraphCatalogRequest,
   GraphCatalogResult,
   GraphChanges,
-  GraphChangesRequest,
   GraphCoverageRequest,
   GraphCoverageResult,
   GraphDependents,
@@ -24,7 +22,7 @@ import type {
   GraphPath,
   GraphPathRequest,
 } from '../resource/v2/graph-history';
-import type { GraphHostV1, GraphPageInfo, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
+import type { GraphHostV1, GraphPageActionRunsRequest, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
 
 // A stand-in for the graph handle (`ContextV1.graph`), for a plugin's tests of the views it draws from the graph. Every read it is asked waits for the test to answer it, so a test chooses the order of the answers, and sees what each read asked
 // and whether the view ended it. It holds nothing of a host: no history, no connection, no authority. What a view binds with `useBinding` is not the handle's: a test stands in for that hook itself.
@@ -41,7 +39,7 @@ export type GraphOperations = {
   readonly neighbourhood: { readonly request: GraphNeighbourhoodRequest; readonly answer: GraphNeighbourhood };
   readonly linked: { readonly request: GraphLinkedRequest; readonly answer: GraphLinked };
   readonly history: { readonly request: GraphHistoryRequest; readonly answer: GraphHistoryResult };
-  readonly changes: { readonly request: GraphChangesRequest; readonly answer: GraphChanges };
+  readonly changes: { readonly request: GraphPageChangesRequest; readonly answer: GraphChanges };
   readonly find: { readonly request: GraphFindRequest; readonly answer: GraphMatches };
   readonly path: { readonly request: GraphPathRequest; readonly answer: GraphPath };
   readonly diff: { readonly request: GraphDiffRequest; readonly answer: GraphChanges };
@@ -49,7 +47,7 @@ export type GraphOperations = {
   readonly dependents: { readonly request: GraphDependentsRequest; readonly answer: GraphDependents };
   readonly coverage: { readonly request: GraphCoverageRequest; readonly answer: GraphCoverageResult };
   readonly catalog: { readonly request: GraphCatalogRequest; readonly answer: GraphCatalogResult };
-  readonly actionRuns: { readonly request: GraphActionRunsRequest; readonly answer: GraphActionRunsResult };
+  readonly actionRuns: { readonly request: GraphPageActionRunsRequest; readonly answer: GraphActionRunsResult };
 };
 
 /** The reads of the handle, by name. */
@@ -92,24 +90,36 @@ export function createGraphDouble(show: (request: GraphShowRequestV1) => GraphSh
   function read<Operation extends GraphOperation>(operation: Operation) {
     return async (request: GraphOperations[Operation]['request'], options?: GraphReadOptionsV1): Promise<GraphOperations[Operation]['answer']> => {
       const signal = options?.signal;
+      let settled = false;
       // The executor form because this package's lib predates `Promise.withResolvers`.
       let resolve!: (answer: GraphOperations[Operation]['answer']) => void;
       let reject!: (error: unknown) => void;
       const promise = new Promise<GraphOperations[Operation]['answer']>((onValue, onError) => {
-        resolve = onValue;
-        reject = onError;
+        resolve = (answer) => {
+          settled = true;
+          onValue(answer);
+        };
+        reject = (error) => {
+          settled = true;
+          onError(error);
+        };
       });
       let aborted = false;
       const onAbort = (): void => {
+        if (settled) {
+          return;
+        }
+
         aborted = true;
         reject(cancellation());
       };
 
       // The entry is one object for every operation: the union of the entries is what `reads` hands out, and `readsOf` narrows it by `operation`. A promise takes its first settlement and no other.
-      made.push({ operation, request, answer: resolve, fail: reject, aborted: () => aborted } as unknown as GraphDoubleRead);
       if (signal?.aborted === true) {
+        // A read ended before it was made is not a read of the host.
         onAbort();
       } else {
+        made.push({ operation, request, answer: resolve, fail: reject, aborted: () => aborted } as unknown as GraphDoubleRead);
         signal?.addEventListener('abort', onAbort, { once: true });
       }
 

@@ -81,7 +81,7 @@ func narrowToPage(plugin string, read graphRead) (graphRead, error) {
 		r.page = true
 		return r, nil
 	case neighbourhoodRead:
-		r.request.Links = graphquery.LinksOff
+		r.request.Links, r.page = graphquery.LinksOff, true
 		return r, nil
 	case findRead:
 		if r.request.Identifier != "" {

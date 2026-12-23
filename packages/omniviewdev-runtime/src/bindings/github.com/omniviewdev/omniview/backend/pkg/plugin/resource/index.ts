@@ -53,7 +53,6 @@ export {
     GraphRefreshLinksRequest,
     GraphRefreshLinksResult,
     GraphRefreshOutcome,
-    GraphWatchRequest,
     HostConnectionMetadata,
     HostEnumerateRequest,
     HostGetRequest,

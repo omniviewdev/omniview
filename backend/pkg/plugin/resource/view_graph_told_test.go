@@ -34,7 +34,7 @@ func (r *graphArmRig) attachRead(reader *graphReader, read graphRead, detail gra
 	binding.Read, binding.Request = "find", []byte(`{}`)
 	key, err := viewdata.KeyOf(audience, binding, detail)
 	require.NoError(r.t, err)
-	opened, err := r.arm.attach(reader.ctx, opener, key, binding, graphVerb{operation: graphquery.OperationFind, decode: nil}, read, detail)
+	opened, err := r.arm.attach(reader.ctx, opener, key, binding, graphVerb{operation: graphquery.OperationFind, decode: nil}, read, detail, "")
 	require.NoError(r.t, err)
 	require.NoError(r.t, r.arm.Sync(reader.ctx, opened.ViewID))
 	synctest.Wait()

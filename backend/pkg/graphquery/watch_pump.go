@@ -630,8 +630,8 @@ func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool
 		case !e.interested():
 			// The mark goes before the entry is read, so that a commit that comes after the read marks it again and is not lost.
 			e.marked = false
-		case e.changes.Root == nil || e.principal.Kind() == invocation.KindPlugin || e.changes.Recorded:
-			// A node-only peek would miss runs touching the neighbourhood of a plugin, or of a page's feed.
+		case e.changes.Root == nil || e.principal.Kind() == invocation.KindPlugin:
+			// A node-only peek would miss runs touching the neighbourhood of a plugin.
 			// Let the pooled stream read intersect both feeds with the walk.
 			e.marked, e.last = false, now
 			r.touchLocked(e)
@@ -747,7 +747,29 @@ func (r *registry) peek(ctx context.Context, work *peekWork) peekDone {
 	}
 	// The page is dropped. What it says is that something changed, and a page that has more says it too.
 	changed := len(out.Nodes)+len(out.Links)+len(out.Keys) > 0 || out.Next != ""
+	// A page's feed is told of runs too, and a run can change nothing of the neighbourhood: one is looked for among what the walk holds.
+	if !changed && work.e.changes.Recorded {
+		if changed, err = r.ran(ctx, work, query); err != nil {
+			return peekDone{work: work, changed: false, settled: "", err: err}
+		}
+	}
 	return peekDone{work: work, changed: changed, settled: out.Settled, err: nil}
+}
+
+// ran says whether a run of an action touched the neighbourhood of the entry after what it last read, and says nothing of the run.
+func (r *registry) ran(ctx context.Context, work *peekWork, walk graphhistory.ChangesQuery) (bool, error) {
+	c := r.hub.begin(OperationWatch, work.e.principal, work.walk.Target, options{targets: nil, size: false, person: false, stubs: false, detail: DetailTrimmed, anchor: nil})
+	c.root, c.reach = work.root, work.reach
+	scope := c.changeScope(nil)
+	var page graphhistory.ChangesResult
+	if err := scope.prepare(ctx, &walk, &page, true); err != nil {
+		return false, err
+	}
+	feed, err := scope.runPage(ctx, graphhistory.PopulationActionRunsQuery{Populations: scope.runPopulations(), From: walk.From, To: "", Limit: 1, Cursor: "", Allow: walk.Allow}, 0)
+	if err != nil {
+		return false, err
+	}
+	return len(feed.out.Runs) != 0 || feed.out.Next != "", nil
 }
 
 // applyPeeksLocked puts what the reads said on the entries. A read that was made for a reach that the entry no longer has says nothing of it.

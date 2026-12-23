@@ -26,6 +26,15 @@ Every page has `ctx.graph`; `ctx.history` existed only where the window records 
 
 **Which reads follow and which are snapshots.** A page's binding of `history`, `changes` or `info` is followed: they read recorded state only, so they hold no live interest, and `history` and `changes` are feeds (`GraphFeed`: the first page, then each delta, a run of an action included, told with no run in it). A page's binding of `neighbourhood`, `find` or `coverage`, and every read of `ctx.graph`, is a snapshot. A tab or card over a neighbourhood that must stay current reads it again once for each move of a followed `info` or `changes`, never on a timer. A feed of `changes` names one resource.
 
+**What has no equivalent, and what else changed.**
+
+- `history.onChange` told of anything in the page's connection. There is no connection-wide follow: a page follows one resource (`changes` or `history` of it) or the connection's `info`. What changes elsewhere in the connection moves neither.
+- A feed whose request names its end (`to`) reads a fixed stretch: it is read once and is not followed.
+- A request of `info` is `{ pluginID, route }`, not a target; `history.info()` took none.
+- Whether a part is current is its binding's `state.freshness`: `live`, or `stale` while the host cannot tell it of changes (a snapshot, a watch refused, the events connection down until the view is built again).
+- The runtime's window follower and its names are gone from `@omniviewdev/runtime/api`: `graphHistoryFollower`, `createGraphHistoryFollower`, `GraphHistoryFollower`, `GraphHistorySignal`. So are `GraphQueryService.Watch`, `WatchNext` and `Unwatch`: a window's views watch the hub.
+- A page is told no fact of an edge, and `changes` and `actionRuns` name one resource.
+
 **What differs.** `ctx.graph` is served where the window records nothing as well, from the connection as it is now where the hub does that; the answer says what it was read from. A page is told no links between connections and no runs, as before.
 
 ## A linked read follows links
@@ -683,7 +692,7 @@ the delta with a call. No alias is left: every caller moved.
 
 ### For a window
 
-- The follower keeps its exported names (`graphHistoryFollower`, `createGraphHistoryFollower`, `GraphHistoryFollower`, `GraphHistorySignal`) and the three flags, so `ctx.history.onChange` and `onLive` do not
+- The follower kept its exported names until G8 PR 5b removed it (`graphHistoryFollower`, `createGraphHistoryFollower`, `GraphHistoryFollower`, `GraphHistorySignal`) and the three flags, so `ctx.history.onChange` and `onLive` do not
   move. `GraphHistoryFollowerStats.interests` is `watches`, and `GraphHistoryFollowerDeps` takes `watch`, `unwatch`, `next` and `listen` in place of `subscribe` and `unsubscribe`.
 - A page that is shown again, or whose events connection came back, reads its watches with `WatchNext` from the cursor the follower holds and is told only if the delta says something changed or says a reset.
   It used to be told everything, once. A watch that the host does not know is taken again, and its pages are told everything when it is granted. The window no longer takes its watches again when the events

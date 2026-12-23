@@ -23,8 +23,8 @@ type GraphQueryInfo struct {
 // GraphQueryService reads the graph the host has recorded, for a window: the versions of one resource, the resources around it as of an instant, the shortest chain of
 // relationships between two resources and whether they are related, the resources of a type whose names begin with a prefix or that carry labels, hold a key or have a name,
 // what changed in a window and what differs between two instants, since when each population was observed, the runs of actions that touched a resource, the types
-// the history holds and the statements a person writes over it. It also tells a window when something it follows changed: the window takes a watch ([GraphQueryService.Watch]),
-// is told by an event that carries no data ([EventGraphWatchChanged]), and reads what changed ([GraphQueryService.WatchNext]) under its own reach. It is the only way a window
+// the history holds and the statements a person writes over it. What a window follows of it is told through its views
+// ([GraphViewArm]), which watch the hub over this service's admission. It is the only way a window
 // reaches the history, and it records nothing: the ingest of the host does. What a person does to the history, clearing it, removing older details or compacting it, is
 // [GraphHistoryAdminService]'s.
 //

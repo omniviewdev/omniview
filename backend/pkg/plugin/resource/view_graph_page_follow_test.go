@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -129,6 +130,12 @@ func TestAPagesFeedSaysThatARunTouchedItsResourceAndNothingOfTheRun(t *testing.T
 		run.Environment, run.PluginID = rig.busy, "p1"
 		run.Started, run.Finished = rig.history.Clock(), rig.history.Clock()
 		run.Links[0].Node = graphhistory.Ref{Environment: rig.busy, Type: "pods", Name: "pod-busy"}
+		// More resources than a delta lists of one run.
+		for i := range graphquery.MaxWatchRunLinks {
+			link := run.Links[0]
+			link.Incarnation, link.Role, link.Disposition = fmt.Sprintf("uid-busy-%d", i), graphhistory.ActionRoleAffected, graphhistory.ActionDispositionAccepted
+			run.Links = append(run.Links, link)
+		}
 		require.NoError(t, rig.history.RecordActionRun(context.Background(), run))
 		rig.settle()
 
@@ -136,7 +143,9 @@ func TestAPagesFeedSaysThatARunTouchedItsResourceAndNothingOfTheRun(t *testing.T
 		require.Len(t, events, told+1, "the reader is told that something changed")
 		var delta graphquery.Delta
 		require.NoError(t, json.Unmarshal(events[told].Graph.Delta, &delta))
-		assert.Empty(t, delta.Runs)
+		assert.Contains(t, string(events[told].Graph.Delta), `"runs":[]`, "the type promises a list")
+		assert.Contains(t, string(events[told].Graph.Delta), `"keys":[]`)
+		assert.False(t, delta.Truncation.Truncated, "what is cut of a run that a page is not told is nothing of its feed: %v", delta.Truncation)
 		assert.NotContains(t, string(events[told].Graph.Delta), run.ActionID)
 	})
 }
@@ -215,4 +224,36 @@ func TestOpeningPageBindingsTakesNoWatchAndTheWindowsOwnBindingIsStillFollowed(t
 		assert.Greater(t, rig.reads(graphquery.OperationFind), reads, "the window's own binding is woken")
 		assert.Contains(t, viewAnswerOf(t, lastTold(window, opened)), "pod-busy-2")
 	})
+}
+
+// A page's followed info does not stay ready and live once its window may no longer read the connection.
+func TestAPagesFollowedInfoEndsWhenItsWindowLosesTheConnection(t *testing.T) {
+	for _, at := range []string{"nudge", "removal"} {
+		t.Run(at, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newGraphArmRig(t)
+				reader := rig.reader(11)
+				opened := rig.open(reader, asPage(graphBindingText("info", map[string]any{"pluginID": "p1", "route": map[string]any{"connection": "busy"}}), "p1"))
+				require.Contains(t, viewAnswerOf(t, lastTold(reader, opened)), `"available":true`)
+
+				if at == "removal" {
+					rig.arm.connectionRemoved("p1", "busy")
+				} else {
+					resume := rig.hold(graphquery.OperationInfo)
+					rig.settings.silence("p1", "busy", true)
+					rig.ingest.SettingsChanged()
+					rig.settleState()
+					rig.refuseConnectionTo(reader.owner, "busy")
+					resume()
+				}
+				synctest.Wait()
+
+				last := lastTold(reader, opened)
+				require.NotNil(t, last.State, "the reader is told that the view ended")
+				assert.NotEqual(t, viewdata.PhaseReady, last.State.Phase)
+				assert.NotEqual(t, viewdata.FreshnessLive, last.State.Freshness)
+				assert.Empty(t, rig.upstreamsOf(reader))
+			})
+		})
+	}
 }

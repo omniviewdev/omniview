@@ -1,5 +1,5 @@
+import type { ResourceReference } from '../resource/v2/domain';
 import type {
-  GraphActionRunsRequest,
   GraphActionRunsResult,
   GraphCatalogRequest,
   GraphCatalogResult,
@@ -41,6 +41,15 @@ import type {
  */
 export type GraphPageInfo = Pick<GraphHistoryInfo, 'available' | 'reason' | 'historyStart' | 'neighbourhoodDepth' | 'recording'>;
 
+/** A target of the graph that names one resource. */
+export type GraphResourceTarget = GraphTarget & { readonly reference: ResourceReference };
+
+/** What a page asks of the changes: those around one resource. The changes of whole connections are not a page's. */
+export type GraphPageChangesRequest = Omit<GraphChangesRequest, 'target' | 'connections'> & { readonly target: GraphResourceTarget };
+
+/** What a page asks of the runs of actions: those that touched one resource. */
+export type GraphPageActionRunsRequest = Omit<GraphHistoryRequest, 'target'> & { readonly target: GraphResourceTarget };
+
 export type GraphReadOptionsV1 = { readonly signal?: AbortSignal | undefined };
 
 /** What `show` is asked: the resource, and the instant to show it as of (now when left out). */
@@ -64,7 +73,7 @@ export type GraphHostV1 = {
   /** The versions of one resource, newest first. */
   readonly history: (request: GraphHistoryRequest, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;
   /** What changed among one resource and its neighbours in a window, a page at a time. No runs. */
-  readonly changes: (request: GraphChangesRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
+  readonly changes: (request: GraphPageChangesRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
   /** The resources of a connection whose names begin with a prefix, or that carry labels, hold a key or have a name. */
   readonly find: (request: GraphFindRequest, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
   /** The shortest chain of relationships between two resources of one connection. */
@@ -79,8 +88,8 @@ export type GraphHostV1 = {
   readonly coverage: (request: GraphCoverageRequest, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
   /** The types, relationships and label keys the history of a connection holds. */
   readonly catalog: (request: GraphCatalogRequest, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
-  /** The completed action runs of one resource's incarnation, newest first, without who made them or with which parameters. */
-  readonly actionRuns: (request: GraphActionRunsRequest, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
+  /** The completed action runs of one resource's incarnation, newest first, without the session or the parameters of a run. */
+  readonly actionRuns: (request: GraphPageActionRunsRequest, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
   /** Opens the window's Graph page on a resource, in a new tab. For a person's action (a press, a menu item), not for an effect. It never throws: a window that cannot open the page answers why not. */
   readonly show: (request: GraphShowRequestV1) => GraphShowResultV1;
 };

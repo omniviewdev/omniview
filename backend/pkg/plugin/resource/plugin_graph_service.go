@@ -15,8 +15,8 @@ type PluginGraphCaller struct {
 
 // PluginGraphService is what `ctx.graph` of a plugin's page calls: the typed reads of the graph hub, one method each, of the connections of the page's own plugin. A read is made as the window
 // that the transport authenticated for the call, admitted as [GraphQueryService] admits that window's own, and narrowed as a page's binding is (see view_graph_page.go): another plugin's name
-// is refused, no link between connections is followed, and what only the person's own window is told (the links to what it may not read, the size of the history, who ran an action and with
-// which parameters, the kinds of key) is left out. So a page is never answered more than its window is.
+// is refused, no link between connections is followed, and what only the person's own window is told (the links to what it may not read, the size of the history, the session and the
+// parameters of a run, the facts of an edge, the kinds of key) is left out. So a page is never answered more than its window is.
 //
 // The host's runtime names the plugin of the page in each call. A page shares the JavaScript realm of its window, so that name is an attribution and no proof: the narrowing is hygiene and a
 // stable contract until the permissions phase gives a page an identity the host can prove.
@@ -56,13 +56,14 @@ func (s *PluginGraphService) Info(ctx context.Context, caller PluginGraphCaller,
 // Neighbourhood is [GraphQueryService.Neighbourhood] of a resource of the plugin, with no link between connections, no stub and no finding.
 func (s *PluginGraphService) Neighbourhood(ctx context.Context, caller PluginGraphCaller, request graphquery.NeighbourhoodRequest) (graphquery.Neighbourhood, error) {
 	var result graphquery.Neighbourhood
-	read, err := narrowed(ctx, s, caller, neighbourhoodRead{request: request, unwatched: false})
+	read, err := narrowed(ctx, s, caller, neighbourhoodRead{request: request, unwatched: false, page: false})
 	if err != nil {
 		return result, err
 	}
 	err = s.queries.read(ctx, graphquery.OperationNeighbourhood, read.request.Target, graphquery.TargetResource, s.queries.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var readErr error
 		result, readErr = s.queries.hub.Neighbourhood(ctx, principal, read.request)
+		withoutEdgeFacts(result.Edges)
 		return readErr
 	})
 	return result, err
@@ -73,7 +74,11 @@ func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCalle
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.Linked{}, err
 	}
-	return s.queries.Linked(ctx, request)
+	result, err := s.queries.Linked(ctx, request)
+	for i := range result.Roots {
+		withoutEdgeFacts(result.Roots[i].Edges)
+	}
+	return result, err
 }
 
 // History is [GraphQueryService.History] of a resource of the plugin.
@@ -109,7 +114,9 @@ func (s *PluginGraphService) Path(ctx context.Context, caller PluginGraphCaller,
 	if err != nil {
 		return graphquery.Path{}, err
 	}
-	return s.queries.Path(ctx, read.request)
+	result, err := s.queries.Path(ctx, read.request)
+	withoutEdgeFacts(result.Edges)
+	return result, err
 }
 
 // Diff is [GraphQueryService.Diff] around one resource of the plugin, without runs.
@@ -127,7 +134,9 @@ func (s *PluginGraphService) Explain(ctx context.Context, caller PluginGraphCall
 	if err != nil {
 		return graphquery.Explanation{}, err
 	}
-	return s.queries.Explain(ctx, read.request)
+	result, err := s.queries.Explain(ctx, read.request)
+	withoutEdgeFacts(result.Edges)
+	return result, err
 }
 
 // Dependents is [GraphQueryService.Dependents] of a resource of the plugin.

@@ -141,7 +141,9 @@ type graphEncoded struct {
 type graphUpstream struct {
 	arm   *GraphViewArm
 	owner string
-	key   viewdata.Key
+	// document is the document of the window whose views read this, empty when it named none: its watch is of that load, so that the hub can tell a window's old load from the one that is open.
+	document string
+	key      viewdata.Key
 	// binding is the binding the views read, read the request of it as the hub defines it, feed whether it is told as a feed, fixed whether it names the instant it reads as of, and detail how
 	// much the window is told: the key says it.
 	binding viewdata.GraphBinding
@@ -639,6 +641,7 @@ func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatc
 			defer release()
 		}
 		var err error
+		request.Load = u.document
 		request.Findings = u.followsFindings(ctx)
 		watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
 		if err == nil && request.State != nil {
@@ -889,9 +892,9 @@ func (u *graphUpstream) readDeltas() {
 		// The cursor is the hub's, sealed for the holder that reads: it stays here, and a window is told the delta without it.
 		told := delta
 		told.Cursor = ""
-		// A page is told that a run touched what its feed is of, by the delta, and nothing of the run.
+		// A page is told that a run touched what its feed is of, by the delta, and nothing of the run or of the keys.
 		if u.binding.Plugin != "" {
-			told.Runs = nil
+			told.Runs, told.Keys = []graphquery.RunChange{}, []graphquery.KeyChange{}
 		}
 		raw, marshalErr := json.Marshal(told)
 		if marshalErr != nil {

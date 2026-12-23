@@ -77,16 +77,6 @@ import type {
   GraphVersion,
   GraphVia,
   GraphViaKey,
-  GraphWatch,
-  GraphWatchDelta,
-  GraphWatchEndCause,
-  GraphWatchKeyChange,
-  GraphWatchNudge,
-  GraphWatchReset,
-  GraphWatchResetCause,
-  GraphWatchRunChange,
-  GraphWatchRunLink,
-  GraphWatchStateFlags,
 } from '../resource/v2/graph-history';
 import type { ReadChanges, ReadCoverageResult, ReadNeighbourhood, ReadVersion } from './read';
 
@@ -180,19 +170,11 @@ describe('what the model says of the hub’s answers', () => {
     expectTypeOf<GraphStatementResult['envelopeVersion']>().toExtend<number>();
   });
 
-  it('is what the generated classes hold, for what the history says of itself and for the watch', () => {
+  it('is what the generated classes hold, for what the history says of itself', () => {
     agrees<Service.GraphQueryInfo, GraphHistoryInfo>();
     agrees<Hub.Usage, GraphHistoryUsage>();
     agrees<Hub.Size, GraphHistorySize>();
     agrees<Hub.Setting, GraphHistorySetting>();
-    agrees<Hub.Watch, GraphWatch>();
-    agrees<Hub.Delta, GraphWatchDelta>();
-    agrees<Hub.Nudge, GraphWatchNudge>();
-    agrees<Hub.Reset, GraphWatchReset>();
-    agrees<Hub.StateFlags, GraphWatchStateFlags>();
-    agrees<Hub.KeyChange, GraphWatchKeyChange>();
-    agrees<Hub.RunChange, GraphWatchRunChange>();
-    agrees<Hub.RunLink, GraphWatchRunLink>();
   });
 
   // A stub stands for a resource that the caller may not read, and the hub leaves the `reference` out of the resource of one. The model types `reference` as present: a reader of a resource leaves the nodes that have a `stub` out before it reads a reference (the scene
@@ -220,8 +202,6 @@ describe('what the model says of the hub’s answers', () => {
     expectTypeOf<Sent<Hub.KeyEnd>>().toEqualTypeOf<GraphKeyEnd>();
     expectTypeOf<Sent<Hub.CountDirection>>().toEqualTypeOf<GraphCountDirection>();
     expectTypeOf<Sent<Hub.CountReason>>().toEqualTypeOf<GraphCountReason>();
-    expectTypeOf<Sent<Hub.ResetCause>>().toEqualTypeOf<GraphWatchResetCause>();
-    expectTypeOf<Sent<Hub.EndCause>>().toEqualTypeOf<GraphWatchEndCause>();
   });
 
   it('is what the helpers of the graph read', () => {

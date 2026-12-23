@@ -389,3 +389,61 @@ func assertWithin(t *testing.T, name string, page, window any) {
 	t.Helper()
 	assert.True(t, within(page, window), "%s answers more than the window:\npage   %v\nwindow %v", name, page, window)
 }
+
+// What a resource declares on an edge (where it is mounted, what it reads) is the window's: a page is told the edge and none of its facts, in every read that holds edges, its binding's too.
+func TestPluginGraphIsToldNoFactOfAnEdge(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, own, reads := pluginGraphRig(t)
+		var pod, mounted graphhistory.Upsert
+		pod.Name, pod.Incarnation, pod.Labels, pod.EdgeOrigins = "pod-busy", "uid-busy", map[string]string{"revision": "mounting"}, []string{"declared"}
+		pod.Edges = []graphhistory.Edge{{
+			Relationship: "uses", Sense: graphhistory.SenseForward, Label: "", Target: graphhistory.Ref{Environment: rig.busy, Type: "pods", Name: "pod-mounted"}, Origin: "declared",
+			Attributes: json.RawMessage(`{"mountPath":"/etc/creds"}`),
+		}}
+		mounted.Name, mounted.Incarnation = "pod-mounted", "uid-mounted"
+		rig.history.Advance(time.Second)
+		require.NoError(t, rig.history.Update(graphhistory.Population{Environment: rig.busy, Type: "pods", Scope: ""}, []graphhistory.Upsert{pod, mounted}, nil))
+		require.True(t, rig.history.Drain(time.Minute))
+
+		other := *reads.busy.Reference
+		other.Address.ID, other.Incarnation = "pod-mounted", nil
+		to := reads.busy
+		to.Reference = &other
+		connection := graphquery.Target{PluginID: "p1", Route: reads.busy.Route, Reference: nil}
+		caller := PluginGraphCaller{Plugin: "p1"}
+		neighbourhood := graphquery.NeighbourhoodRequest{Target: reads.busy, Up: 2, Down: 2}
+		window, err := reads.queries.Neighbourhood(own.ctx, neighbourhood)
+		require.NoError(t, err)
+		require.Contains(t, jsonOf(t, window), "/etc/creds", "the window is told the facts of the edge")
+
+		for name, read := range map[string]func() (any, error){
+			"neighbourhood": func() (any, error) { return reads.service.Neighbourhood(own.ctx, caller, neighbourhood) },
+			"linked": func() (any, error) {
+				return reads.service.Linked(own.ctx, caller, graphquery.LinkedRequest{Target: connection, Roots: []resourcev2.ResourceReference{*reads.busy.Reference}, Types: []string{"pods"}})
+			},
+			"path": func() (any, error) {
+				return reads.service.Path(own.ctx, caller, graphquery.PathRequest{From: reads.busy, To: to, Direction: graphquery.PathAny})
+			},
+			"explain": func() (any, error) {
+				return reads.service.Explain(own.ctx, caller, graphquery.ExplainRequest{From: reads.busy, To: to})
+			},
+		} {
+			answer, err := read()
+			require.NoError(t, err, name)
+			told := jsonOf(t, answer)
+			require.Contains(t, told, "pod-mounted", "%s tells the edge", name)
+			assert.NotContains(t, told, "/etc/creds", name)
+		}
+		bound := rig.open(own, asPage(graphBindingText("neighbourhood", map[string]any{"target": reads.busy, "up": 2, "down": 2}), "p1"))
+		told := viewAnswerOf(t, lastTold(own, bound))
+		require.Contains(t, told, "pod-mounted")
+		assert.NotContains(t, told, "/etc/creds", "the bound neighbourhood")
+	})
+}
+
+func jsonOf(t *testing.T, value any) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(raw)
+}

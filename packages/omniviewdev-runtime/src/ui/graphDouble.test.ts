@@ -51,6 +51,31 @@ describe('the graph double', () => {
     await expect(double.host.coverage({ target }, { signal: controller.signal })).rejects.toSatisfy(isCancelledError);
   });
 
+  it('does not count a read whose signal was aborted before it was made, and an abort after the answer changes nothing', async () => {
+    const double = createGraphDouble();
+    const gone = new AbortController();
+    gone.abort();
+    await expect(double.host.history({ target }, { signal: gone.signal })).rejects.toSatisfy(isCancelledError);
+    expect(double.reads()).toHaveLength(0);
+
+    const later = new AbortController();
+    const read = double.host.history({ target }, { signal: later.signal });
+    double.readsOf('history')[0]?.answer(versions);
+    await expect(read).resolves.toBe(versions);
+    later.abort();
+    expect(double.readsOf('history')[0]?.aborted()).toBe(false);
+  });
+
+  it('types the changes and the runs a page asks as those of one resource', () => {
+    const host = createGraphDouble().host;
+    const connection = { pluginID: target.pluginID, route: target.route };
+    // @ts-expect-error -- a page asks about one resource, never about populations
+    const changes = (): unknown => host.changes({ target: connection, connections: [{ pluginID: target.pluginID, connection: 'north' }] });
+    // @ts-expect-error -- and so of runs
+    const runs = (): unknown => host.actionRuns({ target: connection, units: [{ type: 'pods', scope: [] }] });
+    expect([changes, runs]).toHaveLength(2);
+  });
+
   it('records what `show` was asked and answers as the test says', () => {
     const double = createGraphDouble(() => ({ ok: false, reason: 'A new window opens in the desktop app.' }));
     expect(double.host.show({ target, at: '5' })).toEqual({ ok: false, reason: 'A new window opens in the desktop app.' });

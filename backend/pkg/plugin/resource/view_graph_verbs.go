@@ -91,7 +91,7 @@ func graphVerbOf(read string) (graphVerb, bool) {
 	case "neighbourhood":
 		return graphVerb{operation: graphquery.OperationNeighbourhood, decode: func(b viewdata.GraphBinding) (graphRead, error) {
 			return decodeGraphRead(b, func(r graphquery.NeighbourhoodRequest) (graphRead, error) {
-				return neighbourhoodRead{request: r, unwatched: false}, nil
+				return neighbourhoodRead{request: r, unwatched: false, page: false}, nil
 			})
 		}}, true
 	case "find":
@@ -356,6 +356,8 @@ func weakly(request graphquery.WatchRequest) graphquery.WatchRequest {
 type neighbourhoodRead struct {
 	request   graphquery.NeighbourhoodRequest
 	unwatched bool
+	// page is set when a plugin's page asks: it is told no fact of an edge.
+	page bool
 }
 
 func (r neighbourhoodRead) targets() []graphquery.Target {
@@ -398,6 +400,9 @@ func (r neighbourhoodRead) read(ctx context.Context, q *GraphQueryService, princ
 	var badges []graphBadgeGrant
 	if detail == graphquery.DetailFull && !r.fixed() && !r.unwatched && principal == principalOf(ctx) {
 		q.projectFindings(ctx, &result, &badges)
+	}
+	if r.page {
+		withoutEdgeFacts(result.Edges)
 	}
 	answer := neighbourhoodAnswer(result)
 	answer.badges = badges
@@ -530,6 +535,16 @@ func (r infoRead) read(ctx context.Context, q *GraphQueryService, principal invo
 		answer.value = pageInfo(result)
 	}
 	return answer, nil
+}
+
+// withoutEdgeFacts takes the facts that resources declare on their edges (where one is mounted, what it reads) out of what a plugin's page is told: the history of a page told none, and a fact that a
+// page may have is a decision, made by name.
+func withoutEdgeFacts(lists ...[]graphquery.Edge) {
+	for _, edges := range lists {
+		for i := range edges {
+			edges[i].Attributes = nil
+		}
+	}
 }
 
 // pageInfo is what a plugin's page is told of the history of a connection: whether it can be read and why not, since when, how far a view walks to begin with, and what is recorded. A field more is a
