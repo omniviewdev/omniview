@@ -25,6 +25,7 @@ type checkPopulation struct {
 	typ       string
 	observers []*checkSubscription // membership guarded by checkFeed.mu
 	turn      uint64               // the writer's turn, guarded by send
+	detached  bool                 // retired or dropped: no observation joins it, guarded by send
 	send      sync.Mutex
 	pass      sync.Mutex
 	mu        sync.RWMutex
@@ -124,6 +125,7 @@ func (f *checkFeed) retire(connection checks.Connection, typ string) {
 	p.send.Lock()
 	defer p.send.Unlock()
 	p.turn++
+	p.detached = true
 	f.deliver(p, false, nil, clearPopulation, func(sink checks.InputSink) { sink.Reset(typ) })
 }
 
@@ -142,6 +144,7 @@ func (f *checkFeed) drop(connection checks.Connection) {
 	for _, p := range populations {
 		p.send.Lock()
 		p.turn++
+		p.detached = true
 		p.send.Unlock()
 	}
 }
