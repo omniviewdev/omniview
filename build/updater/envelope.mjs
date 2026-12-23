@@ -39,6 +39,6 @@ export function parseBuildOverrides(raw, channel) {
   return overrides;
 }
 
-export function buildManifest({ channel, version, gitSha, issuedAt, releaseUrl, artifacts, composition }) {
-  return Buffer.from(JSON.stringify({ schema: 'omniview-update-manifest/v1', product: 'omniview', channel, version, gitSha, issuedAt, notes: '', releaseUrl, artifacts, composition }));
+export function buildManifest({ channel, version, gitSha, issuedAt, releaseUrl, artifacts, composition, changes }) {
+  return Buffer.from(JSON.stringify({ schema: 'omniview-update-manifest/v1', product: 'omniview', channel, version, gitSha, issuedAt, notes: '', releaseUrl, artifacts, composition, changes }));
 }
