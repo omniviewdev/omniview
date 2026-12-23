@@ -56,6 +56,8 @@ type checkConnection struct {
 	authorities map[string]string
 	// settings counts the changes of the settings that reached the connection.
 	settings uint64
+	// schemas holds, for each type whose bodies were read, the schema they were admitted and withheld by.
+	schemas map[string]checkSchema
 	// pending holds the types with a transition since the last badge wake.
 	pending map[string]struct{}
 }
@@ -108,12 +110,15 @@ func checkDecisionOf(catalog *resourcev2.Catalog, patterns []string, settings ui
 type checkWant struct {
 	spec   checkSpec
 	reason CheckCoverageReason
+	// body says a check on the type reads bodies, and representation is the revision of the one that is followed.
+	body           bool
+	representation string
 }
 
 // checkTable is the one place that says what the checks read of a catalog, for what the loaded packs want of it. A type
 // is followable when it has a default representation and one source of updates, whose scope is what is read. A sensitive
 // type is read only when a check names it exactly.
-func checkTable(catalog resourcev2.Catalog, patterns []string) map[string]checkWant {
+func checkTable(catalog resourcev2.Catalog, patterns, bodies []string) map[string]checkWant {
 	want := make(map[string]checkWant)
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
@@ -122,7 +127,15 @@ func checkTable(catalog resourcev2.Catalog, patterns []string) map[string]checkW
 			continue
 		}
 		spec, followable := checkSpecOf(descriptor)
-		w := checkWant{spec: spec, reason: ""}
+		w := checkWant{
+			spec: spec, reason: "", representation: "",
+			body: slices.ContainsFunc(bodies, func(pattern string) bool { return checkPatternMatches(pattern, descriptor.Type) }),
+		}
+		for _, representation := range descriptor.Representations {
+			if representation.ID == descriptor.DefaultRepresentation {
+				w.representation = representation.Revision
+			}
+		}
 		if (spec.sensitive() && !exact) || !followable {
 			w.reason = CheckCoverageUnsupported
 		}
@@ -199,6 +212,7 @@ func newCheckConnection(h *CheckHost, key ingestConnectionKey, generation *plugi
 	c := &checkConnection{
 		host: h, key: key, generation: generation, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), done: make(chan struct{}),
 		after: after, stale: true, known: make(map[string]checkSpec), authorities: make(map[string]string),
+		schemas: make(map[string]checkSchema),
 	}
 	c.epoch, c.closeEpoch = context.WithCancel(ctx)
 	return c
@@ -388,6 +402,7 @@ func (c *checkConnection) withdraw() {
 	}
 	clear(c.known)
 	clear(c.authorities)
+	clear(c.schemas)
 	h.mu.Unlock()
 	if observed == nil {
 		return
@@ -416,7 +431,7 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 		return
 	}
 	patterns := h.feed.patterns(connection)
-	want := checkTable(*catalog, patterns)
+	want := checkTable(*catalog, patterns, h.feed.bodyPatterns(connection))
 
 	h.mu.Lock()
 	if !c.stands(asked) {
@@ -470,7 +485,7 @@ func (c *checkConnection) retableLocked(connection checks.Connection, catalog *r
 	table := make(map[string]*checkEntry, len(want))
 	for typ, w := range want {
 		held := c.table[typ]
-		if held.keeps(w, decided) {
+		if held.keeps(w, catalog.Revision, decided) {
 			table[typ] = held
 			continue
 		}
@@ -478,6 +493,7 @@ func (c *checkConnection) retableLocked(connection checks.Connection, catalog *r
 		if w.reason == "" {
 			entry.follower, entry.reason = newCheckFollower(c, connection, typ, w.spec), CheckCoverageWaiting
 			entry.follower.decided = decided
+			entry.follower.readsBodies(w, catalog.Revision)
 			change.start = append(change.start, entry.follower)
 			c.known[typ] = w.spec
 		} else {
@@ -515,14 +531,19 @@ func (c *checkConnection) changedLocked(catalog *resourcev2.Catalog) []string {
 			changed = append(changed, typ)
 			delete(c.known, typ)
 			delete(c.authorities, typ)
+			delete(c.schemas, typ)
 		}
 	}
 	return changed
 }
 
 // keeps says the follower of the entry is the one that would be made for what is wanted.
-func (e *checkEntry) keeps(w checkWant, decided checkDecision) bool {
-	if e == nil || e.follower == nil || w.reason != "" || !reflect.DeepEqual(e.spec, w.spec) {
+func (e *checkEntry) keeps(w checkWant, revision string, decided checkDecision) bool {
+	if e == nil || e.follower == nil || w.reason != "" || !reflect.DeepEqual(e.spec, w.spec) || e.follower.body != w.body {
+		return false
+	}
+	// The schema that bodies are read under is the one of a revision: another revision reads it again.
+	if w.body && e.follower.revision != revision {
 		return false
 	}
 	return !e.follower.parked() || e.follower.decided == decided
@@ -537,10 +558,11 @@ func (c *checkConnection) carryOut(connection checks.Connection, change tableCha
 	}
 	for _, f := range change.start {
 		f.writer = h.feed.claim(connection, f.typ, f.stands)
+		f.writer.bodies = f.body
 	}
 	slices.Sort(change.withdrawn)
 	for _, typ := range change.withdrawn {
-		h.engine.WithdrawType(connection.ID, typ)
+		h.engine.WithdrawType(connection.ID, typ, nil)
 	}
 	for _, f := range change.start {
 		go f.run()

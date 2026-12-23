@@ -105,7 +105,7 @@ func nameWanted(types map[string]CheckCoverageReason, catalog *resourcev2.Catalo
 	for i := range targets {
 		patterns[i] = targets[i].Type
 	}
-	for typ := range checkTable(*catalog, patterns) {
+	for typ := range checkTable(*catalog, patterns, nil) {
 		if _, computed := types[typ]; !computed {
 			types[typ] = CheckCoverageWaiting
 		}
@@ -161,10 +161,10 @@ func (h *CheckHost) followed(types map[string]CheckCoverageReason, followers map
 	for typ, f := range followers {
 		f.mu.Lock()
 		reason := f.reason
-		f.mu.Unlock()
-		if reason == "" && h.feed.wantsBody(f.connection, typ) {
-			reason = CheckCoverageNoBody
+		if reason == "" {
+			reason = f.bodyReason
 		}
+		f.mu.Unlock()
 		types[typ] = reason
 	}
 }

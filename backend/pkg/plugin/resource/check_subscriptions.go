@@ -18,6 +18,7 @@ type checkFeed struct {
 	mu          sync.RWMutex
 	connections map[checks.Connection]*checkTargets
 	declared    map[checks.Connection]map[string]*eval.Facts
+	bodies      map[checks.Connection]map[string]*eval.Body
 	onDemand    func(checks.Connection)
 }
 
@@ -27,6 +28,7 @@ func newCheckFeed() *checkFeed {
 	f := new(checkFeed)
 	f.connections = make(map[checks.Connection]*checkTargets)
 	f.declared = make(map[checks.Connection]map[string]*eval.Facts)
+	f.bodies = make(map[checks.Connection]map[string]*eval.Body)
 	return f
 }
 
@@ -66,14 +68,19 @@ func (f *checkFeed) patterns(connection checks.Connection) []string {
 	return patterns
 }
 
-// wantsBody says a check that reads bodies wants the type.
-func (f *checkFeed) wantsBody(connection checks.Connection, typ string) bool {
+// bodyPatterns lists what the live observations of a connection read bodies of.
+func (f *checkFeed) bodyPatterns(connection checks.Connection) []string {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	t := f.connections[connection]
-	return t != nil && slices.ContainsFunc(t.observers, func(s *checkSubscription) bool {
-		return s.ctx.Err() == nil && slices.ContainsFunc(s.bodies, func(pattern string) bool { return checkPatternMatches(pattern, typ) })
-	})
+	var patterns []string
+	if t := f.connections[connection]; t != nil {
+		for _, s := range t.observers {
+			if s.ctx.Err() == nil {
+				patterns = append(patterns, s.bodies...)
+			}
+		}
+	}
+	return patterns
 }
 
 // deliver sends to the observation, unless it has stopped, or stands, when set, says no once the delivery is taken.

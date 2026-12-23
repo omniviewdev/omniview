@@ -35,6 +35,14 @@ type checkFollower struct {
 	// refused says the open was refused: a reconnect is pointless until the connection decides again.
 	refused atomic.Bool
 
+	// body says a check on the type reads bodies. revision is the catalog's whose schema they are read under, and
+	// representation the revision of the representation that is followed.
+	body                     bool
+	revision, representation string
+	// schemas brings the schema once it is read, and schema is what the follower's goroutine took of it.
+	schemas chan checkSchema
+	schema  checkSchema
+
 	// mu guards what follows. Only the follower's goroutine writes it.
 	mu sync.Mutex
 	// rows holds what is published, by native address, and nil while nothing is. keys counts the rows of each subject.
@@ -43,6 +51,8 @@ type checkFollower struct {
 	attempt  string
 	reason   CheckCoverageReason
 	interest *sourceInterest
+	// bodyReason says why the checks that read bodies have none, empty when they have.
+	bodyReason CheckCoverageReason
 }
 
 // stands says the follower may still have an effect.
@@ -53,6 +63,18 @@ func newCheckFollower(c *checkConnection, connection checks.Connection, typ stri
 	ctx, cancel := context.WithCancel(c.epoch)
 	//nolint:exhaustruct // A follower starts with nothing read.
 	return &checkFollower{conn: c, connection: connection, typ: typ, spec: spec, ctx: ctx, cancel: cancel, reason: CheckCoverageWaiting}
+}
+
+// readsBodies sets what the follower is to do about bodies, before it runs. A sensitive type has none.
+func (f *checkFollower) readsBodies(w checkWant, revision string) {
+	f.body, f.revision, f.representation = w.body, revision, w.representation
+	switch {
+	case !w.body:
+	case f.spec.sensitive():
+		f.bodyReason = CheckCoverageNoBody
+	default:
+		f.bodyReason, f.schemas = CheckCoverageWaiting, make(chan checkSchema, 1)
+	}
 }
 
 // open opens the follower's interest in the session of its type, from the catalog the connection holds now.
@@ -91,6 +113,19 @@ func checkCoverageOf(err error) CheckCoverageReason {
 	return CheckCoverageUnavailable
 }
 
+// checkCatalogTries is how often a follower asks again, after a growing delay, for a catalog that could not be read at
+// the moment, before that costs every type of the connection.
+const checkCatalogTries = 2
+
+// askAgain says the read is to be made again, and counts it: only one that failed for the moment is.
+func (e *checkCatalogError) askAgain(made *int) bool {
+	if e.reason != CheckCoverageUnavailable || e.denied || *made == checkCatalogTries {
+		return false
+	}
+	*made++
+	return true
+}
+
 // checkEndOfOpen says an open was refused for good, so that another try is pointless until the connection decides again.
 func checkEndOfOpen(err error) bool {
 	reason := checkCoverageOf(err)
@@ -107,12 +142,17 @@ func checkEndOfRead(err error) bool {
 // the whole connection.
 func (f *checkFollower) run() {
 	h := f.conn.host
+	defer f.letGoRows()
+	if f.schemas != nil {
+		go f.resolveSchema()
+	}
 	backoff := graphIngestBackoffFloor
+	unread := 0
 	for {
 		interest, err := f.open()
 		ended := checkEndOfOpen
 		if err == nil {
-			ended = checkEndOfRead
+			ended, unread = checkEndOfRead, 0
 			if !h.hold(f) {
 				h.ctrl.sources.releaseInterest(interest)
 				return
@@ -127,8 +167,10 @@ func (f *checkFollower) run() {
 		}
 		var unusable *checkCatalogError
 		if errors.As(err, &unusable) {
-			h.narrowedBy(f, unusable)
-			return
+			if !unusable.askAgain(&unread) {
+				h.narrowedBy(f, unusable)
+				return
+			}
 		}
 		if ended(err) {
 			f.lost(checkCoverageOf(err))
@@ -167,11 +209,37 @@ func (f *checkFollower) setInterest(interest *sourceInterest) {
 // lost marks what was published stale: the source that told it does not tell it any more.
 func (f *checkFollower) lost(reason CheckCoverageReason) {
 	f.mu.Lock()
-	published := f.rows != nil
+	rows := f.rows
 	f.rows, f.keys, f.reason = nil, nil, reason
 	f.mu.Unlock()
-	if published {
+	if rows != nil {
 		f.writer.reset()
+	}
+	// Only now: the engine is done with what it was lent.
+	releaseRows(rows)
+}
+
+// letGoRows releases the members that the rows of an ended follower hold.
+func (f *checkFollower) letGoRows() {
+	f.mu.Lock()
+	rows := f.rows
+	f.rows, f.keys = nil, nil
+	f.mu.Unlock()
+	releaseRows(rows)
+}
+
+func releaseRows(rows map[string]checkRow) {
+	for _, row := range rows {
+		row.held.release()
+	}
+}
+
+// discard releases the members of the rows of a pass that the follower did not take.
+func (f *checkFollower) discard(pass checkPass) {
+	for address, row := range pass.rows {
+		if f.rows[address].held.ref != row.held.ref {
+			row.held.release()
+		}
 	}
 }
 
@@ -202,9 +270,11 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		})
 		switch {
 		case errors.Is(err, errSourceReadResetRequired):
+			f.discard(pass)
 			since = sourceReadWatermark{epoch: "", revision: 0}
 			f.lost(CheckCoverageUnavailable)
 		case err != nil:
+			f.discard(pass)
 			return err
 		default:
 			since = pass.watermark
@@ -216,6 +286,9 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		select {
 		case <-f.ctx.Done():
 			return f.ctx.Err()
+		case schema := <-f.schemas:
+			f.adopt(schema)
+			since = sourceReadWatermark{epoch: "", revision: 0}
 		case _, open := <-changed:
 			if !open {
 				return ingestReadEnd(interest)

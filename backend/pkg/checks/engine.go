@@ -246,8 +246,9 @@ func (e *Engine) Forget(connection string) {
 // WithdrawType takes back what the engine holds of one type of a connection: the findings on it are withdrawn and
 // forgotten, evidence, sentence and all, and what is fed of it next is judged as new. It is for a type that reads
 // otherwise than when they were found, so that what they hold may not be kept. The adapter has stopped feeding the type
-// as it was before the call.
-func (e *Engine) WithdrawType(connection, typ string) {
+// as it was before the call. stands, when set, is asked once the engine's locks are held: a caller whose reason has
+// passed while it waited for them takes nothing back.
+func (e *Engine) WithdrawType(connection, typ string, stands func() bool) {
 	e.reconcileMu.Lock()
 	defer e.reconcileMu.Unlock()
 	e.mu.Lock()
@@ -266,6 +267,9 @@ func (e *Engine) WithdrawType(connection, typ string) {
 	// The turns that are recording what they found end first.
 	c.turns.Lock()
 	defer c.turns.Unlock()
+	if stands != nil && !stands() {
+		return
+	}
 	if ts := c.typeState(typ, false); ts != nil {
 		held = true
 		c.detach(ts)

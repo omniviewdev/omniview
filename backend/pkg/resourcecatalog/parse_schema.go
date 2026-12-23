@@ -213,7 +213,7 @@ func (p *schemaParser) object(ctx schemaContext) (any, error) {
 			v, err = p.examples()
 		case ctx == ctxSchema && key == "x-kubernetes-list-map-keys":
 			v, err = p.keys()
-		case ctx == ctxSchema && (key == "x-kubernetes-list-type" || key == "x-kubernetes-map-type"):
+		case ctx == ctxSchema && (key == listTypeKeyword || key == "x-kubernetes-map-type"):
 			v, err = p.kind()
 		default:
 			v, err = p.value(childContext(ctx, key))

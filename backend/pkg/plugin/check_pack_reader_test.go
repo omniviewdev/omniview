@@ -78,6 +78,15 @@ func TestCheckPackReaderFactsOnly(t *testing.T) {
 	require.Equal(t, "one", finding.Connection)
 }
 
+func TestCheckPackReaderTakesABodyNeedAndAClock(t *testing.T) {
+	for _, declared := range []string{"    needs: [body]\n", "    clock: 1m\n"} {
+		text := strings.Replace(readerPackYAML, "    when:", declared+"    when:", 1)
+		pack, err := parseCheckPack("policy", readerPackBundle(t, text), readerPackPath)
+		require.NoError(t, err)
+		require.Len(t, pack.Checks, 1)
+	}
+}
+
 func TestCheckPackReaderRejectsUnsafeDeclarations(t *testing.T) {
 	for _, tc := range []struct{ name, from, to string }{
 		{"another owner", "policy/", "other/"},
@@ -86,9 +95,6 @@ func TestCheckPackReaderRejectsUnsafeDeclarations(t *testing.T) {
 		{"extra namespace", "policy/", "policy/other/"},
 		{"schema", "omniview.checks/v1", "omniview.checks/v2"},
 		{"empty pack", readerPackYAML, "schema: omniview.checks/v1\nchecks: []\n"},
-		{"body", "    when:", "    needs: [body]\n    when:"},
-		{"binding", "    when:", "    needs: [related]\n    when:"},
-		{"clock", "    when:", "    clock: 1m\n    when:"},
 		{"detector", "    when:", "    detector: private-value\n    when:"},
 		{"unknown target field", "type: widget", "type: widget, private-value: text"},
 		{"unknown parameter field", "default: failed", "default: failed\n        private-value: text"},
