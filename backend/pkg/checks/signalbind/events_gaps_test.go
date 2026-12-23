@@ -95,6 +95,21 @@ func TestAFrameOfAFailureHoldsForTheSession(t *testing.T) {
 	}
 }
 
+func TestASessionThatAFrameSaidFailedIsOpenedAgainOnceARound(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		c := w.listens("a")
+		for range 3 {
+			w.session("one", happened).status(signals.StatusFailed)
+			pass(time.Minute)
+		}
+		if n := len(w.hub.opened()); n != 4 {
+			t.Fatalf("%d sessions after three rounds that a frame failed, want one more a round", n)
+		}
+		w.session("one", happened).ready()
+		w.wantMessages(c, "a", seen(quarter, nil, nil))
+	})
+}
+
 func TestASourceThatSaysItRefusesReadsAsDeniedAndIsNotAskedAgain(t *testing.T) {
 	inWorld(t, func(t *testing.T, w *world) {
 		c := w.listens("a")
@@ -164,9 +179,7 @@ func TestOneFailedCatalogKeepsTheLastAnswerForARound(t *testing.T) {
 				if s.ctx.Err() != nil {
 					t.Fatal("the session was ended for a catalog that names nothing")
 				}
-				if name == "the call fails" || name == "a source is not described" {
-					w.wantUnknown(c, "a")
-				}
+				w.wantUnknown(c, "a")
 			})
 		})
 	}

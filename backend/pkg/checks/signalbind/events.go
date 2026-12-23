@@ -313,9 +313,9 @@ func (b *Binder) matchLocked(w *watch, sources map[string]access.Key, all bool) 
 	for _, signal := range slices.Sorted(maps.Keys(sources)) {
 		switch s := w.sessions[signal]; {
 		case s != nil:
-			// A session that was refused is tried once a round while the catalog says that its source is fine. A source
-			// that said of itself that it refuses is left until a change.
-			if s.ended && s.refusal != "" && s.broken != ReasonDenied {
+			// A session that was refused, or that a frame said failed, is opened again once a round while the catalog says
+			// that its source is fine. A source that said of itself that it refuses is left until a change.
+			if !s.ended && s.broken == ReasonUnavailable || s.ended && s.refusal != "" && s.broken != ReasonDenied {
 				b.replaceLocked(s)
 			}
 		case b.sessionsLocked() >= maxSessions:
@@ -682,13 +682,15 @@ func (w *watch) answer(subject *checks.Subject, declared *check.Events, window t
 	if !ok || !w.whole(from) {
 		return unknown
 	}
-	// An event from before the object was made is of one that had its name.
-	if !subject.Created.IsZero() {
-		from = max(from, subject.Created.UnixMicro())
-	}
 	var found []*storedEvent
 	for _, event := range w.store.bySubject[key] {
 		if event.at < from || !ofObject(object.Incarnation, event.about.incarnation) || !passes(declared, &event.value) {
+			continue
+		}
+		// Where neither incarnation tells whose an event is, one from before the object was made is of an object that had
+		// its name. Where they do, the clocks of the two sources are not compared.
+		if (object.Incarnation == nil || event.about.incarnation == nil) && !subject.Created.IsZero() &&
+			event.at < subject.Created.UnixMicro() {
 			continue
 		}
 		if len(found) == eval.MaxEvents {

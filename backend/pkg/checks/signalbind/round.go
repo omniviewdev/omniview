@@ -810,23 +810,17 @@ func (b *Binder) giveUp(r *round, c *planned, ended *result) {
 	if !slow {
 		return
 	}
-	var events *job
+	// The catalog of the events is the first call of its connection, so it is never among those that are left, and what
+	// the catalog of a type says is matched to no session.
 	r.queue = slices.DeleteFunc(r.queue, func(other *job) bool {
-		if other.conn != c || other.group != nil {
+		if other.conn != c || other.catalog == nil {
 			return false
 		}
-		if other.watch != nil {
-			events = other
-		} else {
-			other.catalog.answer, other.catalog.err, other.catalog.answered = ended.catalog, ended.err, true
-			c.asking--
-		}
+		other.catalog.answer, other.catalog.err, other.catalog.answered = ended.catalog, ended.err, true
+		c.asking--
 		c.left--
 		return true
 	})
-	if events != nil {
-		b.follow(events, ended.catalog, ended.err)
-	}
 }
 
 // halve queues the two halves of a batch that was too large in its place, within the budget, which cuts from the end

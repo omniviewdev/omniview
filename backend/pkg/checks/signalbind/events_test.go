@@ -117,6 +117,17 @@ func TestAnEventMatchesAnObjectByItsAddressAndIncarnation(t *testing.T) {
 			subject: func(s *checks.Subject) { s.Reference.Incarnation = &first },
 			matches: true,
 		},
+		"an earlier event of the object's own incarnation": {
+			change: func(r *resourcev2.ResourceReference) { r.Incarnation = &first },
+			subject: func(s *checks.Subject) {
+				s.Reference.Incarnation, s.Created = &first, time.Now().Add(-30*time.Second)
+			},
+			matches: true,
+		},
+		"an earlier event of an object without an incarnation": {
+			change:  func(r *resourcev2.ResourceReference) { r.Incarnation = &first },
+			subject: func(s *checks.Subject) { s.Created = time.Now().Add(-30 * time.Second) },
+		},
 		"an event before the object was made": {subject: func(s *checks.Subject) { s.Created = time.Now().Add(-30 * time.Second) }},
 		"an event after the object was made": {
 			subject: func(s *checks.Subject) { s.Created = time.Now().Add(-2 * time.Minute) },
