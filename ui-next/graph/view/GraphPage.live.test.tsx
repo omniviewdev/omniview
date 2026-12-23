@@ -17,7 +17,6 @@ import { GRAPH_PAGE, paramsOf } from '../route';
 import { CHOSE_RINGS, actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds, HOST_FACTS } from '../testing';
 import { pictureOf, ringNodeAt } from '../testing/camera';
 import { graphPageOf } from '../page';
-import { FACTS_GAP_MS } from '../core/model';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
@@ -256,9 +255,13 @@ describe('the Graph page, told nothing', () => {
     const delta = (): Record<string, number> => Object.fromEntries(Object.entries(counts(made)).map(([name, count]) => [name, count - (before[name] ?? 0)]).filter(([, count]) => count !== 0));
 
     await tells(made);
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]), settled: instant(5_000) });
+      await settle();
+    });
     await pass(60_000);
 
-    expect(delta(), 'what is drawn, and the list beside it, is read again once each').toEqual({ find: 1, neighbourhood: 1 });
+    expect(delta(), 'what is drawn, and the list beside it, is read again once each for another answer').toMatchObject({ find: 1, neighbourhood: 1 });
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -528,7 +531,6 @@ async function structured(): Promise<Mounted> {
       made.history.calls.neighbourhood[read]?.resolve({ ...READ, settled: instant(1_000) });
       await settle();
     });
-    await pass(FACTS_GAP_MS);
   }
 
   return made;
@@ -539,7 +541,6 @@ describe('the Graph page as a tab starts, in Structure', () => {
     const made = await structured();
     const reads = made.history.calls.neighbourhood.length;
     await tells(made);
-    await pass(FACTS_GAP_MS);
     expect(made.history.calls.neighbourhood).toHaveLength(reads + 1);
     expect(made.history.calls.neighbourhood.at(-1)?.request.attributes).toEqual(HOST_FACTS);
     await act(async () => {
@@ -569,25 +570,6 @@ describe('the Graph page as a tab starts, in Structure', () => {
 });
 
 describe('the Graph page, told that the history changed', () => {
-  it('reads the graph again once for any number of signals that came while a read ran, and draws what the read says', async () => {
-    const made = await explored();
-    await tells(made);
-    const slow = made.history.calls.neighbourhood.at(-1);
-    expect(made.history.calls.neighbourhood).toHaveLength(3);
-
-    for (let signal = 0; signal < 30; signal += 1) {
-      await tells(made);
-    }
-
-    expect(made.history.calls.neighbourhood, 'one at a time').toHaveLength(3);
-    await act(async () => {
-      slow?.resolve({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]), settled: instant(5_000) });
-      await settle();
-    });
-    expect(made.history.calls.neighbourhood, 'and one more for all of them').toHaveLength(4);
-    expect(screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships/u })).toBeDefined();
-  });
-
   it('reads nothing while the tab is hidden, whatever the host says, and once when it is shown again', async () => {
     const made = await explored();
     await act(async () => {
@@ -605,7 +587,7 @@ describe('the Graph page, told that the history changed', () => {
       made.show('visible');
       await settle();
     });
-    expect(counts(made), 'shown: one read of each part, and the graph once for the first page of the feed that it binds again, which no read that began before it covers').toEqual({ ...before, info: before.info + 1, neighbourhood: before.neighbourhood + 1, coverage: before.coverage + 1 });
+    expect(counts(made), 'shown: the graph is bound again, which is one host read, and each part beside it is read once').toEqual({ ...before, info: before.info + 1, neighbourhood: before.neighbourhood + 1, coverage: before.coverage + 1, changes: before.changes + 1 });
     await act(async () => {
       made.history.calls.neighbourhood.at(-1)?.resolve({ ...READ, settled: instant(1_000) });
       await settle();
@@ -920,8 +902,25 @@ describe('the Graph page, while it updates', () => {
     expect(legend(), 'the Legend is the one that was opened').toBe(opened);
   });
 
-  it('draws no mark that the graph is updated for a refresh that is over before it has lasted 250 ms, and draws it once, for at least 600 ms, for one that lasts longer', async () => {
-    const made = await explored(paramsOf(REQUEST), around(range(0, 6)));
+  it('draws no mark that a comparison with now is updated for a read that is over before it has lasted 250 ms, and draws it once, for at least 600 ms, for one that lasts longer', async () => {
+    const made = mount({ ...paramsOf(REQUEST), at: instant(-3_600_000), compare: 'live' });
+    /** Answers the reads of both times that are waiting, and the changes between them, with `numbers` around the centre now. */
+    const answer = async (numbers: readonly number[], settled: number) => {
+      await act(async () => {
+        for (const call of made.history.calls.neighbourhood) {
+          call.resolve({ ...around(numbers), settled: instant(settled) });
+        }
+
+        await settle();
+        made.history.calls.changes.filter((call) => call.request.limit === 0).at(-1)?.resolve({ ...changePage(), settled: instant(settled) });
+        await settle();
+      });
+    };
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await answer(range(0, 6), 1_000);
     let appeared = 0;
     const observer = new MutationObserver((records) => {
       for (const record of records) {
@@ -938,22 +937,16 @@ describe('the Graph page, while it updates', () => {
     // Quick: answered after 200 ms.
     await tells(made);
     await pass(200);
-    await act(async () => {
-      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 8)), settled: instant(2_000) });
-      await settle();
-    });
+    await answer(range(0, 8), 2_000);
     await pass(2_000);
-    expect(appeared, 'a quick refresh draws nothing').toBe(0);
+    expect(appeared, 'a quick read draws nothing').toBe(0);
     expect(mark()).toBeNull();
 
     // Slow: answered after 300 ms.
     await tells(made);
     await pass(300);
     expect(mark(), 'drawn once it has lasted 250 ms').not.toBeNull();
-    await act(async () => {
-      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 10)), settled: instant(3_000) });
-      await settle();
-    });
+    await answer(range(0, 10), 3_000);
     await pass(300);
     expect(mark(), 'and stays after the read has ended, for at least 600 ms in all').not.toBeNull();
     await pass(400);

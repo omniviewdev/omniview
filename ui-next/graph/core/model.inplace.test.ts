@@ -1,0 +1,222 @@
+import { describe, expect, it, vi } from 'vitest';
+import { LIVE_STATE } from '../../testing/graphDouble';
+import { ownState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
+import { paramsOf } from '../route';
+import { address, changes, keyOf, match, matches, neighbourhood, node, edge, edgeChange, nodeChange, opened, REQUEST, settle, version, versions, type World } from '../testing';
+import { deltaOf } from '../../testing/graphDouble';
+
+// A graph that shows now is the answer of one binding of the host's graph arm: the host reads once for a change and tells only an answer that differs, and the page takes each value as the graph. It reads no changes feed for it and applies nothing.
+
+const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
+const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1)], [edge(0, 1), edge(0, 2)]);
+const BIGGER = neighbourhood([...READ.nodes, node('sprockets', 's3', 1)], [...READ.edges, edge(0, 3)]);
+const S1 = keyOf(address('sprockets', 's1'));
+const TEN_MINUTES = 10 * 60 * 1000;
+
+/** The reads of the neighbourhood that the page makes itself. */
+const direct = (made: World): number => made.host.calls.neighbourhood.length - made.bindings.reads();
+/** The feeds of the changes around a resource that the page holds. */
+const around = (made: World) => made.bindings.held('changes').filter(({ request }) => 'target' in request);
+
+/** A page that shows now, drawn: the host's read for its binding is answered. */
+async function live(options: Parameters<typeof opened>[0] = {}, read = READ): Promise<World & { readonly detach: () => void }> {
+  const made = await opened(options);
+  await settle();
+  made.host.calls.neighbourhood.at(-1)?.resolve(read);
+  await settle();
+  return made;
+}
+
+/** A change commits: the host reads for the binding and answers `read`. */
+async function commit(made: World, read = READ): Promise<void> {
+  made.bindings.more(deltaOf({ nodes: [nodeChange('modified', '2000000000', 'sprockets', 's1')], edges: [edgeChange('added', '2000000000', ['widgets', 'w1', CHECKOUT], ['sprockets', 's3'])] }));
+  made.host.calls.neighbourhood.at(-1)?.resolve(read);
+  await settle();
+}
+
+describe('a graph that shows now is the host\u2019s own answer', () => {
+  it('binds the neighbourhood, and reads it itself not once and no changes around it', async () => {
+    const made = await live();
+
+    expect(made.bindings.held('neighbourhood')).toHaveLength(1);
+    expect(around(made)).toEqual([]);
+    expect(direct(made)).toBe(0);
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
+  });
+
+  it('makes no update and no read of its own for ten commits that do not change the answer', async () => {
+    const made = await live();
+    const scene = made.model.getSnapshot().scene;
+    const changes = made.host.calls.changes.length;
+    const reads = made.bindings.reads();
+    const updated = vi.fn();
+    const stop = made.model.subscribe(updated);
+
+    for (let turn = 0; turn < 10; turn += 1) {
+      made.host.calls.changes.length = changes;
+      await commit(made);
+    }
+
+    stop();
+    expect(made.bindings.reads() - reads, 'one host read for each').toBe(10);
+    expect(direct(made)).toBe(0);
+    expect(made.model.getSnapshot().scene).toBe(scene);
+    expect(updated).not.toHaveBeenCalled();
+  });
+
+  it('replaces the graph for a commit that changes it, with one host read, and keeps the selection and every survivor', async () => {
+    const made = await live();
+    made.model.select({ kind: 'node', id: S1 });
+    const before = made.model.getSnapshot().scene?.nodes.map(({ id }) => id) ?? [];
+    const reads = made.bindings.reads();
+
+    await commit(made, BIGGER);
+
+    expect(made.bindings.reads() - reads).toBe(1);
+    expect(direct(made)).toBe(0);
+    expect(made.model.getSnapshot().scene?.nodes.map(({ id }) => id).slice(0, before.length)).toEqual(before);
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(4);
+    expect(made.model.getSnapshot().selection).toEqual({ kind: 'node', id: S1 });
+  });
+
+  it('asks for every link when the person chose all, and takes what a reset reads', async () => {
+    const made = await live();
+    made.model.setLinks('all');
+    await settle();
+    made.host.calls.neighbourhood.at(-1)?.resolve(READ);
+    await settle();
+    expect(made.bindings.held('neighbourhood')[0]?.request).toMatchObject({ links: 'all' });
+
+    made.bindings.reset();
+    made.host.calls.neighbourhood.at(-1)?.resolve(BIGGER);
+    await settle();
+
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(4);
+    expect(direct(made)).toBe(0);
+  });
+
+  it('draws nothing of a graph the host withholds, and draws it again when a change finds it readable', async () => {
+    const made = await live();
+
+    made.bindings.status('neighbourhood', ownState('denied', LIVE_STATE, { code: 'FORBIDDEN', message: 'Access to this data was refused.' }));
+    await settle();
+
+    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'failed', problem: { kind: 'forbidden' } });
+    expect(made.model.getSnapshot().scene).toBeUndefined();
+    const reads = made.bindings.reads();
+
+    made.bindings.unsay('neighbourhood');
+    made.bindings.more(deltaOf({ nodes: [nodeChange('modified', '3000000000', 'sprockets', 's1')] }));
+    await settle();
+    expect(made.bindings.reads(), 'the view is opened again').toBeGreaterThan(reads);
+    made.host.calls.neighbourhood.at(-1)?.resolve(READ);
+    await settle();
+
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
+    expect(direct(made)).toBe(0);
+  });
+
+  it('draws what a read of a far connection now says: a resource that is withheld is gone from the page', async () => {
+    const made = await live();
+
+    await commit(made, neighbourhood(READ.nodes.filter((_, at) => at !== 1), [edge(0, 1)]));
+
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(2);
+    await commit(made, READ);
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
+  });
+
+  it('draws all of an answer of 250 resources, and says a smaller one that the host cut', async () => {
+    const many = (count: number, cut: ReadonlyArray<'nodes'> = []) => neighbourhood(
+      [node('widgets', 'w1', 0, 'live', CHECKOUT), ...Array.from({ length: count - 1 }, (_, at) => node('sprockets', `s${String(at)}`, 1))],
+      Array.from({ length: count - 1 }, (_, at) => edge(0, at + 1)),
+      {},
+      cut,
+    );
+    const made = await live({}, many(250));
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(250);
+
+    await commit(made, many(125, ['nodes']));
+
+    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', data: { read: { truncation: { truncated: true, causes: ['nodes'] } } } });
+  });
+
+  it('reads nothing as time passes', async () => {
+    const made = await live();
+    const reads = made.host.calls.neighbourhood.length;
+
+    made.advance(TEN_MINUTES);
+    await settle();
+
+    expect(made.host.calls.neighbourhood).toHaveLength(reads);
+    expect(made.timers.pending()).toBe(0);
+  });
+
+  it('reads the axis again for an answer that changed, and not for a commit that left it as it was', async () => {
+    const made = await live();
+    made.host.calls.changes.at(-1)?.resolve(changes([]));
+    await settle();
+    const reads = made.host.calls.changes.length;
+
+    await commit(made);
+    expect(made.host.calls.changes).toHaveLength(reads);
+
+    await commit(made, BIGGER);
+    expect(made.host.calls.changes.length).toBeGreaterThan(reads);
+  });
+});
+
+describe('what the page shows beside a graph that shows now', () => {
+  it('follows the history of the resource the inspector is on, and reads its versions when that changes and not otherwise', async () => {
+    const made = await live();
+    made.model.select({ kind: 'node', id: S1 });
+    await settle();
+    made.host.calls.history.at(-1)?.resolve(versions([version('1000000000')]));
+    await settle();
+    expect(made.bindings.held('history')).toMatchObject([{ request: { target: { reference: { address: { id: 's1' } } }, limit: 1 } }]);
+    made.bindings.say('history', { first: versions([version('1000000000')]), deltas: [] });
+    await settle();
+    const reads = made.host.calls.history.length;
+
+    await commit(made);
+    expect(made.host.calls.history).toHaveLength(reads);
+
+    made.bindings.say('history', { first: versions([version('1000000000')]), deltas: [deltaOf({ nodes: [nodeChange('modified', '2000000000', 'sprockets', 's1')] })] });
+    await settle();
+    expect(made.host.calls.history).toHaveLength(reads + 1);
+
+    made.model.select(undefined);
+    await settle();
+    expect(made.bindings.held('history').map(({ request }) => request)).not.toContainEqual(expect.objectContaining({ target: expect.objectContaining({ reference: expect.objectContaining({ address: expect.objectContaining({ id: 's1' }) }) }) }));
+  });
+
+  it('asks the finder\u2019s search again when the finder is opened', async () => {
+    const made = await live();
+    made.model.setFinderType('widgets');
+    made.host.calls.find[0]?.resolve(matches([match('widgets', 'w-1', CHECKOUT)]));
+    await settle();
+    await commit(made);
+    expect(made.host.calls.find).toHaveLength(1);
+
+    made.model.openFinder();
+    await settle();
+
+    expect(made.host.calls.find).toHaveLength(2);
+  });
+});
+
+describe('an address whose authority has passed', () => {
+  it('is bound with the authority that is current, and resolved once more when the host says it passed', async () => {
+    let issued = 0;
+    // oxlint-disable-next-line typescript/promise-function-async -- the runtime's call answers a promise with a `cancel` of its own, which an async function would wrap away
+    const authority = vi.fn(() => Object.assign(Promise.resolve({ target: { authority: `now-${String(++issued)}` } }), { cancel: () => undefined }));
+    const made = await live({ authority, params: paramsOf(REQUEST) });
+    expect(made.bindings.held('neighbourhood')[0]?.request).toMatchObject({ target: { reference: { address: { authority: 'now-1' } } } });
+
+    made.bindings.status('neighbourhood', ownState('failed', LIVE_STATE, { code: 'RESET_REQUIRED', message: 'The connection changed.' }));
+    await settle();
+
+    expect(made.bindings.held('neighbourhood')[0]?.request).toMatchObject({ target: { reference: { address: { authority: 'now-2' } } } });
+    expect(authority).toHaveBeenCalledTimes(2);
+  });
+});

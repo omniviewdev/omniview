@@ -87,11 +87,17 @@ export type InfoBinding = Extract<GraphBinding, { readonly read: 'info' }>;
 /** The changes of what the page shows, as the host tells them: the first page of the changes, and then each delta of the host's watch, in order. */
 export type FeedBinding = Extract<GraphBinding, { readonly read: 'changes' }>;
 
+/** The graph that shows now: the host reads it for the binding, once for a change, and tells an answer that differs. */
+export type NeighbourhoodBinding = Extract<GraphBinding, { readonly read: 'neighbourhood' }>;
+
+/** The history of the one resource the inspector is on: a change of it alone is what reads its versions again. */
+export type VersionsBinding = Extract<GraphBinding, { readonly read: 'history' }>;
+
 /**
- * What the page asks the host to keep it told of while it is attached. The page binds each of them (`useGraphBinding`) and says what they answer (`GraphModel.hearInfo`, `GraphModel.hearFeed`): the model holds no watch, no follower and no timer of its own, and a page that is
+ * What the page asks the host to keep it told of while it is attached. The page binds each of them (`useGraphBinding`) and says what they answer (`GraphModel.hearInfo`, `hearFeed`, `hearGraph`, `hearDetails`): the model holds no watch, no follower and no timer of its own, and a page that is
  * not attached follows nothing.
  */
-export type Follows = { readonly info: InfoBinding | undefined; readonly feed: FeedBinding | undefined };
+export type Follows = { readonly info: InfoBinding | undefined; readonly feed: FeedBinding | undefined; readonly graph: NeighbourhoodBinding | undefined; readonly details: VersionsBinding | undefined };
 
 /** What a binding says: its answer, and the one state it is in. */
 export type Heard<Answer> = { readonly data: Answer | undefined; readonly state: DataState };

@@ -31,6 +31,21 @@ const listing = () => info({ recording: recording({ environment: true, types: [{
 /** What the host says once every kind records. */
 const everything = () => info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) });
 
+/** A change of the connection that moves the graph that shows now: the host reads for its binding and finds another answer, which is what a signal is to the parts beside it. */
+const moves = async (made: World, next = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's9', 1)], [edge(0, 1), edge(0, 2)])): Promise<void> => {
+  if (made.model.getSnapshot().graph.kind !== 'ready') {
+    made.host.calls.neighbourhood.at(-1)?.resolve(READ);
+    await settle();
+  }
+
+  tells(made);
+  made.host.calls.neighbourhood.at(-1)?.resolve(next);
+  await settle();
+};
+
+/** A graph of a time in the past, which the page reads itself. */
+const PAST = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: '1699990000000000' };
+
 /** The host says a person chose to clear the history, which it does not read while it deletes it. */
 const clearing = (cleared = '1772366400000000') => info({ recording: recording({ environment: false, clearing: true, cleared }) });
 
@@ -44,8 +59,7 @@ describe('a read that failed', () => {
     graph.advance(TEN_MINUTES);
     expect(graph.host.calls.neighbourhood, 'nothing asks by the clock').toHaveLength(1);
     tells(graph);
-    expect(graph.host.calls.neighbourhood).toHaveLength(2);
-    expect(graph.model.getSnapshot().graph.kind).toBe('loading');
+    expect(graph.host.calls.neighbourhood, 'the host reads again for its binding').toHaveLength(2);
     graph.host.calls.neighbourhood[1]?.resolve(READ);
     await settle();
     expect(graph.model.getSnapshot().graph.kind).toBe('ready');
@@ -59,7 +73,7 @@ describe('a read that failed', () => {
     await settle();
     expect(axis.model.getSnapshot().axis).toMatchObject({ coverage: 'failed', changes: 'failed' });
     const [coverages, changed] = [axis.host.calls.coverage.length, axis.host.calls.changes.length];
-    tells(axis);
+    await moves(axis);
     expect(axis.host.calls.coverage).toHaveLength(coverages + 1);
     expect(axis.host.calls.changes).toHaveLength(changed + 1);
     axis.host.calls.coverage.at(-1)?.resolve(coverageResult([]));
@@ -74,7 +88,7 @@ describe('a read that failed', () => {
     selected.host.calls.history[0]?.reject(BOOM);
     await settle();
     expect(selected.model.getSnapshot().details).toEqual({ kind: 'failed' });
-    tells(selected);
+    await moves(selected);
     expect(selected.host.calls.history).toHaveLength(2);
     selected.host.calls.history[1]?.resolve(versions([version('1000')]));
     await settle();
@@ -84,7 +98,7 @@ describe('a read that failed', () => {
     gone.host.calls.history[0]?.reject(BOOM);
     await settle();
     expect(gone.model.getSnapshot().centreGone).toEqual({ kind: 'failed' });
-    tells(gone);
+    await moves(gone, neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's9', 1)], [edge(0, 1)]));
     expect(gone.host.calls.history).toHaveLength(2);
     expect(gone.model.getSnapshot().centreGone).toEqual({ kind: 'loading' });
   });
@@ -121,7 +135,7 @@ describe('a read that failed', () => {
     first.host.calls.find[0]?.reject(BOOM);
     await settle();
     expect(first.model.getSnapshot().finder.results.kind).toBe('failed');
-    tells(first);
+    await moves(first);
     expect(first.host.calls.find).toHaveLength(2);
     expect(first.host.calls.find[1]?.request.cursor).toBe('');
     first.host.calls.find[1]?.resolve(matches([match('widgets', 'a', CHECKOUT)]));
@@ -136,7 +150,7 @@ describe('a read that failed', () => {
     next.host.calls.find[1]?.reject(BOOM);
     await settle();
     expect(next.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', more: { kind: 'failed' } });
-    tells(next);
+    await moves(next);
     expect(next.host.calls.find).toHaveLength(3);
     expect(next.host.calls.find[2]?.request.cursor).toBe('c1');
     expect(next.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', more: { kind: 'reading' }, found: [{ address: { id: 'a' } }] });
@@ -180,7 +194,7 @@ describe('a read that failed', () => {
     names.kinds.calls[0]?.reject(BOOM);
     await settle();
     expect(names.kinds.calls).toHaveLength(1);
-    tells(names);
+    await moves(names);
     expect(names.kinds.calls).toHaveLength(2);
   });
 
@@ -206,7 +220,7 @@ describe('a read that failed', () => {
   });
 
   it('is asked again after what the host records is answered, when the signal says that changed too, not with what it said before', async () => {
-    const made = await opened();
+    const made = await opened({ params: PAST });
     made.host.calls.neighbourhood[0]?.reject(BOOM);
     await settle();
 
@@ -222,7 +236,7 @@ describe('a read that failed', () => {
 describe('a read that the host refuses because it has the history closed', () => {
   it('is not told as a failure until the host is asked what it records of the connection again, for the three classes a closed history answers with, and for no other', async () => {
     for (const refusal of [NOT_FOUND, UNAVAILABLE, RESET]) {
-      const made = await opened();
+      const made = await opened({ params: PAST });
       made.host.calls.neighbourhood[0]?.reject(refusal);
       await settle();
       expect(made.host.calls.info, String(refusal.type)).toHaveLength(2);
@@ -234,7 +248,7 @@ describe('a read that the host refuses because it has the history closed', () =>
     }
 
     for (const failure of [BOOM, FORBIDDEN, { type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s.' }]) {
-      const made = await opened();
+      const made = await opened({ params: PAST });
       made.host.calls.neighbourhood[0]?.reject(failure);
       await settle();
       expect(made.host.calls.info, 'the host is not asked').toHaveLength(1);
@@ -243,7 +257,7 @@ describe('a read that the host refuses because it has the history closed', () =>
   });
 
   it('is not told at all when the host says it is clearing the history: nothing is read and nothing fails', async () => {
-    const made = await opened();
+    const made = await opened({ params: PAST });
     made.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
     await settle();
     made.host.calls.info[1]?.resolve(clearing());
@@ -255,7 +269,7 @@ describe('a read that the host refuses because it has the history closed', () =>
   });
 
   it('is not told while the host is asked what it records, and the page is let go of the wait when that cannot be read', async () => {
-    const made = await opened();
+    const made = await opened({ params: PAST });
     made.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
     await settle();
     made.host.calls.info[1]?.reject(BOOM);

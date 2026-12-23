@@ -301,11 +301,10 @@ describe('the access to a connection’s history', () => {
     expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(asked);
     made.signal({ recording: true });
     expect(made.host.calls.info, 'the access is asked again when the host says the kind changed').toHaveLength(asked + 1);
-    expect(made.host.calls.neighbourhood, 'and what waits is not asked while the access is, since the refusal may have been of what it no longer says').toHaveLength(1);
     made.host.calls.info[asked]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
     await settle();
-    expect(made.host.calls.neighbourhood, 'and the resource is read again once the kind is recording').toHaveLength(2);
-    made.host.calls.neighbourhood[1]?.resolve(READ);
+    expect(made.host.calls.neighbourhood.length - made.bindings.reads(), 'the page reads nothing of the graph itself: the host does').toBe(0);
+    made.host.calls.neighbourhood.at(-1)?.resolve(READ);
     await settle();
     expect(made.model.getSnapshot().graph.kind).toBe('ready');
   });
@@ -444,7 +443,7 @@ describe('the route', () => {
     made.model.setRoute({ plugin: PLUGIN, connection: 'north', resource: keyOf(other) });
 
     expect(made.host.calls.neighbourhood).toHaveLength(2);
-    expect(made.host.calls.neighbourhood[0]?.cancelled()).toBe(false);
+    expect(made.bindings.held('neighbourhood'), 'the binding of the resource that was left is let go of').toHaveLength(1);
     expect(made.host.calls.neighbourhood[1]?.request.target.reference?.address).toEqual(other);
     expect(made.routes).toEqual([]);
 
@@ -538,7 +537,9 @@ describe('the graph', () => {
 
     failed.model.retry('graph');
     expect(failed.host.calls.neighbourhood).toHaveLength(2);
-    expect(failed.model.getSnapshot().graph.kind).toBe('loading');
+    failed.host.calls.neighbourhood[1]?.resolve(READ);
+    await settle();
+    expect(failed.model.getSnapshot().graph.kind).toBe('ready');
   });
 
   it('is nothing to read while no resource is chosen', async () => {

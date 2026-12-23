@@ -92,7 +92,7 @@ describe('the links the page asks for', () => {
     expect(paramsOf(REQUEST)).not.toHaveProperty('links');
   });
 
-  it('is asked of the changes of the axis and of the feed that follows the graph, in the same mode', async () => {
+  it('is asked of the changes of the axis and of the neighbourhood that is bound, in the same mode', async () => {
     const made = await followed();
     made.model.setLinks('off');
     for (let answered = 0; answered < 2; answered += 1) {
@@ -101,10 +101,10 @@ describe('the links the page asks for', () => {
     }
 
     expect(made.host.calls.changes.at(-1)?.request).toMatchObject({ target: TARGET, links: 'off' });
-    expect(feedOf(made)?.request).toMatchObject({ target: TARGET, links: 'off' });
+    expect(made.bindings.held('neighbourhood').map(({ request }) => request)).toMatchObject([{ links: 'off' }]);
   });
 
-  it('reads the graph again for a change that the feed tells under the weak links, as it does under any other: it applies nothing', async () => {
+  it('is read by the host again for a change under the weak links, as under any other', async () => {
     const made = await followed();
     made.model.setLinks('all');
     for (let answered = 0; answered < 2; answered += 1) {
@@ -112,7 +112,7 @@ describe('the links the page asks for', () => {
       await settle();
     }
 
-    expect(feedOf(made)?.request).toMatchObject({ links: 'all' });
+    expect(made.bindings.held('neighbourhood').map(({ request }) => request)).toMatchObject([{ links: 'all' }]);
     const before = made.host.calls.neighbourhood.length;
     made.signal({ data: true });
     expect(made.host.calls.neighbourhood).toHaveLength(before + 1);

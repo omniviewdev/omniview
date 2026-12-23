@@ -1031,6 +1031,14 @@ Two limits. The watch names the connections of the root and those the current an
 
 **Not done.** No refresh button and no weak setting here (G5b PR 11). No connection picker: the request has no connection list, and the hub joins keys across every connection the caller may read.
 
+## The Graph page takes the hub's neighbourhood: decided (step 4, H4)
+
+The page cannot prove a delta harmless, and a proof in the hub would be the walk itself, so the hub's answer is the proof (SP-9). A graph that shows now is bound as `{ source: 'graph', read: 'neighbourhood' }`; the host reads once for each change and tells only an answer that differs, and the page takes each value as the graph. It applies no delta and reads no changes feed for it. A past time keeps its one direct read and a comparison keeps its changes feed, with `delta.ts` and its cases.
+
+- **The inspector does not go stale.** A change that leaves the neighbourhood's answer equal, such as a label, tells the page nothing. The history of the one resource the inspector is on is bound while the inspector is drawn.
+- **What waits for another answer.** The bars of the axis, its coverage and the age a card says wait for an answer of the graph that differs. The finder asks again when the person goes to it. Keeping them current on every change would need the connection's changes feed beside the graph, which is a second read for each change and saves nothing.
+- **A denied graph is bound again** for the next thing the host says of the connection: a denial ends the view. A read that failed is the host's to make again.
+
 ## Not done in this change
 
 - A **named statement** cannot keep named nodes local while letting other nodes cross connections. That needs a named-node environment selector on `StatementQuery`, separate from `Allow`.
