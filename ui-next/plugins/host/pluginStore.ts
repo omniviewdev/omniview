@@ -315,7 +315,8 @@ export class PluginStore {
       return;
     }
 
-    if (entry.phase === 'failed' && entry.failure.kind === 'unloaded' && !supersedes(cause, entry.failure.cause)) {
+    // A refusal that says another thing is news under the same cause: a plugin that waited for another now answers for itself.
+    if (entry.phase === 'failed' && entry.failure.kind === 'unloaded' && !supersedes(cause, entry.failure.cause) && !(cause === 'incompatible' && failure.message !== entry.failure.message)) {
       return;
     }
 

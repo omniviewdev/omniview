@@ -326,14 +326,15 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       return;
     }
 
-    const listing = entry?.name;
-    const packageName = listing === undefined || listing === '' ? pluginID : listing;
+    // The listing of the plugin whose release this is: the page may be that of one that waits for it.
+    const listed = catalog.entries.get(pluginID);
+    const packageName = listed === undefined || listed.name === '' ? pluginID : listed.name;
     const pinned = Boolean(row?.plugin.releaseChannel);
     const explicitChannel = !keepChannel && (pinned || channelOf(release) !== effectiveChannel);
     setRequested({
       id: pluginID,
       name: row?.plugin.name ?? packageName,
-      listing: [packageName, entry?.publisher_name].filter(Boolean).join(' · '),
+      listing: [packageName, listed?.publisher_name].filter(Boolean).join(' · '),
       registry: chosenRegistry,
       release,
       verb: releaseVerb(row?.plugin, release),
@@ -362,14 +363,18 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   };
 
   const installed = id === null ? undefined : model.row(id);
-  const releaseFailure = staleSelection !== null && id === staleSelection
+  // The page of a plugin that waits offers its owner's update, so it also shows how that update goes.
+  const waitsFor = installed?.state.waitsFor;
+  const changed = failed === null ? undefined : model.row(failed.change.id);
+  const releaseFailure = staleSelection !== null && (staleSelection === id || staleSelection === waitsFor)
     ? { title: 'The plugin changed', detail: 'Review its current version and try again.' }
-    : id === failed?.change.id && chosenRegistry?.id === failed.change.registry?.id ? {
+    : failed !== null && (failed.change.id === id || failed.change.id === waitsFor) && chosenRegistry?.id === failed.change.registry?.id ? {
       ...failed.failure,
+      detail: failed.change.id === id ? failed.failure.detail : `${failed.change.name}: ${failed.failure.detail}`,
       settings: failed.settings && openSettings !== undefined ? () => {
         openSettings('/settings?category=developer');
       } : undefined,
-      retry: failed.retryable && running === null && releaseChangeBlocked(installed, chosenRegistry) === undefined && installed?.plugin.revision === failed.change.fromRevision
+      retry: failed.retryable && running === null && releaseChangeBlocked(changed, chosenRegistry) === undefined && changed?.plugin.revision === failed.change.fromRevision
         ? () => {
           setRequested(failed.change);
         } : undefined,
@@ -425,9 +430,10 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         themePreview={entry ? release => <ThemeRegistryPreview listing={entry} release={release} /> : undefined}
         releaseBusy={running !== null || status !== 'ready'}
         working={running !== null && running.id === id ? RELEASE_WORK[running.verb] : undefined}
+        ownerWorking={running !== null && running.id === waitsFor ? RELEASE_WORK[running.verb] : undefined}
         failure={releaseFailure}
         published={id === null || registryClient === undefined ? undefined : {
-          entry, client: registryClient,
+          entry, catalog, client: registryClient,
           onChoose: (release, channel, keepChannel, other) => {
             requestRelease(other ?? id, release, channel, keepChannel);
           },

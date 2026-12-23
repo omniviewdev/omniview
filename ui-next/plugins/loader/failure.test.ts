@@ -179,13 +179,13 @@ describe('a refused resource wire', () => {
 });
 
 describe('a plugin that waits for another', () => {
-  const waiting = { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, waitsFor: 'kubernetes' };
+  const waiting = { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, waitsFor: 'cedar' };
 
   it('is read with the owner it waits for, and says so', () => {
     const facts = readIncompatibility(waiting);
 
     expect(facts).toEqual(waiting);
-    expect(facts === undefined ? undefined : incompatibleFailure(facts).message).toBe('Waits for kubernetes, which needs an update.');
+    expect(facts === undefined ? undefined : incompatibleFailure(facts).message).toBe('Waits for cedar, which needs an update.');
   });
 });
 

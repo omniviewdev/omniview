@@ -732,40 +732,159 @@ describe('registry', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
-  it('says what a borrower waits for and offers that plugin\'s update', async () => {
-    const release = publishedRelease('2.0.0');
-    const install = vi.fn<RegistryClient['install']>(async () => undefined);
-    const { user } = await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('kubernetes', { phase: 'Failed' })], {
-      entries: [waitingEntry('berry', 'kubernetes')],
+  /** `berry` waits for `cedar`, which needs an update; both are installed. */
+  const borrowing = async (registry: Partial<RegistryClient> = {}, cedar: Parameters<typeof inventoryEntry>[1] = {}) =>
+    mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed', ...cedar })], {
+      entries: [waitingEntry('berry', 'cedar')],
       registry: registryFixture({
-        catalog: async () => [catalogEntry('berry'), catalogEntry('kubernetes')],
-        releases: async (id) => ({ versions: id === 'kubernetes' ? [release] : [], effectiveChannel: 'stable', more: false }),
-        install,
+        catalog: async () => [catalogEntry('berry', { publisher_name: 'Berry Works' }), catalogEntry('cedar', { publisher_name: 'Cedar Works' })],
+        releases: async (id) => ({ versions: id === 'cedar' ? [publishedRelease('2.0.0')] : [], effectiveChannel: 'stable', more: false }),
+        ...registry,
       }),
     });
+  const laneText = (): string => Array.from(detail().querySelectorAll('[data-pl-part="lane"]'), (lane) => lane.textContent ?? '').join(' ');
 
-    await user.click(await screen.findByRole('button', { name: 'Update Kubernetes' }));
-    expect(document.querySelector('[data-pl-part="lane"]')?.textContent).toContain('Waits for Kubernetes, which needs an update.');
+  it('says what a borrower waits for and offers that plugin\'s update', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const { user } = await borrowing({ install });
+
+    const update = await screen.findByRole('button', { name: 'Update Cedar' });
+    expect(laneText()).toContain('Berry waits for Cedar');
+    expect(laneText()).toContain('Waits for Cedar, which needs an update.');
+    const sentence = rowOf('Berry').querySelector('[data-pl-part="row-sentence"]');
+    expect(sentence).toHaveTextContent('Waits for Cedar, which needs an update.');
+    expect(sentence).toHaveAttribute('title', 'Waits for Cedar, which needs an update.');
+
+    await user.click(update);
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
-    expect(install).toHaveBeenCalledExactlyOnceWith('kubernetes', release, false, { version: '1.0.0', channel: '', revision: 'fixture-kubernetes' });
+    expect(install).toHaveBeenCalledExactlyOnceWith('cedar', publishedRelease('2.0.0'), false, { version: '1.0.0', channel: '', revision: 'fixture-cedar' });
+  });
+
+  it.each([
+    ['the registry lists it', ['berry', 'cedar'], 'Registry package: Cedar · Cedar Works'],
+    ['the registry does not list it', ['berry'], 'Registry package: cedar'],
+  ])('asks about the package of the plugin it updates, not of the page\'s: %s', async (_, listed, words) => {
+    const { user } = await borrowing({ catalog: async () => listed.map((id) => catalogEntry(id, { publisher_name: id === 'cedar' ? 'Cedar Works' : 'Berry Works' })) });
+
+    await user.click(await screen.findByRole('button', { name: 'Update Cedar' }));
+
+    expect(within(screen.getByRole('dialog')).getByText(words)).toBeInTheDocument();
+  });
+
+  it('shows the progress and the failure of the owner\'s update on the borrower\'s page', async () => {
+    let refuse: (reason: Error) => void = () => undefined;
+    const install = vi.fn<RegistryClient['install']>(async () => new Promise((_, reject) => {
+      refuse = reject;
+    }));
+    const { user } = await borrowing({ install });
+
+    await user.click(await screen.findByRole('button', { name: 'Update Cedar' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(within(detail()).getByRole('button', { name: 'Cedar: Updating…' })).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      refuse(wails('omniview:plugin/load-failed', CANARY));
+      await settle();
+    });
+
+    expect(within(detail()).getByText('Update failed')).toBeInTheDocument();
+    expect(laneText()).toContain('Cedar: The host couldn’t complete the release change.');
+    expect(detail()).not.toHaveTextContent(CANARY);
+    await user.click(within(detail()).getByRole('button', { name: 'Retry' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Registry package: Cedar · Cedar Works');
+  });
+
+  it('says nothing of the registry while the owner\'s new version is being started', async () => {
+    const { h, user } = await borrowing({ install: async () => new Promise<void>(() => undefined) });
+    await user.click(await screen.findByRole('button', { name: 'Update Cedar' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    h.list.current = [inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { metadata: { version: '2.0.0' } })];
+    await act(async () => {
+      h.events.emit('plugin/inventory_changed', { pluginID: 'cedar' });
+      await settle();
+    });
+
+    expect(rowOf('Cedar')).toHaveTextContent('2.0.0');
+    expect(laneText()).toContain('Waits for Cedar, which needs an update.');
+    expect(laneText()).not.toContain('no newer release');
+  });
+
+  it('does not change the release of an owner that is turned off', async () => {
+    await borrowing({}, { enabled: false });
+
+    expect(await screen.findByRole('button', { name: 'Update Cedar' })).toHaveAccessibleDescription('Enable the plugin before changing its release.');
   });
 
   it.each([
     ['its own', waitingEntry('berry', undefined), 'This plugin was built for a different version of Omniview. The registry has no newer release of it yet.'],
-    ['its owner\'s', waitingEntry('berry', 'kubernetes'), 'Waits for Kubernetes, which needs an update. The registry has no newer release of Kubernetes yet.'],
+    ['its owner\'s', waitingEntry('berry', 'cedar'), 'Waits for Cedar, which needs an update. The registry has no newer release of Cedar yet.'],
   ])('says that the registry has no newer release, and offers none: %s', async (_, entry, sentence) => {
-    await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('kubernetes', { phase: 'Failed' })], {
+    await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed' })], {
       entries: [entry],
       registry: registryFixture({
-        catalog: async () => [catalogEntry('berry'), catalogEntry('kubernetes')],
+        catalog: async () => [catalogEntry('berry'), catalogEntry('cedar')],
         releases: async () => ({ versions: [], effectiveChannel: 'stable', more: false }),
       }),
     });
 
     await waitFor(() => {
-      expect(document.querySelector('[data-pl-part="lane"]')?.parentElement?.textContent).toContain(sentence);
+      expect(laneText()).toContain(sentence);
     });
     expect(screen.queryByRole('button', { name: /^Update/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['its own', waitingEntry('berry', undefined), true, 'This plugin was built for a different version of Omniview. This plugin is not managed as a registry package.'],
+    ['its owner\'s', waitingEntry('berry', 'cedar'), false, 'Waits for Cedar, which needs an update. This plugin is not managed as a registry package.'],
+  ])('says why the registry cannot change a plugin that is not a package from it: %s', async (_, entry, own, sentence) => {
+    await mount([inventoryEntry('berry', { phase: 'Failed', devMode: own }), inventoryEntry('cedar', { phase: 'Failed', devMode: true })], {
+      entries: [entry],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry'), catalogEntry('cedar')],
+        releases: async () => ({ versions: [], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain(sentence);
+    });
+    expect(laneText()).not.toContain('no newer release');
+  });
+
+  it.each([
+    ['its own', waitingEntry('berry', undefined), ['cedar'], 'This plugin was built for a different version of Omniview. The registry does not list this plugin.'],
+    ['its owner\'s', waitingEntry('berry', 'cedar'), ['berry'], 'Waits for Cedar, which needs an update. The registry does not list Cedar.'],
+  ])('says that the registry does not list the plugin: %s', async (_, entry, listed, sentence) => {
+    await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed' })], {
+      entries: [entry],
+      registry: registryFixture({
+        catalog: async () => listed.map((id) => catalogEntry(id)),
+        releases: async () => ({ versions: [], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain(sentence);
+    });
+  });
+
+  it('says that the registry could not be read, and reads it again on request', async () => {
+    const catalog = vi.fn<RegistryClient['catalog']>()
+      .mockRejectedValueOnce(new Error(CANARY))
+      .mockResolvedValue([catalogEntry('berry')]);
+    const { user } = await mount([inventoryEntry('berry', { phase: 'Failed' })], {
+      entries: [waitingEntry('berry', undefined)],
+      registry: registryFixture({ catalog, releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable', more: false }) }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain('The registry could not be read.');
+    });
+    await user.click(within(detail()).getByRole('button', { name: 'Check the registry again' }));
+
+    expect(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' })).toBeEnabled();
+    expect(detail()).not.toHaveTextContent(CANARY);
   });
 
   it('blocks an incompatible release and keeps a failed update on the installed version', async () => {

@@ -108,6 +108,9 @@ export function unloadedFailure(cause: PlainGoneCause): LoadFailure {
 /** The host's sentence for a plugin built for a protocol this Omniview does not run. It says no direction (older or newer): the person has the same two ways out in both, and this window offers neither. */
 const INCOMPATIBLE_SENTENCE = 'This plugin was built for a different version of Omniview.';
 
+/** The sentence of a plugin that waits for `owner`, the other plugin's name or id. */
+export const waitsSentence = (owner: string): string => `Waits for ${owner}, which needs an update.`;
+
 /**
  * The failure of a plugin built for another version of Omniview: the host's sentence, followed, where it was refused by protocol number, by the two versions the host decided on (the plugin's protocol and the range this Omniview
  * accepts), in words composed here from the numbers: the host sends none (`Incompatibility.String` in backend/pkg/plugin/types/protocol.go words the same for its log and the old shell's page, and a test of each side holds the one
@@ -119,7 +122,7 @@ export function incompatibleFailure(facts: Incompatibility): LoadFailure {
   return {
     kind: 'unloaded',
     cause: 'incompatible',
-    message: facts.waitsFor !== undefined ? `Waits for ${facts.waitsFor}, which needs an update.`
+    message: facts.waitsFor !== undefined ? waitsSentence(facts.waitsFor)
       : facts.wire === true ? INCOMPATIBLE_SENTENCE : `${INCOMPATIBLE_SENTENCE} It uses plugin protocol ${String(facts.pluginProtocol)}; this Omniview accepts ${accepts}.`,
     incompatibility: facts,
   };

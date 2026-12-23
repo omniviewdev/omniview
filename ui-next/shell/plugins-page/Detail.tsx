@@ -1,5 +1,5 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useMemo, useState, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
@@ -10,10 +10,9 @@ import { ExtensionsCard } from './ExtensionsCard';
 import { Development, type DevelopmentClient } from './Development';
 import { Header, RegistryHeader } from './Header';
 import { useRow } from './hooks';
-import { useOfferedRelease, useRecommendation, useReleaseHistory, type OfferedRelease } from './registry';
+import { useOfferedRelease, useRecommendation, useReleaseHistory, type Catalog, type OfferedRelease } from './registry';
 import { ChannelVersions, Changelog, InstalledReadme, MoreReleases, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
 import { StatusLane } from './StatusLane';
-import { ThemeRegistryGallery } from './ThemeRegistryGallery';
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview' },
@@ -25,9 +24,12 @@ const SECTIONS = [
 ] as const;
 const NO_RELEASES: readonly Release[] = [];
 const WAIT = 'Wait for the current plugin operation to finish.';
+const OutdatedLane = lazy(async () => import('./OutdatedLane'));
+const ThemeRegistryGallery = lazy(async () => import('./ThemeRegistryGallery').then((module) => ({ default: module.ThemeRegistryGallery })));
 
-type Published = {
+export type Published = {
   readonly entry: CatalogPlugin | undefined;
+  readonly catalog: Catalog;
   readonly client: RegistryClient;
   /** Asks for a release of the page's plugin, or of `other`: the plugin that this one waits for. */
   readonly onChoose: (release: Release, effectiveChannel: string, keepChannel: boolean, other?: string) => void;
@@ -47,6 +49,8 @@ export type DetailProps = {
   readonly offered?: OfferedRelease | undefined;
   readonly themePreview?: ((release: Release) => ReactNode) | undefined;
   readonly working?: string | undefined;
+  /** The release work under way on the plugin that this one waits for. */
+  readonly ownerWorking?: string | undefined;
   readonly releaseBusy?: boolean | undefined;
   readonly failure?: ReleaseFailure | undefined;
   readonly onOpenPlugin?: (() => void) | undefined;
@@ -59,7 +63,7 @@ export type DetailProps = {
 
 type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | undefined };
 
-function DetailPane({ id, source, row, model, onUninstall, published, offered, themePreview, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
+function DetailPane({ id, source, row, model, onUninstall, published, offered, themePreview, working, ownerWorking, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
   const [choosing, setChoosing] = useState(false);
@@ -90,9 +94,6 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
   const readingHistory = choosing || tab === 'versions' || tab === 'changelog';
   const history = useReleaseHistory(readingHistory ? registry : undefined, id, installedChannel);
   const offeredRead = useOfferedRelease(registry, id, offered);
-  const waitsFor = health?.state.waitsFor;
-  const owner = waitsFor === undefined ? undefined : model.row(waitsFor);
-  const ownerRecommendation = useRecommendation(owner === undefined ? undefined : published?.client, waitsFor ?? '', owner?.plugin.releaseChannel ?? '');
   const plugin = browse ? entry : local;
   if (plugin === undefined) {
     return null;
@@ -130,18 +131,25 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
     },
   };
 
-  // A plugin that needs an update says where the registry has none, so that no button is looked for. One that waits says whom for, and offers that plugin's update.
-  const ownerName = owner?.plugin.name ?? waitsFor;
-  const ownerPackage = registryInstallation(owner, published?.client.registry)?.plugin;
-  const ownerRelease = recommendedRelease(ownerRecommendation.data);
-  const ownerUpdate = ownerRelease !== undefined && ownerPackage !== undefined && releaseVerb(ownerPackage, ownerRelease) === 'Update' ? ownerRelease : undefined;
-  let laneState = health?.state;
-  if (laneState?.kind === 'incompatible') {
-    const answered = waitsFor === undefined ? recommendation.data !== undefined && update === undefined : ownerRecommendation.data !== undefined && ownerUpdate === undefined;
-    const sentence = waitsFor === undefined ? laneState.sentence : `Waits for ${ownerName ?? ''}, which needs an update.`;
-    laneState = { ...laneState, sentence: answered ? `${sentence} The registry has no newer release of ${ownerName ?? 'it'} yet.` : sentence };
-  }
-
+  const notes = update === undefined || actionBlocked !== undefined ? undefined : {
+    label: `Registry release available: ${update.version} · ${channelOf(update)}`,
+    show: () => {
+      setTab('changelog');
+    },
+  };
+  const failed = failure === undefined ? undefined : (
+    <div className={styles.offerLane} data-pl-part="lane" role="status">
+      <Text as="p" variant="title">{failure.title}</Text><Text as="p">{failure.detail}</Text>
+      {failure.retry === undefined ? null : <Button size="row" onClick={failure.retry}>Retry</Button>}
+      {failure.settings === undefined ? null : <Button size="row" onClick={failure.settings}>Developer settings</Button>}
+    </div>
+  );
+  const lane = health !== undefined ? <StatusLane state={health.state} working={health.op !== null || working !== undefined} update={notes} /> : (
+    <div className={styles.offerLane} data-pl-part="lane" role="status">
+      <Text as="p" variant="title">{working ?? (otherSource === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
+      <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : 'Review published versions and declared capabilities before installing.')}</Text>
+    </div>
+  );
   const releaseState = registry === undefined || history.data !== undefined ? undefined : history.isError
     ? <ErrorBody title="Couldn’t load release history" onRetry={() => {
       void history.refetch();
@@ -201,7 +209,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
             {currentRelease === undefined ? null : themePreview?.(currentRelease)}
             {entry !== undefined && registry?.themePresentation !== undefined && registry.themeImage !== undefined && currentRelease?.compatible === true &&
               isPortableTheme(currentRelease.capabilities)
-              ? <ThemeRegistryGallery plugin={entry} release={currentRelease} read={registry.themePresentation} image={registry.themeImage} />
+              ? <Suspense fallback={null}><ThemeRegistryGallery plugin={entry} release={currentRelease} read={registry.themePresentation} image={registry.themeImage} /></Suspense>
               : null}
             {browse
               ? registry === undefined ? null : <PackageReadme client={registry} id={id} onOpenLink={onOpenLink} />
@@ -244,31 +252,11 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
               } }}
         />
       )}
-      {ownerUpdate === undefined ? null : (
-        <div className={styles.offerLane} data-pl-part="owner-update">
-          <Button size="row" icon="download" disabledReason={releaseBusy === true ? WAIT : releaseChangeBlocked(owner, published?.client.registry)} onClick={() => {
-            published?.onChoose(ownerUpdate, ownerRecommendation.data?.effectiveChannel ?? '', true, waitsFor);
-          }}>{`Update ${ownerName ?? ''}`}</Button>
-        </div>
-      )}
-      {failure !== undefined ? (
-        <div className={styles.offerLane} data-pl-part="lane" role="status">
-          <Text as="p" variant="title">{failure.title}</Text><Text as="p">{failure.detail}</Text>
-          {failure.retry === undefined ? null : <Button size="row" onClick={failure.retry}>Retry</Button>}
-          {failure.settings === undefined ? null : <Button size="row" onClick={failure.settings}>Developer settings</Button>}
-        </div>
-      ) : health !== undefined && laneState !== undefined ? (
-        <StatusLane state={laneState} working={health.op !== null || working !== undefined} update={update === undefined || actionBlocked !== undefined ? undefined : {
-          label: `Registry release available: ${update.version} · ${channelOf(update)}`,
-          show: () => {
-            setTab('changelog');
-          },
-        }} />
-      ) : (
-        <div className={styles.offerLane} data-pl-part="lane" role="status">
-          <Text as="p" variant="title">{working ?? (otherSource === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
-          <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : 'Review published versions and declared capabilities before installing.')}</Text>
-        </div>
+      {health?.state.kind !== 'incompatible' ? failed ?? lane : (
+        <Suspense fallback={failed ?? lane}>
+          <OutdatedLane health={health} model={model} published={published} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
+            releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} />
+        </Suspense>
       )}
       <Tabs id={tabId} label={`${name} sections`} tabs={sections} selected={tab} onSelect={setTab} data-pl-part="detail-tabs" />
       <div className={styles.scroll} key={tab}>
