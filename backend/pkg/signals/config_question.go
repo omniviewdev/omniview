@@ -38,6 +38,11 @@ type BindingQuestion struct {
 	About, Told NamedConnection
 	// Values are what would fill the inputs of the recipes that the provider evaluates for About.
 	Values []BindingValue
+	// Replaces is the saved binding of the same datasource, whose place this one takes, and Wide the saved binding of
+	// every datasource that a binding of one ends; each is nil for none. Kept are the other saved bindings of the two
+	// connections, which stay.
+	Replaces, Wide *Binding
+	Kept           []Binding
 }
 
 // MaxQuestionTextBytes is the most of one text of a request that a question holds.

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	sentenceNamesTooLong = "The names of these connections are too long to show whole in a question, so nothing was bound."
+	sentenceNamesTooLong = "The names of these connections, or the values, are too long to show whole in a question, so nothing was bound."
 	sentenceNoSignals    = "This connection's plugin serves no signals, so sharing its names with another plugin would do nothing."
 )
 

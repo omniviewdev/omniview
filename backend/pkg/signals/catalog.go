@@ -102,9 +102,9 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 				claims[desc.ID], order = nil, append(order, desc.ID)
 			}
 			if direct {
-				claims[desc.ID] = append(claims[desc.ID], candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil})
+				claims[desc.ID] = append(claims[desc.ID], route.direct(d, desc, subject))
 			} else if _, seen := unserved[desc.ID]; !seen {
-				unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil}
+				unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
 			}
 		}
 	}
@@ -156,7 +156,13 @@ func (r *reader) choicesFor(
 			out = append(out, Choice{Selected: claim, Alternatives: nil, Cut: false})
 			continue
 		}
-		best := choose(r.preferences, owner, id, options)
+		// The claims that the grant lets be read come first, and are the ones chosen from when there are any.
+		slices.SortStableFunc(options, func(a, b candidate) int { return cmp.Compare(btoi(!a.readable()), btoi(!b.readable())) })
+		readable := slices.IndexFunc(options, func(option candidate) bool { return !option.readable() })
+		if readable <= 0 {
+			readable = len(options)
+		}
+		best := choose(r.preferences, owner, id, options[:readable])
 		others, cut := alternatives(options, best)
 		out = append(out, Choice{Selected: options[best].claim(), Alternatives: others, Cut: cut})
 	}
@@ -173,6 +179,32 @@ type candidate struct {
 	foreign bool
 	// inputs are the names of the values that a person supplies for the claim's recipe.
 	inputs []string
+	// why is the host's words for a claim that the grant of its provider does not let be read, and empty for any other.
+	why string
+}
+
+func (c candidate) readable() bool { return c.why == "" }
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// sentenceOneDatasource is the host's words for a claim that cannot be kept to the datasource that was shared.
+const sentenceOneDatasource = "this source reads the signal from more than one datasource, and a query cannot say that only the shared one is meant"
+
+// direct is a claim that a provider of the route serves itself. A query of it names no datasource, so that under a grant
+// of datasources a provider that claims the signal of more than one cannot be told which were shared, and is not asked.
+func (r routes) direct(d *description, desc *signals.Descriptor, subject signals.QuerySubject) candidate {
+	c := candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
+	if c.failed == "" && r.narrowed(d.key) && slices.ContainsFunc(d.bySignal[desc.ID], func(other *signals.Descriptor) bool {
+		return other.Source.DatasourceUID != desc.Source.DatasourceUID && other.Applies.Covers(subject.Subject)
+	}) {
+		c.failed, c.why = ClassUnsupported, sentenceOneDatasource
+	}
+	return c
 }
 
 func (c candidate) claim() Claim {
@@ -183,6 +215,9 @@ func (c candidate) claim() Claim {
 	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: slices.Clone(c.inputs)}
 	if failure := c.failed; failure != "" {
 		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
+	}
+	if !c.readable() {
+		claim.Message = c.why
 	}
 	return claim
 }

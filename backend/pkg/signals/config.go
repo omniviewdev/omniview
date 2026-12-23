@@ -322,11 +322,14 @@ func namesCredential(request signals.ConfigureRequest) bool {
 			names = append(names, param.Name)
 		}
 	}
-	return slices.ContainsFunc(names, func(name string) bool {
-		var answer signals.ConfigureResponse
-		answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: ""}
-		return answer.Redacted().DroppedValues != 0
-	})
+	return slices.ContainsFunc(names, namedForCredential)
+}
+
+// namedForCredential reports whether a name is one of a credential.
+func namedForCredential(name string) bool {
+	var answer signals.ConfigureResponse
+	answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: ""}
+	return answer.Redacted().DroppedValues != 0
 }
 
 // holdsSecret reports whether any text of a value reads as a credential. It walks the whole value, so a member that the SDK adds is checked with the rest.

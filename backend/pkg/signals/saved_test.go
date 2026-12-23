@@ -41,6 +41,17 @@ type documents struct {
 	fail   error
 	// failName fails the writes of one document.
 	failName string
+	// gate holds the next write until it is closed, and reached says that it is held.
+	gate, reached chan struct{}
+}
+
+// holdNext holds the next write until release.
+func (d *documents) holdNext() (<-chan struct{}, func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	gate := make(chan struct{})
+	d.gate, d.reached = gate, make(chan struct{})
+	return d.reached, func() { close(gate) }
 }
 
 func newDocuments() *documents { return &documents{held: map[string][]byte{}} }
@@ -57,6 +68,13 @@ func (d *documents) Load(name string, limit int) ([]byte, error) {
 func (d *documents) Save(name string, document []byte) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if gate, reached := d.gate, d.reached; gate != nil {
+		d.gate = nil
+		d.mu.Unlock()
+		close(reached)
+		<-gate
+		d.mu.Lock()
+	}
 	if d.fail != nil {
 		return d.fail
 	}

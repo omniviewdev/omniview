@@ -228,18 +228,72 @@ func writeBinding(out *questionLines, q *hubsignals.ConfigQuestion) {
 		out.addf("  its id %s", quoted(c.Connection))
 	}
 	side("Receives the names", q.Binding.Told)
+	writeShared(out, q)
+	side("Whose names", q.Binding.About)
+	writeValues(out, q.Binding)
+}
+
+// writeShared says which datasources are asked once the binding is made: what it ends, and what stays beside it.
+func writeShared(out *questionLines, q *hubsignals.ConfigQuestion) {
+	kept := q.Binding.Kept
 	if q.DatasourceID == "" {
 		out.addf("  Datasource: every datasource of that connection")
+		if len(kept) != 0 {
+			out.addf("  These keep the values that they were shared with:")
+		}
 	} else {
 		out.addf("  Datasource: %s", quoted(q.Datasource))
 		out.addf("  its id %s", quoted(q.DatasourceID))
-		out.addf("  Only this datasource is asked about this connection's resources.")
+		if q.Binding.Wide != nil {
+			out.addf("  This ends the sharing of every datasource of that connection.")
+		}
+		if len(kept) == 0 {
+			out.addf("  Only this datasource is asked about this connection's resources.")
+		} else {
+			out.addf("  Only the shared datasources are asked about this connection's resources: this one, and those shared before:")
+		}
 	}
-	side("Whose names", q.Binding.About)
-	if len(q.Binding.Values) != 0 {
-		out.addf("Values that its queries are sent with:")
-		for _, value := range q.Binding.Values {
-			out.addf("  %s: %s", quoted(value.Name), quoted(value.Value))
+	for _, binding := range kept {
+		out.addf("    datasource %s", quoted(binding.Datasource))
+	}
+}
+
+// writeValues shows the values of the binding, and against those that held for its datasource before, which are of the
+// binding that it replaces or ends, what is new, changed and removed.
+func writeValues(out *questionLines, q *hubsignals.BindingQuestion) {
+	before := q.Replaces
+	if before == nil {
+		before = q.Wide
+	}
+	var old []hubsignals.BindingValue
+	if before != nil {
+		old = before.Values
+	}
+	if len(q.Values) == 0 && len(old) == 0 {
+		return
+	}
+	named := func(name string) func(hubsignals.BindingValue) bool {
+		return func(v hubsignals.BindingValue) bool { return v.Name == name }
+	}
+	show := func(format, name, value string) {
+		out.addf(format, quoted(name), quoted(value))
+		writeWarning(out, hubsignals.QuestionSetting{Name: name, Value: value, URL: false, URLOrigins: nil, Changed: false})
+	}
+	out.addf("Values that its queries are sent with:")
+	for _, value := range q.Values {
+		switch at := slices.IndexFunc(old, named(value.Name)); {
+		case before != nil && at < 0:
+			show("  %s (new): %s", value.Name, value.Value)
+		case before != nil && old[at].Value != value.Value:
+			show("  %s (changed): %s", value.Name, value.Value)
+			out.addf("    was %s", quoted(old[at].Value))
+		default:
+			show("  %s: %s", value.Name, value.Value)
+		}
+	}
+	for _, value := range old {
+		if !slices.ContainsFunc(q.Values, named(value.Name)) {
+			show("  Removed: %s: %s", value.Name, value.Value)
 		}
 	}
 }

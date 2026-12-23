@@ -59,6 +59,54 @@ func TestTheBindingQuestionShowsEveryValueByName(t *testing.T) {
 	assert.NotContains(t, strings.Join(lines(t, bindQuestion()), "\n"), "Values that")
 }
 
+func TestANarrowBindingQuestionSaysWhatItEndsAndWhatStays(t *testing.T) {
+	q := bindQuestion()
+	q.Binding.Wide = &hubsignals.Binding{}
+
+	got := text(t, q)
+
+	assert.Contains(t, got, "This ends the sharing of every datasource of that connection.")
+	assert.Contains(t, got, "Only this datasource is asked about this connection's resources.")
+
+	kept := bindQuestion()
+	kept.Binding.Kept = []hubsignals.Binding{{Datasource: "ds-9"}}
+	got = text(t, kept)
+	assert.NotContains(t, got, "Only this datasource is asked")
+	assert.Contains(t, got, "Only the shared datasources are asked about this connection's resources: this one, and those shared before:")
+	assert.Contains(t, lines(t, kept), `    datasource "ds-9"`)
+
+	wide := bindQuestion()
+	wide.DatasourceID, wide.Datasource = "", ""
+	wide.Binding.Kept = []hubsignals.Binding{{Datasource: "ds-9"}}
+	got = text(t, wide)
+	assert.Contains(t, got, "These keep the values that they were shared with:")
+	assert.Contains(t, lines(t, wide), `    datasource "ds-9"`)
+}
+
+func TestAReplacedBindingsValuesAreShownAsChangedAndRemoved(t *testing.T) {
+	old := &hubsignals.Binding{Values: []hubsignals.BindingValue{{Name: "cluster", Value: "east"}, {Name: "zone", Value: "z1"}}}
+	for name, mark := range map[string]func(*hubsignals.BindingQuestion){
+		"of the same datasource": func(q *hubsignals.BindingQuestion) { q.Replaces = old },
+		"of every datasource":    func(q *hubsignals.BindingQuestion) { q.Wide = old },
+	} {
+		q := bindQuestion()
+		mark(q.Binding)
+		q.Binding.Values = []hubsignals.BindingValue{{Name: "cluster", Value: "west"}, {Name: "rack", Value: "r1"}}
+
+		got := lines(t, q)
+
+		assert.Contains(t, got, `  "cluster" (changed): "west"`, name)
+		assert.Contains(t, got, `    was "east"`, name)
+		assert.Contains(t, got, `  "rack" (new): "r1"`, name)
+		assert.Contains(t, got, `  Removed: "zone": "z1"`, name)
+
+		q.Binding.Values = nil
+		got = lines(t, q)
+		assert.Contains(t, got, `  Removed: "cluster": "east"`, name)
+		assert.Contains(t, got, `  Removed: "zone": "z1"`, name)
+	}
+}
+
 func TestEachOriginIsOnItsOwnLineAndBrokenOnlyAfterADot(t *testing.T) {
 	const long = "https://metrics.example.com.abcdefghijklmnop.evil.example:443"
 	q := saveQuestion()

@@ -357,7 +357,7 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 		}
 		for _, desc := range d.bySignal[signal] {
 			if desc.Applies.Covers(subject.Subject) && route.serves(key, desc.Source.DatasourceUID) {
-				options = append(options, candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil})
+				options = append(options, route.direct(d, desc, subject))
 			}
 		}
 	}
@@ -366,7 +366,14 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 	if slices.ContainsFunc(options, able) {
 		options = slices.DeleteFunc(options, func(option candidate) bool { return !able(option) })
 	}
-	made := selection{chosen: candidate{provider: nil, desc: nil, failed: "", foreign: false}, found: len(options) != 0, failure: failure}
+	// A claim that cannot be read under the grant is chosen only when no other can be.
+	if slices.ContainsFunc(options, candidate.readable) {
+		options = slices.DeleteFunc(options, func(option candidate) bool { return !option.readable() })
+	}
+	made := selection{
+		chosen: candidate{provider: nil, desc: nil, failed: "", foreign: false, inputs: nil, why: ""},
+		found:  len(options) != 0, failure: failure,
+	}
 	if made.found {
 		made.chosen = options[choose(r.preferences, owner, signal, options)]
 	}
@@ -402,6 +409,10 @@ func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string,
 	kind, supported := chosen.desc.FrameKind(window)
 	if !supported {
 		slot.result = failureResult(windowOf(window).kind, ClassUnsupported)
+		return slot
+	}
+	if !chosen.readable() {
+		slot.result = noDataResult(kind, chosen.failed.Status(), chosen.why)
 		return slot
 	}
 	if chosen.failed != "" {

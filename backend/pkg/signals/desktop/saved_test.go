@@ -182,7 +182,7 @@ func TestABindingRefusalIsTheHostsSentence(t *testing.T) {
 	w.person.cannot = hub.ErrQuestionTooLong
 	code, detail = add()
 	assert.Equal(t, "RESOURCE_LIMIT", code)
-	assert.Equal(t, "The names of these connections are too long to show whole in a question, so nothing was bound.", detail)
+	assert.Equal(t, "The names of these connections, or the values, are too long to show whole in a question, so nothing was bound.", detail)
 
 	w.person.cannot, w.person.yes = nil, true
 	w.person.during = func() { w.windows.retire(scope) }

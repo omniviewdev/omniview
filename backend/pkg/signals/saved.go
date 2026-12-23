@@ -95,10 +95,15 @@ type Saved struct {
 	// version counts the changes of set, and durable is the one that the store holds.
 	version, durable uint64
 	// erasures counts the erasures, and erasedAt the one that last removed a plugin (no connection) or a connection: a change that was admitted before it saves
-	// nothing of them.
-	erasures uint64
-	erasedAt map[erasure]uint64
+	// nothing of them. A removal of a binding takes its place in the same order, when it is asked: removedAt is the last one
+	// of each pair of connections, and an addition of the pair that was asked before it is dropped.
+	erasures  uint64
+	erasedAt  map[erasure]uint64
+	removedAt map[pairOfConnections]uint64
 }
+
+// pairOfConnections is the connection whose resources a binding names, and the one that is told of them.
+type pairOfConnections struct{ subject, provider access.Key }
 
 // erasure names what is erased: a plugin, or one connection of it.
 type erasure struct {
@@ -173,7 +178,7 @@ type erasedJSON struct {
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
 		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
-		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{},
+		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{},
 	}
 	set, err := s.loadRoutes()
 	var owed []erasure
@@ -318,6 +323,11 @@ func (b Binding) valid() bool {
 	}
 	return savedKey(b.Subject) && savedKey(b.Provider) && b.Subject != b.Provider &&
 		(b.Datasource == "" || savedID(b.Datasource, signals.MaxDatasourceIDBytes))
+}
+
+// holdsCredential reports whether a value reads as a credential, or is named for one, as a preview refuses them.
+func holdsCredential(values []BindingValue) bool {
+	return slices.ContainsFunc(values, func(v BindingValue) bool { return namedForCredential(v.Name) || looksSecret(v.Value) })
 }
 
 // sameRoute says whether the two bind one datasource of one connection to one other, whatever their values.
@@ -496,13 +506,15 @@ func (s *Saved) erasedSinceLocked(fence uint64, keys ...access.Key) bool {
 }
 
 // commit saves what change makes of the set and then has it serve. change answers false when there is nothing to do, and is asked again of the set as it is after the
-// save, which a removal may have changed. What was erased after the fence is not saved. The caller holds writing.
-func (s *Saved) commit(fence uint64, keys []access.Key, change func(routeSet) (routeSet, bool, error)) error {
+// save, which a removal may have changed. What was erased after the fence is not saved, nor is a change that a later request overtook (overtaken, which is asked
+// with mu held, and is nil for a change that nothing overtakes). The caller holds writing.
+func (s *Saved) commit(fence uint64, keys []access.Key, overtaken func() bool, change func(routeSet) (routeSet, bool, error)) error {
 	if err := s.flush(); err != nil {
 		return err
 	}
+	gone := func() bool { return s.erasedSinceLocked(fence, keys...) || (overtaken != nil && overtaken()) }
 	s.mu.RLock()
-	set, version, damaged, erased := s.set, s.version, s.damaged, s.erasedSinceLocked(fence, keys...)
+	set, version, damaged, erased := s.set, s.version, s.damaged, gone()
 	s.mu.RUnlock()
 	switch {
 	case damaged:
@@ -518,7 +530,7 @@ func (s *Saved) commit(fence uint64, keys []access.Key, change func(routeSet) (r
 		return err
 	}
 	s.mu.Lock()
-	erased = s.erasedSinceLocked(fence, keys...)
+	erased = gone()
 	if !erased {
 		unchanged := s.version == version
 		if !unchanged {
@@ -543,13 +555,34 @@ func (s *Saved) commit(fence uint64, keys []access.Key, change func(routeSet) (r
 	return nil
 }
 
-// holds reports whether the binding is saved, and otherwise whether there is room for it.
+// replaced says what of the saved bindings of its two connections a binding changes: the one of its own datasource, whose
+// place it takes, and, for the binding of one datasource, the one of every datasource, which it narrows and so ends. The
+// others stay.
+func (s routeSet) replaced(binding Binding) (*Binding, *Binding, []Binding) {
+	var replaces, wide *Binding
+	var kept []Binding
+	for _, other := range s.bindings {
+		other.Values = slices.Clone(other.Values)
+		switch {
+		case other.Subject != binding.Subject || other.Provider != binding.Provider:
+		case binding.sameRoute(other):
+			replaces = &other
+		case other.Datasource == "" && binding.Datasource != "":
+			wide = &other
+		default:
+			kept = append(kept, other)
+		}
+	}
+	return replaces, wide, kept
+}
+
+// holds reports whether the binding is saved as it is asked for, and otherwise whether there is room for it.
 func (s routeSet) holds(binding Binding) (bool, error) {
-	if slices.ContainsFunc(s.bindings, binding.same) {
+	replaces, wide, _ := s.replaced(binding)
+	if wide == nil && slices.ContainsFunc(s.bindings, binding.same) {
 		return true, nil
 	}
-	// One with other values takes the place of the one that is there.
-	if slices.ContainsFunc(s.bindings, binding.sameRoute) {
+	if replaces != nil || wide != nil {
 		return false, nil
 	}
 	if len(s.bindings) >= MaxBindings || boundTo(s.bindings, binding.Subject) >= MaxBindingsPerConnection {
@@ -564,12 +597,19 @@ func (s *Saved) add(fence uint64, binding Binding, still func() error) error {
 	if err := still(); err != nil {
 		return err
 	}
-	return s.commit(fence, []access.Key{binding.Subject, binding.Provider}, func(set routeSet) (routeSet, bool, error) {
+	pair := pairOfConnections{binding.Subject, binding.Provider}
+	removed := func() bool { return s.removedAt[pair] > fence }
+	return s.commit(fence, []access.Key{binding.Subject, binding.Provider}, removed, func(set routeSet) (routeSet, bool, error) {
 		held, err := set.holds(binding)
 		if held || err != nil {
 			return set, false, err
 		}
 		next := set.clone()
+		if binding.Datasource != "" {
+			next.bindings = slices.DeleteFunc(next.bindings, func(other Binding) bool {
+				return other.Datasource == "" && other.Subject == binding.Subject && other.Provider == binding.Provider
+			})
+		}
 		if at := slices.IndexFunc(next.bindings, binding.sameRoute); at >= 0 {
 			next.bindings[at] = binding
 		} else {
@@ -586,6 +626,9 @@ func (s *Saved) remove(binding Binding) (bool, error) {
 	if s.damaged {
 		return false, NewError(ClassFailed)
 	}
+	// It takes its place in the order though the binding is not there yet: it may be being added.
+	s.erasures++
+	s.removedAt[pairOfConnections{binding.Subject, binding.Provider}] = s.erasures
 	at := slices.IndexFunc(s.set.bindings, binding.sameRoute)
 	if at < 0 {
 		return false, nil
@@ -605,7 +648,7 @@ func (s *Saved) prefer(fence uint64, preference Preference) error {
 	if !clearing {
 		keys = append(keys, preference.Source)
 	}
-	return s.commit(fence, keys, func(set routeSet) (routeSet, bool, error) {
+	return s.commit(fence, keys, nil, func(set routeSet) (routeSet, bool, error) {
 		at := slices.IndexFunc(set.preferences, preference.sameSignal)
 		switch {
 		case clearing && at < 0, !clearing && at >= 0 && set.preferences[at] == preference:
@@ -713,7 +756,7 @@ func (h *Hub) addBinding(ctx context.Context, caller invocation.Principal, call 
 	if err := h.routesFor(caller, binding.Subject, binding.Provider); err != nil {
 		return err
 	}
-	if !binding.valid() || call.Names == nil || call.Current == nil {
+	if !binding.valid() || holdsCredential(binding.Values) || call.Names == nil || call.Current == nil {
 		return NewError(ClassInvalid)
 	}
 	// Nothing succeeds while the store is behind.
@@ -773,7 +816,9 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 	if err != nil {
 		return target, question, err
 	}
-	question.Binding = &BindingQuestion{About: about, Told: told, Values: slices.Clone(binding.Values)}
+	set, _ := h.saved.current()
+	question.Binding = &BindingQuestion{About: about, Told: told, Values: slices.Clone(binding.Values), Replaces: nil, Wide: nil, Kept: nil}
+	question.Binding.Replaces, question.Binding.Wide, question.Binding.Kept = set.replaced(binding)
 	provider, found := h.providers.Provider(binding.Provider.Plugin)
 	if !found || provider == nil {
 		return target, question, NewError(ClassUnavailable)
