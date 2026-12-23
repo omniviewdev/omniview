@@ -80,6 +80,8 @@ func (f *checkFollower) readsBodies(w checkWant, revision string) {
 	case !w.body:
 	case f.spec.sensitive():
 		f.bodyReason = CheckCoverageNoBody
+	case f.spec.history != nil && len(f.spec.history.WithholdLabelValues) != 0:
+		f.bodyReason = CheckCoverageWithheld
 	default:
 		f.bodyReason, f.asks, f.admissions = CheckCoverageWaiting, make(chan checkSchemaAsk, 1), new(checkAdmissions)
 		f.reread(revision, w.representation)

@@ -189,6 +189,13 @@ func (f *checkFollower) resolveSchema(ctx context.Context, ask checkSchemaAsk, a
 		}
 		f.setBodyReason(CheckCoverageNoBody)
 		h.log.Warnw(ctx, "checks could not read the schema of a type", "pluginID", f.conn.key.pluginID, "connection_id", f.conn.key.connection, "type", f.typ, "errorClass", telemetryutil.ErrorClass(err))
+		if refusedForGood(err) {
+			// Nothing says what of the type is sensitive now, so nothing read under an earlier schema is kept, and the
+			// next revision asks again.
+			//nolint:exhaustruct // A schema that admits nothing has nothing but its places.
+			answer <- checkSchema{places: resourcecatalog.WriteOnly{Everything: true, Paths: nil}}
+			return
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -196,6 +203,15 @@ func (f *checkFollower) resolveSchema(ctx context.Context, ask checkSchemaAsk, a
 		}
 		backoff = min(backoff+backoff, graphIngestBackoffCeiling)
 	}
+}
+
+// refusedForGood says asking again for the schema of the same revision cannot help.
+func refusedForGood(err error) bool {
+	switch resourcev2.ErrorCode(err) {
+	case scopeCodeUnsupported, scopeCodeInvalidRequest, scopeCodeResourceLimit:
+		return true
+	}
+	return false
 }
 
 func (f *checkFollower) setBodyReason(reason CheckCoverageReason) {
@@ -211,9 +227,6 @@ func (f *checkFollower) adopt(schema checkSchema) {
 	h.mu.Lock()
 	before, held := f.conn.schemas[f.typ]
 	stands := f.stands()
-	if stands {
-		f.conn.schemas[f.typ] = schema
-	}
 	h.mu.Unlock()
 	if !stands {
 		return
@@ -221,12 +234,21 @@ func (f *checkFollower) adopt(schema checkSchema) {
 	// Under a schema that reads as before, the rows stand and nothing is judged again.
 	if held && !before.sameBodies(schema) {
 		f.lost(CheckCoverageWaiting)
-		if !before.samePlaces(schema) {
-			h.engine.WithdrawType(f.connection.ID, f.typ, f.stands)
+		if !before.samePlaces(schema) && !h.engine.WithdrawType(f.connection.ID, f.typ, f.stands) {
+			return
 		}
 		f.mu.Lock()
 		f.admissions = new(checkAdmissions)
 		f.mu.Unlock()
+	}
+	// Kept only now: whoever takes a schema next withdraws what this one hides if that has not been done.
+	h.mu.Lock()
+	if stands = f.stands(); stands {
+		f.conn.schemas[f.typ] = schema
+	}
+	h.mu.Unlock()
+	if !stands {
+		return
 	}
 	f.schema, f.rereading = schema, false
 	if h.feed.describeBody(f.connection, f.typ, schema.declared) {

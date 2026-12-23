@@ -26,6 +26,8 @@ const (
 	CheckCoverageIncomplete CheckCoverageReason = "incomplete"
 	// CheckCoverageNoBody says a check reads bodies, which are not read.
 	CheckCoverageNoBody CheckCoverageReason = "no-body"
+	// CheckCoverageWithheld says the type withholds label values, which its bodies would tell: they are not read.
+	CheckCoverageWithheld CheckCoverageReason = "withheld-labels"
 )
 
 // CheckTypeCoverage is a type that checks read and that is not fully read.
