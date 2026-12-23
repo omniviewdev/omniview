@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"encoding/json"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -65,5 +66,39 @@ func TestALinkedBindingAsksAtMostWhatTheServiceAllows(t *testing.T) {
 		_, err := rig.openOnly(reader, graphBindingText("linked", map[string]any{"target": target, "types": []string{"pods"}}))
 
 		require.Error(t, err, "a list names its roots")
+	})
+}
+
+// A root that admission refuses is answered as not found, in its place, and the others are answered: the service answers a list so (see [GraphQueryService.Linked]).
+func TestALinkedBindingAnswersARefusedRootAsNotFoundInItsPlace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
+		rig.certifies = true
+		rig.linkPods()
+		reader := rig.hostReader(host)
+		target := rig.podTarget("busy")
+		admitted := *target.Reference
+		admitted.Incarnation = nil
+		// The policy of the host refuses the reader the first pod of busy, and not another one of it.
+		rig.addPod("busy", rig.busy, "pod-second")
+		refused, admitted := admitted, admitted
+		admitted.Address.ID = "pod-second"
+		rig.mu.Lock()
+		rig.refusedObject = refused.Address.ID
+		rig.mu.Unlock()
+		target.Reference = nil
+
+		opened := rig.open(reader, graphBindingText("linked", map[string]any{"target": target, "roots": []any{refused, admitted}, "types": []string{"pods"}}))
+
+		var answer struct {
+			Roots []struct {
+				Found bool `json:"found"`
+			} `json:"roots"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(viewAnswerOf(t, firstTold(reader, opened))), &answer))
+		require.Len(t, answer.Roots, 2)
+		assert.False(t, answer.Roots[0].Found)
+		assert.True(t, answer.Roots[1].Found)
 	})
 }
