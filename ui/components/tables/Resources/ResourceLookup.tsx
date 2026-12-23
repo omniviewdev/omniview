@@ -47,7 +47,7 @@ const ResourceLookup = ({ pluginID, connectionID, resourceKey, resourceType }: P
     }}>Get resource</Button>
     {lookup.isFetching && <Spinner />}
     {lookup.isError && <Text tone="danger">{parseAppError(lookup.error).detail}</Text>}
-    {lookup.data && <pre>{valueToJSONText(lookup.data.record.body)}</pre>}
+    {lookup.data && <pre>{valueToJSONText(exactBody(lookup.data.record))}</pre>}
   </Stack>;
 };
 

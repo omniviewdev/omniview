@@ -26,7 +26,7 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
   }
 
   if (body !== undefined && hasStatus(presentation)) {
-    rows.push({ id: 'status', label: 'Status', cell: statusCell(body, presentation) ?? DASH });
+    rows.push({ id: 'status', label: 'Status', cell: statusCell((path) => valueAt(body, path), presentation) ?? DASH });
   }
 
   return { id: 'identity', kind: 'kv', title: 'Identity', rows };
@@ -75,7 +75,7 @@ export function treeFields(body: Value | undefined, presentation: TypePresentati
   }
 
   // A status field that a condition's word stands in for is drawn by no section of cells.
-  const status = conditionWord(body, presentation) === undefined ? presentation?.statusField : undefined;
+  const status = conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
   const drawn = [presentation?.createdField, status, presentation?.conditionsField?.path];
   return Object.entries(body.value).filter(([name]) => !drawn.some((path) => path?.length === 1 && path[0] === name));
 }

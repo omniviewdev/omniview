@@ -38,7 +38,7 @@ const genericMeta: ResourceColumnMeta = { dataTableCellDependencies: 'data' };
 const GENERIC_COLUMNS: Array<ColumnDef<DataTableFeatures, ResourceTableRow>> = [
   { id: 'id', header: 'ID', accessorFn: (row) => row.record.record.reference.address.id, meta: genericMeta },
   { id: 'scope', header: 'Scope', accessorFn: (row) => row.record.record.reference.address.scope.map((entry: { dimension: string; value: string }) => `${entry.dimension}=${entry.value}`).join(', '), meta: genericMeta },
-  { id: 'body', header: 'Raw body', accessorFn: (row) => valueToJSONText(row.record.record.body), meta: genericMeta },
+  { id: 'body', header: 'Raw body', accessorFn: (row) => valueToJSONText(exactBody(row.record.record)), meta: genericMeta },
 ];
 
 /**

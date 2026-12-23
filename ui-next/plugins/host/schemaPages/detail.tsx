@@ -62,7 +62,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   // The catalog held here may be older than the host's: the host is told what it has to find in its own, at every open.
   const { data: record, state, refresh } = useBinding(withheld === undefined ? { source: 'object', plugin, subject: { route: { connection }, reference: { address } }, require: 'pointNotSensitive' } : undefined);
   const notice = withheld ?? (record !== undefined && !readWhole(record) ? PARTIAL : undefined);
-  const whole = notice === undefined ? record?.record.body : undefined;
+  const whole = notice === undefined && record !== undefined ? exactBody(record.record) : undefined;
   // Nothing of the body is drawn before the host says which of its values are write-only, so none is drawn and then taken away.
   const places = useMemo(() => (type.writeOnly === undefined ? undefined : withheldOf(type.writeOnly)), [type.writeOnly]);
   const body = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, HIDDEN).body), [whole, places]);
@@ -75,7 +75,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
 
   // The header and its line are made from the record without its write-only values: none of them, and no stand-in for one, is said there.
   const said = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, NOTHING).body), [whole, places]);
-  const status = said === undefined || !hasStatus(type.presentation) ? undefined : statusCell(said, type.presentation);
+  const status = said === undefined || !hasStatus(type.presentation) ? undefined : statusCell((path) => valueAt(said, path), type.presentation);
   const created = said === undefined || type.presentation?.createdField === undefined ? undefined : cellAt(valueAt(said, type.presentation.createdField), 'age');
   const age = useAge(created?.kind === 'age' ? created.at : undefined, compactAge);
 

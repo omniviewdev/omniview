@@ -1,4 +1,4 @@
-import { jsonToValue, valueToJSON, type FieldPath, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
+import { exactBody, jsonToValue, valueToJSON, type FieldPath, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
 import { parseDocument, stringify } from 'yaml';
 import { withheldOf, withholdWriteOnly } from './withheld';
 
@@ -260,7 +260,7 @@ export function editRefusal(type: ResourceType, { record }: HostRecord): string 
   }
 
   // A plugin that takes the whole object would be sent values the page does not show as if the person had put them there.
-  if (update.patch !== true && withholdWriteOnly(record.body, withheldOf(type.writeOnly)).held) {
+  if (update.patch !== true && withholdWriteOnly(exactBody(record), withheldOf(type.writeOnly)).held) {
     return 'This object holds a write-only value and its plugin takes only the whole object, so it cannot be edited here.';
   }
 
@@ -274,7 +274,7 @@ export function editRefusal(type: ResourceType, { record }: HostRecord): string 
     return 'This object was read in another form than an edit saves, so it cannot be edited here.';
   }
 
-  if (record.coverage.kind !== 'complete' || record.body.kind !== 'map') {
+  if (record.coverage.kind !== 'complete' || exactBody(record).kind !== 'map') {
     return 'Only part of this object was read, so it cannot be edited here.';
   }
 

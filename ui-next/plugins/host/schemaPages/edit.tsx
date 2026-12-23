@@ -1,5 +1,5 @@
 import { Button, CodeEditor, ConfirmDialog, FormActions, LoadingRegion, Notice, SchemaForm, SegmentedControl, Sheet, Stack, Text, type EditorSchema, type SchemaFormObject } from '@omniviewdev/kit';
-import { jsonToValue, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
+import { exactBody, jsonToValue, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyResource, previewAction, type ActionPreview, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
@@ -93,7 +93,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const [places] = useState(() => withheldOf(began));
   // A draft made under another answer may hold what is write-only now: it is not drawn, and nothing of it is sent.
   const stale = type.writeOnly === undefined || JSON.stringify(type.writeOnly) !== JSON.stringify(began);
-  const [mask] = useState(() => withholdWriteOnly(base.record.body, places));
+  const [mask] = useState(() => withholdWriteOnly(exactBody(base.record), places));
   // The schema is taken once: the form, the text and the checks of one draft are those of one schema.
   const [captured, setCaptured] = useState<{ readonly document: unknown; readonly form: FormModelRead; readonly text: string }>();
   if (captured === undefined && !schema.pending) {
@@ -139,14 +139,14 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   );
   const edited = mode === 'yaml' ? typed !== undefined && typed !== baseText : formEdited;
   const rebased = useMemo(
-    () => (reviewed === undefined || latest === undefined ? undefined : rebase(base.record.body, latest.record.body, reviewed, kept)),
+    () => (reviewed === undefined || latest === undefined ? undefined : rebase(exactBody(base.record), exactBody(latest.record), reviewed, kept)),
     [base, latest, reviewed, kept],
   );
   const conflicts = rebased?.conflicts ?? [];
   const applying = step.kind === 'applying';
   const inReview = step.kind === 'review' || applying;
   // Everything the person changed is in the object already: there is nothing to send, and a write of the whole object would only undo what moved since.
-  const already = !applying && lost === undefined && rebased?.conflicts.length === 0 && rebased.document === latest?.record.body;
+  const already = !applying && lost === undefined && rebased?.conflicts.length === 0 && rebased.document === (latest && exactBody(latest.record));
 
   const changed = (): void => {
     flight.current?.abort();
@@ -157,7 +157,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
 
   /** The edits as they may be put onto `now`, or why not: none that empties or writes over a value the page does not show. */
   const keeping = (now: HostRecord, edits: readonly Edit[]): readonly Edit[] | string => {
-    const safe = keepingWithheld(edits, now.record.body, places, (path) => declaresMember(captured?.document, path));
+    const safe = keepingWithheld(edits, exactBody(now.record), places, (path) => declaresMember(captured?.document, path));
     if (!('path' in safe)) {
       return safe;
     }
@@ -175,12 +175,12 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return { refusal: safe };
     }
 
-    const { document, conflicts: unanswered } = rebase(base.record.body, now.record.body, safe, kept);
-    if (unanswered.length > 0 || document === now.record.body) {
+    const { document, conflicts: unanswered } = rebase(exactBody(base.record), exactBody(now.record), safe, kept);
+    if (unanswered.length > 0 || document === exactBody(now.record)) {
       return undefined;
     }
 
-    const owned = readOnlyChange(now.record.body, document, readOnly, captured?.document);
+    const owned = readOnlyChange(exactBody(now.record), document, readOnly, captured?.document);
     if (owned !== undefined) {
       return { refusal: `Not sent: this edit changes ${shownPath(owned)}, which the server owns. Put it back as it was.` };
     }
@@ -264,7 +264,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       const { code, detail } = parseAppError(error);
       setStep(EDITING);
       if (code === 'CONFLICT') {
-        setProblem({ message: `The object changed since you read it. Your draft is kept: review it again. ${detail}`, since: latest.record.body });
+        setProblem({ message: `The object changed since you read it. Your draft is kept: review it again. ${detail}`, since: exactBody(latest.record) });
         refresh();
       } else {
         setProblem({ message: `The change could not be reviewed: ${detail}` });
@@ -327,7 +327,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     writing.current = true;
     const outcome = await applyResource(plugin, write.request, signal);
     writing.current = false;
-    settle(outcome, preview, edits, latest.record.body, write.revision);
+    settle(outcome, preview, edits, exactBody(latest.record), write.revision);
   };
 
   const close = (): void => {
@@ -335,7 +335,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     onClose(writing.current);
   };
 
-  const since = problem?.since === undefined || latest === undefined ? undefined : changedPointers(problem.since, latest.record.body, NAMED);
+  const since = problem?.since === undefined || latest === undefined ? undefined : changedPointers(problem.since, exactBody(latest.record), NAMED);
   const tooLong = baseText !== undefined && baseText.length > DRAFT_TEXT_LIMIT;
   // The sheet says why in a notice; the command says only that it cannot be used.
   const unanswered = lost !== undefined ? 'The draft cannot be sent now.' : conflicts.length > 0 ? 'Answer what changed underneath first.' : undefined;

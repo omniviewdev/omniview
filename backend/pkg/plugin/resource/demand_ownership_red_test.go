@@ -283,7 +283,7 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 		population := waitSourceView(t, events, peerView.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshot" && event.ViewGeneration != partialEnd.ViewGeneration && len(event.Records) == 1
 		})
-		require.Equal(t, peer, population.Records[0].Record)
+		require.Equal(t, peer, viewdatatest.Record(population.Records[0].Record))
 		completed := waitSourceView(t, events, peerView.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshotEnd" && event.ViewGeneration == population.ViewGeneration && event.Status != nil && event.Status.State == "following"
 		})

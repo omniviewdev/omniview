@@ -102,7 +102,7 @@ const ExecAction: React.FC<Props> = ({
    * Perform the exec action on the resource target.
    */
   const handlePerformExec = (label: string, params: Record<string, string>) => {
-    const opts = resourceExecOptions(record.record.body, params,
+    const opts = resourceExecOptions(exactBody(record.record), params,
       action.default_command?.length ? action.default_command : ['/bin/sh'],
       record.record.reference, record.route);
 
@@ -138,7 +138,7 @@ const ExecAction: React.FC<Props> = ({
                   disabled={isPending}
                   closeOnClick={false}
                   onClick={async () => {
-                    const opts = resourceExecOptions(record.record.body, target.params,
+                    const opts = resourceExecOptions(exactBody(record.record), target.params,
                       action.default_command?.length ? action.default_command : ['/bin/sh'],
                       record.record.reference, record.route);
                     if (await openNativeSession({ connectionID: connection, opts })) {

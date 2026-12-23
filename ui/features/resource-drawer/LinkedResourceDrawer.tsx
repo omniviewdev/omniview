@@ -75,7 +75,7 @@ function LinkedResourceEditorSession({ ctx, resource, onSubmit, onClose }: {
   onSubmit: (ctx: DrawerContext, value: Record<string, any>, canonical?: Value) => void;
   onClose: () => void;
 }) {
-  const original = React.useMemo(() => resource.record?.record.body ?? jsonToValue(ctx.data ?? null), [ctx.data, resource.record]);
+  const original = React.useMemo(() => resource.record ? exactBody(resource.record.record) : jsonToValue(ctx.data ?? null), [ctx.data, resource.record]);
   const originalData = React.useMemo(() => resourceYaml(original), [original]);
   const editorID = React.useId();
   const { resourceType } = useResourceType({ pluginID: resource.pluginID, route: resource.route, type: resource.reference.address.type });

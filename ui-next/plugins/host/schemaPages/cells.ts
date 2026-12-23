@@ -9,6 +9,7 @@ import { clipText } from '../../../page/sectionClip';
 /** A member that is the value's own data: `undefined` for a member of a prototype, for an accessor, which is not run, and for a value that holds none. */
 export const own = (value: unknown, name: string): unknown => (typeof value === 'object' && value !== null ? Object.getOwnPropertyDescriptor(value, name)?.value : undefined);
 
+/** The value at a path of an exact body. A row of a list is read with `exactAt`, which builds that value alone. */
 export function valueAt(body: unknown, path: FieldPath): unknown {
   let at = body;
   for (const name of path) {
@@ -72,17 +73,20 @@ export function cellAt(value: unknown, cell: ColumnHint['cell'], roles?: TypePre
 export const hasStatus = (presentation: TypePresentation | undefined): boolean =>
   presentation?.statusField !== undefined || (presentation?.conditionsField !== undefined && (presentation.statusConditions?.length ?? 0) > 0);
 
+/** Reads a value of a record by its path. */
+export type ReadAt = (path: FieldPath) => unknown;
+
 /**
  * The word the record's conditions give: the first listed type that the record has decides, by the word for its status, `True` or `False` in any case of letters. With no such word there is none, and no later type is tried.
  */
-export function conditionWord(body: unknown, presentation: TypePresentation | undefined): string | undefined {
+export function conditionWord(read: ReadAt, presentation: TypePresentation | undefined): string | undefined {
   const listed = presentation?.statusConditions;
   const hint = presentation?.conditionsField;
   if (listed === undefined || hint === undefined) {
     return undefined;
   }
 
-  const conditions = valueAt(body, hint.path);
+  const conditions = read(hint.path);
   const items = own(conditions, 'kind') === 'list' ? own(conditions, 'value') : undefined;
   if (!Array.isArray(items)) {
     return undefined;
@@ -107,14 +111,14 @@ export function conditionWord(body: unknown, presentation: TypePresentation | un
 }
 
 /** The status of a record: the word of a condition, or of the status field. */
-export function statusCell(body: unknown, presentation: TypePresentation | undefined): Cell | undefined {
+export function statusCell(read: ReadAt, presentation: TypePresentation | undefined): Cell | undefined {
   const roles = presentation?.statusRoles;
-  const word = conditionWord(body, presentation);
+  const word = conditionWord(read, presentation);
   if (word !== undefined) {
     return cellAt({ kind: 'string', value: word }, 'status', roles);
   }
 
-  return presentation?.statusField === undefined ? undefined : cellAt(valueAt(body, presentation.statusField), 'status', roles);
+  return presentation?.statusField === undefined ? undefined : cellAt(read(presentation.statusField), 'status', roles);
 }
 
 /** Whether the source read the whole of a record; a cut that a reader's projection made is beside the point. */

@@ -73,12 +73,12 @@ export type {
   HostRecord,
   HostSourcePage,
   HostSourceStatus,
+  PlainRecord as ResourceRecord,
   ResolvedResourceTarget,
   ResolveTargetRequest,
   ResourceView,
 } from '../resource/v2/host';
 export type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState } from '../types/source';
-// `Record` is `ResourceRecord` here: a module that exports `Record` shadows the global one for whoever imports it.
 export type {
   AccessRoute,
   ActionRequest,
@@ -91,7 +91,6 @@ export type {
   Operation,
   QueryScope,
   ReadTarget,
-  Record as ResourceRecord,
   Representation,
   ResourceAddress,
   ResourceCapability,
@@ -280,8 +279,10 @@ export type {
   VisualTone,
 } from '../visuals/types';
 
-// A record's body is an exact `Value` tree: `valueToJSON` is its presentation projection, `jsonToValue` its inverse (a test builds a record with it).
-export { jsonToValue, valueToJSON } from '../resource/v2/value';
+// A record's body is the JSON it is, and a page reads it as it stands. What compares, edits or sends a value reads the exact `Value` with `exactBody` or `exactAt`. An action takes a `Value` and answers one:
+// `jsonToValue` makes one, and `valueToJSON` is its presentation projection.
+export { exactAt, exactBody, jsonToValue, valueToJSON } from '../resource/v2/value';
+export type { BodyKinds, PlainBody, PlainValue } from '../resource/v2/value';
 
 // What the runtime's errors are called and how to read one.
 export { ErrorTypes } from '../errors/types';
@@ -296,7 +297,7 @@ export type {
 export { isCancelledError, parseAppError } from '../errors/parseAppError';
 
 // The types of the history handle that a plugin's pages are given (`ContextV1.history`: what the window recorded of the resources of the plugin's own connection, and the relationships between them, over time) and what its reads answer. The handle is the host's and is filled in
-// only in a window that has a history and records the connection, so there is nothing to import to make one: a plugin tests for it, and a plugin's tests of a view of the history make a stand-in with `createHistoryDouble` (a test builds one with it, as it builds a record with `jsonToValue`). A MINOR addition,
+// only in a window that has a history and records the connection, so there is nothing to import to make one: a plugin tests for it, and a plugin's tests of a view of the history make a stand-in with `createHistoryDouble` (a test builds one with it, as it builds a record). A MINOR addition,
 // on the terms of rule 4: a host that predates it has an entry without the double and a context without the handle, so a plugin that offers a view of the history offers none there.
 export { createHistoryDouble } from './historyDouble';
 export type { HistoryDouble, HistoryDoubleRead, HistoryOperation, HistoryOperations } from './historyDouble';

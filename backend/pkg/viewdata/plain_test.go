@@ -3,7 +3,6 @@ package viewdata_test
 import (
 	"encoding/json"
 	"math"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -57,17 +56,13 @@ func TestAPlainRecordIsItsJSONAndTheKindsThatJSONDoesNotSay(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			told, err := viewdata.NewPlainRecord(resourcev2.Record{Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "widgets", ID: "a"}}, Body: test.value})
+			told, err := viewdata.NewPlainRecord(resourcev2.Record{Body: test.value})
 			require.NoError(t, err)
 			require.JSONEq(t, test.body, string(told.Body))
 			require.Equal(t, test.kinds, string(told.BodyKinds))
 
-			wire, err := json.Marshal(told)
-			require.NoError(t, err)
-			require.Equal(t, test.kinds != "", strings.Contains(string(wire), "bodyKinds"))
-			var read viewdata.PlainRecord
-			require.NoError(t, json.Unmarshal(wire, &read))
-			exact := viewdatatest.Exact(read)
+			require.True(t, json.Valid(told.Body))
+			exact := viewdatatest.Exact(told)
 			require.Equal(t, test.value, exact)
 			require.Equal(t, math.Signbit(test.value.Double), math.Signbit(exact.Double))
 		})

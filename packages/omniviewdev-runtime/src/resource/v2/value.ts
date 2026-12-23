@@ -1,4 +1,55 @@
-import type { Value } from './domain';
+import type { FieldPath, Value } from './domain';
+
+/** What JSON is, as a record's body is told. */
+export type PlainValue = null | boolean | number | string | readonly PlainValue[] | { readonly [member: string]: PlainValue };
+
+/**
+ * What the JSON of a body does not say of it, in the body's own shape: only the members that lead to such a value, a member of a list under its index, and the name of its kind in the place of the value.
+ * A whole number that a JavaScript number cannot hold is a string of its digits in the body, and is named here; so are a timestamp, a double that is a whole number, and an unsigned number.
+ */
+export type BodyKinds = 'int64' | 'uint64' | 'double' | 'timestamp' | { readonly [member: string]: BodyKinds };
+
+/** The body of a record as the host tells it. */
+export interface PlainBody { readonly body: PlainValue; readonly bodyKinds?: BodyKinds }
+
+function exact(plain: PlainValue, kinds: BodyKinds | undefined): Value {
+  if (typeof kinds === 'string') {
+    return kinds === 'double' ? { kind: kinds, value: Number(plain) } : { kind: kinds, value: String(plain) };
+  }
+  if (plain === null) return { kind: 'null' };
+  if (typeof plain === 'boolean') return { kind: 'bool', value: plain };
+  if (typeof plain === 'string') return { kind: 'string', value: plain };
+  if (typeof plain === 'number') return Number.isInteger(plain) ? { kind: 'int64', value: String(plain) } : { kind: 'double', value: plain };
+  const kindOf = (name: string) => kinds !== undefined && Object.hasOwn(kinds, name) ? kinds[name] : undefined;
+  if (isList(plain)) return { kind: 'list', value: plain.map((item, index) => exact(item, kindOf(String(index)))) };
+  return { kind: 'map', value: Object.fromEntries(Object.entries(plain).map(([name, item]) => [name, exact(item, kindOf(name))])) };
+}
+
+const isList = (value: PlainValue): value is readonly PlainValue[] => Array.isArray(value);
+
+const exactBodies = new WeakMap<object, { readonly kinds: BodyKinds | undefined; readonly value: Value }>();
+
+/** The exact body of a record, for what compares, edits or sends it: a page that shows a body reads the JSON it is. The same body gives the same object. */
+export function exactBody({ body, bodyKinds }: PlainBody): Value {
+  if (typeof body !== 'object' || body === null) return exact(body, bodyKinds);
+  const held = exactBodies.get(body);
+  if (held !== undefined && held.kinds === bodyKinds) return held.value;
+  const value = exact(body, bodyKinds);
+  exactBodies.set(body, { kinds: bodyKinds, value });
+  return value;
+}
+
+/** The exact value at a path of a record's body, or undefined when the body has none there. Only that value is built. */
+export function exactAt({ body, bodyKinds }: PlainBody, path: FieldPath): Value | undefined {
+  let at = body;
+  let kinds = bodyKinds;
+  for (const name of path) {
+    if (typeof at !== 'object' || at === null || !Object.hasOwn(at, name)) return undefined;
+    at = (at as { readonly [member: string]: PlainValue })[name];
+    kinds = typeof kinds === 'object' && Object.hasOwn(kinds, name) ? kinds[name] : undefined;
+  }
+  return exact(at, kinds);
+}
 
 /** Presentation projection only: exact safe integers are numbers; wider integers stay bigint. */
 export function valueToJSON(value: Value): unknown {

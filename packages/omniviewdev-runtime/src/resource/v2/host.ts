@@ -7,9 +7,16 @@ import type { HostRecordVisuals } from '../../visuals/types';
 import type { DataState } from '../../viewdata/state';
 import type { CountsAnswer } from '../../viewdata/binding';
 import type { SchemaAnswer } from './schema';
+import type { PlainBody } from './value';
 
 /** One derived fact of a record, as the host tells it: the plain value a type can declare a fact as (a string, a list of strings, a map of strings, a boolean or a number). */
 export type HostFactValue = string | readonly string[] | Readonly<Record<string, string>> | boolean | number;
+
+/**
+ * A record as the host tells it: the body is the JSON it is. JSON has one kind of number and no timestamps, so what it does not say of the body is in `bodyKinds`, which most records do not have: `exactBody`
+ * and `exactAt` read the two together, for what compares, edits or sends a value.
+ */
+export type PlainRecord = Omit<ResourceRecord, 'body'> & PlainBody;
 
 /** Keys come from the host. Neither routes nor display fields mint identity. */
 export interface HostRecord {
@@ -17,7 +24,7 @@ export interface HostRecord {
   addressKey: string;
   /** The label of the target the record is keyed by. A view tells it once, and the store gives it to each record it holds. */
   targetId: string;
-  record: ResourceRecord;
+  record: PlainRecord;
   /** The route the record was read through. A view tells it once, and the store gives it to each record it holds. */
   route: AccessRoute;
   /** The record's non-default visuals, resolved by the host. The runtime hands them to the window's store; read them with `useVisual` or the kit's `ResourceGlyph`. */

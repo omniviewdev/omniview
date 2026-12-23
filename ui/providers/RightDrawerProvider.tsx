@@ -370,7 +370,7 @@ const RightDrawerProvider: React.FC<Props> = ({ children }) => {
       throw new Error('Resource identity changed. Search again.');
     }
 
-    const data = valueToJSON(result.record.body);
+    const data = result.record.body;
 
     if (params.validateData && !params.validateData(data)) {
       throw new Error('Resource identity changed. Search again.');

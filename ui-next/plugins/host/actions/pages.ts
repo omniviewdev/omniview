@@ -81,7 +81,7 @@ function instanceAt(place: ActionPagePlace, resolve: (() => HostRecord | undefin
     if (!nonempty(key) || !nonempty(addressKey) || !nonempty(targetId) || !nonempty(provider) || !nonempty(authority) || !nonempty(kind) || !nonempty(id) ||
         !Array.isArray(scope) || !scope.every(entry => nonempty(entry.dimension) && nonempty(entry.value)) ||
         (reference.incarnation !== undefined && !nonempty(reference.incarnation)) ||
-        !nonempty(representation.id) || !nonempty(representation.revision) || !nonempty(body.kind) || !Array.isArray(coverage.paths) ||
+        !nonempty(representation.id) || !nonempty(representation.revision) || body === undefined || !Array.isArray(coverage.paths) ||
         (expected !== undefined && !sameReference(expected, reference))) {
       return undefined;
     }

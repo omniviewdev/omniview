@@ -8,7 +8,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
-import { cellAt, hasStatus, readWhole, statusCell, valueAt } from './cells';
+import { cellAt, hasStatus, readWhole, statusCell } from './cells';
 import { listedByHost } from './claims';
 import { CatalogRead, SchemaState, useSchemaType } from './type';
 
@@ -228,12 +228,12 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   const definition = useMemo<ListPageV1<HostRecord>['definition']>(() => {
     const { status, created } = visit;
     const identifying: readonly ValueColumn[] = [
-      ...(status === undefined ? [] : [{ id: 'status', title: 'Status', cell: 'status', read: (row: HostRecord) => (readWhole(row) ? statusCell(row.record.body, { ...status, statusRoles: roles }) : undefined) } as const]),
-      ...(created === undefined ? [] : [{ id: 'age', title: 'Age', cell: 'age', read: (row: HostRecord) => cellAt(valueAt(row.record.body, created), 'age', roles) } as const]),
+      ...(status === undefined ? [] : [{ id: 'status', title: 'Status', cell: 'status', read: (row: HostRecord) => (readWhole(row) ? statusCell((path) => exactAt(row.record, path), { ...status, statusRoles: roles }) : undefined) } as const]),
+      ...(created === undefined ? [] : [{ id: 'age', title: 'Age', cell: 'age', read: (row: HostRecord) => cellAt(exactAt(row.record, created), 'age', roles) } as const]),
     ];
     const hinted: ReadonlyArray<ValueColumn & { readonly hidden: boolean }> = visit.hints.map(({ id, title: header, path, cell, priority }) => ({
       id: `field:${id}`, title: header, cell, hidden: priority === 1 && !visit.wide,
-      read: (row) => (readWhole(row) ? cellAt(valueAt(row.record.body, path), cell, roles) : undefined),
+      read: (row) => (readWhole(row) ? cellAt(exactAt(row.record, path), cell, roles) : undefined),
     }));
     return {
       title,
