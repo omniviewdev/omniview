@@ -74,7 +74,7 @@ func findingAnswer(of resource.CheckWatched, f *checks.Finding) Finding {
 		Plugin: of.PluginID, Connection: of.Connection, ID: f.ID, Check: f.Check, CheckVersion: f.Version, Type: f.Type,
 		SubjectKey: f.Key, Part: f.Part, Severity: string(f.Severity), DeclaredSeverity: string(f.Declared),
 		Message: f.Message, State: string(f.State), StaleCause: "", StaleAt: nil, SuppressedBy: f.SuppressedBy,
-		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, ResolvedAt: nil, Count: f.Count,
+		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, ResolvedAt: nil, Count: f.Count, Resolution: "",
 	}
 	if f.Stale != nil {
 		at := f.Stale.At
