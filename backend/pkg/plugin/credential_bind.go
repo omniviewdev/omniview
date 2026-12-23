@@ -456,6 +456,7 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	pm.credentialBinds.processes[id] = process
 	issued := pm.credentialBinds.issued
 	pm.credentialBinds.mu.Unlock()
+	pm.credentialDeclarationsChanged()
 	if issued != nil {
 		if declaresRevoking(inventory) {
 			// The first plugin that can have left a lease owed is bound: the journal is loaded, and what a run that ended left as served
@@ -521,6 +522,7 @@ func (pm *pluginManager) retireCredential(id string) bool {
 		return recovering
 	}
 	pm.endCredential(id, process)
+	pm.credentialDeclarationsChanged()
 	return false
 }
 

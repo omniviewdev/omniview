@@ -160,6 +160,10 @@ type CredentialRecords struct {
 	// observed counts the reads of the store's status that could tell (credential_status.go), under mu: the order in which the store
 	// was looked at.
 	observed uint64
+	// changed is the hook of the changes of the records and dirty says that one is to be told (credential_change.go). changed
+	// is set before plugin operations begin, and is nil for records that nothing watches.
+	changed func()
+	dirty   atomic.Bool
 }
 
 // writeGate is the gate that a write of a plugin's records and the erase of them take, one holder at a time, so that they do
@@ -167,7 +171,12 @@ type CredentialRecords struct {
 type writeGate struct {
 	once sync.Once
 	slot chan struct{}
+	// left, when it is set, runs after the gate was left, with it no longer held.
+	left func()
 }
+
+// held says whether someone holds the gate.
+func (g *writeGate) held() bool { return len(g.slot) > 0 }
 
 func (g *writeGate) enter(ctx context.Context) error {
 	g.once.Do(func() { g.slot = make(chan struct{}, 1) })
@@ -189,7 +198,12 @@ func (g *writeGate) hold() {
 	g.slot <- struct{}{}
 }
 
-func (g *writeGate) leave() { <-g.slot }
+func (g *writeGate) leave() {
+	<-g.slot
+	if g.left != nil {
+		g.left()
+	}
+}
 
 // enterWrites takes the gate of the writes of the records, or fails with the error of the context when it ends first. A caller
 // that writes a plugin's record takes it before it reads what it will write from, and keeps it until it has written: that is
@@ -296,6 +310,7 @@ func (c *CredentialRecords) erase(ctx context.Context, store recordStore, plugin
 		return err
 	}
 	defer c.leaveWrites()
+	defer c.noteChange()
 	err := eraseOwnerOf(ctx, store, pluginID)
 	if err == nil {
 		err = eraseIssuedBy(ctx, store, pluginID)

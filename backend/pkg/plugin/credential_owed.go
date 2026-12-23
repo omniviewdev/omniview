@@ -716,6 +716,7 @@ func (c *CredentialRecords) settleOwner(ctx context.Context, owner string) error
 // other plugins that name the owner as their issuer are erased with its records (eraseIssuedBy), so that the owner is not taken off
 // the list while one is left: a plugin installed under its ID inherits none.
 func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore, owner string) error {
+	defer c.noteChange()
 	err := eraseOwnerOf(ctx, store, owner)
 	if err == nil {
 		err = eraseIssuedBy(ctx, store, owner)
@@ -1077,6 +1078,7 @@ func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) e
 		o.records.noteBindingOwner(o.owner)
 	}
 	record.Owner = o.owner
+	defer o.records.noteChange()
 	return store.Put(ctx, record)
 }
 
@@ -1159,6 +1161,7 @@ func (o *OwnerRecords) deleteIn(ctx context.Context, store recordStore, id strin
 	if !owned {
 		return credentialstore.ErrNotFound
 	}
+	defer o.records.noteChange()
 	return store.Delete(ctx, id)
 }
 
@@ -1171,5 +1174,6 @@ func (o *OwnerRecords) deleteDamaged(ctx context.Context, store recordStore, id 
 	if !damaged {
 		return credentialstore.ErrNotFound
 	}
+	defer o.records.noteChange()
 	return store.Delete(ctx, id)
 }
