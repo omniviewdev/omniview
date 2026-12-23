@@ -128,15 +128,19 @@ func TestNativeActionRetryIsNotOfferedForARunWithAnOrigin(t *testing.T) {
 		_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, record.ID, nil)
 		require.ErrorIs(t, err, ErrActionRetryUnavailable, outcome)
 		require.Equal(t, before, s.Snapshot(), outcome)
-		require.True(t, s.OwnedActionFromOrigin(nativeAttemptOwner, record.ID), outcome)
-		require.False(t, s.OwnedActionFromOrigin("native:beta", record.ID), "another owner's run")
+		fromOrigin, owned := s.OwnedActionAttempt(nativeAttemptOwner, record.ID)
+		require.True(t, fromOrigin && owned, outcome)
+		fromOrigin, owned = s.OwnedActionAttempt("native:beta", record.ID)
+		require.False(t, fromOrigin || owned, "another owner's run")
 	}
 
 	plain, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "", nil)
 	require.NoError(t, err)
 	finishNativeAttempt(t, s, plain, stateFailed)
 	require.True(t, nativeActionView(t, s.Snapshot(), plain.ID).RetryEligible)
-	require.False(t, s.OwnedActionFromOrigin(nativeAttemptOwner, plain.ID))
+	fromOrigin, owned := s.OwnedActionAttempt(nativeAttemptOwner, plain.ID)
+	require.False(t, fromOrigin)
+	require.True(t, owned)
 	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, plain.ID, nil)
 	require.NoError(t, err)
 }

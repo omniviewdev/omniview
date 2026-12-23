@@ -396,6 +396,38 @@ func TestRetryRefusesARunThatAFindingStartedBeforeAnyPluginCall(t *testing.T) {
 	require.Len(t, service.Snapshot().Records, 1)
 }
 
+// The caller names the plugin apart from the attempt, so the attempt must be that plugin's before anything of the plugin is looked up.
+func TestRetryRefusesAnotherPluginsOrAMissingAttemptBeforeAnyPluginCall(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Scope = sdkaction.ScopeInstance
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+	service := usePipelineGuardRecorder(t, hub)
+	request := recorderInstanceRequest(fixture, "object", new("original"))
+	provider.replyErr = resourcev2.NewError("CONFLICT", "action failed")
+	_, err := hub.Action(WithOrigin(ctx, fixtureOrigin()), pipelineGuardPlugin, request)
+	require.Error(t, err)
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+
+	var acquired int
+	hub.host = acquireCountingHost{Host: hub.host, acquired: &acquired}
+	for name, attempt := range map[string]struct{ plugin, retryOf string }{
+		"another plugin's attempt": {plugin: "another", retryOf: records[0].ID},
+		"no such attempt":          {plugin: pipelineGuardPlugin, retryOf: strings.Repeat("0", len(records[0].ID))},
+	} {
+		record, retryErr := hub.RetryAction(ctx, attempt.plugin, RetryRequest{Request: request, RetryOf: attempt.retryOf})
+
+		shown := classifyRunError(retryErr, false)
+		requirePipelineCode(t, shown, "CONFLICT")
+		require.ErrorContains(t, shown, "The selected action attempt cannot be retried.", name)
+		require.NotContains(t, shown.Error(), "finding", name)
+		require.Empty(t, record.ID, name)
+		require.Zero(t, acquired, name)
+	}
+}
+
 func recorderTestPresentation(plugin string) sdkactivity.Presentation {
 	return sdkactivity.Presentation{
 		Title: "Work",

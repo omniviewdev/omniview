@@ -123,12 +123,16 @@ func (s *Service) OwnedActionRetryRoot(owner, id string) string {
 	return record.NativeAction.RetryRootID
 }
 
-// OwnedActionFromOrigin says whether an owned run was started with an origin: by a finding, as its fix or the rollback of one.
-func (s *Service) OwnedActionFromOrigin(owner, id string) bool {
+// OwnedActionAttempt returns whether id, an action attempt of owner, was started with an origin (by a finding, as its fix or the
+// rollback of one), and then whether it is such an attempt at all.
+func (s *Service) OwnedActionAttempt(owner, id string) (bool, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, ok := s.state.Records[id]
-	return ok && record.Owner == owner && record.Origin != nil
+	if !ok || record.Owner != owner || record.NativeAction == nil {
+		return false, false
+	}
+	return record.Origin != nil, true
 }
 
 func retryableOutcome(state string) bool {
