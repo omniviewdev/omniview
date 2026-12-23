@@ -76,6 +76,9 @@ func about(r *problems.Record) (string, string) {
 	return shown(r.SourceName + " " + r.Key), "problem"
 }
 
+// windowRow says a row is one that a window said, and not the host.
+func windowRow(r *problems.Record) bool { return strings.HasPrefix(r.Source.Name, windowSource) }
+
 // parseID is the source and the key that the id of a row names.
 func parseID(id string) (problems.Source, string, bool) {
 	var none problems.Source
@@ -136,9 +139,15 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		Problem: clean(r.Title), Severity: string(r.Severity), Check: clean(r.Label), Source: clean(r.SourceName),
 		Target: clean(r.TargetName), Connection: connection, Until: "",
 	}
+	// The label is quoted: it is what a source wrote, within a sentence of the host's.
 	what := shown(r.Label)
-	if what == "" {
+	if what != "" {
+		what = `"` + strings.ReplaceAll(what, `"`, "'") + `"`
+	} else {
 		what = "It"
+	}
+	if windowRow(r) {
+		what = "A window reported " + what
 	}
 	what += " (" + string(r.Severity) + ")"
 	if plugin := shown(r.Subject.Plugin); plugin != "" {
@@ -174,7 +183,8 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 			if in.Clear {
 				written = s.service.config.Registry.UnsnoozeSeen(seen)
 			} else {
-				written = s.service.config.Registry.SnoozeSeen(seen, until)
+				// A window words its rows as it likes: its row is hidden only while it says what was asked about.
+				written = s.service.config.Registry.SnoozeSeen(seen, until, windowRow(r))
 			}
 			if errors.Is(written, problems.ErrNoRecord) || errors.Is(written, problems.ErrChanged) {
 				return actions.ErrNothingWritten

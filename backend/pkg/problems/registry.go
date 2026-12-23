@@ -397,8 +397,8 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	record.ClassLower = strings.ToLower(record.Class)
 	it.said, it.saidAt, it.raw, it.fingerprint = record, now, raw, fingerprint(said)
 	r.moved[id] = true
-	// A snooze until it changes ends with the change, whether or not the record is one that shows it.
-	if s, ok := r.snoozes[id]; ok && s.until.IsZero() && s.fingerprint != it.fingerprint {
+	// A snooze that a change ends does so whether or not the record is one that shows it.
+	if s, ok := r.snoozes[id]; ok && s.changes() && s.fingerprint != it.fingerprint {
 		delete(r.snoozes, id)
 		return true
 	}
