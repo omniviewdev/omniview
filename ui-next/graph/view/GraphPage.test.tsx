@@ -21,6 +21,9 @@ import { createGraphDouble, LIVE_STATE } from '../../testing/graphDouble';
 import { ownState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 import { CHOSE_RINGS, actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
+import { ActionHostContext } from '../../plugins/host/actions/context';
+import type { ActionHost } from '../../plugins/host/actions/host';
+import { createActionStore, type ActionStore } from '../../plugins/host/actions/store';
 import { graphPageOf } from '../page';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
 import { TOOLBAR_ROOM } from './Centre';
@@ -53,7 +56,7 @@ const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', sta
 const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
 
 /** A window with one Graph tab on `params`, over fakes. */
-function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly graphVisuals?: GraphPageDeps['graphVisuals']; readonly memory?: unknown } = {}) {
+function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly graphVisuals?: GraphPageDeps['graphVisuals']; readonly memory?: unknown; readonly actionStore?: ActionStore } = {}) {
   const history = createGraphDouble();
   graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
@@ -79,11 +82,13 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
   const openSettings = vi.fn();
   const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined });
   render(
-    <MenuHost>
-      <LinkProvider handler={handler}>
-        {createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, ...(options.settings === false ? {} : { openSettings }) })}
-      </LinkProvider>
-    </MenuHost>,
+    <ActionHostContext value={options.actionStore === undefined ? undefined : { store: options.actionStore } as unknown as ActionHost}>
+      <MenuHost>
+        <LinkProvider handler={handler}>
+          {createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, ...(options.settings === false ? {} : { openSettings }) })}
+        </LinkProvider>
+      </MenuHost>
+    </ActionHostContext>,
   );
   const params = () => {
     const route = tabs.getSnapshot().tabs[tabId]?.location.route;
@@ -1359,8 +1364,8 @@ describe('the Graph page: the History view', () => {
   const OLDER = version('1699990000000000', '1699999000000000', { labels: { app: 'checkout' }, withheldLabels: [] });
 
   /** The page on the History view of the centre, with its versions and gaps answered. */
-  async function listed(read: GraphHistoryResult = versions([NEWEST, OLDER])): Promise<Mounted> {
-    const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
+  async function listed(read: GraphHistoryResult = versions([NEWEST, OLDER]), options: { readonly actionStore?: ActionStore } = {}): Promise<Mounted> {
+    const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' }, ...options });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
@@ -1423,6 +1428,40 @@ describe('the Graph page: the History view', () => {
     expect(population?.getByText('widget.population')).toBeDefined();
     expect(population?.queryByText(/Affected|Target|Uncertain effect/u)).toBeNull();
     expectNoProse(screen.getByRole('region', { name: 'Actions' }));
+  });
+
+  it('titles a page of runs from one catalog read, and says which action is offered no longer', async () => {
+    const load = vi.fn(async () => [{ id: 'widget.repair', label: 'Repair', description: '', icon: '', scope: 'instance' as const, streaming: false, effect: 'write' as const }]);
+    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]), { actionStore: createActionStore(load) });
+    const actions = within(screen.getByRole('region', { name: 'Actions' }));
+
+    await act(async () => {
+      const runs = Array.from({ length: 48 }, (_, index) => actionRun('widget.repair', { runID: `run-${String(index)}`, role: 'target' }));
+      runs.push(actionRun('widget.gone', { role: 'target' }), actionRun('widget.elsewhere', { role: 'affected' }));
+      made.history.calls.actionRuns[0]?.resolve({ runs, next: '', skipped: [] });
+      await settle();
+    });
+
+    expect(actions.getAllByText('Repair')).toHaveLength(48);
+    expect(actions.getByText('widget.gone (no longer offered)')).toBeDefined();
+    expect(actions.getByText('widget.elsewhere')).toBeDefined();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the ids when the catalog of the type is not read, and asks once', async () => {
+    const load = vi.fn(async (): Promise<never> => {
+      throw new Error('unreachable');
+    });
+    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]), { actionStore: createActionStore(load) });
+    const actions = within(screen.getByRole('region', { name: 'Actions' }));
+
+    await act(async () => {
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair', { role: 'target' })], next: '', skipped: [] });
+      await settle();
+    });
+
+    expect(actions.getByText('widget.repair')).toBeDefined();
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('distinguishes an unread identity from the absence of action runs', async () => {

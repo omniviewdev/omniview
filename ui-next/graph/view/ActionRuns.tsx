@@ -1,9 +1,13 @@
 import { Button, Chip, EmptyState, ListRows, Notice, Pending, Status, Text, type ListRow, type StatusRole } from '@omniviewdev/kit';
 import type { GraphActionRun } from '@omniviewdev/runtime/models';
-import type { ReactNode } from 'react';
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { useActionHost } from '../../plugins/host/actions/context';
+import { runTitle, type RunTitle } from '../../plugins/host/actions/runTitle';
+import { isHostActionID } from '../../plugins/host/actions/types';
 import type { GraphModel } from '../core/model';
 import type { Say } from '../core/present';
 import type { ActionsView } from '../core/types';
+import type { GraphRequest } from '../route';
 import { HISTORY } from '../words';
 import styles from './Page.module.css';
 
@@ -21,12 +25,20 @@ function actorMark(run: GraphActionRun): string {
   return words.unknownActor;
 }
 
-function rowOf(run: GraphActionRun, say: Say): ListRow {
+function nameOf(run: GraphActionRun, title: RunTitle | undefined): string {
+  if (title === undefined) {
+    return run.actionID;
+  }
+
+  return 'title' in title ? title.title : words.removed(run.actionID);
+}
+
+function rowOf(run: GraphActionRun, title: RunTitle | undefined, say: Say): ListRow {
   const uncertain = run.disposition === 'uncertain';
   const relation = run.role === '' ? undefined : run.role === 'target' ? words.target : uncertain ? words.uncertain : words.affected;
   return {
     id: run.runID,
-    title: <Text selectable data-ov-prose="data">{run.actionID}</Text>,
+    title: <Text selectable data-ov-prose="data">{nameOf(run, title)}</Text>,
     detail: (
       <span className={styles.actionFacts}>
         <span>{actorMark(run)}</span>
@@ -45,8 +57,36 @@ function ReadFailure({ retry, title }: { readonly retry: () => void; readonly ti
   );
 }
 
+const unsubscribed = (): (() => void) => () => undefined;
+const unchanged = (): number => 0;
+
+/**
+ * What titles a run of the resource the History view is of. The catalog of its type is held, and so read at most once, while a run of the
+ * resource's own shows; without the window's action store every run is its id.
+ */
+function useRunTitles({ plugin, connection, resource }: GraphRequest, actions: ActionsView): (run: GraphActionRun) => RunTitle | undefined {
+  // The store answers from what it holds now, so nothing of an answer is kept from a render before.
+  'use no memo';
+
+  const store = useActionHost()?.store;
+  useSyncExternalStore(store?.subscribe ?? unsubscribed, store?.snapshot ?? unchanged);
+  const wanted = actions.kind === 'ready' && actions.runs.some((run) => run.role === 'target' && !isHostActionID(run.actionID));
+  useEffect(() => {
+    if (!wanted || resource === undefined) {
+      return undefined;
+    }
+
+    return store?.retain({ pluginID: plugin, route: { connection }, reference: { address: resource } });
+  }, [store, wanted, plugin, connection, resource]);
+  return (run) => (store === undefined || resource === undefined ? undefined : runTitle(store, plugin, connection, resource.type, run));
+}
+
 /** Terminal action runs are separate from the versions and do not imply that an action changed one. */
-export function ActionRuns({ model, actions, say }: { readonly model: GraphModel; readonly actions: ActionsView; readonly say: Say }) {
+export function ActionRuns({ model, actions, request, say }: { readonly model: GraphModel; readonly actions: ActionsView; readonly request: GraphRequest; readonly say: Say }) {
+  // The rows are drawn again whenever the store says it holds another answer (see `useRunTitles`).
+  'use no memo';
+
+  const titleOf = useRunTitles(request, actions);
   const retry = (): void => {
     model.retry('actions');
   };
@@ -71,7 +111,7 @@ export function ActionRuns({ model, actions, say }: { readonly model: GraphModel
         <>
           {actions.runs.length === 0 ? <EmptyState compact icon="history" title={words.empty} /> : (
             <div className={styles.actionRows} role="region" data-ov-scroll-region="" aria-label={words.list} tabIndex={0}>
-              <ListRows label={words.list} rows={actions.runs.map((run) => rowOf(run, say))} />
+              <ListRows label={words.list} rows={actions.runs.map((run) => rowOf(run, titleOf(run), say))} />
             </div>
           )}
           {actions.more === 'failed'

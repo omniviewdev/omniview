@@ -15,6 +15,8 @@ export type ActionStore = {
   catalogToken(item: ActionItemV1): string | undefined;
   subscribe(listener: () => void): () => void;
   snapshot(): number;
+  /** Every declaration of a type that a retained catalog read, those offered to nobody included, and whether it was read. Nothing is read here. */
+  typeCatalog(pluginID: string, connection: string, type: string): TypeCatalog;
   /** With `batch`, the provider arm is left to the host's batch check (`DEFERRED_TO_BATCH_CHECK`): only a bulk command asks for it. */
   items(target: ActionTargetV1, batch?: boolean): readonly ActionItemV1[];
   /**
@@ -50,6 +52,10 @@ export type BuiltinDeleteRegistration = {
 type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[]>;
 /** `unread`: no read has ended. `ready`: the last read answered. `failed`: the last read did not, and one is owed. */
 export type HostCatalogState = 'unread' | 'ready' | 'failed';
+/** What a retained catalog of a type declares, by action id, and how its read ended. */
+export type TypeCatalog = { readonly state: HostCatalogState; readonly declared: ReadonlyMap<string, ActionDescriptor> };
+const UNREAD: TypeCatalog = Object.freeze({ state: 'unread', declared: new Map<string, ActionDescriptor>() });
+const UNANSWERED: TypeCatalog = Object.freeze({ state: 'failed', declared: UNREAD.declared });
 
 /** What one read of the host's list answers: the descriptors, and the revision of the list they were read at. */
 type HostCatalogAnswer = { readonly revision: number; readonly actions: readonly ActionDescriptor[] };
@@ -78,6 +84,8 @@ type Catalog = {
   users: number;
   observation: Observation;
   actions?: Partial<Record<ActionScope, ActionDescriptor[]>>;
+  /** What the last read that answered declared. */
+  declared?: ReadonlyMap<string, ActionDescriptor>;
 };
 
 const EMPTY: readonly never[] = Object.freeze([]);
@@ -309,6 +317,7 @@ export function createActionStore(
   function renew(entry: Catalog): Observation {
     retireObservation(entry.observation);
     entry.actions = undefined;
+    entry.declared = undefined;
     const observation = { key: entry.observation.key };
     entry.observation = observation;
     return observation;
@@ -402,6 +411,7 @@ export function createActionStore(
       }
     }
 
+    entry.declared = new Map(descriptors.map((descriptor) => [descriptor.id, descriptor]));
     let actions: Catalog['actions'];
     for (const descriptor of descriptors) {
       // Catalog projections dispatch through the host service. Local presentation needs its own adapter.
@@ -421,8 +431,9 @@ export function createActionStore(
       }
 
       entry.actions = actions;
-      publish();
     }
+
+    publish();
   }
 
   return {
@@ -593,6 +604,18 @@ export function createActionStore(
 
       const key = catalogKey(target.pluginID, target.route.connection, type);
       return catalogs.get(key)?.actions?.instance ?? EMPTY;
+    },
+    typeCatalog(pluginID, connection, type) {
+      const entry = catalogs.get(catalogKey(pluginID, connection, type));
+      if (entry === undefined) {
+        return UNREAD;
+      }
+
+      if (failedDiscovery.has(entry.observation)) {
+        return UNANSWERED;
+      }
+
+      return entry.declared === undefined ? UNREAD : { state: 'ready', declared: entry.declared };
     },
     items(target, batch = false) {
       const type = catalogType(target);
