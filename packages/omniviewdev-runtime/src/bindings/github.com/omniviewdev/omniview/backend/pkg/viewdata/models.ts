@@ -10,6 +10,9 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as json$0 from "../../../../../../encoding/json/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as apperror$0 from "../apperror/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as derived$0 from "../derived/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -986,6 +989,11 @@ export enum SchemaStatus {
  */
 export class StateError {
     "code": string;
+
+    /**
+     * Class says what the failure asks of the reader: whether asking again helps, and whether there is anything for the person to change.
+     */
+    "class": apperror$0.Class;
     "message": string;
 
     /**
@@ -997,6 +1005,9 @@ export class StateError {
     constructor($$source: Partial<StateError> = {}) {
         if (!("code" in $$source)) {
             this["code"] = "";
+        }
+        if (!("class" in $$source)) {
+            this["class"] = apperror$0.Class.$zero;
         }
         if (!("message" in $$source)) {
             this["message"] = "";

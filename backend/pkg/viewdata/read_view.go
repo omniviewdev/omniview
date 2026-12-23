@@ -237,7 +237,7 @@ func (v *readView) denialLocked() []Item {
 	status := u.denialStatus(sentence)
 	var state DataState
 	state.Phase, state.Freshness, state.Coverage, state.Truncated = PhaseDenied, FreshnessStale, CoverageUnknown, TruncationNone
-	state.Source, state.Error = StateSource{Owner: OwnerActions, Key: u.key.String()}, &StateError{Code: codeForbidden, Message: sentence, Reason: ""}
+	state.Source, state.Error = StateSource{Owner: OwnerActions, Key: u.key.String()}, NewStateError(codeForbidden, sentence)
 	var items []Item
 	if !v.synced {
 		v.generation, v.sequence = uuid.NewString(), 0

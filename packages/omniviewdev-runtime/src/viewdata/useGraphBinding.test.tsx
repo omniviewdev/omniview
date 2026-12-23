@@ -283,6 +283,15 @@ describe('useGraphBinding', () => {
 });
 
 describe('a view that could not be opened', () => {
+  it('waits for a host that is busy, and says nothing of it', async () => {
+    const client = fakeClient();
+    graph.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', class: 'busy', title: 'Limit', message: 'Too many views are open.' }).mockResolvedValueOnce(client);
+    const view = await read(INFO);
+    expect(view.result.current.state).toMatchObject({ phase: 'loading' });
+    await waitFor(() => { expect(graph.open).toHaveBeenCalledTimes(2); });
+    expect(view.result.current.state.error).toBeUndefined();
+  });
+
   it('says why, and opens the view again when it is asked to refresh, and is no longer failed while it waits', async () => {
     graph.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Limit', message: 'Too many views are open.' });
     const view = await read(INFO);

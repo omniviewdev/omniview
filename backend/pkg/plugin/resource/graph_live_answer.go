@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -118,7 +119,7 @@ func (w *liveWalk) gaps() []graphquery.Unread {
 
 func (w *liveWalk) reserveResult() error {
 	if !w.resultHeld && !w.live.ctrl.graphResults.reserveLimit(maxGraphResultBytes, maxGraphAggregateResultBytes) {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph result delivery is saturated.")
+		return apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph result delivery is saturated."))
 	}
 	w.resultHeld = true
 	return nil
@@ -152,9 +153,12 @@ func (w *liveWalk) contributes(ref graphhistory.Ref) {
 		return
 	}
 	const entryBytes = 128
-	if len(w.contributors) >= graphhistory.MaxCountScan+maxGraphResultItems ||
-		!w.reserveMetadata(entryBytes+len(ref.Type)+len(ref.Scope)+len(ref.Name)) {
-		w.contributionErr = resourcev2.NewError("RESOURCE_LIMIT", "Graph admission limit reached.")
+	const tooLarge = "Graph admission limit reached."
+	if len(w.contributors) >= graphhistory.MaxCountScan+maxGraphResultItems {
+		w.contributionErr = resourcev2.NewError("RESOURCE_LIMIT", tooLarge)
+		return
+	}
+	if w.contributionErr = w.reserveMetadata(entryBytes+len(ref.Type)+len(ref.Scope)+len(ref.Name), tooLarge); w.contributionErr != nil {
 		return
 	}
 	if w.contributors == nil {

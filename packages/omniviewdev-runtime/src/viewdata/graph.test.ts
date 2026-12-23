@@ -34,7 +34,7 @@ let reconnect: () => void;
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: (listener: () => void) => { reconnect = listener; return () => undefined; } }));
 
 const READY: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'k' } };
-const DENIED: DataState = { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' }, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } };
+const DENIED: DataState = { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' }, error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' } };
 const GONE: DataState = { phase: 'not-found', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' } };
 
 let sequence = 0;
@@ -336,6 +336,49 @@ describe('the panel\'s visibility', () => {
     pending.resolve();
     await Promise.all([hiding, showing]);
     expect(host.visible.mock.calls).toEqual([['v1', false], ['v1', true]]);
+  });
+
+  describe('that the host is too busy to read', () => {
+    const BUSY: DataState = { phase: 'failed', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' }, error: { code: 'RESOURCE_LIMIT', class: 'busy', message: 'Too many graph requests are running.' } };
+    beforeEach(() => { vi.useFakeTimers(); });
+
+    it('is asked for again by itself, and keeps what it holds meanwhile', async () => {
+      const view = await open('info');
+      told('answer', 'g1', { graph: { read: 'info', answer: { recording: true } }, state: READY });
+      told('status', 'g1', { state: BUSY });
+      expect(view.getSnapshot()).toMatchObject({ data: { recording: true }, state: { phase: 'loading' } });
+      expect(view.getSnapshot().state.error).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(99);
+      expect(host.refresh).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(host.refresh).toHaveBeenCalledExactlyOnceWith('v1');
+
+      told('status', 'g1', { state: BUSY });
+      await vi.advanceTimersByTimeAsync(199);
+      expect(host.refresh).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(host.refresh).toHaveBeenCalledTimes(2);
+      told('answer', 'g1', { graph: { read: 'info', answer: { recording: false } }, state: READY });
+      expect(view.getSnapshot()).toMatchObject({ data: { recording: false }, state: READY });
+    });
+
+    it('tells the reader once the host has been busy for too long', async () => {
+      const view = await open('info');
+      for (let time = 0; time < 9; time++) {
+        told('status', 'g1', { state: BUSY });
+        await vi.advanceTimersByTimeAsync(5_000);
+      }
+      expect(host.refresh).toHaveBeenCalledTimes(8);
+      expect(view.getSnapshot().state).toEqual(BUSY);
+    });
+
+    it('is asked for no more once the view is closed', async () => {
+      const view = await open('info');
+      told('status', 'g1', { state: BUSY });
+      await view.close();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(host.refresh).not.toHaveBeenCalled();
+    });
   });
 
   it('clears both the first page and deltas when the host denies a reopen after a hidden close', async () => {

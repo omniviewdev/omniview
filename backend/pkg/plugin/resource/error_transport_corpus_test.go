@@ -36,7 +36,7 @@ func TestC02ErrorTransportCorpus(t *testing.T) {
 			if (tc.code == "FORBIDDEN" || tc.code == "UNAUTHORIZED" || tc.code == "PROVIDER_ERROR") && strings.Contains(app.Error(), "secret") {
 				t.Fatal("unsafe actual transport error")
 			}
-			corpus = append(corpus, map[string]any{"wire": app.Error(), "code": tc.code, "type": tc.uri, "status": tc.status})
+			corpus = append(corpus, map[string]any{"wire": app.Error(), "code": tc.code, "class": apperror.ClassOf(tc.code), "type": tc.uri, "status": tc.status})
 		})
 	}
 	for _, host := range []struct {
@@ -54,7 +54,7 @@ func TestC02ErrorTransportCorpus(t *testing.T) {
 			if app.Code != host.code || app.Type != apperror.TypeCredentialStoreUnavailable || app.Status != 424 || app.RequestID == "" {
 				t.Fatalf("lost the host's own refusal: %s", app.Error())
 			}
-			corpus = append(corpus, map[string]any{"wire": app.Error(), "code": host.code, "type": app.Type, "status": app.Status})
+			corpus = append(corpus, map[string]any{"wire": app.Error(), "code": host.code, "class": app.Class, "type": app.Type, "status": app.Status})
 		})
 	}
 	if path := os.Getenv("C02_ERROR_CORPUS"); path != "" {

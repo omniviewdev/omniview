@@ -105,7 +105,7 @@ Why: a binding is a value that any arm answers, and one service opens it. Open, 
 
 ## A panel that stays hidden has its view closed
 
-`viewdata.Service.Visible(viewId, visible)` has its effect. A panel is shown until its reader says it is hidden. A panel that stays hidden for `viewdata.HiddenPause` (5 s) has its view closed by the host, in every arm, as the reader's own close does, and the reader is told nothing: no delta, no status, and no word of the close. The view's place in its window goes back, and its upstream goes with its last view. A source session that loses its last reader lingers for 30 s, so a list whose page left is held for about 35 s, and holds no watch of its plugin after that.
+`viewdata.Service.Visible(viewId, visible)` has its effect. A panel is shown until its reader says it is hidden. A panel that stays hidden for `viewdata.HiddenPause` (5 s) has its view closed by the host, in every arm, as the reader's own close does, and the reader is told nothing: no delta, no status, and no word of the close. The view's place in its window goes back, and its upstream goes with its last view. A source session that loses its last reader stays for as long as the host has the memory for it (see "Idle sessions are kept by memory" below).
 
 | Before | Now |
 | --- | --- |
@@ -187,8 +187,8 @@ Added:
 
 - One topic for each window, `resource/source-views` (`EventSourceViews`), with the data `HostSourceViewBatch`: `events`, the events of the views that the window holds, in the order the views made them. The host tells a window the events of its own views only, resolved when it tells them (never when the view opened), at most once in 100 ms and at most 4 MiB at a time. A reset, a resync, a denial and a failure are in the batch like any other event, none is left out, and the events of one view stay in order. The window listens once, from its first view to its last (`listenToView` in the runtime), and tells the views apart by `viewId`.
 - A window that is retired is told nothing, and what it had not been told is let go. A page of the browser (server mode) that has no events socket registered is told nothing, and when it can be reached again its views are built again: it is sent a reset and every row its views hold. Wails 3 has no way to address a page of a browser: what is emitted for a page reaches every page and every audit session. So a page is sent the topic with no data (a batch with no `events`), for all pages at once and at most once in 100 ms, which says that events are held; the page reads its own with the new call `PullSourceViewEvents` (`ServiceWrapper`; the runtime makes it itself and does not export it), naming its views and each view's private cursor from `OpenSourceView`. It is answered with the events of those views and of no other, a batch at a time, until it is answered with none; events stay held until the next call presents the advanced cursor, so a lost answer is given again. No row, view id or status is ever the data of an event that a page or an audit session hears.
-- Linger: a session that follows its source (its updates are on, not `none`) and holds a snapshot stays open for 30 s after its last reader leaves, with its one watch and its rows. A reader that returns in that time joins it, once the host has asked about that reader, and is given the rows it holds; one that does not return finds it closed. A session that reads once (`updates` `none`, which `QueryOnce` uses), one that never held a snapshot, and one whose access was lost close with their last reader. A session that fails while it lingers is closed by the next reader that opens it. A change of the connection's access, a stop of the connection, a new generation or binding of the plugin close it at once, as they close a session that has readers.
-- Caps: at most 64 sessions for a plugin connection (a lingering session counts; when the limit is reached the one that has lingered longest goes first, and when none lingers the open is refused with `RESOURCE_LIMIT`) and at most 256 views for a window (`RESOURCE_LIMIT`). `GetSourceStates` counts a lingering session.
+- Linger: a session that follows its source (its updates are on, not `none`) and holds a snapshot stays open after its last reader leaves, with its one watch and its rows. A reader that returns joins it, once the host has asked about that reader, and is given the rows it holds. How long it stays is said in "Idle sessions are kept by memory" below. A session that reads once (`updates` `none`, which `QueryOnce` uses), one that never held a snapshot, and one whose access was lost close with their last reader. A session that fails while nobody reads it closes. A change of the connection's access, a stop of the connection, a new generation or binding of the plugin close it at once, as they close a session that has readers.
+- Caps: at most 256 views for a window (`RESOURCE_LIMIT`). `GetSourceStates` counts a lingering session.
 
 Why: the runtime kept a view for 30 s after the page released it, and the host closed the session at once, so a page that came back paid for a new watch and a new snapshot. The host told each window one event for each frame on one topic for each view, so a list of many views made as many listeners and as many deliveries, and the 100 ms between them was kept by the page, after the events had crossed the bridge.
 
@@ -529,3 +529,25 @@ Added:
 What a plugin changes: one that counts types for its sidebar or before a prefetch moves to a `counts` binding, and deletes its own memory of counts. The count mode of `find` stays for the agent tools and a plugin's backend.
 
 Why: the graph has no answer for a type it does not record, and its answer to a page is not followed. The host holds the rows, so a count is the size of a list it already has.
+
+## Idle sessions are kept by memory, and a failure says what it asks for
+
+Changed, in the host:
+
+- A session that follows its source stays open after its last reader, for as long as the idle sessions of the whole host hold no more than 256 MiB together. There is no timer: the one that was left longest ago closes first when the host needs the room, and a session with a reader never closes for another. One that no reader can ask for again (of an object that a closed window showed, of an agent, or of an older contract) closes with its last reader. `sourceSessionLinger` (30 s) and `maxSourceSessions` (64 for a connection) are gone, and so is the refusal of a list because a connection had 64 sessions (the reason `connection_sessions` of the span `viewdata.open`).
+- What is read in the background (graph ingest and its watches, checks, plugins and agents) has an allowance of its own, as large as that of the pages, for what is open and for the bytes read at once. Neither can use up the other's.
+
+Added:
+
+- `class` on `AppError` and on the `error` of a `DataState`: `denied`, `offline`, `retrying`, `busy`, `invalid` or `internal`. The code says what happened, and the class says what to do. In Go, one table (`apperror.ClassOf`) gives every code its class, and a test fails for a code that is raised and is not in it. `RESOURCE_LIMIT` has two: `invalid` for a request that is too large, and `busy` for a host at a limit of what it does at once.
+- The runtime asks a busy host again by itself, for about 16 s, on a first open too, and a reader keeps the rows it has meanwhile.
+
+| Before | After |
+| --- | --- |
+| a list of codes that a page compares to decide whether Retry helps | `state.error.class` |
+| `RESOURCE_LIMIT` with `recovery` `correctRequest` for a host that is busy | the same code with `class` `busy` and `recovery` `none` |
+| "Narrow the scope and try again" for every limit | that a smaller scope helps, for a request that is too large, and nothing to change for a host that is busy |
+
+What a plugin changes: a test that builds a `DataState` with an `error` gives it a `class`. A page that reads `error.code` to decide what to offer reads `error.class`.
+
+Why: a page could be refused because of work that nobody on it asked for, and the words it was given told the person to change a request that was right.

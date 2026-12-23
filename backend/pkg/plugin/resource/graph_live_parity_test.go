@@ -710,10 +710,10 @@ func TestDeleteReviewSecretProjection(t *testing.T) {
 	}
 }
 
-func TestDeleteReviewMoreKindsThanSourceSessions(t *testing.T) {
+func TestDeleteReviewOfManyKinds(t *testing.T) {
 	t.Parallel()
 	rig := newIngestRig(t, resourcev2.QueryScope{})
-	_, refs := liveKubernetesOwners(t, rig, maxSourceSessions+1, 0, "")
+	_, refs := liveKubernetesOwners(t, rig, 65, 0, "")
 	live := NewGraphLive(rig.ctrl, rig.ctrl.boundary)
 	var listed atomic.Int32
 	rig.provider.refusing(func(req resourcev2.SourceOpenRequest) error {
@@ -728,7 +728,7 @@ func TestDeleteReviewMoreKindsThanSourceSessions(t *testing.T) {
 	owned, complete := walk.owned(ctx, refs["web-a"])
 	assert.Empty(t, owned)
 	assert.True(t, complete)
-	assert.Equal(t, int32(maxSourceSessions+1), listed.Load())
+	assert.Equal(t, int32(65), listed.Load())
 }
 
 func TestDeleteReviewSharesThePodListWithoutTakingItsVisuals(t *testing.T) {
@@ -789,7 +789,7 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 		t.Run("stall "+stall, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rig := newIngestRig(t, resourcev2.QueryScope{})
-				rig.ctrl.sources.linger = sourceSessionLinger
+				rig.ctrl.sources.maxIdle = maxIdleBytes
 				const kinds = 10
 				_, refs := liveKubernetesOwners(t, rig, kinds, 0, stall)
 				NewGraphLive(rig.ctrl, rig.ctrl.boundary)

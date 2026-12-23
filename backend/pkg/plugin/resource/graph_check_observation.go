@@ -95,7 +95,7 @@ func (f *graphCheckFrame) bootstrap(ctx context.Context, snapshot *sourceReadSna
 		f.invalid = true
 		return
 	}
-	defer snapshot.interest.session.coordinator.readScratch.release(size)
+	defer snapshot.interest.reads().scratch.release(size)
 	for _, key := range keys {
 		if ctx.Err() != nil {
 			f.invalid = true

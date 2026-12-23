@@ -119,7 +119,7 @@ func TestIntegrationDemandFieldPathDoesNotAcquireTargetInventory(t *testing.T) {
 	require.NotEqual(t, target.Target.Authority, peer.Target.Authority)
 	require.Nil(t, edges[0].Target.Reference.Incarnation, "field reference must not invent observed existence")
 	require.Empty(t, provider.opens, "field citation must not acquire target inventory")
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):

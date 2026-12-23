@@ -13,6 +13,7 @@ import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, 
 import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
 import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
+import { backoff, mayPass, retryWait } from './retry';
 import { openingTraces, rejection, sourceSpan, tracedState, type SyncMode, type SyncReason, type SyncSpan } from './trace';
 
 export interface SourceViewSnapshot {
@@ -92,8 +93,6 @@ type NativeSourceViewEvent = ViewDataEvent & { viewSyncFailed?: true };
  */
 const SOURCE_VIEWS_TOPIC = 'viewdata/batch';
 
-// A replacement can wait for the old socket's realm slot to retire. A pull that the host could not take waits as long.
-const reopenDelays = [100, 200, 400, 800, 1600];
 /** The most batches one run of the pull reads in a row. A host that never runs dry, or that repeats itself, does not keep the page's thread: the run ends and the next one waits a backoff. */
 const PULL_RUN_BATCHES = 32;
 /** The host refuses a larger pull (`viewdata.MaxWindowViews`). A page can still hold listeners for views the host has silently closed. */
@@ -128,21 +127,22 @@ export function viewVisibility(reopen: () => Promise<void>) {
           if (shown === (hiddenAt === undefined)) return;
         } catch (error) {
           if (channel !== current) return;
-          const code = parseAppError(error).code;
+          const { code, class: kind } = parseAppError(error);
           if (code === 'NOT_FOUND') {
             channel.gone = true;
             if (hiddenAt === undefined) await reopen();
             return;
           }
           if (shown === (hiddenAt === undefined)) {
-            if (retries === 3 || (code !== undefined && code !== 'UNAVAILABLE' && code !== 'RESOURCE_LIMIT' && code !== 'TIMEOUT' && code !== 'CONNECTION_ERROR')) return;
+            // To say it twice does no harm, so a call that timed out is made again too: a panel that the host takes for hidden is told nothing.
+            if (retries === 3 || (code !== undefined && kind !== 'busy' && kind !== 'offline')) return;
             await new Promise<void>(resolve => {
               const wake = () => {
                 clearTimeout(timer);
                 channel.wake = undefined;
                 resolve();
               };
-              const timer = setTimeout(wake, reopenDelays[retries++]);
+              const timer = setTimeout(wake, backoff(retries++));
               channel.wake = wake;
             });
             if (shown === (hiddenAt === undefined)) continue;
@@ -275,11 +275,10 @@ function tellPulled({ events, cursors }: ViewDataBatch, asked: ReadonlyMap<strin
 
 /**
  * A refusal is the host's verdict on the page, as a refusal to read is (not permitted, not found), and asking again does not change it. A host that is busy or cannot be reached
- * (`RESOURCE_LIMIT`, `UNAVAILABLE`), and a request that never got an answer, are asked again: a network error carries no code of the host.
+ * (`mayPass`), and a request that never got an answer, are asked again: a network error carries no code of the host.
  */
 function pullRefused(error: unknown): boolean {
-  const code = parseAppError(error).code;
-  return code !== undefined && code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE';
+  return parseAppError(error).code !== undefined && !mayPass(error);
 }
 
 /** Ends the pull of the view and tells the view, which shows its error state. */
@@ -365,7 +364,7 @@ async function pullViews() {
         continue;
       }
       pullAgain = true;
-      pullLater(run === 'more' ? reopenDelays[0] : reopenDelays[Math.min(pullFailures++, reopenDelays.length - 1)]);
+      pullLater(backoff(run === 'more' ? 0 : pullFailures++));
       return;
     }
   } finally {
@@ -1022,8 +1021,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
         } catch (error) {
           if (closed || version !== reconnectVersion) break;
           const code = parseAppError(error).code;
-          const delay = reopenDelays[attempt];
-          if (delay === undefined || (code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE' && !(replacement && code === 'NOT_FOUND'))) {
+          const delay = retryWait(error, attempt, !!replacement && code === 'NOT_FOUND');
+          if (delay === undefined) {
             void stopView();
             if (delay === undefined && pending) pending.reason = 'exhausted';
             fail('Could not reopen this source view.', error, openSourceDenial(error)?.cause.code);

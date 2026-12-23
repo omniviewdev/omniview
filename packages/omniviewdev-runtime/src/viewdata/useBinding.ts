@@ -15,7 +15,7 @@ import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
 import { bindingOpenOf, dataOf, isComplete, UNREADABLE } from './open';
 import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
-import { failedState, idleState, loadingState, ownState, type DataState } from './state';
+import { failedState, idleState, loadingState, ownState, refusedState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 import { openingTraces, tracedState } from './trace';
 import { useGraphBinding } from './useGraphBinding';
@@ -90,7 +90,7 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  * Views of `resources`, `object`, `schema` and `counts` bindings linger with those of `useResources` (one whose source failed or was denied does not), so a quick remount can show what it already holds. A `read` view closes when its
  * last reader leaves.
  * The host is told whether the panel is shown: a view that nobody holds, and one whose every panel is hidden (`PanelVisibility`), is hidden. The host closes the view of a panel that stays hidden for 5 s and its upstream
- * with its last view (30 s later, for a source of resources), so a forgotten tab holds no watch of a plugin. A panel that is shown after that keeps the rows it held, as stale, until the host's current snapshot arrives.
+ * with its last view. A source of resources stays, with no view, for as long as the host has the memory for it. A panel that is shown after that keeps the rows it held, as stale, until the host's current snapshot arrives.
  * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders, unless the binding was not steadily `ready` (see `generation`), when the answer is fresh and renders once.
  *
  * The binding and the projection are taken as data alone (`dataOf`), and one that lacks what its open reads is refused. The plugin of a binding is the one the render is for (`useOwnerPluginId`), over what the binding says, so that the code of a
@@ -171,8 +171,8 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
       }, (error: unknown) => {
         if (!current()) return;
         const problem = parseAppError(error);
-        const state = failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail);
-        publish({ data: source === 'resources' ? emptyRecords : undefined, state: tracedState(state, openingTraces.get(attempt.client)), answers: 0 });
+        const state = refusedState(problem, openSourceDenial(error));
+        publish({ data: source === 'resources' ? emptyRecords : undefined, state: tracedState(state, openingTraces.get(attempt.opening)), answers: 0 });
       });
     };
     entry.listeners.add(observe);

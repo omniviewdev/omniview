@@ -23,9 +23,9 @@ func openAs(ctx context.Context, t *testing.T, ctrl *controller, binding viewdat
 	return opened
 }
 
-// A point read whose last reader has left lingers with no owner. A reconnect during the linger is not made: no open of a point read is made for nobody, whoever the
-// session runs as.
-func TestALingeringPointReadIsNotOpenedAgainForNobody(t *testing.T) {
+// No open of a point read is made for nobody, whoever the session runs as: a window's stays with no owner and is not opened again, and an agent's closes with its reader, since no other call
+// may read on under its authority.
+func TestAnIdlePointReadIsNotOpenedAgainForNobody(t *testing.T) {
 	for name, caller := range map[string]func(*testing.T, *controller) context.Context{
 		"a window's session": func(t *testing.T, ctrl *controller) context.Context {
 			_, ctx := windowScope(t, ctrl)
@@ -49,9 +49,10 @@ func TestALingeringPointReadIsNotOpenedAgainForNobody(t *testing.T) {
 				require.NoError(t, ctrl.ViewArm().Close(ctx, opened.ViewID))
 				synctest.Wait()
 				ctrl.sources.mu.Lock()
-				lingering := session.lingering != nil
+				idle := session.idle.Load() != 0
 				ctrl.sources.mu.Unlock()
-				require.True(t, lingering, "the session lingers with no reader")
+				require.Equal(t, name == "a window's session", idle)
+				require.Equal(t, !idle, streamClosed(open))
 
 				open.stream.Close()
 				time.Sleep(sourceReopenBackoff[len(sourceReopenBackoff)-1])

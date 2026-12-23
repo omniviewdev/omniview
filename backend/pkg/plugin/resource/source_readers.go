@@ -119,7 +119,7 @@ func (i *sourceInterest) readmit() error {
 }
 
 // refuseDenied ends an interest whose read ended because it may no longer be made, with the host's refusal, and leaves any other end to the interest's owner. A
-// source it leaves with no reader is closed at once: it does not linger for a reader that was refused.
+// source it leaves with no reader is closed at once: it does not stay idle for a reader that was refused.
 func (i *sourceInterest) refuseDenied(end error) {
 	if _, denied := sourceFailureClass(end); !denied {
 		return
@@ -656,7 +656,7 @@ func (s *sourceSession) retireRefusedLocked(owners []string) bool {
 	views := sc.retireReadersLocked(s, interests)
 	empty := !sc.hasInterestsLocked(s)
 	if empty {
-		// The host refused every reader that there was: what they read it through changed, and the session does not linger.
+		// The host refused every reader that there was: what they read it through changed, and the session does not stay.
 		sc.removeSessionLocked(s)
 	}
 	sc.mu.Unlock()

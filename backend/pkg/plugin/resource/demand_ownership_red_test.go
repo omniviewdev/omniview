@@ -128,7 +128,7 @@ func TestDemandOwnershipConnectionDoesNotWaitForUnrequestedRelationships(t *test
 	default:
 	}
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", second.ViewID))
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):

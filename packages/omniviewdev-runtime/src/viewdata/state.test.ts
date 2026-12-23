@@ -1,17 +1,23 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { classOf, type FailureClass } from '../errors/failureClass';
 import { Coverage, Freshness, DataState as GeneratedDataState, Phase, Truncation } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/viewdata/models';
 import type { DetailState } from '../../pages-v1/detailDefinition';
 import type { ListSourceState } from '../../pages-v1/definition';
 import { detailStateOf, failedState, idleState, listSourceStateOf, loadingState, ownState, type DataCoverage, type DataFreshness, type DataPhase, type DataState, type DataTruncation } from './state';
+import { Class } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/apperror/models';
 
 const held: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-16T01:00:00Z', source: { owner: 'sessions', key: 'audience:digest' } };
-const failure = (phase: DataPhase, code = 'INTERNAL'): DataState => ({ ...held, phase, freshness: 'stale', coverage: 'unknown', error: { code, message: 'Private upstream message.' } });
+const failure = (phase: DataPhase, code = 'INTERNAL'): DataState => ({ ...held, phase, freshness: 'stale', coverage: 'unknown', error: { code, class: classOf(code), message: 'Private upstream message.' } });
 
 // Each table lists every word of its kind: a word that the type gains, and no row for it, does not compile.
 const PHASES: Record<DataPhase, true> = { idle: true, loading: true, ready: true, failed: true, denied: true, unavailable: true, 'not-found': true, replaced: true };
 const FRESHNESS: Record<DataFreshness, true> = { live: true, stale: true, paused: true };
 const COVERAGE: Record<DataCoverage, true> = { complete: true, partial: true, unknown: true };
 const TRUNCATION: Record<DataTruncation, true> = { limit: true, budget: true, reach: true, time: true };
+
+const CLASSES: Record<FailureClass, string> = {
+  denied: 'Access was denied', offline: 'Check the connection', retrying: 'Retry to load a fresh copy', busy: 'busy with other requests', invalid: 'Check the selected scope', internal: 'could not be read',
+};
 
 describe('the words of a state', () => {
   it('are the words the host tells, which the generated enums list', () => {
@@ -20,6 +26,7 @@ describe('the words of a state', () => {
     expect(Object.keys(FRESHNESS).sort()).toEqual(generated(Freshness));
     expect(Object.keys(COVERAGE).sort()).toEqual(generated(Coverage));
     expect(Object.keys(TRUNCATION).sort()).toEqual(generated(Truncation));
+    expect(Object.keys(CLASSES).sort()).toEqual(generated(Class));
   });
 
   it('are what a state of the host\'s own model says, member for member', () => {
@@ -74,7 +81,7 @@ describe('the states the runtime makes itself', () => {
   });
 
   it('tell the host\'s refusal of a binding as it wrote it, and the text of any other error never', () => {
-    expect(failedState('INVALID_REQUEST', loadingState, 'Binding field "scope" is not defined for source "object".').error).toEqual({ code: 'INVALID_REQUEST', message: 'Binding field "scope" is not defined for source "object".' });
+    expect(failedState('INVALID_REQUEST', loadingState, 'Binding field "scope" is not defined for source "object".').error).toEqual({ code: 'INVALID_REQUEST', class: 'invalid', message: 'Binding field "scope" is not defined for source "object".' });
     expect(failedState('UNSUPPORTED', loadingState, 'Binding field "source" has no arm that reads it yet.').error?.message).toBe('Binding field "source" has no arm that reads it yet.');
     expect(failedState('INVALID_REQUEST').error?.message).toBe('This data could not be read.');
     for (const code of ['UNAVAILABLE', 'FORBIDDEN', 'INTERNAL', 'PLUGIN_ERROR']) {
@@ -91,12 +98,25 @@ it.each([
   ['__proto__', 'could not be read'],
 ])('gives pages safe guidance for %s without echoing upstream details', (code, guidance) => {
   const traceId = '1234567890abcdef1234567890abcdef';
-  const state = ownState('failed', held, { code, message: 'private message', reason: 'private reason', traceId });
+  const state = ownState('failed', held, { code, class: classOf(code), message: 'private message', reason: 'private reason', traceId });
   for (const map of [listSourceStateOf, detailStateOf]) {
     const result = map(state);
     expect(result).toMatchObject({ kind: 'failed', traceId, message: expect.stringContaining(guidance) });
     expect(JSON.stringify(result)).not.toContain('private');
   }
+});
+
+describe('what a page tells of a failure whose code it has no sentence for', () => {
+  it.each(Object.entries(CLASSES) as [FailureClass, string][])('is the sentence of the class %s', (kind, sentence) => {
+    const state = ownState(kind === 'denied' ? 'denied' : 'failed', held, { code: 'A_CODE_OF_TOMORROW', class: kind, message: 'private' });
+    expect(listSourceStateOf(state)).toMatchObject({ kind: 'failed', message: expect.stringContaining(sentence) });
+  });
+
+  it('asks the person to change the request for a limit of one request, and never for a host that is busy', () => {
+    const limit = (kind: FailureClass) => listSourceStateOf(ownState('failed', held, { code: 'RESOURCE_LIMIT', class: kind, message: 'private' }));
+    expect(limit('invalid')).toMatchObject({ message: expect.stringContaining('Choose a smaller scope') });
+    expect(limit('busy')).toMatchObject({ message: 'Omniview is busy with other requests. Retry in a moment.' });
+  });
 });
 
 describe('a state in the words of a list', () => {

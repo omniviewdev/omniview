@@ -55,12 +55,16 @@ type sourceSession struct {
 	principal invocation.Principal
 	// owners is the set of owners that read the session, with the interests each holds (source_owners.go). It changes under the coordinator's lock.
 	owners atomic.Pointer[sourceOwners]
-	// lingering is the linger of the session while it has no reader and stays for one that may come back (source_linger.go); nil while it has readers, and for a session that
-	// does not linger. The coordinator's lock guards it.
-	lingering *sourceLinger
+	// idle is the place of the session among those that have no reader and are kept for one that may come back (source_idle.go), in the order they lost their last; zero while it
+	// has readers. It changes under the coordinator's lock.
+	idle atomic.Uint64
 	// warm says that the session holds a committed snapshot: the rows that a reader that joins it is given at once. It is hasSnapshot, which the session's lock guards, where the
 	// coordinator can read it under its own lock alone, to decide whether a session that lost its last reader is worth keeping.
 	warm atomic.Bool
+	// failed says that the status of the session is a failure, where the coordinator can read it under its own lock alone.
+	failed atomic.Bool
+	// superseded says that a session of a newer contract has the key that readers ask for. It changes under the coordinator's lock.
+	superseded bool
 	// confirmed is when the session last read its snapshot to its end, as nanoseconds of the coordinator's clock: when the host last confirmed the rows it holds. It is the time that
 	// a reader is told its data stands as of (viewdata.DataState.AsOf); zero while the session has read none. The replacement of a snapshot sets it, and a view's worker reads it
 	// without the session's lock.
@@ -212,6 +216,7 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 		}
 	}
 	s.status.State = state
+	s.failed.Store(state == sourceStateFailed)
 	if state == sourceStateFailed {
 		s.discardStagingLocked()
 	}
@@ -264,6 +269,9 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 	}
 	s.emitStateLocked()
 	s.notifyReadLocked()
+	if state == sourceStateFailed && s.idle.Load() != 0 {
+		go s.coordinator.settleIdle(s, true)
+	}
 	if accessLost {
 		return
 	}
@@ -1732,6 +1740,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		if provenance != previous {
 			defer previous.release()
 			s.provenance = provenance
+		}
+		if nextBytes > s.memberBytes && s.idle.Load() != 0 {
+			go s.coordinator.settleIdle(s, false)
 		}
 		s.memberBytes = nextBytes
 		s.observeSearchChangesLocked(frameContext, upserts, touched, searchRemoves)

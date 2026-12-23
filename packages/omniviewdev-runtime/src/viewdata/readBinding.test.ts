@@ -24,7 +24,7 @@ const ready = (freshness: DataState['freshness']): DataState => ({
 });
 const denial = { code: 'FORBIDDEN', title: '', message: 'Access to this data was refused.' };
 const denied: DataState = {
-  phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'actions', key: 'person/abc' }, error: { code: 'FORBIDDEN', message: denial.message },
+  phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'actions', key: 'person/abc' }, error: { code: 'FORBIDDEN', class: 'denied', message: denial.message },
 };
 let emit: (event: { data: ViewDataBatch }) => void;
 const event = (generation: string, sequence: string, kind: ViewDataEvent['kind'], extra: Partial<ViewDataEvent> = {}) => {
@@ -106,7 +106,7 @@ describe('the answer of a read binding in the store', () => {
     expect(second).not.toBe(held);
     event('one', '5', 'status', { status: { ...following, state: 'failed', error: { code: 'UNAVAILABLE', title: '', message: 'This data cannot be reached right now.' } }, state: {
       phase: 'unavailable', freshness: 'stale', coverage: 'unknown', asOf: '2026-12-16T09:00:00Z', source: { owner: 'actions', key: 'person/abc' },
-      error: { code: 'UNAVAILABLE', message: 'This data cannot be reached right now.' },
+      error: { code: 'UNAVAILABLE', class: 'offline', message: 'This data cannot be reached right now.' },
     } });
     expect(view.getSnapshot().read, 'a failed run keeps the last answer').toBe(second);
     expect(view.getSnapshot().state).toMatchObject({ phase: 'unavailable', freshness: 'stale' });
@@ -118,7 +118,7 @@ describe('the answer of a read binding in the store', () => {
     event('one', '1', 'snapshot', { read: { value: text('private') } });
     event('one', '2', 'snapshotEnd', { status: following, state: ready('live') });
     event('one', sequence, 'status', { status: { ...finished, state: 'failed', error: { code: 'FORBIDDEN', title: '', message: 'Access to this data was refused.' } }, state: {
-      phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'actions', key: 'person/abc' }, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' },
+      phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'actions', key: 'person/abc' }, error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' },
     } });
     expect(view.getSnapshot().read).toBeUndefined();
     expect(view.getSnapshot().state.phase).toBe('denied');
@@ -130,7 +130,7 @@ describe('the answer of a read binding in the store', () => {
     event('one', '1', 'snapshot', { read: { value: text('first') } });
     event('one', '2', 'snapshotEnd', { status: following, state: ready('live') });
     const error = { code: 'PROVIDER_ERROR', title: '', message: 'The read action was refused.' };
-    event('one', '3', 'status', { status: { ...finished, state: 'failed', error }, state: { ...ready('stale'), phase: 'failed', coverage: 'unknown', error } });
+    event('one', '3', 'status', { status: { ...finished, state: 'failed', error }, state: { ...ready('stale'), phase: 'failed', coverage: 'unknown', error: { ...error, class: 'internal' } } });
     expect(view.getSnapshot().state.phase).toBe('failed');
     expect(view.getSnapshot().read).toEqual(text('first'));
     event('one', '4', 'changes', { read: { value: text('recovered') } });
@@ -147,7 +147,7 @@ describe('the answer of a read binding in the store', () => {
     const view = await openView(bindingOpenOf(binding));
     event('one', '1', 'snapshot');
     event('one', '2', 'snapshotEnd', { status: { ...finished, state: 'failed', error: { code: 'FORBIDDEN', title: '', message: 'Access to this data was refused.' } }, state: {
-      phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'actions', key: 'person/abc' }, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' },
+      phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'actions', key: 'person/abc' }, error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' },
     } });
     expect(view.getSnapshot().read).toBeUndefined();
     expect(view.getSnapshot().state.phase).toBe('denied');

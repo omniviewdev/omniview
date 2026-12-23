@@ -152,7 +152,7 @@ func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 	missing, missingView, _ := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "")
 	refuse(missing)
 	require.NoError(t, ctrl.closeView(ctx, "p1", missingView.ViewID))
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	require.Zero(t, calls)
 	proof, _, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid-1")
 	answer = func(r resourcev2.GetRequest) (resourcev2.Record, error) { return rootTestGet(r), nil }

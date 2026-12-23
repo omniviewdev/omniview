@@ -54,7 +54,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		}
 	}
 	if len(interests) == 0 {
-		// Neither a lingering session nor a terminal native reservation owns a replacement.
+		// Neither an idle session nor a terminal native reservation owns a replacement.
 		sc.removeSessionLocked(s)
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -160,6 +160,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		} else {
 			delete(sc.sessions, s.key)
 			s.key = key
+			s.superseded = false
 			sc.sessions[key] = s
 			s.rebindLocked(target, opener, nextGeneration, nextCtx, cancel, nextMode)
 			cancel = nil

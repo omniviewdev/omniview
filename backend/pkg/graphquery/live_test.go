@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -312,6 +314,13 @@ func TestLiveRouteTellsAFailureOfTheWalkInTheHostsWords(t *testing.T) {
 
 	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
 	assert.Equal(t, "RESOURCE_LIMIT", codeOf(err), "what the host classed is told as it is")
+	assert.False(t, apperror.IsBusy(err))
+
+	live.err = fmt.Errorf("walk: %w", apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Graph retention is saturated.")))
+	_, err = f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})
+	assert.Equal(t, "RESOURCE_LIMIT", codeOf(err))
+	assert.True(t, apperror.IsBusy(err), "a host that is busy says nothing of the connection")
+	assert.Equal(t, ReadBusy, ReadReasonOf(err))
 
 	live.err = ReadDeclarations.Wrap(resourcev2.NewError("TIMEOUT", "private provider detail"))
 	_, err = f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.replicaSet(), Up: 1, Down: 1})

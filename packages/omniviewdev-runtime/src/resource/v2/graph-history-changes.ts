@@ -1,6 +1,7 @@
 import { Events } from '@wailsio/runtime';
 import { parseAppError } from '../../errors/parseAppError';
 import { observeEventsLink, onEventsReconnect, type EventsLink } from '../../eventsReconnect';
+import { mayPass } from '../../viewdata/retry';
 import { Unwatch, Watch, WatchNext } from './graph-query-client';
 import type { GraphWatch, GraphWatchDelta, GraphWatchRequest } from './graph-history';
 
@@ -73,9 +74,6 @@ const PAGES_PER_READ = 4;
 
 /** The codes of the host that say a refusal will not pass by waiting: the connection may not be read, has no history, or the window was retired. */
 const PERMANENT_CODES: ReadonlySet<string> = new Set(['FORBIDDEN', 'UNAUTHORIZED', 'NOT_FOUND', 'INVALID_REQUEST']);
-
-/** The codes that say the host is busy or cannot answer now: the read is owed to the next nudge. */
-const BUSY_CODES: ReadonlySet<string> = new Set(['RESOURCE_LIMIT', 'UNAVAILABLE']);
 
 /** How many tokens of watches the host let go of a page remembers for an ask that is not answered yet: a notice can come before the answer to the ask it is about. */
 const LOST_REMEMBERED = 256;
@@ -764,7 +762,8 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
         return;
       }
 
-      if (!BUSY_CODES.has(parseAppError(error).code ?? '')) {
+      // A read that the host may answer later is owed to the next nudge.
+      if (!mayPass(error)) {
         tellEverything(entry);
       }
     } finally {

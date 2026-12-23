@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
@@ -83,7 +84,10 @@ func StateOfGraph(key Key, o GraphObservation) DataState {
 		s.AsOf = time.Time{}
 	case o.Code != "":
 		s.Phase, s.Error = failureOfCode(o.Code)
-		if s.Phase == PhaseUnavailable || o.Code == "RESOURCE_LIMIT" && o.Reason == graphquery.ReadBusy {
+		if o.Reason == graphquery.ReadBusy {
+			s.Error.Class = apperror.ClassBusy
+		}
+		if s.Phase == PhaseUnavailable || s.Error.Class == apperror.ClassBusy {
 			if _, message := o.Reason.Details(); message != "" {
 				s.Error.Reason, s.Error.Message = string(o.Reason), message
 			}

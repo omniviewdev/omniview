@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -138,6 +139,19 @@ type sourceInterestRead struct {
 	baseline sourceReadWatermark
 	dirty    sourceReadDirty
 	active   *sourceReadSnapshot
+}
+
+// sourceReads is what reads of the sessions may hold at once: the reads that are under way, what they borrow, and what changed between one and the next.
+type sourceReads struct {
+	views             atomic.Int32
+	metadata, scratch sourceMemberLedger
+}
+
+func (i *sourceInterest) reads() *sourceReads {
+	if i.background {
+		return &i.session.coordinator.backgroundReads
+	}
+	return &i.session.coordinator.pageReads
 }
 
 // Native subscriptions use the existing interest reservation and source. A
@@ -340,13 +354,12 @@ func (i *sourceInterest) beginRead(ctx context.Context) (*sourceReadSnapshot, er
 	if i.read == nil {
 		return nil, errSourceReadInvalid
 	}
-	sc := s.coordinator
 	if i.read.active != nil {
 		return nil, errSourceReadLimit
 	}
-	if sc.readViews.Add(1) > maxSourceReadViews {
-		sc.readViews.Add(-1)
-		return nil, sourceAdmissionError{"read_views", errSourceReadLimit}
+	if reads := i.reads(); reads.views.Add(1) > maxSourceReadViews {
+		reads.views.Add(-1)
+		return nil, sourceAdmissionError{"read_views", apperror.Busy(errSourceReadLimit)}
 	}
 	x := new(sourceReadSnapshot)
 	x.interest, x.ctx, x.watermark = i, ctx, s.readWatermarkLocked()
@@ -492,7 +505,7 @@ func (x *sourceReadSnapshot) visitKeys(ctx context.Context, visit func(string) e
 	if err != nil {
 		return err
 	}
-	defer x.interest.session.coordinator.readScratch.release(size)
+	defer x.interest.reads().scratch.release(size)
 	for _, key := range keys {
 		if cancelErr := ctx.Err(); cancelErr != nil {
 			return cancelErr
@@ -530,8 +543,8 @@ func (x *sourceReadSnapshot) rangeKeys() ([]string, int, error) {
 	// Precharge slice storage, then its borrowed keys before yielding.
 	// Even after a pin is retired, a blocked traversal owns this vector.
 	size := x.rows * sourceReadKeyBytes
-	if !s.coordinator.readScratch.reserveLimit(size, maxSourceReadScratchBytes) {
-		return nil, 0, errSourceReadLimit
+	if !x.interest.reads().scratch.reserveLimit(size, maxSourceReadScratchBytes) {
+		return nil, 0, apperror.Busy(errSourceReadLimit)
 	}
 	keys := make([]string, 0, x.rows)
 	backingBytes := 0
@@ -553,9 +566,9 @@ func (x *sourceReadSnapshot) rangeKeys() ([]string, int, error) {
 			backingBytes += len(key)
 		}
 	}
-	if !s.coordinator.readScratch.reserveLimit(backingBytes, maxSourceReadScratchBytes) {
-		s.coordinator.readScratch.release(size)
-		return nil, 0, errSourceReadLimit
+	if !x.interest.reads().scratch.reserveLimit(backingBytes, maxSourceReadScratchBytes) {
+		x.interest.reads().scratch.release(size)
+		return nil, 0, apperror.Busy(errSourceReadLimit)
 	}
 	return keys, size + backingBytes, nil
 }
@@ -601,17 +614,17 @@ func (x *sourceReadSnapshot) finish(success bool) error {
 	sc.mu.Unlock()
 	if !ack && state.end == nil {
 		if state.baseline.epoch == "" {
-			state.dirty.release(&sc.readMetadata)
+			state.dirty.release(&i.reads().metadata)
 		} else {
-			state.dirty = x.dirty.merge(&state.dirty, &sc.readMetadata, s.graphRevision)
+			state.dirty = x.dirty.merge(&state.dirty, &i.reads().metadata, s.graphRevision)
 			x.dirty = sourceReadDirty{entries: nil, bytes: 0, resetAt: 0}
 		}
 	}
-	x.dirty.release(&s.coordinator.readMetadata)
+	x.dirty.release(&i.reads().metadata)
 	x.releasePreimagesLocked()
 	x.end = errSourceReadClosed
 	state.active = nil
-	s.coordinator.readViews.Add(-1)
+	i.reads().views.Add(-1)
 	return end
 }
 
@@ -622,10 +635,10 @@ func (s *sourceSession) endReadInterestLocked(i *sourceInterest, err error) {
 	}
 	state.end = err
 	s.coordinator.releaseReadRoute(i.readAdmission)
-	state.dirty.release(&s.coordinator.readMetadata)
+	state.dirty.release(&i.reads().metadata)
 	if x := state.active; x != nil {
 		x.end = err
-		x.dirty.release(&s.coordinator.readMetadata)
+		x.dirty.release(&i.reads().metadata)
 		x.releasePreimagesLocked()
 	}
 	delete(s.readers, i)

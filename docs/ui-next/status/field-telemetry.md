@@ -11,7 +11,7 @@ Goal: deliver consented performance signals from packaged feature-ui-next instal
 
 When a list or detail view fails, copy its trace ID into Tempo. Look for `frontend.source_view.sync` even when `binding.call` succeeded: the source can report a failure after the call returns. Check `resource.source_snapshot` and `resource.provider.request` for the failing attempt. A cache hit or local refusal need not make an HTTP request. Trace availability depends on consent, delivery and retention. Provider messages, object names and request URLs are not diagnostic fields.
 
-For `RESOURCE_LIMIT`, inspect `viewdata.open` → `reason`. `connection_sessions` means no idle session could be evicted; `window_views` is a per-window slot limit. `global_views` and `global_interests` apply across windows. A 429 on the page alone is not evidence of a remote HTTP response.
+For `RESOURCE_LIMIT`, inspect `viewdata.open` → `reason`. `window_views` is a per-window slot limit; `global_views` and `global_interests` apply across windows, and the readers of the host itself have a `global_interests` of their own. The error's `class` tells a limit on what the host does at once (`busy`, which the runtime asks again by itself) from a request that is too large (`invalid`). A 429 on the page alone is not evidence of a remote HTTP response.
 
 Providers may export `resourceTelemetryKinds` from their UI entry: a static map from exact native type keys to aliases declared in the `plugin.resource.kind` enum on their `telemetry.ui` span `source_view.sync`. The host never parses type keys or guesses aliases. Undeclared kinds collapse to `other` or are omitted. The relay separately reviews public aliases.
 

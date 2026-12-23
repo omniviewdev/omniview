@@ -266,8 +266,13 @@ func ForResource(err error, requestID string) *AppError {
 			code = "INTERNAL"
 		}
 	}
+	class := classOfError(err, code)
 	code, c := classifyResource(code)
 	out := &AppError{Err: err, Type: c.uri, Status: c.status, Code: code, Title: c.title, Detail: c.detail, Recovery: c.recovery, RequestID: requestID}
+	out.Class = class
+	if class == ClassBusy {
+		out.Recovery = "none"
+	}
 	out.ProviderAccess = carriedDenial(err)
 	// These explicitly structured classifications may carry provider-declared
 	// public-safe diagnostics, each admitted by PublicText: a sentence it refuses

@@ -7,6 +7,7 @@ import type {
   AppErrorShellSource,
 } from './types';
 import { ErrorTypes } from './types';
+import { classIn, classOf } from './failureClass';
 import { openExternalURLOrReport } from '../openExternal';
 import { navigateActivePage } from '../context/windows/activePageNavigator';
 import type { DiagnosticAction, NotificationOptions } from '../activity/types';
@@ -92,6 +93,7 @@ function cancellation(): AppError {
   return {
     type: ErrorTypes.CANCELLED,
     code: 'CANCELLED',
+    class: classOf('CANCELLED'),
     title: 'Cancelled',
     status: 499,
     detail: 'The operation was cancelled.',
@@ -186,6 +188,8 @@ function decode(error: unknown, depth: number): AppError | undefined {
       result.detail = 'The operation could not be completed.';
     }
     if (text(parsed.code, 64)) result.code = parsed.code;
+    const kind = classIn(parsed.class);
+    if (kind) result.class = kind;
     if (text(parsed.requestId, 256)) result.requestId = parsed.requestId;
     if (parsed.notDispatched === true) result.notDispatched = true;
     const providerAccess = decodeProviderAccess(parsed.providerAccess);
@@ -271,6 +275,7 @@ function decode(error: unknown, depth: number): AppError | undefined {
       type,
       status,
       code,
+      class: classIn(parsed.class) ?? classOf(code),
       recovery,
       title: safe
         ? code === 'FORBIDDEN'

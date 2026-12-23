@@ -85,7 +85,7 @@ func hostWindowsOf(realm invocation.ContextScope) invocation.HostWindows {
 
 // graphHistoryBusy is what a call is refused with when it finds no place of its principal and no slot of the pool in the time it may wait.
 func graphHistoryBusy() error {
-	return apperror.ForResource(graphquery.ReadBusy.Wrap(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running.")), "")
+	return apperror.ForResource(apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running.")), "")
 }
 
 // graphHistoryWait is the one wait of a call for a place and a slot together: the timer is started when the call first has to wait, and the same time is all it has
@@ -156,6 +156,8 @@ func graphReadFailure(err error) (string, graphquery.ReadReason) {
 	code := graphErrorCode(err)
 	reason := graphquery.ReadReasonOf(err)
 	switch {
+	case apperror.IsBusy(err):
+		reason = graphquery.ReadBusy
 	case code == graphTimeoutCode && reason == "":
 		reason = graphquery.ReadTimeout
 	case code == scopeCodeConnectionNotStarted:

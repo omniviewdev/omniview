@@ -357,7 +357,7 @@ describe('the one-step relationship graph', () => {
     }
 
     act(() => {
-      binding.say(answer(), stateOf({ phase: 'denied', error: { code: 'FORBIDDEN', message: 'Access refused.' } })); 
+      binding.say(answer(), stateOf({ phase: 'denied', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access refused.' } })); 
     });
     expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent('Access refused.');
@@ -554,7 +554,7 @@ describe('what it says of the resource and of how far to trust what it lists', (
 });
 
 describe('a read that failed', () => {
-  const mapped = (error: { readonly code: string; readonly message: string }, over: Partial<DataState> = {}) => stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error, ...over });
+  const mapped = (error: { readonly code: string; readonly message: string }, over: Partial<DataState> = {}) => stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { class: 'offline', ...error }, ...over });
   const named: ResourceReference = { ...REQUEST.reference, incarnation: 'old' };
 
   it.each([
@@ -570,7 +570,7 @@ describe('a read that failed', () => {
   });
 
   it('shows the host diagnosis and searchable reason instead of generic connection advice', async () => {
-    await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'TIMEOUT', reason: 'declarations', message: 'Reading relationship declarations timed out.' } }) });
+    await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'TIMEOUT', class: 'offline', reason: 'declarations', message: 'Reading relationship declarations timed out.' } }) });
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Reading relationship declarations timed out. · TIMEOUT · declarations');
     expect(alert).not.toHaveTextContent('Retry after connection startup');

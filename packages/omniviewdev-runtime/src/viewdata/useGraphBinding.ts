@@ -5,7 +5,8 @@ import { parseAppError } from '../errors/parseAppError';
 import { BINDING_VERSION, type GraphAnswers, type GraphBinding, type GraphFeed, type GraphFeedRead } from './binding';
 import { openSourceDenial } from './failure';
 import type { GraphSnapshot, GraphViewClient } from './graph';
-import { failedState, idleState, loadingState } from './state';
+import { openWhenFree } from './retry';
+import { idleState, loadingState, refusedState } from './state';
 import type { BindingResult } from './useBinding';
 
 /** What a graph binding's data is: the answer of its read, or a feed's first page and deltas; nothing until the host has answered. */
@@ -58,7 +59,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
     };
     const open = () => {
       // The client of a graph view comes with the first graph binding, and not with the entry of every window: a static import would put it in the entry, which `check:ui-build` holds to a budget.
-      import('./graph').then(async ({ openGraphView }) => active ? openGraphView({ binding: text }, read) : undefined).then((client) => {
+      import('./graph').then(async ({ openGraphView }) => active ? openWhenFree(() => openGraphView({ binding: text }, read), () => active) : undefined).then((client) => {
         if (!client) return;
         if (!active) {
           void client.close();
@@ -71,7 +72,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
       }, (error: unknown) => {
         if (!active) return;
         const problem = parseAppError(error);
-        tell({ data: undefined, state: failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail), answers: 0 });
+        tell({ data: undefined, state: refusedState(problem, openSourceDenial(error)), answers: 0 });
       });
     };
     // A window that is hidden when its panel mounts asks the host for nothing until it is shown.

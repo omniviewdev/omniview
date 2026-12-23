@@ -1,3 +1,6 @@
+import { classOf, type FailureClass } from '../errors/failureClass';
+import type { AppError } from '../errors/types';
+
 /**
  * The one state that every binding reports, and the two words of the page contract that it maps onto.
  *
@@ -28,6 +31,8 @@ export interface DataState {
   /** The code and the host's own sentence of a failure. Text that a plugin wrote never reaches a page through it. */
   readonly error?: {
     readonly code: string;
+    /** What the failure asks of the reader. */
+    readonly class: FailureClass;
     readonly message: string;
     /** Host-defined diagnostic category, never upstream error text. */
     readonly reason?: string;
@@ -60,54 +65,59 @@ export const loadingState: DataState = Object.freeze(ownState('loading'));
 /** The state of a binding that no upstream runs for: it names nothing yet, its connection is not ready, or its view was closed. */
 export const idleState: DataState = Object.freeze(ownState('idle'));
 
-// The codes that the host maps to a denial and to an owner that cannot be reached (`viewdata.failureOf`): every other code is a failure.
-const DENIED = /^(FORBIDDEN|PERMISSION_DENIED|UNAUTHORIZED|GRANT_DENIED|DELEGATION_NOT_ACTIVE)$/;
-const UNREACHABLE = /^(UNAVAILABLE|CONNECTION_ERROR|CONNECTION_NOT_STARTED|OWNER_UNAVAILABLE|TIMEOUT|CERTIFICATE_ERROR)$/;
 const UNREAD = 'This data could not be read.';
+
+/** The phase of a failure, by its class, as the host tells it (`viewdata.failureOfCode`). */
+const phaseOf = (kind: FailureClass): DataPhase => kind === 'denied' ? 'denied' : kind === 'offline' ? 'unavailable' : 'failed';
 
 /**
  * The state of a binding that failed where the runtime saw it, before or beside anything the host said: an open that was refused, or a view whose events could not be kept in order. It says what the host says for the same
  * codes: a denial, an owner that cannot be reached, or a failure, with the runtime's own sentence and never the text that came with the error (that may be a plugin's). The host's refusal of a binding is the exception:
  * it names the field that it refuses and never repeats a value, so `refusal` is told as the host wrote it.
  */
-export function failedState(code = 'INTERNAL', held?: DataState, refusal?: string): DataState {
-  const phase = DENIED.test(code) ? 'denied' : UNREACHABLE.test(code) ? 'unavailable' : 'failed';
+export function failedState(code = 'INTERNAL', held?: DataState, refusal?: string, kind = classOf(code)): DataState {
+  const phase = phaseOf(kind);
   const message = refusal && /^(INVALID_REQUEST|UNSUPPORTED)$/.test(code) ? refusal
     : phase === 'denied' ? 'Access to this data was refused.' : phase === 'unavailable' ? 'This data cannot be reached right now.' : UNREAD;
-  return ownState(phase, held, { code, message });
+  return ownState(phase, held, { code, class: kind, message });
 }
 
+/** The state of a binding whose open the host refused: the denial that the refusal is, if it is one, or the problem. */
+export const refusedState = (problem: AppError, denial?: { readonly cause: AppError }): DataState =>
+  failedState(denial?.cause.code ?? problem.code, loadingState, problem.detail, denial ? 'denied' : problem.class);
+
 // Never interpolate a backend code, reason or message into a page.
+const REASONS: ReadonlyMap<string, string> = new Map([
+  ['not_connected', 'The connection is offline. Reconnect to load this data.'],
+  ['observation_timeout', 'The request timed out. Check the connection and try again.'],
+  ['read_timeout', 'The request timed out. Check the connection and try again.'],
+]);
+const SENTENCES: ReadonlyMap<string, string> = new Map([
+  ['UNAUTHORIZED', 'Sign in again, then reconnect to load this data.'],
+  ['sourceViewSyncFailed', 'The source could not finish syncing. Retry to load a fresh copy of the data.'],
+  ['TIMEOUT', 'The request timed out. Check the connection and try again.'],
+  ['CERTIFICATE_ERROR', 'The server certificate could not be verified. Check the certificate and connection settings.'],
+  ['CONNECTION_NOT_STARTED', 'The connection is offline. Reconnect to load this data.'],
+  ['NOT_FOUND', 'The source was not found. Check the selected connection and scope.'],
+  ['UNSUPPORTED', 'This request is not supported. Check the plugin version and available resources.'],
+  ['PROVIDER_ERROR', 'The provider could not read this data. Check the plugin status and try again.'],
+  ...['CANCELLED', 'CANCELED', 'canceled'].map((code) => [code, 'The request was canceled. Retry to load this data.'] as const),
+  ['RESOURCE_LIMIT', 'This is more data than one request may read. Choose a smaller scope.'],
+]);
+const CLASS_SENTENCES: Readonly<Record<FailureClass, string>> = {
+  denied: 'Access was denied. Ask an administrator for read permission.',
+  offline: 'The source is unavailable. Check the connection and try again.',
+  retrying: 'The data changed while it was read. Retry to load a fresh copy.',
+  busy: 'Omniview is busy with other requests. Retry in a moment.',
+  invalid: 'The source rejected the request. Check the selected scope and filters.',
+  internal: UNREAD,
+};
+
+/** What a page tells the person: the sentence of the reason or of the code where one says more, and that of the class otherwise. Only `invalid` asks to change what was asked. */
 function guidance({ phase, error }: DataState): string {
-  if (error?.code === 'UNAUTHORIZED') return 'Sign in again, then reconnect to load this data.';
-  if (phase === 'denied' || DENIED.test(error?.code ?? '')) return 'Access was denied. Ask an administrator for read permission.';
-  switch (error?.reason) {
-    case 'read_busy': return 'Too many requests are running. Try again in a moment.';
-    case 'not_connected': return 'The connection is offline. Reconnect to load this data.';
-    case 'observation_timeout':
-    case 'read_timeout': return 'The request timed out. Check the connection and try again.';
-  }
-  switch (error?.code) {
-    case 'sourceViewSyncFailed':
-    case 'SOURCE_SYNC_FAILED':
-    case 'RESET_REQUIRED': return 'The source could not finish syncing. Retry to load a fresh copy of the data.';
-    case 'TIMEOUT': return 'The request timed out. Check the connection and try again.';
-    case 'CERTIFICATE_ERROR': return 'The server certificate could not be verified. Check the certificate and connection settings.';
-    case 'CONNECTION_NOT_STARTED': return 'The connection is offline. Reconnect to load this data.';
-    case 'CONNECTION_ERROR':
-    case 'UNAVAILABLE':
-    case 'OWNER_UNAVAILABLE': return 'The source is unavailable. Check the connection and try again.';
-    case 'NOT_FOUND': return 'The source was not found. Check the selected connection and scope.';
-    case 'CONFLICT': return 'The data changed during the request. Refresh to load the latest version.';
-    case 'INVALID_REQUEST': return 'The source rejected the request. Check the selected scope and filters.';
-    case 'UNSUPPORTED': return 'This request is not supported. Check the plugin version and available resources.';
-    case 'RESOURCE_LIMIT': return 'The request exceeded a limit. Narrow the scope and try again.';
-    case 'PROVIDER_ERROR': return 'The provider could not read this data. Check the plugin status and try again.';
-     case 'canceled':
-     case 'CANCELLED':
-    case 'CANCELED': return 'The request was canceled. Retry to load this data.';
-    default: return UNREAD;
-  }
+  if (!error) return phase === 'denied' ? CLASS_SENTENCES.denied : UNREAD;
+  if (error.class === 'busy') return CLASS_SENTENCES.busy;
+  return REASONS.get(error.reason ?? '') ?? SENTENCES.get(error.code) ?? CLASS_SENTENCES[phase === 'denied' ? 'denied' : error.class];
 }
 
 function failureDetails(state: DataState) {

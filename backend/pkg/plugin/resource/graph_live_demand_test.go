@@ -91,7 +91,7 @@ func TestGraphLiveNeighbourhoodPreservesCompleteNative20KCorpusAndBoundsTheAnswe
 		t.Fatal("complete native 20k graph query did not settle")
 	}
 	require.Empty(t, provider.opens, "field relationships must not acquire target inventory")
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):
@@ -165,7 +165,7 @@ func TestGraphLiveTwoOwnersReleaseIndependently(t *testing.T) {
 		require.Empty(t, provider.opens, "the two walks read one upstream")
 		demandSnapshot(remaining, record)
 		require.Len(t, demandRelatedDone(t, kept), 1)
-		endLingers(ctrl)
+		keepNoneIdle(ctrl)
 		synctest.Wait()
 		require.True(t, streamClosed(remaining), "the walk that ended kept its source")
 	})

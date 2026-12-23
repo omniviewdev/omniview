@@ -226,6 +226,8 @@ export function addressKey(address: ResourceAddress): string | undefined;
 export interface AppError {
     // (undocumented)
     actions?: AppErrorAction[];
+    // Warning: (ae-forgotten-export) The symbol "FailureClass" needs to be exported by the entry point v2.d.ts
+    class?: FailureClass;
     // (undocumented)
     code?: string;
     // (undocumented)
@@ -645,6 +647,7 @@ export interface DataState {
     readonly coverage: DataCoverage;
     readonly error?: {
         readonly code: string;
+        readonly class: FailureClass;
         readonly message: string;
         readonly reason?: string;
         readonly traceId?: string;
@@ -781,6 +784,9 @@ export function extensionRootOf(record: HostRecord): ExtensionRootV1 | undefined
 // @public
 export class ExtensionRootV1 {
 }
+
+// @public
+type FailureClass = 'denied' | 'offline' | 'retrying' | 'busy' | 'invalid' | 'internal';
 
 // @public (undocumented)
 export interface FieldInfo {

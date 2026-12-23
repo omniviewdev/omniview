@@ -407,7 +407,7 @@ func TestAReaderDeniedALinkedTypeIsNotServedItBecauseAnotherReaderOfTheSessionMa
 		require.Equal(t, "web", style.Identity, "the pod of A carries what its Deployment says")
 
 		ctrl.RetireSourceOwner(a.Principal().Owner())
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(ctrl)
 		synctest.Wait()
 		require.True(t, streamClosed(owners), "the Deployments are not held open for a reader that is denied them")
 		style = engine.Visual(derived.ResourceKeyPrefix + key)
@@ -473,9 +473,9 @@ func TestEachOwnerOfASessionIsHeldItsLinkedSourcesOpenAndReleasesThemWhenItLeave
 		require.Equal(t, 1, heldBy(a))
 		require.False(t, streamClosed(owners), "the Deployments stay open for the window that reads on")
 		ctrl.RetireSourceOwner(a.Principal().Owner())
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(ctrl)
 		synctest.Wait()
-		require.True(t, streamClosed(owners), "and close with the last reader, once the linger is over")
+		require.True(t, streamClosed(owners), "and close with the last reader, once the host needs the memory")
 	})
 }
 

@@ -1,5 +1,7 @@
 package resource
 
+import "github.com/omniviewdev/omniview/backend/pkg/apperror"
+
 const (
 	maxSourceReadMetadataBytes = 32 << 20
 	maxSourceReadDirtyKeys     = 1024
@@ -130,11 +132,11 @@ func (x *sourceReadSnapshot) changed(since sourceReadWatermark, visit func(sourc
 	// The dirty charge includes the borrowed key backing and slice handles.
 	// Account for them until the traversal returns, even after invalidation.
 	size := x.dirty.bytes
-	if !s.coordinator.readScratch.reserveLimit(size, maxSourceReadScratchBytes) {
+	if !x.interest.reads().scratch.reserveLimit(size, maxSourceReadScratchBytes) {
 		s.mu.Unlock()
-		return errSourceReadLimit
+		return apperror.Busy(errSourceReadLimit)
 	}
-	defer s.coordinator.readScratch.release(size)
+	defer x.interest.reads().scratch.release(size)
 	keys := make([]string, 0, len(x.dirty.entries))
 	for key := range x.dirty.entries {
 		keys = append(keys, key)
@@ -194,11 +196,14 @@ func (x *sourceReadSnapshot) preserveLocked(key string, old sourceReadMember) {
 	if _, saved := x.undo[key]; saved {
 		return
 	}
-	ledger := &x.interest.session.coordinator.readMetadata
+	ledger := &x.interest.reads().metadata
 	bytes := sourceReadPreimageOverhead + len(key)
-	if len(x.undo) >= maxSourceReadPreimages || bytes+old.member.size > maxSourceReadPreimageBytes-x.undoBytes ||
-		!ledger.reserveLimit(bytes, maxSourceReadMetadataBytes) {
+	if len(x.undo) >= maxSourceReadPreimages || bytes+old.member.size > maxSourceReadPreimageBytes-x.undoBytes {
 		x.end = errSourceReadLimit
+	} else if !ledger.reserveLimit(bytes, maxSourceReadMetadataBytes) {
+		x.end = apperror.Busy(errSourceReadLimit)
+	}
+	if x.end != nil {
 		x.releasePreimagesLocked()
 		return
 	}
@@ -221,7 +226,7 @@ func (x *sourceReadSnapshot) releasePreimagesLocked() {
 		old.member.release()
 		bytes -= old.member.size
 	}
-	x.interest.session.coordinator.readMetadata.release(bytes)
+	x.interest.reads().metadata.release(bytes)
 	x.undo, x.undoBytes = nil, 0
 }
 
@@ -240,7 +245,7 @@ func (s *sourceSession) recordReadChangeLocked(key string, old sourceReadMember,
 			// Until the first View, this interest can only take a baseline.
 			continue
 		}
-		state.dirty.add(&s.coordinator.readMetadata, entry, s.graphRevision)
+		state.dirty.add(&i.reads().metadata, entry, s.graphRevision)
 	}
 }
 
@@ -330,7 +335,7 @@ func (s *sourceSession) trackReadBulkLocked(minChanges int) bool {
 	for interest := range s.readers {
 		state := interest.read
 		if state.baseline.epoch != "" || state.active != nil {
-			state.dirty.reset(&s.coordinator.readMetadata, s.graphRevision)
+			state.dirty.reset(&interest.reads().metadata, s.graphRevision)
 		}
 		if x := state.active; x != nil && x.end == nil {
 			if minChanges > maxSourceReadPreimages {

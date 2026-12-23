@@ -483,7 +483,7 @@ func (a *ReadArm) admitLocked(owner, plugin string, key Key) error {
 	// Joining costs the same as opening. Only this window's bindings count.
 	share := a.shares[readShare{owner: owner, plugin: plugin}]
 	if share[key] == 0 && len(share) >= MaxReadUpstreamsOwner {
-		return resourcev2.NewError(codeResourceLimit, readBindingLimit)
+		return apperror.Busy(resourcev2.NewError(codeResourceLimit, readBindingLimit))
 	}
 	return nil
 }
@@ -553,7 +553,7 @@ func (a *ReadArm) register(ctx context.Context, u *readUpstream, open *readOpen)
 		return nil, errUpstreamTaken
 	}
 	if a.plugins[u.plugin] >= maxReadUpstreamsPlugin {
-		return nil, resourcev2.NewError(codeResourceLimit, readBindingLimit)
+		return nil, apperror.Busy(resourcev2.NewError(codeResourceLimit, readBindingLimit))
 	}
 	if err := a.delivery.TakeView(opener.Principal().Owner()); err != nil {
 		return nil, err

@@ -107,6 +107,13 @@ func (l *sourceMemberLedger) reserveWithin(size, items, limit int) bool {
 	return true
 }
 
+// held is what is reserved now.
+func (l *sourceMemberLedger) held() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.used
+}
+
 // changes returns a notification closed by the next positive release.
 func (l *sourceMemberLedger) changes() <-chan struct{} {
 	l.mu.Lock()

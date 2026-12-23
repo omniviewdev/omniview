@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -1780,7 +1781,9 @@ func (r *registry) find(principal invocation.Principal, token string) (*watch, e
 
 func unknownWatch() error { return resourcev2.NewError("NOT_FOUND", "No such graph watch.") }
 
-func watchLimit() error { return resourcev2.NewError("RESOURCE_LIMIT", "Graph watch limit reached.") }
+func watchLimit() error {
+	return apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Graph watch limit reached."))
+}
 
 // Unwatch lets go of a watch. A token that names none, or that another holder has, is no error and has no effect: a call of the session that took the watch lets go of it, as it reads it.
 func (h *Hub) Unwatch(ctx context.Context, principal invocation.Principal, token string) error {

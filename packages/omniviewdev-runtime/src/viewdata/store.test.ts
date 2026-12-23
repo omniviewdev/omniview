@@ -222,6 +222,17 @@ describe('the panel that reads a view', () => {
     await view.close();
   });
 
+  it.each(['TIMEOUT', 'CONNECTION_ERROR'])('says again that a panel is shown when the call failed with %s', async code => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    mocks.visible.mockRejectedValueOnce({ code, title: '', message: '' });
+    const hiding = view.visible(false);
+    await vi.advanceTimersByTimeAsync(100);
+    await hiding;
+    expect(mocks.visible.mock.calls).toEqual([['view', false], ['view', false]]);
+    await view.close();
+  });
+
   it('retries a transient visibility failure at most three times and cancels a pending retry on close', async () => {
     useTimers();
     const view = await openSourceView('plugin', request);
@@ -364,7 +375,7 @@ describe('the panel that reads a view', () => {
   it('stops retrying a full host when the last reader leaves during backoff', async () => {
     useTimers();
     const view = await openSourceView('plugin', request);
-    mocks.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: '', message: 'Busy' });
+    mocks.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', class: 'busy', title: '', message: 'Busy' });
     reconnect();
     await vi.advanceTimersByTimeAsync(0);
     await view.visible(false);
@@ -889,7 +900,7 @@ describe('source views', () => {
     event('old', '1', 'snapshot', { records: [record('old')] });
     event('old', '2', 'snapshotEnd', { status });
     mocks.open
-      .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Resource limit', message: 'No free window slot' })
+      .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', class: 'busy', title: 'Resource limit', message: 'No free window slot' })
       .mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
 
     reconnect();
@@ -1516,7 +1527,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
     const rethrown = vi.fn();
     vi.stubGlobal('queueMicrotask', rethrown);
     mocks.pull
-      .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Resource limit', message: 'The host is busy.' })
+      .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', class: 'busy', title: 'Resource limit', message: 'The host is busy.' })
       .mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The plugin is not running.' })
       .mockRejectedValueOnce(networkError())
       .mockResolvedValueOnce({ events: snapshotOf('first', 'a'), cursors: { first: 'first-1' } })
@@ -1735,7 +1746,7 @@ describe('the state of the binding a source view reads', () => {
     event('one', '2', 'snapshotEnd', { status, state: live });
     event('one', '3', 'status', { status: { ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'GRANT_DENIED', title: '', message: 'private text' } } });
     expect(view.getSnapshot().state).toEqual({
-      phase: 'denied', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' },
+      phase: 'denied', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' },
     });
     expect(view.recordCount()).toBe(0);
     view.close();
@@ -1811,7 +1822,7 @@ describe('the early first page of a source view', () => {
     expect(view.recordCount()).toBe(2);
     event('one', '1', 'snapshotEnd', {
       status: { ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'FORBIDDEN', title: '', message: 'private text' } },
-      state: { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
+      state: { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' } },
     });
     expect(view.recordCount()).toBe(0);
     expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', error: { code: 'FORBIDDEN' } });

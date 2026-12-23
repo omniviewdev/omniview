@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -118,7 +119,7 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 			name: "a refusal tells nothing of what it withholds, not even when it was read",
 			in:   GraphObservation{Answered: true, Followed: true, Code: "FORBIDDEN", Reason: graphquery.ReadCatalog, ReadAt: readAt},
 			want: DataState{
-				Phase: PhaseDenied, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "FORBIDDEN", Message: "Access to this data was refused."},
+				Phase: PhaseDenied, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "FORBIDDEN", Class: apperror.ClassDenied, Message: "Access to this data was refused."},
 			},
 		},
 		{
@@ -126,7 +127,7 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 			in:   GraphObservation{Answered: true, Followed: true, Code: "UNAVAILABLE", Settled: settled, Reason: "untrusted provider detail"},
 			want: DataState{
 				Phase: PhaseUnavailable, Freshness: FreshnessStale, Coverage: CoverageUnknown, AsOf: settledAt,
-				Error: &StateError{Code: "UNAVAILABLE", Message: "This data cannot be reached right now."},
+				Error: &StateError{Code: "UNAVAILABLE", Class: apperror.ClassOffline, Message: "This data cannot be reached right now."},
 			},
 		},
 		{
@@ -134,14 +135,14 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 			in:   GraphObservation{Code: "RESOURCE_LIMIT", Reason: graphquery.ReadBusy},
 			want: DataState{
 				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown,
-				Error: &StateError{Code: "RESOURCE_LIMIT", Message: "Too many graph requests are running. Retry in a moment.", Reason: "read_busy"},
+				Error: &StateError{Code: "RESOURCE_LIMIT", Class: apperror.ClassBusy, Message: "Too many graph requests are running. Retry in a moment.", Reason: "read_busy"},
 			},
 		},
 		{
 			name: "any other code is a failure in the host's own words",
 			in:   GraphObservation{Code: "RESOURCE_LIMIT"},
 			want: DataState{
-				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "RESOURCE_LIMIT", Message: "This data could not be read."},
+				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "RESOURCE_LIMIT", Class: apperror.ClassInvalid, Message: "This data could not be read."},
 			},
 		},
 	}

@@ -1,3 +1,5 @@
+import type { FailureClass } from './failureClass';
+
 /** A frontend-renderable action attached to a structured error. */
 export interface AppErrorAction {
   type: 'navigate' | 'retry' | 'open-url' | 'copy';
@@ -29,6 +31,8 @@ export interface AppError {
   suggestions?: string[];
   actions?: AppErrorAction[];
   code?: string;
+  /** What the failure asks of whoever meets it. Set for every failure of the resource service, and for none of another. */
+  class?: FailureClass;
   requestId?: string;
   /** Host evidence that the mutation never reached the provider. */
   notDispatched?: true;

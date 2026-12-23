@@ -50,11 +50,11 @@ describe('what a failed binding comes to', () => {
     ['INTERNAL', 'failed', true],
     ['', 'failed', true],
   ] as const)('says a %s of a binding that is %s as one that asking again %s change', (code, phase, retry) => {
-    expect(problemOf(stateOf({ phase, error: { code, message: 'It failed.' } })).retry).toBe(retry);
+    expect(problemOf(stateOf({ phase, error: { code, class: 'internal', message: 'It failed.' } })).retry).toBe(retry);
   });
 
   it('says the host\'s sentence as one line, and cut', () => {
-    const problem = problemOf(stateOf({ phase: 'failed', error: { code: 'INTERNAL', message: `It failed\n\u001b[31mbadly\u001b[0m ${'x'.repeat(400)}` } }));
+    const problem = problemOf(stateOf({ phase: 'failed', error: { code: 'INTERNAL', class: 'internal', message: `It failed\n\u001b[31mbadly\u001b[0m ${'x'.repeat(400)}` } }));
 
     expect(problem.detail).not.toContain('\n');
     expect(problem.detail).not.toContain('\u001b');
@@ -96,7 +96,7 @@ describe('what the section says', () => {
     const drawn = await read(undefined, stateOf({ phase: 'loading' }));
     expect(activity.getSnapshot().running[0]?.stage).toBe('Reading graph neighbourhood');
     await act(async () => {
-      drawn.binding.say(undefined, stateOf({ phase: 'unavailable', source: { owner: 'graph', key: `private/${'a'.repeat(52)}abcdef123456` }, error: { code: 'TIMEOUT', reason: 'population_wait', message: 'private text' } }));
+      drawn.binding.say(undefined, stateOf({ phase: 'unavailable', source: { owner: 'graph', key: `private/${'a'.repeat(52)}abcdef123456` }, error: { code: 'TIMEOUT', class: 'offline', reason: 'population_wait', message: 'private text' } }));
     });
     expect(activity.getSnapshot().recent[0]).toMatchObject({ outcome: 'failed', detail: 'Graph neighbourhood · TIMEOUT · population_wait · abcdef123456' });
     expect(activity.getSnapshot().count).toBe(0);
@@ -141,18 +141,18 @@ describe('what the section says', () => {
   });
 
   it('is a failure with the host\'s sentence for a failed read, and a Retry only where asking again can change the answer', async () => {
-    const refused = await read(undefined, stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { code: 'INVALID_REQUEST', message: 'Name a plugin and a connection together, or neither.' } }));
+    const refused = await read(undefined, stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { code: 'INVALID_REQUEST', class: 'invalid', message: 'Name a plugin and a connection together, or neither.' } }));
     const refusal = refused.state();
     expect(refusal.kind === 'failed' && refusal.problem).toEqual({ code: 'INVALID_REQUEST', detail: 'Name a plugin and a connection together, or neither.', retry: false });
     cleanup();
 
-    const down = await read(undefined, stateOf({ phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', message: 'The connection is not connected.' } }));
+    const down = await read(undefined, stateOf({ phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', class: 'offline', message: 'The connection is not connected.' } }));
     const outage = down.state();
     expect(outage.kind === 'failed' && outage.problem).toEqual({ code: 'UNAVAILABLE', detail: 'The connection is not connected.', retry: true });
   });
 
   it('is a failure that a Retry reads again, and busy until the host has taken the request', async () => {
-    const failed = await read(undefined, stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { code: 'INTERNAL', message: 'The read failed.' } }));
+    const failed = await read(undefined, stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { code: 'INTERNAL', class: 'internal', message: 'The read failed.' } }));
     expect(failed.state()).toMatchObject({ kind: 'failed', busy: false });
 
     const taken = failed.binding.holdRefresh();

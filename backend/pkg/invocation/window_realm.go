@@ -118,11 +118,11 @@ var ErrWindowLimit = errors.New("no free window slot")
 // ErrWindowUnavailable is what a missing window, or one the realm retired, is refused with.
 var ErrWindowUnavailable = errors.New("window unavailable")
 
-// windowLimitError is the page's answer to ErrWindowLimit: the class's own text and the code RESOURCE_LIMIT, with neither the limit nor the count.
+// windowLimitError is the page's answer to ErrWindowLimit: the class's own text and the code RESOURCE_LIMIT, as of a host that is busy, with neither the limit nor the count.
 func windowLimitError() error {
 	err := apperror.WrapWithDetail(ErrWindowLimit, apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "The operation exceeds a host resource limit.")
 	err.Code = "RESOURCE_LIMIT"
-	return apperror.ForResource(err, "")
+	return apperror.ForResource(apperror.Busy(err), "")
 }
 
 // WindowRealmOption configures a realm at construction.
