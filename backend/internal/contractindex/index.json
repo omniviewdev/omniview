@@ -2207,7 +2207,7 @@
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:86bdaf2575a1ac13df41cc3b09fdb7e9594b2f552ba3cb3285b753abecbe0757",
+      "digest": "sha256:5f31b1fafc68ece30abfef264e570d65a6f44701e942aacb059c616bf1eb6122",
       "items": [
         {
           "key": "export:CommandConfirmV1",

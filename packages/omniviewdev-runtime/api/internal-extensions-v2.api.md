@@ -293,8 +293,9 @@ export function offerExports(offer: ExtensionOffer): readonly string[];
 
 // @public
 export type OutletTests = {
-    readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, placements: readonly Placement[]) => string | undefined;
+    readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
     readonly untestable: (test: object, placement: Placement) => string | undefined;
+    readonly wordsOf: (test: Comparison) => string;
 };
 
 // @public
@@ -320,7 +321,6 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
-        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 4;
             readonly contributor: 3;
@@ -336,7 +336,6 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
         readonly linked: false;
         readonly scoped: true;
-        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 12;
             readonly contributor: 3;
@@ -352,7 +351,6 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
-        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 4;
             readonly contributor: 3;
@@ -368,7 +366,6 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly [];
         readonly linked: false;
         readonly scoped: false;
-        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 16;
             readonly contributor: 8;
@@ -421,8 +418,6 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly ["info", "openView", "command"];
         readonly linked: false;
         readonly scoped: false;
-        readonly names: "resource";
-        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 8;
             readonly contributor: 2;
@@ -471,8 +466,6 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly ["info", "openView", "command"];
         readonly linked: false;
         readonly scoped: false;
-        readonly names: "resource";
-        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 4;
             readonly contributor: 1;

@@ -3,6 +3,7 @@
 // that read it, so that nothing else keeps a list of placements, a table of caps, a published protocol or a test written by hand for what a placement takes:
 //
 //   packages/omniviewdev-runtime/src/ui/extensions/placements.ts   the runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority
+//   packages/omniviewdev-runtime/src/ui/extensions/outlets.gen.ts   which placements have what a test of an outlet asks of, for the rules of those tests
 //   backend/pkg/plugin/extplace/placements_gen.go                   the Go checks of a manifest's host bindings and command offers
 //
 //   node scripts/gen-placements.mjs            writes both files
@@ -20,6 +21,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SOURCE = path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json');
 export const OUTPUTS = Object.freeze({
   typescript: path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.ts'),
+  outlets: path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/outlets.gen.ts'),
   go: path.join(root, 'backend/pkg/plugin/extplace/placements_gen.go'),
 });
 
@@ -352,7 +354,8 @@ ${lines.join('\n')}
 export function renderTypeScript(catalogue) {
   const { reservedOwners, offerOrder, placements: entries } = catalogue;
   const hosts = entries.filter(isHost);
-  const table = entries.map((entry) => `  '${entry.placement}': ${frozen(ordered(entry), 1)},`).join('\n');
+  // What an outlet has is of `outlets.gen.ts`: the window does not carry it.
+  const table = entries.map(({ names, connection, ...entry }) => `  '${entry.placement}': ${frozen(ordered(entry), 1)},`).join('\n');
   const byKind = kindsOf(entries).map((kind) => `  ${kind}: Object.freeze([${strings(entries.filter((entry) => entry.kind === kind).map((entry) => entry.placement))}] as const),`).join('\n');
   const ownerKinds = kindsOf(entries.filter((entry) => !isHost(entry)));
   const protocols = hosts.map((entry) => `  '${entry.hostPoint.protocol}': ${frozen({ id: entry.hostPoint.protocol, published: true, kind: entry.kind, fields: entry.facts, optional: entry.optional }, 1)},`).join('\n');
@@ -361,7 +364,7 @@ export function renderTypeScript(catalogue) {
   const generation = generationOf(catalogue);
   return `// ${HEADER}
 
-// Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may read what the subject of the page is linked to (\`linked\`), whether an outlet there has a scope key (\`scoped\`), whether it is at one resource (\`names\`) and in a connection (\`connection\`), and the limits that go with it.
+// Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may read what the subject of the page is linked to (\`linked\`), whether an outlet there has a scope key (\`scoped\`), and the limits that go with it.
 // A point the host declares itself also has the protocol it publishes (\`hostPoint\`), the facts it supplies (\`facts\`, \`optional\`) and the result it validates (\`result\`).
 // The runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority read it from here, and the Go checks read the same file as placements_gen.go: no other code keeps a list of placements, a table of caps or a test of what a placement takes.
 
@@ -450,6 +453,21 @@ ${results}
 export type ResultOf<P extends PublishedProtocol> = { ${hosts.map((entry) => `'${entry.hostPoint.protocol}': ${entry.result.name}`).join('; ')} }[P['id']];
 `;
 }
+
+/** Which placements have what a test of an outlet asks of. It is a module of its own, so that the window reads it with the rules of those tests and not with its entry. */
+const renderOutlets = ({ placements: entries }) => {
+  const having = (member) => strings(entries.filter((entry) => entry[member] !== undefined).map((entry) => entry.placement));
+  return `// ${HEADER}
+
+import type { Placement } from './placements.js';
+
+/** The placements whose outlet is at one resource: what a \`type\` or a \`label\` test asks of. */
+export const AT_RESOURCE: ReadonlySet<Placement> = new Set([${having('names')}] as const);
+
+/** The placements whose outlet is read in a connection: what a \`serves\` test asks of. */
+export const IN_CONNECTION: ReadonlySet<Placement> = new Set([${having('connection')}] as const);
+`;
+};
 
 /** The Go of the catalogue, in gofmt's own layout: names are padded the way it pads them, and every composite literal sits on one line, which it leaves alone. */
 export function renderGo(catalogue) {
@@ -627,7 +645,7 @@ func LookupProtocol(protocol string) (Entry, bool) {
 /** What each output file must hold for the catalogue file as it is on disk. */
 export function render() {
   const catalogue = readCatalogue(JSON.parse(readFileSync(SOURCE, 'utf8')));
-  return { [OUTPUTS.typescript]: renderTypeScript(catalogue), [OUTPUTS.go]: renderGo(catalogue) };
+  return { [OUTPUTS.typescript]: renderTypeScript(catalogue), [OUTPUTS.outlets]: renderOutlets(catalogue), [OUTPUTS.go]: renderGo(catalogue) };
 }
 
 function main(argv) {

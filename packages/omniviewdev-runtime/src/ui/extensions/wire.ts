@@ -1,6 +1,6 @@
 import { MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
 import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
-import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementOf, type PublishedProtocol } from './placements.js';
+import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind, type PlacementOf, type PublishedProtocol } from './placements.js';
 import type { Selector } from './typeselect.js';
 import type { MenuActionItemV1 } from './v2.js';
 
@@ -385,8 +385,9 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>):
 
 /** The rules of the tests of what an outlet is at, which come in their own chunk: a window reads them with the first manifest and not with its entry. */
 export type OutletTests = {
-  readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, placements: readonly Placement[]) => string | undefined;
+  readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
   readonly untestable: (test: object, placement: Placement) => string | undefined;
+  readonly wordsOf: (test: Comparison) => string;
 };
 export const loadOutletTests = (): Promise<OutletTests> => import('./outletTests.js');
 /** A manifest has a test of what an outlet is at, and the decoder was not given its rules: load them and decode it again. */
@@ -394,19 +395,19 @@ export class OutletTestsNeeded extends Error {}
 
 /**
  * `when` is 1–4 AND-ed tests: of a requested field, with the operator its field's type has (`equals` for a string or number, `includes` for a list), of a link to a type of the contributor's own (`linked`), of the type of the
- * resource the outlet is at (`type`) or a label of it (`label`), or of what its connection serves (`serves`). Any kind of offer, at a placement that has what is tested: `placements` are those the bound point may have.
+ * resource the outlet is at (`type`) or a label of it (`label`), or of what its connection serves (`serves`). Any kind of offer, at a placement that has what is tested: `bound` is the placement of the point where this manifest or the host says it.
  * A message names the offer and the field an author wrote.
  */
-function comparisons(value: unknown, from: Offer, placements: readonly Placement[], outlet: OutletTests | undefined): void {
+function comparisons(value: unknown, from: Offer, bound: Placement | undefined, outlet: OutletTests | undefined): void {
   list(value, `conditions of offer "${from.id}"`, 1, BOUNDS.binding.when);
   const fields = factsOf(from);
   const seen = new Set<string>();
   for (const [i, comparison] of value.entries()) {
     const test = `condition ${i + 1} of offer "${from.id}"`;
     record(comparison, test, MEMBERS.comparison);
-    if (comparison.type !== undefined || comparison.serves !== undefined || comparison.label !== undefined) {
+    if ((comparison.type ?? comparison.serves ?? comparison.label) !== undefined) {
       if (!outlet) throw new OutletTestsNeeded();
-      const why = outlet.refusalOf(comparison, seen, placements);
+      const why = outlet.refusalOf(comparison, seen, bound, from.kind);
       if (why) fail(test, why);
       continue;
     }
@@ -469,9 +470,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   }
   // remember() already proved equal definitions when protocol IDs match inside this source.
   if (to && to.protocol !== offer.protocol) fail(`${at}.target`, 'the exact point protocol for this offer');
-  // The placement of the point where this manifest or the host says it, and else any that a point of a plugin may have for an offer of this kind.
-  const known = to?.placement ?? hostPointOf(target)?.placement;
-  if (value.when !== undefined) comparisons(value.when, offer, known !== undefined ? [known] : PLACEMENTS_BY_KIND[offer.kind], outlet);
+  if (value.when !== undefined) comparisons(value.when, offer, to?.placement ?? hostPointOf(target)?.placement, outlet);
   // The linked conditions say which types the item opens: without one it would open nothing.
   if (offer.kind === 'menu' && offer.action.kind === 'openLinked' && !(value.when as Binding['when'])?.some(test => test.linked)) {
     fail(`${at}.when`, 'a linked condition');

@@ -2,8 +2,9 @@
 // (`backend/pkg/plugin/extplace/conditions.go`), and refuses at the same place. They are read with the first manifest and not with the window (`loadOutletTests`).
 
 import { BOUNDS, MEMBERS } from './manifest.gen.js';
-import { PLACEMENTS, type Placement } from './placements.js';
-import { valid } from './typeselect.js';
+import { AT_RESOURCE, IN_CONNECTION } from './outlets.gen.js';
+import { PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
+import { valid, type Selector } from './typeselect.js';
 
 /** A test as it is written, whose members the shape of a comparison knows. */
 type Test = Readonly<Record<string, unknown>>;
@@ -35,18 +36,23 @@ function selectors(value: unknown): string | undefined {
   return undefined;
 }
 
+/** A `type`, `label` or `serves` test as a person reads it. */
+export function wordsOf(test: { readonly label?: string; readonly equals?: string | number; readonly type?: readonly Selector[]; readonly serves?: readonly Selector[] }): string {
+  if (test.label !== undefined) return test.equals === undefined ? `has label ${test.label}` : `label ${test.label} equals ${test.equals || '""'}`;
+  return `${test.type ? 'type is' : 'serves'} ${(test.type ?? test.serves)!.map((selector) => `${selector.provider} ${selector.type}`).join(' or ')}`;
+}
+
 /**
  * What a placement cannot give a test, and nothing where it can: a test that can never hold is a mistake of the author. `type` and `label` are of the resource an outlet is at, `serves` of the connection it is read in,
  * and the catalogue says which placement has which.
  */
 export function untestable(test: object, placement: Placement): string | undefined {
-  const at = PLACEMENTS[placement];
-  const needs = ('type' in test || 'label' in test) && !('names' in at) ? 'resource' : 'serves' in test && !('connection' in at) ? 'connection' : undefined;
+  const needs = ('type' in test || 'label' in test) && !AT_RESOURCE.has(placement) ? 'resource' : 'serves' in test && !IN_CONNECTION.has(placement) ? 'connection' : undefined;
   return needs && `a point with a ${needs}, not a ${placement}`;
 }
 
-/** Why a `type`, `label` or `serves` test is refused, and nothing where it is taken. `seen` are the tests of its condition so far, and `placements` those the bound point may have. */
-export function refusalOf(test: Test, seen: Set<string>, placements: readonly Placement[]): string | undefined {
+/** Why a `type`, `label` or `serves` test is refused, and nothing where it is taken. `seen` are the tests of its condition so far. `bound` is the placement of the bound point where it is known, and else any that a point of a plugin may have for an offer of this `kind` is meant. */
+export function refusalOf(test: Test, seen: Set<string>, bound: Placement | undefined, kind: PlacementKind): string | undefined {
   const member = test.type !== undefined ? 'type' : test.serves !== undefined ? 'serves' : 'label';
   let why = only(test, member === 'label' ? ['label', 'equals'] : [member]);
   if (why) return why;
@@ -63,6 +69,6 @@ export function refusalOf(test: Test, seen: Set<string>, placements: readonly Pl
   const once = member === 'label' ? `label:${String(test.label)}` : `:${member}`;
   if (seen.has(once)) return 'each test once';
   seen.add(once);
-  const without = placements.map(placement => untestable(test, placement));
+  const without = (bound ? [bound] : PLACEMENTS_BY_KIND[kind]).map(placement => untestable(test, placement));
   return without.every(Boolean) ? without[0] : undefined;
 }

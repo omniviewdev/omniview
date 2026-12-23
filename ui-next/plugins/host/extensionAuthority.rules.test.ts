@@ -29,7 +29,7 @@ describe('the rules of the tests of an outlet, when their chunk does not load', 
     const a = new ExtensionAuthority();
     await a.replaceSources(rows);
     expect(offered(a)).toEqual(['plain/pulse']);
-    expect([...a.refusals().refusedSources]).toEqual([['tested', 'Its extensions could not be read yet. Omniview asks again when it next reads the plugins.']]);
+    expect([...a.refusals().refusedSources]).toEqual([['tested', 'Not read yet. Omniview will try again.']]);
     expect(load.calls).toBe(1);
 
     load.fails = false;

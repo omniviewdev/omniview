@@ -11,7 +11,7 @@ import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
-import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, unanswered, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
+import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, unanswered, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement };
@@ -72,8 +72,6 @@ type Source = {
   /** Why it was refused, in the host's words (the decoder's, the native inventory's): never a plugin's. */
   refusal?: string;
   pending?: Promise<void>;
-  /** Its manifest could not be read for want of the rules it needs: the next inventory read asks again. */
-  unread?: boolean;
   prepared?: PreparedSource;
   /** Ends when the window withdraws this load of the plugin (`contributorOf`): what runs for the contributor's code stops with it. */
   readonly life: AbortController;
@@ -400,9 +398,9 @@ export class ExtensionAuthority {
         }
       }
 
-      if (source.unread && !source.refused && source.manifest !== undefined) {
-        source.unread = false;
-        source.pending = this.#prepare(source, source.manifest);
+      // A source that is neither read, being read nor refused is one whose manifest wanted rules that did not load: each inventory read asks again.
+      if (!source.prepared && !source.pending && !source.refused) {
+        source.pending = this.#prepare(source, row.manifest);
       }
 
       if (source.pending) {
@@ -1226,8 +1224,7 @@ export class ExtensionAuthority {
     }
 
     if (!prepared) {
-      source.unread = true;
-      source.refusal = 'Its extensions could not be read yet. Omniview asks again when it next reads the plugins.';
+      source.refusal = 'Not read yet. Omniview will try again.';
       this.#changed();
       return;
     }
@@ -1677,7 +1674,7 @@ export class ExtensionAuthority {
     const declared = peer.edge.offer;
     const action = actionOf(declared);
     // What decides whether it applies: its own condition and, where its contributor's limit can leave it out, that fewer than the limit of the offers before it hold.
-    const when = [whenOf(peer.edge.edge.when), limited ?? ''].filter(part => part !== '').join(' and ');
+    const when = [peer.edge.when, limited ?? ''].filter(part => part !== '').join(' and ');
     return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }) };
   }
 
