@@ -38,10 +38,10 @@ func (l *library) load(plugin string, packs []check.Pack) []check.Issue {
 	previous := l.byPlugin[plugin]
 	kept := loaded[:0]
 	for _, one := range loaded {
-		id := one.Data().ID
-		if holder := l.holder(id, plugin); holder != "" {
+		data := one.Data()
+		if holder := l.holder(data.ID, plugin); holder != "" {
 			issues = append(issues, check.Issue{
-				Check: labelOf(plugin, packs, id), Field: "id",
+				Check: labelOf(plugin, packs, data), Field: "id",
 				Message: "the plugin " + holder + " has loaded a check with this id", AuthorOnly: false,
 			})
 			continue
@@ -143,11 +143,12 @@ func label(owner string, c *check.Check, pack, at int) string {
 	return c.ID
 }
 
-// labelOf is the label of the first check of the packs that has the id.
-func labelOf(plugin string, packs []check.Pack, id string) string {
+// labelOf is the label of the check of the packs that was compiled to data: the first that the engine can compute and
+// that is it, not only one of its id. An earlier check of the id was left out, or refused and so differs.
+func labelOf(plugin string, packs []check.Pack, data check.Check) string {
 	for i := range packs {
 		for j := range packs[i].Checks {
-			if c := &packs[i].Checks[j]; c.ID == id {
+			if c := &packs[i].Checks[j]; computable(c) && reflect.DeepEqual(*c, data) {
 				return label(ownerOf(plugin, c), c, i, j)
 			}
 		}
