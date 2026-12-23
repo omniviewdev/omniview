@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:de229005ac75e254641e02dd3615a355016fe61db3a237747b892f3e2589870d",
+  "digest": "sha256:764dc2e4b731f51d3620fd340ecd0262d05224ea030d15320932971d87b5e4cf",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -8026,10 +8026,6 @@
       "since": 25
     },
     {
-      "key": "member:SignalClaim.inputs",
-      "since": 25
-    },
-    {
       "key": "member:SignalClaim.kind",
       "since": 25
     },
@@ -8199,10 +8195,6 @@
     },
     {
       "key": "member:SignalSourceClaim.display",
-      "since": 25
-    },
-    {
-      "key": "member:SignalSourceClaim.inputs",
       "since": 25
     },
     {
