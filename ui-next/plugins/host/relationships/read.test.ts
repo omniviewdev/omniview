@@ -97,7 +97,7 @@ describe('what the section says', () => {
     await act(async () => {
       drawn.binding.say(undefined, stateOf({ phase: 'unavailable', error: { code: 'UNSUPPORTED', class: 'invalid', reason: 'outside_graph', message: 'This data could not be read.' } }));
     });
-    expect(activity.getSnapshot().recent[0]).toMatchObject({ outcome: 'done', detail: 'No relationships are read for this kind' });
+    expect(activity.getSnapshot().recent[0]).toMatchObject({ outcome: 'done', detail: 'Omniview has no live relationships for this kind.' });
     expect(activity.getSnapshot().count).toBe(0);
   });
 

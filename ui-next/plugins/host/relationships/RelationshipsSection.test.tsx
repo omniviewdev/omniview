@@ -580,7 +580,7 @@ describe('a read that failed', () => {
     await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'UNSUPPORTED', class: 'invalid', reason: 'outside_graph', message: 'This data could not be read.' } }) });
 
     expect(screen.getByRole('heading', { level: 2, name: 'Relationships' })).toBeInTheDocument();
-    expect(section()).toHaveTextContent('Omniview reads no relationships for this kind.');
+    expect(section()).toHaveTextContent('Omniview has no live relationships for this kind.');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });

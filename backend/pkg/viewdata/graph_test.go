@@ -143,7 +143,7 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 			in:   GraphObservation{Code: "UNSUPPORTED", Reason: graphquery.ReadOutsideGraph},
 			want: DataState{
 				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown,
-				Error: &StateError{Code: "UNSUPPORTED", Class: apperror.ClassInvalid, Message: "Omniview reads no relationships for this kind.", Reason: "outside_graph"},
+				Error: &StateError{Code: "UNSUPPORTED", Class: apperror.ClassInvalid, Message: "Omniview has no live relationships for this kind.", Reason: "outside_graph"},
 			},
 		},
 		{
