@@ -357,6 +357,11 @@ function openQuery(key: string, publish: (snapshot: QuerySnapshot) => void): Run
  * The current value of a signal: `resultOf(subject, 'cpu.usage')?.series[0]?.values[0]`. Where there is none it is `null` or the result has no series, and `status` says why.
  */
 export function useSignalQuery(options: SignalQueryOptions): SignalQuery {
+  return useHeardSignalQuery(options);
+}
+
+/** `useSignalQuery`, for a reader that must hear of each snapshot as it is published (`useTableSignalDemand`): `heard` is stable. */
+export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapshot: QuerySnapshot) => void): SignalQuery {
   const owner = useOwnerPluginId();
   let asked: AskedSignals | undefined;
   let refused: AppError | undefined;
@@ -370,7 +375,7 @@ export function useSignalQuery(options: SignalQueryOptions): SignalQuery {
 
   const wanted = asked !== undefined && asked.subjects.length > 0 && asked.signals.length > 0;
   const key = wanted ? `${keyPrefix}${JSON.stringify(asked)}` : undefined;
-  const [snapshot, refresh] = useShared(key, key === undefined ? idle : loading, openQuery);
+  const [snapshot, refresh] = useShared(key, key === undefined ? idle : loading, openQuery, heard);
   const { data } = snapshot;
   const resultOf = useCallback((subject: SignalSubjectRequest, signal: string): SignalResult | undefined => {
     try {

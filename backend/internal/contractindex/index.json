@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 26,
+      "revision": 27,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:873456487d2d424d16a7bb472cbb9f1285b294bb620a33680c5242472c370330",
+      "digest": "sha256:fd34f4061597b5f29746f2740f1d0771df852c498f7e18eaaf96f7533997c5ed",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1185,6 +1185,10 @@
           "since": 0
         },
         {
+          "key": "export:TableSignalDemand",
+          "since": 27
+        },
+        {
           "key": "export:TypeActionTarget",
           "since": 0
         },
@@ -1227,6 +1231,10 @@
         {
           "key": "export:UseTableMetricObservationOptions",
           "since": 0
+        },
+        {
+          "key": "export:UseTableSignalDemandOptions",
+          "since": 27
         },
         {
           "key": "export:Value",
@@ -1519,6 +1527,10 @@
         {
           "key": "export:useTableMetricObservation",
           "since": 0
+        },
+        {
+          "key": "export:useTableSignalDemand",
+          "since": 27
         },
         {
           "key": "export:useVisual",
