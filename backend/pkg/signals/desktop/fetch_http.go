@@ -3,7 +3,6 @@ package desktop
 import (
 	"crypto/subtle"
 	"encoding/base64"
-	"io"
 	"net/http"
 	"path"
 	"strconv"
@@ -36,7 +35,8 @@ func PayloadMiddleware(s *Service) func(http.Handler) http.Handler {
 	}
 }
 
-// servePayload writes the answer under no lock: what it writes is a string that nothing changes, whatever becomes of its session meanwhile.
+// servePayload writes the answer under no lock: what it writes are bytes that nothing changes, whatever becomes of its session meanwhile. They are written as they are
+// held, as Wails' writer has no WriteString and a string would be copied for each request.
 func (s *Service) servePayload(w http.ResponseWriter, r *http.Request) {
 	header := w.Header()
 	header.Set("Cache-Control", "no-store")
@@ -44,24 +44,24 @@ func (s *Service) servePayload(w http.ResponseWriter, r *http.Request) {
 	status, contentType := http.StatusOK, "application/json"
 	body, held := s.payload(r)
 	if !held {
-		status, contentType, body = http.StatusNotFound, "text/plain; charset=utf-8", nothing
+		status, contentType, body = http.StatusNotFound, "text/plain; charset=utf-8", []byte(nothing)
 	}
 	header.Set("Content-Type", contentType)
 	header.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
 	// A reader that went away is told nothing further.
-	_, _ = io.WriteString(w, body) //nolint:gosec // The body is the host's JSON or a fixed text, typed as such and never sniffed.
+	_, _ = w.Write(body) //nolint:gosec // The body is the host's JSON or a fixed text, typed as such and never sniffed.
 }
 
 // payload is what the request asks for, when it may have it.
-func (s *Service) payload(r *http.Request) (string, bool) {
+func (s *Service) payload(r *http.Request) ([]byte, bool) {
 	keys := r.Header.Values(keyHeader)
 	if r.Method != http.MethodGet || len(keys) != 1 {
-		return "", false
+		return nil, false
 	}
 	id, seq, ok := payloadPath(r)
 	if !ok {
-		return "", false
+		return nil, false
 	}
 	// A session that is not there is compared with a key of the same length, as one that is there is.
 	key, queue := strings.Repeat("\x00", base64.RawURLEncoding.EncodedLen(sessionKeyBytes)), (*Queue)(nil)
@@ -71,7 +71,7 @@ func (s *Service) payload(r *http.Request) (string, bool) {
 	}
 	s.mu.Unlock()
 	if subtle.ConstantTimeCompare([]byte(keys[0]), []byte(key)) != 1 || queue == nil {
-		return "", false
+		return nil, false
 	}
 	return queue.Held(seq)
 }
