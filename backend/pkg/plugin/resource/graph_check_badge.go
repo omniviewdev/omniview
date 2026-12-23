@@ -27,24 +27,48 @@ func (h *CheckHost) badge(res graphquery.Resource) checks.Badge {
 	if f == nil || observed.Provider != a.Provider {
 		return none
 	}
+	// A publication that ends while the badge is read has woken nobody for what is withheld here: it is read again, and
+	// no more often than this, since the mark that the last read leaves has the next publication wake.
+	for range badgeReads {
+		f.mu.Lock()
+		row, found := f.rows[res.AddressKey]
+		attempt, interest, published := f.attempt, f.interest, f.published
+		f.mu.Unlock()
+		if !found || interest == nil || interest.target.Authority != a.Authority {
+			return none
+		}
+		subject, ok := h.feed.lookup(observed, a.Type, row.subject.Key)
+		if !ok || subject.Version != row.subject.Version {
+			return none
+		}
+		badge := h.engine.OpenBadge(observed.ID, row.subject.Key, *res.Reference, row.subject.Version)
+		if badge.Count == 0 {
+			return none
+		}
+		// A replacement or removal can reach the session before the follower reads it, and what narrowed the connection
+		// ends the follower before anything else.
+		if currentCheckMember(interest, attempt, res.AddressKey, row.receipt) && f.stands() {
+			return badge
+		}
+		if !f.stands() || !f.hide(published) {
+			return none
+		}
+	}
+	return none
+}
+
+const badgeReads = 3
+
+// hide marks that a badge was withheld, for the publication that follows to wake for. It reports true, without the mark,
+// when one has ended since published was read.
+func (f *checkFollower) hide(published uint64) bool {
 	f.mu.Lock()
-	row, found := f.rows[res.AddressKey]
-	attempt, interest := f.attempt, f.interest
-	f.mu.Unlock()
-	if !found || interest == nil || interest.target.Authority != a.Authority {
-		return none
+	defer f.mu.Unlock()
+	if f.published != published {
+		return true
 	}
-	subject, ok := h.feed.lookup(observed, a.Type, row.subject.Key)
-	if !ok || subject.Version != row.subject.Version {
-		return none
-	}
-	badge := h.engine.OpenBadge(observed.ID, row.subject.Key, *res.Reference, row.subject.Version)
-	// A replacement or removal can reach the session before the follower reads it, and what narrowed the connection ends
-	// the follower before anything else.
-	if badge.Count == 0 || !currentCheckMember(interest, attempt, res.AddressKey, row.receipt) || !f.stands() {
-		return none
-	}
-	return badge
+	f.hidden = true
+	return false
 }
 
 // follower returns the follower that the table of a connection holds for a type, and the connection it reads for.
