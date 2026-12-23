@@ -53,15 +53,20 @@ func TestThePolicyViewSaysWhichSavedRulesRestrictAConnectionAndWhy(t *testing.T)
 		want    why
 		reached bool
 		also    []string
+		closed  string
 	}{
 		"no rule": {listed: []string{"one<alpha"}, ask: "one", want: none, reached: true, also: []string{"alpha"}},
 		"a block of a former id": {
 			rule: blockAlpha, listed: []string{"one<alpha"}, ask: "one",
-			want: why{from: []string{"alpha"}, reason: "former", block: true}, also: []string{"alpha"},
+			want: why{from: []string{"alpha"}, reason: "former", block: true}, also: []string{"alpha"}, closed: "alpha",
+		},
+		"a connection that its plugin does not state": {
+			rule: blockAlpha, listed: []string{"+one<alpha"}, ask: "one",
+			want: why{from: []string{"alpha"}, reason: "former", block: true}, also: []string{},
 		},
 		"two connections of one former id": {
 			rule: blockAlpha, listed: []string{"one<alpha", "two<alpha"}, ask: "two",
-			want: why{from: []string{"alpha"}, reason: "former", block: true}, also: []string{},
+			want: why{from: []string{"alpha"}, reason: "former", block: true}, also: []string{}, closed: "alpha",
 		},
 		"a rule that matches no connection": {
 			rule: blockAlpha, listed: []string{"*mine"}, ask: "mine",
@@ -102,7 +107,7 @@ func TestThePolicyViewSaysWhichSavedRulesRestrictAConnectionAndWhy(t *testing.T)
 				r.access(t, "widgets", "", long, actions.AccessBlocked)
 			},
 			listed: []string{"one<" + long}, ask: "one",
-			want: why{from: []string{boundedID(long)}, reason: "former", block: true}, also: []string{boundedID(long)},
+			want: why{from: []string{boundedID(long)}, reason: "former", block: true}, also: []string{boundedID(long)}, closed: boundedID(long),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -118,6 +123,7 @@ func TestThePolicyViewSaysWhichSavedRulesRestrictAConnectionAndWhy(t *testing.T)
 			require.Equal(t, c.want, whyOf(view))
 			require.Equal(t, c.reached, view.EffectiveAccess)
 			require.Equal(t, c.also, view.BlockAlsoBlocks)
+			require.Equal(t, c.closed, view.ClosedFrom)
 			require.False(t, view.Gone)
 		})
 	}
@@ -169,6 +175,67 @@ func TestARuleOfAGoneConnectionIsListedAndRemovedOnTheQuestion(t *testing.T) {
 	require.True(t, r.view(t, "one").Gone)
 	require.NoError(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "one"))
 	require.True(t, graphReadable(r.relay, "widgets", "beta"))
+}
+
+// What the app writes on a row says which id's rule made it, for as long as the person has chosen nothing on the row: the
+// claim that explains it may be gone by the next read.
+func TestARowTheAppClosedSaysWhichRuleClosedIt(t *testing.T) {
+	alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+	one := Scope{PluginID: "widgets", ConnectionID: "one"}
+
+	r, store := newClaiming(t, nil, "alpha")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	r.claim(t, "one<alpha")
+	r.claim(t, "one")
+	require.Equal(t, "alpha", r.view(t, "one").ClosedFrom)
+	require.Empty(t, store.saved(t)["alpha"].ClosedFrom, "the person's own block")
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
+	require.Empty(t, store.saved(t)["one"].ClosedFrom)
+
+	// Written under the former id of a connection that the person blocks.
+	r, store = newClaiming(t, nil, "alpha")
+	r.claim(t, "one<alpha")
+	r.access(t, "widgets", "", "one", actions.AccessBlocked)
+	require.Equal(t, "one", store.saved(t)["alpha"].ClosedFrom)
+	require.Empty(t, store.saved(t)["one"].ClosedFrom)
+
+	// The preset none, until a tool or a preset is chosen on the row.
+	for _, choose := range []func(r renaming) error{
+		func(r renaming) error { return r.service.ApplyPreset(r.settingsCtx, one, actions.PresetNone) },
+		func(r renaming) error {
+			return r.service.SetToolOverride(r.settingsCtx, one, "widgets_remove", ToolOverride{Confirm: new(true)})
+		},
+	} {
+		r, store = newClaiming(t, nil, "alpha")
+		require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
+		r.claim(t, "one<alpha")
+		require.Equal(t, "alpha", store.saved(t)["one"].ClosedFrom)
+		require.NoError(t, choose(r))
+		require.Empty(t, store.saved(t)["one"].ClosedFrom)
+	}
+
+	// A preset written beside the person's own block does not make the block the app's.
+	r, store = newClaiming(t, nil, "alpha")
+	r.claim(t, "one", "alpha")
+	r.access(t, "widgets", "", "one", actions.AccessBlocked)
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
+	r.claim(t, "one<alpha")
+	require.Equal(t, actions.PresetNone, store.saved(t)["one"].Preset)
+	require.Empty(t, store.saved(t)["one"].ClosedFrom)
+}
+
+// A removed block leaves the record of every allowance over it, so that a new block under the id wins.
+func TestARemovedBlockLeavesTheAllowancesOverIt(t *testing.T) {
+	approver := settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) { return true, nil })
+	r, store := newClaiming(t, func(o *Options) { o.Broker = actions.NewBroker(approver) }, "alpha")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	r.claim(t, "one<alpha")
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
+	require.Equal(t, []string{"alpha"}, store.saved(t)["one"].AllowedOver)
+	r.claim(t, "one")
+
+	require.NoError(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"))
+	require.Empty(t, store.saved(t)["one"].AllowedOver)
 }
 
 func TestARuleWhoseConnectionReturnsDuringTheQuestionIsKept(t *testing.T) {

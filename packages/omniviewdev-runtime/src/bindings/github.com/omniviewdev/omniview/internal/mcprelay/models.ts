@@ -148,6 +148,11 @@ export class ConnectionPolicyView {
     "blockAlsoBlocks": string[];
 
     /**
+     * ClosedFrom is the id, cut for display, whose rule made the app close this row; empty once the person has chosen.
+     */
+    "closedFrom": string;
+
+    /**
      * Gone says that no listed connection has the id or claims it: the row is a saved rule alone, which the person can remove.
      */
     "gone": boolean;
@@ -195,6 +200,9 @@ export class ConnectionPolicyView {
         }
         if (!("blockAlsoBlocks" in $$source)) {
             this["blockAlsoBlocks"] = [];
+        }
+        if (!("closedFrom" in $$source)) {
+            this["closedFrom"] = "";
         }
         if (!("gone" in $$source)) {
             this["gone"] = false;

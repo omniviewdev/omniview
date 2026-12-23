@@ -166,6 +166,8 @@ type ConnectionPolicyView struct {
 	InheritedBlock bool `json:"inheritedBlock"`
 	// BlockAlsoBlocks are the former ids that a block of this connection is saved under too, each cut for display.
 	BlockAlsoBlocks []string `json:"blockAlsoBlocks"`
+	// ClosedFrom is the id, cut for display, whose rule made the app close this row; empty once the person has chosen.
+	ClosedFrom string `json:"closedFrom"`
 	// Gone says that no listed connection has the id or claims it: the row is a saved rule alone, which the person can remove.
 	Gone bool `json:"gone"`
 }
@@ -990,15 +992,19 @@ func (s *ServiceWrapper) ListConnectionPolicies() ([]ConnectionPolicyView, error
 			PluginID: scope.PluginID, PluginName: name(scope.PluginID), OwnerID: scope.OwnerID, OwnerName: "",
 			ConnectionID: scope.ConnectionID, ConnectionName: connectionName, Access: policy.Access,
 			EffectiveAccess: cfg.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: cfg.effectivePreset(scope),
-			InheritedFrom: []string{}, InheritedReason: "", InheritedBlock: false, BlockAlsoBlocks: []string{}, Gone: gone,
+			InheritedFrom: []string{}, InheritedReason: "", InheritedBlock: false, BlockAlsoBlocks: []string{},
+			ClosedFrom: boundedID(policy.ClosedFrom), Gone: gone,
 		}
 		if scope.OwnerID != "" {
 			view.OwnerName = name(scope.OwnerID)
 		} else if !gone {
 			rules := cfg.inheritedRules(scope)
 			view.InheritedFrom, view.InheritedReason, view.InheritedBlock = rules.from, rules.reason, rules.block
-			for _, former := range cfg.ids.writable(scope.PluginID, scope.ConnectionID) {
-				view.BlockAlsoBlocks = append(view.BlockAlsoBlocks, boundedID(former))
+			// Only what its plugin states is written under the former ids (closedRows).
+			if cfg.ids[scope.PluginID][scope.ConnectionID].stated {
+				for _, former := range cfg.ids.writable(scope.PluginID, scope.ConnectionID) {
+					view.BlockAlsoBlocks = append(view.BlockAlsoBlocks, boundedID(former))
+				}
 			}
 		}
 		out = append(out, view)

@@ -648,12 +648,23 @@ const blockedBy = (connection: McpConnectionPolicyView) => {
  * saved under an earlier id, and the text says so.
  */
 const SavedRuleNotes: React.FC<{ connection: McpConnectionPolicyView; onAllowAgain: () => void }> = ({ connection, onAllowAgain }) => {
-  const { inheritedFrom, inheritedBlock, blockAlsoBlocks } = connection;
+  const { inheritedFrom, inheritedBlock, blockAlsoBlocks, closedFrom } = connection;
   const allowed = connection.access === 'allowed';
   const shared = connection.inheritedReason === 'former' ? ' Every connection that had this id is blocked by it.' : '';
+  // What the app saved on the row itself is explained by the id it came from, which no connection may claim any more.
+  const appBlocked = closedFrom !== '' && connection.access === 'blocked';
+  const appCause = `because of a rule saved for ${quoted([closedFrom])}`;
   return (
     <>
-      {inheritedBlock && (
+      {appBlocked && (
+        <Text size='sm'>
+          {`Blocked by the app ${appCause}.${inheritedBlock ? shared : ''} Choose Allowed to open it again.${inheritedBlock ? ' Default leaves it blocked.' : ''}`}
+        </Text>
+      )}
+      {!appBlocked && closedFrom !== '' && connection.preset === 'none' && (
+        <Text size='sm'>{`The app set the preset None ${appCause}. Choose another preset to lift it.`}</Text>
+      )}
+      {!appBlocked && inheritedBlock && (
         <Text size='sm'>
           {`Agents are blocked from this connection by ${blockedBy(connection)}${allowed ? ', after you allowed it' : ''}.${shared}${allowed ? '' : ' Choose Allowed to lift it; Default leaves it blocked.'}`}
         </Text>
@@ -679,9 +690,10 @@ const GoneRules: React.FC<{ rules: McpConnectionPolicyView[]; onRemove: (rule: M
     {rules.map((rule) => {
       const name = `${rule.pluginName} · ${rule.connectionName}`;
       const saved = rule.access || (rule.preset ? `preset ${rule.preset}` : 'tool settings');
+      const byApp = rule.closedFrom === '' ? '' : ` (by the app, because of a rule saved for ${quoted([rule.closedFrom])})`;
       return (
         <div key={`${rule.pluginID}\u0000${rule.connectionID}`} className={styles.Row}>
-          <Text size='sm'>{`${name}: ${saved}`}</Text>
+          <Text size='sm'>{`${name}: ${saved}${byApp}`}</Text>
           <Button
             color='neutral'
             variant='ghost'

@@ -159,6 +159,9 @@ func (s *ServiceWrapper) RemoveConnectionRule(ctx context.Context, pluginID, con
 		}
 		rule := before.scopedPolicy(scope)
 		delete(next.Connections[pluginID], connectionID)
+		if rule.Access == actions.AccessBlocked {
+			next.forgetAllowedOver(pluginID, connectionID)
+		}
 		return settingsConfirmation("connection-rule-remove", "Remove a saved connection rule",
 			"The rule of a connection that is no longer listed is deleted. Agents lose every restriction that it puts on other connections.",
 			"Remove rule", scope, map[string]string{settingsBeforeKey: accessLabel(rule.Access), settingsPresetKey: rule.Preset}), nil

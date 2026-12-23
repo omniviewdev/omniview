@@ -205,7 +205,7 @@ func (c *Config) closedUnder(scope Scope, put func(Scope, ConnectionPolicy)) {
 	}
 	for _, old := range c.ids.writable(scope.PluginID, scope.ConnectionID) {
 		to := Scope{PluginID: scope.PluginID, OwnerID: "", ConnectionID: old}
-		if row, closed := c.connectionRow(to).closedAs(own); closed {
+		if row, closed := c.connectionRow(to).closedAs(own, scope.ConnectionID); closed {
 			put(to, row)
 		}
 	}
@@ -220,23 +220,41 @@ func (c *Config) closedByInheritance(scope Scope) (ConnectionPolicy, bool) {
 		row := c.Connections[scope.PluginID][old]
 		later := own.Access == actions.AccessAllowed && !slices.Contains(own.AllowedOver, old)
 		if row.Access == actions.AccessBlocked && (own.Access == actions.AccessInherit || later) {
-			own.Access, own.AllowedOver, changed = actions.AccessBlocked, nil, true
+			own.block(old)
+			changed = true
 		}
 		if row.Preset == actions.PresetNone && own.Preset == "" {
-			own.Preset, changed = actions.PresetNone, true
+			own.presetNone(old)
+			changed = true
 		}
 	}
 	return own, changed
 }
 
-// closedAs is p closed wherever other is, and whether that adds to it.
-func (p ConnectionPolicy) closedAs(other ConnectionPolicy) (ConnectionPolicy, bool) {
+// block is the app's block of a row for the rule of from.
+func (p *ConnectionPolicy) block(from string) {
+	p.Access, p.AllowedOver, p.ClosedFrom = actions.AccessBlocked, nil, from
+}
+
+// presetNone is the app's preset none on a row for the rule of from. A block that the row already has keeps what it says of
+// itself: one of the person's is not called the app's.
+func (p *ConnectionPolicy) presetNone(from string) {
+	p.Preset = actions.PresetNone
+	if p.Access != actions.AccessBlocked && p.ClosedFrom == "" {
+		p.ClosedFrom = from
+	}
+}
+
+// closedAs is p closed wherever other, the row of from, is, and whether that adds to it.
+func (p ConnectionPolicy) closedAs(other ConnectionPolicy, from string) (ConnectionPolicy, bool) {
 	changed := false
 	if other.Access == actions.AccessBlocked && p.Access != actions.AccessBlocked {
-		p.Access, changed = actions.AccessBlocked, true
+		p.block(from)
+		changed = true
 	}
 	if other.Preset == actions.PresetNone && p.Preset != actions.PresetNone {
-		p.Preset, changed = actions.PresetNone, true
+		p.presetNone(from)
+		changed = true
 	}
 	return p, changed
 }
