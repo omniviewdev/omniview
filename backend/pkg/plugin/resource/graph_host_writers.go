@@ -267,10 +267,26 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 			continue
 		}
 		total, recorded := g.recordedConnections(pluginID, limit, recording, prepare)
+		g.bindConnections(pluginID, recorded)
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: total, Connections: recorded, Removed: false})
 	}
 	g.followConfiguredKeys(topic, recording)
 	return listed
+}
+
+// bindConnections puts on each connection of a plugin what the host knows of the credentials bound to its slots: nothing
+// while the facts are not known.
+func (g *GraphIngest) bindConnections(pluginID string, connections []hostgraph.Connection) {
+	read := g.currentFacts(g.ctx)
+	if !read.facts.Known {
+		return
+	}
+	for i := range connections {
+		id := connections[i].ID
+		connections[i].Bindings = read.bindings[boundConnection{plugin: pluginID, connection: id}]
+		connections[i].BindingsKnown = true
+		connections[i].DamagedBinding = read.damaged != nil && read.damaged(pluginID, id)
+	}
 }
 
 // connectionPlugins returns the plugins whose connections the host knows, and the plugins that are gone for good, that the topic names: all of them when it is empty. The

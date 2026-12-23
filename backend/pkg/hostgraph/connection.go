@@ -23,6 +23,8 @@ const (
 	LabelName = "name"
 	// ScopePlugin is a dimension of the scope of a connection: its plugin.
 	ScopePlugin = "plugin"
+	// LabelDamagedBinding is the label, "true", of a connection whose record of bindings cannot be read.
+	LabelDamagedBinding = "damagedBinding"
 	// ScopeConnection is the other: the connection itself. A connection is a population of its own, so that what a caller may read of the host is decided for each connection
 	// and not for each plugin: the person's switch of one connection ends the reading of its node and its keys at once, and the history of that node is read by nobody.
 	ScopeConnection = "connection"
@@ -36,6 +38,18 @@ const (
 	// MaxRecorded is the most connections the host records in all.
 	MaxRecorded = 256
 )
+
+// The relationship of a connection to the credential bound to one of its slots, and the origin of those edges.
+const (
+	relAuthenticatesWith = "authenticates_with"
+	bindingOrigin        = "connection/binding"
+)
+
+// Binding is the credential that a slot of a connection is bound to.
+type Binding struct {
+	Slot       string
+	Credential string
+}
 
 // ConnectionScope returns the scope key of the population of a connection of a plugin.
 func ConnectionScope(plugin, connection string) string {
@@ -68,6 +82,11 @@ type Connection struct {
 	// Refused counts the keys that the plugin listed from its own configuration and the source left out of Keys because the table of core kinds refuses them: a kind that is not a core kind,
 	// or a value that its kind does not accept.
 	Refused int
+	// Bindings are the credentials bound to the slots of the connection, and BindingsKnown says that the host knows them all: while
+	// it does not, what was recorded of them is left as it was. DamagedBinding says that the record of them cannot be read.
+	Bindings       []Binding
+	BindingsKnown  bool
+	DamagedBinding bool
 }
 
 // PluginConnections is what the host knows of the connections of one plugin.
@@ -312,10 +331,36 @@ func memberOf(plugin string, connection Connection) (graphhistory.Upsert, bool) 
 	} else {
 		withheld = append(withheld, LabelName)
 	}
-	return graphhistory.Upsert{
+	member := graphhistory.Upsert{
 		Scope: "", Name: plugin + "/" + connection.ID, Incarnation: "", Keys: holds(connection.Keys), Labels: labels, WithheldLabels: withheld,
 		Attributes: nil, SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
-	}, true
+	}
+	switch {
+	case connection.DamagedBinding:
+		labels[LabelDamagedBinding] = "true"
+	case connection.BindingsKnown:
+		member.EdgeOrigins, member.Edges = []string{bindingOrigin}, bindingEdges(connection.Bindings)
+	}
+	return member, true
+}
+
+// bindingEdges are the edges of a connection to the credentials of its slots, in the order of the slots. They name their
+// targets in no environment: the host fills in its own.
+func bindingEdges(bindings []Binding) []graphhistory.Edge {
+	sorted := slices.Clone(bindings)
+	slices.SortFunc(sorted, func(a, b Binding) int { return cmp.Compare(a.Slot, b.Slot) })
+	var edges []graphhistory.Edge
+	for _, binding := range sorted {
+		if binding.Slot == "" || binding.Credential == "" {
+			continue
+		}
+		edges = append(edges, graphhistory.Edge{
+			Relationship: relAuthenticatesWith, Sense: graphhistory.SenseForward, Label: binding.Slot,
+			Target: graphhistory.Ref{Environment: "", Type: CredentialType, Scope: CredentialScope(), Name: binding.Credential},
+			Origin: bindingOrigin, Attributes: nil,
+		})
+	}
+	return edges
 }
 
 // holds returns the keys a connection holds: those that identify, once each, that the history can hold, at most as many as a resource carries.
