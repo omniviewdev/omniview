@@ -2,6 +2,7 @@ import { ExtensionDiagnosticsClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { useEffect, useEffectEvent } from 'react';
 import { developmentDocument, observeDocument } from '../packages/omniviewdev-runtime/src/documentObservation';
+import { sweepSessions } from '../packages/omniviewdev-runtime/src/signals/ids';
 import type { PluginStore } from './plugins/host/pluginStore';
 import type { Inventory } from './plugins/host/useInstalledPlugins';
 
@@ -21,5 +22,9 @@ export function MountedDocument(props: Props) {
     })) : [],
   }));
   useEffect(() => developmentDocument ? observeDocument(ExtensionDiagnosticsClient, Events.On, () => read()) : undefined, []);
+  // A page that was loaded again is the same window: the signal sessions that the last one held are closed at the start of this one.
+  useEffect(() => {
+    void sweepSessions();
+  }, []);
   return null;
 }

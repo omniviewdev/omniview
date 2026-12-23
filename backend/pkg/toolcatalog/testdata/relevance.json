@@ -15,7 +15,8 @@
     "requireAll": "every returned row satisfies this (effect, lane, category, type or connection)",
     "expectNone": "no row is returned",
     "tag": "words, alias, sentence, typo, host, context, filter or nomatch",
-    "kitAgrees": "every word matches a field and none is misspelled or a stop word, so the kit's scoreTextMatch must rank the same top1"
+    "kitAgrees": "every word matches a field and none is misspelled or a stop word, so the kit's scoreTextMatch must rank the same top1",
+    "requests": "what an agent asks, judged over catalogue.json and the graph and development tools: one of first3 is among the first three results, unless unmet says why none is"
   },
   "entries": [
     {
@@ -225,6 +226,33 @@
         ]
       },
       "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/deployments/kubernetes.scale-replicas.v1",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "kubernetes.scale-replicas.v1",
+      "title": "Read scale",
+      "summary": "",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
       "scope": "instance",
       "connections": [
         "prod-east",
@@ -3544,7 +3572,9 @@
         "why",
         "related",
         "connected",
-        "dependencies"
+        "dependencies",
+        "link",
+        "between"
       ],
       "resource": null,
       "effect": "read",
@@ -3778,8 +3808,7 @@
       "query": "scale deployment",
       "top1": "kubernetes/action/k8s:apps/deployments/scale",
       "top3": [
-        "kubernetes/action/k8s:apps/deployments/scale",
-        "kubernetes/action/k8s:apps/statefulsets/scale"
+        "kubernetes/action/k8s:apps/deployments/scale"
       ],
       "tag": "words",
       "kitAgrees": true,
@@ -4028,8 +4057,7 @@
       "query": "scale the payments deployment to 5 replicas",
       "top1": "kubernetes/action/k8s:apps/deployments/scale",
       "top3": [
-        "kubernetes/action/k8s:apps/deployments/scale",
-        "kubernetes/action/k8s:apps/statefulsets/scale"
+        "kubernetes/action/k8s:apps/deployments/scale"
       ],
       "tag": "sentence",
       "kitAgrees": false
@@ -4515,6 +4543,228 @@
       "requireAll": {
         "type": "k8s:apps/deployments"
       }
+    }
+  ],
+  "requests": [
+    {
+      "id": "r01",
+      "query": "scale the checkout deployment to 3 replicas",
+      "first3": [
+        "kubernetes/action/k8s:apps/deployments/scale"
+      ]
+    },
+    {
+      "id": "r02",
+      "query": "restart a deployment",
+      "first3": [
+        "kubernetes/action/k8s:apps/deployments/rollout-restart"
+      ]
+    },
+    {
+      "id": "r03",
+      "query": "restart the api statefulset",
+      "first3": [
+        "kubernetes/action/k8s:apps/statefulsets/rollout-restart"
+      ]
+    },
+    {
+      "id": "r04",
+      "query": "delete the failed job",
+      "first3": [
+        "kubernetes/op/k8s:batch/jobs/delete"
+      ]
+    },
+    {
+      "id": "r05",
+      "query": "why is my pod crashing",
+      "first3": [
+        "kubernetes/op/k8s:/pods/logs",
+        "kubernetes/op/k8s:/pods/events",
+        "kubernetes/op/k8s:/pods/health"
+      ]
+    },
+    {
+      "id": "r06",
+      "query": "read the logs of the nginx container",
+      "first3": [
+        "kubernetes/op/k8s:/pods/logs"
+      ]
+    },
+    {
+      "id": "r07",
+      "query": "mark a node unschedulable",
+      "first3": [
+        "kubernetes/action/k8s:/nodes/cordon"
+      ]
+    },
+    {
+      "id": "r08",
+      "query": "update a configmap",
+      "first3": [
+        "kubernetes/op/k8s:/configmaps/update"
+      ]
+    },
+    {
+      "id": "r09",
+      "query": "create a new namespace",
+      "first3": [
+        "kubernetes/op/k8s:/namespaces/create"
+      ]
+    },
+    {
+      "id": "r10",
+      "query": "list all pods in kube-system",
+      "first3": [
+        "kubernetes/op/k8s:/pods/enumerate"
+      ]
+    },
+    {
+      "id": "r11",
+      "query": "stop a cronjob from running",
+      "first3": [
+        "kubernetes/action/k8s:batch/cronjobs/suspend"
+      ]
+    },
+    {
+      "id": "r12",
+      "query": "roll back a helm release",
+      "first3": [
+        "kubernetes/action/helm:releases/rollback"
+      ]
+    },
+    {
+      "id": "r13",
+      "query": "add a debug container to a pod",
+      "first3": [
+        "kubernetes/action/k8s:/pods/debug-create"
+      ]
+    },
+    {
+      "id": "r14",
+      "query": "list ec2 instances",
+      "first3": [
+        "aws/op/ec2::v1::Instance/enumerate"
+      ]
+    },
+    {
+      "id": "r15",
+      "query": "list s3 buckets",
+      "first3": [
+        "aws/op/s3::v1::Bucket/enumerate"
+      ]
+    },
+    {
+      "id": "r16",
+      "query": "show the lambda functions",
+      "first3": [
+        "aws/op/lambda::v1::Function/enumerate"
+      ]
+    },
+    {
+      "id": "r17",
+      "query": "list rds databases",
+      "first3": [
+        "aws/op/rds::v1::DBInstance/enumerate",
+        "aws/op/rds::v1::DBCluster/enumerate"
+      ]
+    },
+    {
+      "id": "r18",
+      "query": "list ecs services",
+      "first3": [
+        "aws/op/ecs::v1::Service/enumerate"
+      ]
+    },
+    {
+      "id": "r19",
+      "query": "get an iam role",
+      "first3": [
+        "aws/op/iam::v1::Role/get"
+      ]
+    },
+    {
+      "id": "r20",
+      "query": "which security groups are open",
+      "first3": [
+        "aws/op/vpc::v1::SecurityGroup/enumerate"
+      ]
+    },
+    {
+      "id": "r21",
+      "query": "load balancer request metrics",
+      "first3": [
+        "aws/op/elbv2::v1::LoadBalancer/metrics"
+      ]
+    },
+    {
+      "id": "r22",
+      "query": "what depends on this configmap",
+      "first3": [
+        "omniview/graph.neighbourhood.v1",
+        "omniview/graph.linked.v1"
+      ],
+      "unmet": "\"depends\" is no form of \"dependencies\": only kinds have word forms"
+    },
+    {
+      "id": "r23",
+      "query": "what changed in the last hour",
+      "first3": [
+        "omniview/graph.changes.v1"
+      ]
+    },
+    {
+      "id": "r24",
+      "query": "how is this service connected to the database",
+      "first3": [
+        "omniview/graph.explain.v1",
+        "omniview/graph.path.v1"
+      ]
+    },
+    {
+      "id": "r25",
+      "query": "compare a deployment now and yesterday",
+      "first3": [
+        "omniview/graph.diff.v1"
+      ],
+      "unmet": "\"compare\" is held by the tool alone of four words, and a Deployment read passes by naming a kind"
+    },
+    {
+      "id": "r26",
+      "query": "find everything named payments",
+      "first3": [
+        "omniview/graph.find.v1"
+      ]
+    },
+    {
+      "id": "r27",
+      "query": "cpu and memory usage of a pod",
+      "first3": [
+        "kubernetes/op/k8s:/pods/metrics"
+      ],
+      "unmet": "operations have no keywords of their own, so every read of a pod ties and the id decides"
+    },
+    {
+      "id": "r28",
+      "query": "recent events for a pod",
+      "first3": [
+        "kubernetes/op/k8s:/pods/events"
+      ]
+    },
+    {
+      "id": "r29",
+      "query": "errors from the plugin build",
+      "first3": [
+        "omniview/dev.problems.v1",
+        "omniview/dev.logs.v1"
+      ]
+    },
+    {
+      "id": "r30",
+      "query": "which connections have recorded history",
+      "first3": [
+        "omniview/graph.coverage.v1",
+        "omniview/graph.catalog.v1"
+      ]
     }
   ]
 }

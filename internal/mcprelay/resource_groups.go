@@ -50,9 +50,9 @@ func resourceGroupOperations() []resourceGroupOperation {
 		{name: "get", group: resourceReadGroup, operation: "resource.Get", readOnly: true},
 		{name: "enumerate", group: resourceReadGroup, operation: "resource.Enumerate", readOnly: true},
 		{name: "native_query", group: resourceReadGroup, operation: "resource.NativeQuery", readOnly: true, selector: "language"},
-		{name: "create", group: "write", operation: opResourceMutate, verb: "create"},
-		{name: "update", group: "write", operation: opResourceMutate, verb: "update"},
-		{name: "delete", group: "write", operation: opResourceMutate, verb: "delete"},
+		{name: "create", group: resourceWriteGroup, operation: opResourceMutate, verb: "create"},
+		{name: "update", group: resourceWriteGroup, operation: opResourceMutate, verb: "update"},
+		{name: "delete", group: resourceWriteGroup, operation: opResourceMutate, verb: "delete"},
 		{name: "action", group: resourceActionGroup, operation: opResourceAction, selector: "action"},
 		{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
 		{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
@@ -64,7 +64,7 @@ func resourceGroupOperations() []resourceGroupOperation {
 
 // resourceGroups are the groups, in the order their tools are listed.
 func resourceGroups() []string {
-	return []string{"discover", resourceReadGroup, "write", resourceActionGroup, "telemetry"}
+	return []string{"discover", resourceReadGroup, resourceWriteGroup, resourceActionGroup, "telemetry"}
 }
 
 // resourceGroupTools are the grouped resource tools of one plugin.
@@ -73,10 +73,10 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 	out := make([]ToolInfo, 0, len(resourceGroups()))
 	for _, group := range resourceGroups() {
 		properties := map[string]any{
-			connectionIDArg:   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1},
-			groupOperationArg: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString},
-			"resource_type":   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1, actions.SchemaKeyDescription: "Exact resource type from the " + pluginID + " resource catalog."},
-			"arguments":       map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyDescription: "Arguments for the selected live resource tool, excluding connection_id."},
+			actions.MCPConnectionID: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1},
+			groupOperationArg:       map[string]any{actions.SchemaKeyType: actions.SchemaTypeString},
+			"resource_type":         map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1, actions.SchemaKeyDescription: "Exact resource type from the " + pluginID + " resource catalog."},
+			"arguments":             map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyDescription: "Arguments for the selected live resource tool, excluding connection_id."},
 		}
 		var alternatives []any
 		readOnly := true
@@ -101,7 +101,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 		}
 		description := "Call " + ident.MCPName(pluginID, "resource_discover") + " with operation catalog to discover live types, operations and argument schemas. " +
 			"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority."
-		if group == "write" {
+		if group == resourceWriteGroup {
 			description += " " + replacesWhole
 		}
 		out = append(out, ToolInfo{
@@ -113,7 +113,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 			InputSchema: map[string]any{
 				actions.SchemaKeyType:                 actions.SchemaTypeObject,
 				actions.SchemaKeyProperties:           properties,
-				actions.SchemaKeyRequired:             []string{connectionIDArg, groupOperationArg, "arguments"},
+				actions.SchemaKeyRequired:             []string{actions.MCPConnectionID, groupOperationArg, "arguments"},
 				actions.SchemaKeyOneOf:                alternatives,
 				actions.SchemaKeyAdditionalProperties: false,
 			},
@@ -212,7 +212,7 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 	if err := json.Unmarshal(request.Arguments, &original); err != nil || original == nil {
 		return ToolInfo{}, nil, errors.New("arguments must be an object")
 	}
-	if _, exists := original[connectionIDArg]; exists {
+	if _, exists := original[actions.MCPConnectionID]; exists {
 		return ToolInfo{}, nil, errors.New("arguments must not contain connection_id")
 	}
 	if op.routeLane && op.operation != "resource.ScopeValues" && op.operation != "resource.Catalog" {
@@ -269,7 +269,7 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 			}
 		}
 	}
-	args[connectionIDArg] = connectionID
+	args[actions.MCPConnectionID] = connectionID
 	schemaJSON, err := json.Marshal(selected.InputSchema)
 	if err != nil {
 		return ToolInfo{}, nil, err

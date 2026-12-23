@@ -14,14 +14,6 @@ import (
 )
 
 const (
-	PresetAll      = actions.PresetAll
-	PresetReadOnly = actions.PresetReadOnly
-	PresetNone     = actions.PresetNone
-
-	AccessInherit = actions.AccessInherit
-	AccessAllowed = actions.AccessAllowed
-	AccessBlocked = actions.AccessBlocked
-
 	DefaultPort = 9590
 	minPort     = 1024
 	maxPort     = 65535
@@ -127,7 +119,7 @@ func DefaultConfig(token string) Config {
 		GraphReads:    false,
 		Port:          DefaultPort,
 		Token:         token,
-		Global:        Policy{Preset: PresetReadOnly, ToolOverrides: map[string]ToolOverride{}},
+		Global:        Policy{Preset: actions.PresetReadOnly, ToolOverrides: map[string]ToolOverride{}},
 		PluginEnabled: map[string]bool{},
 		UserPresets:   map[string]UserPreset{},
 		Connections:   map[string]map[string]ConnectionPolicy{},
@@ -491,7 +483,7 @@ func (c *Config) SetPresetOwners(name string, owners map[string]string) {
 }
 
 func isBuiltInPreset(name string) bool {
-	return name == PresetAll || name == PresetReadOnly || name == PresetNone
+	return name == actions.PresetAll || name == actions.PresetReadOnly || name == actions.PresetNone
 }
 
 func (c *Config) presetExists(name string) bool {
@@ -532,7 +524,7 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("connection %s: %w", scope, err)
 		}
 		switch policy.Access {
-		case AccessInherit, AccessAllowed, AccessBlocked:
+		case actions.AccessInherit, actions.AccessAllowed, actions.AccessBlocked:
 		default:
 			return fmt.Errorf("connection %s: access %q is not one of allowed, blocked", scope, policy.Access)
 		}
@@ -635,7 +627,7 @@ func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
 func (c *Config) scopeAccess(scope Scope) bool {
 	policy := c.scopedPolicy(scope)
 	if scope.OwnerID != "" {
-		return policy.Access == AccessAllowed
+		return policy.Access == actions.AccessAllowed
 	}
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
@@ -652,11 +644,11 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 	if scope.OwnerID == "" || !saved {
 		return nothing, false
 	}
-	carried := ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
-	if legacy.Access == AccessBlocked {
-		carried.Access = AccessBlocked
+	carried := ConnectionPolicy{Access: actions.AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
+	if legacy.Access == actions.AccessBlocked {
+		carried.Access = actions.AccessBlocked
 	}
-	if legacy.Preset == PresetNone || legacy.Preset == PresetReadOnly {
+	if legacy.Preset == actions.PresetNone || legacy.Preset == actions.PresetReadOnly {
 		carried.Preset = legacy.Preset
 	}
 	for name, override := range legacy.ToolOverrides {
@@ -671,7 +663,7 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 			carried.ToolOverrides[name] = kept
 		}
 	}
-	if carried.Access == AccessInherit && carried.Preset == "" && len(carried.ToolOverrides) == 0 {
+	if carried.Access == actions.AccessInherit && carried.Preset == "" && len(carried.ToolOverrides) == 0 {
 		return nothing, false
 	}
 	return carried, true
@@ -686,7 +678,7 @@ func (c *Config) connectionRow(scope Scope) ConnectionPolicy {
 	if carried, ok := c.carriedPolicy(scope); ok {
 		return carried
 	}
-	return ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
+	return ConnectionPolicy{Access: actions.AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
 }
 
 // hasRow says that the scope has a row of its own.
@@ -917,7 +909,7 @@ func (c *Config) DeleteUserPreset(name string) error {
 // the owner.
 func (c *Config) SetConnectionAccess(scope Scope, access string) error {
 	switch access {
-	case AccessInherit, AccessAllowed, AccessBlocked:
+	case actions.AccessInherit, actions.AccessAllowed, actions.AccessBlocked:
 	default:
 		return fmt.Errorf("access %q is not one of allowed, blocked", access)
 	}

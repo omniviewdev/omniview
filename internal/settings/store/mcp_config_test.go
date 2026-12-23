@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	"github.com/omniviewdev/omniview/internal/settings/store"
 	"github.com/stretchr/testify/assert"
@@ -35,7 +36,7 @@ func TestMCPRelayConfig_RoundTrip(t *testing.T) {
 	}
 	want.Connections["plugin/opaque"] = map[string]mcprelay.ConnectionPolicy{
 		"connection/%2F": {
-			Access: mcprelay.AccessAllowed,
+			Access: actions.AccessAllowed,
 			Policy: mcprelay.Policy{
 				ToolOverrides: map[string]mcprelay.ToolOverride{
 					"inherit": {},

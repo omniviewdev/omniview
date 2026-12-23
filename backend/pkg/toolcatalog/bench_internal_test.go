@@ -64,3 +64,37 @@ func BenchmarkCatalogPartitionRebuild(b *testing.B) {
 		builder.Build(b.Context())
 	}
 }
+
+// BenchmarkCatalogSearch ranks a catalog of operations and actions for two words, one of which names a kind.
+func BenchmarkCatalogSearch(b *testing.B) {
+	for _, size := range []int{1_000, 10_000} {
+		entries := make([]*Entry, size)
+		for i := range entries {
+			kind := "Widget" + strconv.Itoa(i/8)
+			name := []string{"get", "enumerate", "create", "update", "delete", "events", "health", "logs"}[i%8]
+			entry := newOpEntry("fixture-plugin", name, "digest", &ResourceFacet{
+				Type: "t" + strconv.Itoa(i/8), Kind: kind, ShortNames: []string{"w" + strconv.Itoa(i/8)}, Categories: []string{"all"},
+			}, []string{"replicas", "resize"})
+			entries[i] = settle(entry, resourceID("fixture-plugin", LaneOp, "t"+strconv.Itoa(i/8), name), []string{"c1"}, 0, nil, 1)
+		}
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			words := []string{"restart", "widget7"}
+			view := func(e *Entry) ([]string, bool) { return e.Connections, true }
+			b.ReportAllocs()
+			for b.Loop() {
+				rank(entries, view, ranking{words: words, keep: 8})
+			}
+		})
+	}
+}
+
+// BenchmarkCatalogEntryWords is what the words of one entry cost, made once for each entry object.
+func BenchmarkCatalogEntryWords(b *testing.B) {
+	entry := newOpEntry("fixture-plugin", "enumerate", "digest", &ResourceFacet{
+		Type: "t", Kind: "PersistentVolumeClaim", ShortNames: []string{"pvc"}, Categories: []string{"all"},
+	}, []string{"replicas", "resize"})
+	b.ReportAllocs()
+	for b.Loop() {
+		entry.words = wordsOfEntry(entry)
+	}
+}

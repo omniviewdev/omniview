@@ -96,7 +96,7 @@ func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 	got = text(t, previewQuestion())
 	for _, line := range []string{
 		"Run a query preview?", `Recipe: "cpu"`, `Evaluator: "atlas"`, `Expression: "sum(rate(x[5m]))" (cut: 4000 bytes in all)`, `Parameter "window": "5m"`,
-		`Subject "plugin": "atlas"`, `Subject "authority": "a-1"`, `Subject "type": "box"`, `Subject "id": "one"`, "Window: ", "newest first",
+		"Subject:", `  "plugin": "atlas"`, `  "authority": "a-1"`, `  "type": "box"`, `  "id": "one"`, "Window: ", "newest first",
 	} {
 		assert.Contains(t, got, line)
 	}

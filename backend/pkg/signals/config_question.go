@@ -36,6 +36,15 @@ type NamedConnection struct {
 type BindingQuestion struct {
 	// About is the connection whose resources are named, and Told the plugin's connection that is told of them.
 	About, Told NamedConnection
+	// Values are what would fill the inputs of the recipes that the provider evaluates for About.
+	Values []BindingValue
+	// Replaces is the saved binding of the same datasource, whose place this one takes, and Wide the saved binding of
+	// every datasource that a binding of one ends; each is nil for none. Kept are the other saved bindings of the two
+	// connections, which stay.
+	Replaces, Wide *Binding
+	Kept           []Binding
+	// Names are the names of the datasources of Told by their ids, for those that its plugin lists.
+	Names map[string]string
 }
 
 // MaxQuestionTextBytes is the most of one text of a request that a question holds.
@@ -117,6 +126,9 @@ type ConfigQuestion struct {
 	Details []QuestionDetail
 	// Binding is set for [ConfigBind] alone. DatasourceID and Datasource are then the datasource that is recorded with the binding, and both empty for none.
 	Binding *BindingQuestion
+	// Subject is set for a preview of a subject of another plugin's connection, and names it. Receiver is then set too,
+	// and names the provider and its connection.
+	Subject, Receiver *NamedConnection
 }
 
 var (
@@ -145,7 +157,7 @@ func (e *UncertainSaveError) Unwrap() error { return e.cause }
 func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fresh bool) (ConfigQuestion, error) {
 	question := ConfigQuestion{
 		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "",
-		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil,
+		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource
@@ -264,7 +276,6 @@ func previewDetails(request *signals.PreviewRequest) []QuestionDetail {
 		out = append(out, detail(DetailParam, param.Name, param.Value))
 	}
 	subject := &request.Subject.Subject
-	out = append(out, detail(DetailSubject, "plugin", request.Subject.PluginID))
 	if ref := subject.Reference; ref != nil {
 		out = append(out, detail(DetailSubject, "provider", ref.Address.Provider), detail(DetailSubject, "authority", ref.Address.Authority),
 			detail(DetailSubject, "type", ref.Address.Type))

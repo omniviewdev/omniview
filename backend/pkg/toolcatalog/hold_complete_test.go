@@ -114,3 +114,36 @@ func TestAHoldSaysAtOnceThatTheEntriesAreBeingRead(t *testing.T) {
 	release()
 	b.Wait()
 }
+
+// The proof is kept by plugin too, so that a consumer can count only the plugins that its caller may see.
+func TestTheProofIsKeptByPlugin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := newFakeSource()
+		source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+		source.connect("other-plugin", []string{"c2"}, resourceType("gadgets"))
+		source.onTypeActions = func(_ context.Context, route, _ string) error {
+			if route == "other-plugin/c2" {
+				return resourcev2.NewError("FORBIDDEN", "no")
+			}
+			return nil
+		}
+		b := New(Options{Source: source})
+		defer b.Close()
+		release := held(t, b)
+		defer release()
+
+		snapshot := b.Snapshot()
+		assert.Equal(t, Proof{Complete: true, Reading: false}, snapshot.ResourcesHost)
+		assert.Equal(t, map[string]Proof{"other-plugin": {Complete: false, Reading: false}}, snapshot.ResourcesByPlugin)
+		gate := make(chan struct{})
+		source.mu.Lock()
+		source.onTypes = func(context.Context, string) error { <-gate; return nil }
+		source.mu.Unlock()
+		b.Invalidate("other-plugin", "c2")
+		synctest.Wait()
+
+		assert.Equal(t, map[string]Proof{"other-plugin": {Complete: false, Reading: true}}, b.Snapshot().ResourcesByPlugin)
+		close(gate)
+		b.Wait()
+	})
+}

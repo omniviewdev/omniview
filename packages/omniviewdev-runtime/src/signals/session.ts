@@ -1,0 +1,553 @@
+/**
+ * The life of one signal session of the window, a watch or a live session, as `backend/pkg/signals/desktop/doc.go` sets it out. It is the one place that decides the order payloads are applied in, when they are acknowledged, what an end means and
+ * when a watch is made again; the hooks that read signals repeat none of it.
+ *
+ * A session is one attempt after another, never two at once: each takes a new id, subscribes to its topic, calls, applies what is sent in the order of its numbers once the call has answered, ends, and is released, and only then is the next made.
+ * A call is never cancelled: a cancellation rejects at once while the host may still make the session. An attempt is released when the host has been told to close it after its call had answered.
+ *
+ * The consumer is told that values are no longer to be shown before the host is called about it. A payload that cannot be read ends the session (cause `failed`), since a live frame says only what is new of the session's tables and what was lost
+ * of them cannot be said again; it is not opened again by itself. An attempt that may have lost a payload (a number that stays missing, an acknowledgement that the host does not take, the events connection that came back) ends too: a watch is
+ * then made again, and a live session says that it ended.
+ */
+
+import { Events } from '@wailsio/runtime';
+import { Ack, Close, Open, Watch } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
+import type { SessionSource } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/models';
+import { parseAppError } from '../errors/parseAppError';
+import type { AppError } from '../errors/types';
+import { onEventsReconnect } from '../eventsReconnect';
+import { decodeFrame, type SignalFrame, type SignalSource, type SignalSubject } from './frame';
+import { newSessionId, sweepSessions, topicOf } from './ids';
+
+const endCauses = ['completed', 'failed', 'closed', 'denied', 'restarted', 'reconfigured'] as const;
+
+/** Why a session ended: the host's word, and `failed` also for one whose payloads the window could not read. */
+export type EndCause = (typeof endCauses)[number];
+
+export type SessionState =
+  | { readonly status: 'opening' | 'open' }
+  /** Nothing more comes. For `denied` what was shown is to be dropped now; a watch that ended `restarted` or `reconfigured` is made again. */
+  | { readonly status: 'ended'; readonly cause: EndCause; readonly error?: AppError }
+  /** The call that opens the session failed. */
+  | { readonly status: 'failed'; readonly error: AppError };
+
+/** The entries of the subject and source tables that a live session has been told of and that are not retired. */
+export interface SessionTables {
+  readonly subjects: ReadonlyMap<number, SignalSubject>;
+  readonly sources: ReadonlyMap<number, SignalSource>;
+}
+
+/** A report of a live session. Its texts are the source's own and untrusted. */
+export interface SessionEvent {
+  readonly kind: string;
+  readonly source?: SessionSource;
+  readonly sourceId?: string;
+  readonly summary?: Readonly<Record<string, unknown>>;
+  readonly retired?: { readonly subjects: readonly number[]; readonly sources: readonly number[] };
+}
+
+/** A frame of no data has no field to say which pair it answers: `noData` names it. */
+export interface NoData {
+  readonly frame: number;
+  readonly subject: number;
+  readonly signal: number;
+}
+
+export type SessionPayload =
+  | { readonly seq: number; readonly type: 'answer'; readonly frames: readonly SignalFrame[]; readonly noData: readonly NoData[] }
+  /** `dropped` counts, by the number of its source or subject, the lines and events that the window lost. */
+  | { readonly seq: number; readonly type: 'rows'; readonly frames: readonly SignalFrame[]; readonly dropped: ReadonlyMap<number, number>; readonly tables: SessionTables }
+  | { readonly seq: number; readonly type: 'event'; readonly event: SessionEvent; readonly tables: SessionTables };
+
+export interface SessionOptions {
+  readonly kind: 'watch' | 'live';
+  /** The members of the request of `Watch` or `Open`, without the session and the transport. Asked at each attempt, so that a range of time is that of the attempt. */
+  readonly request: () => Readonly<Record<string, unknown>>;
+  readonly transport?: 'inline' | 'fetch';
+  readonly onPayload: (payload: SessionPayload) => void;
+  readonly onState: (state: SessionState) => void;
+  /** Runs `lost` once a missing number has been waited for long enough, unless the answered function is called first. */
+  readonly gapClock?: (lost: () => void) => () => void;
+}
+
+export interface Session {
+  /** Ends the session and leaves no listener, timer or fetch behind. */
+  readonly close: () => void;
+  /** Opens it again after it ended or failed, as soon as the last attempt is released. */
+  readonly refresh: () => void;
+}
+
+const ackEveryMs = 250;
+const firstWaitMs = 1000;
+const longestWaitMs = 30_000;
+const gapMs = 5000;
+// How often an acknowledgement of a live session is sent again before the session is given up.
+const ackRetries = 5;
+// The host holds no more than this unacknowledged.
+const maxWaiting = 256;
+// The bound of the tables of a session (`pkg/signals/stream_limits.go`).
+const maxTableEntries = 16_384;
+// The refusals that asking again cannot change. Any other can be that of a plugin which is starting again.
+const lastingRefusals: ReadonlySet<string> = new Set(['INVALID_REQUEST', 'UNSUPPORTED', 'RESOURCE_LIMIT']);
+
+interface Attempt {
+  /** Ends it without a word to the consumer. */
+  readonly end: () => void;
+  readonly isOver: () => boolean;
+  /** Answers, when it is over and the host holds nothing of it, whether the watch is to be made again by itself. */
+  readonly released: Promise<boolean>;
+}
+
+const unreadable = (): never => {
+  throw new Error('signals: a payload that the window cannot read');
+};
+const record = (value: unknown): Readonly<Record<string, unknown>> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Readonly<Record<string, unknown>>) : unreadable());
+const array = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : unreadable());
+
+/** A denial is acted on as it arrives, whatever its number and whether the call has answered. */
+const isDenial = ({ type, event }: Readonly<Record<string, unknown>>): boolean => {
+  const said = event as { readonly kind?: unknown; readonly cause?: unknown } | null | undefined;
+  return type === 'event' && said?.kind === 'ended' && said.cause === 'denied';
+};
+
+const after = (lost: () => void): (() => void) => {
+  const timer = setTimeout(lost, gapMs);
+  return () => {
+    clearTimeout(timer);
+  };
+};
+
+/** Closes a session until the host has taken it: any answer but success and NOT_FOUND leaves the session counted, and is tried again after a wait. A page that goes away leaves it to the sweep. */
+async function closeUntilGone(id: string): Promise<void> {
+  for (let waitMs = firstWaitMs; ; waitMs = Math.min(waitMs * 2, longestWaitMs)) {
+    try {
+      await Close(id);
+      return;
+    } catch (error) {
+      if (parseAppError(error).code === 'NOT_FOUND') {
+        return;
+      }
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, waitMs);
+    });
+  }
+}
+
+/** The payload that a fetch session holds. The key goes in the header and nowhere else. */
+async function fetchPayload(id: string, seq: number, key: string, signal: AbortSignal): Promise<unknown> {
+  const response = await fetch(`/_/signals/${id}/${String(seq)}`, { headers: { 'X-Omniview-Signals-Key': key }, cache: 'no-store', signal });
+  if (!response.ok) {
+    throw new Error('signals: a held payload was not given');
+  }
+
+  return response.json() as Promise<unknown>;
+}
+
+function startAttempt({ kind, request, transport, onPayload, onState, gapClock = after }: SessionOptions, retrying: boolean, gotAnswer: () => void): Attempt {
+  const id = newSessionId();
+  const over = new AbortController();
+  let call: Promise<{ key: string } | null> | undefined;
+  let settled = false;
+  let answered = false;
+  // An executor, not `Promise.withResolvers`: that is ES2024, and this package compiles against ES2020.
+  let giveKey: (key: string) => void = () => undefined;
+  const key = new Promise<string>((resolve) => {
+    giveKey = resolve;
+  });
+  let giveReleased: (again: Promise<boolean>) => void = () => undefined;
+  const released = new Promise<boolean>((resolve) => {
+    giveReleased = resolve;
+  });
+
+  const waiting = new Map<number, unknown>();
+  let next = 1;
+  let draining = false;
+  const subjects = new Map<number, SignalSubject>();
+  const sources = new Map<number, SignalSource>();
+  let taken = 0;
+  let acknowledged = 0;
+  let ackFailures = 0;
+  let ackTimer: ReturnType<typeof setTimeout> | undefined;
+  let forgetGap: (() => void) | undefined;
+  let off: () => void = () => undefined;
+  let offReconnect: () => void = () => undefined;
+
+  /** Tells the host that the session is over. A call that has not answered may still make it, so it is told again after the answer. NOT_FOUND says that there was none. */
+  const release = async (again: boolean): Promise<boolean> => {
+    if (call !== undefined) {
+      if (!settled) {
+        // Whatever this one says, the host is told again once the call has answered.
+        const first = Close(id).catch(() => undefined);
+        await call.then(() => undefined, () => undefined);
+        await first;
+      }
+
+      await closeUntilGone(id);
+    }
+
+    return again;
+  };
+
+  const noGap = (): void => {
+    forgetGap?.();
+    forgetGap = undefined;
+  };
+
+  const tell = (state: SessionState): void => {
+    try {
+      onState(state);
+    } catch {
+      console.error('A consumer of a signal session failed');
+      fail();
+    }
+  };
+
+  const end = (state?: SessionState, again = false): void => {
+    if (over.signal.aborted) {
+      return;
+    }
+
+    over.abort();
+    off();
+    offReconnect();
+    waiting.clear();
+    clearTimeout(ackTimer);
+    noGap();
+    if (state !== undefined) {
+      tell(state);
+    }
+
+    giveReleased(release(again));
+  };
+
+  function fail(): void {
+    end({ status: 'ended', cause: 'failed' });
+  }
+
+  const lost = (): void => {
+    end({ status: 'ended', cause: kind === 'watch' ? 'restarted' : 'failed' }, kind === 'watch');
+  };
+
+  const refused = (cause: unknown): void => {
+    const error = parseAppError(cause);
+    if (error.code === 'FORBIDDEN') {
+      end({ status: 'ended', cause: 'denied', error });
+    } else if (retrying && !lastingRefusals.has(error.code ?? '')) {
+      end({ status: 'ended', cause: 'restarted', error }, true);
+    } else {
+      end({ status: 'failed', error });
+    }
+  };
+
+  const acknowledge = (): void => {
+    if (ackTimer !== undefined || taken === acknowledged) {
+      return;
+    }
+
+    acknowledged = taken;
+    // A watch sends nothing more until this is taken. A live session stops too once it is owed its fill, so that no later number would cover this one: it is sent again, after a longer wait each time.
+    void Ack(id, taken).then(() => {
+      ackFailures = 0;
+    }, (error: unknown) => {
+      if (over.signal.aborted) {
+        return;
+      }
+
+      ackFailures += 1;
+      if (kind === 'watch' || ackFailures > ackRetries || parseAppError(error).code === 'NOT_FOUND') {
+        lost();
+        return;
+      }
+
+      clearTimeout(ackTimer);
+      ackTimer = setTimeout(() => {
+        ackTimer = undefined;
+        acknowledged = 0;
+        acknowledge();
+      }, Math.min(firstWaitMs * 2 ** (ackFailures - 1), longestWaitMs));
+    });
+    // An answer of a watch is one at a time and the next waits for this; the lines of a live session are acknowledged at most every 250 ms.
+    if (kind === 'live') {
+      ackTimer = setTimeout(() => {
+        ackTimer = undefined;
+        acknowledge();
+      }, ackEveryMs);
+    }
+  };
+
+  /** The frames of a payload, whose new table entries join the session's. */
+  const framesOf = (value: unknown): readonly SignalFrame[] => {
+    const frames = array(value).map(decodeFrame);
+    for (const { meta } of frames) {
+      for (const [n, subject] of meta.subjects) {
+        subjects.set(n, subject);
+      }
+
+      for (const [n, source] of meta.sources) {
+        sources.set(n, source);
+      }
+    }
+
+    return subjects.size <= maxTableEntries && sources.size <= maxTableEntries ? frames : unreadable();
+  };
+
+  const read = (body: Readonly<Record<string, unknown>>): SessionPayload => {
+    const tables = { subjects, sources };
+    if (body.seq !== next) {
+      return unreadable();
+    }
+
+    if (body.type === 'answer') {
+      return { seq: next, type: 'answer', frames: array(body.frames).map(decodeFrame), noData: array(body.noData) as readonly NoData[] };
+    }
+
+    if (body.type === 'rows') {
+      const dropped = new Map(Object.entries(body.dropped === undefined ? {} : record(body.dropped)).map(([n, count]) => [Number(n), Number(count)]));
+      return { seq: next, type: 'rows', frames: framesOf(body.frames), dropped, tables };
+    }
+
+    if (body.type !== 'event') {
+      return unreadable();
+    }
+
+    const event = record(body.event) as unknown as SessionEvent & { readonly cause?: EndCause };
+    if (event.kind === 'retired') {
+      array(event.retired?.subjects);
+      array(event.retired?.sources);
+    } else if (event.kind === 'ended' && !endCauses.includes(event.cause as EndCause)) {
+      return unreadable();
+    }
+
+    return { seq: next, type: 'event', event, tables };
+  };
+
+  const apply = (given: unknown): void => {
+    let payload: SessionPayload;
+    try {
+      payload = read(record(given));
+    } catch {
+      fail();
+      return;
+    }
+
+    if (payload.type === 'event' && payload.event.kind === 'ended') {
+      const { cause } = payload.event as SessionEvent & { readonly cause: EndCause };
+      end({ status: 'ended', cause }, kind === 'watch' && (cause === 'restarted' || cause === 'reconfigured'));
+      return;
+    }
+
+    if (payload.type === 'answer') {
+      gotAnswer();
+    }
+
+    try {
+      onPayload(payload);
+    } catch {
+      console.error('A consumer of a signal session failed');
+      fail();
+      return;
+    }
+
+    // What is retired goes after the consumer has heard of it, which may look it up to say what left.
+    if (payload.type === 'event' && payload.event.kind === 'retired') {
+      for (const n of payload.event.retired?.subjects ?? []) {
+        subjects.delete(n);
+      }
+
+      for (const n of payload.event.retired?.sources ?? []) {
+        sources.delete(n);
+      }
+    }
+
+    taken = payload.seq;
+    if (!over.signal.aborted) {
+      acknowledge();
+    }
+  };
+
+  /** A number that is not there while later ones wait is a lost payload, unless it comes soon. One that is being fetched is there. */
+  const watchGap = (): void => {
+    if (over.signal.aborted || !answered || waiting.size === 0 || waiting.has(next)) {
+      noGap();
+    } else {
+      forgetGap ??= gapClock(lost);
+    }
+  };
+
+  const drain = async (): Promise<void> => {
+    if (draining || !answered) {
+      return;
+    }
+
+    draining = true;
+    while (!over.signal.aborted && waiting.has(next)) {
+      let body = waiting.get(next);
+      if (body instanceof Promise) {
+        try {
+          body = await body;
+        } catch {
+          // The payload is gone: a watch is made again, and a live session cannot have what it held said again.
+          lost();
+          return;
+        }
+      }
+
+      if (!over.signal.aborted) {
+        waiting.delete(next);
+        noGap();
+        apply(body);
+        next += 1;
+      }
+    }
+
+    draining = false;
+    watchGap();
+  };
+
+  const take = (data: unknown): void => {
+    if (over.signal.aborted) {
+      return;
+    }
+
+    let body: Readonly<Record<string, unknown>>;
+    try {
+      body = record(JSON.parse(String(data)));
+    } catch {
+      fail();
+      return;
+    }
+
+    if (isDenial(body)) {
+      end({ status: 'ended', cause: 'denied' });
+      return;
+    }
+
+    const { seq } = body;
+    if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || waiting.size >= maxWaiting) {
+      fail();
+      return;
+    }
+
+    if (seq < next) {
+      return;
+    }
+
+    if (body.type === 'fetch') {
+      const held = key.then(async (given) => {
+        over.signal.throwIfAborted();
+        return fetchPayload(id, seq, given, over.signal);
+      });
+      // It is awaited in its turn, which a session that ends first never reaches.
+      held.catch(() => undefined);
+      waiting.set(seq, held);
+    } else {
+      waiting.set(seq, body);
+    }
+
+    void drain();
+    watchGap();
+  };
+
+  const run = async (): Promise<void> => {
+    await sweepSessions();
+    if (over.signal.aborted) {
+      return;
+    }
+
+    try {
+      const text = JSON.stringify({ ...request(), session: id, ...(transport === 'fetch' ? { transport } : {}) });
+      // Asking for the request is the caller's code, which may have closed the session.
+      if (over.signal.aborted) {
+        return;
+      }
+
+      call = kind === 'watch' ? Watch(text) : Open(text);
+      const opened = await call;
+      settled = true;
+      if (!over.signal.aborted) {
+        answered = true;
+        giveKey(opened?.key ?? '');
+        tell({ status: 'open' });
+        void drain();
+        watchGap();
+      }
+    } catch (error) {
+      settled = true;
+      refused(error);
+    }
+  };
+
+  off = Events.On(topicOf(id), ({ data }: { data: unknown }) => {
+    take(data);
+  });
+  offReconnect = onEventsReconnect(() => {
+    // The page's first connection is told here too. A live session that has been sent nothing has lost nothing that a later number would not show; a watch is made again either way, since a lost first answer has nothing behind it.
+    if (kind === 'watch' || taken > 0) {
+      lost();
+    }
+  });
+  tell({ status: 'opening' });
+  void run();
+
+  return { end: () => end(), isOver: () => over.signal.aborted, released };
+}
+
+export function openSession(options: SessionOptions): Session {
+  let closed = false;
+  let attempt: Attempt | undefined;
+  let waitMs = firstWaitMs;
+  // Set by `refresh`: the next attempt is not waited for.
+  let asked = false;
+  let wake: (() => void) | undefined;
+
+  /** Waits until `wake` is called, or for `ms` where it is given. */
+  const pause = async (ms: number | undefined): Promise<void> => new Promise((resolve) => {
+    const timer = ms === undefined ? undefined : setTimeout(() => wake?.(), ms);
+    wake = () => {
+      wake = undefined;
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+
+  const live = async (): Promise<void> => {
+    let retrying = false;
+    while (!closed) {
+      asked = false;
+      attempt = startAttempt(options, retrying, () => {
+        waitMs = firstWaitMs;
+      });
+      // The consumer is told of `opening` before the attempt is held here, and may close in answer.
+      if (closed) {
+        attempt.end();
+      }
+
+      retrying = await attempt.released;
+      if (!closed && !asked) {
+        await pause(retrying ? waitMs : undefined);
+        if (retrying && !asked) {
+          waitMs = Math.min(waitMs * 2, longestWaitMs);
+        }
+      }
+    }
+  };
+
+  void live();
+
+  return {
+    close: () => {
+      closed = true;
+      attempt?.end();
+      wake?.();
+    },
+    refresh: () => {
+      if (!closed && attempt?.isOver()) {
+        asked = true;
+        waitMs = firstWaitMs;
+        wake?.();
+      }
+    },
+  };
+}

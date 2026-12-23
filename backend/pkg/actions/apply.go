@@ -348,7 +348,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	write := applyWriteOf(plan, request)
 	var review applyReview
 	review.sent = write.diff(plan)
-	if refusal := cmp.Or(ownedRefusal(plan, request.Input), writeOnlyRefusal(plan, write), review.sent.refusal()); refusal != "" {
+	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, write.sent.Patch), review.sent.refusal()); refusal != "" {
 		return record, invalidApply(refusal)
 	}
 	// The question's place is held before the plugin is asked anything for it, and a page's apply can be withdrawn from here on.
@@ -595,7 +595,7 @@ func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationReques
 	var review applyReview
 	review.sent = write.diff(plan)
 	var blockers, warnings []string
-	for _, refusal := range []string{ownedRefusal(plan, request.Input), writeOnlyRefusal(plan, write), review.sent.refusal()} {
+	for _, refusal := range []string{ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, write.sent.Patch), review.sent.refusal()} {
 		if refusal != "" {
 			blockers = append(blockers, refusal)
 		}

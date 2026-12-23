@@ -680,8 +680,8 @@ func boundResourceTool(route ResourceRoute, binding ResourceBinding, label strin
 }
 
 func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string) ToolInfo {
-	properties := map[string]any{connectionIDArg: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: []string{route.Route.Connection}}}
-	required := []string{connectionIDArg}
+	properties := map[string]any{actions.MCPConnectionID: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: []string{route.Route.Connection}}}
+	required := []string{actions.MCPConnectionID}
 	if binding.Operation == "resource.ScopeValues" {
 		properties[resourceDimensionField] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: binding.Dimensions}
 		required = append(required, resourceDimensionField)

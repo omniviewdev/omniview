@@ -25,6 +25,8 @@ func hubAllowed() []string {
 		sdkPkg + "resource/v2",
 		// Only for credential.Origin: the hub compares a destination with a slot's pins by the SDK's own canonical spelling before it asks a person.
 		sdkPkg + "credential",
+		// Only for recipe.ReservedInput: the hub refuses a person's value that a filled recipe would read as one of its own words.
+		sdkPkg + "signals/promql/recipe",
 		backend + "access",
 		backend + "invocation",
 		backend + "telemetryutil",
