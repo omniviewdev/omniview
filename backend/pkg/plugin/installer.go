@@ -693,11 +693,13 @@ func (pm *pluginManager) installPluginArchive(
 			pm.emitter.Emit(EventInstallError, metadata)
 		}
 		if statePublished {
+			pm.forgetPluginSyncFailure(metadata.ID)
 			return metadata, err
 		}
 		return nil, err
 	}
 
+	pm.forgetPluginSyncFailure(metadata.ID)
 	return metadata, nil
 }
 
