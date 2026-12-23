@@ -98,6 +98,9 @@ func (c *controller) admitPresentations(ctx context.Context, pluginID string, ro
 		c.holdCatalogLocked(ctx, record, answer.window)
 	}
 	catalog = record.currentAnswer(connection, admission.read, catalog)
+	if answer != nil && record.served == "" {
+		record.served = catalog.Revision
+	}
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
 		declared := descriptor.Presentation

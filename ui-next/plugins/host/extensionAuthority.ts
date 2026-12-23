@@ -1133,6 +1133,57 @@ export class ExtensionAuthority {
     this.#slotWatchers.clear();
   }
 
+  /**
+   * A page is on screen, until what this answers is called: a menu of its owner's points takes no newcomer once it is open, so what its offers ask of the page's connection is asked from now.
+   */
+  showPage(owner: string, connection: string): () => void {
+    const page = [owner, connection] as const;
+    this.#pages.add(page);
+    this.#slotsChanged();
+    return () => {
+      this.#pages.delete(page);
+      this.#slotsChanged();
+    };
+  }
+
+  /** The connections whose catalog a placement or a page asks something of, as one text that is the same while they are: a line for each, which `setServed` answers. */
+  servedNeeds(): string {
+    const needs = new Set<string>();
+    for (const lease of this.#leases.values()) {
+      for (const need of this.#neededBy(lease.token.point, lease.outlet)) {
+        needs.add(need);
+      }
+    }
+
+    for (const [owner, connection] of this.#pages) {
+      for (const [point, published] of this.#points) {
+        if (published.source.row.id === owner && isPlacementOf('menu', published.point.info.declaration.placement)) {
+          for (const need of this.#neededBy(point, { owner, connection, context: undefined }, this.#snapshot(point))) {
+            needs.add(need);
+          }
+        }
+      }
+    }
+
+    return [...needs].join('\n');
+  }
+
+  /** What the catalog of one needed connection says; nothing when the connection has no catalog now, which takes every answer of it. */
+  setServed(key: string, catalog: Served | undefined): void {
+    const served = this.#served.get(key);
+    if (served?.catalog === catalog) {
+      return;
+    }
+
+    if (catalog) {
+      this.#served.set(key, { catalog, held: served?.held ?? new WeakMap() });
+    } else {
+      this.#served.delete(key);
+    }
+
+    this.#reanswer(lease => this.#neededBy(lease.token.point, lease.outlet).includes(key));
+  }
+
   #relinked(visit: Record<string, unknown>): void {
     this.#reanswer(lease => lease.outlet.visit === visit, this.#linkedListeners);
   }
@@ -1205,59 +1256,8 @@ export class ExtensionAuthority {
     };
   }
 
-  /**
-   * A page is on screen, until what this answers is called: a menu of its owner's points takes no newcomer once it is open, so what its offers ask of the page's connection is asked from now.
-   */
-  showPage(owner: string, connection: string): () => void {
-    const page = [owner, connection] as const;
-    this.#pages.add(page);
-    this.#slotsChanged();
-    return () => {
-      this.#pages.delete(page);
-      this.#slotsChanged();
-    };
-  }
-
-  /** The connections whose catalog a placement or a page asks something of, as one text that is the same while they are: a line for each, which `setServed` answers. */
-  servedNeeds(): string {
-    const needs = new Set<string>();
-    for (const lease of this.#leases.values()) {
-      for (const need of this.#neededBy(lease.token.point, lease.outlet)) {
-        needs.add(need);
-      }
-    }
-
-    for (const [owner, connection] of this.#pages) {
-      for (const [point, published] of this.#points) {
-        if (published.source.row.id === owner && isPlacementOf('menu', published.point.info.declaration.placement)) {
-          for (const need of this.#neededBy(point, { owner, connection, context: undefined }, this.#snapshot(point))) {
-            needs.add(need);
-          }
-        }
-      }
-    }
-
-    return [...needs].join('\n');
-  }
-
   #neededBy(point: string, at: Parameters<NonNullable<PreparedEdge['rules']>['neededBy']>[1], snapshot = this.#cache.get(point)): string[] {
     return (snapshot?.list ?? []).flatMap(row => row.peer.edge.rules?.neededBy(row.rule.when, at) ?? []);
-  }
-
-  /** What the catalog of one needed connection says; nothing when the connection has no catalog now, which takes every answer of it. */
-  setServed(key: string, catalog: Served | undefined): void {
-    const served = this.#served.get(key);
-    if (served?.catalog === catalog) {
-      return;
-    }
-
-    if (catalog) {
-      this.#served.set(key, { catalog, held: served?.held ?? new WeakMap() });
-    } else {
-      this.#served.delete(key);
-    }
-
-    this.#reanswer(lease => this.#neededBy(lease.token.point, lease.outlet).includes(key));
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {

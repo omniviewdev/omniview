@@ -48,6 +48,23 @@ describe('what a connection serves', () => {
     expect(drawn()).toEqual([]);
   });
 
+  it('takes no type of another provider for one it asks about, listed or unread', async () => {
+    const { authority, drawn } = await rig();
+    authority.setServed(C1, { provider: 'other', types: ['acme:widgets/Widget'], unread: ['*'] });
+    expect(drawn()).toEqual([]);
+  });
+
+  it('takes more than 64 unread selectors to say nothing of any type', async () => {
+    const { authority, drawn } = await rig();
+    const unread = (count: number) => Array.from({ length: count }, (_, i) => `acme:other${i}/*`);
+    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    expect(drawn()).toEqual(['tested/pulse']);
+    authority.setServed(C1, catalog([], unread(65)));
+    expect(drawn()).toEqual(['tested/pulse']);
+    authority.setServed(C1, catalog([], unread(64)));
+    expect(drawn()).toEqual([]);
+  });
+
   it('keeps what is drawn while the answer is not known, and draws nothing new then', async () => {
     const { authority, drawn } = await rig();
     authority.setServed(C1, catalog([], ['acme:widgets/*']));

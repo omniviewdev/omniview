@@ -50,11 +50,13 @@ describe('the catalogs that conditions ask about', () => {
 
     host.types = ['acme:cogs/Cog', 'acme:widgets/Widget'];
     host.revision = '2';
+
     const tell = () => {
       act(() => {
         host.told.get('resource/catalog/revision')!({ data: { pluginId: 'owner', connectionId: 'c1', revision: '2' } });
       });
     };
+
     tell();
     await waitFor(() => {
       expect(setServed).toHaveBeenLastCalledWith(key, { provider: 'acme', types: host.types, unread: [] });

@@ -1,5 +1,5 @@
 import { Browser, type Call } from '@omniviewdev/runtime/runtime';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalsOptions } from '../../shell';
@@ -117,6 +117,8 @@ vi.mock('./useInstalledPlugins', () => {
   return { useInstalledPlugins: () => ({ ...world.inventory, roleOwners }) };
 });
 
+vi.mock('./ServesFollowers', () => ({ default: () => <p>following catalogs</p> }));
+
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: Given) => {
     world.given.push(props);
@@ -194,6 +196,20 @@ it('gives the window the host’s policy for agents, from which it says what sav
     expect(drawn()).toBeDefined();
   });
   expect(drawn()?.agentAccess).toBe(hostAgentAccess);
+});
+
+it('follows the catalogs that placements ask of, from when one first asks', async () => {
+  render(<PluginHostScreen />);
+  await waitFor(() => {
+    expect(world.authority).toBeDefined();
+  });
+  expect(screen.queryByText('following catalogs')).toBeNull();
+  const authority = world.authority!;
+  vi.spyOn(authority, 'servedNeeds').mockReturnValue(JSON.stringify(['owner', 'c1']));
+  await act(async () => {
+    authority.showPage('owner', 'c1');
+  });
+  expect(await screen.findByText('following catalogs')).toBeTruthy();
 });
 
 it('draws the shell while background resource inventory cannot answer', async () => {
