@@ -118,6 +118,9 @@ type linkCall struct {
 	walk *access.LinkWalk
 	// widened says the link walk added recorded populations, not just live-only types.
 	widened bool
+	// historyCaps says that the history joins the recorded holders of the read, and caps them before the hub admits any of them: only then is a population that is added held to being
+	// read whole.
+	historyCaps bool
 	// indexed is the snapshot of the types that the index follows. A live-only type needs its own positive listing.
 	indexed map[access.Key][]links.TypeState
 	live    map[access.Key]map[string][]string
@@ -241,7 +244,7 @@ func (c *call) beginLinks(ctx context.Context, mode LinkMode, relationships []st
 		return
 	}
 	c.link = &linkCall{
-		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false,
+		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false, historyCaps: false,
 		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
 	}
 }
@@ -268,7 +271,7 @@ func (c *call) reachLinked(ctx context.Context) error {
 	l.only[access.HostKey()] = struct{}{}
 	request, _ := invocation.FromContext(ctx)
 	var keep func(access.Location) bool
-	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind || c.operation == OperationLinked {
+	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind || l.historyCaps {
 		keep = c.wholeReader(ctx)
 	}
 	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive, keep)
@@ -338,6 +341,11 @@ func (l *linkCall) current(key access.Key, typ string) bool {
 }
 
 func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref, keyEnd bool) (bool, error) {
+	return c.admitWithin(ctx, ref, keyEnd, c.link != nil)
+}
+
+// admitWithin is [call.admitEnd], with the host asked under the bound of the link walk on its connection, or with the call's own context.
+func (c *call) admitWithin(ctx context.Context, ref graphhistory.Ref, keyEnd, bounded bool) (bool, error) {
 	if _, known := c.located[ref]; known || ref == c.root {
 		return true, nil
 	}
@@ -352,7 +360,7 @@ func (c *call) admitEnd(ctx context.Context, ref graphhistory.Ref, keyEnd bool) 
 	if !keyEnd && !c.link.linkedOnly(key) {
 		return true, nil // A declared neighbour in the original reach keeps the ordinary admission in resourceOf.
 	}
-	if c.link == nil {
+	if !bounded {
 		// Population and unlinked reads admit before paging, as does a watch without a live index.
 		err = c.hub.admit(ctx, c.operation, location)
 	} else if !c.link.walk.Check(ctx, key, func(part context.Context) {

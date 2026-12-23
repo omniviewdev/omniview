@@ -283,11 +283,11 @@ func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, 
 			return none, err
 		}
 	}
-	out, err := w.linkedAnswer(ctx, roots)
+	out, rest, err := w.linkedAnswer(ctx, roots)
 	if err != nil {
 		return none, err
 	}
-	return graphquery.LiveLinked{Linked: out, Keys: w.rootKeys(roots)}, nil
+	return graphquery.LiveLinked{Linked: out, Keys: w.rootKeys(roots), Rest: rest}, nil
 }
 
 // rootKeys is what the walk read of the keys of the roots of a linked read, each by its place among them: the hub joins them with what the live index holds. A walk that was not asked for
@@ -316,8 +316,9 @@ func (w *liveWalk) expandLevel(ctx context.Context, front []liveNode, down, up b
 	return w.load(ctx)
 }
 
-func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.ResourceReference) (graphquery.Linked, error) {
+func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.ResourceReference) (graphquery.Linked, []graphquery.LiveRest, error) {
 	var out graphquery.Linked
+	var rest []graphquery.LiveRest
 	out.Roots = make([]graphquery.LinkedRoot, len(roots))
 	var cuts liveCauses
 	work := liveCountWork{reached: make(map[graphhistory.Ref]bool, len(roots)), steps: 0, cut: false}
@@ -338,8 +339,10 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 		}
 		slot.Found = true
 		root := refOf(roots[i].Address)
+		var uncounted []string
 		count, err := w.eachNeighbour(ctx, root, graphquery.MaxCount, &work, func(step liveStep, sign int) error {
 			if len(slot.Nodes) >= w.request.MaxNodes {
+				uncounted = w.nameUncounted(uncounted, len(slot.Nodes), step.far)
 				return nil
 			}
 			var node graphquery.Node
@@ -350,29 +353,54 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 			return w.needFacts(ctx, step.far)
 		})
 		if err != nil {
-			return graphquery.Linked{}, err
+			return graphquery.Linked{}, nil, err
+		}
+		if len(uncounted) > 0 {
+			rest = append(rest, graphquery.LiveRest{Node: i, AddressKeys: uncounted})
 		}
 		slot.Count = count
-		if count.AtLeast {
-			cuts |= liveCutScan
-		}
-		if count.N > len(slot.Nodes) {
-			cuts |= liveCutNodes
-		}
+		cuts |= listCuts(count, len(slot.Nodes))
 	}
 	if before != len(w.targets) {
 		if err := w.load(ctx); err != nil {
-			return graphquery.Linked{}, err
+			return graphquery.Linked{}, nil, err
 		}
 	}
 	out.Truncation, out.Coverage.Unread = cuts.truncation(), w.gaps()
 	if err := w.nameLinked(&out, listed); err != nil {
-		return graphquery.Linked{}, err
+		return graphquery.Linked{}, nil, err
 	}
 	if err := w.finish(ctx); err != nil {
-		return graphquery.Linked{}, err
+		return graphquery.Linked{}, nil, err
 	}
-	return out, nil
+	return out, rest, nil
+}
+
+// listCuts says which bounds cut the list of one root that lists so many of what it counted.
+func listCuts(count graphquery.Count, listed int) liveCauses {
+	var cuts liveCauses
+	if count.AtLeast {
+		cuts |= liveCutScan
+	}
+	if count.N > listed {
+		cuts |= liveCutNodes
+	}
+	return cuts
+}
+
+// nameUncounted adds to the neighbours of a root that the walk counted and did not list the address key of one more, as [liveWalk.nodeAnswer] names it, for a hub that joins keys: it tells
+// these apart from the far ends that it joins, by their identity and nothing more. One that nothing can name is left out, and the hub then knows the count only as a lower bound.
+func (w *liveWalk) nameUncounted(uncounted []string, listed int, ref graphhistory.Ref) []string {
+	if !w.request.Keys || listed+len(uncounted) >= graphquery.MaxLinkedPerRoot {
+		return uncounted
+	}
+	if observed := w.observed[ref]; observed != nil {
+		return append(uncounted, observed.key)
+	}
+	if named, found := w.nodeOf(ref); found {
+		return append(uncounted, named.key)
+	}
+	return uncounted
 }
 
 // Charge the encoded page and one root at a time. A batch can hold 5,000 projected nodes;

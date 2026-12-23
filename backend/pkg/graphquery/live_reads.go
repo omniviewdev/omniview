@@ -271,6 +271,7 @@ func (c *call) liveLinked(ctx context.Context, query *LinkedRequest) (Linked, er
 	}
 	var out Linked
 	var keys []LiveKeys
+	var rest []LiveRest
 	limit := cmp.Or(query.PerRoot, DefaultLinkedPerRoot)
 	c.beginLinks(ctx, query.Links, query.Relationships)
 	if len(admitted) > 0 {
@@ -278,15 +279,13 @@ func (c *call) liveLinked(ctx context.Context, query *LinkedRequest) (Linked, er
 		target.Reference = &admitted[0]
 		request := c.liveRequest(target, query.Relationships)
 		request.Up, request.Down, request.Attributes, request.MaxNodes = 1, 1, query.Attributes, limit
-		// What a key joins a root to is listed after what the walk lists, and is told apart from it: the walk then lists as many as it can.
-		if c.link != nil {
-			request.MaxNodes, request.Keys = MaxLinkedPerRoot, true
-		}
+		// What a key joins a root to is listed after what the walk lists, and is told apart from all that the walk counted, which it names without listing more.
+		request.Keys = c.link != nil
 		walked, err := c.hub.live.Linked(ctx, request, admitted, query.Types)
 		if err != nil {
 			return Linked{}, c.liveWords(ctx, err)
 		}
-		out, keys = walked.Linked, walked.Keys
+		out, keys, rest = walked.Linked, walked.Keys, walked.Rest
 		if len(out.Roots) != len(admitted) {
 			return Linked{}, brokenLive()
 		}
@@ -308,7 +307,7 @@ func (c *call) liveLinked(ctx context.Context, query *LinkedRequest) (Linked, er
 	// The port saw neither the slots restored here nor the handles added by shown.
 	out.Page, out.Roots = page, answers
 	if c.link != nil {
-		walked := liveJoin{roots: admitted, positions: positions, keys: keys, types: query.Types, limit: limit}
+		walked := liveJoin{roots: admitted, positions: positions, keys: keys, rest: rest, types: query.Types, limit: limit}
 		if err = c.completeLive(ctx, &walked, &out); err != nil {
 			return Linked{}, c.words(ctx, err)
 		}

@@ -58,6 +58,17 @@ type LiveLinked struct {
 	Linked
 	// Keys are the keys of the roots that the walk read them of, when the request asked for them ([LiveRequest.Keys]): [LiveKeys.Node] is the position of the root among the ones the walk was given.
 	Keys []LiveKeys
+	// Rest names the neighbours of the roots that the walk counted and did not list, when the request asked for keys: the hub lists what keys join a root to after what the walk listed, and
+	// counts a resource once.
+	Rest []LiveRest
+}
+
+// LiveRest names, by their address keys, neighbours of one root that a live walk of a linked read counted and did not list, at most [MaxLinkedPerRoot] with the ones it listed. They are
+// bare identities: nothing of them is named, projected or told.
+type LiveRest struct {
+	// Node is the position of the root among the ones the walk was given.
+	Node        int
+	AddressKeys []string
 }
 
 // LiveNeighbourhood is what a live walk found. Its nodes and its edges are the model of the hub, and its edges carry no origin: the hub marks them as live.

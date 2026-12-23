@@ -133,10 +133,15 @@ type worldLive struct {
 	w *hubWorld
 	// declared are the resources that the walk of a linked read finds that a resource declares a relationship to, by the resource.
 	declared map[string][]string
+	// asked is what the walk of the last linked read was asked for, when the test keeps it.
+	asked *LiveRequest
 }
 
 func (l worldLive) Linked(_ context.Context, request LiveRequest, roots []resourcev2.ResourceReference, _ []string) (LiveLinked, error) {
-	out := LiveLinked{Linked: Linked{Roots: make([]LinkedRoot, len(roots))}, Keys: nil}
+	if l.asked != nil {
+		*l.asked = request
+	}
+	out := LiveLinked{Linked: Linked{Roots: make([]LinkedRoot, len(roots))}, Keys: nil, Rest: nil}
 	for i := range roots {
 		r := l.w.byName(roots[i].Address.Type, roots[i].Address.ID)
 		slot := LinkedRoot{Found: true, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}
@@ -148,6 +153,9 @@ func (l worldLive) Linked(_ context.Context, request LiveRequest, roots []resour
 			}
 			slot.Count.N++
 			if len(slot.Nodes) == request.MaxNodes {
+				if request.Keys {
+					out.Rest = uncounted(out.Rest, i, key)
+				}
 				continue
 			}
 			slot.Nodes = append(slot.Nodes, Node{
@@ -162,6 +170,15 @@ func (l worldLive) Linked(_ context.Context, request LiveRequest, roots []resour
 		}
 	}
 	return out, nil
+}
+
+// uncounted names one more neighbour of a root that the walk counted and did not list.
+func uncounted(rest []LiveRest, node int, key string) []LiveRest {
+	if len(rest) == 0 || rest[len(rest)-1].Node != node {
+		rest = append(rest, LiveRest{Node: node, AddressKeys: nil})
+	}
+	rest[len(rest)-1].AddressKeys = append(rest[len(rest)-1].AddressKeys, key)
+	return rest
 }
 
 func (l worldLive) Neighbourhood(_ context.Context, request LiveRequest) (LiveNeighbourhood, error) {

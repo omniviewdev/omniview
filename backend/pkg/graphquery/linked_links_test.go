@@ -208,8 +208,11 @@ func TestTheRecordedHoldersOfAReferenceTakeThePlacesOfTheCapBeforeTheLiveOnes(t 
 		got := w.windowLinked(LinkedRequest{PerRoot: limit}, "gadget")
 		assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference, AtLeast: false}, got.Roots[0].Count, "limit %d", limit)
 		assert.NotContains(t, listedNames(got.Roots[0]), "live")
-		assert.NotContains(t, got.Truncation.Causes, CauseFanOut, "the cap counts holders that the hub cannot check")
+		assert.Contains(t, got.Truncation.Causes, CauseFanOut, "a live holder that the caller reads was left out, limit %d", limit)
 	}
+	// What the cap left out of the recorded holders is the history's to tell, and counts holders that the hub cannot check.
+	recorded := serialWorld(t, nil, resources[:len(resources)-1]...).windowLinked(LinkedRequest{PerRoot: MaxLinkedPerRoot}, "gadget")
+	assert.False(t, recorded.Truncation.Truncated)
 }
 
 func TestALiveEndOfATypeThatWasNotAskedForIsNeitherListedNorCounted(t *testing.T) {

@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -45,12 +46,13 @@ func (c *call) linkCoverage(coverage *Coverage, atNow, seam bool) {
 			coverage.Skipped = append(coverage.Skipped, Skipped{Plugin: key.Plugin, Connection: key.Connection, Reason: SkipNotObserved})
 			continue
 		}
-		if len(l.indexed[key]) == 0 || (connection.Reason != access.Reads && connection.Reason != access.NeverRecorded) {
+		if connection.Reason != access.Reads && connection.Reason != access.NeverRecorded {
 			continue
 		}
 		held := l.src.Indexing(key.Plugin, key.Connection, c.person && atNow && l.used[key])
-		for i := range held.Types {
-			if c.tell(coverage, atNow, key, &held.Types[i], now) {
+		types := asJoined(l.indexed[key], held.Types)
+		for i := range types {
+			if c.tell(coverage, atNow, key, &types[i], now) {
 				total++
 			}
 		}
@@ -58,6 +60,29 @@ func (c *call) linkCoverage(coverage *Coverage, atNow, seam bool) {
 	if total > MaxUnobserved {
 		coverage.IndexingTotal = total
 	}
+}
+
+// asJoined is what the join of an answer knew of each type of a connection: a type that the index knew less of when the read began its join than it does now is told as it was then, and one
+// that it did not know at all as being listed. A listing that ends while the read is under way was joined by nothing.
+func asJoined(then, now []links.TypeState) []links.TypeState {
+	types := slices.Clone(now)
+	for i := range types {
+		k := slices.IndexFunc(then, func(state links.TypeState) bool { return state.Type == types[i].Type })
+		switch {
+		case k < 0:
+			if types[i].Phase == links.Indexed {
+				types[i].Phase = links.Listing
+			}
+		case then[k].Phase != links.Indexed:
+			types[i] = then[k]
+		}
+	}
+	for _, state := range then {
+		if !slices.ContainsFunc(now, func(held links.TypeState) bool { return held.Type == state.Type }) {
+			types = append(types, state)
+		}
+	}
+	return types
 }
 
 // tell reports only types that the reach observes or the host explicitly follows for keys alone.

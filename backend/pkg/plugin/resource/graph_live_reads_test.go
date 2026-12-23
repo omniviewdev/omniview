@@ -484,6 +484,40 @@ func TestGraphLiveLinkedChargesStepsBeforeRelationshipFiltering(t *testing.T) {
 	assert.Contains(t, out.Truncation.Causes, graphquery.CauseScan)
 }
 
+// A hub that joins keys lists what a key joins a root to after what the walk listed, and counts a resource once: the walk names the neighbours it counted and did not list, and no more of them.
+func TestGraphLiveLinkedNamesTheNeighboursItCountedAndDidNotListOnlyToAHubThatJoinsKeys(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.list(t, "owners", 2)
+	set.listRows(t, "children", 1, func(open scriptedSourceOpen, _ string, _ int) resourcev2.SourceObservation {
+		return ingestObservation(open, "child", "uid", map[string]resourcev2.Value{
+			"parent": parityList(parityString("member-00000"), parityString("member-00001")),
+		}, nil)
+	})
+	child := set.target(set.workers, "child")
+	read := func(keys bool) graphquery.LiveLinked {
+		out, err := NewGraphLive(set.ctrl, nil).Linked(set.context(t, graphquery.OperationLinked), graphquery.LiveRequest{
+			Operation: graphquery.OperationLinked, Target: child, Up: 1, Down: 1, MaxNodes: 1, Keys: keys,
+		}, []resourcev2.ResourceReference{*child.Reference}, []string{"owners"})
+		require.NoError(t, err)
+		return out
+	}
+
+	got := read(true)
+	require.Len(t, got.Roots[0].Nodes, 1)
+	require.Len(t, got.Rest, 1)
+	assert.Equal(t, 0, got.Rest[0].Node)
+	require.Len(t, got.Rest[0].AddressKeys, 1)
+	listed := got.Roots[0].Nodes[0].Resource
+	assert.Contains(t, listed.AddressKey, "member-00000")
+	// The one that was not listed is named by the address key that it would be listed by.
+	other := listed.Reference.Address
+	other.ID = "member-00001"
+	want, err := resourcev2.AddressKey(other)
+	require.NoError(t, err)
+	assert.Equal(t, []string{want}, got.Rest[0].AddressKeys)
+	assert.Empty(t, read(false).Rest)
+}
+
 func TestGraphLiveLinkedRechecksUnlistedContributors(t *testing.T) {
 	set := liveTestSources(t, false)
 	set.list(t, "owners", 2)
