@@ -112,7 +112,7 @@ func (s *Service) Catalog(ctx context.Context, request string) (*CatalogAnswer, 
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := s.config.Hub.Catalog(ctx, caller, hub.CatalogRequest{Subject: subjects[0], Current: current, Window: nil})
+	catalog, err := s.config.Hub.Catalog(ctx, caller, hub.CatalogRequest{Subject: subjects[0], Current: current, Window: nil, Live: false})
 	if err != nil {
 		return nil, appError(err)
 	}

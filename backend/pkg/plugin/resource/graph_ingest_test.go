@@ -630,7 +630,7 @@ func ingestDimensions(names []string) []resourcev2.Dimension {
 }
 
 // open waits for the session of a type to be opened, and returns it.
-func (r *ingestRig) open(t *testing.T, typ string) scriptedSourceOpen {
+func (r *ingestRig) open(t testing.TB, typ string) scriptedSourceOpen {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {

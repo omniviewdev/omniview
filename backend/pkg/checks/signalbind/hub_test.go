@@ -223,3 +223,26 @@ func TestTwoSickConnectionsStopNoOther(t *testing.T) {
 		w.wantValue(c, "a", reads[0], 0.5)
 	})
 }
+
+// Of two claims of one events signal the hub opens the one that is live, which a catalog need not select.
+func TestAnEventsSignalIsFollowedByTheClaimThatIsLive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const other = "source-plugin"
+		claim := func(source signals.Source, name string, live bool) signals.Descriptor {
+			d := offered(source, name, signals.KindEvents, "", 0)
+			d.ID, d.Stream = happened, live
+			d.Applies.Connection = true
+			return d
+		}
+		polled := scripted(claim(hubtest.Source(plugin), "polled", false))
+		streaming := hubtest.NewStreamFake()
+		streaming.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{claim(hubtest.Source(other), "watched", true)}})
+		extra := []access.Key{{Plugin: other, Connection: "watcher"}}
+		w := worldOver(t, hubOver(t, hubtest.Providers{plugin: polled, other: streaming}, extra, "one"))
+		c := w.connect("one", []checks.Read{seen(quarter, nil, nil)}, "a")
+		pass(5 * time.Second)
+		if n := len(streaming.Sessions()); n != 1 {
+			t.Fatalf("%d sessions of the live claim, sources %v", n, w.reasons(c))
+		}
+	})
+}

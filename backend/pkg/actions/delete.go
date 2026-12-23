@@ -132,6 +132,8 @@ type DeleteEvidence struct {
 	// DependentCounts is what the graph counted of what depends on the target, as the person who deletes it can read it. It is the graph's count and Dependents is the exact list that the
 	// provider and the host's ownership walk could verify: the list names at most a few members and the count says how many there are of each type.
 	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
+	// LinkedEvidence is the resources that keys link to the target, as the person who deletes it can read them. It is absent where all of them were read and there is none.
+	LinkedEvidence *access.LinkedEvidence `json:"linkedEvidence,omitempty"`
 }
 
 // NativeDeletePlan is assembled by the resource controller, not decoded from a

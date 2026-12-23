@@ -182,11 +182,13 @@ func (h *Hub) open(ctx context.Context, caller invocation.Principal, request Liv
 	return h.start(ctx, sessionCtx, l, streamer, ask)
 }
 
+// streams says that a claim serves its signal live.
+func streams(desc *signals.Descriptor) bool {
+	return desc.Stream && (desc.Kind == signals.KindLogs || desc.Kind == signals.KindEvents)
+}
+
 // liveSource is the claim that serves the signal of the origin live.
 func (h *Hub) liveSource(r *reader, origin signals.QuerySubject, signal string) (candidate, error) {
-	streams := func(desc *signals.Descriptor) bool {
-		return desc.Stream && (desc.Kind == signals.KindLogs || desc.Kind == signals.KindEvents)
-	}
 	chosen, found, failure := h.claimFor(r, origin, signal, streams)
 	switch {
 	case !found && failure != "":
