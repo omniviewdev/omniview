@@ -599,7 +599,8 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       finish('failed', {
         stage: state.error === undefined ? 'session' : 'create',
         ...ENDED_BECAUSE[state.cause],
-        ...(state.error === undefined ? {} : { error: state.error }),
+        // A call that was refused says why itself; the words for a session that ended are not true of one that never began.
+        ...(state.error === undefined ? {} : { message: state.error.detail || state.error.title, error: state.error }),
       });
     }
   };

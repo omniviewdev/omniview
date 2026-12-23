@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
@@ -125,6 +125,13 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   useLayoutEffect(() => {
     model.setWrap(wrap);
   }, [model, wrap]);
+  // A view that was hidden heard nothing of its feed. Layout effects run again when it is shown: what may no longer be shown goes, and is drawn gone, before anything is painted.
+  const [, redraw] = useReducer((turn: number) => turn + 1, 0);
+  useLayoutEffect(() => {
+    if (model.checkRevoked()) {
+      redraw();
+    }
+  }, [model]);
   useEffect(() => {
     model.attach();
     return () => {

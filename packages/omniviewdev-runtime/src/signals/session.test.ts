@@ -737,6 +737,28 @@ describe('what a session acknowledges', () => {
 });
 
 describe('a live session', () => {
+  const report = (seq: number, event: Record<string, unknown>) => ({ seq, type: 'event', event });
+
+  it('keeps the last report of every source and the last summary of what came before the answer, however many it replaced', async () => {
+    const { payloads } = await opened({ kind: 'live' });
+    await emit(report(1, { kind: 'summary', summary: { streaming: 5 } }));
+    for (const [index, id] of ['a', 'b', 'c', 'd', 'e'].entries()) {
+      await emit(report(2 + index, { kind: 'source', source: { id } }));
+    }
+    for (let seq = 7; seq <= 121; seq += 1) {
+      await emit(report(seq, { kind: 'source', source: { id: 'busy', state: String(seq) } }));
+    }
+    await answerCall();
+
+    const events = payloads.flatMap((payload) => (payload.type === 'event' ? [payload.event] : []));
+    const said = events.flatMap((event) => (event.kind === 'source' ? [event.source as unknown as { id: string; state?: string }] : []));
+    expect(events.filter((event) => event.kind === 'summary')).toHaveLength(1);
+    expect([...new Set(said.map((source) => source.id))]).toEqual(['a', 'b', 'c', 'd', 'e', 'busy']);
+    expect(said.at(-1)?.state).toBe('121');
+    // Only what is over the bound is let go of.
+    expect(events.filter((event) => event.kind === 'source' || event.kind === 'summary')).toHaveLength(100);
+  });
+
   it('is never opened again by itself', async () => {
     const { states } = await opened({ kind: 'live' });
     await answerCall();

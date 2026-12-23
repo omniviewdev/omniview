@@ -10,7 +10,11 @@ export type PushLogFeedOptions = {
   readonly state?: LogFeedState | undefined;
 };
 
-/** A feed the producer drives: what the view reads, and the three things only a producer does. */
+/**
+ * A feed the producer drives: what the view reads, and the three things only a producer does.
+ *
+ * It never says `revoked` (`LogFeedSnapshot.revoked`): what was pushed stays readable until the view is given another feed. A producer whose readers can lose access writes its own `LogFeed`.
+ */
 export type PushLogFeed = LogFeed & {
   /** Holds lines the producer has, oldest first. One wake-up for the batch, however many lines it holds, and none while the reader has not read what the last one woke it for. */
   readonly push: (lines: readonly LogFeedLine[]) => void;

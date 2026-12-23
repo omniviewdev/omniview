@@ -99,8 +99,6 @@ const maxWaiting = 256;
 const maxEarlyRows = 10_000;
 const maxEarlyText = 8 * 1024 * 1024;
 const maxEarlyReports = 100;
-// The reports that a later one of the same session says again, and so may be let go of.
-const supersededReports: ReadonlySet<unknown> = new Set(['source', 'summary']);
 // The bound of the tables of a session (`pkg/signals/stream_limits.go`).
 const maxTableEntries = 16_384;
 // The refusals that asking again cannot change. Any other can be that of a plugin which is starting again.
@@ -153,7 +151,20 @@ function withoutRows(body: Body): Body {
   return { ...body, frames, dropped: Object.fromEntries(dropped) };
 }
 
-/** Holds what waits for the answer within its bounds, letting go of the oldest first. `sizes` are the characters of each, by its number. */
+/** What a later report says again: the summary, or the state of one source. Undefined for a report that no later one replaces. */
+function saidAgainBy(body: Body): string | undefined {
+  const event = body.event as { readonly kind?: unknown; readonly source?: { readonly id?: unknown } } | null | undefined;
+  if (event?.kind === 'summary') {
+    return 'summary';
+  }
+
+  return event?.kind === 'source' ? `source ${String(event.source?.id)}` : undefined;
+}
+
+/**
+ * Holds what waits for the answer within its bounds, letting go of the oldest first and of no more than is over. A report goes only when a later one says it again, and the newest payload of rows stays whole, whatever it holds.
+ * `sizes` are the characters of each, by its number.
+ */
 function boundEarly(waiting: Map<number, unknown>, sizes: Map<number, number>): void {
   let rows = 0;
   let text = 0;
@@ -168,17 +179,34 @@ function boundEarly(waiting: Map<number, unknown>, sizes: Map<number, number>): 
     const count = body.type === 'rows' && Array.isArray(body.frames) ? body.frames.reduce((sum: number, frame) => sum + rowsOf(frame), 0) : 0;
     rows += count;
     text += sizes.get(seq) ?? 0;
-    reports += body.type === 'event' ? 1 : 0;
+    // One that was let go of is not held, and is counted no more.
+    reports += body.type === 'event' && (body.event as { readonly kind?: unknown } | null)?.kind !== 'superseded' ? 1 : 0;
     held.push([seq, body, count]);
   }
 
-  for (const [seq, body, count] of held.sort(([a], [b]) => a - b)) {
-    if (count > 0 && (rows > maxEarlyRows || text > maxEarlyText)) {
+  held.sort(([a], [b]) => a - b);
+  const newestRows = held.findLast(([, , count]) => count > 0)?.[0];
+  const saidLater = new Set<string>();
+  const replaced = new Set<number>();
+  for (let at = held.length - 1; at >= 0; at -= 1) {
+    const [seq, body] = held[at]!;
+    const key = body.type === 'event' ? saidAgainBy(body) : undefined;
+    if (key !== undefined) {
+      if (saidLater.has(key)) {
+        replaced.add(seq);
+      }
+
+      saidLater.add(key);
+    }
+  }
+
+  for (const [seq, body, count] of held) {
+    if (count > 0 && seq !== newestRows && (rows > maxEarlyRows || text > maxEarlyText)) {
       rows -= count;
       text -= sizes.get(seq) ?? 0;
       sizes.delete(seq);
       waiting.set(seq, withoutRows(body));
-    } else if (reports > maxEarlyReports && body.type === 'event' && supersededReports.has((body.event as { readonly kind?: unknown } | null)?.kind)) {
+    } else if (reports > maxEarlyReports && replaced.has(seq)) {
       reports -= 1;
       // Its number stays, so that nothing looks lost: a report of no kind says nothing.
       waiting.set(seq, { seq, type: 'event', event: { kind: 'superseded' } });

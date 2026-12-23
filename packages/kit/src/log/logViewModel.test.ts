@@ -2803,6 +2803,32 @@ describe('a feed that says what it gave may no longer be shown', () => {
     expect(model.getSnapshot().count).toBe(0);
   });
 
+  it('takes them from rows handed out before the view stopped reading, when they are next read', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    const rows = model.rows()!;
+    model.detach();
+
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    expect(rows.text(0, rows.length)).toBe('');
+    expect(rows.read(0, rows.length)).toEqual([]);
+    expect(rows.revoked()).toBe(true);
+  });
+
+  it('has nothing of them to draw from the moment the view reads again', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    model.detach();
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    model.attach();
+
+    expect(model.getSnapshot().count).toBe(0);
+  });
+
   it('takes them from a view that reads no more, as soon as it is asked for any of them', () => {
     const { frames, feed, model } = setup();
     feed.push(['a secret']);

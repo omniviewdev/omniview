@@ -346,6 +346,27 @@ describe('openSignalLogs', () => {
     expect(session.getSnapshot().dimensions).toBeUndefined();
   });
 
+  it('keeps the newest lines that came before the answer, though one payload holds more than the bound', async () => {
+    const { session, rows, answer } = await open();
+    await rows([frame([{ n: 1, text: 'old' }], [{ n: 1, id: 'main' }])]);
+    // Two frames: a frame holds 10,000 rows at most.
+    const half = frame(Array.from({ length: 6000 }, (_, at) => ({ n: 1, text: `line ${String(at)}` })));
+    await rows([half, half]);
+    await answer();
+
+    expect(session.stats().received).toBe(12_001);
+    expect(session.stats().held).toBeGreaterThan(0);
+    expect(session.read(1).held).toBeGreaterThan(0);
+  });
+
+  it('says why the host refused to open it, in the host\'s words', async () => {
+    const { session, opened } = await open();
+    opened.reject(new Error(JSON.stringify({ type: 'omniview:resource/refused', title: 'Refused', status: 403, detail: 'You may not read the logs of this connection.', code: 'FORBIDDEN' })));
+    await settle();
+
+    expect(session.getSnapshot().cause).toMatchObject({ stage: 'create', message: 'You may not read the logs of this connection.', failureClass: 'FORBIDDEN' });
+  });
+
   it('says for good that what it gave may no longer be shown, when access ends', async () => {
     const { session, rows, event, answer } = await open();
     await answer();
