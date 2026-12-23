@@ -186,7 +186,9 @@ func (w *readWalk) secretOn(value resourcev2.Value, path []string, own string) b
 		return w.secretWhole(value, 0)
 	}
 	segment, rest := path[0], path[1:]
-	if w.looked++; w.looked > maxReadNodes || w.namedBeside(value, "", isValueName(segment)) || w.listsAName(value.List) {
+	// A key that the walk cannot name may be the value of the object.
+	valueRead := isValueName(segment) || segment == eval.EveryElement && holdsValueName(value)
+	if w.looked++; w.looked > maxReadNodes || w.namedBeside(value, "", valueRead) || w.listsAName(value.List) {
 		return true
 	}
 	if segment != eval.EveryElement {
@@ -313,8 +315,9 @@ const maxPairMembers = 3
 
 // namedBeside says an object holds a member that tells its other members are a secret, as {name, value}, {Key, Value}
 // and {ParameterKey, ParameterValue} pairs do. Only a small object, or one of which a value is read (valueRead), is
-// such a pair: the fields of an ordinary object beside the name of a secret store are none. The member called but is
-// not asked.
+// such a pair: the fields of an ordinary object beside the name of a secret store are none. Where a value is read, any
+// word beside it that names a secret tells it, whatever the member is called, as in {header, value}. The member called
+// but is not asked.
 func (w *readWalk) namedBeside(value resourcev2.Value, but string, valueRead bool) bool {
 	if len(value.Map) > maxPairMembers && !valueRead {
 		return false
@@ -323,8 +326,9 @@ func (w *readWalk) namedBeside(value resourcev2.Value, but string, valueRead boo
 		if member.Kind != valueKindString || name == but && but != "" {
 			continue
 		}
-		if (endsFold(name, "name") || endsFold(name, "key") || endsFold(name, "type")) &&
-			(w.past(member.String) || agentout.CredentialKey(member.String)) {
+		tells := endsFold(name, "name") || endsFold(name, "key") || endsFold(name, "type") ||
+			valueRead && !isValueName(name) && !strings.ContainsFunc(member.String, unicode.IsSpace)
+		if tells && (w.past(member.String) || agentout.CredentialKey(member.String)) {
 			return true
 		}
 	}
@@ -334,15 +338,15 @@ func (w *readWalk) namedBeside(value resourcev2.Value, but string, valueRead boo
 // isValueName says a member is called as the value of a pair is.
 func isValueName(name string) bool {
 	return slices.ContainsFunc(
-		[]string{"value", "valueFrom", "data", "content", "default", "current", "text", "string", "literal", "secret"},
+		[]string{
+			"value", "values", "valueFrom", "val", "data", "content", "contents", "default", "current", "text", "string",
+			"literal", "secret", "payload", "body",
+		},
 		func(word string) bool { return endsFold(name, word) })
 }
 
 // holdsValueName says an object that is read whole has a member that is called as the value of a pair is.
 func holdsValueName(value resourcev2.Value) bool {
-	if len(value.Map) <= maxPairMembers {
-		return false
-	}
 	for name := range value.Map {
 		if isValueName(name) {
 			return true

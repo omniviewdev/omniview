@@ -323,6 +323,41 @@ func TestAValueOfALargeObjectStandsBesideItsName(t *testing.T) {
 	}
 }
 
+// A key that the walk cannot name may be the value of the object.
+func TestAComputedKeyMayReadTheValueOfALargeObject(t *testing.T) {
+	for _, param := range []string{
+		"self.body.spec.entry[self.body.spec.which]",
+		"self.body.spec.entry.map(k, self.body.spec.entry[k])[0]",
+	} {
+		requireForbidden(t, boundWith(t, param, specBody(map[string]resourcev2.Value{
+			"which": readString("value"),
+			"entry": members(map[string]resourcev2.Value{
+				"name": readString("DB_PASSWORD"), "value": readString(readCanary), "a": readString("1"), "b": readString("2"),
+			}),
+		}), nil))
+	}
+}
+
+func TestAValueIsGuardedByAnyWordBesideItThatNamesASecret(t *testing.T) {
+	entry := func(beside, name, member string) resourcev2.Value {
+		return members(map[string]resourcev2.Value{"entry": members(map[string]resourcev2.Value{
+			beside: readString(name), member: readString(readCanary), "a": readString("1"), "b": readString("2"),
+		})})
+	}
+	for _, member := range []string{"values", "contents", "val", "payload", "body"} {
+		assert.True(t, bodyReading(entry("name", "DB_PASSWORD", member), []string{"entry", member}), member)
+	}
+	for beside, name := range map[string]string{"header": "Authorization", "id": "DB_PASSWORD"} {
+		assert.True(t, bodyReading(entry(beside, name, "value"), []string{"entry", "value"}), beside)
+		assert.True(t, bodyReading(entry(beside, name, "value"), []string{"entry"}), "%s read whole", beside)
+		small := members(map[string]resourcev2.Value{"entry": members(map[string]resourcev2.Value{
+			beside: readString(name), "value": readString(readCanary),
+		})})
+		assert.True(t, bodyReading(small, []string{"entry", "value"}), "%s of a small object", beside)
+		assert.False(t, bodyReading(entry(beside, name, "value"), []string{"entry", "a"}), "%s, another member", beside)
+	}
+}
+
 // Every rule that withholds has a case that only it decides.
 func TestEachRuleWithholdsOnItsOwn(t *testing.T) {
 	read := func(value resourcev2.Value) bool {
