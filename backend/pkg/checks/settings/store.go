@@ -216,7 +216,8 @@ func (s *Store) SetCheck(plugin, connection, id string, choice Check) error {
 			delete(d.Checks, id)
 			return
 		}
-		d.Checks[id] = choice
+		// Each document it is applied to gets its own: For hands documents out.
+		d.Checks[id] = choice.clone()
 	})
 	r.narrows = choice.Enabled != nil && !*choice.Enabled
 	if !removes {

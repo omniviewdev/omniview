@@ -164,14 +164,21 @@ func (d Document) encode() (string, error) {
 	for _, s := range d.Suppressions {
 		out.Suppressions = append(out.Suppressions, stored(s))
 	}
-	var text bytes.Buffer
-	encoder := json.NewEncoder(&text)
-	// What is not escaped takes no more room than it was given.
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(out); err != nil || text.Len() > MaxDocumentBytes {
+	text, err := written(out)
+	if err != nil || len(text) > MaxDocumentBytes {
 		return "", ErrInvalid
 	}
-	return text.String(), nil
+	return string(text), nil
+}
+
+// written is the text of a value as a document holds it, which the size bound measures. What is not escaped takes no
+// more room than it was given.
+func written(value any) ([]byte, error) {
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value)
+	return text.Bytes(), err
 }
 
 // decode reads a stored document. Whatever this version did not write is damaged.
@@ -217,33 +224,58 @@ func decode(stored any) (Document, error) {
 	return out, nil
 }
 
-// saysOneThing says that a document is an object that names each of its members once, as this version spells it, and
-// says whether it is off. The decoder takes the last of two, in any case of letters: a second "off" must not turn a
-// connection on.
+// saysOneThing says that a document is an object that names each of its members once, as this version spells it, that
+// says whether it is off, and whose checks and suppressions name nothing twice either. The decoder takes the last of
+// two, and a member of a struct in any case of letters: a second "off" or "enabled" must not turn anything on.
 func saysOneThing(text string) bool {
-	decoder := json.NewDecoder(strings.NewReader(text))
-	if open, err := decoder.Token(); err != nil || open != json.Delim('{') {
+	off := false
+	return members([]byte(text), exactly, func(name string, value json.RawMessage) bool {
+		switch name {
+		case "version":
+			return true
+		case "off":
+			off = string(value) == "true" || string(value) == "false"
+			return off
+		case "checks":
+			// Ids are told apart by case, the members of a check are not.
+			return members(value, exactly, func(_ string, check json.RawMessage) bool {
+				return members(check, strings.ToLower, func(member string, params json.RawMessage) bool {
+					return !strings.EqualFold(member, "params") || members(params, exactly, anyValue)
+				})
+			})
+		case "suppressions":
+			var list []json.RawMessage
+			return json.Unmarshal(value, &list) == nil && !slices.ContainsFunc(list, func(s json.RawMessage) bool {
+				return !members(s, strings.ToLower, anyValue)
+			})
+		}
+		return false
+	}) && off
+}
+
+func exactly(name string) string { return name }
+
+func anyValue(string, json.RawMessage) bool { return true }
+
+// members says that raw is null, or an object that names no member twice, as fold tells names apart, and whose members
+// each pass.
+func members(raw json.RawMessage, fold func(string) string, pass func(string, json.RawMessage) bool) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	open, err := decoder.Token()
+	if err != nil || (open != nil && open != json.Delim('{')) {
 		return false
 	}
 	seen := map[string]bool{}
-	for decoder.More() {
-		token, err := decoder.Token()
+	for open != nil && decoder.More() {
+		token, tokenErr := decoder.Token()
 		name, _ := token.(string)
-		switch name {
-		case "version", "off", "checks", "suppressions":
-		default:
-			return false
-		}
 		var value json.RawMessage
-		if err != nil || seen[name] || decoder.Decode(&value) != nil {
+		if tokenErr != nil || seen[fold(name)] || decoder.Decode(&value) != nil || !pass(name, value) {
 			return false
 		}
-		if name == "off" && string(value) != "true" && string(value) != "false" {
-			return false
-		}
-		seen[name] = true
+		seen[fold(name)] = true
 	}
-	return seen["off"]
+	return true
 }
 
 // addition is what a change can add to a document: a check or a suppression, and the room it takes.
@@ -255,8 +287,7 @@ type addition struct {
 func (a addition) empty() bool { return a.check == "" && a.suppression == "" }
 
 func addedCheck(id string, chosen Check) addition {
-	// The escaped form is no shorter than the written one.
-	text, err := json.Marshal(map[string]storedCheck{id: storedCheck(chosen)})
+	text, err := written(map[string]storedCheck{id: storedCheck(chosen)})
 	if err != nil {
 		return addition{check: id, suppression: "", bytes: MaxDocumentBytes}
 	}
@@ -264,7 +295,7 @@ func addedCheck(id string, chosen Check) addition {
 }
 
 func addedSuppression(s Suppression) addition {
-	text, err := json.Marshal(stored(s))
+	text, err := written(stored(s))
 	if err != nil {
 		return addition{check: "", suppression: s.ID, bytes: MaxDocumentBytes}
 	}
