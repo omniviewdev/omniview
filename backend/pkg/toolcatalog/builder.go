@@ -32,6 +32,14 @@ type Options struct {
 	Timeout time.Duration
 }
 
+// Proof says whether the resource entries are all there is, and whether more of them is still to be read.
+type Proof struct{ Complete, Reading bool }
+
+// and is the proof of the two parts together.
+func (p Proof) and(other Proof) Proof {
+	return Proof{Complete: p.Complete && other.Complete, Reading: p.Reading || other.Reading}
+}
+
 // Snapshot is one published generation of the index. Its maps, slices and entries are shared with every reader and are not
 // changed.
 type Snapshot struct {
@@ -53,6 +61,10 @@ type Snapshot struct {
 	// ResourcesReading says that something is still to be read that a later generation can bring: ask again then. It is
 	// false when what keeps the entries from being complete will not change by waiting.
 	ResourcesReading bool
+	// ResourcesHost is the part of the two above that is of no plugin, and ResourcesByPlugin the plugins of which they are
+	// not all read or are still reading, so that a consumer counts only the plugins that its caller may see.
+	ResourcesHost     Proof
+	ResourcesByPlugin map[string]Proof
 
 	// The fields below are what was read, for a consumer that judges each declaration itself: nothing is left out of them
 	// for a limit of the index or a rule of admission.
@@ -371,7 +383,7 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	resources, selected := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
 	snapshot := b.compose(number, read.names, host, plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
-	snapshot.ResourcesComplete, snapshot.ResourcesReading = selected.complete, selected.reading
+	selected.proofInto(&snapshot)
 	return generation{
 		read: read, plugins: plugins, resources: resources, selected: selected, host: host, hostApplied: applied, families: hosted,
 		snapshot: snapshot,
@@ -738,7 +750,7 @@ func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family, onl
 	resources, selected := b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, number)
 	snapshot := b.compose(number, b.names, host, b.plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, b.inventory, b.actions, hosted
-	snapshot.ResourcesComplete, snapshot.ResourcesReading = selected.complete, selected.reading
+	selected.proofInto(&snapshot)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil {
@@ -751,8 +763,7 @@ func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family, onl
 	if !b.selectionCurrent(selected) {
 		return false
 	}
-	if onlyChanged && selected.complete == b.snapshot.ResourcesComplete && selected.reading == b.snapshot.ResourcesReading &&
-		sameResources(resources, b.resources) {
+	if onlyChanged && selected.proves(&b.snapshot) && sameResources(resources, b.resources) {
 		return true
 	}
 	b.host, b.hostApplied, b.hostRead = host, applied, hosted
