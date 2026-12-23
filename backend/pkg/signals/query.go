@@ -145,7 +145,7 @@ func validateQuery(q QueryRequest) error {
 	}
 	check := signals.QueryRequest{
 		Connection: first.Subject.Route.Connection, Subjects: q.Subjects[:1], Signals: q.Signals,
-		Window: q.Window, Recipes: nil, Deadline: MetricDeadline,
+		Window: q.Window, Recipes: nil, Deadline: MetricDeadline, Datasource: "",
 	}
 	if check.Validate() != nil {
 		return NewError(ClassInvalid)
@@ -378,7 +378,6 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 		made.chosen = options[choose(r.preferences, owner, signal, options)]
 	}
 	if recipes {
-		route := r.routes[owner]
 		if route.chosen == nil {
 			route.chosen = make(map[derivation]selection)
 			r.routes[owner] = route
@@ -587,6 +586,12 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	}
 }
 
+// deniedPair says whether the rules keep a pair from the caller: its subject's connection, or that of the provider that
+// was chosen for it.
+func deniedPair(allowed map[access.Key]bool, owner, provider access.Key) bool {
+	return !allowed[owner] || (provider.Plugin != "" && provider != owner && !allowed[provider])
+}
+
 func (h *Hub) project(r *reader, q QueryRequest, mode ReadMode) (Answer, error) {
 	allowed := h.permissions(r)
 	var out Answer
@@ -596,7 +601,7 @@ func (h *Hub) project(r *reader, q QueryRequest, mode ReadMode) (Answer, error) 
 		subject, signal := i/len(q.Signals), i%len(q.Signals)
 		owner := ownerOf(q.Subjects[subject])
 		result := slot.result
-		if !allowed[owner] || (slot.provider.Plugin != "" && slot.provider != owner && !allowed[slot.provider]) {
+		if deniedPair(allowed, owner, slot.provider) {
 			if !errors.Is(r.routes[owner].err, NewError(ClassUnavailable)) {
 				result = failureResult(windowOf(q.Window).kind, ClassDenied)
 			}

@@ -154,7 +154,7 @@ func (h *Hub) expireLocked(now time.Time) {
 	}
 	for _, d := range h.catalogs {
 		if d.job == nil && d.expires.IsZero() && now.Sub(d.queued) >= PendingTTL {
-			h.describedLocked(d, signals.Catalog{Descriptors: nil, Epoch: ""}, ClassDeadline)
+			h.describedLocked(d, signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, ClassDeadline)
 		}
 	}
 	for _, p := range h.demand {
@@ -167,7 +167,7 @@ func (h *Hub) expireLocked(now time.Time) {
 func (h *Hub) timeoutLocked(j *job) {
 	j.retire()
 	if j.catalog != nil {
-		h.describedLocked(j.catalog, signals.Catalog{Descriptors: nil, Epoch: ""}, ClassDeadline)
+		h.describedLocked(j.catalog, signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, ClassDeadline)
 		return
 	}
 	for _, p := range j.pairs {
