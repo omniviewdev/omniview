@@ -7,6 +7,7 @@ What a plugin may depend on, how each dependency is numbered, and how a break is
 Files:
 
 - [`MIGRATING.md`](MIGRATING.md): one entry per breaking change, with an entry template.
+- [`extensions.md`](extensions.md): what a later version may add to `extensions.v2.json`, and what needs a new document.
 - [`support.yaml`](support.yaml): the supported host builds and the first-party plugins, with their pins.
 - JSON Schemas for the three formats, in the plugin SDK repository under `schema/contract/` beside `schema/theme/`: `index/v1.json`, `facts/v1.json`, `verify-report/v1.json`, each with `examples/`.
 

@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, loadOutletTests, offerExports, OutletTestsNeeded, PUBLISHED_PROTOCOLS, type OutletTests, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
 
 export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
@@ -42,7 +42,12 @@ export type PreparedSource = {
   /** The offers whose code is in the features module and in the views module. One frozen array of each per prepared source: it is the key of the code loaded for it, so a reload never shares it. */
   readonly features: readonly string[];
   readonly views: readonly string[];
+  /** What was left out of a manifest made for a later Omniview: the places, and the points among them. */
+  readonly newer?: Pick<ReadExtensionManifest, 'left' | 'points'>;
 };
+
+/** The lists of the exports of a role whose plugin had parts left out: its modules may hold what was built for those, which nobody asks for. */
+export const inPart = new WeakSet<readonly string[]>();
 
 // The bounded canonical decoder built this tree; none of its objects can trap enumeration or property access.
 function freezeManifest(value: unknown): void {
@@ -92,21 +97,18 @@ export function viewExports(manifest: ExtensionManifest): string[] {
 /** Never opens an asset. The role modules are read, and checked against these names, only when a binding is selected. Nothing where the source is to be prepared again. */
 export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' | 'generation' | 'manifest'>): Promise<PreparedSource | undefined> {
   let manifest: ExtensionManifest;
-  let rules: OutletTests | undefined;
+  let newer: ReadExtensionManifest | undefined;
   try {
     manifest = decodeExtensionManifest(source.id, source.manifest);
-  } catch (error) {
-    if (!(error instanceof OutletTestsNeeded)) {
-      throw error;
-    }
-
-    // The rules come in their own chunk. Where it does not load, nothing is known of this manifest: it is neither taken nor refused.
-    rules = await loadOutletTests().catch(() => undefined);
-    if (!rules) {
+  } catch {
+    // Refused, or made for a later Omniview, or with tests whose rules are not here: the reader of those comes in its own chunk. Where it does not load, nothing is known of this manifest: it is neither taken nor refused.
+    const reader = await loadNewer().catch(() => undefined);
+    if (!reader) {
       return undefined;
     }
 
-    manifest = decodeExtensionManifest(source.id, source.manifest, rules);
+    newer = reader.readExtensionManifest(source.id, source.manifest); // Throws the refusal of the whole manifest.
+    manifest = newer.manifest;
   }
 
   freezeManifest(manifest);
@@ -124,11 +126,18 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
 
   const edges = manifest.bindings.map(edge => {
     const offer = offers.get(edge.offer)!; // The canonical decoder resolved every local offer.
-    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, rules) };
+    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules) };
   });
   const points = manifest.points.map(declaration => {
     const info = Object.freeze({ point: `${source.id}/${declaration.id}`, declaration, sourceGeneration: source.generation });
     return { info, protocol: protocol(declaration) };
   });
-  return { points, edges, features: Object.freeze(featureExports(manifest)), views: Object.freeze(viewExports(manifest)) };
+  const features = Object.freeze(featureExports(manifest));
+  const views = Object.freeze(viewExports(manifest));
+  const part = newer?.unread.length ? newer : undefined;
+  if (part) {
+    inPart.add(features).add(views);
+  }
+
+  return { points, edges, features, views, newer: part };
 }

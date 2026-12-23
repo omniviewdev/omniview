@@ -100,7 +100,7 @@ export type EntryRow = {
 /** The head of a list that is not a plugin's points. */
 export type GroupRow = {
   readonly kind: 'group';
-  readonly key: 'waiting' | 'refused' | 'idle';
+  readonly key: 'waiting' | 'refused' | 'newer' | 'idle';
   readonly title: string;
   readonly hint: string;
   readonly count: number;
@@ -113,7 +113,8 @@ export type PluginRow = {
   readonly id: string;
   readonly name: string;
   readonly version: string | undefined;
-  readonly state: 'refused' | 'idle';
+  /** Refused whole, loaded in part (it is made for a later Omniview), or installed and not running. */
+  readonly state: 'refused' | 'part' | 'idle';
   readonly sentence: string;
 };
 
@@ -295,21 +296,27 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     rows.push({ kind: 'group', key: 'waiting', title: 'Waiting for an owner', hint: 'Extensions built for a plugin or a point that is not here yet. They appear when it is.', count: waitingShown }, ...waitingRows);
   }
 
-  // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is.
-  const refused: PluginRow[] = [];
-  for (const [id, sentence] of catalogue.refusedSources) {
-    const row: PluginRow = { kind: 'plugin', key: `refused:${id}`, id, name: input.name(id), version: input.source(id)?.version, state: 'refused', sentence };
-    if (matches(`${row.name}\n${id}\n${sentence}\nRefused`)) {
-      counts.refused++;
-      if (filter.state === null || filter.state === 'refused') {
-        refused.push(row);
+  // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is. One that is made in part for a later Omniview is not: its other parts are above, so it is no extension and
+  // is listed while no state is asked for.
+  for (const [group, title, hint, listed, state] of [
+    ['refused', 'Refused plugins', 'Plugins whose extension manifest could not be used. None of their extensions is placed.', catalogue.refusedSources, 'refused'],
+    ['newer', 'Needs a newer Omniview', 'The rest of each is loaded.', catalogue.newer, 'part'],
+  ] as const) {
+    const plugins: PluginRow[] = [];
+    for (const [id, sentence] of listed) {
+      const row: PluginRow = { kind: 'plugin', key: `${group}:${id}`, id, name: input.name(id), version: input.source(id)?.version, state, sentence };
+      if (matches(`${row.name}\n${id}\n${sentence}\n${title}`)) {
+        counts.refused += state === 'refused' ? 1 : 0;
+        if (filter.state === null || filter.state === state) {
+          plugins.push(row);
+        }
       }
     }
-  }
 
-  if (refused.length > 0) {
-    shown += refused.length;
-    rows.push({ kind: 'group', key: 'refused', title: 'Refused plugins', hint: 'Plugins whose extension manifest could not be used. None of their extensions is placed.', count: refused.length }, ...refused);
+    if (plugins.length > 0) {
+      shown += state === 'refused' ? plugins.length : 0;
+      rows.push({ kind: 'group', key: group, title, hint, count: plugins.length }, ...plugins);
+    }
   }
 
   // Installed plugins that are not running have no state to count: they are listed apart, while nothing is asked of a state, and they are not extensions.

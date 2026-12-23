@@ -17,13 +17,13 @@ export function ExtensionsCard({ id }: { readonly id: string }) {
   const subscribe = useCallback((listener: () => void) => authority?.subscribeCatalogue(listener) ?? NEVER(), [authority]);
   const extensions = useSyncExternalStore(subscribe, () => authority?.extensions(id));
   const absence = useSyncExternalStore(subscribe, () => authority?.absence(id));
-  if (extensions === undefined ? absence === undefined : extensions.points.length === 0 && extensions.offers.length === 0) {
+  if (absence === undefined && !extensions?.points.length && !extensions?.offers.length) {
     return null;
   }
 
   return (
     <Disclosure title="Extensions" data-pl-part="extensions">
-      {extensions === undefined ? <p className={styles.detail} data-pl-part="extensions-absent" data-ov-selectable>{absence}</p> : null}
+      {absence === undefined ? null : <p className={styles.detail} data-pl-part="extensions-absent" data-ov-selectable>{absence}</p>}
       {extensions === undefined || extensions.points.length === 0 ? null : (
         <div className={styles.group} data-pl-part="extensions-declares">
           <h4 className={styles.heading}>Lets other plugins add</h4>

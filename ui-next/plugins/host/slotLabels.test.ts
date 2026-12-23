@@ -9,7 +9,7 @@ const entry = (offer: string, label: string, state: CatalogueEntry['state'] = 'a
 const menu = (entries: readonly CatalogueEntry[]): CataloguePoint => ({ point: 'owner/actions', owner: 'owner', label: 'Actions', placement: 'context-menu', protocol: 'owner/action@1', fields: [], entries });
 const facts = (live: readonly LiveSlot[] = [], points: readonly CataloguePoint[] = []): SlotFacts => ({
   live: new Map(live.map((one) => [one.point, one])),
-  catalogue: { points, waiting: [], refusedSources: new Map(), notRunning: [] } satisfies ExtensionCatalogue,
+  catalogue: { points, waiting: [], refusedSources: new Map(), newer: new Map(), notRunning: [] } satisfies ExtensionCatalogue,
   name: (plugin) => plugin.toUpperCase(),
 });
 

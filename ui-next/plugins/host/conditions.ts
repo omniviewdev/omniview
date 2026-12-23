@@ -175,6 +175,10 @@ export function extensionConditions(refusals: ExtensionRefusals, d: ExtensionDia
     conditions.push({ key: `extension:source:${id}`, severity: 'error', label: 'Extensions refused', title: `${name(id)}'s extensions were refused: ${sentence}`, ...about(id) });
   }
 
+  for (const [id, sentence] of refusals.newer) {
+    conditions.push({ key: `extension:part:${id}`, severity: 'warning', label: 'Extensions in part', title: `${name(id)}: ${sentence}`, ...about(id) });
+  }
+
   for (const entry of refusals.refusedOffers) {
     conditions.push({ key: `extension:edge:${entry.point}|${entry.offer}`, severity: 'warning', label: 'Extension incompatible', title: entry.sentence, ...about(contributor(entry.offer)) });
   }

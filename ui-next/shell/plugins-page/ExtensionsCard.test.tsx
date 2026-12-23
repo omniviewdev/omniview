@@ -35,6 +35,15 @@ const expand = () => {
 };
 
 describe('the card', () => {
+  it('says which parts of a plugin are made for a later Omniview, also when that is all of them', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, source('later', [], [{ ...detail, badge: 'new' } as unknown as ExtensionOffer], [{ offer: 'detail', target: point }])]);
+    drawn(authority, 'later');
+    expand();
+    expect(screen.getByText('Needs a newer Omniview. Left out: offers.detail.badge')).toBeInTheDocument();
+    authority.dispose();
+  });
+
   it('lists what a plugin lets others add, with its place and its facts', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([owner, peer]);

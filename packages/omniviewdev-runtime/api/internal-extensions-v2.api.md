@@ -23,6 +23,9 @@ type Action = {
 // @public
 export type ActionKind = 'info' | 'openView' | 'openLinked' | 'command' | 'action';
 
+// @public (undocumented)
+export function checkManifest(value: unknown, installedId: string, outlet: OutletTests | undefined, unit?: Unit): asserts value is ExtensionManifest;
+
 // @public
 export function commandExportOf(offer: ExtensionOffer): string | undefined;
 
@@ -246,6 +249,12 @@ type Linked = {
 };
 
 // @public (undocumented)
+export function linkedBounds(input: ExtensionManifest): void;
+
+// @public
+export const loadNewer: () => Promise<NewerReader>;
+
+// @public (undocumented)
 export const loadOutletTests: () => Promise<OutletTests>;
 
 // @public (undocumented)
@@ -281,6 +290,11 @@ type Named = {
     readonly protocol: string;
 };
 
+// @public (undocumented)
+export type NewerReader = {
+    readonly readExtensionManifest: (installedId: string, json: string) => ReadExtensionManifest;
+};
+
 // @public
 export const OFFER_ORDER: Readonly<{
     readonly min: 0;
@@ -297,10 +311,6 @@ export type OutletTests = {
     readonly untestable: (test: object, placement: Placement) => string | undefined;
     readonly wordsOf: (test: Comparison) => string;
 };
-
-// @public
-export class OutletTestsNeeded extends Error {
-}
 
 // @public
 export type Placement = keyof typeof PLACEMENTS;
@@ -552,6 +562,15 @@ export type PublishedProtocol = (typeof PUBLISHED_PROTOCOLS)[keyof typeof PUBLIS
 // @public
 export function publishedProtocol(id: string): PublishedProtocol | undefined;
 
+// @public
+export type ReadExtensionManifest = {
+    readonly manifest: ExtensionManifest;
+    readonly unread: readonly string[];
+    readonly left: (why?: boolean) => string;
+    readonly points: ReadonlySet<string>;
+    readonly rules: OutletTests;
+};
+
 // @public (undocumented)
 interface ResourceAddress {
     // (undocumented)
@@ -609,6 +628,9 @@ export const SETTINGS_PAGE_V1_POINT_ID = "omniview/settings/page@1";
 
 // @public (undocumented)
 export function subscribeExtensionRoot(root: ExtensionRootV1, listener: () => void): () => void;
+
+// @public
+export type Unit = (member: 'points' | 'offers' | 'bindings', at: number, check: () => void) => boolean;
 
 // @public (undocumented)
 type View = {
