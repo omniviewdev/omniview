@@ -140,7 +140,8 @@ type heldState struct {
 }
 
 // ContributorMayRead says whether a plugin that contributes to a page may be told of a resource type of a plugin: of its own alone. The type is empty where the question is of a connection of the
-// plugin and no type of it. Everything that keeps what a contributor is told asks here.
+// plugin and no type of it. Everything that keeps what a contributor is told asks here. To widen it is not enough on its own: the policy's Permits for a plugin's UI, the page's admission
+// (`PluginGraphService.admitPage`), the window's refusal of another plugin's name (`namesAnother`) and `useBinding`'s opened handle also hold a contributor to its own plugin.
 func ContributorMayRead(contributor, plugin, _ string) bool {
 	return plugin == contributor
 }

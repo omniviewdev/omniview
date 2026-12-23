@@ -147,7 +147,7 @@ const refusal = (): Error => Object.assign(new Error('A page reads only the conn
 type Plain<Request> = { [Member in keyof Request]: Exclude<Request[Member], GraphHandleTargetV1> };
 
 /** What `ctx.graph` is for one plugin. */
-function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: OpenGraph, subject?: GraphTarget): GraphHostV1 {
+function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: OpenGraph, subject?: GraphTarget, weak: () => boolean = () => false): GraphHostV1 {
   // The reads that name one resource are made with the authority that is current for its kind.
   const named = withCurrentAuthority<GraphHistoryReads>({
     info: (request) => reads.info(plugin, request),
@@ -159,42 +159,64 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
     find: (request) => reads.find(plugin, request),
   }, authority);
 
-  // A target that names the handle of a row is the resource that the host says the handle names, to the plugin the row was given to.
-  const resolved = async <Request>(request: Request, options: GraphReadOptionsV1 | undefined): Promise<Request> => {
-    const opened = { ...(request as Record<string, { readonly handle?: string } | undefined>) };
+  // The subject as it can be read now. The address the page has carries the authority of when it was saved, which a restart or a reconnect replaces, so its owner is asked for the current one; the
+  // view is told nothing of that answer, nor of why there is none.
+  const subjectNow = async ({ pluginID, route, reference }: GraphTarget, options: GraphReadOptionsV1 | undefined): Promise<GraphTarget> => {
+    try {
+      const { target } = await ended(() => authority.resolve(pluginID, { route, type: reference!.address.type }), options);
+      return { pluginID, route, reference: { ...reference!, address: { ...reference!.address, authority: target.authority } } };
+    } catch (error) {
+      if (options?.signal?.aborted === true) {
+        throw error;
+      }
+
+      throw Object.assign(new Error('The resource of this page cannot be read now.'), { code: 'UNAVAILABLE', title: 'Unavailable' });
+    }
+  };
+
+  // A target that names the handle of a row is the resource that the host says the handle names, to the plugin the row was given to; the anchor is the page's subject, which is `rooted` for the read.
+  const resolved = async <Request>(request: Request, options: GraphReadOptionsV1 | undefined): Promise<{ readonly request: Request; readonly rooted: GraphTarget | undefined }> => {
+    const opened = { ...(request as Record<string, unknown>) };
+    let rooted: GraphTarget | undefined;
     for (const member of ['target', 'from', 'to']) {
-      const handle = opened[member]?.handle;
+      const handle = (opened[member] as { readonly handle?: string } | undefined)?.handle;
       if (handle === ANCHOR && subject) {
-        opened[member] = subject as { readonly handle?: string };
+        rooted = await subjectNow(subject, options);
+        opened[member] = rooted;
       } else if (handle !== undefined) {
-        opened[member] = await ended(() => reads.open(plugin, handle), options) as { readonly handle?: string };
+        opened[member] = await ended(() => reads.open(plugin, handle), options);
       }
     }
 
-    return opened as Request;
+    // The probable links are followed from the subject only where the person has them on.
+    if (rooted && opened.links === 'all' && !weak()) {
+      opened.links = 'strong';
+    }
+
+    return { request: opened as Request, rooted };
   };
 
   // Every read is refused here for another plugin, and then made.
-  const own = async <Request, Answer>(asked: Request, start: (request: Plain<Request>) => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> => {
+  const own = async <Request, Answer>(asked: Request, start: (request: Plain<Request>, rooted: GraphTarget | undefined) => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> => {
     if (namesAnother(plugin, asked as Record<string, unknown>)) {
       throw refusal();
     }
 
-    const request = await resolved(asked, options) as Plain<Request>;
-    return ended(() => start(request), options);
+    const { request, rooted } = await resolved(asked, options);
+    return ended(() => start(request as Plain<Request>, rooted), options);
   };
 
   return Object.freeze({
     info: async (request, options) => own(request, (r) => named.info(r), options),
     // A read rooted at the subject is made with the address the page has: the authority of another plugin's kind is not the contributor's to ask.
-    neighbourhood: async (request, options) => own(request, (r) => (subject && r.target === subject ? reads.neighbourhood(plugin, r, subject) : named.neighbourhood(r)), options),
-    linked: async (request, options) => own(request, (r) => (subject && r.target === subject ? reads.linked(plugin, r, subject) : reads.linked(plugin, r)), options),
+    neighbourhood: async (request, options) => own(request, (r, rooted) => (rooted && r.target === rooted ? reads.neighbourhood(plugin, r, rooted) : named.neighbourhood(r)), options),
+    linked: async (request, options) => own(request, (r, rooted) => (rooted && r.target === rooted ? reads.linked(plugin, r, rooted) : reads.linked(plugin, r)), options),
     history: async (request, options) => own(request, (r) => named.history(r), options),
     changes: async (request, options) => own(request, (r) => named.changes(r), options),
     find: async (request, options) => own(request, (r) => named.find(r), options),
     path: async (request, options) => own(request, (r) => reads.path(plugin, r), options),
     diff: async (request, options) => own(request, (r) => reads.diff(plugin, r), options),
-    explain: async (request, options) => own(request, (r) => (subject && r.from === subject ? reads.explain(plugin, r, subject) : reads.explain(plugin, r)), options),
+    explain: async (request, options) => own(request, (r, rooted) => (rooted && r.from === rooted ? reads.explain(plugin, r, rooted) : reads.explain(plugin, r)), options),
     dependents: async (request, options) => own(request, (r) => reads.dependents(plugin, r), options),
     coverage: async (request, options) => own(request, (r) => named.coverage(r), options),
     catalog: async (request, options) => own(request, (r) => reads.catalog(plugin, r), options),
@@ -215,11 +237,11 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
  * The window's `ctx.graph` handles, one for each plugin, made on the first ask and given again as it was; and, for a view on the page of a resource, one that also reads from that resource, the
  * `subject`, which the caller holds for as long as the page shows it.
  */
-export function pageGraphsOf(source: PageGraphSource, open: OpenGraph): (plugin: string, subject?: GraphTarget) => GraphHostV1 {
+export function pageGraphsOf(source: PageGraphSource, open: OpenGraph, weak?: () => boolean): (plugin: string, subject?: GraphTarget) => GraphHostV1 {
   const made = new Map<string, GraphHostV1>();
   return (plugin, subject) => {
     if (subject) {
-      return handleFor(plugin, source, open, subject);
+      return handleFor(plugin, source, open, subject, weak);
     }
 
     let handle = made.get(plugin);

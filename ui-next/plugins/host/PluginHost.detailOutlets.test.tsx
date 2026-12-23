@@ -38,7 +38,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original
 // A leaked desktop call (including a late cancellation) must fail this native-free fixture, never reach localhost.
 const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected transport outside the detail fixture'));
 const views = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
-  ex('inspect',function Inspect(p){return jsx('button',{children:'Inspect '+JSON.stringify(p)});});
+  ex('inspect',function Inspect(p){globalThis.__graphs?.push(p.graph);return jsx('button',{children:'Inspect '+JSON.stringify(p)});});
   ex('notes',function Notes(p){return jsx('p',{children:'Peer notes: '+p.linked.state});});
 }};});`;
 const features = `System.register([],function(ex){return {execute:function(){
@@ -194,7 +194,9 @@ it('gives a view on the page of a resource that resource as an anchor of its gra
   // oxlint-disable-next-line typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own
   const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
   const recorded = { phase: 'loading', weakLinks: false } satisfies Partial<ReturnType<GraphSource['recorded']['getSnapshot']>>;
-  await mount(view(), 'detail', peer, [], {
+  const graphs: unknown[] = [];
+  vi.stubGlobal('__graphs', graphs);
+  const mounted = await mount(view(), 'detail', peer, [], {
     reads: new Proxy({}, { get: () => never }) as GraphSource['reads'], authority: { resolve: never }, catalog: never, refreshLinks: never,
     recorded: { subscribe: () => () => undefined, getSnapshot: () => recorded as ReturnType<GraphSource['recorded']['getSnapshot']>, markNoticed: never }, offered: () => true,
   });
@@ -202,6 +204,14 @@ it('gives a view on the page of a resource that resource as an anchor of its gra
   fireEvent.click(tab('Peer panel (peer/inspect)'));
 
   expect(await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{},"anchor":{"handle":"omniview:anchor"}}' })).toBeVisible();
+
+  // The page reads its object again: the view is drawn again with the graph it had.
+  const renders = graphs.length;
+  mounted.set(ready(view('first', { ...scope, tag: 'other' })));
+  await waitFor(() => {
+    expect(graphs.length).toBeGreaterThan(renders);
+  });
+  expect(new Set(graphs).size).toBe(1);
 });
 
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {

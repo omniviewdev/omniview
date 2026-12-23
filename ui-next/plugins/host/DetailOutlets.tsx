@@ -22,6 +22,11 @@ const LinkedFollower = lazy(async () => import('./LinkedFollower'));
 
 const ANCHORED = Object.freeze({ handle: ANCHOR });
 
+/** [viewReads], the same object for as long as the contributor and the page's resource are: a view follows its graph, and would read again for each new one. */
+function useViewReads(graphOf: Graphs['page'], contributor: string | undefined, subject: string | undefined) {
+  return useMemo(() => (contributor === undefined ? undefined : viewReads(graphOf, contributor, subject)), [graphOf, contributor, subject]);
+}
+
 /** What a view of a contributor reads the graph through on the page: rooted at the page's resource where the page has one (`subject`, as text). */
 function viewReads(graphOf: Graphs['page'], contributor: string, subject: string | undefined) {
   if (subject === undefined) {
@@ -225,7 +230,7 @@ function DetailOutlets({ strip, owner, linked, graphOf, ...host }: Pick<DetailHo
   const contributor = selected && pluginOf(selected.binding.offer);
   // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
   const subject = linked && JSON.stringify(linked.subject);
-  const reads = contributor === undefined ? undefined : viewReads(graphOf, contributor, subject);
+  const reads = useViewReads(graphOf, contributor, subject);
   return <DetailFocus id={strip.id} selected={selectedId}>
     {linked && scope && <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense>}
     <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
