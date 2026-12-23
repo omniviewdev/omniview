@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -718,7 +719,7 @@ func TestTapRefreshWithEqualRevisionUpdatesProjectedDetail(t *testing.T) {
 			encoded, err := tier.MarshalJSON()
 			require.NoError(t, err)
 			require.JSONEq(t, `"`+update.tier+`"`, string(encoded))
-			require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: update.score}}, row.Record.Body.Map)
+			require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: update.score}}, viewdatatest.Exact(row.Record).Map)
 		}
 		require.NoError(t, rig.ctrl.refreshView(ctx, "p1", list.ViewID))
 		send("Beta", "silver", "2")
@@ -767,7 +768,7 @@ func TestTapReaderProjectionIsAppliedPerViewAtBothBoundaries(t *testing.T) {
 				for _, rec := range append(event.Records, event.Upserts...) {
 					rev := *rec.Record.SourceRevision
 					revisions = append(revisions, rev)
-					body := rec.Record.Body.Map
+					body := viewdatatest.Exact(rec.Record).Map
 					switch detail.ViewID {
 					case score.ViewID:
 						require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: rev}}, body)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -268,7 +269,7 @@ func TestSourceCoverageReplacementSparseRetiresOnlyTouchedEvidence(t *testing.T)
 	}}})
 	change := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 	require.Empty(t, change.Removes, "stale retirement cannot emit a removal of a current row")
-	require.Equal(t, "new B", change.Upserts[0].Record.Body.Map["name"].String)
+	require.Equal(t, "new B", viewdatatest.Exact(change.Upserts[0].Record).Map["name"].String)
 	s.mu.Lock()
 	staleCount, untouched, current := len(s.stale), s.stale[keyC], s.members[keyB]
 	s.mu.Unlock()
@@ -368,7 +369,7 @@ func TestSourceCoverageReplacementRefreshesFullPopulationWithLatePin(t *testing.
 		}
 		for _, row := range event.Records {
 			if row.Record.Reference.Address.ID == "A" {
-				names = append(names, row.Record.Body.Map["name"].String)
+				names = append(names, viewdatatest.Exact(row.Record).Map["name"].String)
 			}
 		}
 	}

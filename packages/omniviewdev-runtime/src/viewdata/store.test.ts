@@ -440,11 +440,8 @@ describe('source views', () => {
       record: {
         reference: { address: { provider: 'provider', authority: 'authority', type: 'opaque/type', scope: [], id: 'selected' }, incarnation: 'native-instance' },
         representation: { id: 'native', revision: 'format-1' },
-        body: { kind: 'map', value: {
-          offscreen: { kind: 'string', value: 'full-selected-field' },
-          wide: { kind: 'uint64', value: '18446744073709551615' },
-          zero: { kind: 'double', value: -0 },
-        } },
+        body: { offscreen: 'full-selected-field', wide: '18446744073709551615', zero: -0 },
+        bodyKinds: { wide: 'uint64', zero: 'double' },
         coverage: { kind: 'complete', paths: [] },
         sourceRevision: 'native-optimistic-7',
       },
@@ -540,7 +537,7 @@ describe('source views', () => {
     const pod = (key: string, phase: string, withVisuals = true): HostRecord => ({
       key, addressKey: `address-${key}`, targetId: 'target', route: { connection: 'route' },
       record: { reference: { address: { provider: 'p', authority: 'a', type: 't', scope: [], id: key } }, representation: { id: 'native', revision: '1' },
-        body: { kind: 'map', value: { phase: { kind: 'string', value: phase } } }, coverage: { kind: 'complete', paths: [] } },
+        body: { phase: phase }, coverage: { kind: 'complete', paths: [] } },
       ...(withVisuals ? { visuals: { self: { ...visuals.self } } } : {}),
     });
     const view = await openSourceView('plugin', request);

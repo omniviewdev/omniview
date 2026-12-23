@@ -1,4 +1,4 @@
-import { jsonToValue, type ColumnDefinition, type HostRecord } from '@omniviewdev/runtime';
+import { type ColumnDefinition, type HostRecord } from '@omniviewdev/runtime';
 
 /**
  * A generic enumerable resource type for exercising the resource table, with nothing from any
@@ -26,7 +26,7 @@ export function makeHostRecord(index: number, overrides: Record<string, unknown>
     route: { connection: FIXTURE_CONNECTION_ID },
     record: {
       reference: { address, incarnation },
-      body: jsonToValue({ name: id, phase: PHASES[index % PHASES.length], size: index, ...overrides }),
+      body: { name: id, phase: PHASES[index % PHASES.length], size: index, ...overrides },
       representation: { id: 'json', revision: '1' },
       coverage: { kind: 'complete', paths: [] },
     },

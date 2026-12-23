@@ -20,7 +20,7 @@ const ready: HostSourceStatus = { state: 'following', mode: 'snapshotAndUpdates'
 function record(key = 'row-1', incarnation = 'uid-1', version = 'a'): HostRecord {
   return { key, addressKey: 'host-key', targetId: 'collection', route: { connection: 'west' }, record: {
     reference: { address: { provider: 'api', authority: 'host-authority', type: 'object', scope: [{ dimension: 'area', value: 'one' }], id: 'same-name' }, incarnation },
-    representation: { id: 'native', revision: '1' }, body: { kind: 'string', value: version }, coverage: { kind: 'complete', paths: [] },
+    representation: { id: 'native', revision: '1' }, body: version, coverage: { kind: 'complete', paths: [] },
   } };
 }
 let deliver: (event: { data: ViewDataBatch }) => void;

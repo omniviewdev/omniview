@@ -49,7 +49,7 @@ function record(sourceRevision: string): HostRecord {
       reference: { address: { provider: type.provider, authority: type.authority, type: type.type, scope: [], id: 'a' }, incarnation: 'original' },
       representation: { id: 'raw', revision: 'r1' },
       coverage: { kind: 'complete', paths: [] },
-      body: { kind: 'map', value: {} },
+      body: {},
       sourceRevision,
     },
   };

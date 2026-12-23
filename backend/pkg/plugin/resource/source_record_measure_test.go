@@ -72,7 +72,7 @@ func TestViewsBaselineProjectedSnapshotBytes(t *testing.T) {
 			told.total += arrival.bytes
 			for _, record := range arrival.event.Records {
 				told.records++
-				record.Record.Body = resourcev2.Value{Kind: "null"}
+				record.Record.Body, record.Record.BodyKinds = json.RawMessage("null"), nil
 				encoded, err := json.Marshal(record)
 				require.NoError(t, err)
 				told.envelope += len(encoded)

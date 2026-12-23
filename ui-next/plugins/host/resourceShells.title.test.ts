@@ -69,7 +69,7 @@ function workspace() {
       reference: { address: { id: item, provider: 'provider', authority: 'cluster', type: 'item', scope: [] }, incarnation: 'a' },
       representation: { id: 'native', revision: 'one' },
       coverage: { kind: 'complete', paths: [] },
-      body: { kind: 'string', value: 'private resource body' },
+      body: 'private resource body',
     },
   };
   native.remember(row, '1');

@@ -1,4 +1,4 @@
-import type { ActionAvailability, ActionScalar, ResourceReference, Value } from '@omniviewdev/runtime/ui/v2';
+import { exactAt, type ActionAvailability, type ActionScalar, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import type { ActionTargetV1 } from './types';
 
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';
@@ -75,18 +75,7 @@ export function sameReference(a: ResourceReference, b: ResourceReference): boole
     });
 }
 
-function fieldValue(body: Value, field: readonly string[]): Value | undefined {
-  let value = body;
-  for (const segment of field) {
-    if (value.kind !== 'map' || !Object.hasOwn(value.value, segment)) {
-      return undefined;
-    }
-
-    value = value.value[segment];
-  }
-
-  return value;
-}
+const isMap = (body: unknown): boolean => typeof body === 'object' && body !== null && !Array.isArray(body);
 
 function equals(value: Value | undefined, expected: ActionScalar): boolean {
   if (value?.kind !== expected.kind) {
@@ -101,8 +90,8 @@ function equals(value: Value | undefined, expected: ActionScalar): boolean {
 }
 
 /**
- * Why an action is not offered, if it is not. The conditions are evaluated on matching evidence, never on a JSON presentation of
- * the body, and the provider arm on what the provider answered for the person's own credential: an item is disabled if either
+ * Why an action is not offered, if it is not. The conditions are evaluated on matching evidence, never on what the body's JSON
+ * says alone, and the provider arm on what the provider answered for the person's own credential: an item is disabled if either
  * says so, and enabled only if neither does.
  */
 export function actionDisabledReason(
@@ -125,7 +114,7 @@ export function actionDisabledReason(
 function conditionReason(availability: ActionAvailability, target: ActionTargetV1, declared: string): string | undefined {
   const { reference, record } = target;
   if (!reference || !record || record.representation.id !== availability.representation ||
-      record.body.kind !== 'map' || !sameReference(reference, record.reference)) {
+      !isMap(record.body) || !sameReference(reference, record.reference)) {
     return EVIDENCE_UNAVAILABLE;
   }
 
@@ -137,7 +126,7 @@ function conditionReason(availability: ActionAvailability, target: ActionTargetV
 
   let incomplete = false;
   for (const condition of availability.when ?? []) {
-    const value = fieldValue(record.body, condition.field);
+    const value = exactAt(record, condition.field);
     // The host retains only selected fields. A missing field may have been cut, but an explicit null was delivered.
     if (projectedFrom && value === undefined) {
       incomplete = true;

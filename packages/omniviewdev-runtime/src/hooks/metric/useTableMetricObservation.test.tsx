@@ -25,7 +25,7 @@ function member(key: string, incarnation = 'incarnation-1'): HostRecord {
     key, targetId: 'host-target', addressKey: key, route: { connection: 'tenant' },
     record: {
       reference: { incarnation, address: { provider: 'inventory', authority: 'admitted-authority', type: 'machines', id: key, scope: [] } },
-      body: { kind: 'map', value: {} }, coverage: { kind: 'complete', paths: [] },
+      body: {}, coverage: { kind: 'complete', paths: [] },
       representation: { id: 'json', revision: '1' },
     },
   };

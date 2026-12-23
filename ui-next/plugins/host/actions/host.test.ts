@@ -445,7 +445,7 @@ it('withdraws an open retry when its displayed revision disappears and binds a n
   const publish = (revision?: string) => {
     const instance: ActionTargetV1 = revision === undefined ? target : { ...target, record: {
       reference, sourceRevision: revision, representation: { id: 'native', revision: 'representation-only' },
-      coverage: { kind: 'complete', paths: [] }, body: { kind: 'null' },
+      coverage: { kind: 'complete', paths: [] }, body: null,
     } };
     actions.publish(slot, place, { instance, instanceRevision: revision, current: () => true });
   };

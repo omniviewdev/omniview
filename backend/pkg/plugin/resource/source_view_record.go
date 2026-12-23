@@ -1,24 +1,35 @@
 package resource
 
 import (
+	"crypto/sha256"
+	"strings"
+
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Sizing and delivery must apply the same disclosure policy. A cut never replaces the provider's reason or limited paths.
-func projectRecordHeader(row *viewdata.ViewRecord, header *sourceMemberHeader, projection viewdata.Projection, sensitive bool) {
-	if projection.CutsBody() {
-		row.ProjectedFrom = row.Record.Coverage.Kind
-		if row.ProjectedFrom == readCoverageComplete {
-			// The SDK requires a reason for partial coverage. Never overwrite an acquisition limitation.
-			row.Record.Coverage.Reason = "Reader projection."
-		}
-		row.Record.Coverage.Kind = readCoveragePartial
+// readerProjectionReason is why a record that the provider gave whole is partial. The SDK requires a reason for partial coverage.
+const readerProjectionReason = "Reader projection."
+
+// toldName is the display name of a record as a reader is told it. Sizing and delivery both ask it, so a name that is withheld is not counted either.
+func (h *sourceMemberHeader) toldName(projection viewdata.Projection, sensitive bool) string {
+	if h.displayName == nil || sensitive || !projection.TakesDisplayName() {
+		return ""
 	}
-	if header.displayName != nil && !sensitive && projection.TakesDisplayName() {
-		row.DisplayName = *header.displayName
+	return *h.displayName
+}
+
+// headerOutput bounds what a view tells of a record besides its body, representation, display name, facts and visuals. What a cut adds is counted for every reader. A row's key is a digest
+// of a fixed length.
+func (h *sourceMemberHeader) headerOutput() (int, bool) {
+	record := viewdata.ViewRecord{
+		Key: "row:" + strings.Repeat("00", sha256.Size), AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil, ProjectedFrom: h.coverage.Kind + readerProjectionReason,
+		Record: viewdata.PlainRecord{
+			Reference: h.reference, Body: nil, BodyKinds: nil, Representation: resourcev2.Representation{ID: "", Revision: ""}, Coverage: h.coverage, SourceRevision: h.sourceRevision,
+		},
 	}
+	return sourceViewSize(record, maxSourceTransientBytes)
 }
 
 // viewRecord is the record that a view tells its window for one member of its session: the key of the row the view holds and the address key, the record as the reader's projection
@@ -35,8 +46,19 @@ func (item *queuedSourceViewEvent) viewRecord(owner, targetID string, member sou
 	if err != nil {
 		return viewdata.ViewRecord{}, err
 	}
-	row := viewdata.ViewRecord{Key: key, AddressKey: addressKey, Record: record, Visuals: nil, DisplayName: "", Facts: factsOf(member.facts, item.projection.Facts), ProjectedFrom: ""}
-	projectRecordHeader(&row, member.header, item.projection, item.sensitive)
+	plain, err := viewdata.NewPlainRecord(record)
+	if err != nil {
+		return viewdata.ViewRecord{}, err
+	}
+	row := viewdata.ViewRecord{Key: key, AddressKey: addressKey, Record: plain, Visuals: nil, DisplayName: member.header.toldName(item.projection, item.sensitive), Facts: factsOf(member.facts, item.projection.Facts), ProjectedFrom: ""}
+	if item.projection.CutsBody() {
+		row.ProjectedFrom = row.Record.Coverage.Kind
+		if row.ProjectedFrom == readCoverageComplete {
+			// A cut never replaces the provider's reason or limited paths.
+			row.Record.Coverage.Reason = readerProjectionReason
+		}
+		row.Record.Coverage.Kind = readCoveragePartial
+	}
 	return row, nil
 }
 

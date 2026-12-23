@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // getSpy records the ctx the wrapper hands the controller's Get.
@@ -20,8 +21,7 @@ type getSpy struct {
 
 func (s *getSpy) Get(ctx context.Context, _ string, _ HostGetRequest) (viewdata.HostRecord, error) {
 	s.got = ctx
-	var none viewdata.HostRecord
-	return none, nil
+	return viewdata.HostRecord{Record: resourcev2.Record{Body: resourcev2.Value{Kind: "null"}}}, nil
 }
 
 // Plan 04 §2.2: a bound resource method's ctx carries the binding.handle span the bindingtrace

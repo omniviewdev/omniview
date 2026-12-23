@@ -75,6 +75,18 @@ One five-column record, in bytes: `key` 70, `addressKey` 113, `reference` 187, `
 
 The window budget is not the wire size. `TestViewsBaselineProjectedSnapshotBytes` freezes the delivery clock, enlarges the bucket to prevent waiting, and measures the change in used bytes through each `snapshotEnd`. Whole records are charged at a conservative estimate, including up to six bytes per input byte of text. Their **87.91 MiB** charge exceeds the **16 MiB** burst, even though their JSON does not. The rest is paced at **4 MiB/s**. For five columns the host reserves queue space for the selected fields, then charges the window for the encoded record events after the cut, plus the usual control charges. These **4.90 MiB** fit the burst.
 
+## After the body became plain JSON
+
+The host tells a body as the JSON it is (`docs/views/MIGRATING.md`, "A record's body is the JSON it is"). The same fixture and command as above, before and after:
+
+| | Before | After |
+| --- | --- | --- |
+| Whole records, bytes told for 5,000 Pods (a Pod) | 10,804,064 (2,161 B) | 5,869,235 (1,174 B) |
+| Five columns cut by the host (a Pod) | 5,128,551 (1,026 B) | 3,783,551 (757 B) |
+| The body of a five-column record | 420 B | 150 B |
+
+The five columns are a larger share of a record that is smaller, 64% of it. The identity of a record is most of what is left.
+
 ## After the delivery moved into the data plane (V3, PR 3)
 
 The delivery and its byte budget moved from `backend/pkg/plugin/resource` into `backend/pkg/viewdata` with no change of behaviour (`docs/views/MIGRATING.md`). The same leaves ran before and after, one after the other on the same machine.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -155,7 +156,7 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 	sourceSend(nextOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(nextOpen.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	snapshot := waitSourceView(t, events, next.ViewID, func(event viewdata.Event) bool { return event.Kind == "snapshot" && len(event.Records) == 1 })
-	require.Equal(t, record, snapshot.Records[0].Record)
+	require.Equal(t, record, viewdatatest.Record(snapshot.Records[0].Record))
 	waitSourceView(t, events, next.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.ViewGeneration == snapshot.ViewGeneration && event.Status != nil && event.Status.State == "following"
 	})

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Spinner, Stack, Text } from '@omniviewdev/base-ui';
-import { parseAppError, valueToJSONText, type ResourceType } from '@omniviewdev/runtime';
+import { exactBody, parseAppError, valueToJSONText, type ResourceType } from '@omniviewdev/runtime';
 import { ResourceClient } from '@omniviewdev/runtime/api';
 
 type Props = { pluginID: string; connectionID: string; resourceKey: string; resourceType: ResourceType };
@@ -47,7 +47,7 @@ const ResourceLookup = ({ pluginID, connectionID, resourceKey, resourceType }: P
     }}>Get resource</Button>
     {lookup.isFetching && <Spinner />}
     {lookup.isError && <Text tone="danger">{parseAppError(lookup.error).detail}</Text>}
-    {lookup.data && <pre>{valueToJSONText(lookup.data.record.body)}</pre>}
+    {lookup.data && <pre>{valueToJSONText(exactBody(lookup.data.record))}</pre>}
   </Stack>;
 };
 

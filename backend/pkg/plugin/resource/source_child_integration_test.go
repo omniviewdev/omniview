@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -154,7 +155,7 @@ func TestSourceChildRealSDKView(t *testing.T) {
 			if tc.name == "container" {
 				waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool {
 					for _, record := range append(event.Records, event.Upserts...) {
-						if record.Record.Body.Map["state"].String == "paused" {
+						if viewdatatest.Exact(record.Record).Map["state"].String == "paused" {
 							return true
 						}
 					}

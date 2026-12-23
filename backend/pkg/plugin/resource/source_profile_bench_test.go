@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -511,7 +512,7 @@ func (e *hostSourceProfileEmitter) Emit(key string, data ...any) {
 			}
 			e.seen[index/64] |= mask
 			if e.records == 0 {
-				e.exampleBody = record.Record.Body
+				e.exampleBody = viewdatatest.Exact(record.Record)
 			}
 			e.records++
 		}

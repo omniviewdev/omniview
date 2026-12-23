@@ -6,7 +6,6 @@ import {
   ExtensionProvider,
   PluginWindow,
   RightDrawerContext,
-  jsonToValue,
   type DrawerComponent,
   type DrawerContext,
   type HostRecord,
@@ -162,7 +161,7 @@ function observed(pluginID: string, type = 'widgets'): HostRecord {
     route,
     record: {
       reference,
-      body: jsonToValue({ name: 'w1' }),
+      body: { name: 'w1' },
       representation: { id: 'json', revision: 'format-1' },
       coverage: { kind: 'complete', paths: [] },
     },

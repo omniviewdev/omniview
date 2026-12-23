@@ -3,6 +3,7 @@ package resource
 import (
 	"math"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -312,7 +313,20 @@ const (
 	jsonByteExpansion  = 6
 )
 
-// projectedBound bounds the tagged JSON of a cut body for queue admission. Walk only selected branches of
+// jsonNameBytes bounds a member's name in JSON, with its quotes, colon and comma. A body can be mostly names, so only a byte that may be escaped counts as an escape.
+func jsonNameBytes(name []byte) int {
+	size := len(`"":,`)
+	for _, b := range name {
+		if b < ' ' || b >= utf8.RuneSelf || strings.IndexByte(`"\<>&`, b) >= 0 {
+			size += jsonByteExpansion
+		} else {
+			size++
+		}
+	}
+	return size
+}
+
+// projectedBound bounds the JSON of a body and of its kinds, whole without a mask. Walk only selected branches of
 // the immutable, already checked wire tree. No body is decoded under the session lock. The worker charges
 // the window for the actual event after it prunes the tree, not for this reservation.
 func (mask sourceFieldMask) projectedBound(wire []byte, depth int) (int, bool) {
@@ -345,7 +359,8 @@ func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, dep
 			if entryErr != nil {
 				return 0, false
 			}
-			data, extra = entry, jsonByteExpansion*len(key)+len(`"":,`)
+			name := jsonNameBytes(key)
+			data, extra = entry, name+name // The kinds can name the member too.
 			if mask != nil {
 				next, selected = mask[string(key)]
 			}
@@ -364,7 +379,7 @@ func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, dep
 		}
 		if value.tag == packedListTag {
 			// keep fills gaps before the last selected index with nulls and truncates the tail.
-			extra = (i - last) * len(`{"kind":"null"},`)
+			extra = (i - last) * len(`null,`)
 			last = i + 1
 		}
 		size += n + extra

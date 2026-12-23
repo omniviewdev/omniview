@@ -1,3 +1,4 @@
+import { tellBody } from '@omniviewdev/runtime/ui/testing';
 import type { DetailPageV1, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ResourceType, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -244,7 +245,7 @@ const record = (type: string, id: string, body: Value, read = 'complete') => ({
   key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' }, displayName: id, projectedFrom: read,
   record: {
     reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` },
-    body, representation: { id: 'raw', revision: '1' }, coverage: { kind: 'partial', paths: [], reason: 'Reader projection.' },
+    ...tellBody(body), representation: { id: 'raw', revision: '1' }, coverage: { kind: 'partial', paths: [], reason: 'Reader projection.' },
   },
 });
 
@@ -441,7 +442,7 @@ const whole = (type: string, id: string, body: Value, coverage = 'complete') => 
   key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' },
   record: {
     reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` },
-    body, representation: { id: 'raw', revision: '1' }, coverage: { kind: coverage, paths: [] },
+    ...tellBody(body), representation: { id: 'raw', revision: '1' }, coverage: { kind: coverage, paths: [] },
   },
 });
 

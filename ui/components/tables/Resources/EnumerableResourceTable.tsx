@@ -10,7 +10,7 @@ import { LuCircleAlert } from 'react-icons/lu';
 // project imports
 import useResourceDefinition from '@/hooks/resource/useResourceDefinition';
 import type { ResourceColumnMeta, ResourceTableRow } from '@/hooks/resource/useResourceDefinition';
-import { useResources, useResolvedResourceTarget, valueToJSONText, parseAppError, type QueryScope, type ResourceType } from '@omniviewdev/runtime';
+import { exactBody, useResources, useResolvedResourceTarget, valueToJSONText, parseAppError, type QueryScope, type ResourceType } from '@omniviewdev/runtime';
 import ResourceTableContainer from './ResourceTableContainer';
 import { projectResourceRows } from './rows';
 import styles from './index.module.css';
@@ -38,7 +38,7 @@ const genericMeta: ResourceColumnMeta = { dataTableCellDependencies: 'data' };
 const GENERIC_COLUMNS: Array<ColumnDef<DataTableFeatures, ResourceTableRow>> = [
   { id: 'id', header: 'ID', accessorFn: (row) => row.record.record.reference.address.id, meta: genericMeta },
   { id: 'scope', header: 'Scope', accessorFn: (row) => row.record.record.reference.address.scope.map((entry: { dimension: string; value: string }) => `${entry.dimension}=${entry.value}`).join(', '), meta: genericMeta },
-  { id: 'body', header: 'Raw body', accessorFn: (row) => valueToJSONText(row.record.record.body), meta: genericMeta },
+  { id: 'body', header: 'Raw body', accessorFn: (row) => valueToJSONText(exactBody(row.record.record)), meta: genericMeta },
 ];
 
 /**

@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 30,
+  "revision": 31,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:0525837120267591b5a4a460b26e3f72c2c77a6bfc30e1958b51c688b7959e63",
+  "digest": "sha256:62d4802682537cd3fd93c3fe5f7935a24b33197d5620a03a7398ed794bc57ea8",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -124,6 +124,10 @@
     {
       "key": "export:BindingResult",
       "since": 0
+    },
+    {
+      "key": "export:BodyKinds",
+      "since": 31
     },
     {
       "key": "export:BranchCondition",
@@ -846,6 +850,14 @@
       "since": 0
     },
     {
+      "key": "export:PlainBody",
+      "since": 31
+    },
+    {
+      "key": "export:PlainValue",
+      "since": 31
+    },
+    {
       "key": "export:PluginData",
       "since": 0
     },
@@ -1340,6 +1352,14 @@
     {
       "key": "export:detailStateOf",
       "since": 0
+    },
+    {
+      "key": "export:exactAt",
+      "since": 31
+    },
+    {
+      "key": "export:exactBody",
+      "since": 31
     },
     {
       "key": "export:extensionRootOf",
@@ -6470,6 +6490,14 @@
       "since": 0
     },
     {
+      "key": "member:PlainBody.body",
+      "since": 31
+    },
+    {
+      "key": "member:PlainBody.bodyKinds",
+      "since": 31
+    },
+    {
       "key": "member:PluginData.getSnapshot",
       "since": 0
     },
@@ -7138,6 +7166,26 @@
       "since": 0
     },
     {
+      "key": "member:Record_2.body",
+      "since": 31
+    },
+    {
+      "key": "member:Record_2.coverage",
+      "since": 31
+    },
+    {
+      "key": "member:Record_2.reference",
+      "since": 31
+    },
+    {
+      "key": "member:Record_2.representation",
+      "since": 31
+    },
+    {
+      "key": "member:Record_2.sourceRevision",
+      "since": 31
+    },
+    {
       "key": "member:RecordedFact.id",
       "since": 0
     },
@@ -7292,6 +7340,10 @@
     {
       "key": "member:ResourceRecord.body",
       "since": 0
+    },
+    {
+      "key": "member:ResourceRecord.bodyKinds",
+      "since": 31
     },
     {
       "key": "member:ResourceRecord.coverage",

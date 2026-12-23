@@ -72,7 +72,7 @@ function source<T>(initial: T) {
 function record(key: string): HostRecord {
   return { key, addressKey: key, targetId: 'target', route: { connection }, record: {
     reference: { address: { id: 'twin', provider: 'provider', authority: 'cluster', type: 'item', scope: [] }, incarnation: key },
-    representation: { id: 'native', revision: 'one' }, coverage: { kind: 'complete', paths: [] }, body: { kind: 'string', value: 'private resource body' },
+    representation: { id: 'native', revision: 'one' }, coverage: { kind: 'complete', paths: [] }, body: 'private resource body',
   } };
 }
 

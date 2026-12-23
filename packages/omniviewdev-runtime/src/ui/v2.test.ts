@@ -12,7 +12,7 @@ const VALUES = [
   'connectionVisualKey',
   'coverageUnitsOf',
   'defaultVersionRow',
-  'detailStateOf',
+  'detailStateOf', 'exactAt', 'exactBody',
   'extensionRootOf',
   'folderVisualKey',
   'gapSpansOf',

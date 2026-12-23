@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -406,7 +407,9 @@ func TestViewsBaselineSnapshotBytes(t *testing.T) {
 		for i, record := range arrival.event.Records {
 			records++
 			reduced.Records[i] = record
-			reduced.Records[i].Record.Body = podFiveColumns(record.Record.Body)
+			cut, err := viewdata.NewPlainRecord(resourcev2.Record{Body: podFiveColumns(viewdatatest.Exact(record.Record))})
+			require.NoError(t, err)
+			reduced.Records[i].Record.Body, reduced.Records[i].Record.BodyKinds = cut.Body, cut.BodyKinds
 		}
 		encoded, err := json.Marshal(reduced)
 		require.NoError(t, err)

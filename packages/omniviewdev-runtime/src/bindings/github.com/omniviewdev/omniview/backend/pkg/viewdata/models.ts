@@ -430,62 +430,6 @@ export class GraphPayload {
 }
 
 /**
- * HostRecord is a record as the host hands it out: one resource, as a source session, a get or a query gave it, with the route it was read through. These host envelopes add
- * acquisition membership, never a second resource identity. Source cursors remain native cursors, not host query continuations. Visuals are the resource's non-default visual
- * bindings when it is emitted. The plugin's derived facts stay off the envelope (up to 512 KiB of release membership a window never reads): windows get visuals, and the facts that a
- * reader's projection names when a view tells it the record ([ViewRecord]); backend consumers describe the record through the derived store with PluginFacts.
- */
-export class HostRecord {
-    "key": string;
-    "addressKey": string;
-    "targetId": string;
-    "record": resourcev2$0.Record;
-    "route": resourcev2$0.AccessRoute;
-    "visuals"?: derived$0.Visuals | null;
-
-    /** Creates a new HostRecord instance. */
-    constructor($$source: Partial<HostRecord> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-        if (!("addressKey" in $$source)) {
-            this["addressKey"] = "";
-        }
-        if (!("targetId" in $$source)) {
-            this["targetId"] = "";
-        }
-        if (!("record" in $$source)) {
-            this["record"] = (new resourcev2$0.Record());
-        }
-        if (!("route" in $$source)) {
-            this["route"] = (new resourcev2$0.AccessRoute());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostRecord instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostRecord {
-        const $$createField3_0 = $$createType29;
-        const $$createField4_0 = $$createType16;
-        const $$createField5_0 = $$createType31;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("record" in $$parsedSource) {
-            $$parsedSource["record"] = $$createField3_0($$parsedSource["record"]);
-        }
-        if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField4_0($$parsedSource["route"]);
-        }
-        if ("visuals" in $$parsedSource) {
-            $$parsedSource["visuals"] = $$createField5_0($$parsedSource["visuals"]);
-        }
-        return new HostRecord($$parsedSource as Partial<HostRecord>);
-    }
-}
-
-/**
  * HostRecordRemoval names a row that a view no longer holds.
  */
 export class HostRecordRemoval {
@@ -551,9 +495,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType33;
-        const $$createField4_0 = $$createType34;
-        const $$createField5_0 = $$createType36;
+        const $$createField3_0 = $$createType30;
+        const $$createField4_0 = $$createType31;
+        const $$createField5_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -708,7 +652,7 @@ export class Opened {
      * Creates a new Opened instance from a string or object.
      */
     static createFrom($$source: any = {}): Opened {
-        const $$createField3_0 = $$createType37;
+        const $$createField3_0 = $$createType34;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -770,6 +714,62 @@ export enum Phase {
 };
 
 /**
+ * PlainRecord is a record of a resource as a window is told it. It is a [resourcev2.Record] whose body is the JSON that the body is, and not the tagged tree of a [resourcev2.Value],
+ * which names the kind of each value and is more than twice as long.
+ * 
+ * JSON says less than a Value does: it has one kind of number, and no timestamps. BodyKinds says what the body's JSON does not, so the two together are the exact body, and the runtime's
+ * exactBody gives the Value back. It has the shape of the body, with the members that lead to such a value and no others, a member of a list under its index; and in the place of the value
+ * it has the name of its kind. A body whose values are all what their JSON says has none, and most have none. These are told:
+ * 
+ *   - a whole number that a JavaScript number cannot hold. Its JSON is a string of its digits, so that nothing reads a rounded number;
+ *   - a whole number of the kind uint64, which is an int64 otherwise;
+ *   - a double that is a whole number;
+ *   - a timestamp, whose JSON is its text.
+ */
+export class PlainRecord {
+    "reference": resourcev2$0.ResourceReference;
+    "body": json$0.RawMessage;
+    "bodyKinds"?: json$0.RawMessage;
+    "representation": resourcev2$0.Representation;
+    "coverage": resourcev2$0.Coverage;
+    "sourceRevision"?: string | null;
+
+    /** Creates a new PlainRecord instance. */
+    constructor($$source: Partial<PlainRecord> = {}) {
+        if (!("reference" in $$source)) {
+            this["reference"] = (new resourcev2$0.ResourceReference());
+        }
+        if (!("body" in $$source)) {
+            this["body"] = null;
+        }
+        if (!("representation" in $$source)) {
+            this["representation"] = (new resourcev2$0.Representation());
+        }
+        if (!("coverage" in $$source)) {
+            this["coverage"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PlainRecord instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PlainRecord {
+        const $$createField0_0 = $$createType35;
+        const $$createField3_0 = $$createType36;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
+        }
+        if ("representation" in $$parsedSource) {
+            $$parsedSource["representation"] = $$createField3_0($$parsedSource["representation"]);
+        }
+        return new PlainRecord($$parsedSource as Partial<PlainRecord>);
+    }
+}
+
+/**
  * ReadPayload is what the read arm tells a window: the answer of the action's last run that differs from the one before, whole.
  */
 export class ReadPayload {
@@ -793,6 +793,70 @@ export class ReadPayload {
     static createFrom($$source: any = {}): ReadPayload {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ReadPayload($$parsedSource as Partial<ReadPayload>);
+    }
+}
+
+/**
+ * ReadRecord is a record that a window read once, with a get or a page of an enumeration. It names no view, so it carries the route and the label of the target itself.
+ */
+export class ReadRecord {
+    "key": string;
+    "addressKey": string;
+    "record": PlainRecord;
+    "visuals"?: derived$0.Visuals | null;
+    "displayName"?: string;
+    "facts"?: { [_ in string]?: derived$0.Value };
+
+    /**
+     * ProjectedFrom is the acquisition coverage kind before a field cut. Its reason and limited paths remain in Record.Coverage.
+     */
+    "projectedFrom"?: string;
+    "targetId": string;
+    "route": resourcev2$0.AccessRoute;
+
+    /** Creates a new ReadRecord instance. */
+    constructor($$source: Partial<ReadRecord> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("addressKey" in $$source)) {
+            this["addressKey"] = "";
+        }
+        if (!("record" in $$source)) {
+            this["record"] = (new PlainRecord());
+        }
+        if (!("targetId" in $$source)) {
+            this["targetId"] = "";
+        }
+        if (!("route" in $$source)) {
+            this["route"] = (new resourcev2$0.AccessRoute());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ReadRecord instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ReadRecord {
+        const $$createField2_0 = $$createType37;
+        const $$createField3_0 = $$createType39;
+        const $$createField5_0 = $$createType40;
+        const $$createField8_0 = $$createType16;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("record" in $$parsedSource) {
+            $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
+        }
+        if ("visuals" in $$parsedSource) {
+            $$parsedSource["visuals"] = $$createField3_0($$parsedSource["visuals"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
+        }
+        if ("route" in $$parsedSource) {
+            $$parsedSource["route"] = $$createField8_0($$parsedSource["route"]);
+        }
+        return new ReadRecord($$parsedSource as Partial<ReadRecord>);
     }
 }
 
@@ -924,10 +988,10 @@ export class SchemaPayload {
      * Creates a new SchemaPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaPayload {
-        const $$createField8_0 = $$createType39;
-        const $$createField9_0 = $$createType41;
-        const $$createField10_0 = $$createType42;
-        const $$createField11_0 = $$createType44;
+        const $$createField8_0 = $$createType42;
+        const $$createField9_0 = $$createType44;
+        const $$createField10_0 = $$createType45;
+        const $$createField11_0 = $$createType47;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -1140,7 +1204,7 @@ export class TypeCount {
  * 
  * The route and the label of the target are the view's. A view tells them once: in the answer to its open ([Opened]) and in the event that ends each of its snapshots ([Event]), and the
  * runtime hands a page the record with both, as a page has always read it. A record that carried them repeated about 80 bytes of every row of a list. A record that a get or a page of an
- * enumeration returns is a [HostRecord] and keeps them: the caller of those named no view.
+ * enumeration returns is a [ReadRecord] and keeps them: the caller of those named no view.
  * 
  * The body is the one that the reader's projection takes ([Projection]): a reader that names fields is told those fields and no others, and the record says that its coverage is partial.
  * DisplayName is what the plugin called the object, and is empty when it gave no name or the reader's projection does not take it ([Projection.TakesDisplayName]). Facts are the derived
@@ -1149,7 +1213,7 @@ export class TypeCount {
 export class ViewRecord {
     "key": string;
     "addressKey": string;
-    "record": resourcev2$0.Record;
+    "record": PlainRecord;
     "visuals"?: derived$0.Visuals | null;
     "displayName"?: string;
     "facts"?: { [_ in string]?: derived$0.Value };
@@ -1168,7 +1232,7 @@ export class ViewRecord {
             this["addressKey"] = "";
         }
         if (!("record" in $$source)) {
-            this["record"] = (new resourcev2$0.Record());
+            this["record"] = (new PlainRecord());
         }
 
         Object.assign(this, $$source);
@@ -1178,9 +1242,9 @@ export class ViewRecord {
      * Creates a new ViewRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ViewRecord {
-        const $$createField2_0 = $$createType29;
-        const $$createField3_0 = $$createType31;
-        const $$createField5_0 = $$createType45;
+        const $$createField2_0 = $$createType37;
+        const $$createField3_0 = $$createType39;
+        const $$createField5_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -1225,20 +1289,22 @@ const $$createType25 = CountsPayload.createFrom;
 const $$createType26 = $Create.Nullable($$createType25);
 const $$createType27 = DataState.createFrom;
 const $$createType28 = $Create.Nullable($$createType27);
-const $$createType29 = resourcev2$0.Record.createFrom;
-const $$createType30 = derived$0.Visuals.createFrom;
-const $$createType31 = $Create.Nullable($$createType30);
-const $$createType32 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType29 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType30 = $Create.Nullable($$createType29);
+const $$createType31 = resourcev2$0.Count.createFrom;
+const $$createType32 = resourcev2$0.ResourceOperationError.createFrom;
 const $$createType33 = $Create.Nullable($$createType32);
-const $$createType34 = resourcev2$0.Count.createFrom;
-const $$createType35 = resourcev2$0.ResourceOperationError.createFrom;
-const $$createType36 = $Create.Nullable($$createType35);
-const $$createType37 = resourcev2$0.ReadTarget.createFrom;
-const $$createType38 = SchemaDocument.createFrom;
+const $$createType34 = resourcev2$0.ReadTarget.createFrom;
+const $$createType35 = resourcev2$0.ResourceReference.createFrom;
+const $$createType36 = resourcev2$0.Representation.createFrom;
+const $$createType37 = PlainRecord.createFrom;
+const $$createType38 = derived$0.Visuals.createFrom;
 const $$createType39 = $Create.Nullable($$createType38);
-const $$createType40 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType41 = $Create.Nullable($$createType40);
-const $$createType42 = $Create.Array($$createType40);
-const $$createType43 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType40 = $Create.Map($Create.Any, $Create.Any);
+const $$createType41 = SchemaDocument.createFrom;
+const $$createType42 = $Create.Nullable($$createType41);
+const $$createType43 = resourcecatalog$0.FieldInfo.createFrom;
 const $$createType44 = $Create.Nullable($$createType43);
-const $$createType45 = $Create.Map($Create.Any, $Create.Any);
+const $$createType45 = $Create.Array($$createType43);
+const $$createType46 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType47 = $Create.Nullable($$createType46);

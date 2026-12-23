@@ -9,7 +9,7 @@ import type { OpenRequest } from '../../viewdata/client';
 import { VIEW_LINGER_MS } from '../../viewdata/limits';
 import { useResources } from './useResources';
 import type { HostEnumerateRequest, HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ViewDataRecord, ResourceView } from '../../resource/v2/host';
-import { jsonToValue, valueToJSONText } from '../../resource/v2/value';
+
 
 const native = vi.hoisted(() => ({
   enumerate: vi.fn(), open: vi.fn<(request: OpenRequest) => Promise<ViewDataOpened>>(),
@@ -65,7 +65,7 @@ const wireRow: ViewDataRecord = {
   key: 'record-one', addressKey: 'address-one',
   record: {
     reference: { address: { provider: 'provider', authority: 'authority', type: 'items', scope: [], id: 'one' } },
-    body: jsonToValue(body),
+    body,
     representation: { id: 'raw', revision: 'r' },
     coverage: { kind: 'complete', paths: [] },
     sourceRevision: 'native-revision-1',
@@ -90,7 +90,7 @@ function Collection({ name = 'Collection' }: { name?: string }) {
       },
     }, 'Retry'),
     React.createElement('ul', { 'aria-label': 'Resources' },
-      acquired?.page.records.map(record => React.createElement('li', { key: record.key }, valueToJSONText(record.record.body))),
+      acquired?.page.records.map(record => React.createElement('li', { key: record.key }, JSON.stringify(record.record.body))),
     ),
   );
 }
@@ -487,7 +487,7 @@ it('reattaches every mounted observer to one pending Retry, then refreshes the r
   native.refresh.mockImplementationOnce(async () => {
     emit({ data: {
       viewId: 'view', viewGeneration: 'generation-1', sequence: '3', kind: 'changes',
-      upserts: [{ ...wireRow, record: { ...wireRow.record, body: jsonToValue(refreshedBody), sourceRevision: 'native-revision-2' } }],
+      upserts: [{ ...wireRow, record: { ...wireRow.record, body: refreshedBody, sourceRevision: 'native-revision-2' } }],
     } });
   });
   fireEvent.click(first.getByRole('button', { name: 'Retry' }));

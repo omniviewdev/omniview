@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 )
 
 // holdSearchRefresh makes the route's catalog search refresh look busy, so that a revision only queues one (and a later revision replaces it) until the function it
@@ -30,7 +31,7 @@ func toldValue(t *testing.T, events *recordingEmitter, view viewdata.Opened, val
 	for _, emitted := range events.EventsWithKey(view.ViewID) {
 		event := requireSourceViewEvent(t, emitted)
 		for _, record := range slices.Concat(event.Records, event.Upserts) {
-			if record.Record.Body.Map["value"].String == value {
+			if viewdatatest.Exact(record.Record).Map["value"].String == value {
 				return true
 			}
 		}

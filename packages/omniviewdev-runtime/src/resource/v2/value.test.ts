@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Value } from './domain';
-import { jsonTextToValue, jsonToValue, valueToJSON, valueToJSONText } from './value';
+import { exactAt, exactBody, jsonTextToValue, jsonToValue, valueToJSON, valueToJSONText, type PlainBody } from './value';
 
 describe('exact resource integer conversions', () => {
   it.each([
@@ -175,5 +175,58 @@ describe('strict resource editor JSON', () => {
   it('enforces the editor nesting boundary', () => {
     expect(() => jsonTextToValue(`${'['.repeat(64)}null${']'.repeat(64)}`)).not.toThrow();
     expect(() => jsonTextToValue(`${'['.repeat(65)}null${']'.repeat(65)}`)).toThrow(RangeError);
+  });
+});
+
+/** A record's body as the host writes it: the cases of `TestAPlainRecordIsItsJSONAndTheKindsThatJSONDoesNotSay` (`backend/pkg/viewdata/plain_test.go`). */
+const told = (body: string, kinds = ''): PlainBody => JSON.parse(kinds === '' ? `{"body":${body}}` : `{"body":${body},"bodyKinds":${kinds}}`) as PlainBody;
+
+describe('the exact body of a record', () => {
+  it.each<[string, string, Value]>([
+    ['null', '', { kind: 'null' }],
+    ['true', '', { kind: 'bool', value: true }],
+    ['"7"', '', { kind: 'string', value: '7' }],
+    ['-7', '', { kind: 'int64', value: '-7' }],
+    ['9007199254740991', '', { kind: 'int64', value: '9007199254740991' }],
+    ['"9007199254740992"', '"int64"', { kind: 'int64', value: '9007199254740992' }],
+    ['"-9223372036854775808"', '"int64"', { kind: 'int64', value: '-9223372036854775808' }],
+    ['7', '"uint64"', { kind: 'uint64', value: '7' }],
+    ['"18446744073709551615"', '"uint64"', { kind: 'uint64', value: '18446744073709551615' }],
+    ['1.25', '', { kind: 'double', value: 1.25 }],
+    ['5e-324', '', { kind: 'double', value: 5e-324 }],
+    ['3', '"double"', { kind: 'double', value: 3 }],
+    ['1e+300', '"double"', { kind: 'double', value: 1e300 }],
+    ['-0', '"double"', { kind: 'double', value: -0 }],
+    ['"2026-12-23T01:02:03.000000004Z"', '"timestamp"', { kind: 'timestamp', value: '2026-12-23T01:02:03.000000004Z' }],
+    ['[]', '', { kind: 'list', value: [] }],
+    ['{}', '', { kind: 'map', value: {} }],
+    [
+      '{"":1,"a/b~":{"deep":0},"list":[1,2,null,"2026-12-23T01:02:03Z"],"name":"web","spec":{"replicas":3}}',
+      '{"":"uint64","a/b~":{"deep":"double"},"list":{"1":"uint64","3":"timestamp"}}',
+      { kind: 'map', value: {
+        '': { kind: 'uint64', value: '1' },
+        'a/b~': { kind: 'map', value: { deep: { kind: 'double', value: 0 } } },
+        list: { kind: 'list', value: [{ kind: 'int64', value: '1' }, { kind: 'uint64', value: '2' }, { kind: 'null' }, { kind: 'timestamp', value: '2026-12-23T01:02:03Z' }] },
+        name: { kind: 'string', value: 'web' },
+        spec: { kind: 'map', value: { replicas: { kind: 'int64', value: '3' } } },
+      } },
+    ],
+  ])('reads %s with the kinds %s', (body, kinds, value) => {
+    expect(exactBody(told(body, kinds))).toStrictEqual(value);
+    expect(exactAt(told(body, kinds), [])).toStrictEqual(value);
+  });
+
+  it('reads one value of a body, and nothing where the body has none', () => {
+    const record = told('{"list":[1],"name":"web","spec":{"size":2}}', '{"spec":{"size":"uint64"}}');
+    expect(exactAt(record, ['spec', 'size'])).toEqual({ kind: 'uint64', value: '2' });
+    expect(exactAt(record, ['name'])).toEqual({ kind: 'string', value: 'web' });
+    for (const path of [['list', '0'], ['list', 'length'], ['spec', 'size', '0'], ['name', '0'], ['name', 'length'], ['constructor'], ['toString']]) expect(exactAt(record, path)).toBeUndefined();
+  });
+
+  it('gives the same object for the same body, and another when its kinds changed', () => {
+    const { body } = told('{"size":7}');
+    const first = exactBody({ body });
+    expect(exactBody({ body })).toBe(first);
+    expect(exactBody({ body, bodyKinds: { size: 'uint64' } })).toEqual({ kind: 'map', value: { size: { kind: 'uint64', value: '7' } } });
   });
 });

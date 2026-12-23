@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -219,7 +220,7 @@ func TestFirstPageSizesTheProjectedEnvelopeAndKeepsStagingOwned(t *testing.T) {
 		require.Equal(t, ids[:2], idsOf(full[0].Records))
 		require.Equal(t, viewdata.TruncationLimit, full[0].State.Truncated)
 		for i, row := range projected[0].Records {
-			require.Equal(t, map[string]resourcev2.Value{"name": {Kind: "string", String: ids[i]}}, row.Record.Body.Map)
+			require.Equal(t, map[string]resourcev2.Value{"name": {Kind: "string", String: ids[i]}}, viewdatatest.Exact(row.Record).Map)
 			require.Equal(t, "partial", row.Record.Coverage.Kind)
 			require.Equal(t, "complete", row.ProjectedFrom)
 			require.Empty(t, row.DisplayName)
@@ -227,7 +228,7 @@ func TestFirstPageSizesTheProjectedEnvelopeAndKeepsStagingOwned(t *testing.T) {
 			require.Nil(t, row.Visuals)
 		}
 		for _, row := range full[0].Records {
-			require.Contains(t, row.Record.Body.Map, "extra")
+			require.Contains(t, viewdatatest.Exact(row.Record).Map, "extra")
 			require.Equal(t, "complete", row.Record.Coverage.Kind)
 			require.Empty(t, row.DisplayName)
 		}
@@ -237,7 +238,7 @@ func TestFirstPageSizesTheProjectedEnvelopeAndKeepsStagingOwned(t *testing.T) {
 		for _, event := range rig.eventsOf(t, whole) {
 			if event.Kind == "snapshot" {
 				for _, row := range event.Records {
-					require.Contains(t, row.Record.Body.Map, "extra")
+					require.Contains(t, viewdatatest.Exact(row.Record).Map, "extra")
 				}
 			}
 		}

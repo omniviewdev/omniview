@@ -63,7 +63,7 @@ export function CompletePredicate(pluginID: string, request: resourceauthoring$0
     });
 }
 
-export function Enumerate(pluginID: string, request: $models.HostEnumerateRequest): $CancellablePromise<$models.HostSourcePage> {
+export function Enumerate(pluginID: string, request: $models.HostEnumerateRequest): $CancellablePromise<$models.WindowSourcePage> {
     return $Call.ByID(2187097109, pluginID, request).then(($result: any) => {
         return $$createType3($result);
     });
@@ -75,7 +75,7 @@ export function Features(pluginID: string): $CancellablePromise<resourcev2$0.Fea
     });
 }
 
-export function Get(pluginID: string, request: $models.HostGetRequest): $CancellablePromise<viewdata$0.HostRecord> {
+export function Get(pluginID: string, request: $models.HostGetRequest): $CancellablePromise<viewdata$0.ReadRecord> {
     return $Call.ByID(194970279, pluginID, request).then(($result: any) => {
         return $$createType5($result);
     });
@@ -193,7 +193,7 @@ export function Mutate(pluginID: string, encoded: string): $CancellablePromise<r
     });
 }
 
-export function NativeQuery(pluginID: string, encoded: string): $CancellablePromise<$models.HostSourcePage> {
+export function NativeQuery(pluginID: string, encoded: string): $CancellablePromise<$models.WindowSourcePage> {
     return $Call.ByID(2037531590, pluginID, encoded).then(($result: any) => {
         return $$createType3($result);
     });
@@ -289,9 +289,9 @@ export function WatchScopeValues(pluginID: string, route: resourcev2$0.AccessRou
 const $$createType0 = $models.WindowCatalog.createFrom;
 const $$createType1 = types$0.ConnectionStatus.createFrom;
 const $$createType2 = resourceauthoring$0.CompletionResponse.createFrom;
-const $$createType3 = $models.HostSourcePage.createFrom;
+const $$createType3 = $models.WindowSourcePage.createFrom;
 const $$createType4 = resourcev2$0.FeatureSet.createFrom;
-const $$createType5 = viewdata$0.HostRecord.createFrom;
+const $$createType5 = viewdata$0.ReadRecord.createFrom;
 const $$createType6 = $models.ConnectionState.createFrom;
 const $$createType7 = $Create.Array($$createType6);
 const $$createType8 = $Create.Map($Create.Any, $$createType7);

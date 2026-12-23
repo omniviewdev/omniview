@@ -73,12 +73,12 @@ export type {
   HostRecord,
   HostSourcePage,
   HostSourceStatus,
+  PlainRecord as ResourceRecord,
   ResolvedResourceTarget,
   ResolveTargetRequest,
   ResourceView,
 } from '../resource/v2/host';
 export type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState } from '../types/source';
-// `Record` is `ResourceRecord` here: a module that exports `Record` shadows the global one for whoever imports it.
 export type {
   AccessRoute,
   ActionRequest,
@@ -91,7 +91,6 @@ export type {
   Operation,
   QueryScope,
   ReadTarget,
-  Record as ResourceRecord,
   Representation,
   ResourceAddress,
   ResourceCapability,
@@ -295,8 +294,10 @@ export type {
   VisualTone,
 } from '../visuals/types';
 
-// A record's body is an exact `Value` tree: `valueToJSON` is its presentation projection, `jsonToValue` its inverse (a test builds a record with it).
-export { jsonToValue, valueToJSON } from '../resource/v2/value';
+// A record's body is the JSON it is, and a page reads it as it stands. What compares, edits or sends a value reads the exact `Value` with `exactBody` or `exactAt`. An action takes a `Value` and answers one:
+// `jsonToValue` makes one, and `valueToJSON` is its presentation projection.
+export { exactAt, exactBody, jsonToValue, valueToJSON } from '../resource/v2/value';
+export type { BodyKinds, PlainBody, PlainValue } from '../resource/v2/value';
 
 // What the runtime's errors are called and how to read one.
 export { ErrorTypes } from '../errors/types';

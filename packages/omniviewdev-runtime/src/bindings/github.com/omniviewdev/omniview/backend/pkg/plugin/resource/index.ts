@@ -52,7 +52,6 @@ export {
     HostConnectionMetadata,
     HostEnumerateRequest,
     HostGetRequest,
-    HostSourcePage,
     HostSourceStateEvent,
     HostSourceStates,
     ObservedResourceHit,
@@ -72,5 +71,6 @@ export {
     SourcePageMetadata,
     TargetEditorSchemaRequest,
     TargetEditorSchemaResult,
-    WindowCatalog
+    WindowCatalog,
+    WindowSourcePage
 } from "./models.js";

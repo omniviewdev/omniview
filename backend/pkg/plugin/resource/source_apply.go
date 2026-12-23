@@ -51,6 +51,7 @@ type sourceMemberHeader struct {
 	sourceRevision   *string
 	displayName      *string
 	documentCoverage resourcev2.DocumentCoverage
+	output           int // What a view tells of the record besides its body, at most (headerOutput).
 }
 
 // Only the host issues this certificate, after validating the complete
@@ -533,8 +534,8 @@ func makeSourceMember(o resourcev2.SourceObservation, cost sourceMemberCost) (so
 	if err != nil {
 		return sourceMember{}, "", err
 	}
-	bodyOutput, ok := sourceViewSize(o.Record.Body, maxSourceTransientBytes)
-	if !ok {
+	bodyOutput, ok := sourceFieldMask(nil).projectedBound(body, 0)
+	if !ok || bodyOutput > maxSourceTransientBytes {
 		return sourceMember{}, "", resourcev2.NewError("RESOURCE_LIMIT", "Source body output exceeds host limits.")
 	}
 	h := &sourceMemberHeader{
@@ -543,7 +544,10 @@ func makeSourceMember(o resourcev2.SourceObservation, cost sourceMemberCost) (so
 			ID: strings.Clone(o.Record.Representation.ID), Revision: strings.Clone(o.Record.Representation.Revision),
 		},
 		coverage: cloneSourceCoverage(o.Record.Coverage), sourceRevision: cloneSourceToken(o.Record.SourceRevision),
-		displayName: cloneSourceToken(o.DisplayName), documentCoverage: cloneSourceDocumentCoverage(o.DocumentCoverage),
+		displayName: cloneSourceToken(o.DisplayName), documentCoverage: cloneSourceDocumentCoverage(o.DocumentCoverage), output: 0,
+	}
+	if h.output, ok = h.headerOutput(); !ok {
+		return sourceMember{}, "", resourcev2.NewError("RESOURCE_LIMIT", "Source record output exceeds host limits.")
 	}
 	member := sourceMember{body: body, header: h, metadata: cloneSourceMetadata(o.Metadata), bodyOutput: bodyOutput, size: size, transient: cost.transient, headerTransient: headerTransient}
 	if len(body) > size-member.retainedHeaderBytes() {

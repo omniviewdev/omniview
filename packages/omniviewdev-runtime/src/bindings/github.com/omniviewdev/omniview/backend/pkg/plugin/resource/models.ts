@@ -1821,39 +1821,6 @@ export class HostGetRequest {
     }
 }
 
-export class HostSourcePage {
-    "records": viewdata$0.HostRecord[];
-    "sourcePage": SourcePageMetadata;
-
-    /** Creates a new HostSourcePage instance. */
-    constructor($$source: Partial<HostSourcePage> = {}) {
-        if (!("records" in $$source)) {
-            this["records"] = [];
-        }
-        if (!("sourcePage" in $$source)) {
-            this["sourcePage"] = (new SourcePageMetadata());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostSourcePage instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostSourcePage {
-        const $$createField0_0 = $$createType42;
-        const $$createField1_0 = $$createType43;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("records" in $$parsedSource) {
-            $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
-        }
-        if ("sourcePage" in $$parsedSource) {
-            $$parsedSource["sourcePage"] = $$createField1_0($$parsedSource["sourcePage"]);
-        }
-        return new HostSourcePage($$parsedSource as Partial<HostSourcePage>);
-    }
-}
-
 export class HostSourceStateEvent {
     "pluginID": string;
     "route": resourcev2$0.AccessRoute;
@@ -1883,7 +1850,7 @@ export class HostSourceStateEvent {
      */
     static createFrom($$source: any = {}): HostSourceStateEvent {
         const $$createField1_0 = $$createType36;
-        const $$createField3_0 = $$createType44;
+        const $$createField3_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1916,7 +1883,7 @@ export class HostSourceStates {
      */
     static createFrom($$source: any = {}): HostSourceStates {
         const $$createField0_0 = $$createType36;
-        const $$createField1_0 = $$createType45;
+        const $$createField1_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2136,8 +2103,8 @@ export class ObservedResourceScope {
      * Creates a new ObservedResourceScope instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceScope {
-        const $$createField4_0 = $$createType47;
-        const $$createField5_0 = $$createType49;
+        const $$createField4_0 = $$createType44;
+        const $$createField5_0 = $$createType46;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rankingContext" in $$parsedSource) {
             $$parsedSource["rankingContext"] = $$createField4_0($$parsedSource["rankingContext"]);
@@ -2190,7 +2157,7 @@ export class ObservedResourceSearchResult {
      * Creates a new ObservedResourceSearchResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceSearchResult {
-        const $$createField0_0 = $$createType51;
+        const $$createField0_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("hits" in $$parsedSource) {
             $$parsedSource["hits"] = $$createField0_0($$parsedSource["hits"]);
@@ -2223,7 +2190,7 @@ export class PluginGraphCaller {
      * Creates a new PluginGraphCaller instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginGraphCaller {
-        const $$createField1_0 = $$createType52;
+        const $$createField1_0 = $$createType49;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField1_0($$parsedSource["subject"]);
@@ -2263,7 +2230,7 @@ export class ResolveReferenceRequest {
      */
     static createFrom($$source: any = {}): ResolveReferenceRequest {
         const $$createField0_0 = $$createType36;
-        const $$createField2_0 = $$createType54;
+        const $$createField2_0 = $$createType51;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2351,7 +2318,7 @@ export class ResolvedReference {
     static createFrom($$source: any = {}): ResolvedReference {
         const $$createField0_0 = $$createType14;
         const $$createField1_0 = $$createType36;
-        const $$createField6_0 = $$createType55;
+        const $$createField6_0 = $$createType52;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -2394,8 +2361,8 @@ export class ResolvedTarget {
      * Creates a new ResolvedTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedTarget {
-        const $$createField1_0 = $$createType56;
-        const $$createField2_0 = $$createType55;
+        const $$createField1_0 = $$createType53;
+        const $$createField2_0 = $$createType52;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -2430,7 +2397,7 @@ export class SchemaFieldsRequest {
      * Creates a new SchemaFieldsRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsRequest {
-        const $$createField1_0 = $$createType58;
+        const $$createField1_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("path" in $$parsedSource) {
             $$parsedSource["path"] = $$createField1_0($$parsedSource["path"]);
@@ -2482,8 +2449,8 @@ export class SchemaFieldsResult {
      * Creates a new SchemaFieldsResult instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsResult {
-        const $$createField6_0 = $$createType59;
-        const $$createField7_0 = $$createType61;
+        const $$createField6_0 = $$createType56;
+        const $$createField7_0 = $$createType58;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("overlay" in $$parsedSource) {
             $$parsedSource["overlay"] = $$createField6_0($$parsedSource["overlay"]);
@@ -2671,12 +2638,48 @@ export class WindowCatalog {
      * Creates a new WindowCatalog instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowCatalog {
-        const $$createField1_0 = $$createType63;
+        const $$createField1_0 = $$createType60;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("writeOnly" in $$parsedSource) {
             $$parsedSource["writeOnly"] = $$createField1_0($$parsedSource["writeOnly"]);
         }
         return new WindowCatalog($$parsedSource as Partial<WindowCatalog>);
+    }
+}
+
+/**
+ * WindowSourcePage is a [HostSourcePage] as the window that read it is told it.
+ */
+export class WindowSourcePage {
+    "records": viewdata$0.ReadRecord[];
+    "sourcePage": SourcePageMetadata;
+
+    /** Creates a new WindowSourcePage instance. */
+    constructor($$source: Partial<WindowSourcePage> = {}) {
+        if (!("records" in $$source)) {
+            this["records"] = [];
+        }
+        if (!("sourcePage" in $$source)) {
+            this["sourcePage"] = (new SourcePageMetadata());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WindowSourcePage instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WindowSourcePage {
+        const $$createField0_0 = $$createType62;
+        const $$createField1_0 = $$createType63;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("records" in $$parsedSource) {
+            $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
+        }
+        if ("sourcePage" in $$parsedSource) {
+            $$parsedSource["sourcePage"] = $$createField1_0($$parsedSource["sourcePage"]);
+        }
+        return new WindowSourcePage($$parsedSource as Partial<WindowSourcePage>);
     }
 }
 
@@ -2722,26 +2725,26 @@ const $$createType37 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
 const $$createType38 = $Create.Nullable($$createType37);
 const $$createType39 = resourcev2$0.EnumerateRequest.createFrom;
 const $$createType40 = resourcev2$0.GetRequest.createFrom;
-const $$createType41 = viewdata$0.HostRecord.createFrom;
-const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = SourcePageMetadata.createFrom;
-const $$createType44 = viewdata$0.HostSourceStatus.createFrom;
-const $$createType45 = $Create.Map($Create.Any, $$createType44);
-const $$createType46 = ObservedResourceRankingContext.createFrom;
-const $$createType47 = $Create.Nullable($$createType46);
-const $$createType48 = ObservedResourceKindHints.createFrom;
-const $$createType49 = $Create.Map($Create.Any, $$createType48);
-const $$createType50 = ObservedResourceHit.createFrom;
+const $$createType41 = viewdata$0.HostSourceStatus.createFrom;
+const $$createType42 = $Create.Map($Create.Any, $$createType41);
+const $$createType43 = ObservedResourceRankingContext.createFrom;
+const $$createType44 = $Create.Nullable($$createType43);
+const $$createType45 = ObservedResourceKindHints.createFrom;
+const $$createType46 = $Create.Map($Create.Any, $$createType45);
+const $$createType47 = ObservedResourceHit.createFrom;
+const $$createType48 = $Create.Array($$createType47);
+const $$createType49 = $Create.Nullable($$createType18);
+const $$createType50 = resourcev2$0.ScopeEntry.createFrom;
 const $$createType51 = $Create.Array($$createType50);
-const $$createType52 = $Create.Nullable($$createType18);
-const $$createType53 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType54 = $Create.Array($$createType53);
-const $$createType55 = AuthorityEvidence.createFrom;
-const $$createType56 = resourcev2$0.ReadTarget.createFrom;
-const $$createType57 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType52 = AuthorityEvidence.createFrom;
+const $$createType53 = resourcev2$0.ReadTarget.createFrom;
+const $$createType54 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType55 = $Create.Array($$createType54);
+const $$createType56 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType57 = resourcecatalog$0.FieldInfo.createFrom;
 const $$createType58 = $Create.Array($$createType57);
-const $$createType59 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType60 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType61 = $Create.Array($$createType60);
-const $$createType62 = resourcecatalog$0.WriteOnly.createFrom;
-const $$createType63 = $Create.Map($Create.Any, $$createType62);
+const $$createType59 = resourcecatalog$0.WriteOnly.createFrom;
+const $$createType60 = $Create.Map($Create.Any, $$createType59);
+const $$createType61 = viewdata$0.ReadRecord.createFrom;
+const $$createType62 = $Create.Array($$createType61);
+const $$createType63 = SourcePageMetadata.createFrom;
