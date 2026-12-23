@@ -525,11 +525,16 @@ func (c *controller) handOffPage(ctx context.Context, pluginID string, generatio
 	if shared.point.run < run.point.run {
 		run.point = shared.point
 	}
-	page := shared.sourcePage()
+	return c.admitInventoryPage(ctx, run, shared.sourcePage(), admission)
+}
+
+// admitInventoryPage writes the names of a page to the store of the window, wherever the page came from.
+func (c *controller) admitInventoryPage(ctx context.Context, run *inventorySearchRun, page resourcev2.SourcePage, admission *inventoryPageAdmission) (HostSourcePage, error) {
+	var out HostSourcePage
 	var err error
-	*admission, err = c.observeInventoryPage(ctx, run, page)
-	if err != nil {
-		return empty, err
+	if *admission, err = c.observeInventoryPage(ctx, run, page); err != nil {
+		return out, err
 	}
-	return HostSourcePage{Records: nil, SourcePage: sourcePageMetadata(page)}, nil
+	out.SourcePage = sourcePageMetadata(page)
+	return out, nil
 }

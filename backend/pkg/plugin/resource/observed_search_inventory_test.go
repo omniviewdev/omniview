@@ -223,9 +223,6 @@ func TestInventoryProofRejectsStaleCursorRowsAfterWatchChanges(t *testing.T) {
 		previous := sourceTestRecord(target.Target, "replaced-cart", "old")
 		current := sourceTestRecord(target.Target, "replaced-cart", "new")
 		good := sourceTestRecord(target.Target, "remaining-cart", "good")
-		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
-		defer closeView()
-		observedEvidenceSnapshot(stream)
 		run := inventoryProofStart(t, ctrl, window, target, 1)
 		defer run.Close()
 		cursor := "opaque-continuation"
@@ -240,6 +237,9 @@ func TestInventoryProofRejectsStaleCursorRowsAfterWatchChanges(t *testing.T) {
 		}
 		first, admitted := inventoryProofRead(t, run, ctrl, window, target, nil)
 		require.Equal(t, inventoryPageAdmission{Admitted: 1}, admitted)
+		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
+		defer closeView()
+		observedEvidenceSnapshot(stream)
 		observedEvidenceRemoves(stream, deleted)
 		member := observedEvidenceMember(current, "Current checkout queue")
 		sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &member}}}})

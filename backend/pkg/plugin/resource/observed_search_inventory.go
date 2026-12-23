@@ -47,6 +47,8 @@ type inventorySearchRun struct {
 	sharedFloor uint64
 	replayed    bool // A shared answer is not a fresh probe of the route.
 	point       estateInventoryReadPoint
+	// held says that the scan reads lists that the host follows, and that its cursor is a row of theirs (heldInventoryPage).
+	held bool
 
 	// Protected by store.mu.
 	read                        observedSearchRouteRead

@@ -436,6 +436,13 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 	if search.shared.page != nil {
 		return c.handOffPage(ctx, pluginID, generation, request, search, admission)
 	}
+	held, isHeld, err := c.heldInventoryPage(ctx, pluginID, generation, descriptor, search.inventory, request)
+	if err != nil {
+		return empty, err
+	}
+	if isHeld {
+		return c.admitInventoryPage(ctx, search.inventory, held, admission)
+	}
 	reach, release := search.reach(ctx, generation)
 	page, err := enumerator.Enumerate(reach, request)
 	cut := reach.Err() != nil
@@ -455,12 +462,8 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 		return empty, err
 	}
 	if search.inventory != nil {
-		*admission, err = c.observeInventoryPage(ctx, search.inventory, page)
-		if err != nil {
-			return empty, err
-		}
 		telemetry.RecordResourceRecords(ctx, "enumerate", int64(len(page.Records)))
-		return HostSourcePage{Records: nil, SourcePage: sourcePageMetadata(page)}, nil
+		return c.admitInventoryPage(ctx, search.inventory, page, admission)
 	}
 	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, page)
 	if err != nil {
