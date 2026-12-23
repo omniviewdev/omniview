@@ -37,7 +37,10 @@ type documentEntry struct {
 	Actions []string `json:"actions"`
 	Linked  *bool    `json:"linked"`
 	Scoped  *bool    `json:"scoped"`
-	Caps    struct {
+	// Names and Connection are left out where an outlet has no resource and no connection.
+	Names      string `json:"names"`
+	Connection bool   `json:"connection"`
+	Caps       struct {
 		Surface     int `json:"surface"`
 		Contributor int `json:"contributor"`
 		EdgeWindow  int `json:"edgeWindow"`
@@ -90,6 +93,8 @@ func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
 		require.Equal(t, want.Actions, got.Actions, want.Placement)
 		require.Equal(t, *want.Linked, got.Linked, want.Placement)
 		require.Equal(t, *want.Scoped, got.Scoped, want.Placement)
+		require.Equal(t, want.Names, got.Names, want.Placement)
+		require.Equal(t, want.Connection, got.Connection, want.Placement)
 		// An entry takes the actions the file lists and no other.
 		for _, action := range []string{ActionInfo, ActionOpenView, ActionCommand, ActionAction, "", "Command", "run"} {
 			require.Equal(t, slices.Contains(want.Actions, action), got.Takes(action), "%s takes %q", want.Placement, action)

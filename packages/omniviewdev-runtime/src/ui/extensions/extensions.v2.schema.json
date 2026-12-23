@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Manifest",
   "description": "The shape of extensions.v2.json: its members, their types and their bounds. maxLength counts UTF-16 code units, as the window does. `required` says what a window takes; the shape decoders and their types hold types and bounds, and the rules say which members must be there and which words and ids are taken.",
-  "x-grammar": { "maxBytes": 262144, "maxDepth": 5, "maxItems": 1024, "maxMembers": 64 },
+  "x-grammar": { "maxBytes": 262144, "maxDepth": 7, "maxItems": 1024, "maxMembers": 64 },
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "id", "points", "offers", "bindings"],
@@ -66,7 +66,19 @@
         "linked": { "type": "string", "maxLength": 256 },
         "field": { "type": "string", "maxLength": 128 },
         "equals": { "type": ["string", "number"], "maxLength": 256 },
-        "includes": { "type": "string", "maxLength": 256 }
+        "includes": { "type": "string", "maxLength": 256 },
+        "type": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/Selector" } },
+        "label": { "type": "string", "maxLength": 317 },
+        "serves": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/Selector" } }
+      }
+    },
+    "Selector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "type"],
+      "properties": {
+        "provider": { "type": "string", "maxLength": 64 },
+        "type": { "type": "string", "maxLength": 256 }
       }
     },
     "Contract": {

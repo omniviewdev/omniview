@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 1,
+  "revision": 2,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:c596918c050f01610b3c0251c98cbcaf49d434bfd463c8239b3ea178ebe83321",
+  "digest": "sha256:5f31b1fafc68ece30abfef264e570d65a6f44701e942aacb059c616bf1eb6122",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -32,6 +32,10 @@
     {
       "key": "export:ItemWatchV1",
       "since": 0
+    },
+    {
+      "key": "export:LabelConditionV2",
+      "since": 2
     },
     {
       "key": "export:LinkedConditionV2",
@@ -86,6 +90,14 @@
       "since": 0
     },
     {
+      "key": "export:SelectorV2",
+      "since": 2
+    },
+    {
+      "key": "export:ServesConditionV2",
+      "since": 2
+    },
+    {
       "key": "export:SettingsEditorMetadataV2",
       "since": 0
     },
@@ -120,6 +132,10 @@
     {
       "key": "export:TopItemV1",
       "since": 0
+    },
+    {
+      "key": "export:TypeConditionV2",
+      "since": 2
     },
     {
       "key": "export:ViewGraphV2",
@@ -172,6 +188,10 @@
     {
       "key": "export:tabOutlet",
       "since": 0
+    },
+    {
+      "key": "export:types",
+      "since": 2
     },
     {
       "key": "member:AccessRoute.connection",
@@ -2762,6 +2782,14 @@
       "since": 0
     },
     {
+      "key": "member:LabelConditionV2.equals",
+      "since": 2
+    },
+    {
+      "key": "member:LabelConditionV2.label",
+      "since": 2
+    },
+    {
       "key": "member:LinkedConditionV2.linked",
       "since": 0
     },
@@ -2852,6 +2880,10 @@
     {
       "key": "member:Match.linked",
       "since": 0
+    },
+    {
+      "key": "member:Match.serves",
+      "since": 2
     },
     {
       "key": "member:MenuAction.confirm",
@@ -4586,6 +4618,42 @@
       "since": 0
     },
     {
+      "key": "member:Selector.provider",
+      "since": 2
+    },
+    {
+      "key": "member:Selector.type",
+      "since": 2
+    },
+    {
+      "key": "member:SelectorV2.provider",
+      "since": 2
+    },
+    {
+      "key": "member:SelectorV2.type",
+      "since": 2
+    },
+    {
+      "key": "member:Selectors.0",
+      "since": 2
+    },
+    {
+      "key": "member:Selectors.length",
+      "since": 2
+    },
+    {
+      "key": "member:Selectors.provider",
+      "since": 2
+    },
+    {
+      "key": "member:Selectors.type",
+      "since": 2
+    },
+    {
+      "key": "member:ServesConditionV2.serves",
+      "since": 2
+    },
+    {
       "key": "member:SettingsEditorMetadataV2.description",
       "since": 0
     },
@@ -4812,6 +4880,10 @@
     {
       "key": "member:TopItemV1.tone",
       "since": 0
+    },
+    {
+      "key": "member:TypeConditionV2.type",
+      "since": 2
     },
     {
       "key": "member:ViewGraphV2.anchor",

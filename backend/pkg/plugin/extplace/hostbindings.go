@@ -35,6 +35,7 @@ const idLimit = 128
 type declared struct {
 	name  string
 	id    string
+	kind  string
 	point *Entry
 }
 
@@ -77,7 +78,7 @@ func hostTargets() string {
 	return strings.Join(targets, ", ")
 }
 
-// CheckHostBindings applies the rules of the points the host declares to a manifest: what the catalogue publishes, an offer names and carries no definition of; an offer of
+// CheckHostBindings applies the rules of the points the host declares, and of the conditions that test what an outlet is at, to a manifest: what the catalogue publishes, an offer names and carries no definition of; an offer of
 // it asks only for the facts of its point, has an order that is a whole number of the range the catalogue gives, and an action that its placement takes; it is bound to
 // that point and to no other, once; and nothing else is bound to a point of the host. The name an item's command is exported under is the id of no other offer. A plugin
 // declares no point and defines no protocol under an owner the host reserves.
@@ -107,7 +108,11 @@ func CheckHostBindings(manifest []byte) error {
 	if err := checkExports(decoded.Offers, offers); err != nil {
 		return err
 	}
-	return checkBindings(offers, decoded.Bindings)
+	points := make(map[string]string, len(decoded.Points))
+	for i := range decoded.Points {
+		points[decoded.ID+"/"+decoded.Points[i].ID] = decoded.Points[i].Placement
+	}
+	return checkBindings(offers, points, decoded.Bindings)
 }
 
 // commandExportSuffix is what follows the id of an item in the name its command is exported under. The window's decoder makes the name (commandExportOf in wire.ts), and the cases of host bindings
@@ -130,7 +135,7 @@ func checkExports(list []extmanifest.Offer, offers map[string]declared) error {
 
 // checkOffer applies the rules of one offer, and answers the host point it is published for when its protocol is one of the catalogue's.
 func checkOffer(name string, offer *extmanifest.Offer) (declared, error) {
-	found := declared{name: name, id: offer.ID, point: nil}
+	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil}
 	entry, published := LookupProtocol(offer.Protocol)
 	switch {
 	case published:
@@ -185,8 +190,9 @@ func decode(manifest []byte) (*extmanifest.Manifest, bool) {
 	return decoded, err == nil
 }
 
-// checkBindings applies the rules of the points the host declares to the bindings of the offers a manifest declares. A binding of an offer that nothing declares is the window's to refuse.
-func checkBindings(offers map[string]declared, bindings []extmanifest.Binding) error {
+// checkBindings applies the rules of the points the host declares, and of the conditions, to the bindings of the offers a manifest declares. points are the placements
+// of the manifest's own points by the name a binding gives them. A binding of an offer that nothing declares is the window's to refuse.
+func checkBindings(offers map[string]declared, points map[string]string, bindings []extmanifest.Binding) error {
 	seen := make(map[[2]string]bool, len(bindings))
 	for _, binding := range bindings {
 		offer, ok := offers[binding.Offer]
@@ -207,6 +213,9 @@ func checkBindings(offers map[string]declared, bindings []extmanifest.Binding) e
 		// What the host publishes binds to the one point it is published for, and what a plugin defines to no point of the host.
 		if offer.point != nil && offer.point.Placement != point.Placement || offer.point == nil && isHostPoint {
 			return refuse("target of the binding of "+offer.name, "the point of the protocol of the offer")
+		}
+		if err := checkConditions(offer.name, placementsOf(binding.Target, offer.kind, points), binding.When); err != nil {
+			return err
 		}
 	}
 	return nil

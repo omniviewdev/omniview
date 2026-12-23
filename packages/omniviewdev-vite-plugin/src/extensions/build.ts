@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { loadOutletTests } from '@omniviewdev/runtime/internal/extensions-v2';
 import { parse } from 'yaml';
 import type { ExtensionEvidence } from '../bundle/facts';
 import { ownModules } from '../workspace';
@@ -47,7 +48,7 @@ export async function prepareExtensions(root: string, descriptor: string, develo
 
   const config = authorConfig(root, descriptor, seen);
   const graph = new StaticGraph(root, config.options, seen);
-  const { json, roles } = compileManifest(plugin.id, graph.descriptor(descriptor), graph);
+  const { json, roles } = compileManifest(plugin.id, graph.descriptor(descriptor), graph, await loadOutletTests());
   for (const role of roles) {
     if (!existsSync(path.join(root, 'src', role.source))) {
       fail(`expected src/${role.source} for its declared offers`);

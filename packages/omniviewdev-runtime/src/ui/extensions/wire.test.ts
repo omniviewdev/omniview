@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from './placements.js';
 import { commandExportOf, decodeExtensionManifest, extensionOfferRole, offerExports } from './wire.js';
+import * as outlet from './outletTests.js';
 
 const locator = { package: '@owner/points', version: '2.0.0-rc.1+build.003', export: 'inspectTab' };
 const factDefinition = { kind: 'section', protocol: 'owner/fact@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } };
@@ -24,7 +25,7 @@ function document(changes: Record<string, unknown> = {}) {
   return { schemaVersion: 2, id: 'owner', points: [], offers: [], bindings: [], ...changes };
 }
 function decode(changes: Record<string, unknown>, installedId = 'owner') {
-  return decodeExtensionManifest(installedId, JSON.stringify(document(changes)));
+  return decodeExtensionManifest(installedId, JSON.stringify(document(changes)), outlet);
 }
 
 const linked = { points: [tab, menuPoint], offers: [open, inspect], bindings: [openEdge, tabEdge] };
@@ -59,7 +60,7 @@ describe('extension manifest decoder', () => {
       ],
     };
     const text = JSON.stringify(document(data));
-    const decoded = decodeExtensionManifest('owner', text);
+    const decoded = decodeExtensionManifest('owner', text, outlet);
     expect(JSON.stringify(decoded)).toBe(text);
     expect(decoded.offers[6]).not.toHaveProperty('fields');
   });
@@ -144,28 +145,28 @@ describe('bounded duplicate-aware JSON', () => {
     ['escaped lone surrogate', '{"a":"\\uDC00"}', /Unicode/], ['trailing high surrogate', '\uD800', /Unicode/],
     ['excessive nesting', '['.repeat(10_000) + ']'.repeat(10_000), /nested containers/],
   ] as const)('rejects %s before semantic admission', (_name, json, expected) => {
-    expect(() => decodeExtensionManifest('owner', json)).toThrow(expected);
+    expect(() => decodeExtensionManifest('owner', json, outlet)).toThrow(expected);
   });
 
   it('checks the inclusive byte boundary before parsing, not just the JS string length', () => {
     const json = JSON.stringify(document({ points: [{ ...tab, label: 'Aé漢😀' }] }));
     const atLimit = ' '.repeat(256 * 1024 - Buffer.byteLength(json, 'utf8')) + json;
-    expect(decodeExtensionManifest('owner', atLimit).points).toHaveLength(1);
-    expect(() => decodeExtensionManifest('owner', atLimit + '\n')).toThrow(/256 KiB/);
+    expect(decodeExtensionManifest('owner', atLimit, outlet).points).toHaveLength(1);
+    expect(() => decodeExtensionManifest('owner', atLimit + '\n', outlet)).toThrow(/256 KiB/);
   });
 
   it('decodes escaped surrogate pairs, quotes and newlines without changing strings', () => {
     const json = JSON.stringify(document({ points: [{ ...tab, label: 'PLACEHOLDER' }] }))
       .replace('PLACEHOLDER', 'a\\uD83D\\uDE0A\\"\\n');
-    expect(decodeExtensionManifest('owner', '\n\t' + json + '\r').points[0]?.label).toBe('a😊"\n');
+    expect(decodeExtensionManifest('owner', '\n\t' + json + '\r', outlet).points[0]?.label).toBe('a😊"\n');
   });
 
   it('never echoes unknown members, label text or string parser input in diagnostics', () => {
     const privateText = 'private-value-that-must-not-be-logged';
     for (const text of [JSON.stringify(document({ [privateText]: true })), `{"a":"${privateText}\\z"}`,
       JSON.stringify(document({ points: [{ ...tab, label: { text: privateText } }] }))]) {
-      expect(() => decodeExtensionManifest('owner', text)).toThrow(/expected/);
-      expect(() => decodeExtensionManifest('owner', text)).not.toThrow(privateText);
+      expect(() => decodeExtensionManifest('owner', text, outlet)).toThrow(/expected/);
+      expect(() => decodeExtensionManifest('owner', text, outlet)).not.toThrow(privateText);
     }
   });
 });
@@ -350,7 +351,7 @@ describe('list facts and conditions on every kind of binding', () => {
       ],
     };
     const text = JSON.stringify(document(data));
-    expect(JSON.stringify(decodeExtensionManifest('owner', text))).toBe(text);
+    expect(JSON.stringify(decodeExtensionManifest('owner', text, outlet))).toBe(text);
   });
 
   it.each(['', 'x'.repeat(256), '😀'.repeat(128)])('accepts a member to find of at most 256 UTF-16 units: case %#', includes => {
@@ -364,7 +365,7 @@ describe('list facts and conditions on every kind of binding', () => {
     ['both operators on a number', [{ field: 'count', equals: 1, includes: '1' }], /expected equals, not includes/],
     ['no operator on a list', [{ field: 'tags' }], /condition on "tags" of offer "gated": expected includes to be a string/],
     ['a number to find', [{ field: 'tags', includes: 1 }], /expected includes to be a string/],
-    ['a list to find', [{ field: 'tags', includes: ['on'] }], /expected at most 5 nested containers/],
+    ['a list to find', [{ field: 'tags', includes: ['on'] }], /condition on "tags" of offer "gated": expected includes to be a string/],
     ['a member of 257 units', [{ field: 'tags', includes: 'x'.repeat(257) }], /expected includes to be a string of at most 256 UTF-16 units/],
     ['a member of 128 emoji and one unit', [{ field: 'tags', includes: '😀'.repeat(128) + 'x' }], /expected includes to be a string of at most 256 UTF-16 units/],
     ['five tests', Array.from({ length: 5 }, () => ({ field: 'count', equals: 1 })), /conditions of offer "gated": expected an array of 1–4 entries/],
@@ -381,7 +382,7 @@ describe('optional facts of a section', () => {
 
   it('decodes the facts a private section may leave out, as a tab and a menu have them, and a test of one of them, unchanged', () => {
     const text = JSON.stringify(document(bound()));
-    expect(JSON.stringify(decodeExtensionManifest('owner', text))).toBe(text);
+    expect(JSON.stringify(decodeExtensionManifest('owner', text, outlet))).toBe(text);
   });
 
   it.each([
@@ -421,7 +422,7 @@ describe('offers at the points the host declares', () => {
         const bound = bindAt(entry, offerAt(entry, { order, action }), test.length === 0 ? {} : { when: test });
         const data = action?.kind === 'openView' ? { ...bound, offers: [...bound.offers, view], bindings: [...bound.bindings, { offer: 'tools', target: 'other/sidebar' }] } : bound;
         const text = JSON.stringify(document(data));
-        expect(JSON.stringify(decodeExtensionManifest('peer', text))).toBe(text);
+        expect(JSON.stringify(decodeExtensionManifest('peer', text, outlet))).toBe(text);
       }
     }
   });
@@ -510,7 +511,7 @@ describe('a command and the confirmation it declares', () => {
     const data = { points: [menuPoint], offers: [command({ kind: 'command' }, 'run'), command({ kind: 'command', confirm }), command({ kind: 'command', confirm: { ...confirm, destructive: undefined } }, 'ask')],
       bindings: ['run', 'wipe', 'ask'].map(offer => ({ offer, target: 'owner/tools' })) };
     const text = JSON.stringify(document(data));
-    expect(JSON.stringify(decodeExtensionManifest('owner', text))).toBe(text);
+    expect(JSON.stringify(decodeExtensionManifest('owner', text, outlet))).toBe(text);
   });
 
   it('is an executable export, as information is, and so has no export named default', () => {
@@ -523,7 +524,7 @@ describe('a command and the confirmation it declares', () => {
     ['a body of 1,025 units', { ...confirm, body: 'x'.repeat(1025) }, /body of the confirmation of offer "wipe": expected a nonblank string of at most 1024/],
     ['a verb of 33 units', { ...confirm, verb: 'x'.repeat(33) }, /verb of the confirmation of offer "wipe": expected a nonblank string of at most 32/],
     ['a missing verb', { title: confirm.title, body: confirm.body }, /verb of the confirmation of offer "wipe": expected a nonblank string/],
-    ['a body that is not text', { ...confirm, body: ['Everything it holds is lost.'] }, /expected at most 5 nested containers/],
+    ['a body that is not text', { ...confirm, body: ['Everything it holds is lost.'] }, /body of the confirmation of offer "wipe": expected a nonblank string/],
     ['a number for a title', { ...confirm, title: 7 }, /title of the confirmation of offer "wipe": expected a nonblank string/],
     ['destructive that is false', { ...confirm, destructive: false }, /destructive of the confirmation of offer "wipe": expected true, or to be omitted/],
     ['destructive that is a word', { ...confirm, destructive: 'yes' }, /destructive of the confirmation of offer "wipe": expected true, or to be omitted/],
@@ -650,9 +651,9 @@ describe('the cases of host bindings that both languages decide alike', () => {
   it.each(cases)('$name', ({ manifest, refused }) => {
     const text = JSON.stringify(manifest);
     if (refused === undefined) {
-      expect(JSON.stringify(decodeExtensionManifest(manifest.id, text))).toBe(text);
+      expect(JSON.stringify(decodeExtensionManifest(manifest.id, text, outlet))).toBe(text);
     } else {
-      expect(() => decodeExtensionManifest(manifest.id, text)).toThrow(`Extension manifest ${refused}: expected `);
+      expect(() => decodeExtensionManifest(manifest.id, text, outlet)).toThrow(`Extension manifest ${refused}: expected `);
     }
   });
 });
