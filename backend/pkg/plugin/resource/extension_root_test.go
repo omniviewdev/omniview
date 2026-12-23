@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -272,7 +273,7 @@ func TestExtensionRootFencesMemberChangedDuringGet(t *testing.T) {
 		require.Equal(t, "changes", change.Kind)
 		require.Len(t, change.Upserts, 1)
 		require.Equal(t, proof.Reference, change.Upserts[0].Record.Reference)
-		require.Equal(t, "next", change.Upserts[0].Record.Body.Map["version"].String)
+		require.Equal(t, "next", viewdatatest.Exact(change.Upserts[0].Record).Map["version"].String)
 		return record, nil
 	}
 	_, _, guard, err := ctrl.AdmitExtensionRoot(ctx, "p1", proof)

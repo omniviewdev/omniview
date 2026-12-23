@@ -11,6 +11,7 @@ import (
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -174,7 +175,7 @@ func runC02SourceViewLifecycle(t *testing.T, syncAfterSnapshot bool) {
 	}
 	close(publish)
 	initial := waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool { return event.Kind == "snapshot" && len(event.Records) != 0 })
-	require.Equal(t, "first", initial.Records[0].Record.Body.Map["value"].String)
+	require.Equal(t, "first", viewdatatest.Exact(initial.Records[0].Record).Map["value"].String)
 	end := waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
@@ -185,7 +186,7 @@ func runC02SourceViewLifecycle(t *testing.T, syncAfterSnapshot bool) {
 	}
 	writeFile("second")
 	change := waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool { return event.Kind == "changes" && len(event.Upserts) != 0 })
-	require.Equal(t, "second", change.Upserts[0].Record.Body.Map["value"].String)
+	require.Equal(t, "second", viewdatatest.Exact(change.Upserts[0].Record).Map["value"].String)
 	require.Equal(t, live.ViewGeneration, change.ViewGeneration)
 	if !syncAfterSnapshot {
 		require.Zero(t, sourceViewEventCount(emitter, opened.ViewID, "reset"), "the one generation was never reset")
@@ -231,7 +232,7 @@ func resyncSourceView(
 	again := waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshot" && event.ViewGeneration != first.ViewGeneration && len(event.Records) != 0
 	})
-	require.Equal(t, "first", again.Records[0].Record.Body.Map["value"].String)
+	require.Equal(t, "first", viewdatatest.Exact(again.Records[0].Record).Map["value"].String)
 	return waitSourceView(t, emitter, opened.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.ViewGeneration == again.ViewGeneration &&
 			event.Status != nil && event.Status.State == "following"

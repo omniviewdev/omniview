@@ -35,7 +35,11 @@ func (item *queuedSourceViewEvent) viewRecord(owner, targetID string, member sou
 	if err != nil {
 		return viewdata.ViewRecord{}, err
 	}
-	row := viewdata.ViewRecord{Key: key, AddressKey: addressKey, Record: record, Visuals: nil, DisplayName: "", Facts: factsOf(member.facts, item.projection.Facts), ProjectedFrom: ""}
+	plain, err := viewdata.NewPlainRecord(record)
+	if err != nil {
+		return viewdata.ViewRecord{}, err
+	}
+	row := viewdata.ViewRecord{Key: key, AddressKey: addressKey, Record: plain, Visuals: nil, DisplayName: "", Facts: factsOf(member.facts, item.projection.Facts), ProjectedFrom: ""}
 	projectRecordHeader(&row, member.header, item.projection, item.sensitive)
 	return row, nil
 }

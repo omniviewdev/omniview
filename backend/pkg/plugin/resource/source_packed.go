@@ -312,7 +312,7 @@ const (
 	jsonByteExpansion  = 6
 )
 
-// projectedBound bounds the tagged JSON of a cut body for queue admission. Walk only selected branches of
+// projectedBound bounds the JSON of a cut body and of its kinds for queue admission. Walk only selected branches of
 // the immutable, already checked wire tree. No body is decoded under the session lock. The worker charges
 // the window for the actual event after it prunes the tree, not for this reservation.
 func (mask sourceFieldMask) projectedBound(wire []byte, depth int) (int, bool) {
@@ -345,7 +345,8 @@ func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, dep
 			if entryErr != nil {
 				return 0, false
 			}
-			data, extra = entry, jsonByteExpansion*len(key)+len(`"":,`)
+			// The kinds can name the member too.
+			data, extra = entry, 2*(jsonByteExpansion*len(key)+len(`"":,`))
 			if mask != nil {
 				next, selected = mask[string(key)]
 			}
@@ -364,7 +365,7 @@ func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, dep
 		}
 		if value.tag == packedListTag {
 			// keep fills gaps before the last selected index with nulls and truncates the tail.
-			extra = (i - last) * len(`{"kind":"null"},`)
+			extra = (i - last) * len(`null,`)
 			last = i + 1
 		}
 		size += n + extra

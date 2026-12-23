@@ -23,6 +23,26 @@ type HostSourcePage struct {
 	Records    []viewdata.HostRecord `json:"records"`
 	SourcePage SourcePageMetadata    `json:"sourcePage"`
 }
+
+// WindowSourcePage is a [HostSourcePage] as the window that read it is told it.
+type WindowSourcePage struct {
+	Records    []viewdata.ReadRecord `json:"records"`
+	SourcePage SourcePageMetadata    `json:"sourcePage"`
+}
+
+func windowPage(page HostSourcePage, err error) (WindowSourcePage, error) {
+	if err != nil {
+		return WindowSourcePage{}, err
+	}
+	told := WindowSourcePage{Records: make([]viewdata.ReadRecord, len(page.Records)), SourcePage: page.SourcePage}
+	for i, record := range page.Records {
+		if told.Records[i], err = viewdata.NewReadRecord(record); err != nil {
+			return WindowSourcePage{}, err
+		}
+	}
+	return told, nil
+}
+
 type SourcePageMetadata struct {
 	NextCursor     *string             `json:"nextCursor,omitempty"`
 	Count          resourcev2.Count    `json:"count"`

@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -450,7 +451,7 @@ func TestAPageOnTheSessionOfGraphIngestIsToldItsOwnStateAndFields(t *testing.T) 
 					require.Equal(t, key.String(), event.State.Source.Key, event.Kind)
 				}
 				for _, record := range event.Records {
-					require.Equal(t, view.ViewID == whole.ViewID, len(record.Record.Body.Map) != 0, "%s: a page takes the fields it named", event.Kind)
+					require.Equal(t, view.ViewID == whole.ViewID, len(viewdatatest.Exact(record.Record).Map) != 0, "%s: a page takes the fields it named", event.Kind)
 				}
 			}
 			require.Equal(t, []string{viewdata.KindPage, "snapshot", "snapshotEnd"}, kinds)

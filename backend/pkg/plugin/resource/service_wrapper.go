@@ -77,19 +77,23 @@ func (s *ServiceWrapper) ResolveTarget(ctx context.Context, pluginID string, req
 func (s *ServiceWrapper) ResolveReference(ctx context.Context, pluginID string, request ResolveReferenceRequest) (ResolvedReference, error) {
 	return s.Ctrl.ResolveReference(s.realmContext(ctx), pluginID, request)
 }
-func (s *ServiceWrapper) Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.HostRecord, error) {
-	return s.Ctrl.Get(s.realmContext(ctx), pluginID, request)
+func (s *ServiceWrapper) Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.ReadRecord, error) {
+	record, err := s.Ctrl.Get(s.realmContext(ctx), pluginID, request)
+	if err != nil {
+		return viewdata.ReadRecord{}, err
+	}
+	return viewdata.NewReadRecord(record)
 }
-func (s *ServiceWrapper) Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error) {
-	return s.Ctrl.Enumerate(s.realmContext(ctx), pluginID, request)
+func (s *ServiceWrapper) Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (WindowSourcePage, error) {
+	return windowPage(s.Ctrl.Enumerate(s.realmContext(ctx), pluginID, request))
 }
-func (s *ServiceWrapper) NativeQuery(ctx context.Context, pluginID string, encoded string) (HostSourcePage, error) {
+func (s *ServiceWrapper) NativeQuery(ctx context.Context, pluginID string, encoded string) (WindowSourcePage, error) {
 	var request HostNativeQueryRequest
 	if err := transportjson.Decode(encoded, &request, pluginID); err != nil {
 		s.h3DecodeFailure(ctx, "resource.NativeQuery", pluginID, err)
-		return HostSourcePage{}, err
+		return WindowSourcePage{}, err
 	}
-	return s.Ctrl.NativeQuery(s.realmContext(ctx), pluginID, request)
+	return windowPage(s.Ctrl.NativeQuery(s.realmContext(ctx), pluginID, request))
 }
 func (s *ServiceWrapper) QueryOnce(ctx context.Context, pluginID string, encoded string) (FiniteQueryResult, error) {
 	return s.Ctrl.QueryOnce(s.realmContext(ctx), pluginID, encoded)

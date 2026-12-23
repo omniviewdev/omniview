@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -71,7 +72,7 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 		require.NoError(t, err)
 		require.LessOrEqual(t, len(encoded), viewdata.BatchBytes)
 		for _, record := range event.Records {
-			require.Len(t, record.Record.Body.Map["large"].String, 1<<20)
+			require.Len(t, viewdatatest.Exact(record.Record).Map["large"].String, 1<<20)
 		}
 		start = end
 	}
@@ -305,7 +306,7 @@ func TestSourceViewChangesDeferBodiesUntilDelivery(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, event.Upserts, len(members))
 	for _, upsert := range event.Upserts {
-		require.Equal(t, record.Body, upsert.Record.Body)
+		require.Equal(t, record.Body, viewdatatest.Exact(upsert.Record))
 		require.Equal(t, record.Representation, upsert.Record.Representation)
 	}
 }

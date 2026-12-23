@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
@@ -181,7 +182,7 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	sourceSend(reopened.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(fresh)}}}})
 	sourceSend(reopened.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	freshSnapshot := waitSourceView(t, events, first.ViewID, func(e viewdata.Event) bool {
-		return len(e.Records) == 1 && e.Records[0].Record.Body.Map["name"].String == "fresh"
+		return len(e.Records) == 1 && viewdatatest.Exact(e.Records[0].Record).Map["name"].String == "fresh"
 	})
 	waitSourceView(t, events, first.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.ViewGeneration == freshSnapshot.ViewGeneration
@@ -323,7 +324,7 @@ func (tc sourceFailureCase) run(t *testing.T) {
 		})
 		require.Len(t, retained.Records, 1)
 		require.Equal(t, record.Reference, retained.Records[0].Record.Reference)
-		require.Equal(t, record.Body, retained.Records[0].Record.Body)
+		require.Equal(t, record.Body, viewdatatest.Exact(retained.Records[0].Record))
 		boundary := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 			return e.Kind == "snapshotEnd" && e.ViewGeneration == retained.ViewGeneration
 		})

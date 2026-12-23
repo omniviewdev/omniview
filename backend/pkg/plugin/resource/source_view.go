@@ -395,8 +395,8 @@ func sourceViewSize(value any, limit int) (int, bool) {
 		case reflect.String:
 			return text(v.Len())
 		case reflect.Struct:
-			// Value.MarshalJSON emits fields tagged json:"-". Count every
-			// variant and its tagged wrapper without materializing JSON.
+			// A Value's own fields are tagged json:"-". Count every variant and
+			// the tagged wrapper, which is longer than the plain form is.
 			if v.Type() == valueType {
 				if !add(128) {
 					return false
@@ -439,6 +439,10 @@ func sourceViewSize(value any, limit int) (int, bool) {
 			}
 			iter := v.MapRange()
 			for iter.Next() {
+				// The plain form can name a member of a Value twice: in the body and in its kinds.
+				if v.Type().Elem() == valueType && !walk(iter.Key(), depth+1) {
+					return false
+				}
 				if !walk(iter.Key(), depth+1) || !add(2) || !walk(iter.Value(), depth+1) {
 					return false
 				}
@@ -920,8 +924,8 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 	record := viewdata.ViewRecord{
 		Key:        "row:" + "0000000000000000000000000000000000000000000000000000000000000000",
 		AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil, ProjectedFrom: "",
-		Record: resourcev2.Record{
-			Reference: h.reference, Representation: binding,
+		Record: viewdata.PlainRecord{
+			Reference: h.reference, Body: nil, BodyKinds: nil, Representation: binding,
 			Coverage: h.coverage, SourceRevision: h.sourceRevision,
 		},
 	}

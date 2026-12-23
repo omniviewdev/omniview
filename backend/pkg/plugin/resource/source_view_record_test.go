@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -86,12 +87,12 @@ func TestAReaderThatNamesFieldsIsToldThemAndNothingElseOfTheBodyAndNoOtherReader
 				synctest.Wait()
 
 				narrowRow, wholeRow := toldRows(t, rig, narrow)["a"], toldRows(t, rig, whole)["a"]
-				require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, narrowRow.Record.Body.Map, "the fields the reader named, in the snapshot and in the change after it, and no other")
+				require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, viewdatatest.Exact(narrowRow.Record).Map, "the fields the reader named, in the snapshot and in the change after it, and no other")
 				require.Equal(t, "partial", narrowRow.Record.Coverage.Kind, "and the record says that it is not the whole object")
 				require.Equal(t, "complete", narrowRow.ProjectedFrom)
 				require.Empty(t, wholeRow.ProjectedFrom)
 				require.Equal(t, "2", *narrowRow.Record.SourceRevision, "the revision of the record is the reader's too")
-				require.Equal(t, "kept", wholeRow.Record.Body.Map["outside"].String, "a reader that names no field is told the whole body")
+				require.Equal(t, "kept", viewdatatest.Exact(wholeRow.Record).Map["outside"].String, "a reader that names no field is told the whole body")
 				require.Equal(t, "complete", wholeRow.Record.Coverage.Kind)
 
 				// The rows that the session holds are never cut to what a reader takes: they are what the host reads back from it, and what a reader that opens later is told.
@@ -101,7 +102,7 @@ func TestAReaderThatNamesFieldsIsToldThemAndNothingElseOfTheBodyAndNoOtherReader
 				require.Equal(t, "complete", held.Coverage.Kind)
 				later := openReader(ctx, t, rig, binding, viewdata.Reader{})
 				synctest.Wait()
-				require.Equal(t, "kept", toldRows(t, rig, later)["a"].Record.Body.Map["outside"].String)
+				require.Equal(t, "kept", viewdatatest.Exact(toldRows(t, rig, later)["a"].Record).Map["outside"].String)
 			})
 		})
 	}
@@ -130,7 +131,7 @@ func TestAReaderThatTakesNoBodyIsToldTheIdentityOfARecordAndNoMemberOfIt(t *test
 				told := func(revision string) {
 					t.Helper()
 					got := toldRows(t, rig, identity)["a"]
-					require.Empty(t, got.Record.Body.Map, "no member of the body reaches the window")
+					require.Empty(t, viewdatatest.Exact(got.Record).Map, "no member of the body reaches the window")
 					require.Equal(t, "Alpha", got.DisplayName)
 					require.Equal(t, "a", got.Record.Reference.Address.ID)
 					require.Equal(t, revision, *got.Record.SourceRevision)
@@ -184,7 +185,7 @@ func TestWhatAReaderIsToldOfABodyIsWhatItsProjectionNames(t *testing.T) {
 					synctest.Wait()
 
 					told := toldRows(t, rig, view)["a"]
-					require.Equal(t, combination.body, told.Record.Body.Map)
+					require.Equal(t, combination.body, viewdatatest.Exact(told.Record).Map)
 					require.Equal(t, combination.coverage, told.Record.Coverage.Kind)
 				})
 			})
@@ -329,7 +330,7 @@ func TestViewProjectedChangesDoNotChargeUnselectedBodies(t *testing.T) {
 		change := requireSourceViewEvent(t, events[len(events)-1])
 		require.Equal(t, viewdata.KindChanges, change.Kind, "a cut field cannot overflow a change and force a resnapshot")
 		require.Len(t, change.Upserts, 1)
-		require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, change.Upserts[0].Record.Body.Map)
+		require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, viewdatatest.Exact(change.Upserts[0].Record).Map)
 	})
 }
 
@@ -350,7 +351,7 @@ func TestViewChangesDoNotChargeWithheldSensitiveNames(t *testing.T) {
 		require.Equal(t, viewdata.KindChanges, change.Kind, "a withheld name cannot overflow a change and force a resnapshot")
 		require.Len(t, change.Upserts, 1)
 		require.Empty(t, change.Upserts[0].DisplayName)
-		require.Equal(t, "4", change.Upserts[0].Record.Body.Map["score"].Int)
+		require.Equal(t, "4", viewdatatest.Exact(change.Upserts[0].Record).Map["score"].Int)
 	})
 }
 
