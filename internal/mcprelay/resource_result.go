@@ -18,8 +18,8 @@ type ResourceRecord struct {
 }
 
 // describeRecords makes the records that leave for an agent: it pairs them with what the store derived of them, in one
-// bounded store read. Plugin facts that do not match the type's declaration are not read. A record of a sensitive type
-// leaves with no value: its names only, and nothing derived of it.
+// bounded store read. Plugin facts that do not match the type's declaration are not read. A record of a type whose values
+// agents may not read leaves with no value: its names only, and nothing derived of it.
 func describeRecords(reader ResourceFactsReader, descriptor resourcev2.ResourceType, records []viewdata.HostRecord) []ResourceRecord {
 	out := make([]ResourceRecord, len(records))
 	for i := range records {

@@ -216,3 +216,12 @@ In the body of a record of a type that is not sensitive, and never under a membe
 - it is the `key` or the `namespace` of such an object that has a name (`secretKeyRef.key`), or the `key` or `path` of an entry of its `items`.
 
 Of numbers, only the `defaultMode` of such an object and the `mode` of its items are shown. The exception is for one place of one record: the same text elsewhere in the reply stays hidden. Everything else there is hidden as before, and logs, events and every other reply are unchanged.
+
+## A plugin says whether agents read a type
+
+Before, the relay withheld every value of a type that was sensitive, which is also what keeps a type out of history. A type kept out of history only because it holds arbitrary user configuration, such as a ConfigMap, came back with no values.
+
+- **What decides now.** What the plugin declares of the type (`ResourceType.AgentValues`, SDK v0.65.0): `hidden` withholds every value, as the sections above say of a sensitive type, and `readable` answers the object as any other. A type that says nothing follows its history declaration, as before.
+- **ConfigMaps come back with the Kubernetes plugin's declaration.** Until a plugin that declares a type `readable` is installed, an agent reads of it what it read before.
+- **A type that is not sensitive can be hidden.** Its objects read as those of a sensitive type do, with the same `withheld` sentence on an action's answer. What history records of it, its facts, labels and keys, is still read through the graph tools.
+- **What a client does now.** Nothing: the shapes are unchanged.

@@ -38,6 +38,7 @@ type generatedNativeSource struct {
 	actions                   bool
 	writes                    bool
 	history                   *resourcev2.HistoryPolicy
+	agentValues               resourcev2.AgentValues
 	actionDescriptors         []sdkaction.Descriptor
 	actionDiscoveryError      error
 	actionCalls               int
@@ -52,6 +53,8 @@ type generatedNativeSource struct {
 	mutationIncarnation       *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
+	// body, when set, is the body of the record that Get answers.
+	body *resourcev2.Value
 }
 
 func (source *generatedNativeSource) Catalog(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -69,6 +72,7 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 		descriptor.DisplayName = source.displayName
 	}
 	descriptor.History = source.history
+	descriptor.AgentValues = source.agentValues
 	if request.Route.Connection == "route-a" {
 		descriptor.NativeQueries = []resourcev2.NativeQueryDescriptor{{Language: "fixture.filter.v1", InputSchema: sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"selector": {Type: sdkaction.SchemaString}}, Required: []string{"selector"}}}}
 	}
@@ -150,6 +154,9 @@ func (source *generatedNativeSource) Enumerate(ctx context.Context, request reso
 func (source *generatedNativeSource) Get(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 	record := generatedRecord(addressTarget(request.Route, request.Reference.Address), request.Reference.Address.ID)
 	record.Derived = source.facts
+	if source.body != nil {
+		record.Body = *source.body
+	}
 	return record, nil
 }
 func addressTarget(route resourcev2.AccessRoute, address resourcev2.ResourceAddress) resourcev2.ReadTarget {

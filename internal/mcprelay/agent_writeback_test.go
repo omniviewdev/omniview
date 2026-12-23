@@ -237,19 +237,19 @@ func (s *recordingService) Action(context.Context, string, resourcev2.ActionRequ
 	return s.body, nil
 }
 
-// requireSensitiveReply requires every name of sensitiveObject in the reply, and its values exactly when the type is not sensitive.
-func requireSensitiveReply(t *testing.T, value any, sensitive bool, call string) {
+// requireSensitiveReply requires every name of sensitiveObject in the reply, and its values exactly when they are not withheld.
+func requireSensitiveReply(t *testing.T, value any, withheld bool, call string) {
 	t.Helper()
 	const withheldSentence = "The type is sensitive: the values of this answer are withheld."
 	if operation, answered := value.(ResourceOperationResult); answered && operation.Value != nil {
 		encoded, err := json.Marshal(value)
 		require.NoError(t, err)
-		require.Equal(t, sensitive, strings.Contains(string(encoded), withheldSentence), "%s: an answer says that it is withheld", call)
+		require.Equal(t, withheld, strings.Contains(string(encoded), withheldSentence), "%s: an answer says that it is withheld", call)
 	}
-	requireSensitiveValues(t, value, sensitive, call)
+	requireSensitiveValues(t, value, withheld, call)
 }
 
-func requireSensitiveValues(t *testing.T, value any, sensitive bool, call string) {
+func requireSensitiveValues(t *testing.T, value any, withheld bool, call string) {
 	t.Helper()
 	encoded, err := json.Marshal(value)
 	require.NoError(t, err)
@@ -264,25 +264,23 @@ func requireSensitiveValues(t *testing.T, value any, sensitive bool, call string
 		require.Contains(t, reply, name, call)
 	}
 	for _, held := range []string{hiddenKeyValue, hiddenDSNValue, hiddenPlainValue, hiddenLabelValue, hiddenNumber, hiddenExtraValue} {
-		if sensitive {
+		if withheld {
 			require.NotContains(t, reply, held, call)
 		} else {
-			require.Contains(t, reply, held, "a type that is not sensitive is sent as it is: %s", call)
+			require.Contains(t, reply, held, "a type that agents may read is sent as it is: %s", call)
 		}
 	}
 }
 
-// A type that its plugin declares sensitive leaves for an agent with its names and no value, whatever a value is called.
+// A type that agents may not read leaves for an agent with its names and no value, whatever a value is called.
 func TestAnObjectOfASensitiveTypeLeavesForAnAgentWithoutItsValues(t *testing.T) {
 	body, err := resourcev2.JSONToValue([]byte(sensitiveObject))
 	require.NoError(t, err)
-	for _, sensitive := range []bool{false, true} {
+	for _, declared := range agentValueCases() {
 		controller, source := generatedController(t)
 		source.gets, source.writes, source.actions = true, true, true
 		source.actionDescriptors = append(source.actionDescriptors, groupChangeDescriptor())
-		if sensitive {
-			source.history = &resourcev2.HistoryPolicy{Sensitive: true}
-		}
+		source.history, source.agentValues = declared.history, declared.values
 		service := &recordingService{laneService: newLaneService(t, controller), body: body, sent: nil}
 		tools := laneTools(t, service, ResourceReaders{})
 		for _, tc := range []struct {
@@ -303,19 +301,19 @@ func TestAnObjectOfASensitiveTypeLeavesForAnAgentWithoutItsValues(t *testing.T) 
 			tool := findGenerated(t, tools, "route-a", tc.operation)
 			value, callErr := laneCall(t, service, tool, tc.args(tool))
 			require.NoError(t, callErr, tc.operation)
-			requireSensitiveReply(t, value, sensitive, tc.operation)
+			requireSensitiveReply(t, value, declared.withheld, declared.name+": "+tc.operation)
 		}
-		if !sensitive {
+		if !declared.withheld {
 			continue
 		}
 		// A tool of several types reads the declaration of the type that the call names.
 		tool := findGenerated(t, tools, "route-a", opGet)
 		binding := *tool.Resource
 		binding.Types = map[string]RouteType{binding.Type: {Descriptor: binding.Descriptor, Target: binding.Target}}
-		binding.Descriptor.History = nil
+		binding.Descriptor.History, binding.Descriptor.AgentValues = nil, resourcev2.AgentValuesUnset
 		tool.Resource = &binding
 		value, callErr := laneCall(t, service, tool, map[string]any{"reference": laneReference(tool, binding.Type)})
 		require.NoError(t, callErr)
-		requireSensitiveReply(t, value, true, "a tool of several types")
+		requireSensitiveReply(t, value, true, declared.name+": a tool of several types")
 	}
 }
