@@ -19,9 +19,10 @@ const owner = source('owner', [tabs], [], []);
 const peer = source('peer', [], [related, plain], [{ offer: 'related', target: point, when: [{ linked: 'volumes' }] }, { offer: 'plain', target: point }]);
 const visit = {};
 /** What the host answered: the kinds the subject is linked to, and no rows but those asked about. */
-const ready = (kinds: readonly string[]): LinkedAnswer => ({
-  state: 'ready', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
-  asks: new Map(['groups', 'volumes'].map(kind => [askId([kind], undefined, false), { linked: kinds.includes(kind) ? 'yes' as const : 'no' as const, truncated: false, rows: [] }])),
+const coverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
+const ready = (kinds: readonly string[], refused?: string): LinkedAnswer => ({
+  state: 'ready',
+  asks: new Map(['groups', 'volumes'].map(kind => [askId([kind], undefined, false), { linked: kinds.includes(kind) ? 'yes' as const : 'no' as const, truncated: false, coverage, rows: [], ...(kind === refused ? { refused } : {}) }])),
 });
 
 async function placed() {
@@ -52,6 +53,7 @@ describe('offers that read links', () => {
   it('holds a condition on a link only once the read says the subject has one', async () => {
     const { offers, read } = await placed();
     expect(offers()).toEqual(['peer/plain']);
+
     read(ready(['volumes']));
     expect(offers()).toEqual(['peer/plain', 'peer/related']);
     read(ready(['groups']));
@@ -87,5 +89,12 @@ describe('offers that read links', () => {
     await authority.replaceSources([source('owner', [menu], [], []), external]);
     const placement = authority.setPlacement({}, { point: 'owner/menu', owner: 'owner', placement: 'sidebar', ready: true, visible: true, subject: 'owner', connection: 'west', visit: {}, context: { kind: 'item' } });
     expect(authority.eligible(placement!).map(binding => binding.offer)).toEqual(['peer/plain']);
+  });
+
+  it('says of an offer whose condition names a type its plugin does not have, and holds nothing for it', async () => {
+    const { authority, offers, read } = await placed();
+    read(ready([], 'volumes'));
+    expect(offers()).toEqual(['peer/plain']);
+    expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual(['volumes is no type of peer: nothing is linked through it.']);
   });
 });

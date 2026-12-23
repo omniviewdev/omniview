@@ -53,8 +53,6 @@ type options struct {
 	detail   Detail
 	// anchor is the target a read names as the root of what it reads, when the read takes an anchor (see [anchoredAt]).
 	anchor *Target
-	// contributor is the UI of the plugin that a window reads for (see [WithContribution]).
-	contributor invocation.Principal
 }
 
 // anchoredAt says that a read names its target as an anchor: the resource of another plugin that the UI of a plugin reads as the root of what it reads of its own plugin's connections (see
@@ -89,11 +87,6 @@ func WithStubs() Option {
 // the host never sets it for a caller that is not a person's own window: nothing lists a connection on a timer, and nothing lists one for a plugin, an agent or an automation.
 func WithPerson() Option {
 	return func(o *options) { o.person = true }
-}
-
-// WithContribution says that a person's window reads for the UI of a plugin that contributes to a page.
-func WithContribution(contributor invocation.Principal) Option {
-	return func(o *options) { o.contributor = contributor }
 }
 
 // WithRecordedOnly says that a read answers from what the history recorded and from nothing else: where the history holds nothing of the connection, is off, is absent or may not be read, the
@@ -229,9 +222,7 @@ type call struct {
 	hub       *Hub
 	operation string
 	principal invocation.Principal
-	// contributor is the UI of the plugin that a window reads for (see [WithContribution]), and the zero principal for every other call. What a call reads is its [call.reader]'s.
-	contributor invocation.Principal
-	target      Target
+	target    Target
 	// extra are the connections the read names besides the one of its request.
 	extra []invocation.Target
 	// person says that a person's own window asked for the call (see [WithPerson]).
@@ -359,16 +350,8 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 	if chosen.anchor != nil && takesAnchor(operation) && access.Anchors(principal.Kind()) && h.approved(principal, chosen.anchor) {
 		anchor = chosen.anchor
 	}
-	// A contribution's read narrows what a window reads to what the contributor's UI reads, and the host's option is what names the subject of its page as the root.
-	var contributor invocation.Principal
-	if operation == OperationLinked && principal.Kind() == invocation.KindWindow && chosen.contributor.Kind() == invocation.KindPluginUI && chosen.contributor.Plugin() != "" {
-		contributor = chosen.contributor
-		if target.Reference != nil && target.PluginID != contributor.Plugin() {
-			anchor = &target
-		}
-	}
 	return &call{
-		hub: h, operation: operation, principal: principal, contributor: contributor, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, recorded: chosen.recorded, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, recorded: chosen.recorded, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
 		handleKey: nil, located: nil, bound: binding{}, grants: grants,
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, edgeAttributes: false, maxRows: 0, running: false, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
@@ -517,7 +500,7 @@ func (c *call) resolve(ctx context.Context) (access.Reach, graphhistory.Ref, acc
 // An unlisted binding must not resolve a stale handle or an agent's reference to a new namesake.
 func (c *call) resolveRef(reach access.Reach, target *Target) (graphhistory.Ref, access.Reason, error) {
 	ref, why := reach.Ref(target.PluginID, target.Route, *target.Reference)
-	if why == access.Unlisted && (handlesFor(c.reader().Kind()) || c.reader().Kind() == invocation.KindAgent) {
+	if why == access.Unlisted && (handlesFor(c.principal.Kind()) || c.principal.Kind() == invocation.KindAgent) {
 		return ref, why, notFound()
 	}
 	return ref, why, nil
@@ -602,10 +585,6 @@ func (c *call) noRecording() error {
 	if c.principal.Kind() == invocation.KindPlugin && c.target.Route.Connection == "" && len(c.extra) == 1 {
 		return NotRecorded(c.extra[0].Connection)
 	}
-	if c.contributes() && c.anchor != nil {
-		// The links of a subject that no history holds are made from the keys that the index holds of it.
-		return noRecordError{words: NotRecorded(c.target.Route.Connection)}
-	}
 	if c.anchor != nil || c.target.Route.Connection == "" {
 		return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request."))
 	}
@@ -650,17 +629,6 @@ func (c *call) allow() []graphhistory.Population {
 	return c.reach.Allow()
 }
 
-// contributes says whether a window reads for a contributor (see [WithContribution]).
-func (c *call) contributes() bool { return c.contributor.Plugin() != "" }
-
-// reader is whose reach and handles a call has: the contributor's that a window reads for, and otherwise the caller's own.
-func (c *call) reader() invocation.Principal {
-	if c.contributes() {
-		return c.contributor
-	}
-	return c.principal
-}
-
 // readsOf computes the reach of a call. A targetless statement, like a window's targetless catalog or changes read,
 // repeats the invocation boundary's check for each connection before the host observes it or counts it towards a cap.
 func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
@@ -669,9 +637,6 @@ func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 	var err error
 	windowUnion := c.principal.Kind() == invocation.KindWindow && (c.operation == OperationCatalog || c.operation == OperationChanges)
 	switch {
-	case c.contributes() && c.anchor != nil:
-		// A contribution reads its own connections only as the links from the subject reach them, as a window reads the connections its links reach.
-		reach, err = c.hub.policy.AnchorReach(ctx, c.contributor, targets[0])
 	case c.operation == OperationChanges && c.principal.Kind() == invocation.KindAgent && len(targets) > 0:
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.boundedReach(ctx, c.principal, targets, &request)
@@ -682,7 +647,7 @@ func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)
 	default:
-		reach, err = c.hub.policy.Reach(ctx, c.reader(), targets)
+		reach, err = c.hub.policy.Reach(ctx, c.principal, targets)
 	}
 	if err != nil {
 		return reach, c.words(ctx, err)

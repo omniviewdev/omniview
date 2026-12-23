@@ -98,18 +98,6 @@ func compareListed(a, b *Resource) int {
 	)
 }
 
-// showEnds gives the live ends that a root was listed with, from a position of its list on, as the caller is told a resource: with a handle for one that is told handles (see [call.shown]).
-func (c *call) showEnds(root *LinkedRoot, from int) error {
-	for i := from; i < len(root.Nodes); i++ {
-		resource, err := c.shown(root.Nodes[i].Resource)
-		if err != nil {
-			return err
-		}
-		root.Nodes[i].Resource = resource
-	}
-	return nil
-}
-
 // appendEnds lists the live ends of a root after what it lists, counts them, cuts the list at the limit and names in the truncation what cut it. A far resource is listed and counted once:
 // one that the list holds, or that rest names as counted and not listed, is left out. disjoint says that what is listed and counted holds no live resource, as that of the history does; a
 // live walk can count one, and when it did not name all that it counted, whether an end is among the others is unknown, so that the count is then a lower bound, as it is when the join says so.
@@ -190,7 +178,7 @@ func (c *call) completeLinked(ctx context.Context, request *LinkedRequest, asked
 	// The keys are read before the changes are, so that a root that changed by the time its keys were read is seen to have.
 	var changes []rootChange
 	if atNow {
-		if changes, err = c.changedSince(ctx, request, asked, batch, earlierSnapshot(asked.At, batch.settled)); err != nil {
+		if changes, err = c.changedSince(ctx, request, asked, batch, earlierSnapshot(asked.At, graphhistory.Instant(answer.Settled))); err != nil {
 			return err
 		}
 	}
@@ -218,11 +206,7 @@ func (c *call) completeLinked(ctx context.Context, request *LinkedRequest, asked
 			proof := rootProof{root: &named[i], types: asked.Kinds, unobserved: answer.Coverage.Unobserved, found: &found, live: false, unjoined: unjoined, listed: batch.listed[i]}
 			found.lower = untold || changes[i] != rootUnchanged || !join.countIsExact(&proof)
 		}
-		from := len(root.Nodes)
 		appendEnds(&answer.Truncation, root, &found, nil, limit, true)
-		if err = c.showEnds(root, from); err != nil {
-			return err
-		}
 	}
 	c.linkCoverage(&answer.Coverage, atNow, true)
 	return ctx.Err()
@@ -379,11 +363,7 @@ func (c *call) completeLive(ctx context.Context, walked *liveJoin, answer *Linke
 		for k, address := range rest[i] {
 			uncounted[k] = nodeID{plugin: c.target.PluginID, connection: c.target.Route.Connection, key: address}
 		}
-		from := len(root.Nodes)
 		appendEnds(&answer.Truncation, root, &found, uncounted, walked.limit, false)
-		if joinErr = c.showEnds(root, from); joinErr != nil {
-			return joinErr
-		}
 	}
 	c.linkCoverage(&answer.Coverage, true, false)
 	return ctx.Err()

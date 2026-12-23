@@ -151,22 +151,6 @@ func (r rule) anchorIn(targets []invocation.Target) (*invocation.Target, []invoc
 	return nil, targets
 }
 
-// AnchorReach is the reach of a call that reads one anchor and, so far, nothing of its caller's own connections: following links from the anchor adds those, each as it is read for a link (see
-// [LinkWalk.Extend]). It fails with [ErrDenied] for a caller that may not name the target as its anchor.
-func (p *Policy) AnchorReach(ctx context.Context, caller invocation.Principal, target invocation.Target) (Reach, error) {
-	permit, err := p.ruleOf(caller)
-	if err != nil {
-		return Reach{}, err
-	}
-	anchor, _ := permit.anchorIn([]invocation.Target{target})
-	if anchor == nil {
-		return Reach{}, ErrDenied
-	}
-	var reach Reach
-	reach.bound = permit.extent == readsOwnPlugin
-	return p.withAnchor(ctx, reach, *anchor)
-}
-
 // withAnchor adds the anchor to the reach of the other targets of a call, and lists its connection first. The host is asked what the connection observes of the type of the anchor, as it is for
 // every connection, and what the connection reads is narrowed to the scope of the anchor: the rest of the scope, and the rest of the type, are not the caller's.
 func (p *Policy) withAnchor(ctx context.Context, reach Reach, target invocation.Target) (Reach, error) {

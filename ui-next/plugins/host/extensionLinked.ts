@@ -4,9 +4,13 @@ import type { LinkedRowV2, LinkedV2, OfferLinkedV2 } from '@omniviewdev/runtime/
 // What a contributor to a page is linked to: one read of the host for each contributor and subject, which asks about each selection its offers and conditions make, and what each is answered. The host decides: nothing here filters or guesses.
 
 /** What the host answered one ask: its verdict over every link, and the rows. */
-export type AskRows = { readonly linked: PluginGraphClient.AskAnswer['linked']; readonly rows: readonly LinkedRowV2[]; readonly truncated: boolean };
+export type AskRows = {
+  readonly linked: PluginGraphClient.AskAnswer['linked']; readonly rows: readonly LinkedRowV2[]; readonly truncated: boolean; readonly coverage: PluginGraphClient.AskAnswer['coverage'];
+  /** A type the ask names that the contributor's plugin does not have. */
+  readonly refused?: string | undefined;
+};
 /** What the host read for one contributor, by ask, or why it has nothing. */
-export type LinkedAnswer = Exclude<LinkedV2, { readonly state: 'ready' }> | { readonly state: 'ready'; readonly asks: ReadonlyMap<string, AskRows>; readonly coverage: PluginGraphClient.ContributionAnswer['coverage'] };
+export type LinkedAnswer = Exclude<LinkedV2, { readonly state: 'ready' }> | { readonly state: 'ready'; readonly asks: ReadonlyMap<string, AskRows> };
 /** The one read a contributor asks of a page's subject, for the load of the contributor that asks it. */
 export type LinkedWant = { readonly contributor: string; readonly load: string; readonly asks: readonly PluginGraphClient.LinkedAsk[] };
 /** What one offer bound to a point of the page reads: what it declares, and what its binding's condition asks. */
@@ -58,7 +62,7 @@ export function linkedFor(answer: LinkedAnswer | undefined, offer: OfferLinkedV2
   }
 
   const ask = answer.asks.get(askId(offer.kinds, offer.relationships, offer.includeWeak === true));
-  return ask ? Object.freeze({ state: 'ready', rows: ask.rows, coverage: answer.coverage, truncated: ask.truncated }) : LOADING;
+  return ask ? Object.freeze({ state: 'ready', rows: ask.rows, coverage: ask.coverage, truncated: ask.truncated }) : LOADING;
 }
 
 /**

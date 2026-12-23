@@ -9,17 +9,10 @@ import (
 )
 
 // LinkWalk extends a single read and shares the walk's catalog deadlines with the subsequent resource checks and stub lookups.
-type LinkWalk struct {
-	w walk
-	// within, when set, holds what the walk adds by itself to what that principal may read too (see [LinkWalk.Within]).
-	within *invocation.Principal
-}
-
-// Within holds the walk to what a second principal may read as well: a window that reads for a contributor adds no source of the host's that the contributor could not read.
-func (l *LinkWalk) Within(principal invocation.Principal) { l.within = &principal }
+type LinkWalk struct{ w walk }
 
 // LinkWalk starts a walk for one call. It is used by one goroutine.
-func (p *Policy) LinkWalk() *LinkWalk { return &LinkWalk{w: newWalk(p, 0), within: nil} }
+func (p *Policy) LinkWalk() *LinkWalk { return &LinkWalk{w: newWalk(p, 0)} }
 
 // Extend widens the admitted reach to the indexed connections, then the host. A connection without recording can contribute only its explicitly live populations.
 // Neither a refusal nor an unavailable connection spends a slot. The original reach and its first reader are unchanged.
@@ -29,14 +22,6 @@ func (l *LinkWalk) Extend(ctx context.Context, request invocation.Request, base 
 	permit, err := w.policy.ruleOf(request.Principal())
 	if err != nil {
 		return Reach{}, err
-	}
-	host := permit.host
-	if l.within != nil {
-		narrow, narrowErr := w.policy.ruleOf(*l.within)
-		if narrowErr != nil {
-			return Reach{}, narrowErr
-		}
-		host = host && narrow.host
 	}
 	*w = newWalk(w.policy, len(base.connections)+len(indexed)+1)
 	w.keep = keep
@@ -50,7 +35,7 @@ func (l *LinkWalk) Extend(ctx context.Context, request invocation.Request, base 
 		}
 		w.list(key, true)
 	}
-	if host && w.policy.host != nil && base.asked(HostKey()) == nil {
+	if permit.host && w.policy.host != nil && base.asked(HostKey()) == nil {
 		w.list(HostKey(), true)
 	}
 	for i := len(base.connections); i < len(w.connections); i++ {

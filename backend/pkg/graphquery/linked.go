@@ -10,7 +10,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/links"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -54,7 +53,6 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 		}
 	}
 	answer, err := c.linkedOf(ctx, &batch, &asked, &out)
-	answer.unfollowed = c.contributes() && c.link == nil
 	if err != nil || c.link == nil {
 		return answer, err
 	}
@@ -72,33 +70,15 @@ func (c *call) linkedKinds(types []string) ([]string, error) {
 	}
 	kinds := make([]string, 0, len(types))
 	for _, kind := range types {
-		held := c.holdsType(kind)
-		if kind == c.anchored.Root.Type {
-			if held || c.indexesBesideTheAnchor(kind) {
-				return nil, anchoredTooLarge()
-			}
+		if !c.holdsType(kind) {
 			continue
 		}
-		// A read that follows links asks for every other type: what a link ends in may be a resource of the index, which no population of the history holds.
-		if !held && c.link == nil {
-			continue
+		if kind == c.anchored.Root.Type {
+			return nil, anchoredTooLarge()
 		}
 		kinds = append(kinds, kind)
 	}
 	return kinds, nil
-}
-
-// indexesBesideTheAnchor says whether a connection that the call reads, other than the anchor's, lists a type in the live key index.
-func (c *call) indexesBesideTheAnchor(kind string) bool {
-	if c.link == nil {
-		return false
-	}
-	for key, states := range c.link.indexed {
-		if key != c.anchored.Key && slices.ContainsFunc(states, func(state links.TypeState) bool { return state.Type == kind }) {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery, batch *linkedBatch) (graphhistory.LinkedResult, error) {
@@ -132,7 +112,6 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	}
 	// A partial list from a narrowed population cannot certify a total or a cut, even if
 	// every resource that happened to fit was admitted. Rebuild both from visible nodes only.
-	batch.settled = out.Settled
 	if narrow {
 		out.Settled, out.Truncation = "", graphhistory.Cut()
 	}
@@ -266,8 +245,6 @@ type linkedBatch struct {
 	unpinned  []unpinnedRoot
 	// listed holds, for each root that was asked of the history by its place there, the holders it listed the root with, by value, for a read that follows links.
 	listed []map[matchKey][]graphhistory.Ref
-	// settled is the instant the history read the roots at, which an answer can withhold from its caller and the hub still compares against.
-	settled graphhistory.Instant
 }
 
 type unpinnedRoot struct {
@@ -522,7 +499,7 @@ func (c *call) linkedOf(ctx context.Context, batch *linkedBatch, asked *graphhis
 			page.Coverage.Unobserved = append(page.Coverage.Unobserved, pop)
 		}
 	}
-	return Linked{Page: page, Roots: batch.answers, unfollowed: false}, nil
+	return Linked{Page: page, Roots: batch.answers}, nil
 }
 
 // linkedRootOf names the resources of the list of one root, and the edge of each.

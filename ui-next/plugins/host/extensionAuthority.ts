@@ -1009,6 +1009,10 @@ export class ExtensionAuthority {
     }
 
     held.set(key, answer);
+    if (answer.state === 'ready') {
+      this.#reportRefused(visit, contributor, answer);
+    }
+
     this.#relinked(visit);
   }
 
@@ -1113,6 +1117,27 @@ export class ExtensionAuthority {
 
     tell(notify);
     this.#slotsChanged();
+  }
+
+  /** An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is. */
+  #reportRefused(visit: Record<string, unknown>, contributor: string, answer: Extract<LinkedAnswer, { readonly state: 'ready' }>): void {
+    for (const lease of this.#leases.values()) {
+      if (lease.outlet.visit !== visit) {
+        continue;
+      }
+
+      for (const row of this.#snapshot(lease.token.point).list) {
+        if (pluginOf(row.binding.offer) !== contributor) {
+          continue;
+        }
+
+        const uses = { contributor, load: row.binding.contributorGeneration, linked: linkedOfferOf(row.binding.declaration), when: row.rule.when };
+        const refused = wantsOf([uses]).flatMap(want => want.asks).map(ask => answer.asks.get(ask.id)?.refused).find(kind => kind !== undefined);
+        if (refused !== undefined) {
+          this.diagnostics.failed(row.binding, 'load', undefined, `${refused} is no type of ${contributor}: nothing is linked through it.`);
+        }
+      }
+    }
   }
 
   /** What a binding's condition asks of its contributor's links, in one placement. */

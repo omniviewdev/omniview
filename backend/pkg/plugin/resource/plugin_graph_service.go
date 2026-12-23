@@ -107,23 +107,27 @@ func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGrap
 	admission.Target = *subject
 	err := s.queries.readRoots(ctx, &admission, func(ctx context.Context, principal invocation.Principal) error {
 		var readErr error
-		result, readErr = s.queries.hub.Contributed(ctx, principal, *subject, request, graphquery.WithContribution(contributor), graphquery.WithPerson())
+		result, readErr = s.queries.hub.Contributed(ctx, principal, contributor, *subject, request)
 		return readErr
 	})
 	if err != nil {
 		return graphquery.Contribution{}, err
 	}
-	// The read takes a while, so the subject, its connection and what is recorded of it are admitted again, and the contributor is looked at again, before the answer goes out.
+	// The read takes a while: before the answer goes out, the subject, its connection, what is recorded and the far ends are read again, and the contributor is looked at again.
 	var again graphquery.LinkedRequest
 	again.Target = *subject
-	if err = s.queries.readRoots(ctx, &again, func(context.Context, invocation.Principal) error { return nil }); err == nil {
+	err = s.queries.readRoots(ctx, &again, func(ctx context.Context, principal invocation.Principal) error {
+		stands, confirmErr := s.queries.hub.Confirm(ctx, principal, contributor, *subject, &result)
+		if confirmErr == nil && !stands {
+			result = graphquery.Withdrawn(request)
+		}
+		return confirmErr
+	})
+	if err == nil {
 		err = s.admitPage(ctx, caller)
 	}
 	if err != nil {
 		return graphquery.Contribution{}, err
-	}
-	for i := range result.Asks {
-		withoutEdgeFacts(result.Asks[i].Edges)
 	}
 	return result, nil
 }

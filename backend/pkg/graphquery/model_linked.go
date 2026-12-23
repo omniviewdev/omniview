@@ -133,8 +133,6 @@ type LinkedRoot struct {
 type Linked struct {
 	Page
 	Roots []LinkedRoot `json:"roots"`
-	// unfollowed says that a contribution's read followed no link, so that what it does not list is not known to be absent.
-	unfollowed bool
 }
 
 // DependentsRequest asks how many resources depend on one resource: the ones that would be affected if it went away. It counts, and never lists.

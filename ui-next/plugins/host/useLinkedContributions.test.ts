@@ -5,7 +5,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../graph/testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { createBindingDouble, createPortDouble, link, REQUEST } from './relationships/testing';
+import { createBindingDouble, createPortDouble, link, REQUEST, stateOf } from './relationships/testing';
 import { askId } from './extensionLinked';
 import { useLinkedContributions, type LinkedSource } from './useLinkedContributions';
 
@@ -32,7 +32,7 @@ function source(id: string, points: readonly ExtensionPoint[], offers: readonly 
   return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0 };
 }
 
-const answer: PluginGraphClient.ContributionAnswer = { asks: [], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] } };
+const answer: PluginGraphClient.ContributionAnswer = { asks: [] };
 const asks = (...selections: ReadonlyArray<readonly [string, boolean?]>) => selections.map(([kind, weak]) => ({ id: askId([kind], undefined, weak === true), kinds: [kind], ...(weak ? { weak } : {}) }));
 const coded = (code: string) => new Error(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'Not this window.', code }));
 
@@ -48,7 +48,12 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
   const placement = authority.setPlacement({}, { point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'north', visit, scopeKey: 'first', context: { kind: 'item' } })!;
   placements.set(authority, authority.eligible(placement));
   const binding = createBindingDouble(neighbourhood([node('widgets', 'alpha', 0)]));
-  hub.use = binding.use as (binding: unknown) => unknown;
+  const watched: unknown[] = [];
+  hub.use = (made: unknown) => {
+    watched.push(made);
+    return (binding.use as (one: unknown) => unknown)(made);
+  };
+
   const asked: Array<readonly [string, unknown, unknown]> = [];
   const port = createPortDouble();
   const linked: LinkedSource = {
@@ -65,7 +70,7 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
   }, { initialProps: REQUEST });
   await act(async () => undefined);
   await act(async () => undefined);
-  return { authority, visit, binding, port, asked, view, placement };
+  return { authority, visit, binding, port, asked, view, placement, watched };
 }
 
 const placements = new WeakMap<ExtensionAuthority, ReturnType<ExtensionAuthority['eligible']>>();
@@ -127,5 +132,39 @@ describe('the reads of what a subject is linked to', () => {
     });
     expect(cancelled).toBe(2);
     expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toBeUndefined();
+  });
+
+  it('withdraws the answers and cancels the reads when the subject is deleted, replaced or refused', async () => {
+    for (const phase of ['not-found', 'replaced', 'denied'] as const) {
+      let cancelled = 0;
+      // oxlint-disable-next-line typescript/promise-function-async -- as above
+      const { authority, visit, binding, asked } = await page(() => Object.assign(Promise.resolve(answer), { cancel: () => {
+        cancelled += 1;
+      } }));
+      asked.length = 0;
+      await act(async () => {
+        binding.sayState(stateOf({ phase }));
+      });
+      expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups')), phase).toBeUndefined();
+      expect(cancelled, phase).toBe(2);
+      expect(asked, phase).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it('takes a read that finds no subject as its withdrawal, and not as a failure that would hold a condition', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- as above
+    const { authority, visit } = await page(() => Object.assign(Promise.reject<PluginGraphClient.ContributionAnswer>(coded('NOT_FOUND')), { cancel: () => undefined }));
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toBeUndefined();
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'other/volumes'))).toBeUndefined();
+  });
+
+  it('watches no neighbourhood once no offer of the page reads links', async () => {
+    const { authority, watched } = await page();
+    expect(watched.at(-1)).toBeDefined();
+    await act(async () => {
+      await authority.replaceSources([source('owner', [tabs], [])]);
+    });
+    expect(watched.at(-1)).toBeUndefined();
   });
 });

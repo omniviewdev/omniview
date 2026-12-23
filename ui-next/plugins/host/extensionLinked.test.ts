@@ -11,7 +11,7 @@ const node = (plugin: string, connection: string, type: string, id: string, hand
 }) as unknown as GraphNode;
 const edge = (source: number, target: number, type: string, over: Partial<GraphEdge> = {}): GraphEdge => ({ source, target, type, label: '', from: '100', to: '', ...over });
 const groups = askId(['groups'], undefined, false);
-const answered = (asks: PluginGraphClient.ContributionAnswer['asks'], unrecorded = false): PluginGraphClient.ContributionAnswer => ({ asks, coverage: covered, unrecorded });
+const answered = (asks: ReadonlyArray<Omit<PluginGraphClient.AskAnswer, 'coverage'>>, unrecorded = false): PluginGraphClient.ContributionAnswer => ({ asks: asks.map(one => ({ ...one, coverage: covered })), unrecorded });
 const labelOf = (_plugin: string, connection: string) => (connection === 'north' ? 'North' : connection);
 
 describe('the rows of a contribution', () => {

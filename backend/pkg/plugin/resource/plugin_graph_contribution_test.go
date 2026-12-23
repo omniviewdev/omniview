@@ -80,3 +80,19 @@ func TestPluginGraphContributionAnswersThePersonsOwnWindowAlone(t *testing.T) {
 		assert.Equal(t, before, rig.admittedReads(), "nothing was admitted")
 	})
 }
+
+func TestPluginGraphContributionFailsForAnotherIncarnationOfTheSubject(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, own, reads := pluginGraphRig(t)
+		subject := reads.busy
+		reference := *subject.Reference
+		replaced := "uid-another-object"
+		reference.Incarnation = &replaced
+		subject.Reference = &reference
+
+		caller, request := contribution(subject, "p1")
+		_, err := reads.service.Contribution(own.ctx, caller, request)
+
+		assert.Equal(t, "NOT_FOUND", classOf(err), "%v", err)
+	})
+}

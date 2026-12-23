@@ -1,5 +1,6 @@
 import { parseAppError } from '@omniviewdev/runtime';
 import { useGraphBinding, type Cancellable, type PluginGraphClient } from '@omniviewdev/runtime/api';
+import type { DataPhase } from '@omniviewdev/runtime/ui/v2';
 import type { GraphTarget } from '@omniviewdev/runtime/models';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExtensionAuthority } from './extensionAuthority';
@@ -28,6 +29,9 @@ const idle = () => () => undefined;
 const off = () => false;
 const FAILED: LinkedAnswer = Object.freeze({ state: 'failed' });
 const UNAVAILABLE: LinkedAnswer = Object.freeze({ state: 'unavailable' });
+
+/** The phases of the page's watch in which it has no subject that it may read. */
+const GONE: Partial<Record<DataPhase, true>> = { 'not-found': true, replaced: true, denied: true };
 
 /** The host refuses the read to a window that follows no links, which is not an answer that there are none. */
 const answerOfFailure = (error: unknown): LinkedAnswer => (parseAppError(error).code === 'FORBIDDEN' ? UNAVAILABLE : FAILED);
@@ -81,10 +85,12 @@ export function useLinkedContributions(
     };
   }, [authority, visit, held, weak, needed]);
 
-  const binding = made && made.of === held ? made.binding : undefined;
+  // A page with nothing to read watches nothing.
+  const binding = needed && made && made.of === held ? made.binding : undefined;
   const { data, state } = useGraphBinding(binding);
+  const gone = binding !== undefined && GONE[state.phase] === true;
   // The first answer of the watch is what the reads are made after, so that a page that opens asks once. A watch that gives none does not keep the contributors waiting.
-  const answered = data !== undefined || (binding !== undefined && state.phase !== 'idle' && state.phase !== 'loading');
+  const answered = !gone && (data !== undefined || (binding !== undefined && state.phase !== 'idle' && state.phase !== 'loading'));
   const reads = useRef(new Map<string, Read>());
 
   useEffect(() => {
@@ -101,6 +107,24 @@ export function useLinkedContributions(
       }
     };
   }, [authority, visit, held]);
+
+  // A subject that was deleted, replaced or refused is linked to nothing that was read of it: not an unknown, which would hold a condition.
+  const withdraw = useCallback(() => {
+    for (const { call } of reads.current.values()) {
+      call.cancel();
+    }
+
+    reads.current.clear();
+    if (visit) {
+      authority?.clearLinked(visit);
+    }
+  }, [authority, visit]);
+
+  useEffect(() => {
+    if (gone) {
+      withdraw();
+    }
+  }, [gone, withdraw]);
 
   useEffect(() => {
     if (!authority || !visit || !binding || !answered) {
@@ -129,7 +153,13 @@ export function useLinkedContributions(
           authority.setLinked(visit, contributor, load, linkedAnswerOf(result, labelOf));
         }
       }, (error: unknown) => {
-        if (reads.current.get(key) === current) {
+        if (reads.current.get(key) !== current) {
+          return;
+        }
+
+        if (parseAppError(error).code === 'NOT_FOUND') {
+          withdraw();
+        } else {
           authority.setLinked(visit, contributor, load, answerOfFailure(error));
         }
       });
@@ -141,5 +171,5 @@ export function useLinkedContributions(
         reads.current.delete(key);
       }
     }
-  }, [authority, visit, binding, answered, data, wanted, weak]);
+  }, [authority, visit, binding, answered, data, wanted, weak, withdraw]);
 }

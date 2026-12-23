@@ -181,11 +181,6 @@ func (l *linkCall) viaOf(rule *graphhistory.KeyLinkRule, value string, with *gra
 	return via
 }
 
-// tells says whether what a connection holds, and what is not known of it, is told to the reader of a call: a contribution is told of its own plugin's connections alone.
-func (c *call) tells(key access.Key) bool {
-	return !c.contributes() || c.hub.policy.Permits(c.contributor, key)
-}
-
 // keyedEdge makes the edge of a link that the history made from keys, once it has held the link to the rules that the read follows: what the history returns that no rule makes is its fault, and so is
 // a link of keys in a read that asked for none. held and target are the positions of the two ends as the history stored the link; the edge reads in the sense of its rule.
 func (c *call) keyedEdge(link *graphhistory.Link, held, target int) (Edge, *graphhistory.KeyLinkRule, error) {
@@ -303,33 +298,18 @@ func (c *call) reachLinked(ctx context.Context) error {
 		for i < len(states) && states[i].Plugin == key.Plugin && states[i].Connection == key.Connection {
 			i++
 		}
-		// The keys of the subject of a contribution are read though its connection is no part of what the contributor reads: they are what its links are made from, and nothing else of the
-		// connection is reached.
-		if !c.tells(key) {
-			if key == (access.Key{Plugin: c.target.PluginID, Connection: c.target.Route.Connection}) {
-				l.indexed[key] = states[first:i]
-			}
-			continue
-		}
 		l.indexed[key] = states[first:i]
 		if !slices.ContainsFunc(c.reach.Connections(), func(one access.Connection) bool { return one.Key == key }) {
 			added = append(added, key)
 			l.only[key] = struct{}{}
 		}
 	}
-	if c.hub.policy.Permits(c.reader(), access.HostKey()) {
-		l.only[access.HostKey()] = struct{}{}
-	}
+	l.only[access.HostKey()] = struct{}{}
 	request, _ := invocation.FromContext(ctx)
-	l.bearing = slices.DeleteFunc(slices.Clone(l.bearing), func(one KeyBearing) bool {
-		return !c.tells(access.Key{Plugin: one.Plugin, Connection: one.Connection}) || !request.PermitsConnection(ctx, one.Plugin, one.Connection)
-	})
+	l.bearing = slices.DeleteFunc(slices.Clone(l.bearing), func(one KeyBearing) bool { return !request.PermitsConnection(ctx, one.Plugin, one.Connection) })
 	var keep func(access.Location) bool
 	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind || l.historyCaps {
 		keep = c.wholeReader(ctx)
-	}
-	if c.contributes() {
-		l.walk.Within(c.contributor)
 	}
 	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive, keep)
 	if err != nil {
@@ -341,7 +321,7 @@ func (c *call) reachLinked(ctx context.Context) error {
 		}
 	}
 	l.widened = len(reach.Allow()) > len(c.reach.Allow())
-	c.useReach(reach)
+	c.reach, c.isLaid = reach, false
 	return nil
 }
 

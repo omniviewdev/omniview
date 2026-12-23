@@ -38,10 +38,9 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
 
   return Object.freeze({
     state: 'ready',
-    coverage: result.coverage,
-    asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated }) => {
+    asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated, coverage, refused }) => {
       const rows = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf) ?? []);
-      return [id, Object.freeze({ linked, truncated, rows: rows.length ? Object.freeze(rows) : NO_ROWS })] as const;
+      return [id, Object.freeze({ linked, truncated, coverage, refused, rows: rows.length ? Object.freeze(rows) : NO_ROWS })] as const;
     })),
   });
 }
