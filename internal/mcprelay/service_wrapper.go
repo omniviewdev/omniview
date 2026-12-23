@@ -175,8 +175,8 @@ type ConnectionPolicyView struct {
 	ReasonsTold bool `json:"reasonsTold"`
 	// InheritedNone says that a saved rule of another id keeps the connection at the preset None, and AnyTool that agents
 	// get some tool on it all the same.
-	InheritedNone bool   `json:"inheritedNone"`
-	AnyTool       bool   `json:"anyTool"`
+	InheritedNone bool `json:"inheritedNone"`
+	AnyTool       bool `json:"anyTool"`
 	// ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
 	ServerOff bool `json:"serverOff"`
 	PluginOff bool `json:"pluginOff"`
