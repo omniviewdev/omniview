@@ -34,20 +34,68 @@ func TestClassifyWebviewImage(t *testing.T) {
 	}
 }
 
-func TestAppStateTracker(t *testing.T) {
-	var nilTracker *AppStateTracker
-	assert.Equal(t, AppStateActive, nilTracker.State())
-	nilTracker.SetVisible(false)
-	nilTracker.SetFocused(false)
+func TestAppStateTrackerGivesTheStateThatHeldLongest(t *testing.T) {
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	tr := newAppStateTracker(false, true, func() time.Time { return now })
+	pass := func(d time.Duration) { now = now.Add(d) }
 
-	tr := NewAppStateTracker(false, true)
-	assert.Equal(t, AppStateBackground, tr.State())
+	assert.Equal(t, AppStateBackground, tr.Take(), "no time has passed: the state it is in")
 	tr.SetVisible(true)
-	assert.Equal(t, AppStateActive, tr.State())
+	pass(50 * time.Second)
 	tr.SetFocused(false)
-	assert.Equal(t, AppStateIdle, tr.State())
+	pass(10 * time.Second)
+	assert.Equal(t, AppStateActive, tr.Take(), "looking away just before the sample does not make the minute idle")
+	pass(60 * time.Second)
+	assert.Equal(t, AppStateIdle, tr.Take())
+
+	// Three short looks add up to more than either stay.
+	for range 3 {
+		tr.SetFocused(true)
+		pass(12 * time.Second)
+		tr.SetFocused(false)
+		pass(4 * time.Second)
+		tr.SetVisible(false)
+		pass(4 * time.Second)
+		tr.SetVisible(true)
+	}
+	assert.Equal(t, AppStateActive, tr.Take())
 	tr.SetVisible(false)
-	assert.Equal(t, AppStateBackground, tr.State(), "a hidden window is background, whatever its focus")
+	tr.SetFocused(true)
+	pass(60 * time.Second)
+	assert.Equal(t, AppStateBackground, tr.Take(), "a hidden window is background, whatever its focus")
+}
+
+func TestAppStateTrackerMarksTheTwoMinutesAfterAConnectionOpens(t *testing.T) {
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	tr := newAppStateTracker(true, true, func() time.Time { return now })
+	pass := func(d time.Duration) { now = now.Add(d) }
+
+	pass(55 * time.Second)
+	tr.SetConnected("kubernetes/a", true)
+	pass(5 * time.Second)
+	assert.Equal(t, AppStateConnecting, tr.Take(), "five seconds of the first lists are not an active minute's cost")
+	pass(time.Minute)
+	tr.SetConnected("kubernetes/a", true) // a second window reports the same open connection
+	assert.Equal(t, AppStateConnecting, tr.Take())
+	pass(time.Minute)
+	assert.Equal(t, AppStateConnecting, tr.Take(), "the mark ended 55 s into this minute")
+	pass(time.Minute)
+	assert.Equal(t, AppStateActive, tr.Take())
+
+	tr.SetConnected("kubernetes/a", false)
+	pass(time.Minute)
+	assert.Equal(t, AppStateActive, tr.Take(), "a connection that closes marks nothing")
+	tr.SetConnected("kubernetes/a", true)
+	pass(time.Minute)
+	assert.Equal(t, AppStateConnecting, tr.Take(), "one that opens again does")
+}
+
+func TestAppStateTrackerNilSafe(t *testing.T) {
+	var tr *AppStateTracker
+	tr.SetVisible(false)
+	tr.SetFocused(false)
+	tr.SetConnected("kubernetes/a", true)
+	assert.Equal(t, AppStateActive, tr.Take())
 }
 
 // procHarness runs a sampler on fake processes, a fake ticker and a manual reader.
@@ -61,6 +109,7 @@ type procHarness struct {
 	now     time.Time
 	passes  int
 	state   string
+	states  int
 	tickers int
 	stopped int
 }
@@ -73,7 +122,7 @@ func newProcHarness(t *testing.T) *procHarness {
 	sampler, err := NewProcSampler(ProcSamplerOptions{
 		Meter:    provider,
 		Plugins:  func() []PluginProcess { return []PluginProcess{{PluginID: "kubernetes", PID: 7}} },
-		AppState: func() string { h.mu.Lock(); defer h.mu.Unlock(); return h.state },
+		AppState: func() string { h.mu.Lock(); defer h.mu.Unlock(); h.states++; return h.state },
 		NewTicker: func(time.Duration) (<-chan time.Time, func()) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
@@ -177,6 +226,7 @@ func TestProcSamplerCPUUtilizationPerTypeAndState(t *testing.T) {
 		procSample{pid: 10, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 100},
 	)
 	h.sample(0) // CPU baseline
+	assert.Equal(t, 1, h.states, "the baseline starts the interval the state is given for")
 	h.set(
 		procSample{pid: 1, kind: telemetrykeys.ProcessTypeHost, rss: 1, cpu: 16},      // +6 s
 		procSample{pid: 9, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 103},  // +3 s

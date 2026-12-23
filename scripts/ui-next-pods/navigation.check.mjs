@@ -1,33 +1,44 @@
-// The navigation measurement (docs/ui-next/status/FLK.md; the plan's section 4): scenarios S1 to S11 driven with Playwright (Chromium) against the real Go host in server mode (`host.sh start`), the Kubernetes plugin installed from its archive and a real
+// The navigation measurement (docs/ui-next/status/FLK.md; the plan's section 4): scenarios S1 to S15 driven with Playwright (Chromium) against the real Go host in server mode (`host.sh start`), the Kubernetes plugin installed from its archive and a real
 // cluster, recorded by `navigation.recorder.js` (what a person sees, frame by frame, and every bridge call) and analysed by `navigation.mjs`. It writes the numbers to `--out <file>.json` (the recordings of every run next to it, in `<file>.recordings.json`)
-// and prints a Markdown table for each scenario and the root causes the numbers show. Not a test and not wired to CI (decision D8): `node scripts/ui-next-pods/navigation.check.mjs --scenarios all --out /tmp/flk/baseline.json`.
+// and prints a Markdown table for each scenario, one table of the eight symptoms of docs/ui-next/status/DQ12.md and the root causes the numbers show. Not a test and not wired to CI (decision D8): `node scripts/ui-next-pods/navigation.check.mjs --scenarios all --out /tmp/flk/baseline.json`.
 //
 //   OMNIVIEW_CHECK_BASE_URL     http://127.0.0.1:<port> of the host under test
 //   OMNIVIEW_CHECK_KUBECONFIG   the kubeconfig the host was started with. A second context named `flk-second` (the same cluster) is S4's second connection and S4 is skipped without it
 //   OMNIVIEW_CHECK_FIXTURE_RAIL the accessible name of the rail entry of a second plugin (the seam's fixture plugin): S5 is skipped without it
-//   OMNIVIEW_CHECK_PID_FILE     the host's pid file (host.sh writes `<work>/<name>/host.pid`): S11 samples the host and its plugin processes; without it S11 samples the page only
+//   OMNIVIEW_CHECK_PID_FILE     the host's pid file (host.sh writes `<work>/<name>/host.pid`): S11, S12 and S15 sample the host and its plugin processes; without it S11 samples the page only
+//   OMNIVIEW_CHECK_PLUGIN       the plugin as its archive lays it out: the check then starts bin/Omniview-server itself, and again for each run of S12, which measures a first connection. S12 is skipped without it
+//   OMNIVIEW_CHECK_AUDIT_LOG    the audit log of the cluster's API server: the requests of each step are counted from it
 //
-//   --scenarios S1,S4 | all     which (default all)
+// Before a release, or to compare two builds, on a cluster of a real size (navigation.cluster.sh: 300 Pods, 60 Nodes, 60 custom resource types, no kubelet) and with a server that links the graph store, since without it the host holds
+// no live list and every number is another app's:
+//
+//   scripts/ui-next-pods/navigation.cluster.sh start /tmp/ov-nav
+//   OMNIVIEW_CHECK_BASE_URL=http://127.0.0.1:34300 OMNIVIEW_CHECK_KUBECONFIG=/tmp/ov-nav/kubeconfig OMNIVIEW_CHECK_AUDIT_LOG=/tmp/ov-nav/audit.log OMNIVIEW_CHECK_PLUGIN=<plugin> \
+//     node scripts/ui-next-pods/navigation.check.mjs --scenarios symptoms --runs 3 --out /tmp/ov-nav/main.json
+//   scripts/ui-next-pods/navigation.cluster.sh stop /tmp/ov-nav
+//
+//   --scenarios S1,S4 | all     which (default all); `symptoms` is S2, S10 and S12 to S15, the ones the table of symptoms reads
 //   --runs 5                    runs of each scenario
-//   --idle-scale 1              multiplies every idle (S2 and S3: 120 s, S11: 300 s), for a short try
+//   --idle-scale 1              multiplies every idle (S2: 60 s, S3: 120 s, S11: 300 s, S12: 60 s, S13: 45 s), for a short try
 //   --no-bodies                 does not read the size of each response (the clone it costs shows in the timings of a large reply)
 //   --out file.json
 //
 // Every run opens its own window, from nothing saved (parity.mjs `openWindow`), the plugin's connection and the sidebar's groups opened, at 1440 x 900. The load of the machine is recorded in the file (rule 27): a number taken under load proves neither a budget held nor missed.
 import { execFile, spawn } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { aggregate, analyze, cpuSeconds, idNames, signatures, table } from './navigation.mjs';
+import { aggregate, analyze, clusterRequests, cpuSeconds, idNames, signatures, symptoms, symptomTable, table } from './navigation.mjs';
 import { kubectl, launchBrowser, openConnection, openFromLanding, openWindow } from './parity.mjs';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VIEWPORT = { width: 1440, height: 900 };
 const GROUPS = ['Workloads', 'Config', 'Network', 'Storage', 'Access control', 'Custom resources'];
-const SCENARIOS = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11'];
+const SCENARIOS = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15'];
+const SYMPTOMS = ['S12', 'S2', 'S10', 'S13', 'S14', 'S15'];
 const LANDING = 'Kubernetes';
 const SECOND = 'flk-second';
 
@@ -44,12 +55,12 @@ const { values: options } = parseArgs({
 const baseURL = process.env.OMNIVIEW_CHECK_BASE_URL;
 const kubeconfig = process.env.OMNIVIEW_CHECK_KUBECONFIG;
 if (options.out === undefined || (options.merge === undefined && (!baseURL || !kubeconfig))) {
-  console.error('usage: OMNIVIEW_CHECK_BASE_URL=... OMNIVIEW_CHECK_KUBECONFIG=... node navigation.check.mjs [--scenarios all|S1,S2] [--runs 5] [--idle-scale 1] [--no-bodies] --out <file>.json');
+  console.error('usage: OMNIVIEW_CHECK_BASE_URL=... OMNIVIEW_CHECK_KUBECONFIG=... node navigation.check.mjs [--scenarios all|symptoms|S1,S2] [--runs 5] [--idle-scale 1] [--no-bodies] --out <file>.json');
   console.error('       node navigation.check.mjs --merge a.json,b.json --out <file>.json   (the runs of several files, with their recordings beside them, analysed again as one baseline)');
   process.exit(2);
 }
 
-const wanted = options.scenarios === 'all' ? SCENARIOS : options.scenarios.split(',').map((id) => id.trim());
+const wanted = options.scenarios === 'all' ? SCENARIOS : options.scenarios === 'symptoms' ? SYMPTOMS : options.scenarios.split(',').map((id) => id.trim());
 const unknown = wanted.filter((id) => !SCENARIOS.includes(id));
 if (unknown.length > 0) {
   console.error(`unknown scenarios: ${unknown.join(', ')}`);
@@ -74,10 +85,50 @@ function bindingFiles(directory) {
 }
 const names = idNames(bindingFiles(path.resolve(here, '../../packages/omniviewdev-runtime/src/bindings')));
 
+// ---- the host, its processes and the cluster ------------------------------------------------------------------------------------
+
+const HOST_NAME = 'navigation';
+const hostScript = path.join(here, 'host.sh');
+const pluginDirectory = process.env.OMNIVIEW_CHECK_PLUGIN;
+let pidFile = process.env.OMNIVIEW_CHECK_PID_FILE;
+
+/** A host of its own, started from nothing: a second call stops the first. */
+async function freshHost() {
+  await run(hostScript, ['stop', HOST_NAME]);
+  await run(hostScript, ['start', HOST_NAME, new URL(baseURL).port, kubeconfig, pluginDirectory]);
+  const work = path.join(process.env.OMNIVIEW_E2E_WORK ?? path.join(process.env.RUNNER_TEMP ?? '/tmp', 'ui-next-pods'), HOST_NAME);
+  pidFile = path.join(work, 'host.pid');
+  if (!/graph history is open/.test(readFileSync(path.join(work, 'host.log'), 'utf8'))) {
+    log('the server has no graph store linked: the host holds no live lists, and the numbers are not those of the app');
+  }
+}
+
+const auditLog = process.env.OMNIVIEW_CHECK_AUDIT_LOG;
+const auditSize = () => (auditLog === undefined ? 0 : statSync(auditLog).size);
+
+/** What the cluster was asked since the audit log was `from` bytes long, or null when there is no log to read. */
+function askedSince(from) {
+  if (auditLog === undefined) {
+    return null;
+  }
+
+  const file = openSync(auditLog, 'r');
+  try {
+    const buffer = Buffer.alloc(statSync(auditLog).size - from);
+    const read = readSync(file, buffer, 0, buffer.length, from);
+    const text = buffer.subarray(0, read).toString();
+    // The last line may still be on its way.
+    return clusterRequests(text.slice(0, text.lastIndexOf('\n') + 1));
+  } finally {
+    closeSync(file);
+  }
+}
+
 // ---- driving ------------------------------------------------------------------------------------------------------------------
 
 const tree = (page) => page.getByRole('navigation', { name: 'Kubernetes resources' });
-const kind = (page, name) => tree(page).getByRole('treeitem', { name: new RegExp(`^${name}(?: |$)`) });
+// A row is named by its kind and, once it is counted, its number: `Pods, 300`.
+const kind = (page, name) => tree(page).getByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`) });
 const tab = (page, name) => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name });
 const NEW_TAB = { modifiers: ['Meta', 'Shift'] };
 
@@ -88,6 +139,16 @@ async function freshWindow() {
     throw new Error('the window has no row for the Kubernetes plugin');
   }
 
+  await openGroups(page);
+
+  // The first reads of the counts take a few seconds; the recording starts when they are in.
+  await page.waitForTimeout(4000);
+  await install(page);
+  return page;
+}
+
+/** Opens every group of the resource sidebar. */
+async function openGroups(page) {
   await tree(page).getByRole('treeitem', { name: 'Workloads', exact: true }).waitFor({ timeout: 30_000 });
   for (const group of GROUPS) {
     const item = tree(page).getByRole('treeitem', { name: group, exact: true });
@@ -95,12 +156,10 @@ async function freshWindow() {
       await item.click();
     }
   }
-
-  // The first reads of the counts take a few seconds; the recording starts when they are in.
-  await page.waitForTimeout(4000);
-  await install(page);
-  return page;
 }
+
+/** Puts off the consent sheet a first run draws over the window ten seconds in. The host remembers it, so no window after this one has it. */
+const answerConsent = (page) => page.getByRole('button', { name: 'Not now', exact: true }).click({ timeout: 12_000 }).catch(() => undefined);
 
 async function install(page) {
   await page.evaluate(recorderSource);
@@ -114,23 +173,46 @@ async function quiet(page, ms = 800, maxMs = 20_000) {
   await page.waitForFunction((wait) => window.__flk.idleMs() >= wait, ms, { timeout: maxMs, polling: 'raf' }).catch(() => undefined);
 }
 
+/** Waits until the page a step opened says `key` (`rows`: a first row, `complete`: all it is going to show), so that a list which takes seconds is timed and not taken for a page that is quiet. */
+async function shows(page, key, maxMs) {
+  await page.waitForFunction((name) => window.__flk.opened(name), key, { timeout: maxMs, polling: 'raf' }).catch(() => undefined);
+}
+
 /**
- * One interaction: the recorder is armed (its time zero is the first click, or key, the page gets), `act` does it, and the step lasts `gapMs` and until the page has shown the same thing for 600 ms (so that the page can be told settled: 500 ms).
- * Returns the step's label.
+ * One interaction: the recorder is armed (its time zero is the first click, or key, the page gets), `act` does it, and the step lasts `gapMs`, until the page has all it is going to show, and until it has shown the same thing for 600 ms (so that the page can be told settled: 500 ms).
+ * With `until` the step lasts until the page it opened has a first row (`rows`) or all it is going to show (`complete`), for at most `maxMs`, and no longer than that: the next step comes at once. `until: 'gap'` ends it after
+ * `gapMs`, whatever the page shows, and `still` does not wait for a page that says when it is whole (no page opens, or another plugin's does). Returns the step's label.
  */
-async function step(page, label, act, { gapMs = 1500, on = 'click', expect } = {}) {
+async function step(page, label, act, { gapMs = 1500, on = 'click', expect, until = 'quiet', maxMs = 25_000 } = {}) {
+  const from = auditSize();
   await page.evaluate(([name, how]) => {
     window.__flk.step(name, how);
   }, [label, { on, expect }]);
   const started = Date.now();
   await act();
-  const left = gapMs - (Date.now() - started);
-  if (left > 0) {
-    await page.waitForTimeout(left);
+  if (until === 'rows' || until === 'complete') {
+    await shows(page, until, maxMs);
+  } else {
+    const left = gapMs - (Date.now() - started);
+    if (left > 0) {
+      await page.waitForTimeout(left);
+    }
   }
 
-  await quiet(page, 600, 15_000);
-  await page.evaluate(() => window.__flk.endStep());
+  if (until === 'quiet') {
+    await shows(page, 'complete', maxMs);
+  }
+
+  if (until === 'quiet' || until === 'still') {
+    await quiet(page, 600, 15_000);
+  }
+
+  await page.evaluate((cluster) => {
+    const ended = window.__flk.endStep();
+    if (ended !== null) {
+      ended.cluster = cluster;
+    }
+  }, askedSince(from));
   return label;
 }
 
@@ -152,13 +234,15 @@ async function s1() {
   return [await snapshot(page)];
 }
 
-/** S2: Pods, Services, idle 120 s, Pods: RC4 (the linger). */
+/** S2: Pods and Nodes, a small list left on screen for 60 s, then both again: a return to a list whose data the host still holds, and RC4 (the linger). */
 async function s2() {
   const page = await freshWindow();
   await step(page, '1: Pods', () => kind(page, 'Pods').click());
-  await step(page, '2: Services', () => kind(page, 'Services').click());
-  await idle(120);
-  await step(page, '3: Pods after idle', () => kind(page, 'Pods').click());
+  await step(page, '2: Nodes', () => kind(page, 'Nodes').click());
+  await step(page, '3: IngressClasses', () => kind(page, 'IngressClasses').click());
+  await idle(60);
+  await step(page, '4: Nodes after 60 s', () => kind(page, 'Nodes').click());
+  await step(page, '5: Pods after 60 s', () => kind(page, 'Pods').click());
   return [await snapshot(page)];
 }
 
@@ -190,14 +274,8 @@ async function twoConnections() {
   await page.waitForTimeout(1500);
   await tab(page, LANDING).click();
   await openFromLanding(page, SECOND);
-  await tree(page).getByRole('treeitem', { name: 'Workloads', exact: true }).waitFor({ timeout: 30_000 });
+  await openGroups(page);
   await page.waitForTimeout(3000);
-  for (const group of GROUPS) {
-    const item = tree(page).getByRole('treeitem', { name: group, exact: true });
-    if ((await item.getAttribute('aria-expanded')) !== 'true') {
-      await item.click();
-    }
-  }
 
   await kind(page, 'Pods').click();
   await page.waitForTimeout(2500);
@@ -247,7 +325,7 @@ async function s5() {
   const tabs = { Kubernetes: tab(page, /^Pods, /), [rail]: tab(page, opened) };
   await quiet(page);
   for (const [index, name] of ['Kubernetes', rail, 'Kubernetes', rail, 'Kubernetes', rail].entries()) {
-    await step(page, `${String(index + 1)}: tab ${name === rail ? 'second plugin' : name}`, () => tabs[name].click(), { gapMs: 1500 });
+    await step(page, `${String(index + 1)}: tab ${name === rail ? 'second plugin' : name}`, () => tabs[name].click(), { gapMs: 1500, until: 'still' });
   }
 
   return [await snapshot(page)];
@@ -301,8 +379,8 @@ async function s7() {
       await page.waitForTimeout(ms);
     }
   };
-  await step(page, 'S7 sweep 40 ms a row', () => sweep(pick(boxes, 20), 40), { on: 'now', gapMs: 2000 });
-  await step(page, 'S7 sweep 120 ms a row', () => sweep(pick([...boxes].reverse(), 20), 120), { on: 'now', gapMs: 2000 });
+  await step(page, 'S7 sweep 40 ms a row', () => sweep(pick(boxes, 20), 40), { on: 'now', gapMs: 2000, until: 'still' });
+  await step(page, 'S7 sweep 120 ms a row', () => sweep(pick([...boxes].reverse(), 20), 120), { on: 'now', gapMs: 2000, until: 'still' });
   return [await snapshot(page)];
 }
 
@@ -344,12 +422,13 @@ async function s9() {
   return [await snapshot(page)];
 }
 
-/** S10: a cold small kind (IngressClasses: no object) and a cold larger one (Pods; the lab's 5k profile is not on this cluster) in a window that has opened neither. */
+/** S10: a cold small kind (IngressClasses: no object), the largest one (Pods), and, the moment its first rows are there, two more cold kinds in a row, in a window that has opened none of them. */
 async function s10() {
   const page = await freshWindow();
   await step(page, '1: cold small, IngressClasses', () => kind(page, 'IngressClasses').click(), { gapMs: 2000 });
-  await step(page, '2: cold larger, Pods', () => kind(page, 'Pods').click(), { gapMs: 2000 });
-  await step(page, '3: cold, ConfigMaps', () => kind(page, 'ConfigMaps').click(), { gapMs: 2000 });
+  await step(page, '2: cold large, Pods', () => kind(page, 'Pods').click(), { until: 'rows' });
+  await step(page, '3: Services right after Pods', () => kind(page, 'Services').click(), { until: 'complete' });
+  await step(page, '4: cold, ConfigMaps', () => kind(page, 'ConfigMaps').click(), { gapMs: 2000 });
   return [await snapshot(page)];
 }
 
@@ -361,8 +440,39 @@ const ps = async () => {
     .trim()
     .split('\n')
     .map((line) => line.trim().split(/\s+/))
-    .map(([pid, ppid, time, rss]) => ({ pid: Number(pid), ppid: Number(ppid), seconds: cpuSeconds(time), rssKb: Number(rss) }));
+    .map(([pid, ppid, time, rss]) => ({ pid: Number(pid), ppid: Number(ppid), seconds: linuxCpuSeconds(pid) ?? cpuSeconds(time), rssKb: Number(rss) }));
 };
+
+/** The CPU seconds of a process from /proc, in hundredths: `ps` on Linux prints whole seconds, too coarse for an interval of half a minute. Undefined where there is no /proc, or no such process any more. */
+function linuxCpuSeconds(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return (Number(fields[11]) + Number(fields[12])) / 100;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The CPU of the host and of its plugins from now on: the function returned gives each in percent of a core, or nothing when the host's pid is not known. */
+async function hostCpu() {
+  if (pidFile === undefined) {
+    return async () => ({});
+  }
+
+  const host = Number(readFileSync(pidFile, 'utf8').trim());
+  const read = async () => {
+    const all = await ps();
+    const seconds = (pids) => all.filter((process) => pids.has(process.pid)).reduce((total, process) => total + process.seconds, 0);
+    return { at: performance.now(), host: seconds(new Set([host])), plugin: seconds(descendants(all, host)) };
+  };
+  const first = await read();
+  return async () => {
+    const last = await read();
+    const percent = (key) => ((last[key] - first[key]) / ((last.at - first.at) / 1000)) * 100;
+    return { hostCpuPercent: percent('host'), pluginCpuPercent: percent('plugin'), cpuPercent: percent('host') + percent('plugin') };
+  };
+}
 
 function descendants(all, pid) {
   const found = new Set();
@@ -420,7 +530,6 @@ async function s11() {
 
   await tab(page, LANDING).click();
   await page.waitForTimeout(2000);
-  const pidFile = process.env.OMNIVIEW_CHECK_PID_FILE;
   const hostPid = pidFile ? Number(readFileSync(pidFile, 'utf8').trim()) : undefined;
   const stop = await startChurn();
   const seconds = 300 * idleScale;
@@ -462,7 +571,93 @@ async function s11() {
   return { recordings: [await snapshot(page)], figures };
 }
 
-const DRIVERS = { S1: s1, S2: s2, S3: s3, S4: s4, S5: s5, S6: s6, S7: s7, S8: s8, S9: s9, S10: s10, S11: s11 };
+// ---- S12 to S15: what a person met on a cluster of a real size ------------------------------------------------------------------
+
+const PODS_ROW = /^Pods\D*\d/;
+
+/** S12: a host that was just started, and the first connection: the time to the Overview's Pods total, the sidebar's counts that are still blank after 30 s, and what the first minute costs the cluster and the host. */
+async function s12() {
+  if (pluginDirectory === undefined) {
+    throw new Error('skipped: OMNIVIEW_CHECK_PLUGIN names no plugin to start a host with');
+  }
+
+  await freshHost();
+  const page = await openWindow(browser, baseURL, { viewport: VIEWPORT });
+  const from = auditSize();
+  const cpu = await hostCpu();
+  const started = performance.now();
+  if (!(await openConnection(page, kubeconfig))) {
+    throw new Error('the window has no row for the Kubernetes plugin');
+  }
+
+  const overviewMs = await page
+    .waitForFunction((row) => [...document.querySelectorAll('[data-page-slot] tr')].some((element) => new RegExp(row).test(element.textContent.trim())), PODS_ROW.source, { timeout: 60_000, polling: 'raf' })
+    .then(() => performance.now() - started, () => null);
+  await answerConsent(page);
+  await openGroups(page);
+  await page.waitForTimeout(Math.max(0, started + 30_000 * idleScale - performance.now()));
+  await page.evaluate(recorderSource);
+  const counts = await page.evaluate(() => window.__flk.read().counts);
+  const blank = Object.entries(counts ?? {}).filter(([, count]) => !/\d/.test(count)).map(([label]) => label);
+  await page.waitForTimeout(Math.max(0, started + 60_000 * idleScale - performance.now()));
+  const cluster = askedSince(from);
+  return {
+    recordings: [],
+    figures: { overviewMs, counts: Object.keys(counts ?? {}).length, blankCounts: counts === null ? null : blank.length, blank, ...(cluster === null ? {} : { requests: cluster.total, lists: cluster.list, watches: cluster.watch }), ...(await cpu()) },
+  };
+}
+
+/** S13: the Overview again after 3 s and after 45 s on a small list. */
+async function s13() {
+  const page = await freshWindow();
+  for (const seconds of [3, 45]) {
+    await step(page, `${String(seconds)} s: IngressClasses`, () => kind(page, 'IngressClasses').click());
+    await idle(seconds);
+    await step(page, `Overview after ${String(seconds)} s`, () => tree(page).getByRole('treeitem', { name: 'Overview', exact: true }).click(), { gapMs: 6000 });
+  }
+
+  return [await snapshot(page)];
+}
+
+const MANY = 40;
+
+/** S14: 40 lists of 40 custom resource types, each opened the moment the one before has all it is going to show, and how many of them showed an error. */
+async function s14() {
+  const page = await freshWindow();
+  const closed = tree(page).locator('[role=treeitem][aria-expanded=false]');
+  while ((await closed.count()) > 0) {
+    await closed.first().click();
+  }
+
+  const labels = await tree(page).locator('[role=treeitem]:not([aria-expanded]) [data-ov-part=label]').allTextContents();
+  const lists = [...new Set(labels.filter((label) => /^Widget/.test(label)))].slice(0, MANY);
+  if (lists.length < MANY) {
+    throw new Error(`skipped: the cluster has ${String(lists.length)} of the ${String(MANY)} types of navigation.cluster.sh`);
+  }
+
+  for (const name of lists) {
+    await step(page, 'one of 40 lists', () => kind(page, name).click(), { until: 'complete', maxMs: 12_000 });
+  }
+
+  const recording = await snapshot(page);
+  const failed = analyze(recording, { names }).filter((metrics) => metrics.errorFrames > 0);
+  return { recordings: [recording], figures: { lists: lists.length, errors: failed.length } };
+}
+
+/** S15: 30 moves between six lists, three every two seconds: what moderately quick navigation costs the host and its plugins. */
+async function s15() {
+  const page = await freshWindow();
+  const kinds = ['Pods', 'Nodes', 'Deployments', 'ConfigMaps', 'Services', 'ReplicaSets'];
+  const cpu = await hostCpu();
+  for (let index = 0; index < 30; index += 1) {
+    const name = kinds[index % kinds.length];
+    await step(page, name, () => kind(page, name).click(), { until: 'gap', gapMs: 650 });
+  }
+
+  return { recordings: [await snapshot(page)], figures: await cpu() };
+}
+
+const DRIVERS = { S1: s1, S2: s2, S3: s3, S4: s4, S5: s5, S6: s6, S7: s7, S8: s8, S9: s9, S10: s10, S11: s11, S12: s12, S13: s13, S14: s14, S15: s15 };
 
 // ---- running ---------------------------------------------------------------------------------------------------------------------
 
@@ -496,9 +691,11 @@ async function runScenario(id) {
 
       recordings[id].push(...list);
     } catch (error) {
-      log(`${id} run ${String(index + 1)} failed: ${error instanceof Error ? error.message : String(error)}`);
-      result.errors.push(error instanceof Error ? error.message : String(error));
-      if (String(error instanceof Error ? error.message : error).startsWith('skipped')) {
+      // The first line says what failed; the rest of a Playwright error is its log of every try.
+      const [message] = (error instanceof Error ? error.message : String(error)).split('\n');
+      log(`${id} run ${String(index + 1)} failed: ${message}`);
+      result.errors.push(message);
+      if (message.startsWith('skipped')) {
         break;
       }
     } finally {
@@ -537,6 +734,17 @@ if (options.merge === undefined) {
 
   browser = await launchBrowser();
   try {
+    // S12 starts a host itself, for each of its runs, and what comes after it runs on its last one.
+    if (wanted[0] !== 'S12' || pluginDirectory === undefined) {
+      if (pluginDirectory !== undefined) {
+        await freshHost();
+      }
+
+      const page = await openWindow(browser, baseURL, { viewport: VIEWPORT });
+      await answerConsent(page);
+      await page.close();
+    }
+
     for (const id of wanted) {
       results[id] = await runScenario(id);
       writeFileSync(options.out, JSON.stringify({ meta, scenarios: results }, null, 2));
@@ -544,6 +752,9 @@ if (options.merge === undefined) {
     }
   } finally {
     await browser.close();
+    if (pluginDirectory !== undefined) {
+      await run(hostScript, ['stop', HOST_NAME]);
+    }
   }
 } else {
   // The runs of several invocations (a scenario that idles for minutes is run apart from the rest, and paired runs alternate two hosts one run at a time), analysed again with the analysis as it is now: the runs of a scenario that
@@ -571,7 +782,8 @@ if (options.merge === undefined) {
 
 const shown = Object.fromEntries(Object.entries(results).map(([id, result]) => [id, result.steps]));
 const found = signatures(shown);
-writeFileSync(options.out, JSON.stringify({ meta, scenarios: results, signatures: found }, null, 2));
+const symptomRows = symptoms(shown, Object.fromEntries(Object.entries(results).map(([id, result]) => [id, result.figures ?? []])));
+writeFileSync(options.out, JSON.stringify({ meta, scenarios: results, symptoms: symptomRows, signatures: found }, null, 2));
 
 console.log(`uptime: ${meta.uptime}\n`);
 for (const [id, result] of Object.entries(results)) {
@@ -585,6 +797,10 @@ for (const [id, result] of Object.entries(results)) {
   if (result.figures) {
     console.log(`resources: ${JSON.stringify(result.figures)}\n`);
   }
+}
+
+if (symptomRows.length > 0) {
+  console.log(`### The eight symptoms\n\n${symptomTable(symptomRows)}\n`);
 }
 
 console.log('### Root causes the numbers show\n');

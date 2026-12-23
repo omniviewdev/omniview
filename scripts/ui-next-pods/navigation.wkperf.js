@@ -8,7 +8,8 @@
 //   frames   the page as a person sees it, one reading for each animation frame, run-length encoded: a record is kept only when its reading differs from the one before (or at the click of a step),
 //            with `n`, how many animation frames it lasted. The reading (`readFrame`): the visible page slot and its h1, the rows in it, whether a skeleton is visible (a busy status with
 //            `visibility: visible` and `opacity > 0.05`, which is what a person sees: the kit holds one hidden for 250 ms), the empty, error and stale marks, the header's progress chip, the footer's busy
-//            status, the pending text, every sidebar row's count, and whether a staged page is on screen.
+//            status, the pending text, every sidebar row's count, whether a staged page is on screen, whether the first row has its checkbox, and whether the page has all it is going to show: every row
+//            of a list (its footer gives the whole count), an empty or an error state, or a detail.
 //   calls    every POST to `/wails/runtime`: the method (a name, or the id of a generated binding), request and response bytes, time to the response.
 //   events   every Wails event the host dispatches into the page: name and bytes.
 //   steps    `step(label)` ... `endStep()` bracket one interaction; its time zero is the first click (or key) the page receives after `step`, taken in the capture phase before the application sees it.
@@ -46,6 +47,9 @@
     return opacity > 0.05;
   };
 
+  // A footer that counts every row reads `300 Pods`; one that is not there yet reads `120 Pods loaded` or `120 of 300 Pods`.
+  const countsAll = (text, rows) => /^[\d,]+ /.test(text) && !/\b(?:loaded|of)\b/.test(text) && (rows > 0 || text.startsWith('0 '));
+
   const readFrame = () => {
     const slot = [...document.querySelectorAll('[data-page-slot]')].find(visible) ?? null;
     const heading = slot === null ? null : norm(slot.querySelector('h1')?.textContent) || null;
@@ -68,6 +72,10 @@
       }
     }
 
+    const text = lead === null ? null : norm(lead.textContent) || null;
+    const empty = state === 'empty' || state === 'no-match';
+    const error = state === 'error' || alert;
+    const detail = slot === null ? false : [...slot.querySelectorAll('[data-detail-section], [data-ov-part=key-value]')].some(visible);
     return {
       tab: norm(document.querySelector('[role=tablist][aria-label="Open tabs"] [role=tab][aria-selected=true]')?.getAttribute('aria-label')) || null,
       // The tab whose page is on screen: two pages of two tabs can have the same heading (a list of the same kind in two connections).
@@ -75,16 +83,18 @@
       heading,
       rows: dataRows.length,
       first: dataRows.length === 0 ? null : norm(dataRows[0].textContent).slice(0, 60),
+      box: dataRows.length === 0 ? null : dataRows[0].querySelector('input[type=checkbox], [role=checkbox]') !== null,
       // The kit's two skeletons: a busy status with a box (`LoadingRegion`), and the placeholder rows of a loading table (`table[data-ov-loading] > tbody`); each is held hidden for 250 ms and then faded in.
       skeleton: slot === null ? false : [...slot.querySelectorAll('[role=status][aria-busy=true], table[data-ov-loading] > tbody')].some((element) => seen(element, slot)),
-      empty: state === 'empty' || state === 'no-match',
-      error: state === 'error' || alert,
+      empty,
+      error,
       stale: slot === null ? false : [...slot.querySelectorAll('[role=img][aria-label]')].some((element) => /out of date/i.test(element.getAttribute('aria-label') ?? '')),
-      detail: slot === null ? false : [...slot.querySelectorAll('[data-detail-section], [data-ov-part=key-value]')].some(visible),
+      detail,
       chip: chip === null ? null : norm(chip.textContent) || null,
       footer: footer === null ? null : norm(footer.textContent) || null,
       pending: pending === null ? null : norm(pending.textContent) || null,
-      lead: lead === null ? null : norm(lead.textContent) || null,
+      lead: text,
+      complete: empty || error || detail || (text !== null && countsAll(text, dataRows.length)),
       counts: rows.length === 0 ? null : counts,
       staged: document.querySelector('[data-page-slot][inert], [data-page-staged]') !== null,
     };
@@ -299,6 +309,11 @@
     idleMs() {
       return performance.now() - (frames.length === 0 ? started : frames[frames.length - 1].t);
     },
+    /** Whether the page the running step opened has a first row (`rows`) or all it is going to show (`complete`): false until the click has come and another page is on screen. */
+    opened(key) {
+      const frame = frames[frames.length - 1];
+      return active !== null && active.t0 !== null && frame.heading !== null && (frame.heading !== active.old || frame.slot !== active.oldSlot) && (key === 'rows' ? frame.rows > 0 || frame.complete : frame.complete);
+    },
     /** The one reading of the page now, for a driver that waits on it. */
     read: readFrame,
     /** Forgets what was recorded; the spies and the sampler keep running. */
@@ -372,9 +387,11 @@ if (SCENARIO === 'S1') {
   }
 } else if (SCENARIO === 'S2') {
   await step('1: Pods', () => press(treeitem('Pods')));
-  await step('2: Services', () => press(treeitem('Services')));
-  await wait(120000 * IDLE_SCALE);
-  await step('3: Pods after idle', () => press(treeitem('Pods')));
+  await step('2: Nodes', () => press(treeitem('Nodes')));
+  await step('3: IngressClasses', () => press(treeitem('IngressClasses')));
+  await wait(60000 * IDLE_SCALE);
+  await step('4: Nodes after 60 s', () => press(treeitem('Nodes')));
+  await step('5: Pods after 60 s', () => press(treeitem('Pods')));
 } else if (SCENARIO === 'S3') {
   press(treeitem('Pods'));
   await wait(1500);

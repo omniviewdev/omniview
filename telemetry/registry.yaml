@@ -616,13 +616,13 @@ attributes:
     values: [host, plugin, webview, gpu]
     class: technical
     owner: core
-    note: process a resource sample belongs to (plans/06 section 2.1)
+    note: process a resource sample belongs to (plans/06 section 2.1); macOS samples no webview or gpu, which it does not tell apart without a private API
   omniview.app.state:
     type: enum
-    values: [active, idle, background]
+    values: [active, idle, background, connecting]
     class: technical
     owner: core
-    note: app state during a CPU sample (plans/06 section 2.1)
+    note: state that held for most of a CPU sample, or connecting when any of it lay in the two minutes after a connection opened (plans/06 section 2.1)
   omniview.webview.engine:
     type: enum
     values: [wkwebview, webview2, webkitgtk]

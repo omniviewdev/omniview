@@ -119,6 +119,9 @@ export function analyzeStep(step, recording, { names = {}, settleMs = SETTLE_MS,
   // The new page: another heading or, for two pages of one heading (a kind in two connections), another tab's page.
   const arrived = records.findIndex((frame) => frame.heading !== null && (frame.heading !== old || (frame.slot ?? null) !== oldSlot) && (step.expect === undefined || frame.heading === step.expect));
   const rowsAt = arrived < 0 ? -1 : records.findIndex((frame, index) => index >= arrived && frame.rows > 0);
+  const completeAt = arrived < 0 ? -1 : records.findIndex((frame, index) => index >= arrived && frame.complete === true);
+  const boxesAt = arrived < 0 ? -1 : records.findIndex((frame, index) => index >= arrived && frame.box === true);
+  const left = records[0]?.first ?? null;
   const lastChange = records.length === 0 ? t0 : records[records.length - 1].t;
   const settled = t1 - lastChange >= settleMs;
 
@@ -162,9 +165,14 @@ export function analyzeStep(step, recording, { names = {}, settleMs = SETTLE_MS,
     clicked: true,
     timeToTitle: arrived < 0 ? null : records[arrived].t - t0,
     timeToRows: rowsAt < 0 ? null : records[rowsAt].t - t0,
+    timeToComplete: completeAt < 0 ? null : records[completeAt].t - t0,
+    timeToBoxes: boxesAt < 0 ? null : records[boxesAt].t - t0,
     timeToSettled: settled ? lastChange - t0 : null,
     holdFrames: sum(before.filter((frame) => frame.heading === old && (frame.slot ?? null) === oldSlot), (frame) => frame.n),
     blankFrames: sum(after.filter(isBlank), (frame) => frame.n),
+    // Rows drawn without their checkbox, and the first row of the page that was left under the heading of the one that was opened.
+    unboxedFrames: sum(after.filter((frame) => frame.box === false), (frame) => frame.n),
+    staleRowFrames: left === null ? 0 : sum(after.filter((frame) => frame.first === left && frame.heading !== old), (frame) => frame.n),
     skeletonFrames: sum(records.filter((frame) => frame.skeleton), (frame) => frame.n),
     skeletonEpisodes: skeletons.length,
     skeletonFlashes: flashes.length,
@@ -174,6 +182,8 @@ export function analyzeStep(step, recording, { names = {}, settleMs = SETTLE_MS,
     indicatorFlashList: indicatorFlashes,
     calls: { total: calls.length, byMethod, bytesIn: sum(calls, (call) => call.resBytes ?? 0), bytesOut: sum(calls, (call) => call.reqBytes ?? 0) },
     events: { count: events.length, bytes: sum(events, (event) => event.bytes) },
+    // What the cluster was asked during the step, when the driver could read the cluster's audit log.
+    cluster: step.cluster ?? null,
     // Not budgeted: whether an empty or an error state was a fault depends on the cluster (a kind with no object is empty), which the scenario knows and this does not.
     emptyFrames: sum(after.filter((frame) => frame.empty), (frame) => frame.n),
     errorFrames: sum(after.filter((frame) => frame.error), (frame) => frame.n),
@@ -197,7 +207,7 @@ export function median(values) {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-const NUMERIC = ['timeToTitle', 'timeToRows', 'timeToSettled', 'holdFrames', 'blankFrames', 'skeletonFrames', 'skeletonEpisodes', 'skeletonFlashes', 'countBlinks', 'indicatorFlashes'];
+const NUMERIC = ['timeToTitle', 'timeToRows', 'timeToComplete', 'timeToBoxes', 'timeToSettled', 'holdFrames', 'blankFrames', 'unboxedFrames', 'staleRowFrames', 'skeletonFrames', 'skeletonEpisodes', 'skeletonFlashes', 'countBlinks', 'indicatorFlashes'];
 
 /** Several runs of the same step (`runs` are `analyzeStep` results): the median of each number, the call and event counts of the median run's size, and the largest value that a budget of zero would catch. */
 export function aggregate(runs) {
@@ -216,29 +226,41 @@ export function aggregate(runs) {
     bytesIn: median(clicked.map((run) => run.calls.bytesIn)),
     bytesOut: median(clicked.map((run) => run.calls.bytesOut)),
   };
+  const asked = clicked.map((run) => run.cluster).filter((cluster) => cluster !== null && cluster !== undefined);
+  result.cluster = asked.length === 0 ? null : Object.fromEntries(Object.keys(asked[0]).map((key) => [key, median(asked.map((cluster) => cluster[key]))]));
   result.events = { count: median(clicked.map((run) => run.events.count)), bytes: median(clicked.map((run) => run.events.bytes)) };
   return result;
 }
 
+/** The median and the worst of a number, as the table shows them: `120 (340)`, or `120` when no run was worse. */
+const WORST = (row, key) => (row[key] === null || row[key] === undefined || FIGURE(row[key]) === FIGURE(row[`${key}Max`]) ? FIGURE(row[key]) : `${FIGURE(row[key])} (${FIGURE(row[`${key}Max`])})`);
+
 const FIGURE = (value) => (value === null || value === undefined ? '-' : String(Math.round(value)));
 
-/** The table of a scenario's aggregated steps, as Markdown. */
+/** The table of a scenario's aggregated steps, as Markdown: medians, with the worst run in brackets for the times. */
 export function table(rows) {
-  const head = ['step', 'title', 'rows', 'settled', 'hold', 'blank', 'skel fr/ep/flash', 'blinks', 'ind. flash', 'calls', 'events'];
+  const head = ['step', 'title', 'rows', 'complete', 'boxes', 'settled', 'hold', 'blank', 'unboxed', 'old rows', 'skel fr/ep/flash', 'blinks', 'ind. flash', 'calls', 'view opens', 'KB in', 'cluster list/watch', 'events'];
   const lines = [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`];
   for (const row of rows) {
     lines.push(
       `| ${[
         row.label,
         FIGURE(row.timeToTitle),
-        FIGURE(row.timeToRows),
+        WORST(row, 'timeToRows'),
+        WORST(row, 'timeToComplete'),
+        WORST(row, 'timeToBoxes'),
         FIGURE(row.timeToSettled),
         FIGURE(row.holdFrames),
         FIGURE(row.blankFrames),
+        FIGURE(row.unboxedFrames),
+        FIGURE(row.staleRowFrames),
         `${FIGURE(row.skeletonFrames)}/${FIGURE(row.skeletonEpisodes)}/${FIGURE(row.skeletonFlashes)}`,
         FIGURE(row.countBlinks),
         FIGURE(row.indicatorFlashes),
         FIGURE(row.calls.total),
+        FIGURE(callsOf(row, 'viewdata.Service.Open')),
+        FIGURE(((row.calls.bytesIn ?? 0) + (row.events.bytes ?? 0)) / 1024),
+        row.cluster === null || row.cluster === undefined ? '-' : `${FIGURE(row.cluster.list)}/${FIGURE(row.cluster.watch)}`,
         FIGURE(row.events.count),
       ].join(' | ')} |`,
     );
@@ -273,4 +295,65 @@ export function signatures(steps) {
 export function cpuSeconds(text) {
   const [days, rest] = text.includes('-') ? text.split('-') : [0, text];
   return rest.split(':').reduce((total, part) => total * 60 + Number(part), 0) + Number(days) * 86_400;
+}
+
+/** What the cluster was asked, from lines of its audit log (one JSON event a line; the policy leaves out RequestReceived): every request but kubectl's own. A watch is counted when it starts. */
+export function clusterRequests(text) {
+  const asked = { total: 0, list: 0, watch: 0, get: 0 };
+  for (const line of text.split('\n')) {
+    if (line === '') {
+      continue;
+    }
+
+    const event = JSON.parse(line);
+    if (event.userAgent?.startsWith('kubectl') || (event.verb === 'watch' && event.stage !== 'ResponseStarted')) {
+      continue;
+    }
+
+    asked.total += 1;
+    if (event.verb in asked) {
+      asked[event.verb] += 1;
+    }
+  }
+
+  return asked;
+}
+
+const stepsNamed = (steps, id, label = /./) => (steps[id] ?? []).filter((step) => label.test(step.label)).flatMap((step) => step.runs.filter((run) => run.clicked));
+const worst = (values) => (values.length === 0 ? null : Math.max(...values.map((value) => value ?? Infinity)));
+
+/**
+ * One number, or a few, for each of the eight symptoms the data query rework started from (docs/ui-next/status/DQ12.md), as `{ symptom, name, unit, median, worst, readings }`. `steps` is as `signatures` takes it; `figures` is
+ * `{ <scenario>: [the figures of each run] }`. A time a page never reached is infinite in `worst`, so that a list that never loads cannot pass for a missing number. A scenario that did not run has no row.
+ */
+export function symptoms(steps, figures) {
+  const rows = [];
+  const add = (symptom, name, unit, values) => {
+    if (values.length > 0) {
+      rows.push({ symptom, name, unit, median: median(values.map((value) => value ?? Infinity)), worst: worst(values), readings: values.length });
+    }
+  };
+  const figure = (id, key) => (figures[id] ?? []).map((run) => run[key]).filter((value) => value !== undefined);
+  const lists = ['S2', 'S10', 'S14', 'S15'].flatMap((id) => stepsNamed(steps, id));
+  add('1 limit errors', 'lists that showed an error, of 40 opened in a row', 'lists', figure('S14', 'errors'));
+  add('2 sidebar counts', 'counts blank 30 s after connecting', 'counts', figure('S12', 'blankCounts'));
+  add('3 connecting', "press to the Overview's Pods total", 'ms', figure('S12', 'overviewMs'));
+  add('3 connecting', 'list requests in the first minute', 'requests', figure('S12', 'lists'));
+  add('3 connecting', 'host and plugin CPU in the first minute', '% of a core', figure('S12', 'cpuPercent'));
+  add('4 wrong rows', 'frames with a row that has no checkbox, each list opened', 'frames', lists.map((run) => run.unboxedFrames));
+  add('4 wrong rows', "frames with the last page's rows under the new title", 'frames', lists.map((run) => run.staleRowFrames));
+  add('5 Overview again', 'list requests when it is opened after 45 s', 'requests', stepsNamed(steps, 'S13', /after 45/).filter((run) => run.cluster).map((run) => run.cluster.list));
+  add('5 Overview again', 'views it opens after 45 s', 'opens', stepsNamed(steps, 'S13', /after 45/).map((run) => callsOf(run, 'viewdata.Service.Open')));
+  add('6 CPU', 'host and plugin CPU at three moves every two seconds', '% of a core', figure('S15', 'cpuPercent'));
+  add('7 slow tables', 'click to every row, a list right after 300 Pods', 'ms', stepsNamed(steps, 'S10', /after Pods/).map((run) => run.timeToComplete));
+  add('7 slow tables', 'click to every row, 40 lists in a row', 'ms', stepsNamed(steps, 'S14').map((run) => run.timeToComplete));
+  add('8 return after 60 s', 'click to every row, Nodes', 'ms', stepsNamed(steps, 'S2', /Nodes after/).map((run) => run.timeToComplete));
+  add('8 return after 60 s', 'click to every row, Pods', 'ms', stepsNamed(steps, 'S2', /Pods after/).map((run) => run.timeToComplete));
+  return rows;
+}
+
+/** The symptoms' table, as Markdown. */
+export function symptomTable(rows) {
+  const shown = (value) => (value === Infinity ? 'never' : value === null ? '-' : String(Math.round(value * 10) / 10));
+  return ['| symptom | number | unit | median | worst | readings |', '| --- | --- | --- | --- | --- | --- |', ...rows.map((row) => `| ${row.symptom} | ${row.name} | ${row.unit} | ${shown(row.median)} | ${shown(row.worst)} | ${String(row.readings)} |`)].join('\n');
 }
