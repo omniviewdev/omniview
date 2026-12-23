@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -138,6 +139,7 @@ func TestWhichSavedRowsStandForAConnection(t *testing.T) {
 		"a hand-added one beside a claimer":  {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("one<alpha", "*mine"), ask: "mine", want: open},
 		"a hand-added one, a row unclaimed":  {rows: map[string]ConnectionPolicy{"gone": blocked}, listed: identitiesOf("one<alpha", "*mine"), ask: "mine", want: shut},
 		"a kept override beside a claimer":   {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("one<alpha", "+old"), ask: "old", want: shut},
+		"a hand-added one's own claim":       {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("*mine<alpha"), ask: "mine", want: shut},
 		"a claim of a listed id":             {rows: map[string]ConnectionPolicy{"real": blocked}, listed: identitiesOf("evil<real", "real"), ask: "evil", want: shut},
 		"an added connection's claim":        {rows: map[string]ConnectionPolicy{"alpha": blocked}, listed: identitiesOf("+one<alpha", "+alpha"), ask: "one", want: shut},
 		"a row an added one does not claim":  {rows: map[string]ConnectionPolicy{"real": blocked}, listed: identitiesOf("*mine", "real"), ask: "mine", want: open},
@@ -413,7 +415,8 @@ func TestAPresetNoneIsWrittenUnderTheFormerIDAtOnce(t *testing.T) {
 }
 
 // The connection allowed on its new id is blocked again under the old one, as an earlier release of the app would do it. The
-// block wins until the person chooses again, which is asked, and the read writes nothing over their allowance.
+// next read writes the block on the connection itself and drops the allowance, so that it holds when the claim goes, and the
+// person may choose again, which is asked.
 func TestABlockMadeAfterAnAllowanceWinsUntilThePersonChoosesAgain(t *testing.T) {
 	var asked []string
 	approver := settingsApproverFunc(func(_ context.Context, request access.Confirmation) (bool, error) {
@@ -428,7 +431,15 @@ func TestABlockMadeAfterAnAllowanceWinsUntilThePersonChoosesAgain(t *testing.T) 
 
 	r.claim(t, "one<alpha")
 	require.False(t, graphReadable(r.relay, "widgets", "one"))
-	require.Equal(t, actions.AccessAllowed, store.saved(t)["one"].Access)
+	require.Equal(t, actions.AccessBlocked, store.saved(t)["one"].Access)
+	require.Empty(t, store.saved(t)["one"].AllowedOver)
+
+	// It drops out of the list and returns, and its source goes while an override keeps it, with no claim.
+	r.claim(t, "two")
+	require.False(t, graphReadable(r.relay, "widgets", "one"))
+	r.claim(t, "+one", "two")
+	require.False(t, graphReadable(r.relay, "widgets", "one"))
+	r.claim(t, "one<alpha")
 
 	asked = nil
 	r.access(t, "widgets", "", "one", actions.AccessAllowed)
@@ -436,6 +447,22 @@ func TestABlockMadeAfterAnAllowanceWinsUntilThePersonChoosesAgain(t *testing.T) 
 	require.True(t, graphReadable(r.relay, "widgets", "one"))
 	require.Equal(t, []string{"alpha"}, store.saved(t)["one"].AllowedOver)
 	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access)
+}
+
+// An allowance over a block is over that block, not over the id: once the block is lifted, a new one under the old id wins.
+func TestABlockMadeAgainUnderTheOldIDWinsOverAnEarlierAllowance(t *testing.T) {
+	r, store := newClaiming(t, nil, "alpha")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	r.claim(t, "one<alpha")
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
+	require.Equal(t, []string{"alpha"}, store.saved(t)["one"].AllowedOver)
+
+	r.claim(t, "alpha")
+	r.access(t, "widgets", "", "alpha", actions.AccessAllowed)
+	require.Empty(t, store.saved(t)["one"].AllowedOver)
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	r.claim(t, "one<alpha")
+	require.False(t, graphReadable(r.relay, "widgets", "one"))
 }
 
 // A block of the connection's own, with none behind it, asks before Default drops it, also where the default blocks as well.
@@ -492,6 +519,18 @@ func TestNoneOnTheNewIDTurnsOffWhatTheFormerRowHadOn(t *testing.T) {
 			require.Nil(t, row.ToolOverrides["widgets_remove"].Enabled)
 		})
 	}
+}
+
+// What the person turned on for the old id over the preset None is theirs: a read leaves it, and an earlier release still
+// reads it.
+func TestAReadLeavesTheToolsTurnedOnForAFormerID(t *testing.T) {
+	r, store := newClaiming(t, nil, "alpha")
+	alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, alpha, "widgets_remove", ToolOverride{Enabled: new(true)}))
+	r.claim(t, "one<alpha")
+	require.Equal(t, actions.PresetNone, store.saved(t)["one"].Preset)
+	require.Equal(t, new(true), store.saved(t)["alpha"].ToolOverrides["widgets_remove"].Enabled)
 }
 
 // A settings question is withdrawn when a read writes rows: the claim may be gone by the time it is answered, and the answer
@@ -561,6 +600,16 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 	list := listConnectionsInfo("widgets", "Widgets")
 	graph := tool
 	graph.MCPName, graph.Group, graph.nativeOperations = "widgets_graph", "", []string{"graph.read"}
+	// The grouped write tool asks before a delete and not before a create or an update, until a rule says so.
+	groups := resourceGroupTools("widgets", "Widgets")
+	write := groups[slices.IndexFunc(groups, func(tool ToolInfo) bool { return tool.Group == resourceWriteGroup })]
+	mutation := func(verb string) *ToolInfo {
+		resolved := write
+		resolved.Resource = &ResourceBinding{Operation: opResourceMutate, Verb: verb}
+		resolved.Destructive = verb == "delete"
+		return &resolved
+	}
+	cfg.Connections["widgets"]["alpha"].ToolOverrides[write.MCPName] = ToolOverride{Confirm: new(true)}
 	for name, c := range map[string]struct {
 		next []string
 		ends bool
@@ -571,7 +620,7 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			authority := NewAuthority()
 			authority.UpdatePolicy(cfg)
-			authority.UpdateCatalog([]ToolInfo{tool, list, graph})
+			authority.UpdateCatalog([]ToolInfo{tool, list, graph, write})
 			admit := func(call *authorityCall) context.Context {
 				ctx, cancel := context.WithCancel(t.Context())
 				t.Cleanup(cancel)
@@ -587,6 +636,9 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 			call := admit(&authorityCall{tool: tool, connection: "beta"})
 			listing := admit(&authorityCall{tool: list})
 			reading := admit(&authorityCall{tool: graph})
+			creating := admit(&authorityCall{tool: write, resolved: mutation("create"), connection: "beta"})
+			updating := admit(&authorityCall{tool: write, resolved: mutation("update"), connection: "beta"})
+			confirmed := admit(&authorityCall{tool: write, resolved: mutation("delete"), connection: "beta", confirm: true})
 			next := cfg
 			next.ids = listedAs(map[string][]string{"widgets": c.next})
 			authority.narrow(next)
@@ -594,6 +646,9 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 			require.Equal(t, c.ends, content.Err() != nil, "the content read")
 			require.Equal(t, c.ends, listing.Err() != nil, "the list of connections")
 			require.Equal(t, c.ends, reading.Err() != nil, "the tool that reads the graph")
+			require.Equal(t, c.ends, creating.Err() != nil, "a create")
+			require.Equal(t, c.ends, updating.Err() != nil, "an update")
+			require.NoError(t, confirmed.Err(), "a call the person is asked about already")
 		})
 	}
 }

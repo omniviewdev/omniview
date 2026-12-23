@@ -70,19 +70,16 @@ func (v idView) standsFor(pluginID, row, connection string) bool {
 	if listed && asked.stated {
 		return slices.Contains(asked.former, row)
 	}
-	if asked.others[row] {
+	if asked.others[row] && !slices.Contains(asked.former, row) {
 		return false
 	}
 	return !listed || !rowListed || (holder.added && slices.Contains(asked.former, row))
 }
 
 // writable are the former ids of connection under which what is closed of it is written too: those that it alone claims and
-// that no listed connection has. Only what its plugin states writes.
+// that no listed connection has.
 func (v idView) writable(pluginID, connection string) []string {
 	ids := v[pluginID]
-	if !ids[connection].stated {
-		return nil
-	}
 	var former []string
 	for _, old := range ids[connection].former {
 		if _, listed := ids[old]; listed || old == "" {
@@ -215,13 +212,15 @@ func (c *Config) closedUnder(scope Scope, put func(Scope, ConnectionPolicy)) {
 }
 
 // closedByInheritance is the row of a listed connection with the block and the preset none that it inherits and sets nothing
-// against, and whether that adds to it.
+// against, and whether that adds to it. A block made after the person allowed the connection is one it sets nothing against:
+// the allowance goes, so that the block holds when the claim is gone.
 func (c *Config) closedByInheritance(scope Scope) (ConnectionPolicy, bool) {
 	own, changed := c.connectionRow(scope), false
 	for _, old := range c.ids[scope.PluginID][scope.ConnectionID].former {
 		row := c.Connections[scope.PluginID][old]
-		if row.Access == actions.AccessBlocked && own.Access == actions.AccessInherit {
-			own.Access, changed = actions.AccessBlocked, true
+		later := own.Access == actions.AccessAllowed && !slices.Contains(own.AllowedOver, old)
+		if row.Access == actions.AccessBlocked && (own.Access == actions.AccessInherit || later) {
+			own.Access, own.AllowedOver, changed = actions.AccessBlocked, nil, true
 		}
 		if row.Preset == actions.PresetNone && own.Preset == "" {
 			own.Preset, changed = actions.PresetNone, true
@@ -230,33 +229,14 @@ func (c *Config) closedByInheritance(scope Scope) (ConnectionPolicy, bool) {
 	return own, changed
 }
 
-// closedAs is p closed wherever other is, and whether that adds to it. Under the preset none no tool stays turned on: the
-// earlier release reads an enabled tool over the preset. p's overrides are copied before one is changed.
+// closedAs is p closed wherever other is, and whether that adds to it.
 func (p ConnectionPolicy) closedAs(other ConnectionPolicy) (ConnectionPolicy, bool) {
 	changed := false
 	if other.Access == actions.AccessBlocked && p.Access != actions.AccessBlocked {
 		p.Access, changed = actions.AccessBlocked, true
 	}
-	if other.Preset != actions.PresetNone {
-		return p, changed
-	}
-	if p.Preset != actions.PresetNone {
+	if other.Preset == actions.PresetNone && p.Preset != actions.PresetNone {
 		p.Preset, changed = actions.PresetNone, true
-	}
-	overrides, copied := p.ToolOverrides, false
-	for name, override := range overrides {
-		if override.Enabled == nil || !*override.Enabled {
-			continue
-		}
-		if !copied {
-			p.ToolOverrides, copied, changed = cloneOverrides(overrides), true, true
-		}
-		override.Enabled = nil
-		if override.empty() {
-			delete(p.ToolOverrides, name)
-		} else {
-			p.ToolOverrides[name] = override
-		}
 	}
 	return p, changed
 }
@@ -344,5 +324,13 @@ func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 	if (c.tool.BuiltIn || len(c.tool.nativeOperations) > 0) && before.narrowsAny(&a.cfg) {
 		return true
 	}
-	return a.cfg.Confirm(c.tool.PluginID, c.connection, c.tool) && !before.Confirm(c.tool.PluginID, c.connection, c.tool)
+	if c.connection == "" || c.confirm {
+		return false
+	}
+	// A grouped tool asks before some of its operations only: the one that this call resolved decides.
+	operation := c.tool
+	if c.resolved != nil {
+		operation = *c.resolved
+	}
+	return a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, operation)
 }

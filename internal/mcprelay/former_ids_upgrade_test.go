@@ -48,9 +48,12 @@ func asEarlier(document Config) Config {
 }
 
 // asUpdated is document after a read that lists "alpha" as "one", with what the read writes.
-func asUpdated(document Config) Config {
+func asUpdated(document Config) Config { return asListed(document, "one<alpha") }
+
+// asListed is document after a read that lists specs (identitiesOf), with what the read writes.
+func asListed(document Config, specs ...string) Config {
 	out := document.clone()
-	out.ids = viewOf(map[string][]resource.ConnectionIdentity{"widgets": identitiesOf("one<alpha")})
+	out.ids = viewOf(map[string][]resource.ConnectionIdentity{"widgets": identitiesOf(specs...)})
 	out.putRows(out.closedRows())
 	return out
 }
@@ -102,6 +105,18 @@ func TestNoAnswerWidensAcrossTheUpdateOrTheWayBack(t *testing.T) {
 			for _, tool := range tools {
 				require.False(t, back.ConnectionEnabled("widgets", "alpha", tool), "seed %d: none, %s", seed, tool.MCPName)
 			}
+		}
+
+		// Back on the old id the person blocks it anew, whatever was chosen since. It stays blocked under the new one, also
+		// when the connection drops out and returns, and when an override keeps it with no claim.
+		anew := asListed(chosen, "alpha")
+		alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+		require.NoError(t, anew.SetConnectionAccess(alpha, actions.AccessAllowed))
+		require.NoError(t, anew.SetConnectionAccess(alpha, actions.AccessBlocked))
+		listed := asUpdated(anew)
+		require.False(t, listed.ConnectionAccess("widgets", "one"), "seed %d: blocked anew", seed)
+		for _, after := range []Config{asListed(listed, "two"), asListed(listed, "+one", "two")} {
+			require.False(t, after.ConnectionAccess("widgets", "one"), "seed %d: blocked with no claim", seed)
 		}
 	}
 }
