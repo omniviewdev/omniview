@@ -152,6 +152,9 @@ func (c *CredentialRecords) resetReading(ctx context.Context, read func([]creden
 		read(summaries)
 	}
 	result, err := store.Reset(ctx, hostStoreFiles()...)
+	if err == nil || result.Begun {
+		defer c.noteChange()
+	}
 	switch {
 	case err == nil:
 		c.unfinished = nil

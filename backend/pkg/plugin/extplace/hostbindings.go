@@ -82,20 +82,6 @@ func hostTargets() string {
 // hold the two to one rule.
 const commandExportSuffix = "Command"
 
-// checkExports applies the rule that what the role module of a manifest exports is one set of names: the command of an item has a name of its own, and no other offer has that id.
-func checkExports(list []extmanifest.Offer, offers map[string]declared) error {
-	for i := range list {
-		offer := &list[i]
-		if offer.Kind != KindItem || offer.Action == nil || offer.Action.Kind != ActionCommand {
-			continue
-		}
-		if other, taken := offers[offer.ID+commandExportSuffix]; taken {
-			return refuse("id of "+other.name, "an id that is not the export of the command of "+offers[offer.ID].name)
-		}
-	}
-	return nil
-}
-
 // checkPoint applies the rules of one point of a plugin: its protocol is a plugin's, and its kind and placement are ones this host has.
 func checkPoint(name string, point *extmanifest.Point) error {
 	if ReservedOwner(ownerOf(point.Protocol)) {

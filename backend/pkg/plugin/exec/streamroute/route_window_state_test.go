@@ -92,7 +92,7 @@ func (w *windowState) answers() map[string]string {
 	}
 	out := make(map[string]string, len(names)+1)
 	for _, name := range names {
-		slots, err := w.service.GetState(name)
+		slots, err := w.service.GetState(w.t.Context(), name)
 		require.NoError(w.t, err)
 		out["GetState("+name+")"] = encode(w.t, slots)
 	}
@@ -132,8 +132,8 @@ func (w *windowState) flushed() {
 func TestNoWindowStateCallReturnsTheCapabilityOfAChannelTerminalAtAnyStepOfItsLife(t *testing.T) {
 	port, wrapper := theRoute(t)
 	state := newWindowState(t)
-	require.NoError(t, state.service.SaveState(window.MainWindowName, "marker", marker))
-	slots, err := state.service.GetState(window.MainWindowName)
+	require.NoError(t, state.service.SaveState(t.Context(), window.MainWindowName, "marker", marker))
+	slots, err := state.service.GetState(t.Context(), window.MainWindowName)
 	require.NoError(t, err)
 	require.Equal(t, marker, slots["marker"], "the window service answers what a page saved: the check below is looking at the real thing")
 	state.check("a harmless slot was saved")

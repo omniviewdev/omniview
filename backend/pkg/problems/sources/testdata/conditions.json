@@ -1,0 +1,79 @@
+{
+  "pluginNames": { "alpha": "Alpha Cloud" },
+  "connections": {
+    "states": {
+      "alpha": [
+        { "connection": { "id": "c-401", "name": "north" }, "readiness": "FAILED", "readinessError": { "type": "omniview:resource/unauthorized", "title": "Authentication required", "status": 401, "detail": "The provider requires authentication.", "code": "UNAUTHORIZED" } },
+        { "connection": { "id": "c-403", "name": "south" }, "readiness": "FAILED", "readinessError": { "type": "omniview:resource/forbidden", "title": "Access denied", "status": 403, "detail": "The role may not connect.", "code": "FORBIDDEN" } },
+        { "connection": { "id": "c-cert", "name": "east" }, "readiness": "FAILED", "readinessError": { "type": "omniview:connection/failed", "title": "Source unavailable", "status": 502, "detail": "The certificate is not trusted.", "code": "CERTIFICATE_ERROR", "recovery": "reconnect" } },
+        { "connection": { "id": "c-503", "name": "west" }, "readiness": "FAILED", "readinessError": { "type": "omniview:internal", "title": "Operation failed", "status": 503, "detail": "The source is unavailable.", "code": "UNAVAILABLE" } },
+        { "connection": { "id": "c-reconnect", "name": "upper" }, "readiness": "FAILED", "readinessError": { "type": "omniview:internal", "title": "Operation failed", "status": 500, "detail": "The server went away.", "recovery": "reconnect" } },
+        { "connection": { "id": "c-500", "name": "lower" }, "readiness": "FAILED", "readinessError": { "type": "omniview:internal", "title": "Operation failed", "status": 500, "detail": "  The plugin could not open it.  " } },
+        { "connection": { "id": "c-none", "name": "quiet" }, "readiness": "FAILED" },
+        { "connection": { "id": "c-cred", "name": "locked" }, "readiness": "FAILED", "readinessError": { "type": "omniview:resource/unauthorized", "title": "Credential", "status": 401, "detail": "A long sentence of the host about the target of a credential.", "code": "CREDENTIAL_TARGET_MISMATCH" } },
+        { "connection": { "id": "c-lines", "name": "wordy" }, "readiness": "FAILED", "readinessError": { "type": "omniview:internal", "title": "Operation failed", "status": 500, "detail": "first line\nsecond line" } },
+        { "connection": { "id": "c-stack", "name": "traced" }, "readiness": "FAILED", "readinessError": { "type": "omniview:internal", "title": "Operation failed", "status": 500, "detail": "failed at start (file.js:10:5)" } },
+        { "connection": { "id": "c-json", "name": "payload" }, "readiness": "FAILED", "readinessError": { "type": "omniview:internal", "title": "Operation failed", "status": 500, "detail": "{\"token\":\"x\"}" } },
+        { "connection": { "id": "c-long", "name": "long" }, "readiness": "FAILED", "readinessError": { "type": "omniview:internal", "title": "Operation failed", "status": 500, "detail": "yxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" } },
+        { "connection": { "id": "c-blank", "name": "  " }, "readiness": "FAILED" },
+        { "connection": { "id": "c-ok", "name": "well" }, "readiness": "CONNECTED" },
+        { "connection": { "id": "c-pending", "name": "coming" }, "readiness": "PENDING" },
+        { "connection": { "id": "c-off", "name": "idle" }, "readiness": "DISCONNECTED" },
+        { "connection": { "id": "c-unknown", "name": "unsure" }, "readiness": "UNKNOWN" }
+      ],
+      "beta": [{ "connection": { "id": "b:c", "name": "pair" }, "readiness": "FAILED" }]
+    },
+    "rows": [
+      { "key": "connection:[\"alpha\",\"c-401\"]", "severity": "warning", "label": "Needs sign-in", "title": "north: The provider requires authentication.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "north", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-401" } },
+      { "key": "connection:[\"alpha\",\"c-403\"]", "severity": "error", "label": "Access denied", "title": "south: The role may not connect.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "south", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-403" } },
+      { "key": "connection:[\"alpha\",\"c-503\"]", "severity": "error", "label": "Not responding", "title": "west: The source is unavailable.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "west", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-503" } },
+      { "key": "connection:[\"alpha\",\"c-500\"]", "severity": "error", "label": "Connection failed", "title": "lower: The plugin could not open it.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "lower", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-500" } },
+      { "key": "connection:[\"alpha\",\"c-blank\"]", "severity": "error", "label": "Connection failed", "title": "Unnamed connection: Connection failed", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "Unnamed connection", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-blank" } },
+      { "key": "connection:[\"alpha\",\"c-cert\"]", "severity": "error", "label": "Certificate problem", "title": "east: The certificate is not trusted.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "east", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-cert" } },
+      { "key": "connection:[\"alpha\",\"c-cred\"]", "severity": "error", "label": "Connection failed", "title": "locked: Its credential was approved for another server.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "locked", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-cred" } },
+      { "key": "connection:[\"alpha\",\"c-json\"]", "severity": "error", "label": "Connection failed", "title": "payload: The connection did not start.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "payload", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-json" } },
+      { "key": "connection:[\"alpha\",\"c-lines\"]", "severity": "error", "label": "Connection failed", "title": "wordy: The connection did not start.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "wordy", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-lines" } },
+      { "key": "connection:[\"alpha\",\"c-long\"]", "severity": "error", "label": "Connection failed", "title": "long: The connection did not start.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "long", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-long" } },
+      { "key": "connection:[\"alpha\",\"c-none\"]", "severity": "error", "label": "Connection failed", "title": "quiet: Connection failed", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "quiet", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-none" } },
+      { "key": "connection:[\"alpha\",\"c-reconnect\"]", "severity": "error", "label": "Not responding", "title": "upper: The server went away.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "upper", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-reconnect" } },
+      { "key": "connection:[\"alpha\",\"c-stack\"]", "severity": "error", "label": "Connection failed", "title": "traced: The connection did not start.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "traced", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-stack" } },
+      { "key": "connection:[\"beta\",\"b:c\"]", "severity": "error", "label": "Connection failed", "title": "pair: Connection failed", "source": { "id": "beta", "name": "beta" }, "target": "pair", "subject": { "kind": "connection", "plugin": "beta", "connection": "b:c" } }
+    ]
+  },
+  "alerts": {
+    "connectionNames": { "alpha": { "c-1": "north" } },
+    "records": [
+      { "id": "r-firing", "kind": "alert", "severity": "error", "createdAt": "2026-11-24T10:00:00Z", "source": { "pluginID": "alpha", "connectionID": "c-1" }, "presentation": { "title": "Disk almost full", "message": "Free some space on the volume." }, "alert": { "key": "k1", "state": "firing", "occurrences": 1 } },
+      { "id": "r-success", "kind": "alert", "severity": "success", "createdAt": "2026-11-24T10:00:00Z", "source": { "pluginID": "alpha", "connectionID": "gone" }, "presentation": { "title": "Backed up" }, "alert": { "key": "k2", "state": "firing", "occurrences": 1 } },
+      { "id": "r-info", "kind": "alert", "severity": "info", "createdAt": "2026-11-24T10:00:00Z", "source": {}, "presentation": { "title": "A note", "message": "" }, "alert": { "key": "k3", "state": "firing", "occurrences": 1 } },
+      { "id": "r-lost", "kind": "alert", "severity": "error", "createdAt": "2026-11-24T10:00:00Z", "source": { "pluginID": "beta" }, "presentation": { "title": "Disk almost full", "message": "Free some space." }, "alert": { "key": "k4", "state": "unknown", "occurrences": 1 } },
+      { "id": "r-resolved", "kind": "alert", "severity": "error", "createdAt": "2026-11-24T10:00:00Z", "source": { "pluginID": "alpha" }, "presentation": { "title": "Over" }, "alert": { "key": "k5", "state": "resolved", "occurrences": 1 } },
+      { "id": "r-task", "kind": "task", "severity": "error", "createdAt": "2026-11-24T10:00:00Z", "source": { "pluginID": "alpha" }, "presentation": { "title": "A task" } },
+      { "id": "r-empty", "kind": "alert", "severity": "error", "createdAt": "2026-11-24T10:00:00Z", "source": { "pluginID": "alpha" }, "presentation": { "title": "No alert" } }
+    ],
+    "rows": [
+      { "key": "alert:r-firing", "severity": "error", "label": "Disk almost full", "title": "Disk almost full. Free some space on the volume.", "source": { "id": "alpha", "name": "Alpha Cloud" }, "target": "north", "subject": { "kind": "connection", "plugin": "alpha", "connection": "c-1" } },
+      { "key": "alert:r-info", "severity": "info", "label": "A note", "title": "A note", "source": { "id": "host", "name": "Omniview" } },
+      { "key": "alert:r-lost", "severity": "warning", "label": "Not confirmed", "title": "Disk almost full. beta is not reporting, so it is not known whether this is still true.", "source": { "id": "beta", "name": "beta" }, "subject": { "kind": "plugin", "plugin": "beta" } },
+      { "key": "alert:r-success", "severity": "info", "label": "Backed up", "title": "Backed up", "source": { "id": "alpha", "name": "Alpha Cloud" }, "subject": { "kind": "plugin", "plugin": "alpha" } }
+    ]
+  },
+  "devPlugins": {
+    "plugins": [
+      { "id": "orders", "name": "Orders", "phase": "failed", "error": "Build failed.", "problems": [
+        { "source": "go-build", "severity": "error", "location": "src/main.go:42:9", "message": "undefined: renderPage" },
+        { "source": "vite", "severity": "warning", "location": "", "message": "A dependency is out of date." },
+        { "source": "", "severity": "error", "location": "", "message": "Something is wrong." }
+      ] },
+      { "id": "billing", "name": "Billing", "phase": "failed", "error": "The dev server did not start.", "problems": [] },
+      { "id": "well", "name": "Well", "phase": "ready", "problems": [] },
+      { "id": "idle", "name": "Idle", "phase": "stopped", "problems": [] }
+    ],
+    "rows": [
+      { "severity": "error", "label": "Failed", "title": "Billing: The dev server did not start.", "source": { "id": "billing", "name": "Billing" }, "target": "Billing", "subject": { "kind": "host", "page": "dev-plugins" } },
+      { "severity": "error", "label": "Error", "title": "Orders: Something is wrong.", "source": { "id": "orders", "name": "Orders" }, "target": "Orders", "subject": { "kind": "host", "page": "dev-plugins" } },
+      { "severity": "error", "label": "Go build error", "title": "Orders: undefined: renderPage (src/main.go:42:9)", "source": { "id": "orders", "name": "Orders" }, "target": "Orders", "subject": { "kind": "host", "page": "dev-plugins" } },
+      { "severity": "warning", "label": "Vite warning", "title": "Orders: A dependency is out of date.", "source": { "id": "orders", "name": "Orders" }, "target": "Orders", "subject": { "kind": "host", "page": "dev-plugins" } }
+    ]
+  }
+}

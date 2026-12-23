@@ -41,13 +41,16 @@ type HubRun interface {
 
 // HubCall is one prepared run: what the person is asked and what a yes does.
 type HubCall struct {
-	// Plugin and Connection are what the question and the record name. The connection is empty for an entry that declares it has none.
+	// Plugin is who does the work: the plugin whose stop refuses the run, and the host for a change of the host's own,
+	// whatever plugin it is about. Plugin and Connection are what the question and the record name. The connection is
+	// empty for an entry that declares it has none.
 	Plugin, Connection string
 	// Subject and Kind name the one thing that is changed, and what it is. They are cleaned before they are shown.
 	Subject, Kind string
-	// Title and Message are the host's words.
+	// Title and Message are the host's words. A label that another wrote may stand in the message, quoted and with who
+	// wrote it, cleaned and bounded by the entry.
 	Title, Message string
-	// Arguments is shown to the person, and is the only place for a plugin's text.
+	// Arguments is shown to the person, and is the place for every other text of a plugin.
 	Arguments json.RawMessage
 	// Commit makes the change, after checking its target again, and ends with its context. An error is taken as an unknown outcome,
 	// unless it wraps ErrNothingWritten. The context still names the window that asked, which may have closed since, and the change

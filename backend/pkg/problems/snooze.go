@@ -33,33 +33,47 @@ type snooze struct {
 	// until is when it ends, or zero for one that ends when the record says something else.
 	until       time.Time
 	fingerprint string
+	// tied ends it also, before its time, when the record says something else.
+	tied bool
 	// plugin and connection are of what was snoozed, so that a removed connection leaves none.
 	plugin, connection string
 	// taken is its age: when it was taken, in nanoseconds, and after every one before it.
 	taken int64
 }
 
-func (s snooze) holds(fingerprint string, now time.Time) bool {
-	if !s.until.IsZero() {
-		return s.until.After(now)
+func (s snooze) holds(of marks, now time.Time) bool {
+	if !s.until.IsZero() && !s.until.After(now) {
+		return false
 	}
-	return s.fingerprint == fingerprint
+	return !s.changes() || s.fingerprint == s.against(of)
 }
+
+// against is the mark of a record that the snooze is compared with.
+func (s snooze) against(of marks) string {
+	if s.until.IsZero() {
+		return of.open
+	}
+	return of.timed
+}
+
+// changes says it ends when the record says something else.
+func (s snooze) changes() bool { return s.tied || s.until.IsZero() }
 
 // Snooze hides one record until a time, or, with a zero time, until its sentence, severity or evidence changes. It is in
 // force also where it cannot be saved.
 func (r *Registry) Snooze(source Source, key string, until time.Time) error {
-	return r.snoozeIf(identity{source, key}, until, func() error { return nil })
+	return r.snoozeIf(identity{source, key}, until, false, func() error { return nil })
 }
 
-// SnoozeSeen is [Registry.Snooze] of a problem that still is what it was when it was seen.
-func (r *Registry) SnoozeSeen(seen Seen, until time.Time) error {
+// SnoozeSeen is [Registry.Snooze] of a problem that still is what it was when it was seen. A tied one also ends before
+// its time when the record says something else: for what anyone but the host words.
+func (r *Registry) SnoozeSeen(seen Seen, until time.Time, tied bool) error {
 	id := identity{seen.Record.Source, seen.Record.Key}
-	return r.snoozeIf(id, until, func() error { return r.holds(seen) })
+	return r.snoozeIf(id, until, tied, func() error { return r.holds(seen) })
 }
 
 // snoozeIf takes a snooze where asked, under mu, says nothing against it.
-func (r *Registry) snoozeIf(id identity, until time.Time, asked func() error) error {
+func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func() error) error {
 	// A closed registry runs no change, and holds nothing to snooze.
 	refused := ErrNoRecord
 	err := r.mutate(func(now time.Time) bool {
@@ -72,9 +86,9 @@ func (r *Registry) snoozeIf(id identity, until time.Time, asked func() error) er
 		}
 		r.taken = max(r.taken+1, now.UnixNano())
 		plugin, connection := ownerOf(&it.said, id.source)
-		r.snoozes[id] = snooze{
-			until: until.Round(0), fingerprint: it.fingerprint, plugin: plugin, connection: connection, taken: r.taken,
-		}
+		held := snooze{until: until.Round(0), fingerprint: "", tied: tied, plugin: plugin, connection: connection, taken: r.taken}
+		held.fingerprint = held.against(it.marks)
+		r.snoozes[id] = held
 		r.moved[id] = true
 		// One whose end has passed already is no snooze, and takes no place under the bound.
 		r.settle(now)
@@ -175,7 +189,7 @@ func (r *Registry) encode() map[string]any {
 			until = held.until.UTC().Format(time.RFC3339Nano)
 		}
 		out[id.name()] = map[string]any{
-			"until": until, "fingerprint": held.fingerprint, "plugin": held.plugin, "connection": held.connection,
+			"until": until, "fingerprint": held.fingerprint, "plugin": held.plugin, "connection": held.connection, "tied": held.tied,
 			"taken": strconv.FormatInt(held.taken, 10),
 		}
 	}
@@ -216,7 +230,7 @@ func (r *Registry) load() {
 		taken, _ := strconv.ParseInt(text("taken"), 10, 64)
 		id := identity{Source{Name: parts[0], Plugin: parts[1], Connection: parts[2], Window: parts[3]}, parts[4]}
 		r.snoozes[id] = snooze{
-			until: until, fingerprint: text("fingerprint"), plugin: text("plugin"), connection: text("connection"), taken: taken,
+			until: until, fingerprint: text("fingerprint"), tied: value["tied"] == true, plugin: text("plugin"), connection: text("connection"), taken: taken,
 		}
 		r.taken = max(r.taken, taken)
 	}

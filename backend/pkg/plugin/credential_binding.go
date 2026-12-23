@@ -916,6 +916,7 @@ func (pm *pluginManager) forgetBinding(ctx context.Context, stored *StoredCreden
 	owe := func() {
 		if stored.records.oweRemoval(ctx, pluginID, id) {
 			b.owe(pluginID, connectionID)
+			stored.records.noteChange()
 		}
 	}
 	unlock, free := b.writers.tryLock(pluginID, connectionID)

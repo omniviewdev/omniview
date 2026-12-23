@@ -91,6 +91,8 @@ type Offer struct {
 	RollbackReason string
 	Hash           string
 	Reason         Reason
+	// Detail says in words why a withheld fix is withheld.
+	Detail string
 }
 
 // Answer is what a finding offers. There are no offers for a finding whose check was not asked: State and Unproven say

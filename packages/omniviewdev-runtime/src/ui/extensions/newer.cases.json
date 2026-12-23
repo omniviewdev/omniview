@@ -2102,6 +2102,233 @@
     ],
     "bindings": 1
    }
+  },
+  {
+   "name": "the conditions of an offer that is over a total count for nothing",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {},
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     }
+    ],
+    "offers": [
+     {
+      "id": "v0",
+      "label": "V0",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {},
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type0",
+        "Type1",
+        "Type2",
+        "Type3",
+        "Type4",
+        "Type5",
+        "Type6",
+        "Type7",
+        "Type8",
+        "Type9",
+        "Type10",
+        "Type11",
+        "Type12",
+        "Type13",
+        "Type14",
+        "Type15"
+       ]
+      }
+     },
+     {
+      "id": "v1",
+      "label": "V1",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {},
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type16",
+        "Type17",
+        "Type18",
+        "Type19",
+        "Type20",
+        "Type21",
+        "Type22",
+        "Type23",
+        "Type24",
+        "Type25",
+        "Type26",
+        "Type27",
+        "Type28",
+        "Type29",
+        "Type30",
+        "Type31"
+       ]
+      }
+     },
+     {
+      "id": "v2",
+      "label": "V2",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {},
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type32",
+        "Type33",
+        "Type34",
+        "Type35",
+        "Type36",
+        "Type37",
+        "Type38",
+        "Type39",
+        "Type40",
+        "Type41",
+        "Type42",
+        "Type43",
+        "Type44",
+        "Type45",
+        "Type46",
+        "Type47"
+       ]
+      }
+     },
+     {
+      "id": "v3",
+      "label": "V3",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {},
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type48",
+        "Type49",
+        "Type50",
+        "Type51",
+        "Type52",
+        "Type53",
+        "Type54",
+        "Type55",
+        "Type56",
+        "Type57",
+        "Type58",
+        "Type59",
+        "Type60",
+        "Type61"
+       ]
+      }
+     },
+     {
+      "id": "over",
+      "label": "Over",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {},
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type200",
+        "Type201",
+        "Type202",
+        "Type203",
+        "Type204",
+        "Type205",
+        "Type206",
+        "Type207",
+        "Type208",
+        "Type209",
+        "Type210",
+        "Type211",
+        "Type212",
+        "Type213",
+        "Type214",
+        "Type215"
+       ]
+      }
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "v0",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v1",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v2",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v3",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "over",
+      "target": "acme/rows",
+      "when": [
+       {
+        "linked": "Extra1"
+       },
+       {
+        "linked": "Extra2"
+       }
+      ]
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Last1"
+       },
+       {
+        "linked": "Last2"
+       }
+      ]
+     }
+    ]
+   },
+   "unread": [
+    "offers.over.linked"
+   ],
+   "kept": {
+    "points": [
+     "rows"
+    ],
+    "offers": [
+     "v0",
+     "v1",
+     "v2",
+     "v3",
+     "next"
+    ],
+    "bindings": 5
+   }
   }
  ],
  "refused": [
@@ -2339,6 +2566,125 @@
       "target": "host/status-bar"
      }
     ]
+   }
+  },
+  {
+   "name": "a later offer under the export of a command",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "sweep",
+      "label": "Sweep",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "action": {
+       "kind": "command",
+       "confirm": {
+        "title": "Sweep?",
+        "body": "It sweeps.",
+        "verb": "Sweep"
+       }
+      }
+     },
+     {
+      "id": "sweepCommand",
+      "label": "Later",
+      "kind": "canvas",
+      "protocol": "acme/canvas@1",
+      "fields": {},
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "sweep",
+      "target": "host/status-bar"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the export of a later command under the id of an offer",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "sweep",
+      "label": "Sweep",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "action": {
+       "kind": "command",
+       "confirm": {
+        "title": "Sweep?",
+        "body": "It sweeps.",
+        "verb": "Sweep"
+       }
+      },
+      "badge": 1
+     },
+     {
+      "id": "sweepCommand",
+      "label": "Sweepcommand",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "sweep",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "sweepCommand",
+      "target": "host/status-bar"
+     }
+    ]
+   }
+  },
+  {
+   "name": "one contract export used by two points",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {},
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     },
+     {
+      "id": "other",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {},
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     }
+    ],
+    "offers": [],
+    "bindings": []
    }
   }
  ],

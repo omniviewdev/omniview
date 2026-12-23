@@ -314,6 +314,25 @@ func TestADisplayNameOfASensitiveTypeIsNeverToldAsTheSearchNamesItByItsID(t *tes
 	})
 }
 
+// A long list is told while it is read, before the end that commits it: a name is withheld from the first row on.
+func TestADisplayNameOfASensitiveTypeIsNotToldWhileTheListLoads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := factsRig(t, true)
+		_, ctx := rig.window(t)
+		view := openReader(ctx, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{})
+		open := nextOpenOf(t, rig.provider.scriptedSourceProvider, visualPodType)
+		name := "a name the plugin chose"
+		row := podRow(open.request.Target, "a", "1", true, "1")
+		row.DisplayName = &name
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+		synctest.Wait()
+
+		told, shown := toldRows(t, rig, view)["a"]
+		require.True(t, shown, "the row is told before the end of the list")
+		require.Empty(t, told.DisplayName)
+	})
+}
+
 func TestViewProjectedChangesDoNotChargeUnselectedBodies(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
