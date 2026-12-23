@@ -947,7 +947,7 @@ func (h *Hub) windowOf(
 			return err
 		}
 	}
-	if (entry.changes.Root == nil || c.principal.Kind() == invocation.KindPlugin) && position.runs.state != feedDone {
+	if (entry.changes.Root == nil || c.principal.Kind() == invocation.KindPlugin || entry.changes.Recorded) && position.runs.state != feedDone {
 		if stop, err := h.takeRuns(ctx, &win); err != nil || stop {
 			return err
 		}

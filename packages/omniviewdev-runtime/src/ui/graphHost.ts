@@ -1,0 +1,80 @@
+import type {
+  GraphActionRunsRequest,
+  GraphActionRunsResult,
+  GraphCatalogRequest,
+  GraphCatalogResult,
+  GraphChanges,
+  GraphChangesRequest,
+  GraphCoverageRequest,
+  GraphCoverageResult,
+  GraphDependents,
+  GraphDependentsRequest,
+  GraphDiffRequest,
+  GraphExplainRequest,
+  GraphExplanation,
+  GraphFindRequest,
+  GraphHistoryInfo,
+  GraphHistoryInfoRequest,
+  GraphHistoryInstant,
+  GraphHistoryRequest,
+  GraphHistoryResult,
+  GraphLinked,
+  GraphLinkedRequest,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
+  GraphPath,
+  GraphPathRequest,
+  GraphTarget,
+} from '../resource/v2/graph-history';
+
+// What a plugin's pages read the graph of their own connections through (`ContextV1.graph`): the host's typed reads of the graph hub, each made once. A request names the connection, and the resource where it is about one, as the hub's own reads do
+// (`GraphTarget`), and its `pluginID` is the plugin of the page: the host refuses any other. No link between connections is followed, and what only the person's own window is told is left out. The handle reads and never writes, and has no statement of
+// the history's language.
+//
+// A read is a snapshot. To follow what changes, bind it: `useBinding({ source: 'graph', read: 'history' | 'changes' | 'info', request })` is followed by the host and delivered when it changes, and a page reads again what it shows when its binding moves.
+
+/** How a read is ended: abort the signal and the read is cancelled, its promise rejects as a cancellation (`isCancelledError`) and the host stops the work. */
+export type GraphReadOptionsV1 = { readonly signal?: AbortSignal | undefined };
+
+/** What `show` is asked: the resource, and the instant to show it as of (now when left out). */
+export type GraphShowRequestV1 = { readonly target: GraphTarget; readonly at?: GraphHistoryInstant | undefined };
+
+/** What showing a resource in the window's Graph page came to: done, or why not, in a sentence a person reads. */
+export type GraphShowResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+/**
+ * The reads of the graph for a plugin's pages (`ContextV1.graph`). Every page has it: the hub answers every connection, from the history where the connection is recorded and as it is now where it is not, and says what was not recorded. A read rejects
+ * with the host's own error (read it with `parseAppError`; `UNAVAILABLE` says the history cannot be served now, `NOT_FOUND` that nothing is recorded for the request) and with a cancellation when its signal is aborted. The answers carry their coverage
+ * and truncation, and are never to be drawn as complete when they say they are not.
+ */
+export type GraphHostV1 = {
+  /** Whether the history can serve a connection, and what the host records of it. */
+  readonly info: (request: GraphHistoryInfoRequest, options?: GraphReadOptionsV1) => Promise<GraphHistoryInfo>;
+  /** The resources around one resource, and the relationships between them, as of an instant. */
+  readonly neighbourhood: (request: GraphNeighbourhoodRequest, options?: GraphReadOptionsV1) => Promise<GraphNeighbourhood>;
+  /** The resources one relationship away from each of up to 50 resources of one connection. */
+  readonly linked: (request: GraphLinkedRequest, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
+  /** The versions of one resource, newest first. */
+  readonly history: (request: GraphHistoryRequest, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;
+  /** What changed among one resource and its neighbours in a window, a page at a time. No runs. */
+  readonly changes: (request: GraphChangesRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
+  /** The resources of a connection whose names begin with a prefix, or that carry labels, hold a key or have a name. */
+  readonly find: (request: GraphFindRequest, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
+  /** The shortest chain of relationships between two resources of one connection. */
+  readonly path: (request: GraphPathRequest, options?: GraphReadOptionsV1) => Promise<GraphPath>;
+  /** What differs around a resource between two instants. No runs. */
+  readonly diff: (request: GraphDiffRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
+  /** Whether two resources of one connection are related, how, and why not when they are not. */
+  readonly explain: (request: GraphExplainRequest, options?: GraphReadOptionsV1) => Promise<GraphExplanation>;
+  /** How many resources depend on one resource, in all and by type. */
+  readonly dependents: (request: GraphDependentsRequest, options?: GraphReadOptionsV1) => Promise<GraphDependents>;
+  /** Since when, and when not, populations of a connection were observed. */
+  readonly coverage: (request: GraphCoverageRequest, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
+  /** The types, relationships and label keys the history of a connection holds. */
+  readonly catalog: (request: GraphCatalogRequest, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
+  /** The completed action runs of one resource's incarnation, newest first, without who made them or with which parameters. */
+  readonly actionRuns: (request: GraphActionRunsRequest, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
+  /** Opens the window's Graph page on a resource, in a new tab. For a person's action (a press, a menu item), not for an effect. It never throws: a window that cannot open the page answers why not. */
+  readonly show: (request: GraphShowRequestV1) => GraphShowResultV1;
+};

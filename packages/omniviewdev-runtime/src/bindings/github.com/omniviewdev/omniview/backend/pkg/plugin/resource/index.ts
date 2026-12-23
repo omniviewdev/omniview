@@ -6,6 +6,7 @@ import * as ExtensionReadService from "./extensionreadservice.js";
 import * as GraphHistoryAdminService from "./graphhistoryadminservice.js";
 import * as GraphQueryService from "./graphqueryservice.js";
 import * as ObservedResourceSearch from "./observedresourcesearch.js";
+import * as PluginGraphService from "./plugingraphservice.js";
 import * as ServiceWrapper from "./servicewrapper.js";
 export {
     EstateInventoryBinding,
@@ -13,6 +14,7 @@ export {
     GraphHistoryAdminService,
     GraphQueryService,
     ObservedResourceSearch,
+    PluginGraphService,
     ServiceWrapper
 };
 
@@ -64,6 +66,7 @@ export {
     ObservedResourceResolution,
     ObservedResourceScope,
     ObservedResourceSearchResult,
+    PluginGraphCaller,
     ResolveReferenceRequest,
     ResolveTargetRequest,
     ResolvedReference,

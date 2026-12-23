@@ -1,4 +1,4 @@
-import type { Cancellable, GraphBinding, GraphData, GraphFeed, GraphHistoryFollowed, GraphHistoryFollower, GraphHistorySignal, GraphRead, GraphReads, useGraphBinding } from '@omniviewdev/runtime/api';
+import type { Cancellable, GraphBinding, GraphData, GraphFeed, GraphRead, GraphReads, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { BindingResult, DataState } from '@omniviewdev/runtime/ui/v2';
 import { replaceEqualDeep } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
@@ -28,8 +28,8 @@ import { failedState, ownState, withdraws } from '../../packages/omniviewdev-run
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from '../graph/core/catalogStatements';
 import type { GraphModel } from '../graph/core/model';
 
-// The one stand-in for the host's graph history, for every test of a page or a section that reads it or follows it: what `createGraphReads()` gives a window (`reads`), what the host's graph arm tells a page that binds it (`bindings`, which is `useGraphBinding`), and what the
-// window's follower of the host's signal tells a plugin's handle (`changes`, which only `ctx.history` still follows through). It holds nothing of a host. Every read waits for the test to answer it and is kept, in order, with what it asked; a binding says what the test says of it,
+// The one stand-in for the host's graph history, for every test of a page or a section of the window that reads it or follows it: what `createGraphReads()` gives a window (`reads`), and what the host's graph arm tells a page that binds it (`bindings`, which is
+// `useGraphBinding`). It holds nothing of a host. A plugin's tests of its own pages have another, over `ctx.graph` (`createGraphDouble` of `@omniviewdev/runtime/ui/testing`). Every read waits for the test to answer it and is kept, in order, with what it asked; a binding says what the test says of it,
 // and a test asks which bindings are held, which is none once every page has gone. This file imports types of the runtime and no value of it (a test that replaces the runtime's `api` entry, a mock factory, can load it from inside the factory), and React.
 //
 //   const graph = createGraphDouble();
@@ -81,34 +81,6 @@ export type GraphCalls = {
 /** What the double answers by itself: a read that has an answer here is kept as every read is, and settled with what the answer gives (or with its rejection) when the promise it gives is settled. Every other read waits for the test. */
 export type GraphAnswers = {
   readonly neighbourhood?: (request: GraphNeighbourhoodRequest) => GraphNeighbourhood | Promise<GraphNeighbourhood>;
-};
-
-type Followed = { readonly target: GraphHistoryFollowed | undefined; readonly listener: (change: GraphHistorySignal) => void; readonly data: boolean; links: readonly GraphHistoryFollowed[] };
-type Watched = { readonly target: GraphHistoryFollowed | undefined; readonly listener: (live: boolean, complete: boolean) => void };
-
-/** The runtime's follower of the host's signal, as a test drives it: it holds nothing of a host. */
-export type FollowerDouble = {
-  readonly follower: GraphHistoryFollower;
-  /**
-   * Tells the pages that follow `target`, and those that follow every connection, that the history changed: the flags a test names are set. A page that did not ask for data is not told of it. A page that reads data and names `target` among the connections its links reach is told
-   * `data` alone, as the host tells it: the recording and the record of a connection are those of the one the page follows.
-   */
-  readonly signal: (flags?: Partial<GraphHistorySignal>, target?: GraphHistoryFollowed) => void;
-  /** Says whether pages are told of changes: live until a test says otherwise. A page that is told again after it was not is told once, with every flag it asked for, as the follower does: what changed while it was not told is never told otherwise. */
-  readonly live: (live: boolean) => void;
-  /** Says whether the watch names every connection that the pages' links reach: complete until a test says otherwise. A page that follows links is told of less than it shows while it is not. */
-  readonly complete: (complete: boolean) => void;
-  /** How many pages follow, and how many watch liveness. */
-  readonly listening: () => { readonly changes: number; readonly live: number };
-  /** What the pages follow now, one entry for each page. */
-  readonly followed: () => ReadonlyArray<{ readonly target: GraphHistoryFollowed | undefined; readonly data: boolean }>;
-  /** The other connections that the links of each page reach, as it last said them, in the order of `followed`. */
-  readonly linked: () => ReadonlyArray<{ readonly target: GraphHistoryFollowed | undefined; readonly links: readonly GraphHistoryFollowed[] }>;
-  /**
-   * The interests the host was asked to take and to let go of over the double's life, as the window's follower asks: one for each connection followed, taken when the first page follows it and let go of when the last stops. A page that follows, stops and follows again costs
-   * the host both.
-   */
-  readonly interests: () => { readonly taken: number; readonly released: number };
 };
 
 // Keep the verb and its answer together, including in storage: a changes feed is not a diff or a history feed.
@@ -203,84 +175,7 @@ export type GraphDouble = {
   readonly said: () => GraphHistoryInfo | undefined;
   /** What the host's graph arm tells a page that binds it (`useGraphBinding`). */
   readonly bindings: BindingsDouble;
-  /** The window's follower of the host's signal, which only a plugin's handle (`ctx.history`) follows through. */
-  readonly changes: FollowerDouble;
 };
-
-const same = (a: GraphHistoryFollowed | undefined, b: GraphHistoryFollowed | undefined): boolean => a?.pluginID === b?.pluginID && a?.connectionID === b?.connectionID;
-
-function followerDouble(): FollowerDouble {
-  const following = new Set<Followed>();
-  const watching = new Set<Watched>();
-  let isLive = true;
-  let isComplete = true;
-  let taken = 0;
-  let released = 0;
-  const followsConnection = (target: GraphHistoryFollowed): boolean => [...following].some((entry) => entry.target !== undefined && same(entry.target, target));
-  return {
-    follower: {
-      onChange: (target, listener, options) => {
-        const entry: Followed = { target, listener, data: target !== undefined && options?.data === true, links: [...(options?.links ?? [])] };
-        if (target !== undefined && !followsConnection(target)) {
-          taken += 1;
-        }
-
-        following.add(entry);
-        const stop = (): void => {
-          if (following.delete(entry) && target !== undefined && !followsConnection(target)) {
-            released += 1;
-          }
-        };
-
-        return Object.assign(stop, {
-          links: (connections: readonly GraphHistoryFollowed[]): void => {
-            entry.links = [...connections];
-          },
-        });
-      },
-      onLive: (target, listener) => {
-        const entry: Watched = { target, listener };
-        watching.add(entry);
-        listener(isLive, isComplete);
-        return () => {
-          watching.delete(entry);
-        };
-      },
-    },
-    signal: (flags, target) => {
-      for (const entry of [...following]) {
-        if (entry.target === undefined || same(entry.target, target)) {
-          entry.listener({ data: (flags?.data ?? false) && entry.data, recording: flags?.recording ?? false, record: flags?.record ?? false });
-        } else if (target !== undefined && flags?.data === true && entry.data && entry.links.some((far) => same(far, target))) {
-          entry.listener({ data: true, recording: false, record: false });
-        }
-      }
-    },
-    live: (live) => {
-      const returned = live && !isLive;
-      isLive = live;
-      for (const entry of [...watching]) {
-        entry.listener(live, isComplete);
-      }
-
-      if (returned) {
-        for (const entry of [...following]) {
-          entry.listener({ data: entry.data, recording: true, record: true });
-        }
-      }
-    },
-    complete: (complete) => {
-      isComplete = complete;
-      for (const entry of [...watching]) {
-        entry.listener(isLive, complete);
-      }
-    },
-    listening: () => ({ changes: following.size, live: watching.size }),
-    interests: () => ({ taken, released }),
-    followed: () => [...following].map(({ target, data }) => ({ target, data })),
-    linked: () => [...following].map(({ target, links }) => ({ target, links: [...links] })),
-  };
-}
 
 /** The host's graph history, answering nothing until the test says (or what `answers` gives): each call is kept, in order, with what it asked. */
 export function createGraphDouble(answers: GraphAnswers = {}): GraphDouble {
@@ -321,7 +216,7 @@ export function createGraphDouble(answers: GraphAnswers = {}): GraphDouble {
     statement: (request) => (request.text === JOINS_STATEMENT ? joins(request) : request.text === CARRIERS_STATEMENT ? carriers(request) : runs(request)),
     catalog: make(calls.catalog),
   };
-  return { reads, calls, said: () => said, bindings: bindingsDouble(make(calls.neighbourhood, answers.neighbourhood)), changes: followerDouble() };
+  return { reads, calls, said: () => said, bindings: bindingsDouble(make(calls.neighbourhood, answers.neighbourhood)) };
 }
 
 /** What a binding says when the host's read of it failed: the phase the host gives the class of the refusal. */

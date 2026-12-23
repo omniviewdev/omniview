@@ -1508,7 +1508,7 @@ func (r *registry) addStateLocked(w *watch) {
 
 // cloneChanges copies what a request follows, so that the registry holds nothing the caller may change.
 func cloneChanges(changes *WatchChanges) WatchChanges {
-	clone := WatchChanges{Connections: make([]WatchConnection, len(changes.Connections)), Root: nil, Links: changes.Links}
+	clone := WatchChanges{Connections: make([]WatchConnection, len(changes.Connections)), Root: nil, Links: changes.Links, Recorded: changes.Recorded}
 	for i := range changes.Connections {
 		clone.Connections[i] = WatchConnection{
 			PluginID: changes.Connections[i].PluginID, Connection: changes.Connections[i].Connection, Types: slices.Clone(changes.Connections[i].Types),

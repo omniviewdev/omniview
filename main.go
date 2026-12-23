@@ -175,6 +175,7 @@ func boundServiceTypes() []any {
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphQueryService)(nil),
+		(*resource.PluginGraphService)(nil),
 		(*resource.GraphHistoryAdminService)(nil),
 		(*derived.ResourceVisuals)(nil),
 		(*exec.ServiceWrapper)(nil),
@@ -1385,6 +1386,7 @@ func main() {
 		// and only the admin service closes it.
 		application.NewService(graphHistoryAdmin),
 		application.NewService(graphQuery),
+		application.NewService(resource.NewPluginGraphService(graphQuery, func(id string) bool { return plugin.ShowsPages(pluginManager, id) })),
 		application.NewService(&resource.ServiceWrapper{
 			Ctrl:            resourceController,
 			Realm:           resourceUIRealm,

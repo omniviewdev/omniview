@@ -143,7 +143,10 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 		return viewdata.Opened{}, err
 	}
 	if b.Plugin != "" {
-		if read, err = narrowToPage(b.Plugin, b.Read, read); err != nil {
+		if !graphPageVerb(b.Read) {
+			return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"read\" names a read that a page does not have.")
+		}
+		if read, err = narrowToPage(b.Plugin, read); err != nil {
 			return viewdata.Opened{}, err
 		}
 		// Key the narrowed request: bindings that differ only in what the page overrides read the same, and share one upstream.

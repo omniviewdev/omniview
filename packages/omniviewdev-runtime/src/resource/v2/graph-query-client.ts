@@ -105,7 +105,7 @@ export function Catalog(request: GraphCatalogRequest): CancellablePromise<GraphC
 /**
  * Asks to be told, through the host's `resource/graph-watch/changed` event, when something the window reads of what it names changed: the populations of some connections, or the neighbourhood of one resource, and, for the state part, when what the host
  * says of the recording and the record of a connection (or of every connection) changed. Answers the token of the watch and where it begins. The event carries nothing of what changed: read it with `WatchNext`. A window holds a bounded number of watches, and
- * the earliest of its other page loads' are let go to make room, each told by an event of its own. Most callers use `graphHistoryFollower`, which shares one watch and one listener among the pages of a window.
+ * the earliest of its other page loads' are let go to make room, each told by an event of its own.
  */
 export function Watch(request: GraphWatchRequest): CancellablePromise<GraphWatch> {
   return Call.ByName(`${service}.Watch`, request);

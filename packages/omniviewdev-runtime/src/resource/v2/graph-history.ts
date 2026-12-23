@@ -8,7 +8,7 @@ import type { AccessRoute, ResourceReference, ScopeEntry } from './domain';
 //
 // The names: a type of the hub's model is its own name with `Graph` before it (`Node` is `GraphNode`), `GraphWatch…` is the watch's, and `GraphHistory…` is what the history says of itself: what it records and how much it holds, and what a person chose of
 // older details and of clearing it. Two types of the hub's model keep a `GraphHistory…` name for a reason: `GraphHistoryNodeState` (the kit's canvas has a `GraphNodeState` of its own, and a file that draws what it reads takes both) and `GraphHistoryInstant`
-// (a time, as the history writes it, which the types that the `ctx.history` contract shares with this file name too). The names that a plugin's pages have for the other answers are the contract's (`src/ui/history.ts`), which `ctx.graph` replaces.
+// (a time, as the history writes it). A plugin's pages have these names too (`ctx.graph`, `src/ui/graphHost.ts`).
 
 /**
  * A point in time as the host sends it: the number of microseconds since 1970-01-01T00:00:00Z in decimal, as a string.

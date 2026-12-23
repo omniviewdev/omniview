@@ -588,8 +588,8 @@ func pin(answer *graphAnswer, walk *walkSignal, held graphDisclosures) {
 // reason not to read: the read is made, and says that it is not followed.
 func (u *graphUpstream) ensureWatch() {
 	u.mu.Lock()
-	// A plugin page's binding is a snapshot: it never takes a watch (so no changes watch, no live interest and no tick entry), is read again only when a reader asks (`refresh`), and says it is not followed.
-	skip, extra := u.closed || u.fixed || u.unwatched || u.binding.Plugin != "" || u.watch.token != "", slices.Clone(u.watch.extra)
+	// Of a plugin page's bindings only those that depend on what the host records are followed. The others are snapshots, read again when a reader asks (`refresh`).
+	skip, extra := u.closed || u.fixed || u.unwatched || u.binding.Plugin != "" && !graphPageFollows(u.read) || u.watch.token != "", slices.Clone(u.watch.extra)
 	u.mu.Unlock()
 	if skip {
 		return
@@ -617,6 +617,9 @@ func (u *graphUpstream) ensureWatch() {
 func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatch, error) {
 	q := u.arm.queries
 	request := u.read.follow(extra)
+	if u.binding.Plugin != "" && request.Changes != nil {
+		request.Changes.Recorded = true
+	}
 	var watched graphquery.Watch
 	var empty graphquery.Target
 	err := q.serveWith(u.ctx, q.realm, graphquery.OperationWatch, empty, nil, q.readTimeout, false, requireWindow, func(ctx context.Context, call *graphHistoryCall) error {
@@ -886,6 +889,10 @@ func (u *graphUpstream) readDeltas() {
 		// The cursor is the hub's, sealed for the holder that reads: it stays here, and a window is told the delta without it.
 		told := delta
 		told.Cursor = ""
+		// A page is told that a run touched what its feed is of, by the delta, and nothing of the run.
+		if u.binding.Plugin != "" {
+			told.Runs = nil
+		}
 		raw, marshalErr := json.Marshal(told)
 		if marshalErr != nil {
 			u.fail(resourcev2.NewError(graphInternalCode, "The delta of the hub could not be written."))

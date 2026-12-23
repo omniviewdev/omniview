@@ -14,7 +14,7 @@ import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme, answering, widgetPage, WIDGETS } from '../testing';
 import type { ConnectionsApi } from './connections/api';
-import type { HistorySource } from './historyHost';
+import type { GraphSource } from './graphHost';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -210,12 +210,12 @@ const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acm
 /** The route of the host's page of the object `id` of `type`, in the bay `east`. */
 const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
-function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), history?: PluginHostProps['history']) {
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph']) {
   // The window mounts one host of menus, which the menu of a tree's row is drawn in.
   const view = render(
     <MenuHost>
       <QueryClientProvider client={client}>
-        <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(history === undefined ? {} : { history })}
+        <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(graph === undefined ? {} : { graph })}
           terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
       </QueryClientProvider>
     </MenuHost>,
@@ -467,13 +467,13 @@ const PUMP = map({
   note: text('hand-written'),
 });
 
-/** The window's history over a graph double that says one neighbour of the object, and keeps what it was asked. */
+/** The window's graph sources over a graph double that says one neighbour of the object, and keeps what it was asked. */
 function related() {
   const { source, asked, double } = createSourceDouble(neighbourhood([node('pumps', 'alpha', 0, 'live', [['bay', 'east']]), node('cogs', 'c', 1)], [link(0, 1, 'uses', { origin: 'live', from: '' })]));
   hub.use = double.use as (binding: unknown) => unknown;
   const recorded = recordedState([]);
-  const history: HistorySource = { ...source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
-  return { history, asked };
+  const sources: GraphSource = { ...source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
+  return { sources, asked };
 }
 
 /** Tells the open schema view an event: its state, and the answer when the event carries one. */
@@ -495,7 +495,7 @@ async function copyPath(user: ReturnType<typeof userEvent.setup>, field: string,
 
 describe('the schema page of one object', () => {
   it('reads that one object, and draws identity, status, conditions, a tree of each other field and the relationships, with no schema read', async () => {
-    show(objectAt('pumps'), undefined, related().history);
+    show(objectAt('pumps'), undefined, related().sources);
     await object(whole('pumps', 'alpha', PUMP));
 
     await waitFor(() => {
@@ -568,7 +568,7 @@ describe('the schema page of one object', () => {
     ['is marked sensitive', 'vaults', 'This type is marked sensitive, so its values are not shown.'],
   ])('names an object of a type that %s, says why it shows no more, and reads nothing', async (_case, type, notice) => {
     const graph = related();
-    show(objectAt(type), undefined, graph.history);
+    show(objectAt(type), undefined, graph.sources);
     expect(await screen.findByText(notice, undefined, LONG)).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
     expect(pair('bay')).toHaveTextContent('east');
@@ -589,7 +589,7 @@ describe('the schema page of one object', () => {
 
   it('draws no value of an object that its source read only partly', async () => {
     const graph = related();
-    const { user } = show(objectAt('pumps'), undefined, graph.history);
+    const { user } = show(objectAt('pumps'), undefined, graph.sources);
     await object(whole('pumps', 'alpha', PUMP, 'partial'));
     expect(screen.getByText('Only part of this object was read, so its values are not shown.')).toBeVisible();
     expect(sections()).toEqual(['identity']);

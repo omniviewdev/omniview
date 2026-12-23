@@ -1,18 +1,30 @@
 package resource
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// A plugin page's graph binding is a snapshot: it is never followed. It holds no watch (no changes watch, no live interest, no tick entry), is told that it is not followed, is not woken by a
-// change, and is read again when a reader asks (`refresh`). The window's own binding of the same read is followed and woken as before.
+// What a plugin page's graph binding follows is what the host records, and no more. The feeds (`history`, `changes`) and `info` hold a watch and are woken. Every other read is a snapshot: it holds no watch
+// (no changes watch, no live interest, no tick entry), is told that it is not followed, is not woken by a change, and is read again when a reader asks (`refresh`). No page binding takes a live interest. The
+// window's own binding of the same read is followed and woken as before.
+
+func connectionTarget(connection string) map[string]any {
+	return map[string]any{"pluginID": "p1", "route": map[string]any{"connection": connection}}
+}
 
 func countBinding(connection string, types ...string) string {
 	return graphBindingText("find", map[string]any{"target": map[string]any{"pluginID": "p1", "route": map[string]any{"connection": connection}}, "count": map[string]any{"types": types}})
@@ -34,7 +46,6 @@ func TestEveryReadOfAPageIsASnapshotThatTakesNoWatchAndIsReadAgainOnRefresh(t *t
 		"find":          {func(r *graphArmRig) string { return r.findPods("busy") }, graphquery.OperationFind},
 		"count":         {func(*graphArmRig) string { return countBinding("busy", "pods") }, graphquery.OperationFind},
 		"coverage":      {func(*graphArmRig) string { return coverageBinding("busy") }, graphquery.OperationCoverage},
-		"info":          {func(*graphArmRig) string { return infoBinding("busy") }, graphquery.OperationInfo},
 		"neighbourhood": {func(r *graphArmRig) string { return r.podNeighbourhood("busy", "", "") }, graphquery.OperationNeighbourhood},
 	}
 	for name, read := range reads {
@@ -57,6 +68,112 @@ func TestEveryReadOfAPageIsASnapshotThatTakesNoWatchAndIsReadAgainOnRefresh(t *t
 				synctest.Wait()
 				assert.Greater(t, rig.reads(read.operation), before, "a refresh reads it again")
 				assert.Zero(t, rig.reads(graphquery.OperationWatch), "still no watch")
+			})
+		})
+	}
+}
+
+// The feeds of a page follow the history of the resource they are of: a change of it is told as a delta, once, to a binding that says it is live. What else changes in the connection tells nothing.
+func TestAPagesFeedsAreToldTheChangesOfTheirResource(t *testing.T) {
+	for _, read := range []string{"history", "changes"} {
+		t.Run(read, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newGraphArmRig(t)
+				reader := rig.reader(11)
+				opened := rig.open(reader, asPage(graphBindingText(read, map[string]any{"target": rig.podTarget("busy")}), "p1"))
+				assert.Equal(t, viewdata.FreshnessLive, lastTold(reader, opened).State.Freshness)
+				told := len(reader.window.told(opened.ViewID))
+
+				rig.addPod("busy", rig.busy, "pod-busy-2")
+				rig.settle()
+				assert.Len(t, reader.window.told(opened.ViewID), told, "another resource tells nothing")
+
+				rig.replacePod("busy", rig.busy, "pod-busy", "uid-busy")
+				rig.settle()
+				events := reader.window.told(opened.ViewID)
+				require.Len(t, events, told+1)
+				assert.Equal(t, viewdata.KindDelta, events[told].Kind)
+				assert.Contains(t, string(events[told].Graph.Delta), "pod-busy")
+			})
+		})
+	}
+}
+
+// A page's info says what the host records of its connection, and follows it: recording that is turned off is told.
+func TestAPagesInfoFollowsWhatTheHostRecords(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		opened := rig.open(reader, asPage(infoBinding("busy"), "p1"))
+		assert.Equal(t, viewdata.FreshnessLive, lastTold(reader, opened).State.Freshness)
+		assert.Contains(t, viewAnswerOf(t, lastTold(reader, opened)), `"available":true`)
+
+		rig.settings.silence("p1", "busy", true)
+		rig.ingest.SettingsChanged()
+		rig.settleState()
+		assert.Contains(t, viewAnswerOf(t, lastTold(reader, opened)), `"available":false`)
+	})
+}
+
+// A run of an action that touched the resource is a change of its history that a page is told of, and nothing of the run is in what it is told: the runs are read apart, trimmed.
+func TestAPagesFeedSaysThatARunTouchedItsResourceAndNothingOfTheRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
+		own := rig.hostReader(host)
+		opened := rig.open(own, asPage(graphBindingText("changes", map[string]any{"target": rig.podTarget("busy"), "runs": true}), "p1"))
+		told := len(own.window.told(opened.ViewID))
+
+		rig.history.Advance(time.Second)
+		run := historyActionRun("uid-busy")
+		run.Environment, run.PluginID = rig.busy, "p1"
+		run.Started, run.Finished = rig.history.Clock(), rig.history.Clock()
+		run.Links[0].Node = graphhistory.Ref{Environment: rig.busy, Type: "pods", Name: "pod-busy"}
+		require.NoError(t, rig.history.RecordActionRun(context.Background(), run))
+		rig.settle()
+
+		events := own.window.told(opened.ViewID)
+		require.Len(t, events, told+1, "the reader is told that something changed")
+		var delta graphquery.Delta
+		require.NoError(t, json.Unmarshal(events[told].Graph.Delta, &delta))
+		assert.Empty(t, delta.Runs)
+		assert.NotContains(t, string(events[told].Graph.Delta), run.ActionID)
+	})
+}
+
+// A feed of a resource whose type the history does not record opens no source for the page, though the same read by the window itself does.
+func TestAPagesFeedOpensNoSourceForWhatTheHistoryDoesNotRecord(t *testing.T) {
+	for _, read := range []string{"history", "changes"} {
+		t.Run(read, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newTickService(t)
+				r.service.validateReference = func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
+				native := invocation.WithNativeWindowID(context.WithValue(context.Background(), application.WindowKey, r.realm.window), r.realm.window.ID())
+				_, scope, err := r.realm.AdmitCaller(native)
+				require.NoError(t, err)
+				windows := &viewWindows{windows: map[string]application.Window{scope.Principal().Owner(): &viewWindow{id: r.realm.window.ID()}}}
+				var arm *GraphViewArm
+				delivery := viewdata.NewDelivery(func(owner string) { arm.ResyncOwner(owner) }, func(owner string) { arm.AnnounceOwner(owner) })
+				delivery.SetWindows(windows)
+				arm = newGraphViewArm(r.service, delivery, newGraphWatchWindows(r.clock), time.Now, viewdata.AfterFunc)
+				defer arm.RetireOwner(scope.Principal().Owner())
+
+				reference := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+					Provider: "p1", Authority: "a", Type: r.request.Changes.Connections[0].Types[0], Scope: nil, ID: "web",
+				}, Incarnation: nil}
+				binding := graphBindingText(read, map[string]any{"target": graphquery.Target{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: r.request.Changes.Connections[0].Connection}, Reference: &reference}})
+				open := func(binding string) {
+					decoded, decodeErr := viewdata.Decode([]byte(binding))
+					require.NoError(t, decodeErr)
+					opened, openErr := arm.Open(scope.Context(native), decoded, viewdata.Reader{})
+					require.NoError(t, openErr)
+					require.NoError(t, arm.Sync(scope.Context(native), opened.ViewID))
+					synctest.Wait()
+				}
+				open(asPage(binding, "p1"))
+				assert.Zero(t, r.interests(), "the page's feed")
+				open(binding)
+				assert.Equal(t, 1, r.interests(), "the window's own")
 			})
 		})
 	}

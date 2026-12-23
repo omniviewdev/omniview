@@ -111,7 +111,7 @@ export interface TypeCount {
  */
 export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding | CountsBinding;
 
-/** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. The host's own sections read them all (`useGraphBinding`); a plugin's page reads four (`PluginGraphBinding`). */
+/** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. The host's own sections read them all (`useGraphBinding`); a plugin's page reads six (`PluginGraphBinding`). */
 export interface GraphRequests {
   readonly neighbourhood: GraphNeighbourhoodRequest;
   readonly find: GraphFindRequest;
@@ -144,22 +144,25 @@ export type GraphFeedRead = 'changes' | 'history';
 /**
  * One read of the graph hub, kept current by a watch of the hub: the verb, and the hub's own request for it. The host reads it again when the hub says that what it depends on changed, and tells the reader only an answer that differs from the last.
  * The host holds one watch for every reader of one binding in a window, and reads the hub as that window does. The runs of an action are not told through a binding. It is no `Binding`: the host's own sections read it, and a plugin's page reads the
- * four reads of `PluginGraphBinding`, in which the runtime writes `plugin`.
+ * six reads of `PluginGraphBinding`, in which the runtime writes `plugin`.
  */
 export type GraphBinding = {
   readonly [Read in GraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: GraphRequests[Read]; readonly plugin?: string };
 }[GraphRead];
 
 /** The reads of the graph hub that the page of a plugin may bind. */
-export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info';
+export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info' | 'history' | 'changes';
 
 /**
- * One read of the graph hub by the page of a plugin, through `useBinding`: the neighbourhood of a resource, a find (with its count mode), the coverage of a connection, or the info of one. It is served only under a plugin's own page, and the
- * runtime writes the plugin of the page into it. The host holds it to the connections of that plugin (any other plugin's name in a target is refused, whether that plugin exists or not), tells it no links between connections, no stubs and no runs, and keeps
- * the upstream of it apart from the window's own and from any other plugin's.
+ * One read of the graph hub by the page of a plugin, through `useBinding`: the neighbourhood of a resource, a find (with its count mode), the coverage of a connection, the info of one, or the history or the changes of one resource. It is served only under
+ * a plugin's own page, and the runtime writes the plugin of the page into it. The host holds it to the connections of that plugin (any other plugin's name in a target is refused, whether that plugin exists or not), tells it no links between connections,
+ * no stubs and no runs, and keeps the upstream of it apart from the window's own and from any other plugin's. `changes` names one resource: the changes of whole connections are not a page's.
  *
  * The plugin of the binding is an attribution, not a proof: a page shares the JavaScript realm of its window and so has the reach of the window until the permissions phase gives pages an identity the host can prove. The narrowing is hygiene and a
- * stable contract, and becomes enforcement then. The binding is a snapshot and is never followed: its state is not `live`, nothing wakes it, and it is read again when you call `refresh`.
+ * stable contract, and becomes enforcement then.
+ *
+ * What follows: `history` and `changes` (feeds: the first page, then each delta the history records, a run of an action included, told as a delta with no run in it) and `info` are followed and their state is `live`. `neighbourhood`, `find` and
+ * `coverage` can depend on a live source and are snapshots: their state is not `live`, nothing wakes them, and they are read again when you call `refresh`. To keep one of those current, read it again (`ctx.graph`) when a feed or `info` that you bind moves.
  */
 export type PluginGraphBinding = { readonly [Read in PluginGraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: GraphRequests[Read] } }[PluginGraphRead];
 

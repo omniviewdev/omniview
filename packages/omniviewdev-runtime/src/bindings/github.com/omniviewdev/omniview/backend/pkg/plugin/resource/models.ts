@@ -2328,6 +2328,30 @@ export class ObservedResourceSearchResult {
     }
 }
 
+/**
+ * PluginGraphCaller names the page that asks: the plugin it is a page of. It is an attribution and no proof (see [PluginGraphService]).
+ */
+export class PluginGraphCaller {
+    "plugin": string;
+
+    /** Creates a new PluginGraphCaller instance. */
+    constructor($$source: Partial<PluginGraphCaller> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginGraphCaller instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginGraphCaller {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginGraphCaller($$parsedSource as Partial<PluginGraphCaller>);
+    }
+}
+
 export class ResolveReferenceRequest {
     "route": resourcev2$0.AccessRoute;
     "type": string;

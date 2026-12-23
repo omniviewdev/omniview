@@ -295,30 +295,37 @@ export type {
 } from '../errors/types';
 export { isCancelledError, parseAppError } from '../errors/parseAppError';
 
-// The types of the history handle that a plugin's pages are given (`ContextV1.history`: what the window recorded of the resources of the plugin's own connection, and the relationships between them, over time) and what its reads answer. The handle is the host's and is filled in
-// only in a window that has a history and records the connection, so there is nothing to import to make one: a plugin tests for it, and a plugin's tests of a view of the history make a stand-in with `createHistoryDouble` (a test builds one with it, as it builds a record with `jsonToValue`). A MINOR addition,
-// on the terms of rule 4: a host that predates it has an entry without the double and a context without the handle, so a plugin that offers a view of the history offers none there.
-export { createHistoryDouble } from './historyDouble';
-export type { HistoryDouble, HistoryDoubleRead, HistoryOperation, HistoryOperations } from './historyDouble';
-export type {
-  HistoryChangeV1,
-  HistoryChangesRequestV1,
-  HistoryCoverageRequestV1,
-  HistoryFindRequestV1,
-  HistoryHostV1,
-  HistoryInfoV1,
-  HistoryNeighbourhoodRequestV1,
-  HistoryReadOptionsV1,
-  HistoryShowRequestV1,
-  HistoryShowResultV1,
-  HistoryVersionsRequestV1,
-} from './history';
+// The types of the graph handle that a plugin's pages are given (`ContextV1.graph`: the typed reads of the graph of the plugin's own connections) and what its reads answer. The handle is the host's and every page has it; a plugin's tests of a view
+// make a stand-in with `createGraphDouble` (`@omniviewdev/runtime/ui/testing`).
+export type { GraphHostV1, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
 export type {
   GraphActionRun,
+  GraphActionRunsRequest,
   GraphActionRunsResult,
+  GraphCatalogRequest,
+  GraphCatalogResult,
+  GraphCause,
+  GraphChangeKind,
+  GraphChanges,
+  GraphChangesRequest,
+  GraphCoverage,
+  GraphCoverageRequest,
+  GraphCoverageResult,
+  GraphDependents,
+  GraphDependentsRequest,
+  GraphDiffRequest,
+  GraphEdge,
+  GraphEdgeChange,
+  GraphEndReason,
+  GraphExplainRequest,
+  GraphExplanation,
+  GraphFindRequest,
+  GraphGap,
   GraphHistoryBuildReason,
   GraphHistoryCoveredConnection,
   GraphHistoryDetails,
+  GraphHistoryInfo,
+  GraphHistoryInfoRequest,
   GraphHistoryInstant,
   GraphHistoryNodeState,
   GraphHistoryOlderDetails,
@@ -327,36 +334,32 @@ export type {
   GraphHistoryRecordedType,
   GraphHistoryRecording,
   GraphHistoryRemovalFailure,
+  GraphHistoryRequest,
+  GraphHistoryResult,
   GraphHistoryTypeState,
+  GraphLinked,
+  GraphLinkedRequest,
+  GraphMatch,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
+  GraphNode,
+  GraphNodeChange,
+  GraphOrigin,
+  GraphPath,
+  GraphPathRequest,
+  GraphPopulation,
+  GraphPopulationCoverage,
+  GraphResource,
+  GraphSense,
+  GraphTarget,
+  GraphTruncation,
+  GraphUnit,
+  GraphUnread,
+  GraphUnreadReason,
+  GraphVersion,
+  GraphVia,
 } from '../resource/v2/graph-history';
-export type {
-  GraphHistoryCause,
-  GraphHistoryChangeKind,
-  GraphHistoryChanges,
-  GraphHistoryCoverage,
-  GraphHistoryCoverageResult,
-  GraphHistoryEdge,
-  GraphHistoryEdgeChange,
-  GraphHistoryEndReason,
-  GraphHistoryGap,
-  GraphHistoryMatch,
-  GraphHistoryMatches,
-  GraphHistoryNeighbourhood,
-  GraphHistoryNode,
-  GraphHistoryNodeChange,
-  GraphHistoryOrigin,
-  GraphHistoryPopulation,
-  GraphHistoryPopulationCoverage,
-  GraphHistoryResource,
-  GraphHistorySense,
-  GraphHistoryTruncation,
-  GraphHistoryUnit,
-  GraphHistoryUnread,
-  GraphHistoryUnreadReason,
-  GraphHistoryVersion,
-  GraphHistoryVersions,
-  GraphHistoryVia,
-} from './history';
 
 // The key of an address: the bytes Go writes for it, the same text as `HostRecord.addressKey` and a hub resource's `addressKey`, or `undefined` for an address Go refuses. It is the one key function: a plugin compares resources by it and keys its own maps with it,
 // and takes the key of a record it holds from `record.addressKey`. A MINOR addition, on the terms of rule 4. It replaces the key function this entry had before, whose text had no version tag and was not the bytes Go writes.
@@ -364,8 +367,8 @@ export { addressKey } from '../resource/v2/addressKey';
 
 // The names a resource has in the history, written as the host writes them (a scope key, a population), and what tells which resources a read could not observe (`coverage.unobserved`) and which populations a coverage read
 // is asked about: the same text on both sides, so a view and the host agree on the population a resource is in. Pure. A MINOR addition, on the terms of rule 4.
-export { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
-export type { UnobservedPopulations } from './historyScope';
+export { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from '../graph/scope';
+export type { UnobservedPopulations } from '../graph/scope';
 
 // A plugin's own saved data (LH2): a JSON value under a key of the plugin's store in the host, read on the first subscriber, swapped on the revision that was read, and followed across windows (`./pluginData` says how it works). A MINOR addition, on the terms of rule 4: a host
 // that predates it has an entry without the name, so a plugin tests for it. The contributor's copy of this entry never has it (`ui-next/plugins/host/extensionRuntime.ts`).

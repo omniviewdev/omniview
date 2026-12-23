@@ -3,6 +3,31 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## `ctx.graph` replaces `ctx.history` (G8 PR 5b)
+
+A plugin's pages read the graph through `ContextV1.graph` (`GraphHostV1`). `ContextV1.history` and everything only it had are gone, with no alias: a bundle built against it finds `ctx.history` absent, which is the platform's normal answer for a removed member, as on a host with no history, and offers no view of it until it is rebuilt.
+
+Every page has `ctx.graph`; `ctx.history` existed only where the window records the page's connection. A plugin that draws its history views only where there is one asks `graph.info` (or binds it): `available` is false where the connection has none, and `recording` says whether it records. Each request names the connection (`target: { pluginID, route: { connection } }`), and the resource where a read is about one; `ctx.history` named neither. The types are the hub's (`Graph…`, from `@omniviewdev/runtime/ui/v2`) and not the `GraphHistory…` and `History…V1` names the handle had.
+
+| Before | After |
+| --- | --- |
+| `history.versions(request)` | `graph.history(request)`: `{ target: { pluginID, route, reference }, limit?, cursor? }` |
+| `history.neighbourhood(request)` | `graph.neighbourhood(request)`: `target` as above; `up`, `down`, `relationships`, `maxNodes`, `at`, `attributes` |
+| `history.changes(request)` | `graph.changes(request)` |
+| `history.coverage(request)` | `graph.coverage(request)` |
+| `history.find(request)` | `graph.find(request)` |
+| `history.info()` | `graph.info(request)`: the whole trimmed info of the window (usage and settings included), not five members of it |
+| `history.actionRuns(request)` | `graph.actionRuns(request)`: the request must name a resource |
+| `history.show(request)` | `graph.show({ target, at? })`: the target names the resource; only the page's own plugin |
+| `history.onChange(listener)` | `useBinding({ source: 'graph', read: 'history' \| 'changes' \| 'info', request })`: a change moves the binding's `data` and `generation` |
+| `history.onLive(listener)` | the binding's `state`: `live`, or `stale` with the reason |
+| `createHistoryDouble` | `createGraphDouble` (`@omniviewdev/runtime/ui/testing`) |
+| (none) | `linked`, `path`, `diff`, `explain`, `dependents`, `catalog` |
+
+**Which reads follow and which are snapshots.** A page's binding of `history`, `changes` or `info` is followed: they read recorded state only, so they hold no live interest, and `history` and `changes` are feeds (`GraphFeed`: the first page, then each delta, a run of an action included, told with no run in it). A page's binding of `neighbourhood`, `find` or `coverage`, and every read of `ctx.graph`, is a snapshot. A tab or card over a neighbourhood that must stay current reads it again once for each move of a followed `info` or `changes`, never on a timer. A feed of `changes` names one resource.
+
+**What differs.** `ctx.graph` is served where the window records nothing as well, from the connection as it is now where the hub does that; the answer says what it was read from. A page is told no links between connections and no runs, as before.
+
 ## A linked read follows links
 
 Nothing is renamed or removed.

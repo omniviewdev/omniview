@@ -630,8 +630,8 @@ func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool
 		case !e.interested():
 			// The mark goes before the entry is read, so that a commit that comes after the read marks it again and is not lost.
 			e.marked = false
-		case e.changes.Root == nil || e.principal.Kind() == invocation.KindPlugin:
-			// A node-only peek would miss runs touching a plugin's neighbourhood.
+		case e.changes.Root == nil || e.principal.Kind() == invocation.KindPlugin || e.changes.Recorded:
+			// A node-only peek would miss runs touching the neighbourhood of a plugin, or of a page's feed.
 			// Let the pooled stream read intersect both feeds with the walk.
 			e.marked, e.last = false, now
 			r.touchLocked(e)
