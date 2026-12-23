@@ -62,7 +62,7 @@ func (c *Config) inheritedRules(scope Scope) inheritedRules {
 	slices.Sort(ids)
 	for _, id := range ids {
 		shown := boundedID(id)
-		row := out.withoutOwn(rows[id], own, scope.ConnectionID, shown)
+		row := out.withoutOwn(own.answeredFor(id, rows[id]), own, scope.ConnectionID, shown)
 		former := slices.Contains(claimed, id)
 		// An allowance lifts the block of an id that matches nothing, and of a former id blocked when it was given.
 		blocks := row.Access == actions.AccessBlocked &&
@@ -159,7 +159,7 @@ func (c *Config) connectionView(scope Scope, connectionName string, name func(pl
 		EffectiveAccess: c.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: c.effectivePreset(scope),
 		InheritedFrom: []string{}, InheritedReason: "", BlockAlsoBlocks: []string{},
 		BlockedFrom: "", NoneFrom: "", BlockedFromClaimed: false, NoneFromClaimed: false, ReasonsTold: false,
-		InheritedNone: false, AnyTool: false, DefaultPreset: c.Global.Preset, ServerOff: !c.Enabled, PluginOff: !c.PluginOn(scope.PluginID),
+		InheritedNone: false, AnyTool: false, ServerOff: !c.Enabled, PluginOff: !c.PluginOn(scope.PluginID),
 		InheritedBlockedBy: []string{}, InheritedUnmatched: []string{}, BlockSavedFor: []string{}, NoneSavedFor: []string{}, Gone: false,
 	}
 	if scope.OwnerID != "" {
@@ -177,7 +177,7 @@ func (c *Config) unread(pluginID, connectionID string) bool {
 // anyTool says whether some tool of the catalog is turned on for the connection of scope, whatever its access.
 func (c *Config) anyTool(scope Scope, catalog []ToolInfo) bool {
 	return slices.ContainsFunc(catalog, func(t ToolInfo) bool {
-		return t.PluginID == scope.PluginID && t.Scope == ScopeConnection && t.ConnectionOwner == "" && c.toolAllowed(t) &&
+		return t.PluginID == scope.PluginID && t.Scope == ScopeConnection && t.ConnectionOwner == scope.OwnerID && c.toolAllowed(t) &&
 			c.enabledIn(scope, t.agentPolicy(), c.globalScope(t), c.presetToolsOf(t), true)
 	})
 }
@@ -297,6 +297,7 @@ func (s *ServiceWrapper) RemoveConnectionRule(ctx context.Context, pluginID, con
 		}
 		rule := before.scopedPolicy(scope)
 		delete(next.Connections[pluginID], connectionID)
+		next.forgetNoneAnswered(pluginID, connectionID)
 		if rule.Access == actions.AccessBlocked {
 			next.forgetAllowedOver(pluginID, connectionID)
 		}

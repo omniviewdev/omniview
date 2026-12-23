@@ -18,6 +18,7 @@ function host(rows: readonly AgentAccessRow[]) {
     setAccess: vi.fn<AgentAccessClient['setAccess']>(async () => undefined),
     remove: vi.fn<AgentAccessClient['remove']>(async () => undefined),
     usePreset: vi.fn<AgentAccessClient['usePreset']>(async () => undefined),
+    liftNone: vi.fn<AgentAccessClient['liftNone']>(async () => undefined),
     onChanged: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -254,20 +255,34 @@ describe('Agent access', () => {
     expect(within(rowOf('East')).getByText('Preset None: agents get only the tools you turned on.')).toBeInTheDocument();
   });
 
-  it('lifts a None that the app saved, naming the default where the empty preset would leave it', async () => {
+  it('asks the host to lift a None that the app saved, and writes no preset name itself', async () => {
     const none = agentRow({ preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: 'east-context', noneFromClaimed: true, inheritedNone: true });
-    const gone = agentRow({ connectionID: 'west', connectionName: 'West', preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: 'west-context' });
-    const made = await page([none, gone]);
-    const use = async (name: string) => {
-      await act(async () => {
-        fireEvent.click(within(rowOf(name)).getByRole('button', { name: 'Use the default again' }));
-      });
-    };
+    const made = await page([none]);
 
-    await use('Acme · East');
-    await use('Acme · West');
+    await act(async () => {
+      fireEvent.click(within(rowOf('Acme · East')).getByRole('button', { name: 'Use the default again' }));
+    });
 
-    expect(made.client.usePreset.mock.calls).toEqual([[none, 'read-only'], [gone, '']]);
+    expect(made.client.liftNone).toHaveBeenCalledWith(none);
+    expect(made.client.usePreset).not.toHaveBeenCalled();
+  });
+
+  it('says that agents get no tools only to a window that is told the reasons', async () => {
+    await page([agentRow({ preset: 'none', effectivePreset: 'none', anyTool: false, reasonsTold: false })]);
+
+    expect(screen.queryByText('Agents get no tools on it.')).toBeNull();
+    expect(within(rowOf('East')).getByText('Preset: None.')).toBeInTheDocument();
+  });
+
+  it('gives the reason of a question that was not answered by the person’s no', async () => {
+    const made = await page([INHERITED]);
+    made.client.setAccess.mockRejectedValue(new Error('mcp relay settings approval timeout'));
+
+    await press('Acme · East', 'Allowed');
+
+    await waitFor(() => {
+      expect(within(rowOf('Acme · East')).getByText('Couldn’t change access: mcp relay settings approval timeout')).toBeInTheDocument();
+    });
   });
 
   it('offers no preset control where the None is the person’s own', async () => {
@@ -395,6 +410,51 @@ describe('Agent access', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter connections' }), { target: { value: 'cluster-19' } });
 
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('says where the filter matches no connection', async () => {
+    await page(Array.from({ length: 20 }, (_, at) => agentRow({ connectionID: `c${at}`, connectionName: `cluster-${at}` })));
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter connections' }), { target: { value: 'nothing' } });
+
+    expect(screen.getByText('No connection matches.')).toBeInTheDocument();
+  });
+
+  it('names the id in the control of each of two connections of one name', async () => {
+    await page([agentRow({ connectionID: 'a1', connectionName: 'prod' }), agentRow({ connectionID: 'b2', connectionName: 'prod' })]);
+
+    expect(screen.getByRole('radiogroup', { name: 'prod (a1)' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'prod (b2)' })).toBeInTheDocument();
+  });
+
+  it('leaves a None with some tool on among the other connections', async () => {
+    await page([agentRow({ preset: 'none', effectivePreset: 'none', anyTool: true, noneFrom: 'east-context' })]);
+
+    expect(screen.queryByRole('heading', { name: /Closed to Agents/ })).toBeNull();
+    expect(rowOf('East')).toBeInTheDocument();
+  });
+
+  it('keeps the focus on the rule whose removal was refused, also where a click does not focus its button', async () => {
+    const gone = agentRow({ connectionID: 'old', connectionName: 'old', access: 'blocked', effectiveAccess: false, gone: true });
+    const made = await page([agentRow(), gone]);
+    made.client.remove.mockRejectedValue(new Error('mcp relay settings approval denied'));
+
+    // As WebKit does: the click leaves the focus on the page's body.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the rule of Acme · old' }));
+    });
+
+    expect(screen.getByRole('button', { name: 'Remove the rule of Acme · old' })).toHaveFocus();
+  });
+
+  it('forgets the focus it kept once the answer is on the page, so that a later read pulls none', async () => {
+    const made = await page([agentRow()]);
+    await press('East', 'Allowed');
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    await made.change([agentRow()]);
+
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('offers no filter below twenty', async () => {

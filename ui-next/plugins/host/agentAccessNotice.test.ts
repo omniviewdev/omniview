@@ -53,20 +53,34 @@ describe('the notice that saved rules refuse agents', () => {
 
     expect(made.shown()).toHaveLength(1);
     expect(made.latest()).toMatchObject({ title: 'Agents are blocked from 2 connections', severity: 'warning', initiator: 'system' });
-    expect(made.latest()?.text).toBe('prod and staging were blocked before their ids changed.');
+    expect(made.latest()?.text).toBe('“prod” and “staging” were blocked before their ids changed.');
     made.notices.store.run(made.latest()?.id ?? '', 'agent-access');
     expect(made.opened).toEqual(['/settings?category=agentAccess']);
   });
 
   it('says one as one, and many by two names and a count', async () => {
-    expect((await watch([staging])).latest()?.text).toBe('staging was blocked before its id changed.');
-    expect((await watch([prod, staging, none])).latest()?.text).toBe('prod, staging and 1 more were blocked before their ids changed.');
+    expect((await watch([staging])).latest()?.text).toBe('“staging” was blocked before its id changed.');
+    expect((await watch([prod, staging, agentRow({ connectionID: 'w', connectionName: 'west', effectiveAccess: false, inheritedBlockedBy: ['x'] })])).latest()?.text)
+      .toBe('“prod”, “staging” and 1 more were blocked before their ids changed.');
+  });
+
+  it('says kept out, not blocked, where a None is among them', async () => {
+    const made = await watch([prod, none]);
+
+    expect(made.latest()?.title).toBe('Agents are kept out of 2 connections');
+    expect(made.latest()?.text).toBe('“prod” and “north” were closed to agents before their ids changed.');
+  });
+
+  it('quotes a name, cuts a long one, and drops control and direction characters', async () => {
+    const made = await watch([{ ...staging, connectionName: `a\u202Eb\u0007c\n${'x'.repeat(100)}` }]);
+
+    expect(made.latest()?.text).toBe(`“abc${'x'.repeat(37)}…” was blocked before its id changed.`);
   });
 
   it('does not say that an id changed of a rule that matches no connection', async () => {
     const made = await watch([agentRow({ connectionName: 'mine', effectiveAccess: false, inheritedFrom: ['x'], inheritedBlockedBy: ['x'], inheritedUnmatched: ['x'] })]);
 
-    expect(made.latest()?.text).toBe('mine is blocked by a saved rule.');
+    expect(made.latest()?.text).toBe('“mine” is blocked by a saved rule.');
   });
 
   it('is not shown for the person’s own block, the default, a global None, a None with tools turned on, or a gone connection', async () => {
@@ -95,13 +109,51 @@ describe('the notice that saved rules refuse agents', () => {
     expect(made.latest()?.title).toBe('Agents are blocked from 2 connections');
   });
 
-  it('is not said again for connections it has named', async () => {
+  it('is not said again for connections it has named, once the person has closed it', async () => {
     const made = await watch([prod, staging]);
+    made.notices.store.dismiss(made.latest()?.id ?? '');
 
     await made.set([prod]);
     await made.set([prod, staging]);
 
     expect(made.shown()).toHaveLength(1);
+  });
+
+  it('follows in its count and names when one of two is settled while it is open', async () => {
+    const made = await watch([prod, staging]);
+    const first = made.latest()?.id ?? '';
+
+    await made.set([staging]);
+
+    expect(made.latest()).toMatchObject({ title: 'Agents are blocked from 1 connection', text: '“staging” was blocked before its id changed.' });
+    expect(made.notices.store.dismiss(first)).toBe(false);
+  });
+
+  it('is taken away when nothing is refused any more', async () => {
+    const made = await watch([prod]);
+    const first = made.latest()?.id ?? '';
+
+    await made.set([agentRow()]);
+
+    expect(made.notices.store.dismiss(first)).toBe(false);
+    expect(made.shown()).toHaveLength(1);
+  });
+
+  it('is not shown while the agent server is off, and is taken away when it goes off', async () => {
+    const off = { ...prod, serverOff: true };
+    expect((await watch([off])).shown()).toEqual([]);
+
+    const made = await watch([prod]);
+    const first = made.latest()?.id ?? '';
+    await made.set([off]);
+
+    expect(made.notices.store.dismiss(first)).toBe(false);
+  });
+
+  it('does not count a None that only a rule of an id matching no connection keeps', async () => {
+    const made = await watch([agentRow({ effectivePreset: 'none', anyTool: false, inheritedNone: true, inheritedFrom: ['x'], inheritedUnmatched: ['x'] })]);
+
+    expect(made.shown()).toEqual([]);
   });
 
   it('speaks of the latest read only', async () => {

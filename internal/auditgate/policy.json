@@ -421,6 +421,7 @@
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.DeleteUserPreset", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.GetConfig", "decision": "deny", "reason": "the MCP relay surface is denied as a whole: its token and policy live behind it"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.GetStatus", "decision": "deny", "reason": "the MCP relay surface is denied as a whole: its token and policy live behind it"},
+    {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.LiftInheritedNone", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.ListConnectionPolicies", "decision": "deny", "reason": "the MCP relay surface is denied as a whole: its token and policy live behind it"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.ListPresets", "decision": "deny", "reason": "the MCP relay surface is denied as a whole: its token and policy live behind it"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.ListTools", "decision": "deny", "reason": "the MCP relay surface is denied as a whole: its token and policy live behind it"},

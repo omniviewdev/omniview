@@ -9,26 +9,40 @@ import { AGENT_ACCESS_SETTINGS_TARGET } from '../../shell/settings/model/target'
 const ofOwnID = (row: AgentAccessRow): boolean =>
   row.blockedFromClaimed || row.noneFromClaimed || (row.inheritedBlockedBy.length > 0 && row.inheritedUnmatched.length === 0);
 
+/** How much of a connection's name the notice shows. */
+const NAME_LENGTH = 40;
+
+/** A plugin's own text, quoted so that it does not read as the host's words: short, and without control and direction characters. */
+function quoted(name: string): string {
+  const plain = Array.from(name.replace(/[\p{Cc}\p{Cf}]/gu, ''));
+  return `“${plain.length > NAME_LENGTH ? `${plain.slice(0, NAME_LENGTH).join('')}…` : plain.join('')}”`;
+}
+
+/** Whether a connection that is open is among them: it is refused its tools, and is not blocked. */
+const someOpen = (rows: readonly AgentAccessRow[]): boolean => rows.some((row) => row.effectiveAccess);
+
 function detailOf(rows: readonly AgentAccessRow[]): string {
-  const [first = '', second = ''] = rows.map((row) => row.connectionName);
+  const [first = '', second = ''] = rows.map((row) => quoted(row.connectionName));
   const one = rows.length === 1;
   const names = one ? first : rows.length === 2 ? `${first} and ${second}` : `${first}, ${second} and ${rows.length - 2} more`;
+  const closed = someOpen(rows) ? 'closed to agents' : 'blocked';
   if (!rows.every(ofOwnID)) {
-    return `${names} ${one ? 'is' : 'are'} blocked by ${one ? 'a saved rule' : 'saved rules'}.`;
+    return `${names} ${one ? 'is' : 'are'} ${closed} by ${one ? 'a saved rule' : 'saved rules'}.`;
   }
 
-  return `${names} ${one ? 'was' : 'were'} blocked before ${one ? 'its id' : 'their ids'} changed.`;
+  return `${names} ${one ? 'was' : 'were'} ${closed} before ${one ? 'its id' : 'their ids'} changed.`;
 }
 
 export const AGENT_ACCESS_NOTICE = {
   settings: 'Agent access',
   key: 'agent-access/refused',
-  title: (count: number): string => `Agents are blocked from ${count} ${count === 1 ? 'connection' : 'connections'}`,
+  title: (rows: readonly AgentAccessRow[]): string =>
+    `Agents are ${someOpen(rows) ? 'kept out of' : 'blocked from'} ${rows.length} ${rows.length === 1 ? 'connection' : 'connections'}`,
 } as const;
 
 /**
- * Tells the window which connections are refused, and tells it again only for one it has not named (plugins list late); takes
- * the notice away when none is refused any more. Answers what ends the watch.
+ * Tells the window which connections are refused. It tells it anew for one it has not named (plugins list late), and, while the
+ * notice is still open, when one is settled; it takes the notice away when none is refused. Answers what ends the watch.
  */
 export function watchAgentAccessNotice(
   client: Pick<AgentAccessClient, 'list' | 'onChanged'>,
@@ -39,30 +53,43 @@ export function watchAgentAccessNotice(
   let reads = 0;
   const named = new Set<string>();
   let shown: { readonly dismiss: () => boolean } | undefined;
+  let saying = '';
+  let tellings = 0;
   const say = (rows: readonly AgentAccessRow[]): void => {
     if (rows.length === 0) {
       shown?.dismiss();
       shown = undefined;
+      saying = '';
       return;
     }
 
     const keys = rows.map((row) => `${row.pluginID}/${row.connectionID}`);
-    if (keys.every((key) => named.has(key))) {
+    const all = keys.join('\n');
+    if (all === saying) {
       return;
     }
 
-    for (const key of keys) {
+    saying = all;
+    const unnamed = keys.filter((key) => !named.has(key));
+    // What it takes away was still open: of one the person closed, or that is gone, only a connection it has not named is news.
+    const open = shown?.dismiss() ?? false;
+    shown = undefined;
+    if (unnamed.length === 0 && !open) {
+      return;
+    }
+
+    for (const key of unnamed) {
       named.add(key);
     }
 
-    shown?.dismiss();
+    tellings += 1;
     shown = notices.notify({
-      title: AGENT_ACCESS_NOTICE.title(rows.length),
+      title: AGENT_ACCESS_NOTICE.title(rows),
       detail: detailOf(rows),
       severity: 'warning',
       initiator: 'system',
       // A key of its own for each telling: a record that folds keeps the title it had.
-      key: `${AGENT_ACCESS_NOTICE.key}/${named.size}`,
+      key: `${AGENT_ACCESS_NOTICE.key}/${tellings}`,
       actions: [
         {
           id: 'agent-access',
@@ -82,7 +109,8 @@ export function watchAgentAccessNotice(
       (rows) => {
         // Only the latest read speaks.
         if (!done && read === reads) {
-          say(rows.filter(refusedByRule));
+          // While the server is off no agent reaches anything: there is nothing of a rule to say.
+          say(rows.filter((row) => !row.serverOff && refusedByRule(row)));
         }
       },
       // A list that cannot be read says nothing: the page says it when it is opened.

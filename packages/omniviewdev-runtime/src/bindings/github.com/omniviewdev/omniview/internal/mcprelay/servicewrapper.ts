@@ -54,6 +54,14 @@ export function GetStatus(): $CancellablePromise<$models.Status> {
 }
 
 /**
+ * LiftInheritedNone takes away the preset none that a connection inherits from an earlier id, or that the app saved on it
+ * for one, and leaves everything else as it is (AnswerInheritedNone). It can give agents more, so the person is asked.
+ */
+export function LiftInheritedNone(pluginID: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(646068739, pluginID, connectionID);
+}
+
+/**
  * ListConnectionPolicies joins every known connection with its policy: the plugins' own connections, and every connection that a
  * plugin may be granted of another plugin's (the host's one inventory of loans), whether or not a tool of the plugin can run on it
  * yet, so that a person can make the first grant. A borrowed row names its owner and is decided for it.

@@ -105,8 +105,9 @@ func (c *Config) anyInherited(scope Scope, match func(ConnectionPolicy) bool) bo
 	if scope.OwnerID != "" {
 		return false
 	}
+	own := c.Connections[scope.PluginID][scope.ConnectionID]
 	for id, row := range c.Connections[scope.PluginID] {
-		if c.ids.standsFor(scope.PluginID, id, scope.ConnectionID) && match(row) {
+		if c.ids.standsFor(scope.PluginID, id, scope.ConnectionID) && match(own.answeredFor(id, row)) {
 			return true
 		}
 	}
@@ -218,7 +219,7 @@ func (c *Config) closedUnder(scope Scope, put func(Scope, ConnectionPolicy)) {
 func (c *Config) closedByInheritance(scope Scope) (ConnectionPolicy, bool) {
 	own, changed := c.connectionRow(scope), false
 	for _, old := range c.ids[scope.PluginID][scope.ConnectionID].former {
-		row := c.Connections[scope.PluginID][old]
+		row := own.answeredFor(old, c.Connections[scope.PluginID][old])
 		later := own.Access == actions.AccessAllowed && !slices.Contains(own.AllowedOver, old)
 		if row.Access == actions.AccessBlocked && (own.Access == actions.AccessInherit || later) {
 			own.block(old)

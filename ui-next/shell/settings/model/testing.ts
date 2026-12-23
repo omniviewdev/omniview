@@ -149,7 +149,7 @@ export const KEYMAP = category('keymap', 'Keymap', '', 'LuKeyboard', [
 export function agentRow(overrides: Partial<AgentAccessRow> = {}): AgentAccessRow {
   return {
     pluginID: 'acme', pluginName: 'Acme', ownerID: '', ownerName: '', connectionID: 'east', connectionName: 'East', access: '', effectiveAccess: true, preset: '', effectivePreset: 'read-only',
-    inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [], inheritedUnmatched: [], blockAlsoBlocks: [], blockSavedFor: [], noneSavedFor: [], blockedFrom: '', noneFrom: '', blockedFromClaimed: false, noneFromClaimed: false, reasonsTold: true, gone: false, inheritedNone: false, anyTool: true, defaultPreset: 'read-only', serverOff: false, pluginOff: false,
+    inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [], inheritedUnmatched: [], blockAlsoBlocks: [], blockSavedFor: [], noneSavedFor: [], blockedFrom: '', noneFrom: '', blockedFromClaimed: false, noneFromClaimed: false, reasonsTold: true, gone: false, inheritedNone: false, anyTool: true, serverOff: false, pluginOff: false,
     ...overrides,
   };
 }

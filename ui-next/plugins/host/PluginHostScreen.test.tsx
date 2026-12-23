@@ -6,6 +6,7 @@ import type { TerminalsOptions } from '../../shell';
 import type { TerminalChannels } from '../../shell/panel/terminal/channel';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals } from '../../shell/panel/terminal/localShell';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
+import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { category, setting } from '../../shell/settings/model/testing';
 import type { ExtensionAuthority, ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -22,7 +23,7 @@ import type { WindowScopes } from './windowScopes';
 type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
 
 /** What the host is given, as far as these tests read it. */
-type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined; readonly rail?: RailControls | undefined };
+type Given = { readonly agentAccess?: unknown; readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined; readonly rail?: RailControls | undefined };
 
 const world = vi.hoisted(() => {
   const inventory: Inventory = { plugins: [], state: 'ready', retry: () => undefined };
@@ -186,6 +187,14 @@ function reconnect() {
     listener();
   }
 }
+
+it('gives the window the host’s policy for agents, from which it says what saved rules refuse', async () => {
+  render(<PluginHostScreen />);
+  await waitFor(() => {
+    expect(drawn()).toBeDefined();
+  });
+  expect(drawn()?.agentAccess).toBe(hostAgentAccess);
+});
 
 it('draws the shell while background resource inventory cannot answer', async () => {
   world.attachInventory.mockReturnValue(new Promise<never>(() => undefined));

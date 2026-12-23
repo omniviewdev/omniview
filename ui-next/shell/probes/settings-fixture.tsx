@@ -212,6 +212,7 @@ const agents: AgentAccessClient = {
     held = held.filter((other) => other.connectionID !== row.connectionID);
   },
   usePreset: async () => undefined,
+  liftNone: async () => undefined,
   onChanged: () => () => undefined,
 };
 const slots = createHostSlots(views, agents);

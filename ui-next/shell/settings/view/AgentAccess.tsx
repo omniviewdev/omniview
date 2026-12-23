@@ -21,8 +21,8 @@ type Listed =
   | { readonly phase: 'failed' }
   | { readonly phase: 'ready'; readonly rows: readonly AgentAccessRow[]; readonly stale: boolean };
 
-/** A choice on a connection: the access, or the preset. */
-type Choice = { readonly access: string } | { readonly preset: string };
+/** A choice on a connection: the access, keeping the preset None, or lifting it. */
+type Choice = { readonly access: string } | { readonly none: 'keep' | 'lift' };
 
 /** From how many connections a filter is offered. */
 const FILTER_FROM = 20;
@@ -34,7 +34,7 @@ const keyOf = (row: AgentAccessRow): string => `${row.pluginID}\u0000${row.owner
 /** What the page says of a change the host did not save: the person's own no needs no reason. */
 function failureText(failed: string, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return message.includes('settings approval') ? 'Not changed.' : `${failed}: ${message}`;
+  return message.endsWith('settings approval denied') ? 'Not changed.' : `${failed}: ${message}`;
 }
 
 function Sentences({ notes }: { readonly notes: readonly Note[] }) {
@@ -53,8 +53,6 @@ function SavedByApp({ row, waiting, onChoose }: { readonly row: AgentAccessRow; 
   const blocked = row.access === 'blocked' && row.blockedFrom !== '';
   const none = row.preset === 'none' && row.noneFrom !== '';
   const again = row.access === 'allowed' && row.inheritedBlockedBy.length > 0;
-  // The empty preset leaves an inherited None in place, so the default is named there; a default of None lifts nothing.
-  const lift = none && !(row.inheritedNone && row.defaultPreset === 'none');
   const button = (label: string, choice: Choice) => (
     <Button size="row" disabledReason={waiting ? WAITING : undefined} onClick={() => {
       onChoose(choice);
@@ -68,8 +66,8 @@ function SavedByApp({ row, waiting, onChoose }: { readonly row: AgentAccessRow; 
     <span className={styles.actions}>
       {again ? button('Allow again', { access: 'allowed' }) : null}
       {blocked ? button('Keep blocked', { access: 'blocked' }) : null}
-      {lift ? button('Use the default again', { preset: row.inheritedNone ? row.defaultPreset : '' }) : null}
-      {none && !row.anyTool ? button('Keep no tools', { preset: 'none' }) : null}
+      {none ? button('Use the default again', { none: 'lift' }) : null}
+      {none && !row.anyTool ? button('Keep no tools', { none: 'keep' }) : null}
     </span>
   );
 }
@@ -82,16 +80,19 @@ function Connection({ row, title, twin, waiting, failure, onChoose }: {
   readonly failure: string | undefined;
   readonly onChoose: (choice: Choice) => void;
 }) {
+  // Two of one name are told apart by their ids, also by who hears the names alone.
+  const named = twin ? `${title} (${row.connectionID})` : title;
   return (
-    <li aria-label={twin ? `${title} (${row.connectionID})` : title} className={styles.connection} data-row={keyOf(row)}>
+    <li aria-label={named} className={styles.connection} data-row={keyOf(row)}>
+      {/* The row's label is the control's name. */}
       <SettingsRow
-        label={title}
+        label={named}
         help={stateOf(row)}
         disabledReason={waiting ? WAITING : undefined}
         message={failure === undefined ? undefined : { kind: 'error', text: failure }}
       >
         <SegmentedControl
-          label={`Agent access for ${title}`}
+          label={`Agent access for ${named}`}
           value={row.access === '' ? 'default' : row.access}
           options={[
             // A borrowed connection is reached only on an explicit allowance under its owner: it has no default to inherit.
@@ -134,7 +135,7 @@ function GoneRules({ level, rules, restricting, waiting, failures, onRemove }: {
           const from = rule.blockedFrom || rule.noneFrom;
           const failure = failures.get(keyOf(rule));
           return (
-            <li key={keyOf(rule)} className={styles.gone}>
+            <li key={keyOf(rule)} className={styles.gone} data-row={keyOf(rule)}>
               <Text variant="body">{shownName}: {saved}</Text>
               {from === '' ? null : <span className={styles.note}>(saved by the app because of <code className={styles.id}>{from}</code>)</span>}
               <IconButton icon="trash" label={`Remove the rule of ${name}`} disabledReason={waiting.has(keyOf(rule)) ? WAITING : undefined} onClick={() => {
@@ -270,7 +271,15 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
       waiting={waiting.has(keyOf(row))}
       failure={failures.get(keyOf(row))}
       onChoose={(choice) => {
-        void change(row, async () => ('access' in choice ? client.setAccess(row, choice.access) : client.usePreset(row, choice.preset)), 'Couldn’t change access');
+        const send = async (): Promise<void> => {
+          if ('access' in choice) {
+            return client.setAccess(row, choice.access);
+          }
+
+          return choice.none === 'lift' ? client.liftNone(row) : client.usePreset(row, 'none');
+        };
+
+        void change(row, send, 'Couldn’t change access');
       }}
     />
   );
@@ -282,6 +291,7 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
         {off.map(([pluginID, pluginName]) => <Text key={pluginID} as="p">{`Agents are switched off for ${pluginName}.`}</Text>)}
         {all.length < FILTER_FROM ? null : <SearchField label="Filter connections" value={filter} onValueChange={setFilter} />}
         {all.length === 0 ? <Text as="p" tone="muted">No connections yet.</Text> : null}
+        {all.length > 0 && rows.length === 0 ? <Text as="p" tone="muted">No connection matches.</Text> : null}
         {closed.length === 0 ? null : (
           <GroupHeader title="Closed to Agents" level={heading}>
             <ul className={styles.list}>{closed.map((row) => connection(row, `${row.pluginName} · ${titleOf(row)}`))}</ul>

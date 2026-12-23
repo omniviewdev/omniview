@@ -32,10 +32,9 @@ export type AgentAccessRow = {
   readonly noneFromClaimed: boolean;
   /** Whether this window is told the reasons at all (the host tells the person's own window only): without it an empty one means nothing. */
   readonly reasonsTold: boolean;
-  /** Whether a saved rule of another id keeps the preset None, and whether agents get some tool on the connection all the same; the default preset, named to replace a None that the empty preset leaves. */
+  /** Whether a saved rule of another id keeps the preset None, and whether agents get some tool on the connection all the same. */
   readonly inheritedNone: boolean;
   readonly anyTool: boolean;
-  readonly defaultPreset: string;
   /** No agent reaches any connection while the server is off, or one of this plugin while the plugin is off for agents. */
   readonly serverOff: boolean;
   readonly pluginOff: boolean;
@@ -49,6 +48,8 @@ export type AgentAccessClient = {
   readonly setAccess: (row: AgentAccessRow, access: string) => Promise<void>;
   /** Sets the preset of the connection (`''`: the default), after the host has asked where that opens more. */
   readonly usePreset: (row: AgentAccessRow, preset: string) => Promise<void>;
+  /** Lifts the None that the connection has from an earlier id, and nothing else, after the host has asked. */
+  readonly liftNone: (row: AgentAccessRow) => Promise<void>;
   /** Removes the saved rule of a gone connection, after the host has asked. */
   readonly remove: (row: AgentAccessRow) => Promise<void>;
   /** Calls `listener` whenever the host says its policy or its connections changed. Answers the function that stops it. */
@@ -132,7 +133,12 @@ export function stateOf(row: AgentAccessRow): string {
     return 'Agents may use it.';
   }
 
-  return row.anyTool ? 'Preset None: agents get only the tools you turned on.' : 'Agents get no tools on it.';
+  if (row.anyTool) {
+    return 'Preset None: agents get only the tools you turned on.';
+  }
+
+  // Only a window that is told the reasons is told which tools are left.
+  return row.reasonsTold ? 'Agents get no tools on it.' : 'Preset: None.';
 }
 
 /** Whether a rule saved under another id keeps agents out of the connection, or keeps every tool from them. */
@@ -146,8 +152,9 @@ export function refusedByRule(row: AgentAccessRow): boolean {
     return true;
   }
 
-  // A None of a rule, not the global one, that leaves no tool.
-  return row.effectivePreset === 'none' && !row.anyTool && (row.noneFrom !== '' || (row.preset === '' && row.inheritedNone));
+  // A None of a rule, not the global one, that leaves no tool. One that a rule of an id matching no connection may keep is not
+  // counted: it stands against every connection of the plugin, and is that rule's to answer, under the removed connections.
+  return row.effectivePreset === 'none' && !row.anyTool && (row.noneFrom !== '' || (row.preset === '' && row.inheritedNone && row.inheritedUnmatched.length === 0));
 }
 
 /** Whether a choice saved on the connection, or a rule of another id, keeps agents out of it: these are shown first. The default is not one. */
@@ -156,7 +163,7 @@ export function blockedByChoice(row: AgentAccessRow): boolean {
     return false;
   }
 
-  return (!row.effectiveAccess && (row.access === 'blocked' || row.inheritedBlockedBy.length > 0)) || (row.preset === 'none' && row.noneFrom !== '');
+  return (!row.effectiveAccess && (row.access === 'blocked' || row.inheritedBlockedBy.length > 0)) || (row.preset === 'none' && row.noneFrom !== '' && !row.anyTool);
 }
 
 /** Whether another connection of the plugin reads as the same name. */
