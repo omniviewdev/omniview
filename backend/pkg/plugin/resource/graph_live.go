@@ -342,7 +342,7 @@ func (w *liveWalk) compile(ctx context.Context) error {
 	if _, reads := w.readers[w.root.Address.Type]; !reads && slices.ContainsFunc(w.catalog.Types, func(t resourcev2.ResourceType) bool {
 		return t.Type == w.root.Address.Type && len(t.Links) > 0
 	}) {
-		return resourcev2.NewError("UNSUPPORTED", "This type declares links but is not part of the graph.")
+		return graphquery.ReadOutsideGraph.Wrap(resourcev2.NewError("UNSUPPORTED", "This type declares links but is not part of the graph."))
 	}
 	// Only the neighbourhood, and a linked read that follows links, contribute keys to a join. A read of declared relationships
 	// needs neither key readers nor access to the key used for sensitive kinds.

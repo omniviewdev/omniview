@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { causeName } from '../../../graph/words';
 import { activity, type ActivityHandle } from '../../../shell/activity';
 import type { RelationshipsState } from './read';
+import { OUTSIDE } from './words';
 
 /** Observe the existing bindings. Never acquire graph demand for the sake of the indicator. */
 export function useRelationshipActivity(result: RelationshipsState, bound: boolean, state: DataState, data: GraphNeighbourhood | undefined) {
@@ -13,10 +14,14 @@ export function useRelationshipActivity(result: RelationshipsState, bound: boole
   const pending = result.kind === 'loading' || (result.kind === 'failed' && result.busy);
   const failure = result.kind === 'failed' ? [result.problem.code, result.problem.reason].filter(Boolean).join(' · ') : undefined;
   const missing = result.kind === 'missing';
+  const outside = result.kind === 'outside';
   const readKey = bound && /\/[0-9a-f]{64}$/.test(state.source.key) ? state.source.key.slice(-12) : undefined;
   useEffect(() => {
     if (paused || missing) {
       read.current?.finish('cancelled');
+      read.current = undefined;
+    } else if (outside) {
+      read.current?.finish('done', OUTSIDE.activity);
       read.current = undefined;
     } else if (pending) {
       read.current ??= activity.start('Reading relationships');
@@ -32,7 +37,7 @@ export function useRelationshipActivity(result: RelationshipsState, bound: boole
       read.current.finish('done', `${data.nodes.length} nodes · ${data.edges.length} edges · ${coverage}`);
       read.current = undefined;
     }
-  }, [paused, missing, pending, stage, failure, bound, data, state.coverage, readKey]);
+  }, [paused, missing, outside, pending, stage, failure, bound, data, state.coverage, readKey]);
 
   useEffect(() => () => {
     read.current?.finish('cancelled');

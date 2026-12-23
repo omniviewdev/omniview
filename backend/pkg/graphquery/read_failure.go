@@ -19,6 +19,8 @@ const (
 	ReadPopulationChanged    ReadReason = "population_changed"
 	ReadTimeout              ReadReason = "read_timeout"
 	ReadBusy                 ReadReason = "read_busy"
+	// ReadOutsideGraph is not a step that failed: the kind has nothing a live walk reads.
+	ReadOutsideGraph ReadReason = "outside_graph"
 )
 
 // Details gives the diagnostic stage and the sentence a window may show, never provider text.
@@ -49,6 +51,8 @@ func (r ReadReason) Details() (string, string) {
 		return "query", "The graph read timed out. Retry when the connection is responsive."
 	case ReadBusy:
 		return "admission", "Too many graph requests are running. Retry in a moment."
+	case ReadOutsideGraph:
+		return "live_declarations", "Omniview reads no relationships for this kind."
 	default:
 		return "", ""
 	}

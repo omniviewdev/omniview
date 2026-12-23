@@ -87,7 +87,7 @@ func StateOfGraph(key Key, o GraphObservation) DataState {
 		if o.Reason == graphquery.ReadBusy {
 			s.Error.Class = apperror.ClassBusy
 		}
-		if s.Phase == PhaseUnavailable || s.Error.Class == apperror.ClassBusy {
+		if s.Phase == PhaseUnavailable || s.Error.Class == apperror.ClassBusy || o.Reason == graphquery.ReadOutsideGraph {
 			if _, message := o.Reason.Details(); message != "" {
 				s.Error.Reason, s.Error.Message = string(o.Reason), message
 			}

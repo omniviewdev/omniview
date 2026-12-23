@@ -202,6 +202,12 @@ const HINTS: Readonly<Record<string, string>> = {
   RESOURCE_LIMIT: 'The graph read reached a resource limit.',
 };
 
+/** A kind that the hub reads no relationships for. It does not say that there are none: what another object holds about this one was not read. */
+export const OUTSIDE = {
+  section: 'Omniview reads no relationships for this kind.',
+  activity: 'No relationships are read for this kind',
+};
+
 export const FAILED = {
   title: 'Couldn’t read relationships',
   message: (code: string, detail: string, reason?: string): string => {
