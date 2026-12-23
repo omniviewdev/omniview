@@ -24,7 +24,9 @@ Every check names a fixture for each of `fires`, `clears` and `unknown` under `t
 
 ## What the host runs today
 
-An installed plugin's checks may use its subject's facts alone. The host's reader refuses a whole pack file when any check in it declares `needs` or `clock`, so the other checks of the file are not loaded either. The SDK's sample pack uses both: keep such checks out of the pack you ship.
+An installed plugin's checks may read their subject's facts, its body (`needs: [body]`) and the clock (`clock`). A body is read without its sensitive values, and only under a schema the host can tell them from. A type that withholds label values has no body.
+
+A pack runs on its own plugin's connections only, and each check on those whose provider is its `target.provider`. A check that targets a provider no connection of the plugin serves, such as another plugin's, never runs: the host warns of it in its log once a connection is read, and lists the check with the refusal `provider`.
 
 The engine also refuses a check that declares a binding (`bind`), until it can compute that kind. That refuses the one check, not its pack. `checktest` runs one with the values its fixture gives.
 
@@ -34,3 +36,12 @@ These rules hold once the host computes `metric` bindings.
 
 - The host reads a window at whole steps that are multiples of the signal's `MinInterval`, ending at the newest step that is over. A grid may overrun the window by under one step: `avg` over `6m` of a signal that is read every 5 minutes reads 10 minutes.
 - A window shorter than the signal's `MinInterval` is `unsupported`.
+
+## Event bindings
+
+These rules hold once the host computes `events` bindings.
+
+- An event is seen by a check of the object that it is about, and of no other: an event about an object that another one owns is not seen by a check of the owner. An event that names no incarnation is matched by the object's address. One from before the object was made is left out, where the source of the object says when it was made.
+- `count` is the source's total of how often the event has happened, which is not how often it happened inside the `window`. An event whose source gives no count has a `count` of 1.
+- The events of the last hour are kept, up to 10,000 events or 16 MiB of them for a connection, past which the oldest are dropped and a list whose `window` reaches them is unknown. A list is unknown, never empty, while the host cannot say that it is following every part of the source, and when more than 256 events match.
+- Some sources record a repeated event again only every 30 minutes, so a check with a shorter `window` clears and fires again while the problem lasts. Where the object has a fact that says the same, such as its phase, use the fact.

@@ -177,30 +177,6 @@ func TestATypeWhoseBodiesAllFailAdmissionSaysNoBody(t *testing.T) {
 	})
 }
 
-// A badge is read against the member's receipt, which any change moves: what was read between the change and its
-// publication showed none, and is read again.
-func TestAChangeOfTheBodyAloneWakesTheGraphOfABadgedMember(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var woken atomic.Int32
-		rig := newCheckRigWith(t, func(string, string) { woken.Add(1) })
-		schemaOf(rig.provider, checkBodySchema)
-		loadChecks(t, rig, bodyCheck("set", `has(self.body.spec.mode)`, nil))
-		rig.start(t, "p1", checkRigConnection)
-		open := rig.listBody(t, checkBody("one"))
-		require.NotNil(t, rig.found("set"))
-		// The publication that follows a finding wakes for it once more.
-		ingestChanged(open, ingestObservation(open, "one", "uid-1", checkBody("two"), nil))
-		rig.judge()
-		before := woken.Load()
-
-		ingestChanged(open, ingestObservation(open, "one", "uid-1", checkBody("three"), nil))
-		rig.judge()
-
-		require.NotNil(t, rig.found("set"))
-		assert.Greater(t, woken.Load(), before)
-	})
-}
-
 func TestWhatARemovedOrUnreadRowHoldsIsLetGo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)

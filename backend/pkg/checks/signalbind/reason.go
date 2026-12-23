@@ -25,6 +25,8 @@ const (
 	ReasonOverLimit Reason = "over-limit"
 	// ReasonNoProvider says that the plugin of the connection serves no signals.
 	ReasonNoProvider Reason = "no-provider"
+	// ReasonIncomplete says that a list of events may lack some.
+	ReasonIncomplete Reason = "incomplete"
 	// ReasonNotConnected says that a source a person saved for the connection is not connected.
 	ReasonNotConnected Reason = "not-connected"
 )

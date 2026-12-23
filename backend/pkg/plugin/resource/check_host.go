@@ -65,9 +65,11 @@ type CheckHost struct {
 	// ending holds the last retired connection of each key, which its successor waits for.
 	ending map[ingestConnectionKey]*checkConnection
 	// ids names the connection behind an engine id.
-	ids     map[string]ingestConnectionKey
-	changed func(connection string)
-	closed  bool
+	ids map[string]ingestConnectionKey
+	// unserved holds the ids of the checks of each plugin that warnUnserved has warned of.
+	unserved map[string]map[string]bool
+	changed  func(connection string)
+	closed   bool
 }
 
 // CheckHostOptions is what a CheckHost is built from.
@@ -114,6 +116,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h.connections = make(map[ingestConnectionKey]*checkConnection)
 	h.ending = make(map[ingestConnectionKey]*checkConnection)
 	h.ids = make(map[string]ingestConnectionKey)
+	h.unserved = make(map[string]map[string]bool)
 	h.feed = newCheckFeed()
 	h.feed.onDemand = h.demand
 	policy := &checkPolicy{host: h}
@@ -222,10 +225,40 @@ func (h *CheckHost) pluginStopped(pluginID string) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	delete(h.unserved, pluginID)
 	for key, c := range h.connections {
 		if key.pluginID == pluginID {
 			h.retireLocked(c)
 		}
+	}
+}
+
+// warnUnserved tells a plugin's author, once of each check, that it does not run: no watched connection of the plugin
+// serves the provider it targets.
+func (h *CheckHost) warnUnserved(pluginID string) {
+	targets := h.engine.Targets(pluginID)
+	h.mu.Lock()
+	var providers []string
+	for key, c := range h.connections {
+		if key.pluginID == pluginID && c.observed != nil {
+			providers = append(providers, c.observed.Provider)
+		}
+	}
+	warned := h.unserved[pluginID]
+	if warned == nil {
+		warned = make(map[string]bool)
+		h.unserved[pluginID] = warned
+	}
+	targets = slices.DeleteFunc(targets, func(target checks.Target) bool {
+		if len(providers) == 0 || slices.Contains(providers, target.Provider) || warned[target.Check.ID] {
+			return true
+		}
+		warned[target.Check.ID] = true
+		return false
+	})
+	h.mu.Unlock()
+	for _, target := range targets {
+		h.log.Warnw(h.ctx, "no connected connection of this plugin serves "+target.Provider, "pluginID", pluginID, "check", target.Check.ID)
 	}
 }
 

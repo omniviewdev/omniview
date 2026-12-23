@@ -21,6 +21,9 @@ type Hub interface {
 	Catalog(ctx context.Context, caller invocation.Principal, request hubsignals.CatalogRequest) (hubsignals.Catalog, error)
 	Query(ctx context.Context, caller invocation.Principal, request hubsignals.QueryRequest) (hubsignals.Answer, error)
 	Read(ctx context.Context, caller invocation.Principal, request hubsignals.ReadRequest) (hubsignals.ReadAnswer, error)
+	Open(
+		ctx context.Context, caller invocation.Principal, request hubsignals.LiveRequest, sink hubsignals.LiveSink,
+	) (*hubsignals.Live, error)
 }
 
 // Route is the connection of the host behind a connection of the engine.
@@ -117,6 +120,8 @@ func (g *group) forget() {
 type connection struct {
 	route  Route
 	groups map[groupKey]*group
+	// events is nil when no check reads events of the connection.
+	events *watch
 	// ctx ends the calls made for the connection. generation moves when what was asked under it may not be kept.
 	ctx        context.Context //nolint:containedctx // The life of the calls of a connection.
 	cancel     context.CancelFunc
@@ -127,7 +132,7 @@ type connection struct {
 	slow bool
 }
 
-// Binder is a checks.Bindings for metric bindings.
+// Binder is a checks.Bindings for metric and events bindings.
 type Binder struct {
 	config Config
 	caller invocation.Principal
@@ -180,7 +185,7 @@ func (b *Binder) Start(engine Engine) {
 }
 
 // Kinds implements checks.Bindings.
-func (*Binder) Kinds() []check.Kind { return []check.Kind{check.KindMetric} }
+func (*Binder) Kinds() []check.Kind { return []check.Kind{check.KindMetric, check.KindEvents} }
 
 // Changed implements checks.Bindings.
 func (b *Binder) Changed(connection string) {
@@ -224,6 +229,12 @@ func (b *Binder) Binding(_ context.Context, subject *checks.Subject, request eva
 	if c == nil {
 		return unread, nil
 	}
+	if declared := request.Binding.Events; declared != nil {
+		if c.events == nil {
+			return unread, nil
+		}
+		return c.events.answer(subject, declared, request.Window, request.Now), nil
+	}
 	metric := request.Binding.Metric
 	g := c.groups[groupKey{typ: subject.Type, signal: metric.Signal, window: request.Window}]
 	if g == nil {
@@ -265,6 +276,10 @@ func (b *Binder) retire(pluginID string) (Engine, map[string][]string) {
 			g.forget()
 			checkIDs = appendChecks(checkIDs, g.uses)
 		}
+		if w := c.events; w != nil && (own || w.servedBy(pluginID)) {
+			w.forget()
+			checkIDs = appendChecks(checkIDs, w.uses)
+		}
 		if len(checkIDs) == 0 {
 			continue
 		}
@@ -300,10 +315,16 @@ func (b *Binder) Sources(connection string) []Source {
 		return nil
 	}
 	var out []Source
+	// A saved source says nothing of the signals that it serves: it is of the kind that the connection's checks read.
+	kind := check.KindMetric
+	if len(c.groups) == 0 {
+		kind = check.KindEvents
+	}
 	for key, since := range c.unreached {
-		out = append(out, Source{
-			Check: "", Binding: "", Kind: check.KindMetric, Reason: ReasonNotConnected, Subjects: 0, Since: since, Source: key,
-		})
+		out = append(out, Source{Check: "", Binding: "", Kind: kind, Reason: ReasonNotConnected, Subjects: 0, Since: since, Source: key})
+	}
+	if w := c.events; w != nil {
+		out = w.sources(out, b.config.Clock.Now())
 	}
 	for _, key := range slices.SortedFunc(maps.Keys(c.groups), compareGroups) {
 		g := c.groups[key]
@@ -339,6 +360,9 @@ func (b *Binder) Stopped(connection string) {
 	defer b.mu.Unlock()
 	b.stopped[connection] = true
 	if c := b.connections[connection]; c != nil {
+		if c.events != nil {
+			c.events.forget()
+		}
 		c.cancel()
 		delete(b.connections, connection)
 		b.pokeLocked()
@@ -353,6 +377,11 @@ func earliest(a, b time.Time) time.Time {
 	return a
 }
 
+// reads says that a check is among those of the uses.
+func reads(uses []use, checkID string) bool {
+	return slices.ContainsFunc(uses, func(u use) bool { return u.check == checkID })
+}
+
 // LastRound is the time that the oldest data held for a check of a connection of the engine goes to, so that what is
 // read of the check is of that time or later: the end of the grid of a window, and the start of the read of a current
 // value. It is zero while a group of the check has had nothing read.
@@ -365,7 +394,7 @@ func (b *Binder) LastRound(connection, checkID string) time.Time {
 		return oldest
 	}
 	for _, g := range c.groups {
-		if !slices.ContainsFunc(g.uses, func(u use) bool { return u.check == checkID }) {
+		if !reads(g.uses, checkID) {
 			continue
 		}
 		var read time.Time
@@ -381,6 +410,14 @@ func (b *Binder) LastRound(connection, checkID string) time.Time {
 		}
 		oldest = earliest(oldest, read)
 	}
+	if w := c.events; w != nil && reads(w.uses, checkID) {
+		// The events count from the start of the last round that found them whole, and as long as they are.
+		confirmed := w.confirmed[checkID]
+		if confirmed.IsZero() || !w.whole(b.config.Clock.Now().Add(-w.windows[checkID]).UnixMicro()) {
+			return time.Time{}
+		}
+		oldest = earliest(oldest, confirmed)
+	}
 	return oldest
 }
 
@@ -395,6 +432,11 @@ func (b *Binder) shut() {
 	defer b.mu.Unlock()
 	b.closed = true
 	b.cancel()
+	for _, c := range b.connections {
+		if c.events != nil {
+			c.events.forget()
+		}
+	}
 	clear(b.connections)
 	clear(b.changed)
 	b.pokeLocked()

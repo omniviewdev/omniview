@@ -432,6 +432,7 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 	if !c.tell(connection, catalog, observed == nil) {
 		return
 	}
+	h.warnUnserved(c.key.pluginID)
 	patterns := h.feed.patterns(connection)
 	want := checkTable(*catalog, patterns, h.feed.bodyPatterns(connection))
 

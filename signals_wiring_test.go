@@ -206,7 +206,7 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			for _, connection := range connections {
 				subject := hubtest.Subject(hubtest.Alpha, connection, "box", "one")
 				subject.Subject.Reference = nil
-				_, catalogErr := signals.hub.Catalog(t.Context(), windows.Principal(), hubsignals.CatalogRequest{Subject: subject, Current: nil, Window: nil})
+				_, catalogErr := signals.hub.Catalog(t.Context(), windows.Principal(), hubsignals.CatalogRequest{Subject: subject, Current: nil, Window: nil, Live: false})
 				require.NoError(t, catalogErr)
 			}
 			return len(provider.Describes())

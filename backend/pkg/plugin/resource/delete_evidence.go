@@ -199,9 +199,9 @@ func (r *deleteReview) countDependents(ctx context.Context, previews []deletePre
 	for i := range previews {
 		targets[i] = actions.DependentTarget{Route: previews[i].request.Route, Reference: previews[i].request.Reference}
 	}
-	counts := r.source.ctrl.CountEach(ctx, r.source.plugin, targets)
+	evidence := r.source.ctrl.EvidenceEach(ctx, r.source.plugin, targets)
 	for i := range previews {
-		previews[i].DependentCounts = &counts[i]
+		previews[i].DependentCounts, previews[i].LinkedEvidence = &evidence[i].Counts, evidence[i].Linked
 	}
 }
 

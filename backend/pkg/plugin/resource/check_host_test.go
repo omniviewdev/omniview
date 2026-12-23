@@ -38,7 +38,7 @@ func (d *checkDB) SaveCategory(_ string, values map[string]any) error {
 }
 
 // newTestCheckHost runs checks over ctrl, with every switch on, and closes them with the test.
-func newTestCheckHost(t *testing.T, ctrl *controller, wake func(string, string), sinks ...checks.FindingSink) (*CheckHost, *atomic.Bool) {
+func newTestCheckHost(t testing.TB, ctrl *controller, wake func(string, string), sinks ...checks.FindingSink) (*CheckHost, *atomic.Bool) {
 	t.Helper()
 	background := new(atomic.Bool)
 	background.Store(true)
@@ -52,7 +52,7 @@ func newTestCheckHost(t *testing.T, ctrl *controller, wake func(string, string),
 	return h, background
 }
 
-func loadIngestCheck(t *testing.T, engine *checks.Engine, owner, provider, typ string) {
+func loadIngestCheck(t testing.TB, engine *checks.Engine, owner, provider, typ string) {
 	t.Helper()
 	pack := check.Pack{Schema: check.PackSchema, Checks: []check.Check{{
 		ID: owner + "/phase", Version: "1.0.0", Title: "Running resource", Category: check.CategoryReliability,
@@ -71,12 +71,12 @@ type checkRig struct {
 
 const checkRigConnection = "conn-1"
 
-func newCheckRig(t *testing.T) *checkRig {
+func newCheckRig(t testing.TB) *checkRig {
 	t.Helper()
 	return newCheckRigWith(t, nil)
 }
 
-func newCheckRigWith(t *testing.T, wake func(string, string), sinks ...checks.FindingSink) *checkRig {
+func newCheckRigWith(t testing.TB, wake func(string, string), sinks ...checks.FindingSink) *checkRig {
 	t.Helper()
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	// Nothing is recorded: what a test sees read is what the checks read.

@@ -1,7 +1,10 @@
 package resource
 
 import (
+	"cmp"
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -49,6 +52,104 @@ func (g *GraphDependents) CountDependents(ctx context.Context, plugin string, ro
 		return access.NotCounted()
 	}
 	return dependentCountsOf(&answer)
+}
+
+var _ actions.LinkReader = (*GraphDependents)(nil)
+
+// LinkedResources reads what keys link to the target: its neighbourhood one hop up and down, as the window that is asked, so that what a person may not read is told as the page of the target tells it, a plugin and a type. It walks a connection
+// that records nothing live, as that page does, and starts none. Every refusal, error or timeout is [access.LinksNotChecked], which never says why.
+func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) *access.LinkedEvidence {
+	unread := new(access.LinksNotChecked())
+	target := graphquery.Target{PluginID: plugin, Route: route, Reference: &reference}
+	if err := graphquery.ValidateTarget(target, graphquery.TargetResource); err != nil || g.hub == nil || g.reads == nil {
+		return unread
+	}
+	admitted, err := g.boundary.Admit(ctx, graphquery.OperationNeighbourhood, referenceTarget(plugin, route, reference))
+	if err != nil {
+		return unread
+	}
+	var answer graphquery.Neighbourhood
+	err = g.reads.Run(admitted, func(ctx context.Context) error {
+		var readErr error
+		request := graphquery.NeighbourhoodRequest{
+			Target: target, At: "", Up: 1, Down: 1, Relationships: nil, Attributes: nil, Counts: false, CountBy: "", MaxNodes: graphquery.MaxNeighbourhoodNodes, Links: graphquery.LinksStrong,
+		}
+		answer, readErr = g.hub.Neighbourhood(ctx, principalOf(ctx), request, graphquery.WithPerson(), graphquery.WithStubs())
+		return readErr
+	})
+	if err != nil {
+		return unread
+	}
+	return linkedOf(plugin, &answer)
+}
+
+// linkedOf is what a question carries of the hub's answer about the resource it starts with: the resources that an edge keys made joins to it, those of other plugins than the target's first, then by type and name, at most
+// [access.MaxLinkedEvidence] of them and the rest counted. No value of a key is carried. It is nil where the answer is whole and there is none.
+func linkedOf(plugin string, answer *graphquery.Neighbourhood) *access.LinkedEvidence {
+	found := make(map[int]access.LinkedResource)
+	for _, edge := range answer.Edges {
+		far, direction := edge.Target, "to"
+		if edge.Target == 0 {
+			far, direction = edge.Source, "from"
+		} else if edge.Source != 0 {
+			continue
+		}
+		if edge.Via == nil || far <= 0 || far >= len(answer.Nodes) {
+			continue
+		}
+		if edge.Sense == graphquery.SenseSymmetric {
+			direction = "same"
+		}
+		if _, twice := found[far]; twice {
+			continue
+		}
+		node := &answer.Nodes[far]
+		item := access.LinkedResource{Direction: direction, Relationship: edge.Type, Plugin: "", Type: "", Connection: "", Name: "", Hidden: false}
+		switch {
+		case node.Stub != nil:
+			// What a stub stands for is out of reach: nothing of the node but the stub is read. The walk gives its edge no direction, so none is told.
+			item.Direction, item.Plugin, item.Type, item.Hidden = "", node.Stub.Plugin, node.Stub.Type, true
+		case node.Resource.Reference != nil:
+			item.Plugin, item.Type, item.Name = node.Resource.PluginID, node.Resource.Reference.Address.Type, node.Resource.Reference.Address.ID
+			item.Connection = node.Resource.Route.Connection
+		default:
+			continue
+		}
+		found[far] = item
+	}
+	items := slices.SortedFunc(maps.Values(found), func(a, b access.LinkedResource) int {
+		if other := cmp.Compare(boolOf(a.Plugin == plugin), boolOf(b.Plugin == plugin)); other != 0 {
+			return other
+		}
+		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Connection, b.Connection), cmp.Compare(a.Plugin, b.Plugin))
+	})
+	omitted := max(0, len(items)-access.MaxLinkedEvidence)
+	if omitted > 0 {
+		items = items[:access.MaxLinkedEvidence]
+	}
+	// The walk tells the hidden resources of one type and rule as one, so with one of them how many are linked is not known.
+	partial := linksReadInPart(answer) || slices.ContainsFunc(slices.Collect(maps.Values(found)), func(one access.LinkedResource) bool { return one.Hidden })
+	if len(items) == 0 && !partial {
+		return nil
+	}
+	return &access.LinkedEvidence{Items: items, Omitted: omitted, Partial: partial, Reason: ""}
+}
+
+func boolOf(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+// linksReadInPart says whether a link could be missing from the answer: a bound cut it (the depth is not one: the question is of the first hop and no further), a connection or a population was not read, or a type's keys are not all known or not
+// current. A connection that is closed is left out of the walk with no word of it, and so of this.
+func linksReadInPart(answer *graphquery.Neighbourhood) bool {
+	coverage := &answer.Coverage
+	if slices.ContainsFunc(answer.Truncation.Causes, func(cause graphquery.Cause) bool { return cause != graphquery.CauseDepth }) || coverage.Partial || len(coverage.Skipped) > 0 || coverage.IndexingTotal > 0 {
+		return true
+	}
+	return slices.ContainsFunc(coverage.Indexing, func(one graphquery.Indexing) bool { return one.State != graphquery.IndexIndexed || one.Stale })
 }
 
 // dependentCountsOf is what a question carries of the hub's answer: the numbers by type, and nothing of the answer's page or of what the hub knows of the history. An answer that holds no

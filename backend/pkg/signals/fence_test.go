@@ -55,7 +55,7 @@ func TestAReadWhoseAdmissionIsGoneAsksNoProvider(t *testing.T) {
 			return err
 		},
 		"catalog": func(h *hub.Hub, q hub.QueryRequest) error {
-			_, err := h.Catalog(context.Background(), host(), hub.CatalogRequest{Subject: q.Subjects[0], Current: q.Current, Window: nil})
+			_, err := h.Catalog(context.Background(), host(), hub.CatalogRequest{Subject: q.Subjects[0], Current: q.Current, Window: nil, Live: false})
 			return err
 		},
 		"observe": func(h *hub.Hub, q hub.QueryRequest) error {

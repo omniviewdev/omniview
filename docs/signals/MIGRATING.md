@@ -1,5 +1,12 @@
 # Migrating to signals
 
+## Kubernetes and AWS
+
+Both plugins now serve signals **beside** what they served before. Nothing was removed, so nothing has to be moved yet:
+the finite metrics API, logs v2 and resource events answer as they did. Kubernetes serves `cpu.usage`,
+`memory.working_set`, `logs`, `events` and the recipes of a Pod's queries; a recipe is answered only by a data source a
+person has bound to the cluster connection. [The proof script](s5-proof.md) walks through it.
+
 ## Grafana metrics
 
 The Grafana builtin now serves signals only. It no longer answers the finite metrics API, so the old UI shows no Grafana metrics.

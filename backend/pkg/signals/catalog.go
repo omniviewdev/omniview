@@ -21,6 +21,19 @@ type CatalogRequest struct {
 	// Window, when set, has each signal select the claim that a read of the window takes, which may be another than the
 	// one that is selected for no window: a claim that cannot answer the window is selected only when none can.
 	Window *signals.ReadWindow
+	// Live has each signal select among the claims that a live session takes, as [Hub.Open] selects.
+	Live bool
+}
+
+// narrow keeps of the claims of a signal those that the read that the request is for takes.
+func (q CatalogRequest) narrow(options []candidate) []candidate {
+	switch {
+	case q.Live:
+		return taking(options, streams)
+	case q.Window != nil:
+		return answering(options, *q.Window)
+	}
+	return options
 }
 
 // Catalog lists one choice per signal. Failures includes providers that could not describe even one signal.
@@ -71,7 +84,7 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 	if err = h.admitted(r, request.Current); err != nil {
 		return Catalog{}, err
 	}
-	out, err := h.catalogFor(r, request.Subject, request.Window)
+	out, err := h.catalogFor(r, request.Subject, request.narrow)
 	if err == nil {
 		err = h.current(r)
 	}
@@ -81,7 +94,7 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 	return out, nil
 }
 
-func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject, window *signals.ReadWindow) (Catalog, error) {
+func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject, narrow func([]candidate) []candidate) (Catalog, error) {
 	owner := ownerOf(subject)
 	var out Catalog
 	out.Failures = r.failuresOf(owner)
@@ -93,7 +106,7 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject, window *signal
 		if !allowed[owner] {
 			return Catalog{}, denied()
 		}
-		out.Descriptors = r.choicesFor(subject, published, allowed, window)
+		out.Descriptors = r.choicesFor(subject, published, allowed, narrow)
 		revoked := false
 		for key, still := range h.permissions(r) {
 			if allowed[key] && !still {
@@ -155,17 +168,14 @@ func (r *reader) publishedFor(subject signals.QuerySubject) published {
 // choicesFor makes the choice of each signal among the claims of the providers that are allowed. A signal that none of
 // them claims, and that the subject's plugin does not publish, is not listed.
 func (r *reader) choicesFor(
-	subject signals.QuerySubject, from published, allowed map[access.Key]bool, window *signals.ReadWindow,
+	subject signals.QuerySubject, from published, allowed map[access.Key]bool, narrow func([]candidate) []candidate,
 ) []Choice {
 	owner := ownerOf(subject)
 	refused := func(option candidate) bool { return !allowed[option.provider.key] }
 	out := make([]Choice, 0, len(from.order))
 	for _, id := range from.order {
 		options := append(slices.Clone(from.claims[id]), r.recipeClaims(owner, subject, id)...)
-		options = slices.DeleteFunc(options, refused)
-		if window != nil {
-			options = answering(options, *window)
-		}
+		options = narrow(slices.DeleteFunc(options, refused))
 		if len(options) == 0 {
 			// The signal is there, and nothing can read it.
 			defined, ok := from.unserved[id]

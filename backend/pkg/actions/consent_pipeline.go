@@ -564,8 +564,8 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 		confirmation.Context = &fix.reason
 	}
 	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
-		counts := h.CountDependents(ctx, plugin, action.Request.Route, action.Request.Reference)
-		confirmation.DependentCounts = &counts
+		evidence := h.Evidence(ctx, plugin, action.Request.Route, action.Request.Reference)
+		confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
 	}
 	if err = h.askApprover(ctx, confirmation); err != nil {
 		return err
@@ -857,8 +857,8 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, displayName, 1)
-	counts := h.CountDependents(ctx, target.Provider, input.Route, input.Reference)
-	confirmation.DependentCounts = &counts
+	evidence := h.Evidence(ctx, target.Provider, input.Route, input.Reference)
+	confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
 	return h.askApprover(ctx, confirmation)
 }
 

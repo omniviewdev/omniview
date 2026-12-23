@@ -41,7 +41,7 @@ func TestLinkedEvidenceIsConsistentOnlyWhereItCanBeTrue(t *testing.T) {
 
 	for name, evidence := range map[string]access.LinkedEvidence{
 		"an item":          with(func(*access.LinkedResource) {}),
-		"a hidden item":    with(func(r *access.LinkedResource) { r.Hidden, r.Name, r.Connection = true, "", "" }),
+		"a hidden item":    with(func(r *access.LinkedResource) { r.Hidden, r.Direction, r.Name, r.Connection = true, "", "", "" }),
 		"eight and more":   {Items: items(access.MaxLinkedEvidence), Omitted: 1, Partial: false, Reason: ""},
 		"all left out":     {Items: nil, Omitted: 3, Partial: false, Reason: ""},
 		"nothing was read": {Items: nil, Omitted: 0, Partial: true, Reason: ""},
@@ -61,8 +61,10 @@ func TestLinkedEvidenceIsConsistentOnlyWhereItCanBeTrue(t *testing.T) {
 		"a reason beside items":           {Items: items(1), Omitted: 0, Partial: false, Reason: "notChecked"},
 		"a reason beside partial":         {Items: nil, Omitted: 0, Partial: true, Reason: "notChecked"},
 		"another reason":                  {Items: nil, Omitted: 0, Partial: false, Reason: "denied"},
-		"a hidden item with a name":       with(func(r *access.LinkedResource) { r.Hidden, r.Connection = true, "" }),
-		"a hidden item with a connection": with(func(r *access.LinkedResource) { r.Hidden, r.Name = true, "" }),
+		"a hidden item with a name":       with(func(r *access.LinkedResource) { r.Hidden, r.Direction, r.Connection = true, "", "" }),
+		"a hidden item with a connection": with(func(r *access.LinkedResource) { r.Hidden, r.Direction, r.Name = true, "", "" }),
+		"a hidden item with a direction":  with(func(r *access.LinkedResource) { r.Hidden, r.Name, r.Connection = true, "", "" }),
+		"no direction where not hidden":   with(func(r *access.LinkedResource) { r.Direction = "" }),
 		"another direction":               with(func(r *access.LinkedResource) { r.Direction = "up" }),
 		"no relationship":                 with(func(r *access.LinkedResource) { r.Relationship = "" }),
 		"no name where it is not hidden":  with(func(r *access.LinkedResource) { r.Name = "" }),

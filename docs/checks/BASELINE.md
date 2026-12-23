@@ -212,6 +212,19 @@ Checks plan, "Changes this plan needs in the action model", against the action p
 
 Confirmed: the six changes are P11's scope, and P11 is the only action phase checks C5, C6 (Helm dry run) and C9 wait on. The checks plan's open question 13 (one SDK minor carries all six) is answered in the plan. P9 is a dependency of C4 (host actions and the `omniview/` ids) and is not shipped either, so both P9 and P11 are still ahead of the checks phases that need them. The dependencies of P11 in other plans (graph G1 for the six principal kinds, graph G2 for `backend/pkg/access`) also do not exist yet.
 
+## C3 measurements (checks on every connection)
+
+The figures are taken in the 2-CPU container, and none has been taken yet. They are benchmarks, never unit tests. The nightly run does not list them yet: it measures against a pinned earlier commit, which has none of them. They are added to `scripts/ci/action-benchmarks.sh` when that pin moves past them.
+
+| Row | Target | Benchmark or test | Measured |
+| --- | --- | --- | --- |
+| First findings after connect, 10,000 objects (5,000 findings, the most one check holds) | none | `BenchmarkFirstFindings` (`plugin/resource`) | Not recorded |
+| Follower memory per 10,000 objects, facts only and with 1 KiB bodies | none | `BenchmarkFollowerMemory` (`plugin/resource`) | Not recorded |
+| One body evaluation on a 20 KiB object, decode and withholding included | none | `BenchmarkBodyEvaluation` (`plugin/resource`) | Not recorded |
+| `List`, one page of 500 over 10,000 findings | none | `BenchmarkListOnePage` (`checks/desktop`) | Not recorded |
+| Events | at most 10 a second | `TestChangesAreToldAtMostOnceInAHundredMillisecondsAndTheLastAlways` (`checks/desktop`) | holds |
+| Idle | no change and no clock check: no evaluation and no timer | `TestIdleQuiet` (`checks`) | holds |
+
 ## Notes found while measuring (not changed)
 
 - The existing CEL window stops a scan at 16,384 rows and at 100,000 cumulative cost units, so the checks engine needs its own per-pass accounting rather than reusing `FiniteWindow`.
