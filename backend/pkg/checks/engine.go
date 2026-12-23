@@ -153,6 +153,24 @@ func (e *Engine) LoadPacks(plugin string, packs []check.Pack) []check.Issue {
 	return issues
 }
 
+// Target is a loaded check and the type it reads.
+type Target struct {
+	Check CheckInfo
+	// Type is the type pattern of the check's target.
+	Type string
+}
+
+// Targets lists what the loaded checks of an owner read, whether or not a connection is watched.
+func (e *Engine) Targets(owner string) []Target {
+	var targets []Target
+	for _, ck := range e.lib.checks() {
+		if data := ck.Data(); ck.Owner() == owner {
+			targets = append(targets, Target{Check: CheckInfo{ID: data.ID, Maturity: data.Maturity}, Type: data.Target.Type})
+		}
+	}
+	return targets
+}
+
 // connections returns the connections the engine watches, ordered by id.
 func (e *Engine) connections() []*connState {
 	e.mu.Lock()
@@ -216,6 +234,34 @@ func (e *Engine) Forget(connection string) {
 	if c != nil {
 		e.forget(c)
 	}
+}
+
+// WithdrawType takes back what the engine holds of one type of a connection: the findings on it are withdrawn and
+// forgotten, evidence, sentence and all, and what is fed of it next is judged as new. It is for a type that reads
+// otherwise than when they were found, so that what they hold may not be kept. The adapter has stopped feeding the type
+// as it was before the call.
+func (e *Engine) WithdrawType(connection, typ string) {
+	e.reconcileMu.Lock()
+	defer e.reconcileMu.Unlock()
+	e.mu.Lock()
+	c := e.conns[connection]
+	e.mu.Unlock()
+	if c == nil {
+		return
+	}
+	// The turns that are recording what they found end first.
+	c.turns.Lock()
+	defer c.turns.Unlock()
+	if ts := c.typeState(typ, false); ts != nil {
+		c.mu.Lock()
+		delete(c.types, typ)
+		c.mu.Unlock()
+		ts.mu.Lock()
+		e.dropEnvs(ts.env)
+		ts.env = eval.Env{Facts: nil, Body: nil}
+		ts.mu.Unlock()
+	}
+	e.store.ForgetType(connection, typ)
 }
 
 // forget drops a connection. reconcileMu is held.

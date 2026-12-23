@@ -761,8 +761,19 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return slices.ContainsFunc(connections, func(connection types.Connection) bool { return connection.ID == id })
 	}
 	// Told under the lock: a connection that is made under the id from here on is another one.
-	if c.connectionRemovedHook != nil && (operation == "remove" || operation == "reset" && !listedUnder(native) && !listedUnder(effective)) {
-		writeRemoval = c.connectionRemovedHook(pluginID, id)
+	if operation == "remove" || operation == "reset" && !listedUnder(native) && !listedUnder(effective) {
+		var share func() error
+		if c.connectionRemovedHook != nil {
+			share = c.connectionRemovedHook(pluginID, id)
+		}
+		eraseChecks := c.checkHost.Load().connectionRemoved(pluginID, id)
+		writeRemoval = func() error {
+			eraseChecks()
+			if share == nil {
+				return nil
+			}
+			return share()
+		}
 	}
 	if err = c.publishListedConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err
@@ -848,6 +859,5 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 		return err
 	}
 	ingest.connectionRemoved(pluginID, connectionID, name)
-	c.checkHost.Load().connectionRemoved(pluginID, connectionID)
 	return err
 }

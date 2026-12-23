@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ var errGraphCheckUnlisted = errors.New("the graph source has no complete listing
 type checkPopulation struct {
 	typ       string
 	observers []*checkSubscription // membership guarded by checkFeed.mu
+	turn      uint64               // the writer's turn, guarded by send
 	send      sync.Mutex
 	pass      sync.Mutex
 	mu        sync.RWMutex
@@ -31,16 +33,52 @@ type checkPopulation struct {
 	unordered bool
 }
 
+// checkWriter is the one writer of a population: what an earlier one writes is dropped. A population lasts as long as
+// the host follows its type, whoever observes it.
+type checkWriter struct {
+	feed       *checkFeed
+	connection checks.Connection
+	population *checkPopulation
+	turn       uint64
+}
+
+// claim gives the population of a type to one writer.
+func (f *checkFeed) claim(connection checks.Connection, typ string) *checkWriter {
+	f.mu.Lock()
+	t := f.targets(connection)
+	p := t.populations[typ]
+	if p == nil {
+		p = new(checkPopulation)
+		p.typ = typ
+		for _, s := range t.observers {
+			if s.matches(typ) {
+				p.observers = append(p.observers, s)
+			}
+		}
+		t.populations[typ] = p
+	}
+	f.mu.Unlock()
+	p.send.Lock()
+	defer p.send.Unlock()
+	p.turn++
+	return &checkWriter{feed: f, connection: connection, population: p, turn: p.turn}
+}
+
 // publish commits all changes together before lending the event to the engine.
 // Only a snapshot can start a population. In particular, a delta during a
 // relist cannot make even one finding current again.
-func (f *checkFeed) publish(connection checks.Connection, typ string, whole bool, apply func(*checkPopulation) bool, send func(checks.InputSink)) {
-	p := f.population(connection, typ, whole)
-	if p == nil {
-		return
-	}
+func (w *checkWriter) publish(whole bool, apply func(*checkPopulation) bool, send func(checks.InputSink)) {
+	p := w.population
 	p.send.Lock()
 	defer p.send.Unlock()
+	if p.turn != w.turn {
+		return
+	}
+	w.feed.deliver(p, whole, apply, send)
+}
+
+// deliver applies a change to a population and tells its observers. p.send is held.
+func (f *checkFeed) deliver(p *checkPopulation, whole bool, apply func(*checkPopulation) bool, send func(checks.InputSink)) {
 	p.pass.Lock()
 	p.mu.Lock()
 	changed := (whole || p.byKey != nil) && apply(p)
@@ -56,6 +94,43 @@ func (f *checkFeed) publish(connection checks.Connection, typ string, whole bool
 	// the engine makes one pass of it and not one for each.
 	for _, s := range slices.Backward(observers) {
 		s.deliver(send)
+	}
+}
+
+// retire ends the population of a type: what was found on it is stale, and no writer writes it any more.
+func (f *checkFeed) retire(connection checks.Connection, typ string) {
+	f.mu.Lock()
+	t := f.connections[connection]
+	if t == nil || t.populations[typ] == nil {
+		f.mu.Unlock()
+		return
+	}
+	p := t.populations[typ]
+	delete(t.populations, typ)
+	f.letGo(connection, t)
+	f.mu.Unlock()
+	p.send.Lock()
+	defer p.send.Unlock()
+	p.turn++
+	f.deliver(p, false, clearPopulation, func(sink checks.InputSink) { sink.Reset(typ) })
+}
+
+// drop ends the populations of a connection that the engine forgets, and tells nobody.
+func (f *checkFeed) drop(connection checks.Connection) {
+	f.mu.Lock()
+	t := f.connections[connection]
+	if t == nil {
+		f.mu.Unlock()
+		return
+	}
+	populations := slices.Collect(maps.Values(t.populations))
+	clear(t.populations)
+	f.letGo(connection, t)
+	f.mu.Unlock()
+	for _, p := range populations {
+		p.send.Lock()
+		p.turn++
+		p.send.Unlock()
 	}
 }
 
@@ -77,13 +152,14 @@ func compareGraphCheckSubjects(a, b checks.Subject) int {
 
 // The projection supplies immutable fact readers and references. The source
 // owns the outer slices, which it can reuse as soon as the call returns.
-func (f *checkFeed) snapshot(connection checks.Connection, typ string, subjects []checks.Subject) {
-	if !graphCheckBatchFits(connection, typ, subjects) {
-		f.reset(connection, typ)
+func (w *checkWriter) snapshot(subjects []checks.Subject) {
+	typ := w.population.typ
+	if !graphCheckBatchFits(w.connection, typ, subjects) {
+		w.reset()
 		return
 	}
 	var rows []checks.Subject
-	f.publish(connection, typ, true, func(p *checkPopulation) bool {
+	w.publish(true, func(p *checkPopulation) bool {
 		p.rows = slices.Clone(subjects)
 		p.byKey = make(map[string]int, len(subjects))
 		p.reindex()
@@ -92,15 +168,16 @@ func (f *checkFeed) snapshot(connection checks.Connection, typ string, subjects 
 	}, func(sink checks.InputSink) { sink.Snapshot(typ, rows) })
 }
 
-func (f *checkFeed) upsert(connection checks.Connection, typ string, subjects []checks.Subject) {
+func (w *checkWriter) upsert(subjects []checks.Subject) {
 	if len(subjects) == 0 {
 		return
 	}
-	if !graphCheckBatchFits(connection, typ, subjects) {
-		f.reset(connection, typ)
+	typ := w.population.typ
+	if !graphCheckBatchFits(w.connection, typ, subjects) {
+		w.reset()
 		return
 	}
-	f.publish(connection, typ, false, func(p *checkPopulation) bool {
+	w.publish(false, func(p *checkPopulation) bool {
 		if !slices.IsSortedFunc(subjects, compareGraphCheckSubjects) {
 			subjects = slices.Clone(subjects)
 			slices.SortFunc(subjects, compareGraphCheckSubjects)
@@ -119,11 +196,12 @@ func (f *checkFeed) upsert(connection checks.Connection, typ string, subjects []
 	}, func(sink checks.InputSink) { sink.Upsert(typ, subjects) })
 }
 
-func (f *checkFeed) remove(connection checks.Connection, typ string, keys []string) {
+func (w *checkWriter) remove(keys []string) {
 	if len(keys) == 0 {
 		return
 	}
-	f.publish(connection, typ, false, func(p *checkPopulation) bool {
+	typ := w.population.typ
+	w.publish(false, func(p *checkPopulation) bool {
 		var filtered []string
 		for i, key := range keys {
 			if !p.drop(key) {
@@ -166,11 +244,14 @@ func (p *checkPopulation) drop(key string) bool {
 	return true
 }
 
-func (f *checkFeed) reset(connection checks.Connection, typ string) {
-	f.publish(connection, typ, false, func(p *checkPopulation) bool {
-		p.rows, p.byKey, p.unordered = nil, nil, false
-		return true
-	}, func(sink checks.InputSink) { sink.Reset(typ) })
+func (w *checkWriter) reset() {
+	typ := w.population.typ
+	w.publish(false, clearPopulation, func(sink checks.InputSink) { sink.Reset(typ) })
+}
+
+func clearPopulation(p *checkPopulation) bool {
+	p.rows, p.byKey, p.unordered = nil, nil, false
+	return true
 }
 
 // Deltas change the dense index in constant time per member. Restore key order
@@ -198,7 +279,7 @@ func (p *checkPopulation) ordered() ([]checks.Subject, bool) {
 // compare the verdict's version and reference before using it.
 func (f *checkFeed) lookup(connection checks.Connection, typ, key string) (checks.Subject, bool) {
 	var none checks.Subject
-	p := f.population(connection, typ, false)
+	p := f.population(connection, typ)
 	if p == nil {
 		return none, false
 	}
@@ -217,7 +298,7 @@ func (f *checkFeed) Subjects(ctx context.Context, connection checks.Connection, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	p := f.population(connection, typ, false)
+	p := f.population(connection, typ)
 	if p == nil {
 		return errGraphCheckUnlisted
 	}
@@ -231,7 +312,7 @@ func (f *checkFeed) Subjects(ctx context.Context, connection checks.Connection, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if f.population(connection, typ, false) != p {
+		if f.population(connection, typ) != p {
 			return errGraphCheckUnlisted
 		}
 		if !visit(batch) {

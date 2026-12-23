@@ -52,7 +52,8 @@ func (p checkPolicy) Suppressions(ctx context.Context, connection string) ([]che
 	return suppressions, ctx.Err()
 }
 
-// The engine installs one watch on its first observation and stops it on Close.
+// The engine installs one watch on its first observation and stops it on Close. The host tells it of the settings
+// (settingsOf).
 func (p checkPolicy) Watch(ctx context.Context, changed func(string)) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -61,9 +62,7 @@ func (p checkPolicy) Watch(ctx context.Context, changed func(string)) (func(), e
 	h.mu.Lock()
 	h.changed = changed
 	h.mu.Unlock()
-	stop := h.store.Watch(h.settingsOf)
 	return func() {
-		stop()
 		h.mu.Lock()
 		h.changed = nil
 		h.mu.Unlock()
@@ -121,17 +120,16 @@ func (s *checkSinks) changed(id, typ string) {
 	h := s.host
 	h.mu.Lock()
 	c := h.connections[h.ids[id]]
-	h.mu.Unlock()
 	if c == nil {
+		h.mu.Unlock()
 		return
 	}
 	if typ != "" {
-		c.mu.Lock()
 		if c.pending == nil {
 			c.pending = make(map[string]struct{})
 		}
 		c.pending[typ] = struct{}{}
-		c.mu.Unlock()
 	}
+	h.mu.Unlock()
 	h.findingsChanged(c.key)
 }

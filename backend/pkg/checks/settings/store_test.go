@@ -307,7 +307,7 @@ func TestANarrowingHoldsBeforeAnyWriteLands(t *testing.T) {
 		done := make(chan error, 2)
 		go func() { done <- store.SetOff("p", "one", false) }()
 		synctest.Wait()
-		if !store.For("p", "one").Off || told != 0 {
+		if !store.For("p", "one").Off || !store.Off("p", "one") || told != 0 {
 			t.Fatal("a widening held before its write")
 		}
 		go func() { done <- store.SetCheck("p", "one", "p/c", settings.Check{Enabled: no()}) }()
@@ -347,13 +347,16 @@ func TestALaterNarrowingStandsOverAWaitingWidening(t *testing.T) {
 		synctest.Wait()
 		go func() { done <- store.SetOff("p", "one", true) }()
 		synctest.Wait()
+		if !store.Off("p", "one") || store.Off("p", "two") {
+			t.Fatal("a narrowing that waits for its write is not in force for its connection alone")
+		}
 		close(held)
 		for range 3 {
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
 		}
-		if !store.For("p", "one").Off || !settings.Open(db).For("p", "one").Off {
+		if !store.Off("p", "one") || !store.For("p", "one").Off || !settings.Open(db).For("p", "one").Off {
 			t.Fatal("the widening undid the narrowing made after it")
 		}
 	})

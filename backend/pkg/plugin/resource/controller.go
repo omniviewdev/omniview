@@ -645,7 +645,6 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.Runs().StopPlugin(pluginID)
 	// What the ingest wrote of the plugin's connections is reset as stopped, before the plugin's sources are invalidated.
 	c.graphIngest.Load().pluginStopped(pluginID)
-	c.checkHost.Load().pluginStopped(pluginID)
 
 	// Cancel watch goroutines.
 	c.pluginsMu.RLock()
@@ -667,6 +666,9 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 		stopped.provider = nil
 	}
 	c.pluginsMu.Unlock()
+	// After the generation is retired under the lock above, so that a start that says it is ready late says it to
+	// nothing (CheckHost.connectionReady).
+	c.checkHost.Load().pluginStopped(pluginID)
 	c.Registry().Invalidate(pluginID, "")
 	c.queueCatalogRetirement(pluginID, "")
 	c.sources.invalidate(pluginID, "")
@@ -959,7 +961,7 @@ func (c *controller) startConnection(
 		c.scopeWatches.connectionReady(pluginID, connectionID)
 		// What is recorded of the connection is decided now that it is connected.
 		c.graphIngest.Load().connectionReady(pluginID, connectionID)
-		c.checkHost.Load().connectionReady(pluginID, connectionID)
+		c.checkHost.Load().connectionReady(pluginID, connectionID, startGeneration)
 	}
 
 	return c.displayedStatus(pluginID, conn), nil

@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"maps"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -10,6 +11,9 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+// errCheckNotWhole says a member cannot be told, so that the population cannot.
+var errCheckNotWhole = errors.New("a member cannot be told")
 
 // A row is what was published of one member, by its native address. The receipt identifies the exact row in a session. A
 // new receipt can leave the checks' inputs unchanged (a body-only update): the verdict then keeps its version.
@@ -21,17 +25,23 @@ type checkRow struct {
 // checkPass is what one read of the interest stages. It is published outside the read, so that no session is held over
 // the engine.
 type checkPass struct {
-	// waiting says the source has not listed the type yet: nothing changes.
+	// waiting says the source has not listed the type yet: nothing published changes.
 	waiting bool
-	// complete says rows is the whole population of the type.
+	// complete says that the type was told whole. Otherwise reason says why not.
 	complete bool
+	reason   CheckCoverageReason
 	attempt  string
-	rows     map[string]checkRow
+	// watermark is where the next read starts, empty for one that reads the whole type.
+	watermark sourceReadWatermark
+	// whole says rows holds every member. Otherwise it holds the members that changed, and removed the ones that left.
+	whole   bool
+	rows    map[string]checkRow
+	removed []string
 }
 
-// stage reads the whole membership of the interest. A member whose receipt is the one published keeps its subject,
-// without projecting its facts again.
-func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot) (checkPass, error) {
+// stage reads what changed since the last read of the interest, and the whole membership when that cannot be told. A
+// member whose receipt is the one published keeps its subject, without projecting its facts again.
+func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot, since sourceReadWatermark) (checkPass, error) {
 	var pass checkPass
 	if err := snapshot.err(); err != nil {
 		return pass, err
@@ -42,41 +52,91 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot)
 		return pass, nil
 	}
 	coverage := snapshot.coverage()
-	if coverage.state != readCoverageComplete || !snapshot.fresh.synchronized {
+	switch {
+	case coverage.state == readCoveragePartial:
+		pass.reason = CheckCoverageIncomplete
+		return pass, nil
+	case coverage.state != readCoverageComplete || !snapshot.fresh.synchronized:
+		pass.reason = CheckCoverageUnavailable
 		return pass, nil
 	}
-	keys, size, err := snapshot.rangeKeys()
-	if err != nil {
-		return pass, err
-	}
-	defer snapshot.interest.reads().scratch.release(size)
 	f.mu.Lock()
 	held := f.rows
 	f.mu.Unlock()
-	rows := make(map[string]checkRow, len(keys))
-	for _, key := range keys {
-		if ctx.Err() != nil {
-			return pass, ctx.Err()
-		}
-		member, readErr := snapshot.getMember(key)
-		if readErr != nil {
-			return pass, readErr
-		}
-		row, present, whole := f.row(member, coverage.attempt, held)
-		member.member.release()
-		if !whole {
-			return pass, nil
-		}
-		if present {
-			rows[key] = row
-		}
+	pass.rows = make(map[string]checkRow)
+	var err error
+	delta := held != nil && since.epoch != ""
+	if delta {
+		err = f.stageChanges(ctx, snapshot, since, coverage.attempt, held, &pass)
 	}
-	pass.complete, pass.attempt, pass.rows = true, coverage.attempt, rows
+	if !delta || errors.Is(err, errSourceReadResetRequired) {
+		pass.whole, pass.removed = true, nil
+		clear(pass.rows)
+		err = snapshot.rangeMembers(ctx, func(member sourceReadMember) error {
+			if member.member.header == nil && !member.stale {
+				return nil
+			}
+			row, present, told := f.row(member, coverage.attempt, held)
+			if !told {
+				return errCheckNotWhole
+			}
+			if present {
+				pass.rows[member.member.header.key] = row
+			}
+			return nil
+		})
+	}
+	switch {
+	case errors.Is(err, errCheckNotWhole):
+		pass.reason = CheckCoverageUnavailable
+		return pass, nil
+	case err != nil:
+		return pass, err
+	}
+	pass.complete, pass.attempt, pass.watermark = true, coverage.attempt, snapshot.revision()
 	return pass, nil
 }
 
+func (f *checkFollower) stageChanges(ctx context.Context, snapshot *sourceReadSnapshot, since sourceReadWatermark, attempt string, held map[string]checkRow, pass *checkPass) error {
+	var upserted []string
+	err := snapshot.changed(since, func(change sourceReadChange) error {
+		switch change.cause {
+		case sourceReadUpsert:
+			upserted = append(upserted, change.addressKey)
+		case sourceReadRemoved, sourceReadRetired:
+			pass.removed = append(pass.removed, change.addressKey)
+		case sourceReadStaled:
+			return errCheckNotWhole
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, address := range upserted {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		member, readErr := snapshot.getMember(address)
+		if readErr != nil {
+			return readErr
+		}
+		row, present, told := f.row(member, attempt, held)
+		member.member.release()
+		switch {
+		case !told:
+			return errCheckNotWhole
+		case present:
+			pass.rows[address] = row
+		default:
+			pass.removed = append(pass.removed, address)
+		}
+	}
+	return nil
+}
+
 // row is the published form of a member. It answers the row, whether the member is there (one that was removed is not),
-// and whether it can be told: when it cannot, the population is not whole.
+// and whether it can be told.
 func (f *checkFollower) row(read sourceReadMember, attempt string, held map[string]checkRow) (checkRow, bool, bool) {
 	var row checkRow
 	m := read.member
@@ -84,6 +144,7 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	if h == nil && !read.stale {
 		return row, false, true
 	}
+	f.conn.host.members.Add(1)
 	if read.stale || m.admission == nil || m.admission.generation != attempt || h.memberRevision == "" ||
 		h.reference.Address.Provider != f.connection.Provider || h.reference.Address.Type != f.typ {
 		return row, false, false
@@ -92,20 +153,20 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	if known && before.receipt == h.memberRevision {
 		return before, true, true
 	}
-	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m)), f.history)
+	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m)), f.spec.history)
 	if known {
 		if prior, ok := before.subject.Facts.(derived.CheckFacts); ok && sameCheckFacts(prior, facts) {
 			before.receipt = h.memberRevision
 			return before, true, true
 		}
 	}
-	key, durable, err := checkKey(f.conn.key.pluginID, f.identities, h)
+	key, durable, err := checkKey(f.conn.key.pluginID, f.spec.environment, h)
 	if err != nil {
 		return row, false, false
 	}
 	return checkRow{receipt: h.memberRevision, subject: checks.Subject{
 		Connection: f.connection.ID, Provider: f.connection.Provider, Type: f.typ, Key: key, Durable: durable,
-		Reference: h.reference, Version: f.conn.host.versions.Add(1), Facts: facts, Sensitive: f.sensitive, Body: nil, BodyRevision: "",
+		Reference: h.reference, Version: f.conn.host.versions.Add(1), Facts: facts, Sensitive: f.spec.sensitive(), Body: nil, BodyRevision: "",
 	}}, true, true
 }
 
@@ -148,79 +209,125 @@ func sameCheckFacts(before, after derived.CheckFacts) bool {
 		before.Facts == after.Facts && before.Name == after.Name && before.HasLabels == after.HasLabels && maps.Equal(before.Labels, after.Labels)
 }
 
-// publish gives the feed what a read staged: the whole population when the feed holds none, and otherwise what changed
+// publish gives the feed what a read staged: the whole population when nothing is published, and otherwise what changed
 // of it. A source that does not tell the whole type leaves its findings stale.
 func (f *checkFollower) publish(pass checkPass) {
-	if pass.waiting {
+	switch {
+	case f.ctx.Err() != nil:
+		// Ended: it publishes nothing.
+		return
+	case pass.waiting:
+		f.setReason(CheckCoverageWaiting)
+		return
+	case !pass.complete:
+		f.lost(pass.reason)
 		return
 	}
-	if !pass.complete {
-		f.lost()
-		f.setReason(CheckCoverageIncomplete)
-		return
-	}
-	h := f.conn.host
-	f.mu.Lock()
-	held, population := f.rows, f.population
-	f.mu.Unlock()
-	whole := population == nil || h.feed.population(f.connection, f.typ, false) != population
-	var changed []checks.Subject
-	var removed []string
-	if whole {
-		changed = make([]checks.Subject, 0, len(pass.rows))
-		for _, row := range pass.rows {
-			changed = append(changed, row.subject)
-		}
-		h.feed.snapshot(f.connection, f.typ, changed)
+	first := f.rows == nil
+	changed, replaced, gone := f.difference(pass)
+	// Asked before the publication, which judges the new versions: afterwards nothing says what had a badge.
+	badged := f.badged(replaced)
+	removed := f.record(pass, gone)
+	if first {
+		f.writer.snapshot(changed)
 	} else {
-		keys := make(map[string]bool, len(pass.rows))
-		for address, row := range pass.rows {
-			keys[row.subject.Key] = true
-			if before, ok := held[address]; !ok || before.subject.Version != row.subject.Version {
-				changed = append(changed, row.subject)
-			}
-		}
-		for _, row := range held {
-			if !keys[row.subject.Key] {
-				removed = append(removed, row.subject.Key)
-			}
-		}
-		h.feed.remove(f.connection, f.typ, removed)
-		h.feed.upsert(f.connection, f.typ, changed)
+		f.writer.remove(removed)
+		f.writer.upsert(changed)
 	}
 	f.mu.Lock()
-	f.rows, f.attempt, f.reason = pass.rows, pass.attempt, ""
-	f.population = h.feed.population(f.connection, f.typ, false)
+	f.attempt, f.reason = pass.attempt, ""
 	f.mu.Unlock()
-	if f.conn.settled(f.typ) || f.hadBadge(held, changed, removed) {
-		h.findingsChanged(f.conn.key)
+	if f.conn.settled(f.typ) || badged {
+		f.conn.host.findingsChanged(f.conn.key)
 	}
+}
+
+// difference is what a pass changes of what is published: the subjects to publish, the rows that no longer stand, and
+// the addresses that left.
+func (f *checkFollower) difference(pass checkPass) ([]checks.Subject, []checkRow, []string) {
+	var changed []checks.Subject
+	var replaced []checkRow
+	for address, row := range pass.rows {
+		before, known := f.rows[address]
+		if known && before.subject.Version == row.subject.Version {
+			continue
+		}
+		if known {
+			replaced = append(replaced, before)
+		}
+		changed = append(changed, row.subject)
+	}
+	gone := pass.removed
+	if pass.whole {
+		for address := range f.rows {
+			if _, there := pass.rows[address]; !there {
+				gone = append(gone, address)
+			}
+		}
+	}
+	for _, address := range gone {
+		if before, known := f.rows[address]; known {
+			replaced = append(replaced, before)
+		}
+	}
+	return changed, replaced, gone
+}
+
+// record makes the rows those of a pass, and answers the subject keys that no address holds any more. Only the
+// follower's goroutine writes rows and keys: it reads them without mu, and a badge reads rows under it.
+func (f *checkFollower) record(pass checkPass, gone []string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.rows == nil {
+		f.rows, f.keys = make(map[string]checkRow, len(pass.rows)), make(map[string]int, len(pass.rows))
+	}
+	var released []string
+	release := func(key string) {
+		if f.keys[key]--; f.keys[key] == 0 {
+			released = append(released, key)
+		}
+	}
+	for _, address := range gone {
+		if before, known := f.rows[address]; known {
+			delete(f.rows, address)
+			release(before.subject.Key)
+		}
+	}
+	for address, row := range pass.rows {
+		before, known := f.rows[address]
+		if !known || before.subject.Key != row.subject.Key {
+			if known {
+				release(before.subject.Key)
+			}
+			f.keys[row.subject.Key]++
+		}
+		f.rows[address] = row
+	}
+	// A key that another address took is not gone.
+	removed := released[:0]
+	for _, key := range released {
+		if f.keys[key] == 0 {
+			delete(f.keys, key)
+			removed = append(removed, key)
+		}
+	}
+	return removed
 }
 
 // settled takes the transitions that reached the sink while the type was being published, when its badge was hidden.
 func (c *checkConnection) settled(typ string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.host.mu.Lock()
+	defer c.host.mu.Unlock()
 	_, pending := c.pending[typ]
 	delete(c.pending, typ)
 	return pending
 }
 
-// hadBadge says a member that changed or left had a badge, which is not its badge any more.
-func (f *checkFollower) hadBadge(held map[string]checkRow, changed []checks.Subject, removed []string) bool {
-	if len(changed) == 0 && len(removed) == 0 {
-		return false
-	}
-	touched := make(map[string]bool, len(changed)+len(removed))
-	for i := range changed {
-		touched[changed[i].Key] = true
-	}
-	for _, key := range removed {
-		touched[key] = true
-	}
-	for _, row := range held {
-		if touched[row.subject.Key] &&
-			f.conn.host.engine.OpenBadge(f.connection.ID, row.subject.Key, row.subject.Reference, row.subject.Version).Count > 0 {
+// badged says one of the rows has a badge.
+func (f *checkFollower) badged(rows []checkRow) bool {
+	for i := range rows {
+		s := &rows[i].subject
+		if f.conn.host.engine.OpenBadge(f.connection.ID, s.Key, s.Reference, s.Version).Count > 0 {
 			return true
 		}
 	}

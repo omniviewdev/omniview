@@ -19,15 +19,12 @@ func (h *CheckHost) badge(res graphquery.Resource) checks.Badge {
 		return none
 	}
 	key := ingestConnectionKey{pluginID: res.PluginID, connection: res.Route.Connection}
-	c := h.connection(key)
-	if c == nil || c.retired.Load() || !h.enabled(key) {
+	if !h.enabled(key) {
 		return none
 	}
 	a := res.Reference.Address
-	c.mu.Lock()
-	observed, f := c.observed, c.followers[a.Type]
-	c.mu.Unlock()
-	if observed == nil || f == nil || observed.Provider != a.Provider {
+	f, observed := h.follower(key, a.Type)
+	if f == nil || observed.Provider != a.Provider {
 		return none
 	}
 	f.mu.Lock()
@@ -37,16 +34,29 @@ func (h *CheckHost) badge(res graphquery.Resource) checks.Badge {
 	if !found || interest == nil || interest.target.Authority != a.Authority {
 		return none
 	}
-	subject, ok := h.feed.lookup(*observed, a.Type, row.subject.Key)
+	subject, ok := h.feed.lookup(observed, a.Type, row.subject.Key)
 	if !ok || subject.Version != row.subject.Version {
 		return none
 	}
 	badge := h.engine.OpenBadge(observed.ID, row.subject.Key, *res.Reference, row.subject.Version)
-	// A replacement or removal can reach the session before the follower reads it.
-	if badge.Count == 0 || !currentCheckMember(interest, attempt, res.AddressKey, row.receipt) || c.retired.Load() {
+	// A replacement or removal can reach the session before the follower reads it, and what narrowed the connection ends
+	// the follower before anything else.
+	if badge.Count == 0 || !currentCheckMember(interest, attempt, res.AddressKey, row.receipt) || f.ctx.Err() != nil {
 		return none
 	}
 	return badge
+}
+
+// follower returns the follower that the table of a connection holds for a type, and the connection it reads for.
+func (h *CheckHost) follower(key ingestConnectionKey, typ string) (*checkFollower, checks.Connection) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.connections[key]
+	if c == nil || c.table[typ] == nil || c.table[typ].follower == nil {
+		return nil, checks.Connection{ID: "", Provider: ""}
+	}
+	f := c.table[typ].follower
+	return f, f.connection
 }
 
 // currentCheckMember says the session still lists the member as it was published, from the listing it was published of.

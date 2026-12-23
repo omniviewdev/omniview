@@ -15,11 +15,22 @@ import (
 )
 
 // CheckHost runs the checks of the plugins on the connections that are connected, over followers of its own: it depends
-// on neither the graph history nor any window. What it reads is computed from the settings, the packs and the
-// connections each time a connection decides (check_connection.go), so nothing is remembered that a change could leave
-// behind. A connection that is stopping is retired in memory first: no badge or coverage is read of it from then on,
-// however long its followers and the engine take to end. No lock is held across a plugin call, a sink or a write of the
-// settings.
+// on neither the graph history nor any window.
+//
+// The one rule. What the checks read of a connection is one table, from each type a check wants of it to the follower
+// that reads the type or the reason none does. The connection's goroutine computes it from what holds now: the settings,
+// what the loaded packs want, the catalogue last read, and the connection itself, with the plugin generation that
+// connected it. Followers, what they publish, badges and coverage are read from that table, and Connected from the
+// connections that have one.
+//
+// An event changes nothing of what is read by itself: it marks what changed and wakes the goroutine. What narrows is the
+// exception and acts at once, in memory, before the event returns: a stop, a removal, a plugin that stops, checks turned
+// off and a catalogue that is refused or cannot be read end the followers, and nothing they read is served from then
+// on. The rest follows on the goroutine.
+//
+// Neither an event nor the goroutine waits for a plugin. A catalogue read and the open of a follower run on their own,
+// and what they answer counts only if nothing narrowed since it was asked: a follower that was ended holds nothing and
+// publishes nothing. No lock is held across a plugin call, a sink or a write of the settings.
 type CheckHost struct {
 	ctrl        *controller
 	engine      *checks.Engine
@@ -31,12 +42,16 @@ type CheckHost struct {
 	clock       checks.Clock
 	wake        func(pluginID, connection string)
 
-	ctx      context.Context
-	cancel   context.CancelFunc
-	work     sync.WaitGroup
-	versions atomic.Uint64
+	ctx       context.Context
+	cancel    context.CancelFunc
+	stopWatch func()
+	// work counts the goroutines of the connections, and holds the followers that hold an interest.
+	work, holds sync.WaitGroup
+	versions    atomic.Uint64
+	// members counts the members the followers have read of their sources.
+	members atomic.Uint64
 
-	// mu guards the maps and changed. Nothing is called under it.
+	// mu guards what follows, and the state and table of every connection. Nothing is called under it.
 	mu          sync.Mutex
 	connections map[ingestConnectionKey]*checkConnection
 	// ending holds the last retired follower of a connection, which its successor waits for.
@@ -89,6 +104,9 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 		Inputs: h.feed, Settings: policy, Redactor: policy, Clock: options.Clock,
 		Sink: &checkSinks{host: h, others: slices.Clone(options.Sinks)},
 	}, checks.Options{Workers: 0, Turn: 0, PluginFindings: 0, MinClockStep: 0})
+	// The host watches the settings itself, from the start: the engine only once it watches a connection, which one that
+	// is off is not.
+	h.stopWatch = h.store.Watch(h.settingsOf)
 	return h
 }
 
@@ -100,19 +118,15 @@ func (h *CheckHost) Connected(pluginID, connection string) bool {
 	if h == nil {
 		return false
 	}
-	c := h.connection(ingestConnectionKey{pluginID: pluginID, connection: connection})
-	return c != nil && !c.retired.Load()
-}
-
-func (h *CheckHost) connection(key ingestConnectionKey) *checkConnection {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.connections[key]
+	c := h.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	return c != nil && c.generation.ctx.Err() == nil
 }
 
 // enabled reports whether checks read a connection: a person lets them run, and did not turn the connection off.
 func (h *CheckHost) enabled(key ingestConnectionKey) bool {
-	return h.background() && !h.store.For(key.pluginID, key.connection).Off
+	return h.background() && !h.store.Off(key.pluginID, key.connection)
 }
 
 func (h *CheckHost) findingsChanged(key ingestConnectionKey) {
@@ -121,34 +135,49 @@ func (h *CheckHost) findingsChanged(key ingestConnectionKey) {
 	}
 }
 
-// connectionReady says that a connection is connected.
-func (h *CheckHost) connectionReady(pluginID, connection string) {
-	if h == nil {
+// connectionReady says that a connection is connected, by the plugin generation that connected it. A generation that is
+// stopping or has stopped connects nothing, however late its start says so.
+func (h *CheckHost) connectionReady(pluginID, connection string, generation *pluginState) {
+	if h == nil || generation == nil {
+		return
+	}
+	// A plugin's stop retires the generation under this lock before it tells the checks (controller.OnPluginStop).
+	h.ctrl.pluginsMu.RLock()
+	defer h.ctrl.pluginsMu.RUnlock()
+	if h.ctrl.plugins[pluginID] != generation || generation.provider == nil || generation.ctx.Err() != nil {
 		return
 	}
 	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.closed {
-		h.mu.Unlock()
 		return
 	}
 	held := h.connections[key]
-	if held == nil {
-		held = newCheckConnection(h, key, h.ending[key])
+	if held != nil && held.generation != generation {
+		h.retireLocked(held)
+		held = nil
+	}
+	if held != nil {
+		// Connected again: the catalog is read again.
+		held.stale = true
+	} else {
+		held = newCheckConnection(h, key, generation, h.ending[key])
 		delete(h.ending, key)
 		h.connections[key] = held
 		h.work.Add(1)
 		go held.run()
 	}
-	h.mu.Unlock()
 	held.wake()
 }
 
-// retireLocked takes a connection out in memory: nothing is read of it from here on. h.mu is held.
-func (h *CheckHost) retireLocked(key ingestConnectionKey, c *checkConnection) {
-	delete(h.connections, key)
-	c.retired.Store(true)
-	h.ending[key] = c
+// retireLocked takes a connection out: nothing is read or served of it from here on. h.mu is held.
+func (h *CheckHost) retireLocked(c *checkConnection) {
+	delete(h.connections, c.key)
+	c.retired = true
+	c.narrowLocked()
+	c.cancel()
+	h.ending[c.key] = c
 }
 
 // connectionStopped says that a connection is no longer connected.
@@ -156,16 +185,10 @@ func (h *CheckHost) connectionStopped(pluginID, connection string) {
 	if h == nil {
 		return
 	}
-	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
 	h.mu.Lock()
-	c := h.connections[key]
-	if c != nil {
-		h.retireLocked(key, c)
-	}
-	h.mu.Unlock()
-	if c != nil {
-		c.cancel()
-		h.findingsChanged(key)
+	defer h.mu.Unlock()
+	if c := h.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]; c != nil {
+		h.retireLocked(c)
 	}
 }
 
@@ -174,18 +197,12 @@ func (h *CheckHost) pluginStopped(pluginID string) {
 	if h == nil {
 		return
 	}
-	var gone []*checkConnection
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	for key, c := range h.connections {
 		if key.pluginID == pluginID {
-			h.retireLocked(key, c)
-			gone = append(gone, c)
+			h.retireLocked(c)
 		}
-	}
-	h.mu.Unlock()
-	for _, c := range gone {
-		c.cancel()
-		h.findingsChanged(c.key)
 	}
 }
 
@@ -194,21 +211,31 @@ func (h *CheckHost) catalogObserved(pluginID, connection, revision string) {
 	if h == nil {
 		return
 	}
-	if c := h.connection(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
-		if seen := c.revision.Load(); seen == nil || *seen != revision {
-			c.wake()
-		}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	if c == nil || c.seen == revision {
+		return
+	}
+	// A read under way is compared with this when it answers.
+	c.seen = revision
+	if !c.reading && (c.catalog == nil || c.catalog.Revision != revision) {
+		c.stale = true
+		c.wake()
 	}
 }
 
-// connectionRemoved says that a person removed a connection: what was set for its checks goes with it.
-func (h *CheckHost) connectionRemoved(pluginID, connection string) {
+// connectionRemoved says that a connection is removed: none of that id is left. It does no I/O, and answers what erases
+// what was set for its checks, to be run with nothing of the controller held.
+func (h *CheckHost) connectionRemoved(pluginID, connection string) func() {
 	if h == nil {
-		return
+		return func() {}
 	}
 	h.connectionStopped(pluginID, connection)
-	if err := h.store.Erase(pluginID, connection); err != nil {
-		h.log.Warnw(h.ctx, "checks could not erase the settings of a removed connection", "pluginID", pluginID, "connection_id", connection, "errorClass", telemetryutil.ErrorClass(err))
+	return func() {
+		if err := h.store.Erase(pluginID, connection); err != nil {
+			h.log.Warnw(h.ctx, "checks could not erase the settings of a removed connection", "pluginID", pluginID, "connection_id", connection, "errorClass", telemetryutil.ErrorClass(err))
+		}
 	}
 }
 
@@ -232,25 +259,31 @@ func (h *CheckHost) SettingsChanged() {
 }
 
 // settingsOf makes the engine and the connections read the settings again: of one connection of a plugin, or of all.
+// A connection that they turn off is no longer read once it returns.
 func (h *CheckHost) settingsOf(pluginID, connection string) {
 	var ids []string
 	var held []*checkConnection
+	of := ingestConnectionKey{pluginID: pluginID, connection: connection}
 	h.mu.Lock()
 	changed := h.changed
 	for id, key := range h.ids {
-		if pluginID == "" || key == (ingestConnectionKey{pluginID: pluginID, connection: connection}) {
+		if pluginID == "" || key == of {
 			ids = append(ids, id)
 		}
 	}
 	for key, c := range h.connections {
-		if pluginID == "" || key == (ingestConnectionKey{pluginID: pluginID, connection: connection}) {
+		if pluginID == "" || key == of {
 			held = append(held, c)
 		}
 	}
 	h.mu.Unlock()
 	for _, c := range held {
+		if !h.enabled(c.key) {
+			h.mu.Lock()
+			c.offLocked()
+			h.mu.Unlock()
+		}
 		c.wake()
-		h.findingsChanged(c.key)
 	}
 	if changed != nil {
 		slices.Sort(ids)
@@ -260,33 +293,44 @@ func (h *CheckHost) settingsOf(pluginID, connection string) {
 	}
 }
 
-// demand is called from inside the engine when the types it wants of a connection change. It only wakes the connection.
+// demand is called from inside the engine when what it wants of a connection changes. It only wakes the connection.
 func (h *CheckHost) demand(connection checks.Connection) {
 	h.mu.Lock()
-	c := h.connections[h.ids[connection.ID]]
-	h.mu.Unlock()
-	if c != nil {
+	defer h.mu.Unlock()
+	if c := h.connections[h.ids[connection.ID]]; c != nil {
 		c.wake()
 	}
 }
 
-// Close stops the followers, then the engine. It is called before the source coordinator closes.
+// hold admits a follower that opened an interest, and reports false when it was ended meanwhile. Close waits for what
+// it admits.
+func (h *CheckHost) hold(f *checkFollower) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed || f.ctx.Err() != nil {
+		return false
+	}
+	h.holds.Add(1)
+	return true
+}
+
+// Close ends the followers, then the engine once what it withdrew has reached the sinks. It waits for no plugin, and is
+// called before the source coordinator closes.
 func (h *CheckHost) Close() error {
 	if h == nil {
 		return nil
 	}
 	h.mu.Lock()
 	h.closed = true
-	var gone []*checkConnection
-	for key, c := range h.connections {
-		h.retireLocked(key, c)
-		gone = append(gone, c)
+	for _, c := range h.connections {
+		h.retireLocked(c)
 	}
 	h.mu.Unlock()
-	for _, c := range gone {
-		c.cancel()
-	}
+	h.stopWatch()
 	h.work.Wait()
+	h.holds.Wait()
+	err := h.engine.Close()
+	// Only now: what the sinks are told is told under this context.
 	h.cancel()
-	return h.engine.Close()
+	return err
 }

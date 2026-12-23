@@ -13,105 +13,107 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// checkFollower reads one type of a connection for the checks and writes its one population: it alone does, and its
-// successor starts after it has ended.
+// errCheckUnread says the connection holds no catalog to open a follower from.
+var errCheckUnread = errors.New("the catalog of the connection is not held")
+
+// checkFollower reads one type of a connection for the checks and writes its one population. A follower that was ended,
+// or that another replaced, holds nothing and publishes nothing.
 type checkFollower struct {
 	conn       *checkConnection
 	connection checks.Connection
-	revision   string
 	typ        string
-	target     resourcev2.ReadTarget
-	identities []resourcev2.EnvironmentIdentity
-	history    *resourcev2.HistoryPolicy
-	sensitive  bool
+	spec       checkSpec
+	// writer is set before the follower runs.
+	writer *checkWriter
 
 	ctx    context.Context
 	cancel context.CancelFunc
-	done   chan struct{}
-	// refused says a reconnect is pointless until the connection decides again.
+	// refused says the open was refused: a reconnect is pointless until the connection decides again.
 	refused atomic.Bool
 
 	// mu guards what follows. Only the follower's goroutine writes it.
-	mu       sync.Mutex
+	mu sync.Mutex
+	// rows holds what is published, by native address, and nil while nothing is. keys counts the rows of each subject.
 	rows     map[string]checkRow
+	keys     map[string]int
 	attempt  string
 	reason   CheckCoverageReason
 	interest *sourceInterest
-	// population is the feed's slot that holds what was published, nil when nothing is.
-	population *checkPopulation
 }
 
-func newCheckFollower(c *checkConnection, connection checks.Connection, revision string, descriptor resourcev2.ResourceType, target resourcev2.ReadTarget) *checkFollower {
+func newCheckFollower(c *checkConnection, connection checks.Connection, typ string, spec checkSpec) *checkFollower {
 	ctx, cancel := context.WithCancel(c.ctx)
-	return &checkFollower{
-		conn: c, connection: connection, revision: revision, typ: descriptor.Type, target: target,
-		identities: descriptor.Environment, history: ingestPolicyOf(descriptor.History),
-		sensitive: descriptor.History != nil && descriptor.History.Sensitive,
-		ctx:       ctx, cancel: cancel, done: make(chan struct{}), refused: atomic.Bool{},
-		mu: sync.Mutex{}, rows: nil, attempt: "", reason: CheckCoverageWaiting, interest: nil, population: nil,
-	}
+	//nolint:exhaustruct // A follower starts with nothing read.
+	return &checkFollower{conn: c, connection: connection, typ: typ, spec: spec, ctx: ctx, cancel: cancel, reason: CheckCoverageWaiting}
 }
 
-// open opens the follower's interest in the session of its type.
+// open opens the follower's interest in the session of its type, from the catalog the connection holds now.
 func (f *checkFollower) open() (*sourceInterest, error) {
-	interest, _, err := f.conn.host.ctrl.followSource(f.ctx, sourceFollow{
-		pluginID: f.conn.key.pluginID, connection: f.conn.key.connection, typ: f.typ, target: f.target,
-		revision: f.revision, updates: ingestUpdatesRequired,
+	h := f.conn.host
+	h.mu.Lock()
+	catalog := f.conn.catalog
+	h.mu.Unlock()
+	if catalog == nil {
+		return nil, errCheckUnread
+	}
+	interest, _, err := h.ctrl.followSource(f.ctx, sourceFollow{
+		pluginID: f.conn.key.pluginID, connection: f.conn.key.connection, typ: f.typ, target: f.spec.target,
+		revision: catalog.Revision, updates: ingestUpdatesRequired,
 	})
 	return interest, err
 }
 
-// stop ends the follower and waits until it has.
-func (f *checkFollower) stop() {
-	f.cancel()
-	<-f.done
-}
-
-// parked says the follower ended on a refusal and is to be replaced when the connection next decides.
+// parked says the follower was refused and is to be replaced when the connection next decides.
 func (f *checkFollower) parked() bool { return f.refused.Load() }
 
-// checkCoverageOf is why a type could not be followed, or empty for a plan that the catalog outran.
+// checkCoverageOf is the one place that words why a type or a catalog is not read.
 func checkCoverageOf(err error) CheckCoverageReason {
+	code := resourcev2.ErrorCode(err)
 	switch {
-	case errors.Is(err, errIngestCatalogChanged):
-		return ""
-	case resourcev2.ErrorCode(err) == scopeCodeResourceLimit:
+	case errors.Is(err, errIngestCatalogChanged), errors.Is(err, errCheckUnread):
+		return CheckCoverageWaiting
+	case code == scopeCodeResourceLimit:
 		return CheckCoverageOverLimit
-	case errors.Is(err, errSourceReadDenied), sourceReadFailureCode(err) == errorCodeForbidden, checkRefused(err):
+	case code == scopeCodeUnsupported:
+		return CheckCoverageUnsupported
+	case errors.Is(err, errSourceReadDenied), sourceReadFailureCode(err) == errorCodeForbidden,
+		code == errorCodeForbidden, code == errorCodeDenied, code == unauthorizedCode, code == sourceGrantCode:
 		return CheckCoverageDenied
 	}
 	return CheckCoverageUnavailable
 }
 
-// run follows the interest, and opens another when it is lost, until the follower is stopped or refused.
-func (f *checkFollower) run(interest *sourceInterest) {
+// run opens the follower's interest and reads it until the follower is ended, opening it again when it is lost or could
+// not be opened. An open that is refused ends it; a read that is refused does not.
+func (f *checkFollower) run() {
 	h := f.conn.host
-	defer close(f.done)
 	backoff := graphIngestBackoffFloor
 	for {
-		var err error
-		if interest == nil {
-			interest, err = f.open()
-		}
+		interest, err := f.open()
 		if err == nil {
+			if !h.hold(f) {
+				h.ctrl.sources.releaseInterest(interest)
+				return
+			}
 			err = f.read(interest, &backoff)
 			f.setInterest(nil)
 			h.ctrl.sources.releaseInterest(interest)
-			interest = nil
+			h.holds.Done()
+		} else if reason := checkCoverageOf(err); reason == CheckCoverageDenied || reason == CheckCoverageOverLimit || reason == CheckCoverageUnsupported {
+			f.lost(reason)
+			f.refused.Store(true)
+			return
 		}
 		if f.ctx.Err() != nil {
 			return
 		}
-		f.lost()
-		reason := checkCoverageOf(err)
-		f.setReason(reason)
-		if reason == "" || reason == CheckCoverageDenied || reason == CheckCoverageOverLimit {
-			f.refused.Store(true)
-			if reason == "" {
-				f.conn.wake()
-			}
-			return
+		if errors.Is(err, errIngestCatalogChanged) {
+			h.mu.Lock()
+			f.conn.stale = true
+			h.mu.Unlock()
+			f.conn.wake()
 		}
+		f.lost(checkCoverageOf(err))
 		h.log.Warnw(f.ctx, "checks lost the source of a type", "pluginID", f.conn.key.pluginID, "connection_id", f.conn.key.connection, "type", f.typ, "errorClass", telemetryutil.ErrorClass(err))
 		select {
 		case <-f.ctx.Done():
@@ -134,36 +136,39 @@ func (f *checkFollower) setInterest(interest *sourceInterest) {
 	f.interest = interest
 }
 
-// lost marks what was published stale: the source that told it is gone.
-func (f *checkFollower) lost() {
+// lost marks what was published stale: the source that told it does not tell it any more.
+func (f *checkFollower) lost(reason CheckCoverageReason) {
 	f.mu.Lock()
-	published := f.population != nil
-	f.rows, f.population = nil, nil
+	published := f.rows != nil
+	f.rows, f.keys, f.reason = nil, nil, reason
 	f.mu.Unlock()
 	if published {
-		f.conn.host.feed.reset(f.connection, f.typ)
+		f.writer.reset()
 	}
 }
 
-// read reads the interest whenever it says something changed, and returns the error that ended it.
+// read reads the interest whenever it says something changed, and returns the error that ended it: the whole type the
+// first time, and what changed after.
 func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) error {
 	f.setInterest(interest)
 	changed := interest.changes()
 	ctx := invocation.HostContext(f.ctx)
+	var since sourceReadWatermark
 	for {
 		var pass checkPass
 		err := interest.view(ctx, func(snapshot *sourceReadSnapshot) error {
 			var passErr error
-			pass, passErr = f.stage(ctx, snapshot)
+			pass, passErr = f.stage(ctx, snapshot, since)
 			return passErr
 		})
 		switch {
 		case errors.Is(err, errSourceReadResetRequired):
-			f.lost()
-			f.setReason(CheckCoverageIncomplete)
+			since = sourceReadWatermark{epoch: "", revision: 0}
+			f.lost(CheckCoverageUnavailable)
 		case err != nil:
 			return err
 		default:
+			since = pass.watermark
 			f.publish(pass)
 			if pass.complete {
 				*backoff = graphIngestBackoffFloor

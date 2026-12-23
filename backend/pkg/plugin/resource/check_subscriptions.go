@@ -93,15 +93,22 @@ func (t *checkTargets) wants(typ string) bool {
 	return false
 }
 
-// An exact target can also be covered by a prefix or a wildcard. A prefix can
-// only be covered by itself, an ancestor prefix or the wildcard.
-func (t *checkTargets) adds(s *checkSubscription) bool {
-	for _, pattern := range s.patterns {
-		if !t.wants(pattern) {
-			return true
-		}
+// targets returns what is held of a connection. f.mu is held.
+func (f *checkFeed) targets(connection checks.Connection) *checkTargets {
+	t := f.connections[connection]
+	if t == nil {
+		t = new(checkTargets)
+		t.populations = make(map[string]*checkPopulation)
+		f.connections[connection] = t
 	}
-	return false
+	return t
+}
+
+// letGo forgets a connection of which nothing is held. f.mu is held.
+func (f *checkFeed) letGo(connection checks.Connection, t *checkTargets) {
+	if len(t.observers) == 0 && len(t.populations) == 0 {
+		delete(f.connections, connection)
+	}
 }
 
 func (f *checkFeed) wants(connection checks.Connection, typ string) bool {
@@ -130,19 +137,10 @@ func (f *checkFeed) Observe(ctx context.Context, connection checks.Connection, w
 	}
 	s.ctx, s.patterns, s.sink = ctx, patterns, sink
 	f.mu.Lock()
-	t := f.connections[connection]
-	if t == nil {
-		t = new(checkTargets)
-		t.populations = make(map[string]*checkPopulation)
-		f.connections[connection] = t
-	}
-	changed := t.adds(s)
+	t := f.targets(connection)
 	var held []*checkPopulation
 	for typ, p := range t.populations {
-		if !t.wants(typ) {
-			// A cancellation can precede its cleanup. Never replay across that gap.
-			delete(t.populations, typ)
-		} else if s.matches(typ) {
+		if s.matches(typ) {
 			held = append(held, p)
 		}
 	}
@@ -156,16 +154,18 @@ func (f *checkFeed) Observe(ctx context.Context, connection checks.Connection, w
 		}
 		f.join(p, s)
 	}
-	if changed && f.onDemand != nil {
+	// What is followed is computed from what is wanted: every change of it is told.
+	if f.onDemand != nil {
 		f.onDemand(connection)
 	}
 	var once sync.Once
 	stop := func() {
-		var removed bool
-		once.Do(func() { removed = f.unsubscribe(connection, s) })
-		if removed && f.onDemand != nil {
-			f.onDemand(connection)
-		}
+		once.Do(func() {
+			f.unsubscribe(connection, s)
+			if f.onDemand != nil {
+				f.onDemand(connection)
+			}
+		})
 	}
 	if err := ctx.Err(); err != nil {
 		stop()
@@ -197,55 +197,35 @@ func (f *checkFeed) join(p *checkPopulation, s *checkSubscription) {
 	})
 }
 
-func (f *checkFeed) unsubscribe(connection checks.Connection, s *checkSubscription) bool {
+func (f *checkFeed) unsubscribe(connection checks.Connection, s *checkSubscription) {
 	f.mu.Lock()
-	t := f.connections[connection]
-	i := slices.Index(t.observers, s)
-	t.observers = slices.Delete(t.observers, i, i+1)
-	changed := t.adds(s)
-	for typ, p := range t.populations {
-		if !t.wants(typ) {
-			delete(t.populations, typ)
-		} else if at := slices.Index(p.observers, s); at >= 0 {
-			// A sender may still be walking the old slice outside mu.
-			p.observers = slices.Delete(slices.Clone(p.observers), at, at+1)
+	// A connection that the engine forgets may have been dropped before its observation stops.
+	if t := f.connections[connection]; t != nil {
+		if i := slices.Index(t.observers, s); i >= 0 {
+			t.observers = slices.Delete(t.observers, i, i+1)
 		}
-	}
-	if len(t.observers) == 0 {
-		delete(f.connections, connection)
+		for _, p := range t.populations {
+			if at := slices.Index(p.observers, s); at >= 0 {
+				// A sender may still be walking the old slice outside mu.
+				p.observers = slices.Delete(slices.Clone(p.observers), at, at+1)
+			}
+		}
+		f.letGo(connection, t)
 	}
 	f.mu.Unlock()
 
 	s.calls.Lock()
 	s.stopped = true
 	s.calls.Unlock()
-	return changed
 }
 
-// population only creates a slot for a complete snapshot, never for a delta,
-// scan or lookup. The slot survives a reset but not the last matching observer.
-func (f *checkFeed) population(connection checks.Connection, typ string, create bool) *checkPopulation {
-	if create {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-	} else {
-		f.mu.RLock()
-		defer f.mu.RUnlock()
-	}
+// population is the population of a type that something wants.
+func (f *checkFeed) population(connection checks.Connection, typ string) *checkPopulation {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
 	t := f.connections[connection]
 	if t == nil || !t.wants(typ) {
 		return nil
 	}
-	p := t.populations[typ]
-	if p == nil && create {
-		p = new(checkPopulation)
-		p.typ = typ
-		for _, s := range t.observers {
-			if s.matches(typ) {
-				p.observers = append(p.observers, s)
-			}
-		}
-		t.populations[typ] = p
-	}
-	return p
+	return t.populations[typ]
 }

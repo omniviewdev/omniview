@@ -474,7 +474,7 @@ func (work *linkWork) forWatch(order uint64) *linkBatch {
 		if order <= mark.order {
 			keys = append(keys, liveKey{key: mark.key, cause: resetLinks})
 		}
-		if order <= mark.liveOrder && (work.e.changes.Root == nil || work.e.rooted) && observesConnection(work.e.reach, mark.key) {
+		if order <= mark.liveOrder && work.e.reads(mark.key) {
 			keys = append(keys, liveKey{key: mark.key, cause: resetLive})
 		}
 	}
@@ -533,12 +533,13 @@ func (b *linkBatch) readable(reach access.Reach, root *WatchRoot, findings bool)
 			if readsConnection(reach, origin.key) {
 				return resetLinks // A link reset takes precedence and also refreshes the picture.
 			}
-		} else if findings && observesConnection(reach, origin.key) {
+		} else if findings && readsConnection(reach, origin.key) {
 			causes = resetLive
 		}
 	}
 	if causes == resetLive && root != nil {
-		if _, why := reach.Ref(root.Target.PluginID, root.Target.Route, *root.Target.Reference); why != access.Reads {
+		// A connection that is not recorded is served live, and checks judge it: only a refusal hides the root.
+		if _, why := reach.Ref(root.Target.PluginID, root.Target.Route, *root.Target.Reference); !readsReason(why) {
 			return 0
 		}
 	}
@@ -554,9 +555,6 @@ func (b *linkBatch) retained(e *entry) *linkBatch {
 		return nil
 	}
 	return b.without(func(origin liveKey) bool {
-		if origin.cause == resetLive {
-			return (e.changes.Root != nil && !e.rooted) || !observesConnection(e.reach, origin.key)
-		}
 		return !e.reads(origin.key)
 	})
 }

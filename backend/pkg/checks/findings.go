@@ -724,6 +724,48 @@ func (s *Store) Forget(connection string) {
 	delete(s.parts, connection)
 }
 
+// ForgetType drops what the store holds of one type of a connection, its coverage with it. The live findings are
+// withdrawn first, so the sink hears of each.
+func (s *Store) ForgetType(connection, typ string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	p := s.parts[connection]
+	if p == nil {
+		return
+	}
+	p.each(func(f *Finding) {
+		if f.Type == typ && f.State.Live() {
+			s.resolve(p, f, TransitionWithdrawn, now)
+		}
+	})
+	for key, records := range p.bySubject {
+		kept := records[:0]
+		for _, f := range records {
+			if f.Type == typ {
+				// A finding that is forgotten is resolved, and leaves the count of the ones kept.
+				p.kept--
+				continue
+			}
+			kept = append(kept, f)
+		}
+		clear(records[len(kept):])
+		if len(kept) == 0 {
+			delete(p.bySubject, key)
+		} else {
+			p.bySubject[key] = kept
+		}
+	}
+	for key := range p.rows {
+		if key.typ == typ {
+			delete(p.rows, key)
+		}
+	}
+	delete(p.relisting, typ)
+	p.view = nil
+	s.sweep(now)
+}
+
 // SetSuppressions replaces the suppressions of a connection and marks the findings they cover suppressed, and the ones
 // they no longer cover open.
 func (s *Store) SetSuppressions(connection string, list []Suppression) {

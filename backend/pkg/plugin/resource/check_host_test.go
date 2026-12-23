@@ -1,7 +1,6 @@
 package resource
 
 import (
-	"context"
 	"maps"
 	"sync"
 	"sync/atomic"
@@ -39,14 +38,14 @@ func (d *checkDB) SaveCategory(_ string, values map[string]any) error {
 }
 
 // newTestCheckHost runs checks over ctrl, with every switch on, and closes them with the test.
-func newTestCheckHost(t *testing.T, ctrl *controller, wake func(string, string)) (*CheckHost, *atomic.Bool) {
+func newTestCheckHost(t *testing.T, ctrl *controller, wake func(string, string), sinks ...checks.FindingSink) (*CheckHost, *atomic.Bool) {
 	t.Helper()
 	background := new(atomic.Bool)
 	background.Store(true)
 	_, logger := recordingLogger()
 	h, err := NewCheckHost(ctrl, CheckHostOptions{
 		Settings: settings.Open(new(checkDB)), Background: background.Load, Development: false,
-		Clock: checks.SystemClock(), Log: logger, Wake: wake, Sinks: nil,
+		Clock: checks.SystemClock(), Log: logger, Wake: wake, Sinks: sinks,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, h.Close()) })
@@ -74,14 +73,17 @@ const checkRigConnection = "conn-1"
 
 func newCheckRig(t *testing.T) *checkRig {
 	t.Helper()
-	rig := newIngestRig(t, resourcev2.QueryScope{})
-	host, background := newTestCheckHost(t, rig.ctrl, nil)
-	return &checkRig{ingestRig: rig, host: host, background: background}
+	return newCheckRigWith(t, nil)
 }
 
-func (r *checkRig) connect() {
-	r.host.connectionReady("p1", checkRigConnection)
-	synctest.Wait()
+func newCheckRigWith(t *testing.T, wake func(string, string), sinks ...checks.FindingSink) *checkRig {
+	t.Helper()
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	// Nothing is recorded: what a test sees read is what the checks read.
+	rig.settings.enabled.Store(false)
+	started(rig.provider)
+	host, background := newTestCheckHost(t, rig.ctrl, wake, sinks...)
+	return &checkRig{ingestRig: rig, host: host, background: background}
 }
 
 // list answers the session of a type with one running member, and lets the engine judge it.
@@ -110,7 +112,7 @@ func TestAFindingNeedsNoHistory(t *testing.T) {
 		rig := newCheckRig(t)
 		rig.settings.enabled.Store(false)
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "nodes")
-		rig.connect()
+		rig.start(t, "p1", checkRigConnection)
 
 		rig.list(t, "nodes", resourcev2.EnumerationExhausted)
 
@@ -126,7 +128,7 @@ func TestAPluginWithoutPacksOpensNoSessionAndIsConnected(t *testing.T) {
 		rig := newCheckRig(t)
 		require.False(t, rig.host.Connected("p1", checkRigConnection))
 
-		rig.connect()
+		rig.start(t, "p1", checkRigConnection)
 
 		require.True(t, rig.host.Connected("p1", checkRigConnection))
 		require.Empty(t, rig.provider.opens)
@@ -139,7 +141,7 @@ func TestAStopWithdrawsAndTheNextConnectionFindsTheSameFinding(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
-		rig.connect()
+		rig.start(t, "p1", checkRigConnection)
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		id := rig.findings().At(0).ID
 
@@ -147,7 +149,7 @@ func TestAStopWithdrawsAndTheNextConnectionFindsTheSameFinding(t *testing.T) {
 		rig.judge()
 		require.Zero(t, rig.findings().Len())
 
-		rig.connect()
+		rig.start(t, "p1", checkRigConnection)
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		require.Equal(t, 1, rig.findings().Len())
 		require.Equal(t, id, rig.findings().At(0).ID)
@@ -158,7 +160,7 @@ func TestAPartialListingResolvesNothingAndIsNamed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
-		rig.connect()
+		rig.start(t, "p1", checkRigConnection)
 
 		rig.list(t, "pods", resourcev2.EnumerationPartial)
 
@@ -181,7 +183,7 @@ func TestTurningChecksOffWithdrawsWhatTheyFound(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rig := newCheckRig(t)
 				loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
-				rig.connect()
+				rig.start(t, "p1", checkRigConnection)
 				rig.list(t, "pods", resourcev2.EnumerationExhausted)
 				require.Equal(t, 1, rig.findings().Len())
 
@@ -204,11 +206,12 @@ func TestASensitiveTypeIsReadOnlyByNameAndKeepsNoEvidence(t *testing.T) {
 				rig := newCheckRig(t)
 				rig.provider.declare("pods", []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString}}, &resourcev2.HistoryPolicy{Sensitive: true})
 				loadIngestCheck(t, rig.host.Engine(), "p1", "p1", target)
-				rig.connect()
+				rig.start(t, "p1", checkRigConnection)
 
 				if !read {
 					rig.list(t, "nodes", resourcev2.EnumerationExhausted)
 					require.Empty(t, rig.provider.opens, "the sensitive type is not followed")
+					require.Equal(t, []CheckTypeCoverage{{Type: "pods", Reason: CheckCoverageUnsupported}}, rig.coverage(), "a type that is skipped is named")
 					return
 				}
 				rig.list(t, "pods", resourcev2.EnumerationExhausted)
@@ -225,7 +228,7 @@ func TestATypeTheHostHasNoRoomForIsNamed(t *testing.T) {
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
 		defer fillAllowance(rig.ctrl, true)()
 
-		rig.connect()
+		rig.start(t, "p1", checkRigConnection)
 
 		require.Empty(t, rig.provider.opens)
 		require.Equal(t, []CheckTypeCoverage{{Type: "pods", Reason: CheckCoverageOverLimit}}, rig.coverage())
@@ -236,7 +239,7 @@ func TestACatalogThatDeclaresLessMarksTheFindingStale(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
-		rig.connect()
+		rig.start(t, "p1", checkRigConnection)
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		require.False(t, rig.findings().At(0).IsStale())
 
@@ -258,32 +261,6 @@ func TestUninstallingAPluginErasesWhatWasSetForItsChecks(t *testing.T) {
 		require.NoError(t, rig.ctrl.OnPluginUninstalled("p1"))
 
 		require.False(t, rig.host.store.For("p1", checkRigConnection).Off)
-	})
-}
-
-// A stop returns while the plugin does not answer the catalog: nothing waits for a plugin call.
-func TestAStopDoesNotWaitForThePlugin(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newCheckRig(t)
-		entered, resume := make(chan struct{}), make(chan struct{})
-		var once sync.Once
-		rig.provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			once.Do(func() { close(entered) })
-			select {
-			case <-resume:
-			case <-ctx.Done():
-			}
-			return resourcev2.Catalog{}, context.Canceled
-		})
-		rig.host.connectionReady("p1", checkRigConnection)
-		<-entered
-
-		rig.host.connectionStopped("p1", checkRigConnection)
-		rig.host.pluginStopped("p1")
-
-		require.False(t, rig.host.Connected("p1", checkRigConnection))
-		close(resume)
-		synctest.Wait()
 	})
 }
 

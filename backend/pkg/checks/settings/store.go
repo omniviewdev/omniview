@@ -89,6 +89,8 @@ type request struct {
 	// added is what the edit can add to a document, for the bounds.
 	added   addition
 	narrows bool
+	// off is what an edit that turns the connection off or on sets.
+	off *bool
 
 	// done, failed and erased are the outcome, under the writing token.
 	done   bool
@@ -160,6 +162,32 @@ func (s *Store) For(plugin, connection string) Document {
 	return s.inForce(k)
 }
 
+// Off reports whether a connection is off, as For does, without copying its document.
+func (s *Store) Off(plugin, connection string) bool {
+	k := key{plugin, connection}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.entries[k]
+	if s.down || !k.valid() || (e != nil && e.damaged) {
+		return true
+	}
+	off := false
+	if e != nil {
+		off = e.written.Off
+		for _, r := range e.unwritten {
+			if r.off != nil {
+				off = *r.off
+			}
+		}
+	}
+	for _, r := range s.queue {
+		if r.erases == nil && r.narrows && r.key == k && r.off != nil {
+			off = *r.off
+		}
+	}
+	return off
+}
+
 // inForce is the written document with every narrowing not yet written replayed over it. mu is held.
 func (s *Store) inForce(k key) Document {
 	d := noDocument()
@@ -200,7 +228,7 @@ func (s *Store) asked(k key) Document {
 // SetOff turns every check of a connection off, or back on. Off is taken whatever the document holds.
 func (s *Store) SetOff(plugin, connection string, off bool) error {
 	r := edit(plugin, connection, func(d *Document) { d.Off = off })
-	r.narrows = off
+	r.narrows, r.off = off, &off
 	return s.submit(r, nil)
 }
 

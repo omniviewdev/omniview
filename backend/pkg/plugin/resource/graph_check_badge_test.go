@@ -23,8 +23,8 @@ func newBadgeRig(t *testing.T) (*graphArmRig, *graphReader) {
 	checkHost, _ := newTestCheckHost(t, rig.ingest.ctrl, rig.ingest.FindingsChanged)
 	loadIngestCheck(t, checkHost.Engine(), "p1", "p1", "pods")
 	rig.queries.checks = checkHost
-	checkHost.connectionReady("p1", "busy")
-	checkHost.connectionReady("p1", "quiet")
+	checkHost.connectionReady("p1", "busy", rig.ingest.ctrl.plugins["p1"])
+	checkHost.connectionReady("p1", "quiet", rig.ingest.ctrl.plugins["p1"])
 	synctest.Wait()
 	checkHost.engine.Flush()
 	rig.settle()
@@ -297,7 +297,7 @@ func TestGraphFindingsRedeliveryRejectsLostObservationWithoutRetiringTheReader(t
 		requireGraphFindings(t, []byte(viewAnswerOf(t, first)), &graphquery.FindingBadge{Count: 1, Severity: "warning"})
 		cached := rig.upstreamOf(own).picture().admission
 		connection := checkConnectionOf(ingestConnectionKey{pluginID: "p1", connection: "busy"}, "p1")
-		rig.queries.checks.feed.reset(connection, "pods")
+		rig.queries.checks.feed.claim(connection, "pods").reset()
 		require.False(t, cached.AdmitDelivery(own.owner), "a queued answer may not retain a count from the previous listing")
 		synctest.Wait()
 		last := lastTold(own, opened)
