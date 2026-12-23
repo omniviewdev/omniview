@@ -421,8 +421,10 @@ func (b *Builder) prune(inventory Inventory, names map[string]string) {
 		switch {
 		case gone(route):
 			delete(b.fill.routes, route)
+			delete(b.fill.carried, route)
 		case inventory.Complete && !slices.Contains(b.confirmed[route.plugin], route.connection):
 			state.lost = true
+			delete(b.fill.carried, route)
 		}
 	}
 	// A connection whose first read failed has no state beside this.
@@ -871,6 +873,6 @@ func (b *Builder) Close() {
 	b.Wait()
 	b.publish.Lock()
 	defer b.publish.Unlock()
-	b.fill = fillState{hold: 0, routes: nil, failed: nil, failures: 0}
+	b.fill = fillState{hold: 0, routes: nil, failed: nil, carried: nil, failures: 0}
 	b.publishResources()
 }

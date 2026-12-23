@@ -288,9 +288,9 @@ func TestAStopTellsItsRetirementWhenItsFenceIsReleased(t *testing.T) {
 	require.NoError(t, <-reads)
 }
 
-// A profile retired while the catalog is read after the listing moves the route's epoch and not the revision: the list was
-// read from the source that retired, and is not answered.
-func TestAnIndexReadIsRefusedWhenTheRouteRetiredDuringItsLastCatalogRead(t *testing.T) {
+// A profile retired while the catalog is read to confirm a listing moves the route's epoch and not the revision: the list
+// was read from the source that retired, and is not confirmed.
+func TestAnIndexListIsNotConfirmedWhenTheRouteRetiredDuringTheCatalogRead(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	catalog := bindingTestCatalog(t, bindingTestEpoch(t), "unchanged", "backing")
 	var hold atomic.Bool
@@ -307,14 +307,11 @@ func TestAnIndexReadIsRefusedWhenTheRouteRetiredDuringItsLastCatalogRead(t *test
 	read, err := ctrl.Catalog(ctx, "p1", resourcev2.CatalogRequest{Route: route})
 	require.NoError(t, err)
 
+	_, listed, err := ctrl.IndexActions(ctx, "p1", route, "objects", read)
+	require.NoError(t, err)
 	hold.Store(true)
-	var list []sdkaction.Descriptor
 	answered := make(chan error, 1)
-	go func() {
-		var readErr error
-		list, readErr = ctrl.IndexActions(ctx, "p1", route, "objects", read)
-		answered <- readErr
-	}()
+	go func() { answered <- ctrl.ConfirmIndex(ctx, "p1", route, read, listed) }()
 	<-reading
 	require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{route.Connection}))
 	close(release)
@@ -322,12 +319,11 @@ func TestAnIndexReadIsRefusedWhenTheRouteRetiredDuringItsLastCatalogRead(t *test
 	var refused *apperror.AppError
 	require.ErrorAs(t, <-answered, &refused)
 	require.Equal(t, scopeCodeResetRequired, refused.Code)
-	require.Empty(t, list)
 }
 
 // A connection with no binding keeps no state that a catalog change would move, so the listing is held to the revision
-// itself: actions read across a change of catalog are not answered.
-func TestAnIndexReadIsRefusedWhenTheCatalogChangedUnderIt(t *testing.T) {
+// itself: actions read across a change of catalog are not confirmed.
+func TestAnIndexListIsNotConfirmedWhenTheCatalogChangedUnderIt(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	epoch := bindingTestEpoch(t)
 	before, after := bindingTestCatalog(t, epoch, "before", "backing"), bindingTestCatalog(t, epoch, "after", "backing")
@@ -345,11 +341,11 @@ func TestAnIndexReadIsRefusedWhenTheCatalogChangedUnderIt(t *testing.T) {
 	read, err := ctrl.Catalog(ctx, "p1", resourcev2.CatalogRequest{Route: route})
 	require.NoError(t, err)
 
-	list, err := ctrl.IndexActions(ctx, "p1", route, "objects", read)
+	_, listed, err := ctrl.IndexActions(ctx, "p1", route, "objects", read)
+	require.NoError(t, err)
 	var refused *apperror.AppError
-	require.ErrorAs(t, err, &refused)
+	require.ErrorAs(t, ctrl.ConfirmIndex(ctx, "p1", route, read, listed), &refused)
 	require.Equal(t, scopeCodeResetRequired, refused.Code)
-	require.Empty(t, list)
 }
 
 func TestAStoppedRetirementSubscriberIsNotTold(t *testing.T) {
@@ -378,7 +374,7 @@ func TestAnIndexReadThroughTheControllerKeepsAnAdmittedPlan(t *testing.T) {
 	for _, connection := range []resourcev2.AccessRoute{route, {Connection: "unbound"}} {
 		catalog, err := ctrl.Catalog(ctx, "p1", resourcev2.CatalogRequest{Route: connection})
 		require.NoError(t, err)
-		list, err := ctrl.IndexActions(ctx, "p1", connection, "objects", catalog)
+		list, _, err := ctrl.IndexActions(ctx, "p1", connection, "objects", catalog)
 		require.NoError(t, err)
 		require.Len(t, list, 1)
 	}

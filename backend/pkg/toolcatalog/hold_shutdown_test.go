@@ -40,7 +40,7 @@ func TestAReleaseThatANewHoldOvertookStillDropsItsEntries(t *testing.T) {
 	b.holdEpoch++
 	b.mu.Unlock()
 	b.publish.Lock()
-	b.fill = fillState{hold: old + 1, routes: map[resourceRoute]*routeState{}, failed: map[resourceRoute]bool{}, failures: 0}
+	b.fill = fillState{hold: old + 1, routes: map[resourceRoute]*routeState{}, failed: map[resourceRoute]bool{}, carried: nil, failures: 0}
 	b.publish.Unlock()
 
 	b.dropResources(old)
