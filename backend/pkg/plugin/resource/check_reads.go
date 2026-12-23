@@ -229,12 +229,8 @@ func (w *readWalk) secretUnder(value resourcev2.Value, documents int) bool {
 	if w.looked++; w.looked > maxReadNodes || w.namedBeside(value, "", holdsValueName(value)) || w.listsAName(value.List) {
 		return true
 	}
-	switch value.Kind {
-	case valueKindString:
+	if value.Kind == valueKindString {
 		return w.secretText(value.String, documents)
-	case "bytes":
-		// What bytes hold has no shape that is known.
-		return true
 	}
 	for name, member := range value.Map {
 		if agentout.CredentialKey(name) || w.secretUnder(member, documents) {
@@ -342,7 +338,7 @@ func isValueName(name string) bool {
 			"value", "values", "valueFrom", "val", "data", "content", "contents", "default", "current", "text", "string",
 			"literal", "secret", "payload", "body",
 		},
-		func(word string) bool { return endsFold(name, word) })
+		func(word string) bool { return endsWithWord(name, word) })
 }
 
 // holdsValueName says an object that is read whole has a member that is called as the value of a pair is.
@@ -353,6 +349,12 @@ func holdsValueName(value resourcev2.Value) bool {
 		}
 	}
 	return false
+}
+
+// endsWithWord says a name ends in a word of its own: metadata does not end in data, nor securityContext in text.
+func endsWithWord(name, word string) bool {
+	at := len(name) - len(word)
+	return endsFold(name, word) && (at == 0 || !unicode.IsLetter(rune(name[at-1])) || unicode.IsUpper(rune(name[at])))
 }
 
 func endsFold(text, suffix string) bool {

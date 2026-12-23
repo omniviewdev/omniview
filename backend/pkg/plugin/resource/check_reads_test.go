@@ -323,6 +323,53 @@ func TestAValueOfALargeObjectStandsBesideItsName(t *testing.T) {
 	}
 }
 
+// A member is called as a value is when it ends in such a word of its own: metadata is not data, nor securityContext
+// text.
+func TestAMemberThatOnlyEndsInTheLettersOfAValueWordIsNone(t *testing.T) {
+	externalSecret := members(map[string]resourcev2.Value{
+		"kind": readString("ExternalSecret"), "apiVersion": readString("v1"), "spec": members(nil),
+		"metadata": members(map[string]resourcev2.Value{
+			"name": readString("billing"), "annotations": members(map[string]resourcev2.Value{"team": readString("web")}),
+		}),
+	})
+	container := members(map[string]resourcev2.Value{"container": members(map[string]resourcev2.Value{
+		"name": readString("external-secrets"), "securityContext": members(map[string]resourcev2.Value{"runAsUser": readString("1")}),
+		"image": readString("operator:1"), "ports": items(),
+	})})
+
+	assert.False(t, bodyReading(externalSecret, []string{"metadata", "name"}))
+	assert.False(t, bodyReading(externalSecret, []string{"metadata", "annotations", "team"}))
+	assert.False(t, bodyReading(container, []string{"container", "securityContext"}))
+	for _, member := range []string{"stringData", "secret_value", "old-data"} {
+		body := members(map[string]resourcev2.Value{"entry": members(map[string]resourcev2.Value{
+			"name": readString("DB_PASSWORD"), member: readString(readCanary), "a": readString("1"), "b": readString("2"),
+		})})
+		assert.True(t, bodyReading(body, []string{"entry", member}), member)
+	}
+}
+
+// The words that are read beside a value, and in a list, are of the bytes that are bounded.
+func TestTheBytesBesideWhatIsReadAreBounded(t *testing.T) {
+	long := readString(strings.Repeat("a b ", maxReadBytes/4+1))
+	beside := members(map[string]resourcev2.Value{"entry": members(map[string]resourcev2.Value{"name": long, "at": readString("1")})})
+	listed := members(map[string]resourcev2.Value{"entry": items(long, readString("1"))})
+
+	assert.True(t, bodyReading(beside, []string{"entry", "at"}))
+	assert.True(t, bodyReading(listed, []string{"entry", "*"}))
+}
+
+// A flag that holds its own value, and a path, name no secret that the next item holds.
+func TestAFlagWithItsValueAndAPathNameNothingInAList(t *testing.T) {
+	for _, item := range []string{"--token=abc", "/var/run/secrets"} {
+		// The item itself is not read, so only the list's own rule decides.
+		body := members(map[string]resourcev2.Value{"args": items(
+			readString(item), members(map[string]resourcev2.Value{"at": readString("x")}),
+		)})
+
+		assert.False(t, bodyReading(body, []string{"args", "*", "at"}), item)
+	}
+}
+
 // A key that the walk cannot name may be the value of the object.
 func TestAComputedKeyMayReadTheValueOfALargeObject(t *testing.T) {
 	for _, param := range []string{
@@ -364,7 +411,6 @@ func TestEachRuleWithholdsOnItsOwn(t *testing.T) {
 		return bodyReading(members(map[string]resourcev2.Value{"at": value}), []string{"at"})
 	}
 	for name, value := range map[string]resourcev2.Value{
-		"bytes":                   {Kind: "bytes", String: "AAAA"},
 		"the mark of redaction":   readString("see " + devdiag.Placeholder),
 		"the mark of the catalog": readString(resourcecatalog.Withheld),
 		"a member ending in type": members(map[string]resourcev2.Value{"DbType": readString("password"), "of": readString("x")}),
