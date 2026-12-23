@@ -91,6 +91,14 @@ func (s graphLinkSource) Rules() []graphhistory.KeyLinkRule {
 	return s.ingest.ruleSet.rules()
 }
 
+// RulesFor derives the rules from what the given connections declare and have configured, and from nothing else.
+func (s graphLinkSource) RulesFor(of []access.Key) []graphhistory.KeyLinkRule {
+	if s.ingest.ruleSet == nil {
+		return nil
+	}
+	return s.ingest.ruleSet.rulesFor(of)
+}
+
 // Sensitive says whether the host stores the values of a kind as a keyed hash: the table of core kinds says so, or the host's own list does. A kind that a plugin adds is sensitive only when the
 // host lists it, which is the one way a plugin's kind becomes one.
 func (s graphLinkSource) Sensitive(kind string) bool {
