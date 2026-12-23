@@ -114,16 +114,40 @@ type Applied struct {
 	Fresh  *Answer
 }
 
-// Coordinator offers the fixes of findings and applies them.
+// Coordinator offers the fixes of findings, applies them and verifies what became of them. It calls nothing while it
+// holds its lock.
 type Coordinator struct {
-	judge   Judger
-	actions Actions
-	ledger  ledger
+	judge     Judger
+	actions   Actions
+	clock     checks.Clock
+	published func()
+
+	woken  chan struct{}
+	done   chan struct{}
+	cancel context.CancelFunc
+
+	mu     sync.Mutex
+	ledger ledger
+	// changed says a run changed since the worker last told of it.
+	changed bool
 }
 
-// New returns a coordinator that judges with judge and runs through hub.
-func New(judge Judger, hub Actions) *Coordinator {
-	return &Coordinator{judge: judge, actions: hub, ledger: ledger{mu: sync.Mutex{}, runs: nil}}
+// Options are what a coordinator needs beside what it judges with and runs through.
+type Options struct {
+	Clock checks.Clock
+	// Published is told that the state of a run changed. It may be nil.
+	Published func()
+}
+
+// New returns a coordinator that judges with judge and runs through hub. Close stops it.
+func New(judge Judger, hub Actions, options Options) *Coordinator {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &Coordinator{
+		judge: judge, actions: hub, clock: options.Clock, published: options.Published,
+		woken: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel, mu: sync.Mutex{}, ledger: nil, changed: false,
+	}
+	go c.work(ctx)
+	return c
 }
 
 const maxIDBytes, maxNameBytes = 128, 256

@@ -41,7 +41,7 @@ func (c *Coordinator) Offers(ctx context.Context, f Finding) (Answer, error) {
 		return Answer{}, err
 	}
 	answer := answerOf(f, judged, listed)
-	if c.ledger.held(f) {
+	if c.underWay(f) {
 		for i := range answer.Offers {
 			if offer := &answer.Offers[i]; offer.Kind == KindAction {
 				offer.Hash, offer.Reason = "", ReasonRunning
@@ -65,7 +65,7 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 		return Previewed{}, noSuchFix()
 	}
 	offer, call := build(f, judged, &judged.Declared[at], listed)
-	if c.ledger.held(f) && offer.Kind == KindAction {
+	if offer.Kind == KindAction && c.underWay(f) {
 		offer.Hash, offer.Reason, call = "", ReasonRunning, nil
 	}
 	if call == nil {
@@ -82,6 +82,12 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 	}
 	preview.Revision = ""
 	return Previewed{Offer: offer, Preview: preview}, nil
+}
+
+func (c *Coordinator) underWay(f Finding) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ledger.live(f) != nil
 }
 
 func noSuchFix() error {

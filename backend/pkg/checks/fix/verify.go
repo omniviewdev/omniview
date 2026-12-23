@@ -1,0 +1,225 @@
+package fix
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+)
+
+// Run is one run of a fix of a finding, and where it stands.
+type Run struct {
+	FixID  string
+	Record string
+	State  State
+}
+
+// Runs says what became of the runs of a finding that are remembered, oldest first.
+func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
+	if err := admit(ctx, f, ""); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var runs []Run
+	for _, e := range c.ledger {
+		if e.finding == f {
+			runs = append(runs, Run{FixID: e.fixID, Record: e.record, State: e.state})
+		}
+	}
+	return runs, nil
+}
+
+// Changed says that a finding changed. It only marks the runs that wait for it and returns.
+func (c *Coordinator) Changed(plugin, connection, findingID string) {
+	f := Finding{Plugin: plugin, Connection: connection, ID: findingID}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e := c.ledger.live(f); e != nil && e.state == StateVerifying {
+		e.dirty = true
+		c.wake()
+	}
+}
+
+// Retired says that nothing of a connection is judged any more: it stopped, or its checks are off. A run that was
+// approved and is not decided is unproven from now on. It asks nothing of anyone, so a caller may hold its own lock.
+func (c *Coordinator) Retired(plugin, connection string) {
+	c.unprove(func(e *entry) bool { return e.finding.Plugin == plugin && e.finding.Connection == connection })
+}
+
+// Quarantined says that a check is quarantined on a connection, as Retired does for that check.
+func (c *Coordinator) Quarantined(plugin, connection, check string) {
+	c.unprove(func(e *entry) bool {
+		return e.finding.Plugin == plugin && e.finding.Connection == connection && e.bound.check == check
+	})
+}
+
+func (c *Coordinator) unprove(of func(*entry) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.ledger {
+		// A run that still asks is refused by its fence, which judges again.
+		if (e.state == StateRunning || e.state == StateVerifying) && of(e) {
+			c.decideLocked(e, StateUnproven)
+		}
+	}
+}
+
+// Removed forgets every run of a connection that was removed, or of every connection of a plugin that was uninstalled
+// when connection is empty.
+func (c *Coordinator) Removed(plugin, connection string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	before := len(c.ledger)
+	c.ledger = slices.DeleteFunc(c.ledger, func(e *entry) bool {
+		return e.finding.Plugin == plugin && (connection == "" || e.finding.Connection == connection)
+	})
+	if len(c.ledger) != before {
+		c.changed = true
+		c.wake()
+	}
+}
+
+// Close stops the verification and forgets every run. Nothing is applied after it.
+func (c *Coordinator) Close() {
+	c.cancel()
+	<-c.done
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ledger = nil
+}
+
+// ran records how the run of an entry ended. A run whose outcome is not known is verified as one that succeeded: the
+// write may have happened.
+func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// A run that was forgotten or decided meanwhile stays as it is.
+	if !slices.Contains(c.ledger, e) || e.state != StateAsking && e.state != StateRunning {
+		return
+	}
+	switch snapshot.Event.Type {
+	case sdkaction.EventComplete, sdkaction.EventUnknown:
+		e.state, e.ended, e.dirty = StateVerifying, c.clock.Now(), true
+		e.deadline = e.ended.Add(e.verify)
+		c.changed = true
+		c.wake()
+	default:
+		c.decideLocked(e, StateRunFailed)
+	}
+}
+
+func (c *Coordinator) decideLocked(e *entry, state State) {
+	e.state, e.finished, e.dirty, e.bound.params = state, c.clock.Now(), false, nil
+	c.changed = true
+	c.wake()
+}
+
+// wake makes the worker look again. It never blocks.
+func (c *Coordinator) wake() {
+	select {
+	case c.woken <- struct{}{}:
+	default:
+	}
+}
+
+// work judges the runs that wait, and tells of what changed. It holds one timer, for the earliest deadline, and none
+// while no run is verified.
+func (c *Coordinator) work(ctx context.Context) {
+	defer close(c.done)
+	for {
+		e, atDeadline, next, changed := c.next()
+		if changed && c.published != nil {
+			c.published()
+		}
+		if e != nil {
+			c.verify(ctx, e, atDeadline)
+			if ctx.Err() == nil {
+				continue
+			}
+		}
+		var timer <-chan time.Time
+		if !next.IsZero() {
+			timer = c.clock.After(next.Sub(c.clock.Now()))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.woken:
+		case <-timer:
+		}
+	}
+}
+
+// next takes one entry that is to be judged now, or else says when the next one is due.
+func (c *Coordinator) next() (due *entry, atDeadline bool, next time.Time, changed bool) {
+	now := c.clock.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	changed, c.changed = c.changed, false
+	for _, e := range c.ledger {
+		if e.state != StateVerifying {
+			continue
+		}
+		if late := !now.Before(e.deadline); late || e.dirty {
+			e.dirty = false
+			return e, late, next, changed
+		}
+		if next.IsZero() || e.deadline.Before(next) {
+			next = e.deadline
+		}
+	}
+	return nil, false, next, changed
+}
+
+func (c *Coordinator) verify(ctx context.Context, e *entry, atDeadline bool) {
+	judged, err := c.judge.Judge(ctx, e.finding.Plugin, e.finding.Connection, e.finding.ID)
+	if ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// The entry can be decided or forgotten while the finding is judged.
+	if !slices.Contains(c.ledger, e) || e.state != StateVerifying {
+		return
+	}
+	if err != nil {
+		judged = checks.Judgement{State: checks.JudgeUnproven} //nolint:exhaustruct // Nothing was judged.
+	}
+	if state := outcome(judged, e, atDeadline); state != StateVerifying {
+		c.decideLocked(e, state)
+	}
+}
+
+// outcome is what a judgement says of a run that is verified. Only a clear of an object that changed, by the check and
+// the params that the run was bound to, shows that the run cleared it.
+func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
+	now := boundTo(judged)
+	replaced := now.incarnation != "" && e.bound.incarnation != "" && now.incarnation != e.bound.incarnation
+	switch {
+	case judged.State == checks.JudgeGone || judged.State == checks.JudgeFires && replaced:
+		return StateGone
+	case judged.State == checks.JudgeClear && proves(judged, now, e):
+		return StateCleared
+	case !atDeadline:
+		return StateVerifying
+	case judged.State == checks.JudgeFires:
+		return StateNotCleared
+	}
+	return StateUnproven
+}
+
+func proves(judged checks.Judgement, now bound, e *entry) bool {
+	sameCheck := now.checkVersion == e.bound.checkVersion && maps.EqualFunc(now.params, e.bound.params,
+		func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+	// Data that was read before the run ended says nothing of what it wrote.
+	old := !judged.DataFrom.IsZero() && !judged.DataFrom.After(e.ended)
+	changedSince := now.version != e.bound.version || now.bodyRevision != e.bound.bodyRevision
+	return sameCheck && !old && (changedSince || judged.Clocked)
+}

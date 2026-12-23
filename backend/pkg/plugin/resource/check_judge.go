@@ -103,7 +103,7 @@ func (h *CheckHost) judgeSubject(ctx context.Context, population *checkPopulatio
 	judged := checks.Judgement{
 		State: checks.JudgeUnproven, Reason: checks.JudgeUndecided, Reference: subject.Reference, Version: subject.Version,
 		BodyRevision: subject.BodyRevision, Result: offer.Evaluation.Result, Fixes: nil,
-		Check: finding.Check, CheckTitle: offer.Title, Declared: offer.Declared, Part: finding.Part,
+		Check: finding.Check, CheckTitle: offer.Title, Declared: offer.Declared, Part: finding.Part, Clocked: offer.Clocked,
 		Sensitive: subject.Sensitive, CheckVersion: offer.Version, Params: offer.Params, DataFrom: offer.DataFrom,
 	}
 	outcome := offer.Evaluation.Result.Outcome

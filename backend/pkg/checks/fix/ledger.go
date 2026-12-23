@@ -1,44 +1,118 @@
 package fix
 
 import (
-	"sync"
+	"encoding/json"
+	"maps"
+	"slices"
+	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// maxRuns is how many findings can have a run under way at once.
-const maxRuns = 64
+const (
+	// maxRuns is how many runs are remembered, and maxLivePerConnection how many of one connection can be under way.
+	// What a run holds is bounded: ids, a record id and the values of the params of its check.
+	maxRuns              = 256
+	maxLivePerConnection = 32
+)
 
-// ledger holds the findings that have a run under way. It is in memory: a restart forgets them, with the findings.
-type ledger struct {
-	mu   sync.Mutex
-	runs map[Finding]struct{}
+// State is where a run of a fix stands.
+type State string
+
+const (
+	// StateAsking says the person has not approved the run yet.
+	StateAsking State = "asking"
+	// StateRunning says the run was approved and has not ended.
+	StateRunning State = "running"
+	// StateVerifying says the run ended and the check has not cleared yet.
+	StateVerifying State = "verifying"
+	// StateCleared says the check does not fire on the object, which changed since the run was bound to it.
+	StateCleared State = "cleared"
+	// StateNotCleared says the check still fired when the time to clear ran out.
+	StateNotCleared State = "not-cleared"
+	// StateGone says the object is not there any more.
+	StateGone State = "gone"
+	// StateUnproven says nothing shows whether the fix cleared the finding.
+	StateUnproven State = "unproven"
+	// StateRunFailed says the run failed or was cancelled.
+	StateRunFailed State = "run-failed"
+)
+
+func (s State) live() bool { return s == StateAsking || s == StateRunning || s == StateVerifying }
+
+// bound is what a run was bound to: what a later judgement is compared with.
+type bound struct {
+	check, checkVersion, bodyRevision, incarnation string
+	version                                        uint64
+	params                                         map[string]json.RawMessage
 }
 
-func (l *ledger) held(f Finding) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	_, held := l.runs[f]
-	return held
+func boundTo(judged checks.Judgement) bound {
+	incarnation := ""
+	if judged.Reference.Incarnation != nil {
+		incarnation = *judged.Reference.Incarnation
+	}
+	return bound{
+		check: judged.Check, checkVersion: judged.CheckVersion, bodyRevision: judged.BodyRevision, incarnation: incarnation,
+		version: judged.Version, params: maps.Clone(judged.Params),
+	}
 }
 
-// reserve holds the finding for one run, and returns what gives it back, once.
-func (l *ledger) reserve(f Finding) (func(), error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if _, held := l.runs[f]; held {
+type entry struct {
+	finding Finding
+	fixID   string
+	record  string
+	state   State
+	bound   bound
+	verify  time.Duration
+	// ended is when the run ended, deadline when it has had its time to clear, and finished when the entry was decided.
+	ended, deadline, finished time.Time
+	// dirty says the finding is to be judged again.
+	dirty bool
+}
+
+// ledger holds the runs, oldest first. It is in memory: a restart forgets them, with the findings. Coordinator.mu guards
+// it.
+type ledger []*entry
+
+// live is the entry of a run of the finding that is under way, or nil.
+func (l ledger) live(f Finding) *entry {
+	at := slices.IndexFunc(l, func(e *entry) bool { return e.finding == f && e.state.live() })
+	if at < 0 {
+		return nil
+	}
+	return l[at]
+}
+
+// reserve holds the finding for one run.
+func (l *ledger) reserve(f Finding, fixID string) (*entry, error) {
+	if l.live(f) != nil {
 		return nil, resourcev2.NewError("CONFLICT", "A run of this finding is under way.")
 	}
-	if len(l.runs) >= maxRuns {
+	live, oldest := 0, -1
+	for i, e := range *l {
+		switch {
+		case !e.state.live():
+			if oldest < 0 || e.finished.Before((*l)[oldest].finished) {
+				oldest = i
+			}
+		case e.finding.Plugin == f.Plugin && e.finding.Connection == f.Connection:
+			live++
+		}
+	}
+	if live >= maxLivePerConnection || len(*l) >= maxRuns && oldest < 0 {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many fixes are under way.")
 	}
-	if l.runs == nil {
-		l.runs = make(map[Finding]struct{})
+	if len(*l) >= maxRuns {
+		*l = slices.Delete(*l, oldest, oldest+1)
 	}
-	l.runs[f] = struct{}{}
-	return sync.OnceFunc(func() {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		delete(l.runs, f)
-	}), nil
+	e := &entry{finding: f, fixID: fixID, state: StateAsking}
+	*l = append(*l, e)
+	return e, nil
+}
+
+// forget drops one entry.
+func (l *ledger) forget(dropped *entry) {
+	*l = slices.DeleteFunc(*l, func(e *entry) bool { return e == dropped })
 }
