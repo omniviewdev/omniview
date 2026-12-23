@@ -245,15 +245,16 @@ func (w *liveWalk) firstHop(ctx context.Context, root graphhistory.Ref) (*graphq
 
 // Linked shares demand and the result reservation across the batch. Check the roots first: a stale
 // or absent root must not cause a listing of its neighbours or spend their scan allowance.
-func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, roots []resourcev2.ResourceReference, types []string) (graphquery.Linked, error) {
+func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, roots []resourcev2.ResourceReference, types []string) (graphquery.LiveLinked, error) {
+	var none graphquery.LiveLinked
 	w, err := l.newWalk(ctx, request)
 	if err != nil {
-		return graphquery.Linked{}, err
+		return none, err
 	}
 	defer w.close()
 	w.linkedTypes = types
 	if err = w.reserveResult(); err != nil {
-		return graphquery.Linked{}, err
+		return none, err
 	}
 	for i := range roots {
 		a := &roots[i].Address
@@ -261,28 +262,44 @@ func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, 
 			continue
 		}
 		if err = w.addTarget(ctx, a.Type, a.Scope, true); err != nil {
-			return graphquery.Linked{}, err
+			return none, err
 		}
 	}
 	if err = w.load(ctx); err != nil {
-		return graphquery.Linked{}, err
+		return none, err
 	}
 	front := make([]liveNode, 0, len(roots))
 	for i := range roots {
 		if w.present(roots[i]) {
 			node, nodeErr := nodeAt(roots[i].Address)
 			if nodeErr != nil {
-				return graphquery.Linked{}, nodeErr
+				return none, nodeErr
 			}
 			front = append(front, node)
 		}
 	}
 	if len(front) > 0 {
 		if err = w.expandLevel(ctx, front, true, true); err != nil {
-			return graphquery.Linked{}, err
+			return none, err
 		}
 	}
-	return w.linkedAnswer(ctx, roots)
+	out, err := w.linkedAnswer(ctx, roots)
+	if err != nil {
+		return none, err
+	}
+	return graphquery.LiveLinked{Linked: out, Keys: w.rootKeys(roots)}, nil
+}
+
+// rootKeys is what the walk read of the keys of the roots of a linked read, each by its place among them: the hub joins them with what the live index holds. A walk that was not asked for
+// keys read none.
+func (w *liveWalk) rootKeys(roots []resourcev2.ResourceReference) []graphquery.LiveKeys {
+	var keys []graphquery.LiveKeys
+	for i := range roots {
+		if held := w.keys[refOf(roots[i].Address)]; len(held) > 0 {
+			keys = append(keys, graphquery.LiveKeys{Node: i, Keys: slices.Clone(held)})
+		}
+	}
+	return keys
 }
 
 func (w *liveWalk) expandLevel(ctx context.Context, front []liveNode, down, up bool) error {

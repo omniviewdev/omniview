@@ -23,7 +23,7 @@ type Live interface {
 	// Find receives the unsealed position of the last match, or a list of types admitted for whole-population counts.
 	Find(ctx context.Context, request LiveRequest, query FindRequest) (Matches, error)
 	// Linked lists one hop for each admitted root. MaxNodes bounds each list, not its count.
-	Linked(ctx context.Context, request LiveRequest, roots []resourcev2.ResourceReference, types []string) (Linked, error)
+	Linked(ctx context.Context, request LiveRequest, roots []resourcev2.ResourceReference, types []string) (LiveLinked, error)
 	// Path crosses at most Down relationships, in either direction when Up is also set.
 	Path(ctx context.Context, request LiveRequest, to resourcev2.ResourceReference) (Path, error)
 	// Dependents counts separate sweeps over the hub's two sets of relationships.
@@ -45,10 +45,19 @@ type LiveRequest struct {
 	Attributes []string
 	Counts     bool
 	CountBy    string
+	// Keys asks a linked walk for the keys of its roots, which the hub joins with the live key index: a neighbourhood walk reads them whatever it says.
+	Keys bool
 	// Admit says whether the caller may be shown a resource of the answer, as the hub admits every resource of it again: nil when it may, an error when not. The walk asks it of every
 	// resource it would count toward MaxNodes and its other bounds, and leaves out what it refuses, so that what bounds the walk, and what its truncation says, is only what the caller
 	// may see. The resource the call names is not asked. A nil Admit admits every resource.
 	Admit func(ctx context.Context, reference resourcev2.ResourceReference) error
+}
+
+// LiveLinked is what a live walk found of the first hop of each root of a batch.
+type LiveLinked struct {
+	Linked
+	// Keys are the keys of the roots that the walk read them of, when the request asked for them ([LiveRequest.Keys]): [LiveKeys.Node] is the position of the root among the ones the walk was given.
+	Keys []LiveKeys
 }
 
 // LiveNeighbourhood is what a live walk found. Its nodes and its edges are the model of the hub, and its edges carry no origin: the hub marks them as live.

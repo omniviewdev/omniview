@@ -906,7 +906,15 @@ A hub with no matching rule follows none. The view arm also forces path, explain
   `identifier` takes a type, scope or prefix, not a name, labels, key, count or cursor. Admit members before selecting rows. Merge distinct recorded holders in history order, then live holders at now, including typed live-only populations and current holders with `includeRemoved`.
   Bound and cancel the work, visiting only admitted live connections. Return at most `limit` results, `rows` only for a visible successor, and `scan` when the history scan bound stops the search.
 
-What is left out, and why. **`Linked` takes no link mode yet.** A pair of two recorded resources is the history's (G5b-1). The seam's `LinkedQuery` can join it (`Links`, `Weak`, below), and the hub sets neither until a release links a history that does. A hub that joined the pairs with a live end alone would answer a linked read with the links to one backend and no word of the other. A stub is told
+**`Linked` follows links.** `LinkedRequest.Links` is a mode like that of `Neighbourhood` (`strong` when left out, `off`, `all`), decided per call from the real principal: only the host and an authenticated window it created follow links, whatever the request names, and the agent's tool names `off`. The history joins the pairs that both ends of are recorded (`LinkedQuery.Links`, `.Weak`, below), and the hub joins the live ends, one root at a time with the neighbourhood's joiner, after what the history listed, in order of plugin, type, scope and name.
+
+- **Only a caller that reads its whole reach follows links over recorded roots.** The history caps the holders of a reference before the host admits any of them, so that a refused one would take the place of one the caller reads. A caller with a member-level grant gets the answer of `off`. A live read has no history to cap, and the joiner admits each holder before it counts it.
+- **The history's links are not trusted.** A link with a `Via` in a read that asked for none, or to a name that is unrecorded, or by a rule that is not in force, weak in a strong read, or stronger than its rule, fails the call with `INTERNAL`. A link with a `Via` is converted by `call.keyedEdge`, so that `Via.Value` is empty for a sensitive kind.
+- **The count.** A far resource is listed and counted once, `perRoot` cuts the list of declared, recorded and live ends together, and the hub caps a reference by the holders the history listed a root with plus the live ones it joins (`MaxHolders`). The `links.fanOut` mark of the history is withheld, as of a neighbourhood: it counts holders the caller may not read. When a live walk did not list all it counted, whether a live end is among the others is unknown, and the count is a lower bound.
+- **Instants.** A read of another instant tells the recorded links alone: no live end is joined to a past state.
+- **A live read** walks the roots' declared edges as before and reads their keys for the join; a walk that follows no link reads no key.
+
+What is left out, and why. A stub is told
 by a neighbourhood alone: the seam's `Beyond` is on `NeighbourhoodQuery`, so a path, an explanation, a diff and a statement name no resource beyond the reach and no stub.
 
 ## A watch follows the source of a population the history does not record: decided (G6 PR 4)
@@ -1019,6 +1027,6 @@ The seam carries no field for the direction of a catalog entry: the `inverse` co
 statement catalog facet is the provider's, and the store that replaces the file changes its source.
 
 Keys v3 (G5b) leaves three things to the phases that have their first use. `Beyond` is on a neighbourhood alone, and `Coverage.Dangling` is told by a neighbourhood that crosses links alone: the hub builds the
-stub and the dangling count of a neighbourhood (decided above), and tells none for a path, an explanation, the changes, a diff or a statement (decided above); a linked read takes no link mode until the hub sets the seam's `LinkedQuery.Links` (see above). The table of kinds, and so the kinds that a rule of holders
+stub and the dangling count of a neighbourhood (decided above), and tells none for a path, an explanation, the changes, a diff or a statement (decided above); a linked read follows links (see above) and tells no stub and no dangling count. The table of kinds, and so the kinds that a rule of holders
 compares on, is the host's: the history is told them in `Agree`, and the host derives them from the SDK's table when it admits a catalog. The live ends, which no history holds, are joined by the hub from the live key
 index, never by the seam.

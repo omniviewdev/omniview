@@ -106,6 +106,31 @@ func (l *linkCall) liveUnit(connection access.Connection, unit graphhistory.Unit
 // nodeID names a resource of an answer by what the history and the live index both know of it.
 type nodeID struct{ plugin, connection, key string }
 
+// recordedMatches holds each link that the history says keys made to the rules that the read follows, and counts, by rule and value, the holders that it listed a root with: they take the
+// first places of the cap on a reference, before the live ones (see [joiner.group]). The root is the node 0 of the join of its live ends.
+func (c *call) recordedMatches(root graphhistory.Ref, listed []graphhistory.Link) (map[matchKey]int, error) {
+	var matched map[matchKey]int
+	for i := range listed {
+		link := &listed[i]
+		if link.Via == nil {
+			continue
+		}
+		rule, err := c.link.rules.check(link)
+		if err != nil {
+			return nil, err
+		}
+		// The cap of a rule of references is on the side that refers: the resources that refer to a holder are not capped.
+		if link.Source != root && rule.Join == graphhistory.JoinReference {
+			continue
+		}
+		if matched == nil {
+			matched = make(map[matchKey]int)
+		}
+		matched[groupKey(0, rule, links.DigestOf(link.Via.Kind, link.Via.Value))]++
+	}
+	return matched, nil
+}
+
 // matchKey is a reference of a node, by rule and by the digest of its value.
 type matchKey struct {
 	node   int

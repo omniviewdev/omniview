@@ -257,7 +257,7 @@ func (s *GraphQueryService) Linked(ctx context.Context, request graphquery.Linke
 	var result graphquery.Linked
 	err := s.readRoots(ctx, &request, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		result, err = s.hub.Linked(ctx, principal, request)
+		result, err = s.hub.Linked(ctx, principal, request, graphquery.WithPerson())
 		return err
 	})
 	return result, err

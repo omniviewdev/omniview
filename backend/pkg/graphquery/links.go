@@ -268,7 +268,7 @@ func (c *call) reachLinked(ctx context.Context) error {
 	l.only[access.HostKey()] = struct{}{}
 	request, _ := invocation.FromContext(ctx)
 	var keep func(access.Location) bool
-	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind {
+	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind || c.operation == OperationLinked {
 		keep = c.wholeReader(ctx)
 	}
 	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive, keep)

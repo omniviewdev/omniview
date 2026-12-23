@@ -131,6 +131,37 @@ func (s *worldSource) asked() []access.Key {
 type worldLive struct {
 	Live
 	w *hubWorld
+	// declared are the resources that the walk of a linked read finds that a resource declares a relationship to, by the resource.
+	declared map[string][]string
+}
+
+func (l worldLive) Linked(_ context.Context, request LiveRequest, roots []resourcev2.ResourceReference, _ []string) (LiveLinked, error) {
+	out := LiveLinked{Linked: Linked{Roots: make([]LinkedRoot, len(roots))}, Keys: nil}
+	for i := range roots {
+		r := l.w.byName(roots[i].Address.Type, roots[i].Address.ID)
+		slot := LinkedRoot{Found: true, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}
+		for _, id := range l.declared[r.ID] {
+			far := l.w.target(l.w.byID(id))
+			key, err := resourcev2.AddressKey(far.Reference.Address)
+			if err != nil {
+				return LiveLinked{}, err
+			}
+			slot.Count.N++
+			if len(slot.Nodes) == request.MaxNodes {
+				continue
+			}
+			slot.Nodes = append(slot.Nodes, Node{
+				Resource: Resource{PluginID: far.PluginID, Subject: resourcev2.Subject{Route: far.Route, Reference: far.Reference, Part: nil}, AddressKey: key},
+				Depth:    1, State: NodeLive, Unresolved: false, Stub: nil,
+			})
+			slot.Edges = append(slot.Edges, Edge{Source: 0, Target: len(slot.Nodes), Type: "uses", Label: "", Sense: SenseForward})
+		}
+		out.Roots[i] = slot
+		if request.Keys {
+			out.Keys = append(out.Keys, LiveKeys{Node: i, Keys: l.w.keysOf(r)})
+		}
+	}
+	return out, nil
 }
 
 func (l worldLive) Neighbourhood(_ context.Context, request LiveRequest) (LiveNeighbourhood, error) {

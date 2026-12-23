@@ -109,6 +109,9 @@ type LinkedRequest struct {
 	Attributes []string `json:"attributes,omitempty"`
 	// PerRoot is how many linked resources of each root are listed: DefaultLinkedPerRoot when zero, at most MaxLinkedPerRoot. It limits the list and never the count.
 	PerRoot int `json:"perRoot"`
+	// Links says which of the links that keys make the read crosses as well, as [NeighbourhoodRequest.Links] does: left out, the strong ones. Only the host and the person's own window
+	// follow links, whatever a request names (see [Hub.Linked]).
+	Links LinkMode `json:"links,omitempty"`
 }
 
 // LinkedRoot is the answer for one root of a [LinkedRequest].
