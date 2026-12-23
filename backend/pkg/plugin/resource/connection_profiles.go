@@ -383,13 +383,21 @@ func (c *controller) replayConnectionProfilesLocked(ctx context.Context, pluginI
 }
 
 func (c *controller) refreshProfileConnections(ctx context.Context, pluginID string, source connectionProfileSource, generation *pluginState) ([]types.Connection, error) {
-	native, err := source.NativeConnections(ctx)
+	// What the plugin lists itself is read on both sides of the list: a list is published with the one it was made of.
+	before, err := source.NativeConnections(ctx)
 	if err != nil {
 		return nil, err
 	}
 	effective, err := source.ListConnections(ctx)
 	if err != nil {
 		return nil, err
+	}
+	native, err := source.NativeConnections(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sameOwnConnections(before, native) {
+		return nil, changedWhileRead()
 	}
 	// The overlay was judged on an earlier read of the list: what the plugin lists now is judged before it is published.
 	judged, err := c.followWatchedClaims(ctx, pluginID, generation, native, effective)
