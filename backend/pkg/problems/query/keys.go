@@ -61,7 +61,7 @@ func compile(label, value string, now time.Time, zone *time.Location) (pred, str
 		if value == "" {
 			return nil, "", &ValueError{Key: key}
 		}
-		return func(r *problems.Record) bool { return ofKind(r.Labels["type"], value) }, key, nil
+		return func(r *problems.Record) bool { return ofKind(r, value) }, key, nil
 	case "plugin":
 		return equal(key, value, pluginOf)
 	case "connection":
@@ -104,27 +104,58 @@ func connectionOf(r *problems.Record) string {
 	return r.Source.Connection
 }
 
-// ofKind says that asked is the type id, or its last part, in the singular or the plural.
-func ofKind(typ, asked string) bool {
+// ofKind says that asked names the type of a record: its id, or one of its own names. A record that gives the id only is
+// found by the last part of the id too, singular or plural.
+func ofKind(r *problems.Record, asked string) bool {
+	typ := r.Labels["type"]
 	if strings.EqualFold(typ, asked) {
 		return true
 	}
-	last := typ[strings.LastIndexAny(typ, "/:")+1:]
-	for _, plural := range [...]string{"", "s", "es"} {
-		if len(last) == len(asked)+len(plural) && strings.EqualFold(last[:len(asked)], asked) && strings.EqualFold(last[len(asked):], plural) {
-			return true
+	named := false
+	for _, name := range r.TypeNames {
+		if name != "" {
+			named = true
+			if strings.EqualFold(name, asked) {
+				return true
+			}
 		}
 	}
-	return false
+	if named {
+		return false
+	}
+	last := typ[strings.LastIndexAny(typ, "/:")+1:]
+	return last != "" && (strings.EqualFold(last, asked) || pluralOf(last, asked) || pluralOf(asked, last))
+}
+
+// pluralOf says that plural is the English plural of one, by the ends that a type's name has: ies for a y after a
+// consonant, es after a hiss, else s.
+func pluralOf(one, plural string) bool {
+	added := func(stem, end string) bool {
+		return len(plural) == len(stem)+len(end) && strings.EqualFold(plural[:len(stem)], stem) &&
+			strings.EqualFold(plural[len(stem):], end)
+	}
+	n := len(one)
+	if n == 0 {
+		return false
+	}
+	last := one[n-1] | ('a' - 'A')
+	switch {
+	case last == 'y' && n > 1 && !strings.ContainsRune("aeiou", rune(one[n-2]|('a'-'A'))):
+		return added(one[:n-1], "ies")
+	case last == 's' || last == 'x' || last == 'z':
+		return added(one, "es")
+	case last == 'h' && n > 1 && (one[n-2]|('a'-'A') == 'c' || one[n-2]|('a'-'A') == 's'):
+		return added(one, "es")
+	default:
+		return added(one, "s")
+	}
 }
 
 // is is a state, of which one is to hold, or a flag, which is to hold itself.
 func is(value string) (pred, string, error) {
 	switch word := strings.ToLower(value); word {
-	case "open", "suppressed", "resolving":
+	case "open", "suppressed", "resolving", "snoozed":
 		return func(r *problems.Record) bool { return string(r.State) == word }, "is", nil
-	case "snoozed":
-		return func(r *problems.Record) bool { return r.State == problems.StateSnoozed }, "", nil
 	case "flapping":
 		return func(r *problems.Record) bool { return r.Flapping }, "", nil
 	case "stale":
@@ -190,14 +221,15 @@ func countTerm(value string) (pred, string, error) {
 }
 
 // timeTerm is since, which holds what was last seen at or after a time, or until, what was first seen at or before one. A
-// date is the day of zone: since it starts, until it ends.
+// date is a day of the calendar of zone: since it starts, until it ends. Days are compared, not instants: a zone can skip
+// the midnight that starts one.
 func timeTerm(key, value string, now time.Time, zone *time.Location) (pred, string, error) {
-	if day, err := time.ParseInLocation(time.DateOnly, value, zone); err == nil {
+	if day, err := time.Parse(time.DateOnly, value); err == nil {
+		asked := dayNumber(day)
 		if key == keySince {
-			return func(r *problems.Record) bool { return !r.LastSeen.Before(day) }, "", nil
+			return func(r *problems.Record) bool { return dayNumber(r.LastSeen.In(zone)) >= asked }, "", nil
 		}
-		next := day.AddDate(0, 0, 1)
-		return func(r *problems.Record) bool { return r.FirstSeen.Before(next) }, "", nil
+		return func(r *problems.Record) bool { return dayNumber(r.FirstSeen.In(zone)) <= asked }, "", nil
 	}
 	at, ok := timeOf(value, now)
 	if !ok {
@@ -207,6 +239,13 @@ func timeTerm(key, value string, now time.Time, zone *time.Location) (pred, stri
 		return func(r *problems.Record) bool { return !r.LastSeen.Before(at) }, "", nil
 	}
 	return func(r *problems.Record) bool { return !r.FirstSeen.After(at) }, "", nil
+}
+
+// dayNumber orders the days of a calendar.
+func dayNumber(t time.Time) int {
+	year, month, day := t.Date()
+	const months, days = 100, 100
+	return (year*months+int(month))*days + day
 }
 
 // timeOf reads a time: RFC 3339, or how long ago as a number of minutes (m), hours (h), days (d) or weeks (w).

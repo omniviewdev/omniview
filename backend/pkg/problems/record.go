@@ -69,7 +69,9 @@ type Record struct {
 	SourceName, TargetName string
 	// ConnectionName is the connection as a row names it, where the record is of one.
 	ConnectionName string
-	Labels         map[string]string
+	// TypeNames are the names of the subject's type as its descriptor gives them: the kind, its singular and its plural.
+	TypeNames [3]string
+	Labels    map[string]string
 	// EvidenceDigest tells the evidence of the record apart from another, without holding any of it.
 	EvidenceDigest      string
 	FirstSeen, LastSeen time.Time
@@ -138,6 +140,9 @@ func bounded(r Record) (Record, bool) {
 	r.Title, r.Label = clip(r.Title, maxTitleBytes), clip(r.Label, maxLabelBytes)
 	r.SourceName, r.TargetName = clip(r.SourceName, maxNameBytes), clip(r.TargetName, maxNameBytes)
 	r.ConnectionName = clip(r.ConnectionName, maxNameBytes)
+	for i := range r.TypeNames {
+		r.TypeNames[i] = clip(r.TypeNames[i], maxNameBytes)
+	}
 	r.Category, r.Class, r.Reason = clip(r.Category, maxWordBytes), clip(r.Class, maxNameBytes), clip(r.Reason, maxWordBytes)
 	r.EvidenceDigest = clip(r.EvidenceDigest, maxLabelBytes)
 	// The address key says what a reference says: one that is too large is dropped.
@@ -163,7 +168,8 @@ func bounded(r Record) (Record, bool) {
 func (r *Record) size() int {
 	n := len(r.Key) + len(r.Title) + len(r.Label) + len(r.SourceName) + len(r.TargetName) + len(r.ConnectionName) +
 		len(r.Category) + len(r.Class) + len(r.Reason) + len(r.EvidenceDigest) + len(r.Subject.Plugin) + len(r.Subject.Connection) +
-		len(r.Subject.Page) + len(r.Subject.AddressKey) + referenceBytes(r.Subject.Reference)
+		len(r.Subject.Page) + len(r.Subject.AddressKey) + referenceBytes(r.Subject.Reference) +
+		len(r.TypeNames[0]) + len(r.TypeNames[1]) + len(r.TypeNames[2])
 	if part := r.Subject.Part; part != nil {
 		n += len(part.Kind) + len(part.Name)
 	}
@@ -247,7 +253,7 @@ func kept(r Record) Record {
 func same(a, b *Record) bool {
 	return a.Severity == b.Severity && a.State == b.State && a.Title == b.Title && a.Label == b.Label &&
 		a.Category == b.Category && a.Class == b.Class && a.SourceName == b.SourceName && a.TargetName == b.TargetName &&
-		a.EvidenceDigest == b.EvidenceDigest && a.ConnectionName == b.ConnectionName && a.Reason == b.Reason && a.Stale == b.Stale && a.Unknown == b.Unknown &&
+		a.EvidenceDigest == b.EvidenceDigest && a.ConnectionName == b.ConnectionName && a.TypeNames == b.TypeNames && a.Reason == b.Reason && a.Stale == b.Stale && a.Unknown == b.Unknown &&
 		a.Count == b.Count && a.FirstSeen.Equal(b.FirstSeen) && a.LastSeen.Equal(b.LastSeen) && maps.Equal(a.Labels, b.Labels) &&
 		sameSubject(&a.Subject, &b.Subject)
 }

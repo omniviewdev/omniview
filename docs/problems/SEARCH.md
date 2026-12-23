@@ -13,7 +13,7 @@ its label, sentence, source, target and connection name, whatever its case. `"tw
 | `source:` | producer (`checks`, `connections`, `alerts`, `devtools`) or source name is the value |
 | `plugin:` | plugin has this id |
 | `connection:` | connection has this id or name |
-| `kind:` | subject has this type, or a type whose last part is this, singular or plural |
+| `kind:` | subject has this type id, or the type is called this: its kind, singular or plural. A row that gives the id only is found by the id's last part, singular or plural |
 | `name:` | target's name holds the value |
 | `scope.<dimension>:` | scope has this value in the dimension |
 | `label.<key>:` | label of that key is the value |
@@ -24,7 +24,7 @@ its label, sentence, source, target and connection name, whatever its case. `"tw
 A time is RFC 3339, a date (`2026-03-10`, the whole of that day where you are), or how long ago: `30m`, `3h`, `2d`, `1w`.
 
 One key given twice holds either value (`severity:error severity:fatal`). Different keys all hold. Comparisons, `since` and
-`until` each hold by themselves (`severity:>=warning severity:<fatal`). Of `is:`, the states `open`, `suppressed` and
-`resolving` hold either; `stale`, `unknown`, `flapping` and `snoozed` each hold.
+`until` each hold by themselves (`severity:>=warning severity:<fatal`). Of `is:`, the states `open`, `suppressed`,
+`resolving` and `snoozed` hold either; `stale`, `unknown` and `flapping` each hold.
 
 A key that is not in the table is refused. To search for text with a colon in it, quote it: `"main.go:12"`.

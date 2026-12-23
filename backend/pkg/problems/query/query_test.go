@@ -78,8 +78,8 @@ func TestEveryKey(t *testing.T) {
 		"": "alert crash disk unread", "is:open": "crash disk unread", "is:suppressed": "alert", "is:stale": "disk",
 		"is:unknown": "unread", "is:snoozed": "", "is:resolving": "", "is:flapping": "", "-is:open": "alert",
 		"is:suppressed is:stale": "", "is:open is:stale": "disk", "is:open is:suppressed": "alert crash disk unread",
-		"is:open is:unknown": "unread",
-		"severity:error":     "crash", "severity:>=warning": "alert crash disk", "severity:>warning": "alert crash",
+		"is:open is:unknown": "unread", "is:open is:snoozed": "crash disk unread",
+		"severity:error": "crash", "severity:>=warning": "alert crash disk", "severity:>warning": "alert crash",
 		"severity:<warning": "unread", "severity:<=warning": "disk unread", "severity:=Fatal": "alert",
 		"severity:error severity:info": "crash unread", "severity:>=warning severity:<fatal": "crash disk",
 		"category:availability": "crash", "-category:availability": "alert disk unread",
@@ -291,7 +291,7 @@ func TestSearchAnswersOnlyWhatTheCallerSees(t *testing.T) {
 func TestTheCapsOfAPage(t *testing.T) {
 	r := problems.New(nil)
 	t.Cleanup(r.Close)
-	source := problems.Source{Name: strings.Repeat("s", 64), Plugin: strings.Repeat("p", 256), Connection: strings.Repeat("c", 256)}
+	source := problems.Source{Name: strings.Repeat("s", 64), Plugin: strings.Repeat("p", 63), Connection: strings.Repeat("c", 3000)}
 	records := make([]problems.Record, 600)
 	for i := range records {
 		records[i] = problems.Record{
@@ -310,4 +310,47 @@ func TestTheCapsOfAPage(t *testing.T) {
 	next, err := Search(r.Snapshot(), all(), q, answer.Cursor, 500)
 	require.NoError(t, err)
 	assert.Len(t, next.Rows, 100)
+}
+
+// A type is found by its own names; one that a record gives by its id only, by the last part of the id, singular or plural.
+func TestKindFindsATypeByItsNames(t *testing.T) {
+	r := problems.New(nil)
+	t.Cleanup(r.Close)
+	typed := func(key, typ string, names ...string) problems.Record {
+		out := problems.Record{Key: key, Labels: map[string]string{"type": typ}}
+		copy(out.TypeNames[:], names)
+		return out
+	}
+	r.Publish(problems.Source{Name: "checks"}, []problems.Record{
+		typed("policy", "k8s:networking.k8s.io/networkpolicies"), typed("pod", "core::v1::Pod"), typed("instance", "ec2::Instance"),
+		typed("service", "k8s:/services"), typed("ingress", "k8s:networking.k8s.io/ingresses"),
+		typed("gadget", "x:y/gdgts", "Gadget", "gadget", "gadgets"),
+	}, nil)
+	for text, want := range map[string]string{
+		"kind:networkpolicy": "policy", "kind:NetworkPolicies": "policy", "kind:pods": "pod", "kind:pod": "pod",
+		"kind:instances": "instance", "kind:service": "service", "kind:servic": "", "kind:ingress": "ingress",
+		"kind:gadgets": "gadget", "kind:x:y/gdgts": "gadget", "kind:gdgt": "",
+	} {
+		assert.Equal(t, strings.Fields(want), found(t, r, text), "%q", text)
+	}
+}
+
+// A day whose midnight the zone skips is still a day of the calendar.
+func TestADateWhoseMidnightDoesNotExist(t *testing.T) {
+	zone, missing := time.LoadLocation("America/Santiago")
+	require.NoError(t, missing)
+	r := problems.New(nil)
+	t.Cleanup(r.Close)
+	// Half past eleven at night of the fifth there, on the night the clocks skip the midnight of the sixth.
+	at := time.Date(2026, 9, 5, 23, 30, 0, 0, zone)
+	r.Publish(problems.Source{Name: "alerts"}, []problems.Record{{Key: "a", FirstSeen: at, LastSeen: at}}, nil)
+	for text, want := range map[string]int{
+		"since:2026-09-05": 1, "since:2026-09-06": 0, "until:2026-09-05": 1, "until:2026-09-04": 0,
+	} {
+		q, err := Parse(text, now, zone)
+		require.NoError(t, err)
+		answer, err := Search(r.Snapshot(), all(), q, "", 0)
+		require.NoError(t, err)
+		assert.Equal(t, want, answer.Total, text)
+	}
 }
