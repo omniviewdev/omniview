@@ -6,7 +6,7 @@ import { Button, Stack, Text } from '@omniviewdev/base-ui';
 import { InlineErrorFallback } from '@/components/errors/ErrorFallback';
 
 // types
-import { jsonToValue, resourceEditorModelURI, useResourceType, valueToJSON, type Value, type DrawerComponent, type DrawerContext, type SchemaRequest } from '@omniviewdev/runtime';
+import { exactBody, jsonToValue, resourceEditorModelURI, useResourceType, valueToJSON, type Value, type DrawerComponent, type DrawerContext, type SchemaRequest } from '@omniviewdev/runtime';
 import { resourceYaml, parseResourceYaml } from './resourceYaml';
 
 // icons

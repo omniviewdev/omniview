@@ -18,7 +18,7 @@ import {
   useNotifications,
 } from '@omniviewdev/runtime';
 import { ResourceClient } from '@omniviewdev/runtime/api';
-import { jsonToValue, valueToJSON, resourceQueryKeys, createErrorHandler, type HostRecord, type Value } from '@omniviewdev/runtime';
+import { jsonToValue, resourceQueryKeys, createErrorHandler, type HostRecord, type Value } from '@omniviewdev/runtime';
 import { useQueryClient } from '@tanstack/react-query';
 import RightDrawer from '@/components/displays/RightDrawer';
 import { bottomDrawerChannel, getBottomDrawerHeight } from './BottomDrawer/events';

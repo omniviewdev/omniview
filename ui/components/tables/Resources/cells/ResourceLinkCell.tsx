@@ -9,7 +9,7 @@ import get from 'lodash.get';
 import type { ResourceLink } from '@omniviewdev/runtime';
 import { ResourceClient } from '@omniviewdev/runtime/api';
 import useRightDrawer from '@/hooks/useRightDrawer';
-import { showAppError, useNotifications, valueToJSON } from '@omniviewdev/runtime';
+import { showAppError, useNotifications } from '@omniviewdev/runtime';
 import { type ResourceMetadata } from '@/hooks/resource/useResourceDefinition';
 import HintTooltip from '@/components/base/HintTooltip';
 import styles from './cells.module.css';

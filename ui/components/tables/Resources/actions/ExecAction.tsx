@@ -10,7 +10,7 @@ import { LuSquareTerminal } from 'react-icons/lu';
 
 // types
 import { type Handler } from '@omniviewdev/runtime/models';
-import { useNativeExec, type HostRecord } from '@omniviewdev/runtime';
+import { exactBody, useNativeExec, type HostRecord } from '@omniviewdev/runtime';
 
 // project imports
 import ActionMenuListItem from './ActionMenuListItem';

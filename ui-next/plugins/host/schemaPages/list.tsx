@@ -1,7 +1,7 @@
 import { CellView, IdentityCell, MissingValue, type Cell, type DataTableColumn } from '@omniviewdev/kit';
 import type { ContextV1, ContributionV1, ListPageV1, ListPageViewV1, ListSource, ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import {
-  listSourceStateOf, typeVisualKey, useBinding,
+  exactAt, listSourceStateOf, typeVisualKey, useBinding,
   type BindingProjection, type ColumnHint, type FieldPath, type HostRecord, type ReadTarget, type ResourceType, type TypePresentation, type TypeActionTarget,
 } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState, type ReactElement } from 'react';

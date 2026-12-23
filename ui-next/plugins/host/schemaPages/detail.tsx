@@ -1,6 +1,6 @@
 import { Button, compactAge, LoadingRegion, Notice, Text, useAge } from '@omniviewdev/kit';
 import type { ContributionV1, DetailPageDefinition, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
-import { detailStateOf, typeVisualKey, useBinding, type ReadTarget, type ResourceAddress, type ResourceType } from '@omniviewdev/runtime/ui/v2';
+import { detailStateOf, exactBody, typeVisualKey, useBinding, type ReadTarget, type ResourceAddress, type ResourceType } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { DetailPage } from '../../../page';

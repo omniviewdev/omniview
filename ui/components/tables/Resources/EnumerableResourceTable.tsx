@@ -10,7 +10,7 @@ import { LuCircleAlert } from 'react-icons/lu';
 // project imports
 import useResourceDefinition from '@/hooks/resource/useResourceDefinition';
 import type { ResourceColumnMeta, ResourceTableRow } from '@/hooks/resource/useResourceDefinition';
-import { useResources, useResolvedResourceTarget, valueToJSONText, parseAppError, type QueryScope, type ResourceType } from '@omniviewdev/runtime';
+import { exactBody, useResources, useResolvedResourceTarget, valueToJSONText, parseAppError, type QueryScope, type ResourceType } from '@omniviewdev/runtime';
 import ResourceTableContainer from './ResourceTableContainer';
 import { projectResourceRows } from './rows';
 import styles from './index.module.css';
