@@ -100,7 +100,7 @@ export type EntryRow = {
 /** The head of a list that is not a plugin's points. */
 export type GroupRow = {
   readonly kind: 'group';
-  readonly key: 'waiting' | 'refused' | 'idle';
+  readonly key: 'waiting' | 'refused' | 'newer' | 'idle';
   readonly title: string;
   readonly hint: string;
   readonly count: number;
@@ -113,7 +113,8 @@ export type PluginRow = {
   readonly id: string;
   readonly name: string;
   readonly version: string | undefined;
-  readonly state: 'refused' | 'idle';
+  /** Refused whole, loaded in part (it is made for a later Omniview), or installed and not running. */
+  readonly state: 'refused' | 'part' | 'idle';
   readonly sentence: string;
 };
 
@@ -233,7 +234,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     owners.set(point.owner, [...(owners.get(point.owner) ?? []), point]);
   }
 
-  let total = catalogue.waiting.length + catalogue.refusedSources.size + catalogue.newer.size;
+  let total = catalogue.waiting.length + catalogue.refusedSources.size;
   let shown = 0;
   for (const [id, points] of owners) {
     const body: ExtensionsRow[] = [];
@@ -295,24 +296,25 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     rows.push({ kind: 'group', key: 'waiting', title: 'Waiting for an owner', hint: 'Extensions built for a plugin or a point that is not here yet. They appear when it is.', count: waitingShown }, ...waitingRows);
   }
 
-  // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is; so is one that is made in part for a later Omniview, whose other parts are above.
-  for (const [group, title, hint, listed] of [
-    ['refused', 'Refused plugins', 'Plugins whose extension manifest could not be used. None of their extensions is placed.', catalogue.refusedSources],
-    ['newer', 'Needs a newer Omniview', 'Parts of these plugins are made for a later version of Omniview and are left out. The rest of each is loaded.', catalogue.newer],
+  // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is. One that is made in part for a later Omniview is not: its other parts are above, so it is no extension and
+  // is listed while no state is asked for.
+  for (const [group, title, hint, listed, state] of [
+    ['refused', 'Refused plugins', 'Plugins whose extension manifest could not be used. None of their extensions is placed.', catalogue.refusedSources, 'refused'],
+    ['newer', 'Needs a newer Omniview', 'The rest of each is loaded.', catalogue.newer, 'part'],
   ] as const) {
     const plugins: PluginRow[] = [];
     for (const [id, sentence] of listed) {
-      const row: PluginRow = { kind: 'plugin', key: `${group}:${id}`, id, name: input.name(id), version: input.source(id)?.version, state: 'refused', sentence };
+      const row: PluginRow = { kind: 'plugin', key: `${group}:${id}`, id, name: input.name(id), version: input.source(id)?.version, state, sentence };
       if (matches(`${row.name}\n${id}\n${sentence}\n${title}`)) {
-        counts.refused++;
-        if (filter.state === null || filter.state === 'refused') {
+        counts.refused += state === 'refused' ? 1 : 0;
+        if (filter.state === null || filter.state === state) {
           plugins.push(row);
         }
       }
     }
 
     if (plugins.length > 0) {
-      shown += plugins.length;
+      shown += state === 'refused' ? plugins.length : 0;
       rows.push({ kind: 'group', key: group, title, hint, count: plugins.length }, ...plugins);
     }
   }

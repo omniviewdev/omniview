@@ -104,6 +104,9 @@ func checkPoint(name string, point *extmanifest.Point) error {
 	if !ownerKind(point.Kind) {
 		return refuse("kind of "+name, "one of "+KindSection+", "+KindMenu+", "+KindView)
 	}
+	if err := checkFacts(name, point.Kind, point.Fields, point.Schema); err != nil {
+		return err
+	}
 	// Which kind a placement takes is the window's to hold a point to: here, a place this host does not have.
 	if _, ok := Lookup(point.Placement); !ok {
 		return refuse("placement of "+name, "a placement that this host has")
@@ -113,6 +116,46 @@ func checkPoint(name string, point *extmanifest.Point) error {
 
 func ownerKind(kind string) bool {
 	return kind == KindSection || kind == KindMenu || kind == KindView
+}
+
+// factString is the tag of a fact that is a text, the one a section draws.
+const factString = "string"
+
+// checkFacts applies the rules of the facts that a plugin declares of its own: the tags this host knows, and for a section the schema of what it shows.
+func checkFacts(name, kind string, fields map[string]string, schema *extmanifest.Schema) error {
+	for key, tag := range fields {
+		if !segment(key) || tag != factString && tag != "number" && tag != "list" {
+			return refuse("fields of "+name, "safe field names with string, number or list type tags")
+		}
+	}
+	switch {
+	case kind == KindSection && (schema == nil || schema.Label != factString || schema.Value != factString):
+		return refuse("schema of "+name, `exactly {label:"string", value:"string"}`)
+	case kind != KindSection && schema != nil:
+		return refuse("schema of "+name, "this member to be omitted")
+	}
+	return nil
+}
+
+// checkLinked applies the rules of what an offer of a plugin's own reads through links.
+func checkLinked(name, kind string, linked *extmanifest.Linked) error {
+	switch {
+	case linked == nil:
+		return nil
+	case kind != KindView && kind != KindSection:
+		return refuse("linked of "+name, "this member to be omitted: only a view or a section offer reads links")
+	case slices.ContainsFunc(linked.Kinds, isHostType):
+		return refuse("linked.kinds of "+name, "a type of the plugin")
+	}
+	return nil
+}
+
+// hostTypes is what the name of each type of the host's own begins with.
+const hostTypes = "omniview/"
+
+// isHostType reports whether a linked type is one of the host's own, which are named under its own name: no plugin reads links of them.
+func isHostType(kind string) bool {
+	return strings.HasPrefix(kind, hostTypes)
 }
 
 // knownAction refuses an action of a kind that this host does not have.
@@ -138,6 +181,12 @@ func checkOffer(name string, offer *extmanifest.Offer) (declared, error) {
 		return found, refuse("order of "+name, "this member to be omitted: only an offer at a point the host declares has an order")
 	case !ownerKind(offer.Kind):
 		return found, refuse("kind of "+name, "one of "+KindSection+", "+KindMenu+", "+KindView)
+	}
+	if err := checkFacts(name, offer.Kind, offer.Fields, offer.Schema); err != nil {
+		return found, err
+	}
+	if err := checkLinked(name, offer.Kind, offer.Linked); err != nil {
+		return found, err
 	}
 	return found, knownAction(name, offer.Action)
 }

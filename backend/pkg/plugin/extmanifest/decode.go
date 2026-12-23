@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"regexp"
 	"strconv"
 	"unicode/utf16"
 )
@@ -27,6 +28,11 @@ func (e *Error) Error() string {
 
 // rootPath is the path of the manifest itself.
 const rootPath = "root"
+
+// maxPlainName is the length of the longest name a path shows.
+const maxPlainName = 128
+
+var plainName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
 // itemDepth is how many containers a point, an offer or a binding is in: the manifest and its list.
 const itemDepth = 2
@@ -206,7 +212,7 @@ func (w walker) object(want *shape, path string, depth int) error {
 			return &Error{Path: path, Expected: "at most " + strconv.Itoa(MaxMembers) + " members"}
 		}
 		name := token.String()
-		member, at, err := memberOf(want, path, name, w.named)
+		member, at, err := memberOf(want, path, name, w.positionOf(count))
 		if err != nil {
 			return err
 		}
@@ -218,8 +224,8 @@ func (w walker) object(want *shape, path string, depth int) error {
 	return err
 }
 
-// memberOf is what the member of an object may be, and its path. A path holds only names the schema gives, but for the name of an unknown member where named says so.
-func memberOf(want *shape, path, name string, named bool) (*shape, string, error) {
+// memberOf is what the member of an object may be, and its path. A path holds only names the schema gives; where unknown is given, it also ends in an unknown member's name, or in unknown where that name is no plain id.
+func memberOf(want *shape, path, name, unknown string) (*shape, string, error) {
 	if name == "__proto__" || name == "constructor" || name == "prototype" {
 		return nil, "", &Error{Path: path, Expected: "a safe member name"}
 	}
@@ -234,17 +240,38 @@ func memberOf(want *shape, path, name string, named bool) (*shape, string, error
 		return want, path, nil
 	}
 	member, known := want.members[name]
-	at := path + "." + name
-	if path == rootPath {
-		at = name
+	if known {
+		return member, join(path, name), nil
 	}
-	if !known {
-		if !named {
-			at = path
+	at := path
+	if unknown != "" {
+		// A name is the plugin's own text: a path shows one that is a plain id, and else the member's position.
+		if !plain(name) {
+			name = unknown
 		}
-		return nil, "", &Error{Path: at, Expected: "no other member"}
+		at = join(path, name)
 	}
-	return member, at, nil
+	return nil, "", &Error{Path: at, Expected: "no other member"}
+}
+
+// positionOf is how a path names the member at a position whose name it may not show; empty where unknown members are not named.
+func (w walker) positionOf(position int) string {
+	if !w.named {
+		return ""
+	}
+	return "#" + strconv.Itoa(position)
+}
+
+func join(path, name string) string {
+	if path == rootPath {
+		return name
+	}
+	return path + "." + name
+}
+
+// plain reports whether a name is an id that a sentence may print as it was written, as the window's decoder has it (isExtensionIdSegment).
+func plain(name string) bool {
+	return len(name) <= maxPlainName && plainName.MatchString(name) && name != "__proto__" && name != "constructor" && name != "prototype"
 }
 
 // array reads the items of an array that has begun.

@@ -963,6 +963,1145 @@
     ],
     "bindings": 1
    }
+  },
+  {
+   "name": "a linked type of the host in an offer takes that offer alone",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     }
+    ],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "panel",
+      "label": "Panel",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "omniview/connection"
+       ]
+      }
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "panel",
+      "target": "acme/rows"
+     }
+    ]
+   },
+   "unread": [
+    "offers.panel.linked.kinds"
+   ],
+   "kept": {
+    "points": [
+     "rows"
+    ],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a linked type of the host in a condition takes its binding alone",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Pod"
+       },
+       {
+        "linked": "omniview/connection"
+       }
+      ]
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.targets[0].when[1]"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "the offer over the total of linked types is left out, in document order",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     }
+    ],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "v0",
+      "label": "V0",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type0",
+        "Type1",
+        "Type2",
+        "Type3",
+        "Type4",
+        "Type5",
+        "Type6",
+        "Type7",
+        "Type8",
+        "Type9",
+        "Type10",
+        "Type11",
+        "Type12",
+        "Type13",
+        "Type14",
+        "Type15"
+       ]
+      }
+     },
+     {
+      "id": "v1",
+      "label": "V1",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type16",
+        "Type17",
+        "Type18",
+        "Type19",
+        "Type20",
+        "Type21",
+        "Type22",
+        "Type23",
+        "Type24",
+        "Type25",
+        "Type26",
+        "Type27",
+        "Type28",
+        "Type29",
+        "Type30",
+        "Type31"
+       ]
+      }
+     },
+     {
+      "id": "v2",
+      "label": "V2",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type32",
+        "Type33",
+        "Type34",
+        "Type35",
+        "Type36",
+        "Type37",
+        "Type38",
+        "Type39",
+        "Type40",
+        "Type41",
+        "Type42",
+        "Type43",
+        "Type44",
+        "Type45",
+        "Type46",
+        "Type47"
+       ]
+      }
+     },
+     {
+      "id": "v3",
+      "label": "V3",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type48",
+        "Type49",
+        "Type50",
+        "Type51",
+        "Type52",
+        "Type53",
+        "Type54",
+        "Type55",
+        "Type56",
+        "Type57",
+        "Type58",
+        "Type59",
+        "Type60",
+        "Type61",
+        "Type62",
+        "Type63"
+       ]
+      }
+     },
+     {
+      "id": "v4",
+      "label": "V4",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type64",
+        "Type65",
+        "Type66",
+        "Type67",
+        "Type68",
+        "Type69",
+        "Type70",
+        "Type71",
+        "Type72",
+        "Type73",
+        "Type74",
+        "Type75",
+        "Type76",
+        "Type77",
+        "Type78",
+        "Type79"
+       ]
+      }
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "v0",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v1",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v2",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v3",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v4",
+      "target": "acme/rows"
+     }
+    ]
+   },
+   "unread": [
+    "offers.v4.linked"
+   ],
+   "kept": {
+    "points": [
+     "rows"
+    ],
+    "offers": [
+     "pulse",
+     "v0",
+     "v1",
+     "v2",
+     "v3"
+    ],
+    "bindings": 5
+   }
+  },
+  {
+   "name": "the condition over the total of selections is left out, in document order",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o0",
+      "label": "O0",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o1",
+      "label": "O1",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o2",
+      "label": "O2",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o3",
+      "label": "O3",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o4",
+      "label": "O4",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o5",
+      "label": "O5",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o6",
+      "label": "O6",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o7",
+      "label": "O7",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "o8",
+      "label": "O8",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "o0",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type0"
+       },
+       {
+        "linked": "Type1"
+       },
+       {
+        "linked": "Type2"
+       },
+       {
+        "linked": "Type3"
+       }
+      ]
+     },
+     {
+      "offer": "o1",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type4"
+       },
+       {
+        "linked": "Type5"
+       },
+       {
+        "linked": "Type6"
+       },
+       {
+        "linked": "Type7"
+       }
+      ]
+     },
+     {
+      "offer": "o2",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type8"
+       },
+       {
+        "linked": "Type9"
+       },
+       {
+        "linked": "Type10"
+       },
+       {
+        "linked": "Type11"
+       }
+      ]
+     },
+     {
+      "offer": "o3",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type12"
+       },
+       {
+        "linked": "Type13"
+       },
+       {
+        "linked": "Type14"
+       },
+       {
+        "linked": "Type15"
+       }
+      ]
+     },
+     {
+      "offer": "o4",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type16"
+       },
+       {
+        "linked": "Type17"
+       },
+       {
+        "linked": "Type18"
+       },
+       {
+        "linked": "Type19"
+       }
+      ]
+     },
+     {
+      "offer": "o5",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type20"
+       },
+       {
+        "linked": "Type21"
+       },
+       {
+        "linked": "Type22"
+       },
+       {
+        "linked": "Type23"
+       }
+      ]
+     },
+     {
+      "offer": "o6",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type24"
+       },
+       {
+        "linked": "Type25"
+       },
+       {
+        "linked": "Type26"
+       },
+       {
+        "linked": "Type27"
+       }
+      ]
+     },
+     {
+      "offer": "o7",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type28"
+       },
+       {
+        "linked": "Type29"
+       },
+       {
+        "linked": "Type30"
+       },
+       {
+        "linked": "Type31"
+       }
+      ]
+     },
+     {
+      "offer": "o8",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "linked": "Type32"
+       },
+       {
+        "linked": "Type33"
+       },
+       {
+        "linked": "Type34"
+       },
+       {
+        "linked": "Type35"
+       }
+      ]
+     }
+    ]
+   },
+   "unread": [
+    "offers.o8.targets[0].when"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse",
+     "o0",
+     "o1",
+     "o2",
+     "o3",
+     "o4",
+     "o5",
+     "o6",
+     "o7"
+    ],
+    "bindings": 9
+   }
+  },
+  {
+   "name": "a part that is left out does not count against a total",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     }
+    ],
+    "offers": [
+     {
+      "id": "new",
+      "label": "New",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type100",
+        "Type101",
+        "Type102",
+        "Type103",
+        "Type104",
+        "Type105",
+        "Type106",
+        "Type107",
+        "Type108",
+        "Type109",
+        "Type110",
+        "Type111",
+        "Type112",
+        "Type113",
+        "Type114",
+        "Type115"
+       ]
+      },
+      "badge": 1
+     },
+     {
+      "id": "gone",
+      "label": "Gone",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type200",
+        "Type201",
+        "Type202",
+        "Type203",
+        "Type204",
+        "Type205",
+        "Type206",
+        "Type207",
+        "Type208",
+        "Type209",
+        "Type210",
+        "Type211",
+        "Type212",
+        "Type213",
+        "Type214",
+        "Type215"
+       ]
+      }
+     },
+     {
+      "id": "v0",
+      "label": "V0",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type0",
+        "Type1",
+        "Type2",
+        "Type3",
+        "Type4",
+        "Type5",
+        "Type6",
+        "Type7",
+        "Type8",
+        "Type9",
+        "Type10",
+        "Type11",
+        "Type12",
+        "Type13",
+        "Type14",
+        "Type15"
+       ]
+      }
+     },
+     {
+      "id": "v1",
+      "label": "V1",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type16",
+        "Type17",
+        "Type18",
+        "Type19",
+        "Type20",
+        "Type21",
+        "Type22",
+        "Type23",
+        "Type24",
+        "Type25",
+        "Type26",
+        "Type27",
+        "Type28",
+        "Type29",
+        "Type30",
+        "Type31"
+       ]
+      }
+     },
+     {
+      "id": "v2",
+      "label": "V2",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type32",
+        "Type33",
+        "Type34",
+        "Type35",
+        "Type36",
+        "Type37",
+        "Type38",
+        "Type39",
+        "Type40",
+        "Type41",
+        "Type42",
+        "Type43",
+        "Type44",
+        "Type45",
+        "Type46",
+        "Type47"
+       ]
+      }
+     },
+     {
+      "id": "v3",
+      "label": "V3",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "linked": {
+       "kinds": [
+        "Type48",
+        "Type49",
+        "Type50",
+        "Type51",
+        "Type52",
+        "Type53",
+        "Type54",
+        "Type55",
+        "Type56",
+        "Type57",
+        "Type58",
+        "Type59",
+        "Type60",
+        "Type61",
+        "Type62",
+        "Type63"
+       ]
+      }
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "new",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "gone",
+      "target": "acme/rows",
+      "when": [
+       {
+        "field": "name",
+        "equals": "a",
+        "annotation": 1
+       }
+      ]
+     },
+     {
+      "offer": "v0",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v1",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v2",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "v3",
+      "target": "acme/rows"
+     }
+    ]
+   },
+   "unread": [
+    "offers.new.badge",
+    "offers.gone.targets[0].when[0].annotation"
+   ],
+   "kept": {
+    "points": [
+     "rows"
+    ],
+    "offers": [
+     "v0",
+     "v1",
+     "v2",
+     "v3"
+    ],
+    "bindings": 4
+   }
+  },
+  {
+   "name": "a linked member of an offer that reads none",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "open",
+      "label": "Open",
+      "kind": "menu",
+      "protocol": "acme/actions@1",
+      "fields": {},
+      "requests": [],
+      "action": {
+       "kind": "info"
+      },
+      "linked": {
+       "kinds": [
+        "Pod"
+       ]
+      }
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "open",
+      "target": "other/actions"
+     }
+    ]
+   },
+   "unread": [
+    "offers.open.linked"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a fact tag that this version does not know, in an offer",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     }
+    ],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "panel",
+      "label": "Panel",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "date"
+      },
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "panel",
+      "target": "acme/rows"
+     }
+    ]
+   },
+   "unread": [
+    "offers.panel.fields"
+   ],
+   "kept": {
+    "points": [
+     "rows"
+    ],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a fact tag that this version does not know, in a point",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "date"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     }
+    ],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "points.rows.fields"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a member whose name is no plain id is listed by its position",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "a b": 1
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "label": "tier",
+        "<b>": 1
+       }
+      ]
+     }
+    ],
+    "see this": 1
+   },
+   "unread": [
+    "#5",
+    "offers.next.#5"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a newer member of a test of an outlet may hold any text",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "label": "tier",
+        "note": "a\nb"
+       }
+      ]
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.targets[0].when[0].note"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
   }
  ],
  "refused": [
@@ -1115,6 +2254,374 @@
      }
     ]
    }
+  },
+  {
+   "name": "one id for two offers, one of them newer",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "badge": 1
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   }
+  },
+  {
+   "name": "one id for two points, one of them newer",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     },
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "other"
+      },
+      "badge": 1
+     }
+    ],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   }
   }
- ]
+ ],
+ "generated": {
+  "seed": 1765,
+  "rounds": 200,
+  "manifest": {
+   "schemaVersion": 2,
+   "id": "acme",
+   "points": [
+    {
+     "id": "rows",
+     "label": "Rows",
+     "kind": "view",
+     "protocol": "acme/rows@1",
+     "fields": {
+      "name": "string"
+     },
+     "placement": "detail-tab",
+     "contract": {
+      "package": "@acme/contract",
+      "version": "1.0.0",
+      "export": "rows"
+     }
+    },
+    {
+     "id": "actions",
+     "label": "Actions",
+     "kind": "menu",
+     "protocol": "acme/actions@1",
+     "fields": {
+      "name": "string"
+     },
+     "placement": "context-menu",
+     "contract": {
+      "package": "@acme/contract",
+      "version": "1.0.0",
+      "export": "actions"
+     }
+    }
+   ],
+   "offers": [
+    {
+     "id": "pulse",
+     "label": "Pulse",
+     "kind": "item",
+     "protocol": "host/status-item@1",
+     "requests": [
+      "plugin"
+     ]
+    },
+    {
+     "id": "sweep",
+     "label": "Sweep",
+     "kind": "item",
+     "protocol": "host/status-item@1",
+     "requests": [],
+     "action": {
+      "kind": "info"
+     }
+    },
+    {
+     "id": "panel",
+     "label": "Panel",
+     "kind": "view",
+     "protocol": "acme/rows@1",
+     "fields": {
+      "name": "string"
+     },
+     "requests": []
+    },
+    {
+     "id": "open",
+     "label": "Open",
+     "kind": "menu",
+     "protocol": "acme/actions@1",
+     "fields": {
+      "name": "string"
+     },
+     "requests": [],
+     "action": {
+      "kind": "openView",
+      "offer": "panel",
+      "point": "acme/rows"
+     }
+    },
+    {
+     "id": "wide",
+     "label": "Wide",
+     "kind": "view",
+     "protocol": "acme/rows@1",
+     "fields": {
+      "name": "string"
+     },
+     "requests": [],
+     "linked": {
+      "kinds": [
+       "Pod"
+      ]
+     }
+    }
+   ],
+   "bindings": [
+    {
+     "offer": "pulse",
+     "target": "host/status-bar",
+     "when": [
+      {
+       "field": "plugin",
+       "equals": "a"
+      }
+     ]
+    },
+    {
+     "offer": "sweep",
+     "target": "host/status-bar"
+    },
+    {
+     "offer": "panel",
+     "target": "acme/rows"
+    },
+    {
+     "offer": "open",
+     "target": "acme/actions"
+    },
+    {
+     "offer": "wide",
+     "target": "acme/rows"
+    }
+   ]
+  },
+  "needs": {
+   "offers.panel": [
+    "points.rows"
+   ],
+   "offers.wide": [
+    "points.rows"
+   ],
+   "offers.open": [
+    "points.actions",
+    "offers.panel"
+   ]
+  },
+  "writes": {
+   "points": [
+    {
+     "badge": 1
+    },
+    {
+     "kind": "canvas"
+    },
+    {
+     "placement": "holodeck"
+    },
+    {
+     "fields": {
+      "name": "date"
+     }
+    },
+    {
+     "contract": {
+      "package": "@acme/contract",
+      "version": "1.0.0",
+      "export": "later",
+      "mirror": 1
+     }
+    },
+    {
+     "a b": [
+      [
+       {}
+      ]
+     ]
+    }
+   ],
+   "offers": [
+    {
+     "badge": 1
+    },
+    {
+     "kind": "canvas"
+    },
+    {
+     "protocol": "host/tabs@1"
+    },
+    {
+     "order": "first"
+    },
+    {
+     "requests": "all"
+    },
+    {
+     "action": {
+      "kind": "stream"
+     }
+    },
+    {
+     "action": {
+      "kind": "info",
+      "sound": true
+     }
+    },
+    {
+     "fields": {
+      "name": "date"
+     }
+    },
+    {
+     "linked": {
+      "kinds": [
+       "omniview/connection"
+      ]
+     }
+    },
+    {
+     "linked": {
+      "kinds": [
+       "Pod"
+      ],
+      "depth": 2
+     }
+    },
+    {
+     "a b": "x\ny"
+    }
+   ],
+   "bindings": [
+    {
+     "badge": 1
+    },
+    {
+     "target": 7
+    },
+    {
+     "when": [
+      {
+       "annotation": "a"
+      }
+     ]
+    },
+    {
+     "when": [
+      {
+       "linked": "omniview/connection"
+      }
+     ]
+    },
+    {
+     "when": [
+      {
+       "type": [
+        {
+         "provider": "acme",
+         "type": "*",
+         "since": 2
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "when": [
+      {
+       "label": "tier",
+       "matches": "a\nb"
+      }
+     ]
+    },
+    {
+     "when": {
+      "any": []
+     }
+    }
+   ],
+   "root": [
+    {
+     "themes": [
+      {
+       "id": "x"
+      }
+     ]
+    }
+   ]
+  }
+ }
 }

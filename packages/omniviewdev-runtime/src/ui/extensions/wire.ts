@@ -326,7 +326,11 @@ function linked(value: unknown, at: string): asserts value is Linked {
   names(value.kinds, `${at}.kinds`, BOUNDS.linked.kinds, BOUNDS.linked.kindsItem);
   if (value.relationships !== undefined) names(value.relationships, `${at}.relationships`, BOUNDS.linked.relationships, BOUNDS.linked.relationshipsItem);
   if (value.includeWeak !== undefined && value.includeWeak !== true) fail(`${at}.includeWeak`, 'true, or to be omitted');
+  if ((value.kinds as string[]).some(isHostType)) fail(`${at}.kinds`, 'a type of the plugin');
 }
+
+// The host's own types are named under its own name, and no plugin reads links of them.
+const isHostType = (kind: string): boolean => kind.startsWith('omniview/');
 
 function names(value: unknown, at: string, most: number, longest: number): void {
   list(value, at, 1, most);
@@ -396,17 +400,17 @@ export type NewerReader = { readonly readExtensionManifest: (installedId: string
 /** A manifest as far as this version understands it. */
 export type ReadExtensionManifest = {
   readonly manifest: Manifest;
-  /** The places of what was left out, such as `offers.cost.targets[0].when[1].matches`: names and positions, never a value. */
+  /** The places of what was left out, such as `offers.cost.targets[0].when[1].matches`: plain names and positions, never a value. */
   readonly unread: readonly string[];
+  /** What a person reads of them: the first places and how many more, and with `why` what was wrong at each, for the author of a plugin. */
+  readonly left: (why?: boolean) => string;
   /** The points of this plugin that were left out, as a binding of another plugin names them. */
   readonly points: ReadonlySet<string>;
-  /** The names that the role modules may export for the offers left out. */
-  readonly exports: ReadonlySet<string>;
   /** The rules of the tests of an outlet, which the manifest was read with. */
   readonly rules: OutletTests;
 };
 
-/** Checks one point, offer or binding of a manifest, and says whether it is kept. The strict decoder keeps every one or refuses the manifest; the reader of a later manifest (`newer.ts`) keeps what it understands. */
+/** Checks one point, offer or binding of a manifest, and says whether it holds. The strict decoder holds every one or refuses the manifest; the reader of a later manifest (`newer.ts`) leaves out what does not. */
 export type Unit = (member: 'points' | 'offers' | 'bindings', at: number, check: () => void) => boolean;
 const every: Unit = (_member, _at, check) => {
   check();
@@ -426,7 +430,7 @@ function comparisons(value: unknown, from: Offer, bound: Placement | undefined, 
     const test = `condition ${i + 1} of offer "${from.id}"`;
     record(comparison, test, MEMBERS.comparison);
     if ((comparison.type ?? comparison.serves ?? comparison.label) !== undefined) {
-      if (!outlet) fail(test, 'the rules of the tests of an outlet');
+      if (!outlet) fail(test, 'its rules');
       const why = outlet.refusalOf(comparison, seen, bound, from.kind);
       if (why) fail(test, why);
       continue;
@@ -437,6 +441,7 @@ function comparisons(value: unknown, from: Offer, bound: Placement | undefined, 
       if (typeof kind !== 'string' || kind.trim() === '' || kind.length > BOUNDS.comparison.linked || seen.has(`linked:${kind}`)) {
         fail(test, `a distinct type of the contributor's plugin, at most ${BOUNDS.comparison.linked} UTF-16 units`);
       }
+      if (isHostType(kind)) fail(test, 'a type of the plugin');
       seen.add(`linked:${kind}`);
       continue;
     }
@@ -520,13 +525,13 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
   const protocols = new Map<string, Signature>();
   const points = new Map<string, Point>();
   const locators = new Set<string>();
-  value.points = value.points.filter((p, i) => {
+  for (const [i, p] of (value.points as readonly unknown[]).entries()) {
     const at = `points[${i}]`;
     const kept = unit('points', i, () => {
       point(p, at, installedId);
       remember(p, at, protocols);
     });
-    if (!kept) return false;
+    if (!kept) continue;
     const { id, contract } = p as Point;
     const target = `${installedId}/${id}`;
     if (points.has(target)) fail(`${at}.id`, 'a unique local point ID');
@@ -534,8 +539,7 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
     const locator = `${contract.package}@${contract.version}#${contract.export}`;
     if (locators.has(locator)) fail(`${at}.contract`, 'one point per named package export');
     locators.add(locator);
-    return true;
-  });
+  }
   const offers = new Map<string, From & { readonly index: number }>();
   for (const [i, o] of (value.offers as readonly unknown[]).entries()) {
     const at = `offers[${i}]`;
@@ -554,10 +558,9 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
       if (name !== offer.id && offers.has(name)) fail(`id of offer "${name}"`, `an id that is not the export of the command of offer "${offer.id}"`);
     }
   }
-  const bindings = (value.bindings as readonly unknown[]).filter((b, i) => unit('bindings', i, () => binding(b, `bindings[${i}]`, installedId, points, offers, outlet))) as Binding[];
-  const dropped = new Set<string>();
+  for (const [i, b] of (value.bindings as readonly unknown[]).entries()) unit('bindings', i, () => binding(b, `bindings[${i}]`, installedId, points, offers, outlet));
   for (const { offer, at, index, targets } of offers.values()) {
-    const kept = unit('offers', index, () => {
+    unit('offers', index, () => {
       if (!targets.size) fail(at, 'at least one binding for each offer');
       // A menu's action is always there and an item's may not be: either names the view it opens, which is a local offer of the contributor, bound to the exact point the action names.
       const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
@@ -567,14 +570,11 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
         if (!destination.targets.has(action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
       }
     });
-    if (!kept) dropped.add(offer.id);
   }
-  value.offers = [...offers.values()].filter(one => !dropped.has(one.offer.id)).map(one => one.offer);
-  value.bindings = bindings.filter(one => !dropped.has(one.offer));
 }
 
 /** Byte readers must cap the artifact at 256 KiB before decoding with fatal UTF-8. This entry never evaluates plugin code. */
-// What the offers of one plugin read links of goes to the host as one read for a page, which the host holds to these bounds (`MaxAsks`, `MaxCountTypes`): a plugin over them is refused when it loads, and not when a page asks.
+// What the offers of one plugin read links of goes to the host as one read for a page, which the host holds to these bounds (`MaxAsks`, `MaxCountTypes`): the strict decoder refuses a plugin over them, and the reader of a later manifest leaves out the parts that are over.
 const MAX_LINKED_KINDS = 64;
 const MAX_LINKED_ASKS = 32;
 
@@ -582,11 +582,7 @@ export function linkedBounds({ offers, bindings }: Manifest): void {
   const kinds = new Set<string>();
   const asks = new Set<string>();
   const ask = (named: readonly string[], relationships: readonly string[] | undefined, weak: boolean): void => {
-    for (const kind of named) {
-      // The host's own types are named under its own name, and no plugin reads links of them.
-      if (kind.startsWith('omniview/')) fail(`linked kind "${kind}"`, 'a type of the plugin');
-      kinds.add(kind);
-    }
+    for (const kind of named) kinds.add(kind);
 
     asks.add(JSON.stringify([[...named].sort(), relationships ? [...relationships].sort() : null, weak]));
   };

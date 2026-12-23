@@ -424,10 +424,16 @@ describe('extensionConditions: extensions that cannot do what they declare', () 
   const names: Record<string, string> = { bad: 'Bad Plugin', peer: 'Peer Tools' };
   const name = (id: string) => names[id] ?? id;
   const entry = (offer = 'peer/detail', sentence = ''): CatalogueEntry => ({ point: 'owner/tabs', offer, label: 'Detail', state: 'refused', sentence });
-  const refusals = (offers: readonly CatalogueEntry[] = [], refused: ReadonlyArray<readonly [string, string]> = []): ExtensionRefusals => ({ refusedSources: new Map(refused), refusedOffers: offers });
+  const refusals = (offers: readonly CatalogueEntry[] = [], refused: ReadonlyArray<readonly [string, string]> = [], newer: ReadonlyArray<readonly [string, string]> = []): ExtensionRefusals => ({ refusedSources: new Map(refused), refusedOffers: offers, newer: new Map(newer) });
   const record = (patch: Partial<ExtensionRecord> = {}): ExtensionRecord => ({ key: 'owner/tabs|peer/detail', point: 'owner/tabs', offer: 'peer/detail', timings: {}, ...patch });
   const diagnostics = (...records: readonly ExtensionRecord[]): ExtensionDiagnosticsSnapshot => ({ records: new Map(records.map(r => [r.key, r])), failures: 0 });
   const about = { source: { id: 'peer', name: 'Peer Tools' }, target: 'Peer Tools', subject: { kind: 'plugin', plugin: 'peer' } };
+
+  it('is a warning for a plugin in development that this Omniview loads only in part, with what was left out and why', () => {
+    expect(extensionConditions(refusals([], [], [['peer', 'Left out: offers.pulse.kind (kind of offer "pulse": expected item)']]), diagnostics(), name)).toEqual([{
+      key: 'extension:part:peer', severity: 'warning', label: 'Extensions in part', title: 'Peer Tools: Left out: offers.pulse.kind (kind of offer "pulse": expected item)', ...about,
+    }]);
+  });
 
   it('is an error for a plugin whose manifest the host refused, worded with its name and the host’s sentence', () => {
     expect(extensionConditions(refusals([], [['bad', 'extensions.v2.json could not be read.']]), diagnostics(), name)).toEqual([{

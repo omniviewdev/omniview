@@ -70,7 +70,8 @@ describe('foreground scalar execution', () => {
   it('runs the code of what this version understands, in a module that also exports the code of an offer it leaves out', async () => {
     const later = { ...menu, id: 'later', label: 'Later', action: { kind: 'info' }, requests: [], badge: 'new' };
     const newer = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [...offers, later], bindings: [...bindings, { offer: 'later', target: 'owner/actions' }] }) };
-    native.mockImplementation(() => response(code.replace('publish({ ', 'publish({ later: () => null, ')));
+    // Its export, the second export a command of it would have, and one this version knows nothing of.
+    native.mockImplementation(() => response(code.replace('publish({ ', 'publish({ later: () => null, laterCommand: () => null, laterBadge: { shape: 1 }, ')));
     const { a, demand } = await host([newer, owner]);
     await expect(evaluateExtensionFeature(a, demand('describe'))).resolves.toEqual({ text: 'yes' });
     a.dispose();

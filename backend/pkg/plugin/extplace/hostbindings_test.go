@@ -182,7 +182,11 @@ func TestTheSameOfferBoundTwiceToAHostPointIsRefused(t *testing.T) {
 func TestWhatAPluginDefinesIsKeptFromTheHostAndFromItsOwners(t *testing.T) {
 	for _, entry := range hostPoints(t) {
 		for _, kind := range []string{KindMenu, KindView, KindSection} {
-			offer := `{"id":"tool","label":"Tool","kind":"` + kind + `","protocol":"peer/tools@1","fields":{},"requests":[]}`
+			schema := ""
+			if kind == KindSection {
+				schema = `,"schema":{"label":"string","value":"string"}`
+			}
+			offer := `{"id":"tool","label":"Tool","kind":"` + kind + `","protocol":"peer/tools@1","fields":{},"requests":[]` + schema + `}`
 			manifest := `{"schemaVersion":2,"id":"peer","points":[],"offers":[` + offer + `],"bindings":[{"offer":"tool","target":"` + HostOwner + "/" + entry.HostPoint.ID + `"}]}`
 			refusedAs(t, []byte(manifest), `target of the binding of offer "tool"`)
 		}

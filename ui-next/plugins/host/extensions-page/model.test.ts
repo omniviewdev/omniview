@@ -261,10 +261,10 @@ describe('what waits, what was refused and what is not running', () => {
     expect([missed.counts.refused, missed.shown, missed.total]).toEqual([0, 0, 1]);
   });
 
-  it('lists what was left out of a plugin made for a later Omniview apart from the refused ones, and counts it among the refusals', () => {
+  it('lists what was left out of a plugin made for a later Omniview apart from the refused ones, and counts it as no extension', () => {
     const view = buildExtensionsView(input({ catalogue: catalogue({ newer: new Map([['acme', 'Left out: offers.next.badge']]) }) }), NO_FILTER);
-    expect(view.rows).toMatchObject([{ kind: 'group', key: 'newer', title: 'Needs a newer Omniview', count: 1 }, { kind: 'plugin', id: 'acme', state: 'refused', sentence: 'Left out: offers.next.badge' }]);
-    expect([view.shown, view.total, view.counts.refused]).toEqual([1, 1, 1]);
+    expect(view.rows).toMatchObject([{ kind: 'group', key: 'newer', title: 'Needs a newer Omniview', count: 1 }, { kind: 'plugin', id: 'acme', state: 'part', sentence: 'Left out: offers.next.badge' }]);
+    expect([view.shown, view.total, view.counts.refused]).toEqual([0, 0, 0]);
   });
 
   it('lists an extension that is off and waits for an owner nobody runs, so that it can be turned on', () => {

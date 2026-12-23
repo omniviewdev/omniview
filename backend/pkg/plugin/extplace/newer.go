@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -38,12 +39,23 @@ type member struct {
 	value jsontext.Value
 }
 
+// item is one point, offer or binding as it is written.
+type item struct {
+	raw jsontext.Value
+	// id is its id, and for a binding the offer it binds; empty where it has none that is a text.
+	id string
+	// position is that of a binding among the bindings of its offer.
+	position int
+}
+
 // reading is what has been read of one manifest so far.
 type reading struct {
-	written map[string][]jsontext.Value
+	written map[string][]item
 	unread  []Unread
 	// lost are the ids, as written, of the offers that are left out.
 	lost map[string]bool
+	// told are the places of the offers that a binding left out tells of.
+	told map[string]bool
 }
 
 // Read reads a manifest as far as this host understands it: what is left out is not in what it answers, and is listed. The error is a refusal of the whole manifest.
@@ -55,9 +67,9 @@ func Read(data []byte) (*extmanifest.Manifest, []Unread, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	read := reading{written: map[string][]jsontext.Value{}, unread: nil, lost: map[string]bool{}}
+	read := reading{written: map[string][]item{}, unread: nil, lost: map[string]bool{}, told: map[string]bool{}}
 	manifest := &extmanifest.Manifest{SchemaVersion: 0, ID: "", Points: []extmanifest.Point{}, Offers: []extmanifest.Offer{}, Bindings: []extmanifest.Binding{}}
-	for _, held := range members {
+	for position, held := range members {
 		switch held.name {
 		case "schemaVersion":
 			err = json.Unmarshal(held.value, &manifest.SchemaVersion)
@@ -69,9 +81,13 @@ func Read(data []byte) (*extmanifest.Manifest, []Unread, error) {
 			if items == nil || len(items) > extmanifest.MaxItems {
 				err = errors.New("not a list")
 			}
-			read.written[held.name] = items
+			read.written[held.name] = itemsOf(items, held.name)
 		default:
-			read.unread = append(read.unread, Unread{Place: held.name, Err: &extmanifest.Error{Path: held.name, Expected: "no other member"}})
+			name := held.name
+			if !segment(name) {
+				name = "#" + strconv.Itoa(position)
+			}
+			read.unread = append(read.unread, Unread{Place: name, Err: &extmanifest.Error{Path: name, Expected: "no other member"}})
 		}
 		if err != nil {
 			return nil, nil, &extmanifest.Error{Path: held.name, Expected: "a member of the schema"}
@@ -115,78 +131,36 @@ func membersOf(data []byte) ([]member, error) {
 	return members, nil
 }
 
-// cut fills the manifest with what is understood of each of its points, offers and bindings.
-func (r *reading) cut(manifest *extmanifest.Manifest) error {
-	points, err := r.points(manifest)
-	if err != nil {
-		return err
+// itemsOf are the items of a list of the manifest, each with what its place is named by, read once.
+func itemsOf(raws []jsontext.Value, list string) []item {
+	name := "id"
+	if list == memberBindings {
+		name = "offer"
 	}
-	offers, order, err := r.offers()
-	if err != nil {
-		return err
-	}
-	list := make([]extmanifest.Offer, 0, len(order))
-	for _, id := range order {
-		list = append(list, *offers[id].offer)
-	}
-	found := make(map[string]declared, len(offers))
-	for id, held := range offers {
-		found[id] = held.found
-	}
-	if taken := checkExports(list, found); taken != nil {
-		return taken
-	}
-	bindings := r.bindings(manifest.ID, offers, points)
-
-	targets := make(map[string][]string, len(offers))
-	for _, binding := range bindings {
-		targets[binding.Offer] = append(targets[binding.Offer], binding.Target)
-	}
-	dropped := map[string]bool{}
-	for _, id := range order {
-		held := offers[id]
-		if unbound := checkBound(held, offers, targets); unbound != nil {
-			dropped[id] = true
-			place := r.placeOf(memberOffers, held.index)
-			path := pathOf(unbound)
-			// An offer whose every binding was left out is told of by them.
-			told := path == "" && slices.ContainsFunc(r.unread, func(u Unread) bool { return strings.HasPrefix(u.Place, place+".targets[") })
-			if !told {
-				r.add(memberOffers, held.index, path, unbound)
-			}
-			continue
+	items := make([]item, len(raws))
+	positions := map[string]int{}
+	for i, raw := range raws {
+		var members map[string]jsontext.Value
+		var id string
+		if json.Unmarshal(raw, &members) != nil || json.Unmarshal(members[name], &id) != nil {
+			id = ""
 		}
-		manifest.Offers = append(manifest.Offers, *held.offer)
+		items[i] = item{raw: raw, id: id, position: positions[id]}
+		positions[id]++
 	}
-	for _, binding := range bindings {
-		if !dropped[binding.Offer] {
-			manifest.Bindings = append(manifest.Bindings, binding)
-		}
-	}
-	return nil
+	return items
 }
 
-// points reads the points, and answers the placements of the ones it keeps by the name a binding gives them.
-func (r *reading) points(manifest *extmanifest.Manifest) (map[string]string, error) {
-	points := map[string]string{}
-	for i, raw := range r.written[memberPoints] {
-		point, misfit := extmanifest.Item[extmanifest.Point](raw)
-		if misfit != nil {
-			r.add(memberPoints, i, misfit.Path, misfit)
-			continue
+// unique refuses a manifest that gives one id twice, whether this host reads both or not.
+func (r *reading) unique(list, what string) error {
+	seen := map[string]bool{}
+	for i, held := range r.written[list] {
+		if segment(held.id) && seen[held.id] {
+			return refuse(list+"["+strconv.Itoa(i)+"].id", "a unique local "+what+" ID")
 		}
-		if err := checkPoint(named("point", i, point.ID), point); err != nil {
-			r.add(memberPoints, i, pathOf(err), err)
-			continue
-		}
-		target := manifest.ID + "/" + point.ID
-		if _, repeated := points[target]; repeated {
-			return nil, refuse("points["+strconv.Itoa(i)+"].id", "a unique local point ID")
-		}
-		points[target] = point.Placement
-		manifest.Points = append(manifest.Points, *point)
+		seen[held.id] = true
 	}
-	return points, nil
+	return nil
 }
 
 // keptOffer is an offer that is read, with its place in the list as it is written.
@@ -196,14 +170,200 @@ type keptOffer struct {
 	index int
 }
 
-// offers reads the offers, by their ids, and answers the ids in the order they are written.
-func (r *reading) offers() (map[string]keptOffer, []string, error) {
-	offers := map[string]keptOffer{}
-	var order []string
-	for i, raw := range r.written[memberOffers] {
-		offer, misfit := extmanifest.Item[extmanifest.Offer](raw)
+// keptBinding is a binding that is read, with its place in the list as it is written.
+type keptBinding struct {
+	binding *extmanifest.Binding
+	index   int
+}
+
+// kept is what is read of a manifest before the parts of it are held to one another.
+type kept struct {
+	offers   map[string]keptOffer
+	order    []string
+	bindings []keptBinding
+}
+
+// cut fills the manifest with what is understood of each of its points, offers and bindings, and of what they make together.
+func (r *reading) cut(manifest *extmanifest.Manifest) error {
+	if err := r.unique(memberPoints, "point"); err != nil {
+		return err
+	}
+	if err := r.unique(memberOffers, "offer"); err != nil {
+		return err
+	}
+	points, err := r.points(manifest)
+	if err != nil {
+		return err
+	}
+	read := r.offers()
+	list := make([]extmanifest.Offer, 0, len(read.order))
+	found := make(map[string]declared, len(read.offers))
+	for _, id := range read.order {
+		list = append(list, *read.offers[id].offer)
+		found[id] = read.offers[id].found
+	}
+	if taken := checkExports(list, found); taken != nil {
+		return taken
+	}
+	read.bindings = r.bindings(manifest.ID, read.offers, points)
+
+	// What is left out takes with it what needs it, and then what the parts that are left make together is held to its bounds, in the order they are written: a part
+	// that is left out counts for nothing.
+	r.sweep(&read)
+	r.bound(&read)
+	r.sweep(&read)
+	for _, id := range read.order {
+		manifest.Offers = append(manifest.Offers, *read.offers[id].offer)
+	}
+	for _, held := range read.bindings {
+		manifest.Bindings = append(manifest.Bindings, *held.binding)
+	}
+	return nil
+}
+
+// sweep drops the offers that are bound nowhere, or open a view that is not there, and the bindings of what is dropped.
+func (r *reading) sweep(read *kept) {
+	targets := make(map[string][]string, len(read.offers))
+	for _, held := range read.bindings {
+		targets[held.binding.Offer] = append(targets[held.binding.Offer], held.binding.Target)
+	}
+	var dropped []string
+	for _, id := range read.order {
+		held := read.offers[id]
+		unbound := checkBound(held, read.offers, targets)
+		if unbound == nil {
+			continue
+		}
+		dropped = append(dropped, id)
+		path := pathOf(unbound)
+		// An offer whose every binding was left out is told of by them.
+		if path != "" || !r.told[r.placeOf(memberOffers, held.index)] {
+			r.add(memberOffers, held.index, path, unbound)
+		}
+	}
+	read.drop(dropped)
+}
+
+// drop takes offers out, with their bindings.
+func (k *kept) drop(ids []string) {
+	for _, id := range ids {
+		delete(k.offers, id)
+	}
+	k.order = slices.DeleteFunc(k.order, func(id string) bool { _, ok := k.offers[id]; return !ok })
+	k.bindings = slices.DeleteFunc(k.bindings, func(held keptBinding) bool { _, ok := k.offers[held.binding.Offer]; return !ok })
+}
+
+// What the offers of one plugin read links of goes to the host as one read for a page, which the host holds to these bounds (MaxAsks, MaxCountTypes).
+const (
+	maxLinkedKinds = 64
+	maxLinkedAsks  = 32
+)
+
+// linkedRead is one selection of links: the types, the relationships it keeps them to, and whether it asks for the links of weak keys.
+type linkedRead struct {
+	Kinds, Relationships []string
+	Weak                 bool
+}
+
+// linkedTotals is what the parts taken so far read links of.
+type linkedTotals struct{ kinds, asks map[string]bool }
+
+// take counts a part whole, or refuses it where it goes over a bound and counts nothing of it.
+func (t *linkedTotals) take(where string, reads []linkedRead) error {
+	if len(reads) == 0 {
+		return nil
+	}
+	kinds, asks := maps.Clone(t.kinds), maps.Clone(t.asks)
+	for _, read := range reads {
+		for _, kind := range read.Kinds {
+			kinds[kind] = true
+		}
+		sorted := linkedRead{Kinds: slices.Sorted(slices.Values(read.Kinds)), Relationships: slices.Sorted(slices.Values(read.Relationships)), Weak: read.Weak}
+		key, err := json.Marshal(sorted)
+		if err != nil {
+			return refuse(where, "a selection of links")
+		}
+		asks[string(key)] = true
+	}
+	if len(kinds) > maxLinkedKinds {
+		return refuse(where, "at most "+strconv.Itoa(maxLinkedKinds)+" types over all offers and conditions")
+	}
+	if len(asks) > maxLinkedAsks {
+		return refuse(where, "at most "+strconv.Itoa(maxLinkedAsks)+" selections over all offers and conditions")
+	}
+	t.kinds, t.asks = kinds, asks
+	return nil
+}
+
+// bound leaves out the offers, and then the bindings, that read more links than the host reads for a page.
+func (r *reading) bound(read *kept) {
+	totals := linkedTotals{kinds: map[string]bool{}, asks: map[string]bool{}}
+	var dropped []string
+	for _, id := range read.order {
+		held := read.offers[id]
+		var reads []linkedRead
+		if linked := held.offer.Linked; linked != nil {
+			reads = append(reads, linkedRead{Kinds: linked.Kinds, Relationships: linked.Relationships, Weak: weak(linked)})
+		}
+		if over := totals.take("linked of "+held.found.name, reads); over != nil {
+			dropped = append(dropped, id)
+			r.add(memberOffers, held.index, pathOf(over), over)
+		}
+	}
+	read.drop(dropped)
+	read.bindings = slices.DeleteFunc(read.bindings, func(held keptBinding) bool {
+		offer := read.offers[held.binding.Offer]
+		var reads []linkedRead
+		for _, test := range held.binding.When {
+			if test.Linked != nil {
+				reads = append(reads, linkedRead{Kinds: []string{*test.Linked}, Relationships: nil, Weak: weak(offer.offer.Linked)})
+			}
+		}
+		over := totals.take("conditions of "+offer.found.name, reads)
+		if over == nil {
+			return false
+		}
+		r.add(memberBindings, held.index, pathOf(over), over)
+		return true
+	})
+}
+
+func weak(linked *extmanifest.Linked) bool {
+	return linked != nil && linked.IncludeWeak != nil && *linked.IncludeWeak
+}
+
+// points reads the points, and answers the placements of the ones it keeps by the name a binding gives them.
+func (r *reading) points(manifest *extmanifest.Manifest) (map[string]string, error) {
+	points, locators := map[string]string{}, map[extmanifest.Contract]bool{}
+	for i, held := range r.written[memberPoints] {
+		point, misfit := extmanifest.Item[extmanifest.Point](held.raw)
 		if misfit != nil {
-			r.lost[textOf(raw, "id")] = true
+			r.add(memberPoints, i, misfit.Path, misfit)
+			continue
+		}
+		if err := checkPoint(named("point", i, point.ID), point); err != nil {
+			r.add(memberPoints, i, pathOf(err), err)
+			continue
+		}
+		if point.Contract != nil {
+			if locators[*point.Contract] {
+				return nil, refuse("points["+strconv.Itoa(i)+"].contract", "one point per named package export")
+			}
+			locators[*point.Contract] = true
+		}
+		points[manifest.ID+"/"+point.ID] = point.Placement
+		manifest.Points = append(manifest.Points, *point)
+	}
+	return points, nil
+}
+
+// offers reads the offers, by their ids, in the order they are written.
+func (r *reading) offers() kept {
+	read := kept{offers: map[string]keptOffer{}, order: nil, bindings: nil}
+	for i, held := range r.written[memberOffers] {
+		offer, misfit := extmanifest.Item[extmanifest.Offer](held.raw)
+		if misfit != nil {
+			r.lost[held.id] = true
 			r.add(memberOffers, i, misfit.Path, misfit)
 			continue
 		}
@@ -213,27 +373,22 @@ func (r *reading) offers() (map[string]keptOffer, []string, error) {
 			r.add(memberOffers, i, pathOf(err), err)
 			continue
 		}
-		if _, repeated := offers[offer.ID]; repeated {
-			return nil, nil, refuse("offers["+strconv.Itoa(i)+"].id", "a unique local offer ID")
-		}
-		offers[offer.ID] = keptOffer{offer: offer, found: found, index: i}
-		order = append(order, offer.ID)
+		read.offers[offer.ID] = keptOffer{offer: offer, found: found, index: i}
+		read.order = append(read.order, offer.ID)
 	}
-	return offers, order, nil
+	return read
 }
 
 // bindings reads the bindings of the offers that are read.
-func (r *reading) bindings(source string, offers map[string]keptOffer, points map[string]string) []extmanifest.Binding {
-	var bindings []extmanifest.Binding
+func (r *reading) bindings(source string, offers map[string]keptOffer, points map[string]string) []keptBinding {
+	var bindings []keptBinding
 	bound := map[[2]string]bool{}
-	for i, raw := range r.written[memberBindings] {
+	for i, written := range r.written[memberBindings] {
 		// A binding of an offer that is left out goes with it.
-		if r.lost[textOf(raw, "offer")] {
-			if _, kept := offers[textOf(raw, "offer")]; !kept {
-				continue
-			}
+		if _, known := offers[written.id]; !known && r.lost[written.id] {
+			continue
 		}
-		binding, misfit := extmanifest.Item[extmanifest.Binding](raw)
+		binding, misfit := extmanifest.Item[extmanifest.Binding](written.raw)
 		if misfit != nil {
 			r.add(memberBindings, i, misfit.Path, misfit)
 			continue
@@ -248,7 +403,7 @@ func (r *reading) bindings(source string, offers map[string]keptOffer, points ma
 			continue
 		}
 		bound[[2]string{binding.Target, held.offer.ID}] = true
-		bindings = append(bindings, *binding)
+		bindings = append(bindings, keptBinding{binding: binding, index: i})
 	}
 	return bindings
 }
@@ -273,40 +428,23 @@ func checkBound(held keptOffer, offers map[string]keptOffer, targets map[string]
 	return nil
 }
 
-// textOf is a member of an item as it is written, when the item is an object and the member a text.
-func textOf(raw jsontext.Value, name string) string {
-	var members map[string]jsontext.Value
-	var text string
-	if json.Unmarshal(raw, &members) != nil || json.Unmarshal(members[name], &text) != nil {
-		return ""
-	}
-	return text
-}
-
 // placeOf is how the list of what was left out names an item: by its id, and a binding by its offer and its position among the bindings of that offer.
 func (r *reading) placeOf(list string, index int) string {
-	name := "id"
-	if list == memberBindings {
-		name = "offer"
-	}
-	id := textOf(r.written[list][index], name)
-	if !segment(id) {
+	held := r.written[list][index]
+	switch {
+	case !segment(held.id):
 		return list + "[" + strconv.Itoa(index) + "]"
+	case list != memberBindings:
+		return list + "." + held.id
 	}
-	if list != memberBindings {
-		return list + "." + id
-	}
-	position := 0
-	for _, raw := range r.written[list][:index] {
-		if textOf(raw, name) == id {
-			position++
-		}
-	}
-	return "offers." + id + ".targets[" + strconv.Itoa(position) + "]"
+	return "offers." + held.id + ".targets[" + strconv.Itoa(held.position) + "]"
 }
 
 func (r *reading) add(list string, index int, path string, err error) {
 	place := r.placeOf(list, index)
+	if list == memberBindings {
+		r.told["offers."+r.written[list][index].id] = true
+	}
 	switch {
 	case path == "":
 	case strings.HasPrefix(path, "["):
@@ -337,28 +475,36 @@ func pathOf(err error) string {
 	if found := ofIndexed.FindStringSubmatch(refusal.Where); found != nil {
 		return found[1]
 	}
-	if found := ofMember.FindStringSubmatch(refusal.Where); found != nil && found[1] != "binding" {
-		return found[1]
+	found := ofMember.FindStringSubmatch(refusal.Where)
+	switch {
+	case found == nil || found[1] == "binding":
+		return ""
+	case found[1] == "conditions":
+		return "when"
 	}
-	return ""
+	return found[1]
 }
 
-// disguised reports whether a name of a member, or a text of a test of an outlet, has a character that can make it read in another order than it is stored, or not show at all.
-func disguised(data []byte, bindings []jsontext.Value) bool {
+// disguised reports whether a name of a member, or a text of a test of an outlet that this host knows, has a character that can make it read in another order than it is
+// stored, or not show at all.
+func disguised(data []byte, bindings []item) bool {
 	var document any
-	if json.Unmarshal(data, &document) != nil || hides(document, false) {
+	if json.Unmarshal(data, &document) != nil || hidesName(document) {
 		return true
 	}
-	for _, raw := range bindings {
+	for _, held := range bindings {
 		var binding struct {
 			When []map[string]any `json:"when"`
 		}
 		// A binding of another shape is left out, and holds no test that is read.
-		if json.Unmarshal(raw, &binding) != nil {
+		if json.Unmarshal(held.raw, &binding) != nil {
 			continue
 		}
 		for _, test := range binding.When {
-			if (test["type"] != nil || test["label"] != nil || test["serves"] != nil) && hides(test, true) {
+			if slices.ContainsFunc(testTexts(test), func(text any) bool {
+				written, ok := text.(string)
+				return ok && !printable(written)
+			}) {
 				return true
 			}
 		}
@@ -366,16 +512,31 @@ func disguised(data []byte, bindings []jsontext.Value) bool {
 	return false
 }
 
-// hides walks a value for such a character in the names of its members, and with texts in its strings too.
-func hides(value any, texts bool) bool {
+// testTexts are the texts of a test of an outlet that are read as they are stored: what else a later test holds goes with it.
+func testTexts(test map[string]any) []any {
+	texts := []any{test["label"]}
+	if test["label"] != nil {
+		texts = append(texts, test["equals"])
+	}
+	for _, list := range []any{test["type"], test["serves"]} {
+		selectors, _ := list.([]any)
+		for _, one := range selectors {
+			if selector, ok := one.(map[string]any); ok {
+				texts = append(texts, selector["provider"], selector["type"])
+			}
+		}
+	}
+	return texts
+}
+
+// hidesName walks a value for such a character in the names of its members.
+func hidesName(value any) bool {
 	switch held := value.(type) {
-	case string:
-		return texts && !printable(held)
 	case []any:
-		return slices.ContainsFunc(held, func(item any) bool { return hides(item, texts) })
+		return slices.ContainsFunc(held, hidesName)
 	case map[string]any:
-		for name, item := range held {
-			if !printable(name) || hides(item, texts) {
+		for name, inner := range held {
+			if !printable(name) || hidesName(inner) {
 				return true
 			}
 		}

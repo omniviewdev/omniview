@@ -137,6 +137,18 @@ describe('what the page lists', () => {
     authority.dispose();
   });
 
+  it('says in part of a plugin made in part for a later Omniview, which is neither refused nor counted as refused', async () => {
+    const later = source('later', [], [{ ...detail, id: 'new', badge: 'new' } as unknown as ExtensionOffer], [{ offer: 'new', target: point }], 'Later');
+    const { authority } = await drawn(switches(applied), { sources: [owner, later] });
+    const table = tableOf();
+    expect(within(table).getByText('Needs a newer Omniview')).toBeInTheDocument();
+    expect(within(table).getByText('Left out: offers.new.badge')).toBeInTheDocument();
+    expect(within(table).getByText('In part')).toBeInTheDocument();
+    expect(within(table).queryByText('Refused')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Refused\s*0$/ })).toBeInTheDocument();
+    authority.dispose();
+  });
+
   it('filters by state with the counts the chips show, and by what is typed, and says when nothing matches', async () => {
     const { authority } = await drawn(switches(applied));
     const user = userEvent.setup();

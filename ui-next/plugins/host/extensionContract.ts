@@ -43,11 +43,11 @@ export type PreparedSource = {
   readonly features: readonly string[];
   readonly views: readonly string[];
   /** What was left out of a manifest made for a later Omniview: the places, and the points among them. */
-  readonly newer?: Pick<ReadExtensionManifest, 'unread' | 'points'>;
+  readonly newer?: Pick<ReadExtensionManifest, 'left' | 'points'>;
 };
 
-/** The exports a role module may hold for offers that were left out, by the list of the names the role must export. */
-export const ignoredExports = new WeakMap<readonly string[], ReadonlySet<string>>();
+/** The lists of the exports of a role whose plugin had parts left out: its modules may hold what was built for those, which nobody asks for. */
+export const inPart = new WeakSet<readonly string[]>();
 
 // The bounded canonical decoder built this tree; none of its objects can trap enumeration or property access.
 function freezeManifest(value: unknown): void {
@@ -134,9 +134,10 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
   });
   const features = Object.freeze(featureExports(manifest));
   const views = Object.freeze(viewExports(manifest));
-  if (newer?.exports.size) {
-    ignoredExports.set(features, newer.exports).set(views, newer.exports);
+  const part = newer?.unread.length ? newer : undefined;
+  if (part) {
+    inPart.add(features).add(views);
   }
 
-  return { points, edges, features, views, ...(newer?.unread.length ? { newer } : {}) };
+  return { points, edges, features, views, newer: part };
 }

@@ -70,7 +70,7 @@ function StateCell({ row }: { readonly row: ExtensionsRow }) {
     case 'entry':
       return <Status role={row.slow !== undefined && row.state === 'active' ? 'attention' : STATE_ROLE[row.state]}>{STATE_WORD[row.state]}</Status>;
     case 'plugin':
-      return row.state === 'refused' ? <Status role="error">Refused</Status> : <Status role="stopped">Not running</Status>;
+      return row.state === 'refused' ? <Status role="error">Refused</Status> : row.state === 'part' ? <Status role="attention">In part</Status> : <Status role="stopped">Not running</Status>;
     case 'point':
       return <span className={`${styles.line} ${styles.muted}`} data-ov-clip="">{row.summary}</span>;
     case 'group':

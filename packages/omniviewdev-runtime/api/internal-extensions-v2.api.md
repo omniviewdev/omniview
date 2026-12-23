@@ -566,8 +566,8 @@ export function publishedProtocol(id: string): PublishedProtocol | undefined;
 export type ReadExtensionManifest = {
     readonly manifest: ExtensionManifest;
     readonly unread: readonly string[];
+    readonly left: (why?: boolean) => string;
     readonly points: ReadonlySet<string>;
-    readonly exports: ReadonlySet<string>;
     readonly rules: OutletTests;
 };
 
