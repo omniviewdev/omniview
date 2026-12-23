@@ -21,20 +21,24 @@ type Read struct {
 }
 
 // Reads returns what the checks that run on a connection ask of the Bindings, for each type the engine has seen objects
-// of, ordered by type, check id and name. It leaves out a quarantined check and a binding that cannot be read whatever
-// the subject is. It is worked out when asked, and waits for no evaluation. It is nil for a connection the engine does
-// not watch.
+// of, ordered by type, check id and name. It leaves out what no evaluation would ask: a quarantined check, a type whose
+// facts refuse the check, a type with sensitive objects for a check whose target is a pattern, and a binding that cannot
+// be read whatever the subject is. It is worked out when asked, and waits for no evaluation. It is nil for a connection
+// the engine does not watch, and once the engine is closed.
 func (e *Engine) Reads(connection string) []Read {
 	e.mu.Lock()
 	c := e.conns[connection]
+	closed := e.closed
 	e.mu.Unlock()
-	if c == nil {
+	if c == nil || closed {
 		return nil
 	}
 	var reads []Read
 	for _, ts := range c.typeStates() {
+		facts, sensitive := ts.declared.Load(), ts.sensitive.Load()
 		for _, run := range c.runsFor(ts.typ) {
-			if run.retired.Load() || run.quarantined.Load() {
+			if !run.binds || run.retired.Load() || run.quarantined.Load() ||
+				(sensitive && !run.names(ts.typ)) || run.refusedBy(facts) {
 				continue
 			}
 			for _, read := range run.c.Reads(run.params) {
@@ -66,6 +70,14 @@ func (e *Engine) Rejudge(connection string, checkIDs []string) {
 		}
 	}
 	e.scanRuns(c, runs...)
+}
+
+// announce tells the port of the bindings of a type that it has not heard of as it is: one that is first seen, one whose
+// objects turned out to be sensitive, one whose facts changed. It is called with no lock that an evaluation takes.
+func (e *Engine) announce(c *connState, ts *typeState) {
+	if !ts.told.Swap(true) {
+		e.changed(c.conn.ID)
+	}
 }
 
 // changed tells the port of the bindings that what Reads of a connection gives may have changed. It is called with no

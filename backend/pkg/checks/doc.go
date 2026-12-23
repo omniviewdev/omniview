@@ -115,9 +115,9 @@
 //
 // A subject, the connection it was observed through and the checks that target its
 // type are all the engine needs to judge it. Which checks judge it again after a
-// change is a matter of what the check reads: a check that reads facts when the
-// facts changed (the version of the subject), a check that needs the body when the
-// body revision did, and a check that reads neither only when the subject is new.
+// change is a matter of what the check reads: a check that reads facts or declares
+// a binding when the facts changed (the version of the subject), a check that needs
+// the body when the body revision did, and any other only when the subject is new.
 // A check that begins with a test of one fact against texts, or of its presence,
 // is decided without CEL for a subject that fails the test: the facts prefilter.
 //

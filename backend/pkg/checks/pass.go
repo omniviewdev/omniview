@@ -203,6 +203,10 @@ func (p *pass) accountsFor(runs []*checkRun) []*account {
 
 // subject judges one object, if the table says a check has something to judge again about it.
 func (p *pass) subject(ctx context.Context, w *worker, s *Subject, runs []*checkRun, accts []*account) (int, error) {
+	if s.Sensitive && !p.ts.sensitive.Load() {
+		p.ts.sensitive.Store(true)
+		p.ts.told.Store(false)
+	}
 	d := p.e.seeds.key(s.Key)
 	rev := p.e.seeds.revision(s.BodyRevision)
 	held, known := p.ts.table[d]
@@ -262,7 +266,7 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 			continue
 		}
 		// A sensitive object is judged only by a check that names its type, whatever made the engine hold it.
-		if s.Sensitive && run.c.Data().Target.Type != s.Type {
+		if s.Sensitive && !run.names(s.Type) {
 			continue
 		}
 		// A check that joined has judged what an event or a list brought to it since it did.
@@ -351,4 +355,5 @@ func (p *pass) finish() {
 		}
 		p.e.breached(p.c, run, breaches)
 	}
+	p.e.announce(p.c, p.ts)
 }

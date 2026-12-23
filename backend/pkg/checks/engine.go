@@ -256,10 +256,18 @@ func (e *Engine) WithdrawType(connection, typ string) {
 	if c == nil {
 		return
 	}
+	held := false
+	// Deferred before the unlock of the turns, so that the port hears of it once nothing more is asked of the type.
+	defer func() {
+		if held {
+			e.changed(connection)
+		}
+	}()
 	// The turns that are recording what they found end first.
 	c.turns.Lock()
 	defer c.turns.Unlock()
 	if ts := c.typeState(typ, false); ts != nil {
+		held = true
 		c.mu.Lock()
 		delete(c.types, typ)
 		c.mu.Unlock()
@@ -517,14 +525,11 @@ func (f *feed) Snapshot(typ string, subjects []Subject) {
 		return
 	}
 	p := f.e.newPass(f.c, f.c.typeState(typ, true), classEvent, modeEvents)
-	first := p.begin(subjects, runs)
+	p.begin(subjects, runs)
 	if err := p.run(f.e.ctx, subjects); err != nil {
 		return
 	}
 	p.complete()
-	if first {
-		f.e.changed(f.c.conn.ID)
-	}
 }
 
 // Reset implements InputSink.
@@ -537,6 +542,7 @@ func (f *feed) Reset(typ string) {
 		return
 	}
 	ts := f.c.typeState(typ, true)
+	defer f.e.announce(f.c, ts)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.relisting = true
@@ -557,15 +563,15 @@ func (f *feed) Schema(typ string) {
 	ts.mu.Lock()
 	changed := f.e.readSchema(f.e.ctx, f.c, ts)
 	ts.mu.Unlock()
+	f.e.announce(f.c, ts)
 	if changed.facts || changed.body {
 		f.e.scanSchema(f.c, typ, changed)
 	}
 }
 
 // begin starts a pass over a Snapshot: it numbers the list, finds the objects whose findings the list confirms though they
-// did not change, and, the first time the type is listed, starts the counts of its checks over. It reports whether this is
-// that first time.
-func (p *pass) begin(subjects []Subject, runs []*checkRun) bool {
+// did not change, and, the first time the type is listed, starts the counts of its checks over.
+func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	ts := p.ts
 	ts.mu.Lock()
 	ts.gen++
@@ -585,7 +591,6 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) bool {
 	p.prepare(runs)
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(subjects))
-	return first
 }
 
 // prepare says which of the checks of a pass the facts of the type refuse, before the pass judges an object, so that a
@@ -707,6 +712,10 @@ func (e *Engine) readSchema(ctx context.Context, c *connState, ts *typeState) sc
 	factsChanged := !read || oldFacts != newFacts
 	bodyChanged := !read || oldBody != newBody || (ts.envErr == nil) != (err == nil)
 	ts.env, ts.envErr, ts.envRead = env, err, true
+	ts.declared.Store(env.Facts)
+	if read && factsChanged {
+		ts.told.Store(false) // What the facts refuse is not what it was.
+	}
 	if factsChanged {
 		e.useEnv(newFacts)
 		e.dropEnv(oldFacts)
@@ -964,7 +973,7 @@ func (e *Engine) runOf(c *connState, ck *eval.Check, held *checkRun) *checkRun {
 		return nil
 	}
 	params, err := ck.BindParams(settings.Params)
-	if err != nil {
+	if err != nil || tooLong(ck, params) {
 		return keep()
 	}
 	run := newCheckRun(ck, settings.Params, params, findingCheck(ck, settings.Severity))
@@ -972,6 +981,12 @@ func (e *Engine) runOf(c *connState, ck *eval.Check, held *checkRun) *checkRun {
 		return held
 	}
 	return run
+}
+
+// tooLong reports whether the params give a binding a window that looks back further than it may. The evaluation of every
+// object would then be over budget, which counts against the check, so the engine does not take such params.
+func tooLong(ck *eval.Check, params eval.Params) bool {
+	return slices.ContainsFunc(ck.Reads(params), func(read eval.Read) bool { return read.Reason == check.ReasonOverBudget })
 }
 
 // findingCheck is what a finding of a check records of it on a connection: the declared severity, or the one a person gave.
@@ -1215,7 +1230,8 @@ func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*che
 		var runs []*checkRun
 		join := make(map[*checkRun]bool)
 		for _, id := range slices.Sorted(maps.Keys(ts.pending)) {
-			if run := c.runs[id]; run != nil && !run.retired.Load() {
+			// The check may have been loaded again, for another type, since it was asked to wait.
+			if run := c.runs[id]; run != nil && !run.retired.Load() && run.c.Matches(c.conn.Provider, ts.typ) {
 				runs = append(runs, run)
 				join[run] = ts.pending[id]
 			}

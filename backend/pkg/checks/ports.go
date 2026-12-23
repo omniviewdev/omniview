@@ -42,9 +42,16 @@ type Bindings interface {
 	// for the call, as everywhere. A binding that cannot be answered is a value with a Reason, and the evaluation is then
 	// unknown; an error is the reason unavailable. The value is not changed afterwards until the evaluation returns. The
 	// turns of several workers ask at the same time.
+	//
+	// What is not known for certain is a Reason and never a value: a value that is too old, a read that was partial or cut,
+	// an answer that could be of more than one thing. The Unit of a metric is the id of the unit that its signal declares,
+	// empty for none. The text of an event is redacted and cut to its length before it is given here: a finding keeps it.
+	// The reason over-budget counts as a breach of the check, three of which quarantine it, so it is only for a limit that
+	// the check itself passed.
 	Binding(ctx context.Context, subject *Subject, request eval.BindingRequest) (eval.BindingValue, error)
 	// Changed says that what Engine.Reads gives for a connection may have changed: a check started, stopped, changed or
-	// was quarantined or let go, a type was listed for the first time, or the connection was forgotten. It returns at
+	// was quarantined or let go, a type was first seen or withdrawn, its facts changed or its objects turned out to be
+	// sensitive, or the connection was forgotten. It returns at
 	// once: it only notes it, because the engine may call it while it holds the lock of its settings.
 	Changed(connection string)
 }

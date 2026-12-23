@@ -262,7 +262,9 @@ func TestABindingThatCannotBeReadLeavesAFindingStale(t *testing.T) {
 		r.load(t, busyCheck())
 		r.observe(t, connA())
 		r.put(connA(), "a")
-		for _, reason := range []check.Reason{check.ReasonUnavailable, check.ReasonMissing, check.ReasonInvalid} {
+		for _, reason := range []check.Reason{
+			check.ReasonUnavailable, check.ReasonMissing, check.ReasonInvalid, check.ReasonForbidden, check.ReasonOverBudget,
+		} {
 			port.Set(connA().ID, "a", "load", eval.BindingValue{Reason: reason})
 			r.engine.Rejudge(connA().ID, []string{"demo/widget.busy"})
 			r.settle()
@@ -303,6 +305,237 @@ func TestAPortMayReadTheFindingsWhileItAnswers(t *testing.T) {
 		wantLive(t, r, connA().ID, "demo/widget.busy|a")
 		if looks == 0 {
 			t.Error("the port was not asked")
+		}
+	})
+}
+
+// inHeldBubble runs a test in a synctest bubble with a rig whose scans wait, once they have listed the objects, until the
+// test closes proceed.
+func inHeldBubble(t *testing.T, body func(t *testing.T, r *rig, port *memports.Bindings, held *heldInputs)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		port := memports.NewBindings(check.KindMetric)
+		r := &rig{
+			clock: memports.NewClock(rigEpoch()), inputs: memports.NewInputs(), settings: memports.NewSettings(),
+			sink: new(memports.Sink), redactor: memports.NewRedactor(), engine: nil,
+		}
+		held := &heldInputs{Inputs: r.inputs, listed: make(chan struct{}, 1), proceed: make(chan struct{})}
+		r.engine = checks.New(t.Context(), checks.Ports{
+			Inputs: held, Settings: r.settings, Clock: r.clock, Sink: r.sink, Redactor: r.redactor, Bindings: port,
+		}, checks.Options{})
+		defer closeEngine(t, r.engine)
+		body(t, r, port, held)
+	})
+}
+
+// readsOf says which check reads which type, in the order of Reads.
+func (r *rig) readsOf(connection string) []string {
+	var out []string
+	for _, read := range r.engine.Reads(connection) {
+		out = append(out, read.Type+" "+read.Check)
+	}
+	return out
+}
+
+func wantReadsOf(t *testing.T, r *rig, want ...string) {
+	t.Helper()
+	r.settle()
+	if got := r.readsOf(connA().ID); !slices.Equal(got, want) {
+		t.Errorf("reads = %q, want %q", got, want)
+	}
+}
+
+func windowedCheck() check.Check {
+	c := busyCheck()
+	c.ID = demo + "/widget.windowed"
+	c.Params = map[string]check.Param{"window": {Schema: action.SchemaProperty{Type: action.SchemaString}, Default: []byte(`"10m"`)}}
+	c.Bind = map[string]check.Binding{"load": {Metric: &check.Metric{Signal: "load", Aggregate: check.AggregateMax, Window: "params.window"}}}
+	return c
+}
+
+// An object that is replaced under its key is another object: a check that reads no fact of it, only a binding, judges it
+// again all the same.
+func TestAChangedVersionIsJudgedAgainByACheckThatReadsOnlyABinding(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+		port.Set(connA().ID, "a", "load", reading(2))
+		r.load(t, busyCheck())
+		r.observe(t, connA())
+		r.put(connA(), "a")
+		wantLive(t, r, connA().ID, "demo/widget.busy|a")
+
+		port.Set(connA().ID, "a", "load", reading(0))
+		r.inputs.Put(connA(), widgetType, object("a", "replaced"))
+		r.settle()
+		wantLive(t, r, connA().ID)
+	})
+}
+
+// A check that waits for a scan and is loaded again for another type judges no object of the type it left.
+func TestAPendingRejudgeFollowsTheTargetOfTheCheckThatRuns(t *testing.T) {
+	inHeldBubble(t, func(t *testing.T, r *rig, port *memports.Bindings, held *heldInputs) {
+		other := busyCheck()
+		other.ID = demo + "/widget.idle"
+		other.Bind = map[string]check.Binding{"idle": {Metric: &check.Metric{Signal: "idle"}}}
+		other.When = "idle.value > 1.0"
+		r.load(t, busyCheck(), other)
+		r.observe(t, connA())
+		r.put(connA(), "a")
+
+		r.engine.Rejudge(connA().ID, []string{other.ID})
+		<-held.listed
+		r.engine.Rejudge(connA().ID, []string{"demo/widget.busy"})
+		port.Set(connA().ID, "a", "load", reading(2))
+		moved := busyCheck()
+		moved.Target.Type = gadgetType
+		if issues := r.engine.LoadPacks(demo, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{moved, other}}}); len(issues) != 0 {
+			t.Fatal(issues)
+		}
+		close(held.proceed)
+		r.settle()
+		wantLive(t, r, connA().ID)
+	})
+}
+
+// An object that changes after a scan listed it is judged by its change, with the check that the scan was for.
+func TestAnObjectThatChangesBetweenTheListingAndTheScanOfARejudgeIsJudged(t *testing.T) {
+	inHeldBubble(t, func(t *testing.T, r *rig, port *memports.Bindings, held *heldInputs) {
+		r.load(t, busyCheck())
+		r.observe(t, connA())
+		r.put(connA(), "a", "b")
+
+		r.engine.Rejudge(connA().ID, []string{"demo/widget.busy"})
+		<-held.listed
+		port.Set(connA().ID, "a", "load", reading(2))
+		port.Set(connA().ID, "b", "load", reading(2))
+		r.inputs.Put(connA(), widgetType, object("a", "replaced"))
+		close(held.proceed)
+		r.settle()
+		wantLive(t, r, connA().ID, "demo/widget.busy|a", "demo/widget.busy|b")
+	})
+}
+
+// A check whose target is a pattern judges no sensitive object, so it asks nothing of a type whose objects are.
+func TestReadsLeaveOutTheSensitiveTypesOfACheckWhoseTargetIsAPattern(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+		wildcard := busyCheck()
+		wildcard.ID, wildcard.Target.Type = demo+"/any.busy", "*"
+		r.load(t, busyCheck(), wildcard)
+		secret := object("a", "ok")
+		secret.Sensitive = true
+		r.inputs.Replace(connA(), widgetType, secret)
+		r.inputs.Replace(connA(), gadgetType, object("g", "ok"))
+		r.observe(t, connA())
+		wantReadsOf(t, r, "gadget demo/any.busy", "widget demo/widget.busy")
+
+		port.Changes()
+		secret = object("h", "ok")
+		secret.Sensitive = true
+		r.inputs.Put(connA(), gadgetType, secret)
+		wantReadsOf(t, r, "widget demo/widget.busy")
+		if got := port.Changes(); !slices.Equal(got, []string{connA().ID}) {
+			t.Errorf("changes of a type that turned out sensitive = %q", got)
+		}
+	})
+}
+
+func TestReadsLeaveOutTheTypesWhoseFactsRefuseTheCheck(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+		red := busyCheck()
+		red.ID = demo + "/widget.red"
+		red.When = `self.facts.color == "red" && load.value > 1.0`
+		r.inputs.SetSchema(connA(), widgetType, declaredFacts(t, widgetType, "status"), nil)
+		r.load(t, busyCheck(), red)
+		r.observe(t, connA())
+		r.put(connA(), "a")
+		wantReadsOf(t, r, "widget demo/widget.busy")
+
+		for _, step := range []struct {
+			facts []string
+			want  []string
+		}{
+			{[]string{"status", "color"}, []string{"widget demo/widget.busy", "widget demo/widget.red"}},
+			{[]string{"status"}, []string{"widget demo/widget.busy"}},
+		} {
+			port.Changes()
+			r.inputs.SetSchema(connA(), widgetType, declaredFacts(t, widgetType, step.facts...), nil)
+			wantReadsOf(t, r, step.want...)
+			if got := port.Changes(); !slices.Equal(got, []string{connA().ID}) {
+				t.Errorf("changes of the facts %q = %q", step.facts, got)
+			}
+		}
+	})
+}
+
+func TestThePortHearsOnceOfATypeThatIsFirstSeenThroughAChange(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+		r.load(t, busyCheck())
+		r.observe(t, connA())
+		port.Changes()
+		r.put(connA(), "a")
+		if got := port.Changes(); !slices.Equal(got, []string{connA().ID}) {
+			t.Errorf("changes of the first object = %q", got)
+		}
+		r.put(connA(), "b")
+		if got := port.Changes(); len(got) != 0 {
+			t.Errorf("changes of the second object = %q", got)
+		}
+	})
+}
+
+func TestThePortHearsOfAWithdrawnTypeOnceItsReadsAreGone(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+		r.load(t, busyCheck())
+		r.observe(t, connA())
+		r.put(connA(), "a")
+		port.Changes()
+
+		r.engine.WithdrawType(connA().ID, widgetType)
+
+		wantReadsOf(t, r)
+		if got := port.Changes(); !slices.Equal(got, []string{connA().ID}) {
+			t.Errorf("changes of a withdrawn type = %q", got)
+		}
+	})
+}
+
+// A window over the most that a binding may look back is a setting that the engine does not take: it is never asked for,
+// and never counted against the check.
+func TestAWindowThatIsTooLongIsNotTakenFromTheSettings(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+		windowed := windowedCheck()
+		tooLong := map[string]json.RawMessage{"window": []byte(`"2h"`)}
+		r.settings.SetParams(connB().ID, windowed.ID, tooLong)
+		r.load(t, windowed)
+		for _, connection := range []checks.Connection{connA(), connB()} {
+			r.observe(t, connection)
+			r.put(connection, "a", "b", "c")
+		}
+
+		r.settings.SetParams(connA().ID, windowed.ID, tooLong)
+		r.settle()
+
+		if got := r.engine.Reads(connA().ID); len(got) != 1 || got[0].Window != 10*time.Minute {
+			t.Errorf("reads after a window that is too long = %v, want the run it had", got)
+		}
+		if got := r.engine.Reads(connB().ID); len(got) != 0 {
+			t.Errorf("reads of a check that never had a window it could run with = %v", got)
+		}
+		for _, call := range r.sink.Calls() {
+			if call.Quarantined != nil {
+				t.Errorf("quarantined: %v", *call.Quarantined)
+			}
+		}
+	})
+}
+
+func TestAClosedEngineAsksForNothing(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, _ *memports.Bindings) {
+		r.load(t, busyCheck())
+		r.observe(t, connA())
+		r.put(connA(), "a")
+		closeEngine(t, r.engine)
+		if got := r.engine.Reads(connA().ID); got != nil {
+			t.Errorf("reads of a closed engine = %v", got)
 		}
 	})
 }

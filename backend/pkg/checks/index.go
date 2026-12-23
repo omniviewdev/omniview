@@ -47,7 +47,7 @@ type entry struct {
 type need uint8
 
 const (
-	// needFacts says the facts changed: the checks that read facts judge the object again.
+	// needFacts says the facts changed: the checks that read facts or declare a binding judge the object again.
 	needFacts need = 1 << iota
 	// needBody says the body changed: the checks that need the body do.
 	needBody
@@ -57,7 +57,7 @@ const (
 
 // includes reports whether the run judges an object with this need.
 func (n need) includes(run *checkRun) bool {
-	return n&needEvery != 0 || (n&needFacts != 0 && run.facts) || (n&needBody != 0 && run.c.NeedsBody())
+	return n&needEvery != 0 || (n&needFacts != 0 && (run.facts || run.binds)) || (n&needBody != 0 && run.c.NeedsBody())
 }
 
 // judges reports whether the run judges an object that a change was last judged for in epoch seen: the change asks for it, or
@@ -77,9 +77,12 @@ type checkRun struct {
 	fc        FindingCheck
 	// each says the check judges the elements of a list.
 	each bool
-	// facts says the check reads at least one fact. A check that reads none and not the body gives the same result for
-	// every object whatever changes about it, so it is judged when the object is new and when it is scanned.
+	// facts says the check reads at least one fact. A check that reads none, not the body and no binding gives the same
+	// result for every object whatever changes about it, so it is judged when the object is new and when it is scanned.
 	facts bool
+	// binds says the check declares a binding, whose answer is of the object as it is: a new version of it, which may be
+	// another object under the key, is judged again although the check reads no fact.
+	binds bool
 	// retired says the run was replaced or turned off: a pass that holds it stops using it.
 	retired atomic.Bool
 	// quarantined says the check does not run on the connection: it broke a budget.
@@ -95,8 +98,22 @@ func newCheckRun(c *eval.Check, overrides map[string]json.RawMessage, params eva
 	run.params = params
 	run.fc = fc
 	run.facts = len(c.Facts()) > 0
+	run.binds = len(c.Data().Bind) > 0
 	run.each = c.Data().Each != nil
 	return run
+}
+
+// names says whether the target of the check is the type itself and no pattern: only then does it judge an object of the
+// type that is sensitive.
+func (r *checkRun) names(typ string) bool { return r.c.Data().Target.Type == typ }
+
+// refusedBy reports whether the declared facts of a type refuse the check, which then judges none of its objects.
+func (r *checkRun) refusedBy(facts *eval.Facts) bool {
+	if facts == nil {
+		return false
+	}
+	program, _ := r.c.Program(eval.Env{Facts: facts, Body: nil})
+	return program == nil
 }
 
 // same reports whether two runs are the one run: the same check, parameters and severity.
@@ -123,6 +140,13 @@ type typeState struct {
 	env     eval.Env
 	envErr  error
 	envRead bool
+
+	// declared and sensitive are what Reads says of the type without waiting for a turn: the facts of env, and whether an
+	// object of the type that was judged or listed may hold secrets. told says the port of the bindings has heard of the
+	// type as it is (see Engine.announce).
+	declared  atomic.Pointer[eval.Facts]
+	sensitive atomic.Bool
+	told      atomic.Bool
 
 	// pending holds the checks that wait for a scan of the type, and scanning says a goroutine will make it. A check maps
 	// to true when it waits only because it joined the type: what it has judged since then it does not judge again. The
