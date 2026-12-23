@@ -99,6 +99,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   916049391: '_omniview_updateservice.SwitchChannel',
   919233183: 'TelemetryClient.StartSlownessRecording',
   919389709: '_resource_graphhistoryadminservice.ListOlderDetails',
+  935472922: '_mcprelay_servicewrapper.RemoveConnectionRule',
   950535743: '_resource_servicewrapper.GetConnection',
   958777246: 'Diagnostics.GetCatalog',
   958877691: 'WindowClient.ReportViewport',

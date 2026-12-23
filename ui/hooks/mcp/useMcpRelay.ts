@@ -150,6 +150,12 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     ...mutationOptions('Failed to change the connection access'),
   });
 
+  const removeConnectionRule = useMutation({
+    mutationFn: async (input: { pluginID: string; connectionID: string }) =>
+      McpRelayClient.RemoveConnectionRule(input.pluginID, input.connectionID),
+    ...mutationOptions('Failed to remove the saved rule'),
+  });
+
   const copyClientSetup = async (kind: McpClientSetup) => McpRelayClient.CopyClientSetup(kind);
 
   return {
@@ -170,6 +176,7 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     saveUserPreset,
     deleteUserPreset,
     setConnectionAccess,
+    removeConnectionRule,
     copyClientSetup,
   };
 };

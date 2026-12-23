@@ -49,6 +49,11 @@ type ConnectionPolicy struct {
 	// AllowedOver are the former ids of the connection whose rows were blocked when the person allowed it (idView). A block of
 	// a former id that is not among them wins over the allowance until the person chooses again.
 	AllowedOver []string `json:"allowedOver,omitempty"`
+	// BlockedFrom and NoneFrom are the ids whose rules made the app write a block, and the preset none, on this row
+	// (closedRows), so that the person can be told later, also when no connection claims the id any more. The person's own
+	// choice of the access clears the one, and of the preset the other.
+	BlockedFrom string `json:"blockedFrom,omitempty"`
+	NoneFrom    string `json:"noneFrom,omitempty"`
 }
 
 // UserPreset is a user-saved set of enabled MCP tool names.
@@ -914,19 +919,22 @@ func (c *Config) ApplyPreset(scope Scope, name string) error {
 		p.Preset = name
 		p.dropEnabled(func(bool) bool { return true })
 	})
-	if err != nil || name != actions.PresetNone || scope.global() || scope.OwnerID != "" {
+	if err != nil || scope.global() {
 		return err
+	}
+	// The preset is the person's own now.
+	row := c.connectionPolicies(scope)[scope.ConnectionID]
+	row.NoneFrom = ""
+	c.connectionPolicies(scope)[scope.ConnectionID] = row
+	if name != actions.PresetNone || scope.OwnerID != "" {
+		return nil
 	}
 	// The preset none that the person chooses is written under the former ids too (closedRows), and the earlier release reads
 	// a tool turned on there over it.
 	for _, old := range c.ids.writable(scope.PluginID, scope.ConnectionID) {
-		former := Scope{PluginID: scope.PluginID, OwnerID: "", ConnectionID: old}
-		if !c.hasRow(former) {
-			continue
-		}
-		if err = c.withPolicy(former, func(p *Policy) { p.dropEnabled(func(enabled bool) bool { return enabled }) }); err != nil {
-			return err
-		}
+		// The row's overrides are changed in place: nothing is chosen on the row itself, which keeps what it says of itself.
+		former := c.Connections[scope.PluginID][old]
+		former.dropEnabled(func(enabled bool) bool { return enabled })
 	}
 	return nil
 }
@@ -1011,7 +1019,7 @@ func (c *Config) SetConnectionAccess(scope Scope, access string) error {
 	if scope.OwnerID == "" && policy.Access == actions.AccessBlocked && access != actions.AccessBlocked {
 		c.forgetAllowedOver(scope.PluginID, scope.ConnectionID)
 	}
-	policy.Access, policy.AllowedOver = access, nil
+	policy.Access, policy.AllowedOver, policy.BlockedFrom = access, nil, ""
 	if access == actions.AccessAllowed && scope.OwnerID == "" {
 		for _, old := range c.ids[scope.PluginID][scope.ConnectionID].former {
 			if c.blockedBy(scope.PluginID, old, scope.ConnectionID) {

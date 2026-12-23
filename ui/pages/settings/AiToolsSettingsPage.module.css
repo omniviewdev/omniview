@@ -147,3 +147,21 @@
 .Muted {
   color: var(--ov-color-fg-muted);
 }
+
+.Notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ov-space-3);
+}
+
+.Note {
+  margin: 0;
+  font-size: var(--ov-font-size-sm);
+}
+
+.Named {
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  font-family: monospace;
+  font-weight: 600;
+}

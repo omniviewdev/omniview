@@ -175,7 +175,7 @@ func TestRelaySettingsDeniedGrantNamesOperationWithoutCredential(t *testing.T) {
 	require.Equal(t, "relay.settings.connection-access", req.MCPName)
 	require.Equal(t, "kubernetes", req.Target.Provider)
 	require.Equal(t, "prod", req.Target.Connection)
-	require.JSONEq(t, `{"plugin":"kubernetes","connection":"prod","before":"blocked","after":"allowed"}`, req.ArgumentsJSON)
+	require.JSONEq(t, `{"plugin":"kubernetes","connection":"prod","scope":"Kubernetes · Production","before":"blocked","after":"allowed"}`, req.ArgumentsJSON)
 	wire, err := json.Marshal(req)
 	require.NoError(t, err)
 	require.NotContains(t, string(wire), relayToken(h.relay))
