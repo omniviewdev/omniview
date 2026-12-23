@@ -136,7 +136,9 @@ type sourceSession struct {
 	searchKindName string
 	// searchNamed says that the type's descriptor was read and is not sensitive: until then a member is told by its id and not
 	// by the name the plugin chose.
-	searchNamed      bool
+	searchNamed bool
+	// catalogDescribed says that a catalog newer than the current stream described the session.
+	catalogDescribed bool
 	searchResnapshot bool
 	// ticket is what the host answered of the owners of the session, for the critical section that took the lock with lockAdmitted (source_readers.go).
 	ticket readerTicket
@@ -297,6 +299,7 @@ func (s *sourceSession) retireAttemptLocked() {
 
 func (s *sourceSession) openAttemptLocked(refresh *sourceSearchRefresh) {
 	s.searchCatalog.revision, s.searchCatalog.changes = "", 0
+	s.catalogDescribed = false
 	s.searchResnapshot = refresh != nil
 	generation := uuid.NewString()
 	s.generation = generation
@@ -1334,7 +1337,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		if !s.hasSnapshot && frameContext.descriptor != nil {
 			// The rows of a first snapshot are told while it is read (loadingRows), so what withholds a name is known before the first of them.
-			s.describeSearchLocked(*frameContext.descriptor)
+			s.describeStreamLocked(*frameContext.descriptor)
 		}
 		var costs [resourcev2.MaxSourceBatchItems]sourceMemberCost
 		reserved := s.stagingBytes

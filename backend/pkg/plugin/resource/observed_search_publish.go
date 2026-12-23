@@ -245,19 +245,20 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 	if frame.descriptor == nil {
 		return
 	}
-	s.describeSearchLocked(*frame.descriptor)
+	s.describeStreamLocked(*frame.descriptor)
 	s.publishSearchSnapshotLocked(frame.ctx, frame.search, true, nil)
 }
 
 // describeSearchLocked takes what the search stores are told of the type from its descriptor.
 func (s *sourceSession) describeSearchLocked(descriptor resourcev2.ResourceType) {
-	named := !SensitiveType(&descriptor)
-	changed := named != s.searchNamed
-	s.searchNamed = named
+	s.searchNamed = !SensitiveType(&descriptor)
 	s.searchKindName = descriptor.DisplayName
-	if changed {
-		// What the derived store was given of the members is given again, by the names they may now be told by.
-		s.visualRenameLocked()
+}
+
+// describeStreamLocked takes the descriptor that the stream was opened under, unless a newer catalog has described the session since.
+func (s *sourceSession) describeStreamLocked(descriptor resourcev2.ResourceType) {
+	if !s.catalogDescribed {
+		s.describeSearchLocked(descriptor)
 	}
 }
 

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -49,6 +50,100 @@ func TestTheDerivedStoreIsGivenTheIDOfAnObjectOfASensitiveType(t *testing.T) {
 		require.NotContains(t, string(told), name)
 		require.Contains(t, string(told), `"name"`)
 	})
+}
+
+// A window that never searched is told no name either once the type is sensitive: a detail page, a list whose source only
+// lists, also when it is refreshed, a list with no search open, and a list whose source contract the same catalog changes.
+func TestATypeThatBecomesSensitiveIsNotNamedToAWindowThatNeverSearched(t *testing.T) {
+	for name, c := range map[string]struct{ detail, listOnly, contract bool }{
+		"a detail page alone":                 {detail: true},
+		"a list whose source only lists":      {listOnly: true},
+		"a list that follows, with no search": {},
+		"a source contract that changes too":  {contract: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			neverSearched(t, c.detail, c.listOnly, c.contract)
+		})
+	}
+}
+
+func neverSearched(t *testing.T, detail, listOnly, contract bool) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		var sensitive atomic.Bool
+		rig := newAudienceRig(t, func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := visualCatalog(ctx, request)
+			if listOnly {
+				catalog.Types[0].Capabilities = slices.DeleteFunc(slices.Clone(catalog.Types[0].Capabilities), func(c resourcev2.Capability) bool {
+					return c.Operation == resourcev2.OperationSourceUpdates
+				})
+			}
+			if sensitive.Load() {
+				catalog.Revision = "r2"
+				catalog.Types[0].History = &resourcev2.HistoryPolicy{Sensitive: true}
+				if contract {
+					capabilities := slices.Clone(catalog.Types[0].Capabilities)
+					capabilities[len(capabilities)-1].Guarantee = resourcev2.ContinuityGapFree
+					catalog.Types[0].Capabilities = capabilities
+				}
+			}
+			return catalog, err
+		})
+		_, ctx := rig.window(t)
+		var binding viewdata.Binding = resourcesBindingOf(rig.target)
+		if detail {
+			binding = objectBindingOf(rig.target, "a", "")
+		}
+		view := openReader(ctx, t, rig, binding, viewdata.Reader{})
+		synctest.Wait()
+		open := nextOpenOf(t, rig.provider.scriptedSourceProvider, visualPodType)
+		name := "a name the plugin chose"
+		send := func(open scriptedSourceOpen) {
+			row := podRow(open.request.Target, "a", "1", true, "1")
+			row.DisplayName = &name
+			sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+			boundary := sourceBoundary(resourcev2.EnumerationExhausted)
+			if listOnly {
+				boundary.SnapshotEnd.Continuity = resourcev2.ContinuityNotApplicable
+			}
+			sourceSend(open.stream, boundary)
+			synctest.Wait()
+		}
+		send(open)
+		require.Equal(t, []string{name}, toldNames(t, rig, view, 0))
+		before := len(rig.events.EventsWithKey(view.ViewID))
+
+		sensitive.Store(true)
+		admittedReadTarget(t, rig.ctrl, "p1", "conn-1", visualPodType)
+		synctest.Wait()
+		switch {
+		case listOnly:
+			require.NoError(t, rig.ctrl.ViewArm().Refresh(ctx, view.ViewID))
+			synctest.Wait()
+		default:
+			row := podRow(open.request.Target, "a", "2", true, "2")
+			row.DisplayName = &name
+			sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &row}}}})
+			synctest.Wait()
+		}
+
+		told := toldNames(t, rig, view, before)
+		require.NotEmpty(t, told, "the row is told again")
+		require.NotContains(t, told, name)
+	})
+}
+
+// toldNames is the display name of every row the view was told since the event it names.
+func toldNames(t *testing.T, rig *audienceRig, view viewdata.Opened, since int) []string {
+	t.Helper()
+	var names []string
+	for _, emitted := range rig.events.EventsWithKey(view.ViewID)[since:] {
+		event := requireSourceViewEvent(t, emitted)
+		for _, record := range append(event.Records, event.Upserts...) {
+			names = append(names, record.DisplayName)
+		}
+	}
+	return names
 }
 
 // A new catalog of the same contract may say that a type is sensitive while a window holds its rows: they are told again,
