@@ -23,7 +23,10 @@ import (
 // and its types: the rest of each check is the SDK's own, at the version the host is built with.
 func samplePack(t *testing.T) check.Pack {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "github.com/omniviewdev/plugin-sdk").Output()
+	command := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "github.com/omniviewdev/plugin-sdk")
+	// The module's own requirement, not that of a go.work in a folder above the checkout.
+	command.Env = append(command.Environ(), "GOWORK=off")
+	out, err := command.Output()
 	require.NoError(t, err)
 	file, err := os.OpenInRoot(strings.TrimSpace(string(out)), "templates/checks/checks/example.yaml")
 	require.NoError(t, err)
