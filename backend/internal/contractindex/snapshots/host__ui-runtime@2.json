@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 24,
+  "revision": 25,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:e0af171b735e20f590b144d567c5f536af7a16b20785d54c04f528285c4f3251",
+  "digest": "sha256:de229005ac75e254641e02dd3615a355016fe61db3a237747b892f3e2589870d",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1102,6 +1102,50 @@
       "since": 0
     },
     {
+      "key": "export:SignalCatalog",
+      "since": 25
+    },
+    {
+      "key": "export:SignalClaim",
+      "since": 25
+    },
+    {
+      "key": "export:SignalFailure",
+      "since": 25
+    },
+    {
+      "key": "export:SignalLabel",
+      "since": 25
+    },
+    {
+      "key": "export:SignalQuery",
+      "since": 25
+    },
+    {
+      "key": "export:SignalQueryOptions",
+      "since": 25
+    },
+    {
+      "key": "export:SignalRange",
+      "since": 25
+    },
+    {
+      "key": "export:SignalResult",
+      "since": 25
+    },
+    {
+      "key": "export:SignalSeries",
+      "since": 25
+    },
+    {
+      "key": "export:SignalSourceClaim",
+      "since": 25
+    },
+    {
+      "key": "export:SignalSubjectRequest",
+      "since": 25
+    },
+    {
       "key": "export:SourceContinuity",
       "since": 0
     },
@@ -1448,6 +1492,14 @@
     {
       "key": "export:useResourceTypes",
       "since": 0
+    },
+    {
+      "key": "export:useSignalCatalog",
+      "since": 25
+    },
+    {
+      "key": "export:useSignalQuery",
+      "since": 25
     },
     {
       "key": "export:useTableMetricObservation",
@@ -7932,6 +7984,318 @@
     {
       "key": "member:ScopeEntry.value",
       "since": 0
+    },
+    {
+      "key": "member:SignalCatalog.error",
+      "since": 25
+    },
+    {
+      "key": "member:SignalCatalog.failures",
+      "since": 25
+    },
+    {
+      "key": "member:SignalCatalog.phase",
+      "since": 25
+    },
+    {
+      "key": "member:SignalCatalog.refresh",
+      "since": 25
+    },
+    {
+      "key": "member:SignalCatalog.signals",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.alternatives",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.alternativesCut",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.dimensions",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.display",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.id",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.inputs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.kind",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.message",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.minIntervalMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.options",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.provider",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.source",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.status",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.stream",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.unit",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.class",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.message",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.provider",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.provider.connectionId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.provider.pluginId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalLabel.0",
+      "since": 25
+    },
+    {
+      "key": "member:SignalLabel.1",
+      "since": 25
+    },
+    {
+      "key": "member:SignalLabel.length",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQuery.error",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQuery.phase",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQuery.refresh",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQuery.resultOf",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.enabled",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.intervalMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.signals",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.subjects",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.window",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.window.range",
+      "since": 25
+    },
+    {
+      "key": "member:SignalRange.durationMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalRange.stepMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalResult.message",
+      "since": 25
+    },
+    {
+      "key": "member:SignalResult.series",
+      "since": 25
+    },
+    {
+      "key": "member:SignalResult.status",
+      "since": 25
+    },
+    {
+      "key": "member:SignalResult.truncated",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.display",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.labels",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.times",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.unit",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.values",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.dimensions",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.dimensions.key",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.dimensions.label",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.display",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.inputs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.kind",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.message",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.minIntervalMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.options",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.options.kind",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.options.label",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.provider",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.provider.connectionId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.provider.pluginId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source.connectionId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source.native",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source.pluginId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source.providerId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.status",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.stream",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.unit",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.part",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.part.kind",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.part.name",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.pluginId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.reference",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.route",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.route.connection",
+      "since": 25
     },
     {
       "key": "member:SourceCoverage.consistency",

@@ -60,6 +60,8 @@ const VALUES = [
   'useMetricObservation',
   'useResolvedResourceTarget',
   'useResourceTypes',
+  'useSignalCatalog',
+  'useSignalQuery',
   'useTableMetricObservation',
   'useVisual',
   'useWatchedVisual',
@@ -80,7 +82,7 @@ const ONLY_HERE: readonly string[] = [
   'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf',
   'resourceVisualKey',
   'runAction',
-  'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
+  'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useSignalCatalog', 'useSignalQuery', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
 describe('@omniviewdev/runtime/ui/v2', () => {

@@ -255,6 +255,13 @@ export type {
 // The demand of a canvas for signals: `useGraphSignalDemand(subjects, measures, enabled)` batches the subjects of the nodes in view, at most 256 of them, 120 ms after the view goes quiet, no later than 250 ms after its first change and no more than once per 250 ms, and publishes nothing while the tab is hidden or `enabled` is off.
 // The canvas names the subjects in view (the kit's `onVisibleNodes`) and either the metric ids to collect or `'catalog'`; the hook only schedules and bounds that demand. It reads no graph, no catalog and no metric: the caller asks `useMetricCatalog` and `useMetricObservation` for what it publishes.
 // A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+// Signals: what a subject has, and its values once or watched. A page reads its own plugin's subjects.
+export { useSignalCatalog } from '../signals/useSignalCatalog';
+export type { SignalCatalog, SignalClaim, SignalFailure, SignalSourceClaim } from '../signals/useSignalCatalog';
+export { useSignalQuery } from '../signals/useSignalQuery';
+export type { SignalQuery, SignalQueryOptions, SignalRange, SignalResult, SignalSeries } from '../signals/useSignalQuery';
+export type { SignalSubjectRequest } from '../signals/request';
+export type { SignalLabel } from '../signals/frame';
 export { useGraphSignalDemand } from '../hooks/metric/useGraphSignalDemand';
 export type { GraphSignalDemand, GraphSignalSubject } from '../hooks/metric/useGraphSignalDemand';
 
