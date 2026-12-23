@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"testing"
 	"testing/synctest"
@@ -9,8 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 const judgedMode = `self.body.spec.mode == "broken"`
@@ -233,6 +236,262 @@ func TestJudgeSaysClearOfAPartThatIsNoLongerThere(t *testing.T) {
 
 		require.Equal(t, CheckJudgeClear, judged.State, "reason %q", judged.Reason)
 	})
+}
+
+// hookedFacts runs a step while the check reads the subject, which is while it judges it.
+type hookedFacts struct {
+	checks.FactReader
+	step func()
+}
+
+func (h hookedFacts) Lookup(name string) (resourcev2.FactValue, bool) {
+	h.step()
+	return h.FactReader.Lookup(name)
+}
+
+// factRig is a rig whose one pod the facts check "phase" fires on, with a step that runs while it is judged again.
+func factRig(t *testing.T, step *func()) (*checkRig, *checkPopulation, *checks.Finding) {
+	t.Helper()
+	rig := newCheckRig(t)
+	loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+	rig.start(t, "p1", checkRigConnection)
+	rig.list(t, "pods", resourcev2.EnumerationExhausted)
+	require.Equal(t, 1, rig.findings().Len())
+	f, _ := rig.host.follower(checkRigKey(), "pods")
+	population := f.writer.population
+	population.mu.Lock()
+	for i := range population.rows {
+		population.rows[i].Facts = hookedFacts{FactReader: population.rows[i].Facts, step: func() { (*step)() }}
+	}
+	population.mu.Unlock()
+	return rig, population, rig.findings().At(0)
+}
+
+// Checks that are switched off while a subject is judged answer nothing of it.
+func TestJudgeSaysNothingWhenChecksGoOffWhileItJudges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		step := func() {}
+		rig, _, found := factRig(t, &step)
+		step = func() { rig.background.Store(false) }
+
+		requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeOff)
+	})
+}
+
+// The proof is asked again after the judgement: a source lost while it ran proves nothing.
+func TestJudgeSaysNothingWhenTheSourceIsLostWhileItJudges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		step := func() {}
+		rig, _, found := factRig(t, &step)
+		f, _ := rig.host.follower(checkRigKey(), "pods")
+		step = func() { f.setReason(CheckCoverageUnavailable) }
+
+		requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeReason(CheckCoverageUnavailable))
+	})
+}
+
+// judgeWaiting starts a judgement of a finding while the test holds the population, and returns its answer's channel.
+func judgeWaiting(ctx context.Context, rig *checkRig, id string) <-chan CheckJudgement {
+	done := make(chan CheckJudgement, 1)
+	go func() {
+		judged, _ := rig.host.Judge(ctx, "p1", checkRigConnection, id)
+		done <- judged
+	}()
+	synctest.Wait()
+	return done
+}
+
+// The proof and the finding are asked for again once the population is held.
+func TestJudgeAsksAgainUnderTheLockOfThePopulation(t *testing.T) {
+	for name, tc := range map[string]struct {
+		meanwhile func(t *testing.T, rig *checkRig, found *checks.Finding)
+		reason    CheckJudgeReason
+	}{
+		"the finding was withdrawn": {func(t *testing.T, rig *checkRig, found *checks.Finding) {
+			require.True(t, rig.host.engine.WithdrawType(found.Connection, "pods", nil))
+		}, CheckJudgeNoFinding},
+		"the source was lost": {func(_ *testing.T, rig *checkRig, _ *checks.Finding) {
+			f, _ := rig.host.follower(checkRigKey(), "pods")
+			f.setReason(CheckCoverageDenied)
+		}, CheckJudgeReason(CheckCoverageDenied)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				step := func() {}
+				rig, population, found := factRig(t, &step)
+				population.pass.Lock()
+				done := judgeWaiting(t.Context(), rig, found.ID)
+				tc.meanwhile(t, rig, found)
+				before := rig.host.engine.Evaluations()
+
+				population.pass.Unlock()
+
+				requireUnproven(t, <-done, tc.reason)
+				require.Equal(t, before, rig.host.engine.Evaluations(), "nothing is judged, and so nothing recorded")
+			})
+		})
+	}
+}
+
+// A call that is given up does not wait for the scan that holds the population.
+func TestJudgeThatIsGivenUpDoesNotWaitForAScan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		step := func() {}
+		rig, population, found := factRig(t, &step)
+		population.pass.Lock()
+		defer population.pass.Unlock()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := judgeWaiting(ctx, rig, found.ID)
+
+		cancel()
+		synctest.Wait()
+
+		select {
+		case judged := <-done:
+			require.Equal(t, CheckJudgeUnproven, judged.State)
+		default:
+			t.Error("the call waits for the population")
+		}
+	})
+}
+
+// A catalog revision that the host knows and has not read may hold what no rows show; neither does a follower that has
+// published nothing.
+func TestJudgeSaysNothingOfAnUnreadRevisionOrOfNoRows(t *testing.T) {
+	for name, spoil := range map[string]func(rig *checkRig){
+		"a newer revision is known": func(rig *checkRig) {
+			rig.host.mu.Lock()
+			defer rig.host.mu.Unlock()
+			rig.host.connections[checkRigKey()].seen = "r-next"
+		},
+		"nothing is published": func(rig *checkRig) {
+			f, _ := rig.host.follower(checkRigKey(), "pods")
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			releaseRows(f.rows)
+			f.rows = nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				step := func() {}
+				rig, _, found := factRig(t, &step)
+				spoil(rig)
+
+				requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeReason(CheckCoverageWaiting))
+			})
+		})
+	}
+}
+
+// A check that could not decide is never taken for one that does not fire.
+func TestJudgeNeverReadsAnUnknownResultAsClear(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, open, id := brokenRig(t)
+		observation := ingestObservation(open, "one", "uid-1", checkBody("fine"), nil)
+		observation.Record.Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{"/spec"}, Reason: "cut"}
+		ingestChanged(open, observation)
+		rig.judge()
+
+		requireUnproven(t, rig.judgeFinding(t, id), CheckJudgeUndecided)
+	})
+}
+
+// An object made again under the name is not the one the finding was of.
+func TestJudgeSaysGoneOfAnObjectThatWasReplaced(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, open, id := brokenRig(t)
+		ingestChanged(open, ingestObservation(open, "one", "uid-2", checkBody("fine"), nil))
+		rig.judge()
+
+		judged := rig.judgeFinding(t, id)
+
+		require.Equal(t, CheckJudgeGone, judged.State, "reason %q", judged.Reason)
+	})
+}
+
+// The params of a fix come from the facts as they are: none is bound for a type that may hold secrets.
+func TestJudgeBindsNoFixOfASensitiveType(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		rig.provider.declare("pods", []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString}}, &resourcev2.HistoryPolicy{Sensitive: true})
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{{
+			ID: "p1/phase", Version: "1.0.0", Title: "Running resource", Category: check.CategoryReliability,
+			Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: "pods"},
+			When: `self.facts.phase == "Running"`, Message: "Resource is running",
+			Fixes: []check.Fix{{ID: "repair", Action: &check.ActionRef{Plugin: "p1", ID: "repair"}, Params: map[string]string{"from": "self.facts.phase"}}},
+		}}}}))
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+		require.Equal(t, 1, rig.findings().Len())
+
+		judged := rig.judgeFinding(t, rig.findings().At(0).ID)
+
+		require.Equal(t, CheckJudgeFires, judged.State, "reason %q", judged.Reason)
+		require.True(t, judged.Sensitive)
+		require.Empty(t, judged.Fixes)
+	})
+}
+
+func TestJudgeSaysWhichCheckAndParamsJudged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		schemaOf(rig.provider, checkBodySchema)
+		broken := bodyCheck("broken", `self.body.spec.mode == params.mode`, nil)
+		broken.Params = map[string]check.Param{"mode": {Schema: sdkaction.SchemaProperty{Type: sdkaction.SchemaString}, Default: []byte(`"broken"`)}}
+		loadChecks(t, rig, broken)
+		rig.start(t, "p1", checkRigConnection)
+		rig.listBody(t, checkBody("broken"))
+		found := rig.found("broken")
+		require.NotNil(t, found)
+
+		judged := rig.judgeFinding(t, found.ID)
+
+		require.Equal(t, "1.0.0", judged.CheckVersion)
+		require.Equal(t, map[string]json.RawMessage{"mode": []byte(`"broken"`)}, judged.Params)
+		require.False(t, judged.Sensitive)
+		require.True(t, judged.DataFrom.IsZero(), "the check reads no signal")
+	})
+}
+
+// A person who opens a finding again and again does not quarantine its check.
+func TestJudgeCountsNoBreach(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		schemaOf(rig.provider, `{"type":"object","properties":{"spec":{"type":"object","properties":{"parts":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"}}}}}}}}`)
+		each := bodyCheck("part", `p.name != "fine"`, nil)
+		each.Each = &check.Each{In: "self.body.spec.parts", As: "p"}
+		loadChecks(t, rig, each)
+		rig.start(t, "p1", checkRigConnection)
+		body := func(count int) map[string]resourcev2.Value {
+			parts := make([]resourcev2.Value, count)
+			for i := range parts {
+				parts[i] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: strconv.Itoa(i)}}}
+			}
+			return map[string]resourcev2.Value{"spec": {Kind: "map", Map: map[string]resourcev2.Value{"parts": {Kind: "list", List: parts}}}}
+		}
+		open := rig.listBody(t, body(1))
+		found := rig.found("part")
+		require.NotNil(t, found)
+		ingestChanged(open, ingestObservation(open, "one", "uid-1", body(checks.MaxOpenFindings), nil))
+		rig.judge()
+
+		for range checks.BreachLimit {
+			requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeUndecided)
+		}
+	})
+}
+
+// A schema that waits to be read may mark what the one in use does not: the bodies are not covered from the moment it is
+// asked for, and staging what the earlier one admits does not cover them again.
+func TestRereadLeavesTheBodiesWaitingAtOnce(t *testing.T) {
+	f := &checkFollower{asks: make(chan checkSchemaAsk, 1), adopted: true}
+
+	f.reread("r2", "rep")
+
+	require.Equal(t, CheckCoverageWaiting, f.bodyReason)
+	f.bodiesStaged()
+	require.Equal(t, CheckCoverageWaiting, f.bodyReason)
 }
 
 // writeProbe answers the facts of a subject, and says whether the population could be written while they were read.

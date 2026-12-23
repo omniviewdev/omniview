@@ -80,8 +80,10 @@ type pass struct {
 	// out collects what modeEvery and modeJudge found.
 	out []eval.Evaluation
 	// part is the part that modeJudge judges, nil for a check without parts, and calls are what its fixes would call.
-	part  *resourcev2.Part
-	calls []eval.FixCall
+	// stands, when set, is asked in the turn: a pass whose caller no longer stands judges nothing.
+	part   *resourcev2.Part
+	calls  []eval.FixCall
+	stands func() bool
 	// capRuns are the checks that fired in the turns since their open findings were last counted.
 	capRuns []*checkRun
 	// epoch is the epoch of the connection when the turn that is running read the runs.
@@ -138,7 +140,7 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	p.c.turns.RLock()
 	defer p.c.turns.RUnlock()
 	// The objects may have been listed before the type was withdrawn: they are of the type as it was.
-	if ts.detached.Load() {
+	if ts.detached.Load() || p.stands != nil && !p.stands() {
 		return 0, errWithdrawn
 	}
 	ts.mu.Lock()
@@ -387,7 +389,10 @@ func (p *pass) finish() {
 		if a.exhausted && breaches == 0 {
 			breaches = 1
 		}
-		p.e.breached(p.c, run, breaches)
+		// A judgement that was asked for counts no breach: asking again and again is not the check's doing.
+		if p.mode != modeJudge {
+			p.e.breached(p.c, run, breaches)
+		}
 	}
 	p.e.announce(p.c, p.ts)
 }

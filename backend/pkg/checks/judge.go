@@ -1,9 +1,12 @@
 package checks
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -12,6 +15,25 @@ import (
 // ErrNotJudged says that a check did not judge a subject it was asked to judge: it does not run on the connection for the
 // type of the subject, is quarantined, may not read the subject, or is not of the kind the part says.
 var ErrNotJudged = errors.New("the check does not judge the subject")
+
+// Judged is what a check judged of a part of a subject, and with what.
+type Judged struct {
+	eval.Offer
+	// Version is the version of the check, and Params the values of its params, that judged.
+	Version string
+	Params  map[string]json.RawMessage
+	// Signals says the check reads a signal. DataFrom is then the time that the oldest data read for it goes to, taken
+	// before the judgement, and zero when that is not known.
+	Signals  bool
+	DataFrom time.Time
+}
+
+// Rounds is a Bindings that says how old what it holds of the signals of a check is.
+type Rounds interface {
+	// LastRound is the time that the oldest data held for a check of a connection goes to, zero while some of it has not
+	// been read.
+	LastRound(connection, check string) time.Time
+}
 
 // CheckState says whether a check runs on a connection, and then whether it is quarantined there.
 func (e *Engine) CheckState(connection, check string) (bool, bool) {
@@ -54,10 +76,12 @@ func (s *Store) finding(connection, id string) (*Finding, bool) {
 // JudgeCheck judges one part of one subject now with one check, records what it finds of it as any evaluation is recorded,
 // and binds what the fixes of the check would call. The part is nil for a check without parts. No other check runs.
 //
-// The caller keeps the subject current for the call: a newer one that is fed meanwhile is judged after it. The params of
-// the fixes hold what the subject holds, unredacted, and the engine keeps none of them.
-func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, part *resourcev2.Part) (eval.Offer, error) {
-	var none eval.Offer
+// The caller keeps the subject current for the call: a newer one that is fed meanwhile is judged after it. stands, when
+// set, is asked while nothing can be withdrawn: a caller whose reason to judge has passed has nothing judged or
+// recorded. A judgement counts no breach of the check's budget. The params of the fixes hold what the subject holds,
+// unredacted, and the engine keeps none of them.
+func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, part *resourcev2.Part, stands func() bool) (Judged, error) {
+	var none Judged
 	e.mu.Lock()
 	c := e.conns[subject.Connection]
 	e.mu.Unlock()
@@ -76,8 +100,19 @@ func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, 
 	if at < 0 || runs[at].each != (part != nil) {
 		return none, ErrNotJudged
 	}
+	run := runs[at]
+	judged := Judged{
+		Offer: eval.Offer{Evaluation: eval.Evaluation{}, Calls: nil}, Version: run.fc.Version, Params: paramsOf(run), Signals: false, DataFrom: time.Time{},
+	}
+	for _, binding := range run.c.Data().Bind {
+		judged.Signals = judged.Signals || binding.Metric != nil
+	}
+	if rounds, ok := e.ports.Bindings.(Rounds); ok && judged.Signals {
+		// Read before the judgement, which then reads data that is no older.
+		judged.DataFrom = rounds.LastRound(subject.Connection, check)
+	}
 	p := e.newPass(c, c.typeState(subject.Type, true), classEvent, modeJudge)
-	p.scan, p.part = runs[at:at+1:at+1], part
+	p.scan, p.part, p.stands = runs[at:at+1:at+1], part, stands
 	if err := p.run(ctx, []Subject{subject}); err != nil {
 		if errors.Is(err, errWithdrawn) || errors.Is(err, errForgotten) {
 			return none, ErrNotJudged
@@ -88,5 +123,18 @@ func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, 
 	if len(p.out) == 0 {
 		return none, ErrNotJudged
 	}
-	return eval.Offer{Evaluation: p.out[0], Calls: p.calls}, nil
+	judged.Offer = eval.Offer{Evaluation: p.out[0], Calls: p.calls}
+	return judged, nil
+}
+
+// paramsOf is the values of the params that a run judges with: the defaults of the check, and what a person set over them.
+func paramsOf(run *checkRun) map[string]json.RawMessage {
+	declared := run.c.Data().Params
+	values := make(map[string]json.RawMessage, len(declared))
+	for name, param := range declared {
+		if value := cmp.Or(string(run.overrides[name]), string(param.Default)); value != "" {
+			values[name] = json.RawMessage(value)
+		}
+	}
+	return values
 }

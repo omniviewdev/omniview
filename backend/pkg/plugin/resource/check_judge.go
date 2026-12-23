@@ -2,8 +2,10 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
@@ -45,6 +47,12 @@ const (
 )
 
 // CheckJudgement is a finding judged now.
+//
+// A subject is known by its durable key or its address, so what is judged may be an object made again under the name.
+// Where both incarnations are known and differ, a check that does not fire answers CheckJudgeGone, and one that fires
+// speaks of the new object, which Reference is of: a caller bound to an object compares Reference.Incarnation with the
+// one it is bound to. A newer Version is no proof that anything wrote the object: what the host reads of it can change
+// too, as when less of it is read.
 type CheckJudgement struct {
 	State CheckJudgeState
 	// Reason is set for CheckJudgeUnproven alone.
@@ -59,6 +67,14 @@ type CheckJudgement struct {
 	// Fixes are what the action fixes of a check that fires would call. Their params hold what the subject holds,
 	// unredacted: a caller refuses what is withheld in them before it keeps or shows one.
 	Fixes []eval.FixCall
+	// Sensitive says the type of the subject may hold secrets: no fix of it is bound.
+	Sensitive bool
+	// CheckVersion and Params are the version of the check and the values of its params that judged.
+	CheckVersion string
+	Params       map[string]json.RawMessage
+	// DataFrom is the time that the oldest signal data a check reads goes to, zero for a check that reads none: what
+	// was judged says nothing of a write made after it.
+	DataFrom time.Time
 }
 
 func unprovenFinding(reason CheckJudgeReason) CheckJudgement {
@@ -95,28 +111,39 @@ func (h *CheckHost) Judge(ctx context.Context, pluginID, connection, findingID s
 		return unprovenFinding(CheckJudgeReason(CheckCoverageWaiting)), ctx.Err()
 	}
 	// No writer changes the rows while the pass lock is held: what is fed of the subject after this is judged after it.
-	population.pass.Lock()
+	if err := population.pass.LockContext(ctx); err != nil {
+		return unprovenFinding(CheckJudgeUndecided), err
+	}
 	defer population.pass.Unlock()
-	proven := func() CheckJudgeReason {
+	// Everything that let the finding be judged, asked again of what holds now.
+	proven := func() (*checks.Finding, CheckJudgeReason) {
+		if !h.enabled(key) {
+			return nil, CheckJudgeOff
+		}
 		current, lost := h.typeProven(key, finding.Type)
 		switch {
 		case lost != "":
-			return CheckJudgeReason(lost)
+			return nil, CheckJudgeReason(lost)
 		case current != follower || follower.writer.population != population ||
 			h.feed.population(observed, finding.Type) != population || population.byKey == nil:
-			return CheckJudgeReason(CheckCoverageWaiting)
+			return nil, CheckJudgeReason(CheckCoverageWaiting)
 		}
-		return h.checkRuns(key, observed, finding)
+		found, kept := h.engine.Finding(observed.ID, findingID)
+		if !kept {
+			return nil, CheckJudgeNoFinding
+		}
+		return found, h.checkRuns(key, observed, found)
 	}
-	if reason = proven(); reason != "" {
+	finding, reason = proven()
+	if reason != "" {
 		return unprovenFinding(reason), ctx.Err()
 	}
 	judged, err := h.judgeSubject(ctx, population, finding)
 	if err != nil {
 		return unprovenFinding(CheckJudgeUndecided), ctx.Err()
 	}
-	// The source can be lost, and the check quarantined, while the subject is judged.
-	if reason = proven(); reason != "" {
+	// The source can be lost, the check quarantined or turned off, and the finding withdrawn while it is judged.
+	if _, reason = proven(); reason != "" {
 		return unprovenFinding(reason), ctx.Err()
 	}
 	return judged, ctx.Err()
@@ -130,7 +157,11 @@ func (h *CheckHost) judgeSubject(ctx context.Context, population *checkPopulatio
 		return CheckJudgement{State: CheckJudgeGone, Reference: finding.Reference}, nil
 	}
 	subject := population.rows[at]
-	offer, err := h.engine.JudgeCheck(ctx, subject, finding.Check, finding.Part)
+	// A finding that was withdrawn meanwhile is not opened again.
+	offer, err := h.engine.JudgeCheck(ctx, subject, finding.Check, finding.Part, func() bool {
+		_, held := h.engine.Finding(subject.Connection, finding.ID)
+		return held
+	})
 	if errors.Is(err, checks.ErrNotJudged) {
 		return unprovenFinding(CheckJudgeUndecided), nil
 	}
@@ -140,10 +171,26 @@ func (h *CheckHost) judgeSubject(ctx context.Context, population *checkPopulatio
 	judged := CheckJudgement{
 		State: CheckJudgeUnproven, Reason: CheckJudgeUndecided, Reference: subject.Reference, Version: subject.Version,
 		BodyRevision: subject.BodyRevision, Result: offer.Evaluation.Result, Fixes: nil,
+		Sensitive: subject.Sensitive, CheckVersion: offer.Version, Params: offer.Params, DataFrom: offer.DataFrom,
 	}
-	switch offer.Evaluation.Result.Outcome {
+	outcome := offer.Evaluation.Result.Outcome
+	replaced := finding.Reference.Incarnation != nil && subject.Reference.Incarnation != nil &&
+		*finding.Reference.Incarnation != *subject.Reference.Incarnation
+	switch {
+	case offer.Signals && offer.DataFrom.IsZero():
+		// Data of an unknown age may be of before whatever the caller did.
+		return judged, nil
+	case replaced && outcome != check.OutcomeFire:
+		judged.State, judged.Reason = CheckJudgeGone, ""
+		return judged, nil
+	}
+	switch outcome {
 	case check.OutcomeFire:
-		judged.State, judged.Reason, judged.Fixes = CheckJudgeFires, "", offer.Calls
+		judged.State, judged.Reason = CheckJudgeFires, ""
+		// The params of a fix come from the values as they are, which those of a sensitive type are not to leave.
+		if !subject.Sensitive {
+			judged.Fixes = offer.Calls
+		}
 	case check.OutcomeClear:
 		judged.State, judged.Reason = CheckJudgeClear, ""
 	case check.OutcomeUnknown:
