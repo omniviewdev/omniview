@@ -103,33 +103,39 @@ func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGrap
 		return result, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
 	}
 	contributor := invocation.ForPluginUI(caller.Plugin, window).Principal()
-	var admission graphquery.LinkedRequest
-	admission.Target = *subject
-	err := s.queries.readRoots(ctx, &admission, func(ctx context.Context, principal invocation.Principal) error {
-		var readErr error
-		result, readErr = s.queries.hub.Contributed(ctx, principal, contributor, *subject, request)
-		return readErr
-	})
-	if err != nil {
-		return graphquery.Contribution{}, err
-	}
-	// The read takes a while: before the answer goes out, the subject, its connection, what is recorded and the far ends are read again, and the contributor is looked at again.
-	var again graphquery.LinkedRequest
-	again.Target = *subject
-	err = s.queries.readRoots(ctx, &again, func(ctx context.Context, _ invocation.Principal) error {
-		stands, confirmErr := s.queries.hub.Confirm(ctx, contributor, *subject, &result)
-		if confirmErr == nil && !stands {
-			result = graphquery.Withdrawn(request)
+	// An answer is joined once more when what it rests on changed before it could go out; a subject whose links keep changing says nothing.
+	for range 2 {
+		var admission graphquery.LinkedRequest
+		admission.Target = *subject
+		err := s.queries.readRoots(ctx, &admission, func(ctx context.Context, principal invocation.Principal) error {
+			var readErr error
+			result, readErr = s.queries.hub.Contributed(ctx, principal, contributor, *subject, request)
+			return readErr
+		})
+		if err != nil {
+			return graphquery.Contribution{}, err
 		}
-		return confirmErr
-	})
-	if err == nil {
-		err = s.admitPage(ctx, caller)
+		// The read takes a while: before the answer goes out, the subject, its connection, what is recorded and the far ends are read again, and the contributor is looked at again. What the
+		// answer rests on is compared last, after every one of those.
+		var again graphquery.LinkedRequest
+		again.Target = *subject
+		readmitted := false
+		err = s.queries.readRoots(ctx, &again, func(ctx context.Context, _ invocation.Principal) error {
+			var readmitErr error
+			readmitted, readmitErr = s.queries.hub.Readmit(ctx, contributor, &result)
+			return readmitErr
+		})
+		if err == nil {
+			err = s.admitPage(ctx, caller)
+		}
+		if err != nil {
+			return graphquery.Contribution{}, err
+		}
+		if readmitted && s.queries.hub.Stands(&result) {
+			return result, nil
+		}
 	}
-	if err != nil {
-		return graphquery.Contribution{}, err
-	}
-	return result, nil
+	return graphquery.Withdrawn(request), ctx.Err()
 }
 
 // History is [GraphQueryService.History] of a resource of the plugin.

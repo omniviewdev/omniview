@@ -422,7 +422,7 @@ func (r *graphArmRig) updateLinkedPod(connection, revision string) {
 	// As the ingest does, the index is told the keys of what is listed, recorded or not.
 	r.ingest.linkIndex.index.Load().Update(
 		graphextract.KeySource{Plugin: "p1", Connection: connection, Type: "pods", Session: 1, Polled: false}, "",
-		[]graphextract.KeyMember{{Scope: "", Name: pod.Name, Keys: []graphhistory.Key{key}}}, nil)
+		[]graphextract.KeyMember{{Scope: "", Name: pod.Name, Incarnation: pod.Incarnation, Keys: []graphhistory.Key{key}}}, nil)
 }
 
 // addPod gives the connection another pod, and waits until the history has taken it and told the hub.

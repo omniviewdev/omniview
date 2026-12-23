@@ -344,31 +344,33 @@ func TestAnAnswerIsACopyOfWhatTheIndexHoldsAndAppendsToWhatItIsGiven(t *testing.
 	assert.Equal(t, "g-1", x.Lookup(DigestOf(kindSerial, "sn-1"), nil)[0].Name, "what a caller does to an answer is not done to the index")
 }
 
-// A reader that joins two looks tells by the number whether anything that a lookup could have answered changed between them.
-func TestTheGenerationOfAConnectionChangesWithWhatItHolds(t *testing.T) {
+// An answer that was joined from entries looks at them again before it goes out: a number tells whether an entry is the one that was read.
+func TestAnEntryCarriesItsIncarnationAndANumberOfItsOwn(t *testing.T) {
 	index := New(DefaultLimits())
 	t.Cleanup(index.Close)
 	source := graphextract.KeySource{Plugin: "p", Connection: "c", Type: "pods", Session: 1, Polled: false}
-	member := func(value string) []graphextract.KeyMember {
-		return []graphextract.KeyMember{{Scope: "", Name: "a", Keys: []graphhistory.Key{{Kind: "k", Value: value, Relationship: ""}}}}
+	say := func(name, incarnation, value string) {
+		index.Update(source, "", []graphextract.KeyMember{{Scope: "", Name: name, Incarnation: incarnation, Keys: []graphhistory.Key{{Kind: "k", Value: value, Relationship: ""}}}}, nil)
 	}
-	at := func() uint64 { return index.Generation("p", "c") }
-	require.Zero(t, at(), "a connection the index does not hold")
-
+	at := func() Entry {
+		entry, held := index.Entry(Resource{Plugin: "p", Connection: "c", Type: "pods", Scope: "", Name: "a"}, nil)
+		require.True(t, held)
+		return entry
+	}
 	index.Follow(source)
 	index.Begin(source, "")
 	index.End(source, "", true, time.Unix(1, 0))
-	listed := at()
-	require.NotZero(t, listed)
 
-	index.Update(source, "", member("one"), nil)
-	held := at()
-	assert.NotEqual(t, listed, held, "a key began")
-	index.Update(source, "", member("one"), nil)
-	assert.Equal(t, held, at(), "a repeat changes nothing")
-	index.Update(source, "", member("two"), nil)
-	assert.NotEqual(t, held, at(), "a value changed")
-	changed := at()
-	index.Forget(source)
-	assert.NotEqual(t, changed, at(), "the type was let go of")
+	say("a", "one", "v")
+	first := at()
+	assert.Equal(t, "one", first.Incarnation)
+	say("a", "one", "v")
+	say("b", "other", "v")
+	assert.Equal(t, first.Revision, at().Revision, "a repeat, and another resource, change nothing of it")
+	say("a", "two", "v")
+	replaced := at()
+	assert.Equal(t, "two", replaced.Incarnation, "another object at the name, with the same keys")
+	assert.NotEqual(t, first.Revision, replaced.Revision)
+	say("a", "two", "w")
+	assert.NotEqual(t, replaced.Revision, at().Revision, "a value changed")
 }

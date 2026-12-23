@@ -721,7 +721,7 @@ func (l *ingestListing) end(whole bool) error {
 
 // keyMemberOf is a member as the feed of keys is told of it, with a copy of the keys it carries.
 func keyMemberOf(upsert *graphhistory.Upsert) graphextract.KeyMember {
-	return graphextract.KeyMember{Scope: upsert.Scope, Name: upsert.Name, Keys: slices.Clone(upsert.Keys)}
+	return graphextract.KeyMember{Scope: upsert.Scope, Name: upsert.Name, Incarnation: upsert.Incarnation, Keys: slices.Clone(upsert.Keys)}
 }
 
 // list writes the whole type to the history as a snapshot. The listing is complete only when the session says its

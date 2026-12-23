@@ -13,6 +13,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
@@ -121,31 +123,84 @@ func TestASubjectWhoseTypeDeclaresNoKeyIsLinkedToNothing(t *testing.T) {
 	assert.Equal(t, LinkedNo, got.Asks[0].Linked)
 }
 
-// changing is a source whose generation of a connection moves on a number of looks, as one does while keys begin and end.
-type changing struct {
-	LinkSource
-	looks, until int
+// keyed tells the live index of one resource again under a name and an incarnation: its keys as the scenario has them, and more when the test adds one.
+func (w *hubWorld) keyed(id, name, incarnation string, more ...graphhistory.Key) {
+	r := w.byID(id)
+	source := graphextract.KeySource{Plugin: r.Plugin, Connection: w.connectionOf(r), Type: r.Type, Session: 1, Polled: false}
+	w.src.Update(source, "", []graphextract.KeyMember{{Scope: scopeKeyOf(r.Scope), Name: name, Incarnation: incarnation, Keys: append(w.keysOf(r), more...)}}, nil)
 }
 
-func (c *changing) Generation(plugin, connection string) uint64 {
-	c.looks++
-	if c.looks <= c.until {
-		return uint64(c.looks)
-	}
-	return c.LinkSource.Generation(plugin, connection)
-}
-
-func TestAnAnswerOfKeysThatChangedMeanwhileIsMadeAgainOnceAndThenSaysNothing(t *testing.T) {
-	// Each look at the two connections asks twice: a change during the first join, and changes for as long as anyone looks.
-	for until, want := range map[int]LinkedVerdict{2: LinkedYes, 1000: LinkedUnknown} {
+// An answer is published only while everything it was joined from is as it was, and nothing else of the index matters to it.
+func TestAnAnswerStandsOnlyWhileWhatItRestsOnIsTheSame(t *testing.T) {
+	ask := LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}}
+	unrelated := graphhistory.Key{Kind: "unrelated", Value: "value", Relationship: ""}
+	for name, one := range map[string]struct {
+		change func(w *hubWorld)
+		stands bool
+	}{
+		"nothing":                        {change: func(*hubWorld) {}, stands: true},
+		"a resource it does not rest on": {change: func(w *hubWorld) { w.keyed("aws/certificates/z000", "another", "", unrelated) }, stands: true},
+		"the keys of a far end":          {change: func(w *hubWorld) { w.keyed("aws/certificates/z000", "z000", "", unrelated) }, stands: false},
+		"a far end that was replaced":    {change: func(w *hubWorld) { w.keyed("aws/certificates/z000", "z000", "next") }, stands: false},
+		"a subject that was replaced":    {change: func(w *hubWorld) { w.keyed("kubernetes/ingresses/web", "web", "next") }, stands: false},
+		"the listing of an asked type": {change: func(w *hubWorld) {
+			w.hub.links = partial{LinkSource: w.hub.links, typ: "certificates", cut: true, dropped: 0}
+		}, stands: false},
+	} {
 		w := shared(t, 1, 0, false)
-		w.hub.links = &changing{LinkSource: w.hub.links, looks: 0, until: until}
+		got := w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+		require.Equal(t, LinkedYes, got.Asks[0].Linked, name)
 
-		got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
+		one.change(w)
 
-		assert.Equal(t, want, got.Asks[0].Linked, "changing for %d looks", until)
-		assert.Len(t, got.Asks[0].Nodes, map[LinkedVerdict]int{LinkedYes: 1, LinkedUnknown: 0, LinkedNo: 0}[want])
+		assert.Equal(t, one.stands, w.hub.Stands(&got), "a change of %s", name)
 	}
+}
+
+// unbound is a source that has no authority for one type.
+type unbound struct {
+	LinkSource
+	typ string
+}
+
+func (u unbound) Binding(ctx context.Context, plugin, connection, typ string) (string, string, bool) {
+	if typ == u.typ {
+		return "", "", false
+	}
+	return u.LinkSource.Binding(ctx, plugin, connection, typ)
+}
+
+// A link that was found is "no" only when a rule keeps its far end from the call: one that merely cannot be read now is not known.
+func TestALinkWhoseFarEndCannotBeReadNowIsNotAnsweredNo(t *testing.T) {
+	ask := LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}}
+	verdict := func(t *testing.T, hold func(w *hubWorld)) (LinkedVerdict, bool) {
+		w := shared(t, 1, 0, false)
+		hold(w)
+		got := w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+		require.Empty(t, got.Asks[0].Nodes)
+		return got.Asks[0].Linked, got.Asks[0].Coverage.Partial
+	}
+
+	linked, partially := verdict(t, func(w *hubWorld) { w.hub.links = unbound{LinkSource: w.hub.links, typ: "certificates"} })
+	assert.Equal(t, LinkedUnknown, linked, "its connection is not bound")
+	assert.True(t, partially)
+
+	linked, partially = verdict(t, func(w *hubWorld) { w.denied["certificates/z000"] = true })
+	assert.Equal(t, LinkedNo, linked, "the host refuses it: nothing is told of it")
+	assert.False(t, partially)
+}
+
+func TestARecordedKindOfTheHostIsNoTypeOfAContributor(t *testing.T) {
+	resources := []linktest.Resource{
+		{ID: "ingress", Plugin: "kubernetes", Environment: "kubernetes-env", Type: "ingresses", Scope: "", Name: "web", Keys: nil, Live: false, RecordedFrom: 0, Outside: false},
+		{ID: "record", Plugin: access.HostPlugin, Environment: "host-env", Type: "records", Scope: "", Name: "one", Keys: nil, Live: false, RecordedFrom: 0, Outside: false},
+	}
+	w := newHubWorld(t, nil, nil, resources, 0)
+	w.wholly()
+
+	got := w.asked(t, "kubernetes", "ingress", LinkedAsk{ID: "hosts", Kinds: []string{"records"}})
+
+	assert.Equal(t, "records", got.Asks[0].Refused)
 }
 
 // partial is a source that says of one type that its list is cut or that it left resources out.
@@ -211,7 +266,7 @@ func TestAnEndThatTheReachNoLongerCoversIsNoRow(t *testing.T) {
 		got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
 
 		assert.Empty(t, got.Asks[0].Nodes)
-		assert.NotEqual(t, LinkedYes, got.Asks[0].Linked)
+		assert.Equal(t, LinkedUnknown, got.Asks[0].Linked)
 	})
 	t.Run("a keys-only type that lost its access", func(t *testing.T) {
 		w, _ := ingressWorld(t, true)
@@ -223,7 +278,7 @@ func TestAnEndThatTheReachNoLongerCoversIsNoRow(t *testing.T) {
 		got := w.asked(t, "aws", ingressWeb, ask)
 
 		assert.Empty(t, got.Asks[0].Nodes)
-		assert.NotEqual(t, LinkedYes, got.Asks[0].Linked)
+		assert.Equal(t, LinkedUnknown, got.Asks[0].Linked)
 	})
 }
 
@@ -274,12 +329,12 @@ func TestAnAnswerWhoseFarEndIsNoLongerReadDoesNotStand(t *testing.T) {
 	contributor := invocation.ForPluginUI("aws", principal).Principal()
 	got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
 
-	stands, err := w.hub.Confirm(ctx, contributor, w.target(r), &got)
+	stands, err := w.hub.Readmit(ctx, contributor, &got)
 	require.NoError(t, err)
 	assert.True(t, stands)
 
 	w.denied["certificates/z001"] = true
-	stands, err = w.hub.Confirm(ctx, contributor, w.target(r), &got)
+	stands, err = w.hub.Readmit(ctx, contributor, &got)
 	require.NoError(t, err)
 	assert.False(t, stands)
 }

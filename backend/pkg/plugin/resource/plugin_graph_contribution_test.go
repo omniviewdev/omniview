@@ -1,13 +1,17 @@
 package resource
 
 import (
+	"fmt"
 	"testing"
 	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 )
 
 // A contribution's read through `PluginGraphService.Contribution`: the caller names the subject of a page, and is answered what of its own plugin's resources the subject is linked to.
@@ -149,4 +153,106 @@ func TestPluginGraphContributionIsConfirmedBeforeItGoesOut(t *testing.T) {
 		assert.NotEqual(t, graphquery.LinkedYes, got.Asks[0].Linked, "refused after admission %d of %d", refused, total)
 		assert.Empty(t, got.Asks[0].Nodes, "refused after admission %d of %d", refused, total)
 	}
+}
+
+// indexPod tells the live index of the pod of a connection again, ahead of anything that records it: as another incarnation, with the value it has.
+func indexPod(rig *graphArmRig, connection, incarnation string) {
+	key := graphhistory.Key{Kind: link.KindAWSVPCID, Value: "vpc-1", Relationship: ""}
+	if connection == "busy" {
+		key.Relationship = "uses"
+	}
+	indexMember(rig, connection, "pod-"+connection, incarnation, key)
+}
+
+func indexMember(rig *graphArmRig, connection, name, incarnation string, key graphhistory.Key) {
+	rig.ingest.linkIndex.index.Load().Update(
+		graphextract.KeySource{Plugin: "p1", Connection: connection, Type: "pods", Session: 1, Polled: false}, "",
+		[]graphextract.KeyMember{{Scope: "", Name: name, Incarnation: incarnation, Keys: []graphhistory.Key{key}}}, nil)
+}
+
+// The index is told of a replaced object before the history records it: the answer is of the object that the index holds.
+func TestPluginGraphContributionIsOfTheIncarnationsThatTheIndexHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, own, reads := pluginGraphRig(t)
+		indexPod(rig, "quiet", "uid-next")
+
+		caller, request := contribution(reads.busy, "p1")
+		got, err := reads.service.Contribution(own.ctx, caller, request)
+		require.NoError(t, err)
+		require.Len(t, got.Asks[0].Nodes, 1)
+		require.NotNil(t, got.Asks[0].Nodes[0].Resource.Reference.Incarnation)
+		assert.Equal(t, "uid-next", *got.Asks[0].Nodes[0].Resource.Reference.Incarnation)
+
+		indexPod(rig, "busy", "uid-next")
+		_, err = reads.service.Contribution(own.ctx, caller, request)
+		assert.Equal(t, "NOT_FOUND", classOf(err), "the subject that the page names was replaced: %v", err)
+	})
+}
+
+// What an answer was joined from may change while the host checks it: it is joined once more, and says nothing when it changes again.
+func TestPluginGraphContributionIsOfOneStateOfWhatItRestsOn(t *testing.T) {
+	// The read with a change made while the gate holds one of its admissions, and how many the gate held.
+	read := func(t *testing.T, change func(rig *graphArmRig, held int)) (got graphquery.Contribution, readErr error, held int) {
+		synctest.Test(t, func(t *testing.T) {
+			rig, own, reads := pluginGraphRig(t)
+			gate := make(chan struct{})
+			rig.mu.Lock()
+			rig.holds[graphquery.OperationLinked] = gate
+			rig.mu.Unlock()
+			caller, request := contribution(reads.busy, "p1")
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				got, readErr = reads.service.Contribution(own.ctx, caller, request)
+			}()
+			for finished := false; !finished; {
+				synctest.Wait()
+				select {
+				case <-done:
+					finished = true
+				default:
+					change(rig, held)
+					held++
+					gate <- struct{}{}
+				}
+			}
+		})
+		return got, readErr, held
+	}
+	incarnation := func(got graphquery.Contribution, at int) string {
+		require.Len(t, got.Asks[0].Nodes, 1, "at %d", at)
+		return *got.Asks[0].Nodes[0].Resource.Reference.Incarnation
+	}
+
+	_, err, total := read(t, func(*graphArmRig, int) {})
+	require.NoError(t, err)
+	require.Greater(t, total, 1)
+	for at := range total {
+		when := func(change func(*graphArmRig)) func(*graphArmRig, int) {
+			return func(rig *graphArmRig, held int) {
+				if held == at {
+					change(rig)
+				}
+			}
+		}
+
+		got, err, _ := read(t, when(func(rig *graphArmRig) { indexPod(rig, "quiet", "uid-next") }))
+		require.NoError(t, err)
+		assert.Equal(t, graphquery.LinkedYes, got.Asks[0].Linked, "a far end replaced at %d of %d", at, total)
+		assert.Equal(t, "uid-next", incarnation(got, at), "a far end replaced at %d of %d", at, total)
+
+		_, err, _ = read(t, when(func(rig *graphArmRig) { indexPod(rig, "busy", "uid-next") }))
+		assert.Equal(t, "NOT_FOUND", classOf(err), "the subject replaced at %d of %d: %v", at, total, err)
+
+		got, err, _ = read(t, when(func(rig *graphArmRig) {
+			indexMember(rig, "quiet", "pod-other", "uid-other", graphhistory.Key{Kind: link.KindAWSVPCID, Value: "vpc-2", Relationship: ""})
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, graphquery.LinkedYes, got.Asks[0].Linked, "a value that the answer does not rest on began at %d of %d", at, total)
+	}
+
+	got, err, _ := read(t, func(rig *graphArmRig, held int) { indexPod(rig, "quiet", fmt.Sprintf("uid-%d", held)) })
+	require.NoError(t, err)
+	assert.Equal(t, graphquery.LinkedUnknown, got.Asks[0].Linked, "replaced at every step")
+	assert.Empty(t, got.Asks[0].Nodes)
 }

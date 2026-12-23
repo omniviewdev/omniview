@@ -21,7 +21,7 @@ type Index struct {
 	shards map[connection]*shard
 	list   atomic.Pointer[[]*shard]
 	closed atomic.Bool
-	// clock numbers the changes of the connections, so that a connection that was let go of and made again never says a number it said before.
+	// clock numbers the changes of the entries, so that an entry that was let go of and made again never says a number it said before.
 	clock atomic.Uint64
 	// first is the oldest session still admitted after the person turned history off.
 	first atomic.Uint64
@@ -162,15 +162,14 @@ func (x *Index) apply(source graphextract.KeySource, create bool, run func(sh *s
 	if sh == nil {
 		return
 	}
-	changed := &kindSet{kinds: nil}
+	var changed *kindSet
+	if x.notify.Load() != nil {
+		changed = &kindSet{kinds: nil}
+	}
 	moved := false
 	if source.Session >= x.first.Load() {
 		if c := sh.claim(source, create, changed); c != nil {
-			dropped := c.dropped
 			moved = run(sh, c, changed)
-			if moved || c.dropped != dropped || len(changed.kinds) > 0 {
-				sh.version = x.clock.Add(1)
-			}
 		}
 	}
 	sh.dead = len(sh.cells) == 0
