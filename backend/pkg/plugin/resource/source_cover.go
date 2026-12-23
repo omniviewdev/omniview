@@ -9,7 +9,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Only the requesting window's own list can serve a reader. A finite query reads the rows of a list that the caller holds open, and the detail page of a Pod
+// Only the requesting window's own list can serve a query or a detail. A list that a page narrows is served by any list of its audience that the host may show the reader whole
+// (joinWider). A finite query reads the rows of a list that the caller holds open, and the detail page of a Pod
 // reads the one Pod that the list beside it holds: the plugin is asked once, for the wider read, and not again for the narrower one.
 //
 // A session covers a reader when it is of the same plugin, audience and plugin generation, reads the same representation under the same binding epoch, and reads a target that
@@ -20,7 +21,8 @@ import (
 
 // sourceCover is what a session must read to serve a reader.
 type sourceCover struct {
-	pluginID   string
+	pluginID string
+	// window is the window whose own list serves the reader, and empty for a list of any reader.
 	window     string
 	audience   access.Audience
 	generation *pluginState
@@ -50,7 +52,7 @@ func (sc *sourceCoordinator) coverCandidates(want sourceCover, exclude *sourceSe
 	var found []*sourceSession
 	for _, s := range sc.sessions {
 		if s == exclude || s.object != nil || s.pluginID != want.pluginID || s.audience.String() != want.audience.String() ||
-			s.pluginGeneration != want.generation || !s.canCoverWindowLocked(want.window) || !want.fits(s.target) {
+			s.pluginGeneration != want.generation || want.window != "" && !s.canCoverWindowLocked(want.window) || !want.fits(s.target) {
 			continue
 		}
 		found = append(found, s)
@@ -100,7 +102,7 @@ func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCove
 // coverCurrentLocked checks ownership, continuity and the admitted binding under
 // the session and coordinator locks. The reader is responsible for its scan limit.
 func (sc *sourceCoordinator) coverCurrentLocked(s *sourceSession, want sourceCover) bool {
-	if s.idle.Load() != 0 || !s.canCoverWindowLocked(want.window) {
+	if want.window != "" && (s.idle.Load() != 0 || !s.canCoverWindowLocked(want.window)) {
 		return false
 	}
 	if s.closed || s.object != nil || !s.hasSnapshot || s.readFailureCode != "" || s.readBindingRetired || s.pluginGeneration != want.generation {
@@ -146,6 +148,25 @@ func (sc *sourceCoordinator) attachCover(opctx context.Context, interest *source
 		}
 	}
 	return false
+}
+
+// joinWider makes the interest read a session that follows more than the reader asks for, and reports whether one did: nothing is asked of the plugin, and the reader's view tells it the
+// rows it asked for. The host is asked first whether it may show the reader all that the session reads, as it asks at every frame. A reader that it may not, reads a session of its own.
+func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceInterest, want sourceCover) (bool, error) {
+	for _, s := range sc.coverCandidates(want, nil) {
+		s.mu.Lock()
+		sc.mu.Lock()
+		key, target, usable := s.key, s.target, sc.coverUsableLocked(s, want)
+		sc.mu.Unlock()
+		s.mu.Unlock()
+		if !usable || scopeSame(target.Scope, want.target.Scope) || s.admitReader(context.WithoutCancel(interest.ctx), observedWatchOperation, target) != nil {
+			continue
+		}
+		if joined, err := sc.joinSession(opctx, s, key, interest, want.binding); joined || err != nil {
+			return joined, err
+		}
+	}
+	return false, nil
 }
 
 func scopeConstraintOf(scope resourcev2.QueryScope, dimension string) *resourcev2.ScopeConstraint {

@@ -107,6 +107,8 @@ type sourceView struct {
 	loaded func()
 	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
 	hidden *viewdata.Hidden
+	// scope is what the reader asked for of a session that reads more (joinWider), and nil when the session reads just that. It does not change after publication.
+	scope resourcev2.QueryScope
 	// quiet says that the host closes the view for a reader whose panel is hidden (hiddenView): the reader is told nothing, not even that the view closed. The mu guards it.
 	quiet bool
 	// A binding's listener is installed between Open and Sync. Under session.mu,
@@ -221,6 +223,28 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 	return v
 }
 
+// holds says that the row is one the reader asked for.
+func (v *sourceView) holds(address resourcev2.ResourceAddress) bool {
+	return v.scope == nil || addressWithinScope(address, v.scope)
+}
+
+// statusNowLocked is the status of the session as the reader is told it: with the budget of its window, and the count of the rows it asked for. The caller holds the session's lock.
+func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
+	status := v.session.status
+	status.Degraded = v.degraded()
+	if v.scope != nil && status.Count.Kind == sourceCountExact {
+		rows := 0
+		for _, member := range v.session.members {
+			if v.holds(member.header.reference.Address) {
+				rows++
+			}
+		}
+		count := strconv.Itoa(rows)
+		status.Count.Value = &count
+	}
+	return status
+}
+
 // Capture the object's disposition with the rows, under the session lock. A
 // later update can replace or remove the object before the worker emits them.
 func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewdata.DataState {
@@ -319,8 +343,7 @@ func (v *sourceView) announceStatus() {
 		return
 	}
 	event := v.nextLocked("status")
-	status := s.status
-	status.Degraded = v.degraded()
+	status := v.statusNowLocked()
 	event.Status = &status
 	event.State = v.objectStateLocked(status)
 	if !v.appendLocked(event) {
@@ -1015,6 +1038,9 @@ func (v *sourceView) syncLocked(reason string) {
 	chunkTransientLimit := limit - v.snapshotArrayBytes
 	chunkStart := 0
 	for _, member := range v.session.members {
+		if !v.holds(member.header.reference.Address) {
+			continue
+		}
 		cost, valid := v.snapshotMemberTransient(member)
 		if !valid || cost > chunkTransientLimit {
 			v.failSnapshotLocked("Source view record transient exceeds host limits.")
@@ -1047,8 +1073,7 @@ func (v *sourceView) syncLocked(reason string) {
 		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
 	}
 	route := v.snapshotTarget.Route
-	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, state: nil, bytes: 0, provenance: nil, route: &route, syncFailed: false, syncDeferred: false}
-	status.Degraded = v.degraded()
+	status := &sourceViewSnapshotStatus{HostSourceStatus: v.statusNowLocked(), state: nil, bytes: 0, provenance: nil, route: &route, syncFailed: false, syncDeferred: false}
 	status.state = v.objectStateLocked(status.HostSourceStatus)
 	base.Kind = "snapshotEnd"
 	base.Status, base.State = &status.HostSourceStatus, status.state
@@ -1087,8 +1112,7 @@ func (v *sourceView) statusLocked() {
 		return
 	}
 	event := v.nextLocked("status")
-	status := v.session.status
-	status.Degraded = v.degraded()
+	status := v.statusNowLocked()
 	event.Status = &status
 	event.State = v.objectStateLocked(status)
 	if !v.appendLocked(event) {
@@ -1196,6 +1220,13 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 	if !v.session.admitsLocked(v.owner) {
 		return
 	}
+	if v.scope != nil {
+		members = slices.DeleteFunc(slices.Clone(members), func(member sourceMember) bool { return !v.holds(member.header.reference.Address) })
+		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !v.holds(ref.Address) })
+		if len(members)+len(refs) == 0 {
+			return
+		}
+	}
 	for {
 		told, overflow := v.queueChangesLocked(members, refs)
 		if overflow {
@@ -1235,9 +1266,7 @@ func (v *sourceView) queueChangesLocked(members []sourceMember, refs []resourcev
 	}
 	event := v.nextLocked("changes")
 	if v.session.object != nil {
-		status := v.session.status
-		status.Degraded = v.degraded()
-		event.State = v.objectStateLocked(status)
+		event.State = v.objectStateLocked(v.statusNowLocked())
 	}
 	size, told, ok := v.changeOutputSize(event, members)
 	if !ok {

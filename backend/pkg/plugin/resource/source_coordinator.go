@@ -462,13 +462,19 @@ type sourceJoinPolicy uint8
 
 const (
 	joinSameKey sourceJoinPolicy = iota
+	// joinHeldList is a page's list: it reads the rows of a wider list that the host holds, and a session of its own key otherwise.
+	joinHeldList
 	joinExactCover
 	joinNoSession
 )
 
 // acquireBinding acquires the session of a binding. point says that an object binding is read as a point read (see sourceObject).
 func (sc *sourceCoordinator) acquireBinding(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding, point bool) (*sourceInterest, error) {
-	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, point, joinSameKey)
+	policy := joinSameKey
+	if _, list := viewBinding.(viewdata.ResourcesBinding); list {
+		policy = joinHeldList
+	}
+	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, point, policy)
 }
 
 // A fresh query must start its own enumeration, not even join another
@@ -526,6 +532,13 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	key := interest.id
 	if interest.joinPolicy != joinNoSession {
 		key = boundSourceKey(pluginID, audience, target, mode, binding, selection, object)
+	}
+	if interest.joinPolicy == joinHeldList && mode == resourcev2.SourceModeSnapshotAndUpdates {
+		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, live: true, exact: false}
+		if joined, joinErr := sc.joinWider(opctx, interest, want); joined || joinErr != nil {
+			cancel()
+			return joinErr
+		}
 	}
 	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
 	// The context and the principal of a session this call opens, when there is none to join.
@@ -657,9 +670,7 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 		return false, nil
 	}
 	previous, ok := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	request := s.sourceOpenRequest(binding, "", "")
-	request.Target = interest.target
-	changed := !ok || !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, request)
+	changed := !ok || !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, s.sourceOpenRequest(binding, "", ""))
 	if s.idle.Load() != 0 && (s.closed || s.status.State == sourceStateFailed || changed) {
 		// A session that failed while it was idle, or reads the type as it was, has nothing a reader can use.
 		sc.removeSessionLocked(s)
@@ -1185,6 +1196,10 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.loaded = request.loaded
 	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
 		v.firstPage = resources.First == viewdata.FirstPage
+		if !scopeSame(interest.target.Scope, s.target.Scope) {
+			// The rows are there, so there is no page to tell before them.
+			v.scope, v.firstPage = interest.target.Scope, false
+		}
 	}
 	cursor := rand.Text()
 	v.cursors.Current = cursor
@@ -1263,8 +1278,13 @@ func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operatio
 		return nil, none, nil
 	}
 	v.session.mu.Lock()
-	target := v.session.target
+	target, failed := v.session.target, v.session.status.State == sourceStateFailed
 	v.session.mu.Unlock()
+	if failed && v.scope != nil {
+		// What the reader asked for may still be read, though all that the session read may not: the reader opens its binding again, and reads a session of its own.
+		c.sources.hiddenView(v)
+		return nil, none, nil
+	}
 	if _, err := c.admit(ctx, operation, sourceAccess(pluginID, target, v.session.object)); err != nil {
 		return nil, none, err
 	}
