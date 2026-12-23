@@ -7,5 +7,6 @@ export {
     IDRefusal,
     Incompatibility,
     PluginInfo,
-    ProtocolRange
+    ProtocolRange,
+    RefusedRequirement
 } from "./models.js";

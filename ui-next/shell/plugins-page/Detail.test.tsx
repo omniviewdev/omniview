@@ -493,6 +493,54 @@ describe('the details card', () => {
   });
 });
 
+describe('what a plugin reads of another and shares', () => {
+  const owner = inventoryEntry('gadgets', {
+    metadata: { name: 'Gadgets', exports: { connections: { operations: ['catalog', 'get'], resource_types: ['*'] } } },
+  });
+  const borrower = (over: Partial<Parameters<typeof inventoryEntry>[1]> = {}) => inventoryEntry('alpha', {
+    metadata: { requires: { connections: [{ plugin: 'gadgets', resource_types: ['core/v1/Widget', 'acme.example/*'] }] } },
+    ...over,
+  });
+
+  it('says what a plugin reads through another, by that plugin\'s name', async () => {
+    await open([borrower(), owner]);
+
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: core/v1/Widget, all of acme.example');
+  });
+
+  it('says that an export of every type holds back the sensitive ones', async () => {
+    await open([owner]);
+
+    expect(part('card')).toHaveTextContent('SharesEvery type that is not sensitive, for reading');
+  });
+
+  it('does not say that every type can be changed where every type is only read', async () => {
+    await open([inventoryEntry('alpha', {
+      metadata: { exports: { connections: { operations: ['catalog', 'get', 'update'], resource_types: ['*', 'acme.example/*'] } } },
+    })]);
+
+    expect(part('card')).toHaveTextContent('SharesEvery type that is not sensitive, for reading; all of acme.example can be changed too');
+  });
+
+  it('says that an owner that reads this plugin in turn is left out', async () => {
+    await open([borrower({ refusedRequirements: [{ plugin: 'gadgets', code: 'DEPENDENCY_CYCLE' }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets reads this plugin too, so it isn\'t started for it.');
+  });
+
+  it('calls an owner that has no name by its id', async () => {
+    await open([borrower(), inventoryEntry('gadgets', { metadata: { name: '' } })]);
+
+    expect(part('card')).toHaveTextContent('Through gadgets: ');
+  });
+
+  it('says why an optional requirement gives nothing', async () => {
+    await open([borrower({ refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED' }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets doesn\'t share what it asks for.');
+  });
+});
+
 describe('the empty pane', () => {
   it('says to choose a plugin when none is', async () => {
     await open([inventoryEntry('alpha')], null);

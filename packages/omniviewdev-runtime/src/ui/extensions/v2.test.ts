@@ -84,5 +84,6 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
       getCanonicalFileName: (name) => name, getCurrentDirectory: ts.sys.getCurrentDirectory, getNewLine: () => '\n',
     });
     expect(diagnostics).toBe('');
-  });
+    // The compiler reads the whole library here. The limit is for a hang: how fast the machine is does not decide the result.
+  }, 120_000);
 });

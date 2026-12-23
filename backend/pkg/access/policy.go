@@ -161,6 +161,8 @@ type Policy struct {
 	// hostWindows says which windows the host created itself, which the host environment is read by and no other window is.
 	hostWindows invocation.HostWindows
 
+	lenders Lenders
+
 	mu   sync.Mutex
 	slow map[Key]observationRetry
 }
@@ -199,7 +201,10 @@ func WithHostWindows(windows invocation.HostWindows) Option {
 
 // New returns the policy over the connections of sources.
 func New(sources Sources, options ...Option) *Policy {
-	policy := &Policy{sources: sources, agents: nil, windows: nil, recording: nil, host: nil, hostWindows: nil, mu: sync.Mutex{}, slow: nil}
+	policy := &Policy{
+		sources: sources, agents: nil, windows: nil, recording: nil, host: nil, hostWindows: nil, lenders: nil,
+		mu: sync.Mutex{}, slow: nil,
+	}
 	for _, option := range options {
 		option(policy)
 	}

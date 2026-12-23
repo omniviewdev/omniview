@@ -61,6 +61,12 @@ func (f *fixtureResources) GetSchemaDocument(ctx context.Context, owner string, 
 	}
 	return v2.SchemaDocument{Reference: request.Reference, Dialect: v2.DialectJSONSchema202012, Document: []byte(`{"type":"object"}`)}, nil
 }
+
+// Withheld of the fixtures' types withholds nothing: none of them has a schema that marks a value.
+func (f *fixtureResources) Withheld(_ context.Context, _ string, _ v2.AccessRoute, _, _ string, records []v2.Record) ([]v2.Record, bool, error) {
+	return records, false, nil
+}
+
 func (f *fixtureResources) Mutate(_ context.Context, _ string, req v2.MutationRequest) (v2.Record, error) {
 	f.writes.Add(1)
 	if f.onMutate != nil {
