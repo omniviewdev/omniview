@@ -93,6 +93,10 @@ type request struct {
 	atOnce bool
 	// off is what an edit that turns the connection off or on sets.
 	off *bool
+	// one marks an erasure of the single document of key; another takes every document of key's plugin.
+	one bool
+	// since, when set, is the count of erasures of key that the request still has to see (Store.Since).
+	since *uint64
 
 	// done, failed and erased are the outcome, under the writing token.
 	done   bool
@@ -118,6 +122,9 @@ type Store struct {
 	queue    []*request
 	watchers map[int]func(plugin, connection string)
 	next     int
+	// erased and erasedPlugins count the erasures asked for, of one connection and of a plugin, for [Store.Since].
+	erased        map[key]uint64
+	erasedPlugins map[string]uint64
 }
 
 // Open reads the documents of db. Without one that can be read, every connection is off and nothing is written.
@@ -125,6 +132,7 @@ func Open(db Database) *Store {
 	s := new(Store)
 	s.db, s.writing = db, make(chan struct{}, 1)
 	s.entries, s.watchers = map[key]*entry{}, map[int]func(string, string){}
+	s.erased, s.erasedPlugins = map[key]uint64{}, map[string]uint64{}
 	if db == nil {
 		s.down = true
 		return s
@@ -238,15 +246,33 @@ func (s *Store) asked(k key) Document {
 	return d
 }
 
+// Damaged says that the document of a connection is there and cannot be read: the connection is off, and only erasing
+// the document gets it back.
+func (s *Store) Damaged(plugin, connection string) bool {
+	k := key{plugin, connection}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.entries[k]
+	return !s.down && e != nil && e.damaged && !s.gone(k)
+}
+
 // SetOff turns every check of a connection off, or back on. Off is taken whatever the document holds.
 func (s *Store) SetOff(plugin, connection string, off bool) error {
+	return s.setOff(plugin, connection, off, nil)
+}
+
+func (s *Store) setOff(plugin, connection string, off bool, since *uint64) error {
 	r := edit(plugin, connection, func(d *Document) { d.Off = off })
-	r.narrows, r.off = off, &off
+	r.narrows, r.off, r.since = off, &off, since
 	return s.submit(r, nil)
 }
 
 // SetCheck replaces what a person set for one check. The zero Check removes it.
 func (s *Store) SetCheck(plugin, connection, id string, choice Check) error {
+	return s.setCheck(plugin, connection, id, choice, nil)
+}
+
+func (s *Store) setCheck(plugin, connection, id string, choice Check, since *uint64) error {
 	if err := validateCheck(id, choice); err != nil {
 		return err
 	}
@@ -260,7 +286,7 @@ func (s *Store) SetCheck(plugin, connection, id string, choice Check) error {
 		// Each document it is applied to gets its own: For hands documents out.
 		d.Checks[id] = choice.clone()
 	})
-	r.narrows = choice.Enabled != nil && !*choice.Enabled
+	r.narrows, r.since = choice.Enabled != nil && !*choice.Enabled, since
 	if !removes {
 		r.added = addedCheck(id, choice)
 	}
@@ -270,6 +296,10 @@ func (s *Store) SetCheck(plugin, connection, id string, choice Check) error {
 // PutSuppression adds a suppression, or replaces the one with its id. A replacement may hide less than what it
 // replaces, so only an addition narrows.
 func (s *Store) PutSuppression(plugin, connection string, suppression Suppression) error {
+	return s.putSuppression(plugin, connection, suppression, nil)
+}
+
+func (s *Store) putSuppression(plugin, connection string, suppression Suppression, since *uint64) error {
 	if err := validateSuppression(suppression); err != nil {
 		return err
 	}
@@ -281,7 +311,7 @@ func (s *Store) PutSuppression(plugin, connection string, suppression Suppressio
 		}
 		d.Suppressions = slices.Insert(d.Suppressions, at, suppression)
 	})
-	r.added = addedSuppression(suppression)
+	r.added, r.since = addedSuppression(suppression), since
 	return s.submit(r, func() {
 		now, later := s.inForce(r.key), s.asked(r.key)
 		_, present := now.suppression(suppression.ID)
@@ -292,24 +322,82 @@ func (s *Store) PutSuppression(plugin, connection string, suppression Suppressio
 
 // RemoveSuppression removes a suppression.
 func (s *Store) RemoveSuppression(plugin, connection, id string) error {
-	return s.submit(edit(plugin, connection, func(d *Document) {
+	return s.removeSuppression(plugin, connection, id, nil)
+}
+
+func (s *Store) removeSuppression(plugin, connection, id string, since *uint64) error {
+	r := edit(plugin, connection, func(d *Document) {
 		if at, found := d.suppression(id); found {
 			d.Suppressions = slices.Delete(d.Suppressions, at, at+1)
 		}
-	}), nil)
+	})
+	r.since = since
+	return s.submit(r, nil)
 }
 
 // Erase forgets what was set for a connection, whether or not it can be read.
 func (s *Store) Erase(plugin, connection string) error {
-	return s.submit(erasure(func(k key) bool { return k == key{plugin, connection} }), nil)
+	return s.submit(connectionErasure(key{plugin, connection}), nil)
+}
+
+func connectionErasure(of key) *request {
+	r := erasure(func(k key) bool { return k == of })
+	r.key, r.one = of, true
+	return r
+}
+
+// Since is the settings of one connection as they were when it was taken: its writes are refused with [ErrRemoved] once
+// the connection's settings were erased, by its removal or by the plugin's. It is for a change that a person is asked
+// about, during which the connection may be removed and another be made under its id.
+type Since struct {
+	store              *Store
+	plugin, connection string
+	erased             uint64
+}
+
+// Since takes the settings of a connection as they are now.
+func (s *Store) Since(plugin, connection string) Since {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Since{store: s, plugin: plugin, connection: connection, erased: s.erasures(key{plugin, connection})}
+}
+
+// erasures counts the erasures that took the document. mu is held.
+func (s *Store) erasures(k key) uint64 { return s.erased[k] + s.erasedPlugins[k.plugin] }
+
+// SetOff is [Store.SetOff].
+func (at Since) SetOff(off bool) error {
+	return at.store.setOff(at.plugin, at.connection, off, &at.erased)
+}
+
+// SetCheck is [Store.SetCheck].
+func (at Since) SetCheck(id string, choice Check) error {
+	return at.store.setCheck(at.plugin, at.connection, id, choice, &at.erased)
+}
+
+// PutSuppression is [Store.PutSuppression].
+func (at Since) PutSuppression(suppression Suppression) error {
+	return at.store.putSuppression(at.plugin, at.connection, suppression, &at.erased)
+}
+
+// RemoveSuppression is [Store.RemoveSuppression].
+func (at Since) RemoveSuppression(id string) error {
+	return at.store.removeSuppression(at.plugin, at.connection, id, &at.erased)
+}
+
+// Erase is [Store.Erase].
+func (at Since) Erase() error {
+	r := connectionErasure(key{at.plugin, at.connection})
+	r.since = &at.erased
+	return at.store.submit(r, nil)
 }
 
 // EraseLater erases what was set for a connection from what is in force, at once, and returns what writes that down. It
 // does no I/O itself: for a connection that is removed, under whose id another may be made before the write. What is
 // asked of the store afterwards follows the erasure. It is in force also when it cannot be written.
 func (s *Store) EraseLater(plugin, connection string) func() error {
-	r := erasure(func(k key) bool { return k == key{plugin, connection} })
-	r.atOnce, r.key = true, key{plugin, connection}
+	r := connectionErasure(key{plugin, connection})
+	r.atOnce = true
 	if err := s.place(r, nil); err != nil {
 		return func() error { return err }
 	}
@@ -324,7 +412,9 @@ func (s *Store) EraseLater(plugin, connection string) func() error {
 
 // ErasePlugin forgets what was set for every connection of a plugin.
 func (s *Store) ErasePlugin(plugin string) error {
-	return s.submit(erasure(func(k key) bool { return k.plugin == plugin }), nil)
+	r := erasure(func(k key) bool { return k.plugin == plugin })
+	r.key.plugin = plugin
+	return s.submit(r, nil)
 }
 
 func edit(plugin, connection string, apply func(*Document)) *request {
@@ -394,6 +484,9 @@ func (s *Store) place(r *request, classify func()) error {
 	if s.down {
 		return ErrUnavailable
 	}
+	if r.since != nil && *r.since != s.erasures(r.key) {
+		return ErrRemoved
+	}
 	if r.erases == nil {
 		if !r.key.valid() {
 			return ErrInvalid
@@ -409,6 +502,13 @@ func (s *Store) place(r *request, classify func()) error {
 		}
 	}
 	s.queue = append(s.queue, r)
+	switch {
+	case r.erases == nil:
+	case r.one:
+		s.erased[r.key]++
+	default:
+		s.erasedPlugins[r.key.plugin]++
+	}
 	return nil
 }
 

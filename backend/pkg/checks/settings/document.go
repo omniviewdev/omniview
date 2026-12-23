@@ -46,6 +46,8 @@ var (
 	ErrDamaged = errors.New("the check settings of the connection cannot be read")
 	// ErrInvalid says a setting is past a bound or is not well formed.
 	ErrInvalid = errors.New("the check setting is not valid")
+	// ErrRemoved says the settings of the connection were erased since the change was begun, so nothing was written.
+	ErrRemoved = errors.New("the check settings of the connection were erased since")
 )
 
 // Document is what a person set for the checks of one connection of a plugin.

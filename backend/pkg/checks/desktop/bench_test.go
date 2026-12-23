@@ -33,6 +33,7 @@ func BenchmarkListOnePage(b *testing.B) {
 	engine.Flush()
 	service, err := desktop.New(desktop.Config{
 		Engine: engine, Host: held, Windows: windows{refuse: nil}, Events: desktop.NewEvents(func(string, string) {}),
+		Settings: new(kept), Packs: new(kept),
 	})
 	require.NoError(b, err)
 

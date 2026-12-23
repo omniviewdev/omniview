@@ -1,0 +1,109 @@
+package desktop_test
+
+import (
+	"fmt"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
+	plugins "github.com/omniviewdev/omniview/backend/pkg/plugin"
+)
+
+// kept are the settings and the pack reports of the rig.
+type kept struct {
+	document settings.Document
+	damaged  bool
+	report   plugins.CheckPackReport
+}
+
+func (k *kept) For(string, string) settings.Document { return k.document }
+func (k *kept) Damaged(string, string) bool          { return k.damaged }
+func (k *kept) CheckPackReport(string) plugins.CheckPackReport {
+	return k.report
+}
+
+const oneConnection = `"plugin":"demo","connection":"one"`
+
+func suppressions(n int, note string) []settings.Suppression {
+	out := make([]settings.Suppression, n)
+	for i := range out {
+		out[i] = settings.Suppression{
+			Suppression: checks.Suppression{ID: fmt.Sprintf("s%04d", i), Scope: checks.SuppressByCheck, Check: "demo/widget.failed"},
+			Author:      "person", Note: note, Created: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		}
+	}
+	return out
+}
+
+func TestSuppressionsArePaged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.kept.document.Suppressions = suppressions(450, "known")
+
+		var ids []string
+		cursor, pages := "", 0
+		for {
+			page, err := r.service.Suppressions(t.Context(), `{`+oneConnection+`,"cursor":"`+cursor+`"}`)
+			require.NoError(t, err)
+			pages++
+			for _, one := range page.Suppressions {
+				ids = append(ids, one.ID)
+			}
+			if cursor = page.Next; cursor == "" {
+				break
+			}
+		}
+
+		require.Equal(t, 3, pages)
+		require.Len(t, ids, 450)
+		require.Equal(t, "s0449", ids[449])
+	})
+}
+
+func TestAnExportReadsBackAsWhatWasWritten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.kept.document.Suppressions = suppressions(1, ": - &x")
+
+		exported, err := r.service.ExportSuppressions(t.Context(), `{`+oneConnection+`}`)
+		require.NoError(t, err)
+
+		var read struct {
+			Suppressions []struct {
+				ID    string `yaml:"id"`
+				Scope string `yaml:"scope"`
+				Check string `yaml:"check"`
+				Note  string `yaml:"note"`
+			} `yaml:"suppressions"`
+		}
+		require.NoError(t, yaml.Unmarshal([]byte(exported.YAML), &read))
+		require.Len(t, read.Suppressions, 1)
+		require.Equal(t, ": - &x", read.Suppressions[0].Note)
+		require.Equal(t, "s0000", read.Suppressions[0].ID)
+		require.Equal(t, "check", read.Suppressions[0].Scope)
+	})
+}
+
+func TestListChecksSaysWhatWasNotLoadedAndTheDocuments(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.kept.damaged = true
+		r.kept.report = plugins.CheckPackReport{
+			Refusals: []plugins.CheckRefusal{{Check: "demo/body", Field: "needs", Message: "refused"}},
+			Docs:     map[string]string{"demo/widget.failed": "# Why"},
+		}
+
+		listed, err := r.service.ListChecks(t.Context(), `{`+oneConnection+`}`)
+		require.NoError(t, err)
+
+		require.True(t, listed.Unreadable)
+		require.Equal(t, "# Why", listed.Checks[0].Docs)
+		require.Len(t, listed.NotLoaded, 1)
+		require.Equal(t, "demo/body", listed.NotLoaded[0].Check)
+	})
+}

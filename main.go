@@ -32,6 +32,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -159,6 +160,13 @@ func newUICapabilityControllers(
 	metricController.SetMetricResourceReader(resourceController.ReadObservedResource)
 	metricController.SetResourceIdentityGuard(resourceController.GuardObservedReference)
 	return execController, networkerController, logsController, logsV2Controller, metricController
+}
+
+// checkPackReports reads the manager that the composition makes after the services that read it.
+type checkPackReports struct{ manager *plugin.Manager }
+
+func (r checkPackReports) CheckPackReport(pluginID string) plugin.CheckPackReport {
+	return (*r.manager).CheckPackReport(pluginID)
 }
 
 // checkWake is what a change of the findings of a connection wakes: what shows its badges, and the windows.
@@ -998,12 +1006,14 @@ func main() {
 	// Every window and socket is told that findings changed, and reads again what it shows.
 	checkEvents := checksdesktop.NewEvents(func(topic, payload string) { app.Event.Emit(topic, payload) })
 	var checkHostErr error
+	checkStore := checksettings.Open(checkDatabase)
+	checksInBackground := func() bool {
+		on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
+		return on
+	}
 	checkHost, checkHostErr = resource.NewCheckHost(resourceController, resource.CheckHostOptions{
-		Settings: checksettings.Open(checkDatabase),
-		Background: func() bool {
-			on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
-			return on
-		},
+		Settings:    checkStore,
+		Background:  checksInBackground,
 		Development: profile.Descriptor.Kind == developmentKind,
 		Clock:       checks.SystemClock(),
 		Log:         log.Named("checks"),
@@ -1018,6 +1028,7 @@ func main() {
 	}
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
 		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
+		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager},
 	})
 	if checkServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)
@@ -1356,6 +1367,15 @@ func main() {
 	if consentShowsChangeLists {
 		hubEntries = append(hubEntries, actions.ApplyHubEntry())
 	}
+	// Every change of check settings is a host action, which a person is asked about.
+	checkEntries, checkEntriesErr := hostactions.Entries(hostactions.Config{
+		Store: checkStore, Host: checkHost, Engine: checkHost.Engine(), Clock: checks.SystemClock(),
+	})
+	if checkEntriesErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkEntriesErr)
+		os.Exit(1)
+	}
+	hubEntries = append(hubEntries, checkEntries...)
 	for _, entry := range hubEntries {
 		if registerErr := hostCatalog.RegisterHub(entry); registerErr != nil {
 			fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
@@ -1424,9 +1444,10 @@ func main() {
 	// Controllers must be initialized (receive ctx + app) BEFORE the bootstrap
 	// service, because bootstrap calls pluginManager.Initialize() which triggers
 	// OnPluginStart on all controllers — they need ctx for gRPC streams.
+	actionService := actions.NewService(resourceController, authenticatedWindows, pluginManager, hostCatalog)
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
-		application.NewService(actions.NewService(resourceController, authenticatedWindows, pluginManager, hostCatalog)),
+		application.NewService(actionService),
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
 		// Wails shuts services down in reverse order. The relay and resource
 		// controller settle action observations before graph history closes,

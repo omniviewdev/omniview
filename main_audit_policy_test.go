@@ -551,7 +551,7 @@ func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
 	}
 	require.Equal(t, map[string]auditgate.Decision{
 		"Coverage": auditgate.Allow, "Explain": auditgate.Deny, "Get": auditgate.Deny, "List": auditgate.Deny,
-		"ListChecks": auditgate.Allow,
+		"ListChecks": auditgate.Allow, "Suppressions": auditgate.Deny, "ExportSuppressions": auditgate.Deny,
 	}, decisions)
 	decision, rule, matched := policy.ClassifyEvent("checks:findings")
 	require.True(t, matched, "the event must be dropped by an explicit rule")
