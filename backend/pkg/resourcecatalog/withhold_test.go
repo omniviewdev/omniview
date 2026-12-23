@@ -14,7 +14,7 @@ const canary = "CANARY-9f1c"
 
 func schemaOf(t testing.TB, document string) *Schema {
 	t.Helper()
-	schema, err := resolveDocument(t, document)
+	schema, err := resolveDocument(t, d2020, document, "")
 	if err != nil {
 		t.Fatalf("resolve: %v\n%s", err, document)
 	}
@@ -22,15 +22,18 @@ func schemaOf(t testing.TB, document string) *Schema {
 }
 
 // resolveDocument is the schema of a document, or why the catalog refuses it.
-func resolveDocument(t testing.TB, document string) (*Schema, error) {
+func resolveDocument(t testing.TB, dialect, document, root string) (*Schema, error) {
 	t.Helper()
+	if root != "" {
+		root = "#" + root
+	}
 	c := NewCatalog(DefaultPolicy())
 	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
 	e, err := s.Entry("widgets", "r0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := e.Resolve(context.Background(), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+	result, err := e.Resolve(context.Background(), bindingFor("widgets", inlineBinding(dialect, document, root)), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +190,8 @@ func TestAValueWithNoMarkIsNotCopied(t *testing.T) {
 type shape struct {
 	data []byte
 	defs []string
+	// refs is where the definitions of the dialect are.
+	refs string
 }
 
 func (s *shape) next() byte {
@@ -233,32 +238,71 @@ func (s *shape) node(depth int, marked bool) (string, resourcev2.Value) {
 		target, v := s.node(depth+1, marked)
 		name := "d" + strconv.Itoa(len(s.defs))
 		s.defs = append(s.defs, `"`+name+`":`+target)
-		return `{` + mark + `"$ref":"#/$defs/` + name + `"}`, v
+		return `{` + mark + `"$ref":"` + s.refs + name + `"}`, v
+	case 6:
+		// Members named beside a reference, which some dialects read for nothing but their marks.
+		name := "d" + strconv.Itoa(len(s.defs))
+		s.defs = append(s.defs, `"`+name+`":{"type":"object"}`)
+		member, v := s.node(depth+1, marked)
+		return `{` + mark + `"$ref":"` + s.refs + name + `","properties":{"beside":` + member + `}}`,
+			object(map[string]resourcev2.Value{"beside": v})
 	default:
 		return `{` + mark + `"title":"t"}`, leaf
 	}
 }
 
 func FuzzWithhold(f *testing.F) {
-	for _, seed := range [][]byte{{1, 0x80, 0}, {2, 0x93}, {3, 0xa0}, {4, 5, 0xb1, 0x80}, {0x81}, {5, 3, 2, 1, 0xf0}} {
+	for _, seed := range [][]byte{{1, 0x80, 0}, {2, 0x93}, {3, 0xa0}, {4, 5, 0xb1, 0x80}, {0x81}, {5, 3, 2, 1, 0xf0}, {6, 0x91}, {'&', '%', 0xe5}} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		s := &shape{data: data}
-		root, value := s.node(0, false)
-		document := `{"type":"object","properties":{"root":` + root + `},"$defs":{` + strings.Join(s.defs, ",") + `}}`
-		in := object(map[string]resourcev2.Value{"root": value})
-		schema, err := resolveDocument(t, document)
-		if err != nil {
-			// A schema past the catalog's limits gives no body at all.
-			t.Skip()
-		}
-		out, ok := Withhold(in, schema.Sensitive(context.Background()))
-		if ok && holds(out) {
-			t.Fatalf("a marked value is in the copy\n%s\n%+v", document, out)
-		}
-		if holds(in) != holds(object(map[string]resourcev2.Value{"root": value})) {
-			t.Fatal("the input was changed")
+		for _, dialect := range []string{d2020, draft07, oas30} {
+			s := &shape{data: data, refs: map[string]string{
+				d2020: "#/$defs/", draft07: "#/definitions/", oas30: "#/components/schemas/",
+			}[dialect]}
+			root, value := s.node(0, false)
+			body := `{"type":"object","properties":{"root":` + root + `}}`
+			var document, at string
+			switch dialect {
+			case oas30:
+				s.defs = append(s.defs, `"Root":`+body)
+				document, at = `{"components":{"schemas":{`+strings.Join(s.defs, ",")+`}}}`, "/components/schemas/Root"
+			default:
+				container := strings.TrimSuffix(strings.TrimPrefix(s.refs, "#/"), "/")
+				document = strings.TrimSuffix(body, "}") + `,"` + container + `":{` + strings.Join(s.defs, ",") + `}}`
+			}
+			in := object(map[string]resourcev2.Value{"root": value})
+			before := deepCopy(in)
+			schema, err := resolveDocument(t, dialect, document, at)
+			if err != nil {
+				// A schema past the catalog's limits gives no body at all.
+				continue
+			}
+			out, ok := Withhold(in, schema.Sensitive(context.Background()))
+			if ok && holds(out) {
+				t.Fatalf("a marked value is in the copy\n%s\n%+v", document, out)
+			}
+			if !reflect.DeepEqual(in, before) {
+				t.Fatalf("the input was changed\n%s", document)
+			}
 		}
 	})
+}
+
+func deepCopy(v resourcev2.Value) resourcev2.Value {
+	if v.List != nil {
+		items := make([]resourcev2.Value, len(v.List))
+		for i := range v.List {
+			items[i] = deepCopy(v.List[i])
+		}
+		v.List = items
+	}
+	if v.Map != nil {
+		members := make(map[string]resourcev2.Value, len(v.Map))
+		for name, member := range v.Map {
+			members[name] = deepCopy(member)
+		}
+		v.Map = members
+	}
+	return v
 }

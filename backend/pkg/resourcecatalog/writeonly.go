@@ -81,12 +81,21 @@ func (s WriteOnlyStep) takes(key string, item bool) bool {
 // be listed: a reference that leaves the document, a type that holds itself and a write-only value, a mark in a
 // document that uses a keyword the host does not model, and a listing past its bounds.
 func (s *Schema) WriteOnly(ctx context.Context) WriteOnly {
-	return s.places(ctx, s.Document.marksWriteOnly, func(node *Node) bool { return node.WriteOnly })
+	return s.places(ctx, s.Document.marksWriteOnly, func(node *Node) bool { return node.WriteOnly }, nil)
+}
+
+// walkedAt is a node walked at one position of a record.
+type walkedAt struct {
+	id       NodeID
+	position int
 }
 
 // places lists the places of a record at which schema has a node that marks. present says that some part of the document
 // carries such a mark, whether or not it is read as a schema. A node that marks is sensitive: see Node.sensitive.
-func (s *Schema) places(ctx context.Context, present bool, marks func(*Node) bool) WriteOnly {
+//
+// With expanded, a node that references and compositions name many times at one position is walked there once. Without,
+// each naming is a visit, which is what WriteOnly counts against its bound.
+func (s *Schema) places(ctx context.Context, present bool, marks func(*Node) bool, expanded map[walkedAt]bool) WriteOnly {
 	everything := WriteOnly{Everything: true, Paths: nil}
 	// What a reference leads to outside the document was never read.
 	if s.Document.refsElsewhere {
@@ -100,9 +109,9 @@ func (s *Schema) places(ctx context.Context, present bool, marks func(*Node) boo
 	}
 	walk := writeOnlyWalk{
 		ctx: ctx, doc: s.Document, marks: marks, above: map[NodeID]int{}, listed: map[string]bool{},
-		paths: nil, visits: 0, excepted: 0,
+		paths: nil, visits: 0, excepted: 0, expanded: expanded, positions: 0,
 	}
-	if !walk.node(s.Root, nil) {
+	if !walk.node(s.Root, nil, 0) {
 		return everything
 	}
 	return WriteOnly{Everything: false, Paths: walk.paths}
@@ -120,16 +129,25 @@ type writeOnlyWalk struct {
 	visits int
 	// excepted counts the bytes of excepted names of the paths listed and offered.
 	excepted int
+	// expanded, when not nil, holds what was walked already. positions numbers the positions that steps lead to.
+	expanded  map[walkedAt]bool
+	positions int
 }
 
 // node lists the places at and beneath path that the node marks. It says false when they cannot all be listed.
-func (w *writeOnlyWalk) node(id NodeID, path []WriteOnlyStep) bool {
+func (w *writeOnlyWalk) node(id NodeID, path []WriteOnlyStep, position int) bool {
 	if id == 0 || !w.doc.Nodes[id].sensitiveWithin {
 		return true
 	}
 	if at, again := w.above[id]; again {
 		// The same schema at the same place says nothing new; further down, it repeats without end.
 		return at == len(path)
+	}
+	if w.expanded != nil {
+		if w.expanded[walkedAt{id: id, position: position}] {
+			return true
+		}
+		w.expanded[walkedAt{id: id, position: position}] = true
 	}
 	w.visits++
 	if w.visits > maxWriteOnlyVisits || w.ctx.Err() != nil {
@@ -143,7 +161,7 @@ func (w *writeOnlyWalk) node(id NodeID, path []WriteOnlyStep) bool {
 	defer delete(w.above, id)
 	for _, branches := range [][]NodeID{{node.Ref}, node.AllOf, node.AnyOf, node.OneOf} {
 		for _, branch := range branches {
-			if !w.node(branch, path) {
+			if !w.node(branch, path, position) {
 				return false
 			}
 		}
@@ -193,7 +211,8 @@ func (w *writeOnlyWalk) step(id NodeID, path []WriteOnlyStep, step WriteOnlyStep
 	if len(path) == maxWriteOnlyDepth {
 		return false
 	}
-	return w.node(id, append(slices.Clip(path), step))
+	w.positions++
+	return w.node(id, append(slices.Clip(path), step), w.positions)
 }
 
 func (w *writeOnlyWalk) list(path []WriteOnlyStep) bool {
