@@ -501,7 +501,7 @@ func TestThePortHearsOfAWithdrawnTypeOnceItsReadsAreGone(t *testing.T) {
 // A window over the most that a binding may look back is a setting that the engine does not take: it is never asked for,
 // and never counted against the check.
 func TestAWindowThatIsTooLongIsNotTakenFromTheSettings(t *testing.T) {
-	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+	inBoundBubble(t, func(t *testing.T, r *rig, _ *memports.Bindings) {
 		windowed := windowedCheck()
 		tooLong := map[string]json.RawMessage{"window": []byte(`"2h"`)}
 		r.settings.SetParams(connB().ID, windowed.ID, tooLong)
