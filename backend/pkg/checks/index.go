@@ -142,11 +142,11 @@ func newTypeState(typ string) *typeState {
 type connState struct {
 	conn Connection
 	// mu guards what follows. It is held only to read or change it.
-	mu       sync.Mutex
-	runs     map[string]*checkRun
-	byType   map[string][]*checkRun
-	types    map[string]*typeState
-	patterns []string
+	mu     sync.Mutex
+	runs   map[string]*checkRun
+	byType map[string][]*checkRun
+	types  map[string]*typeState
+	wants  []Want
 	// epoch counts the times a run was made or asked to judge every object again.
 	epoch uint32
 	feed  *feed

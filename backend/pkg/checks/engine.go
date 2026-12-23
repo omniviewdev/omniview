@@ -43,9 +43,12 @@ type Options struct {
 	// Turn is the most evaluations that a worker makes before it gives its place to another pass. Zero means DefaultTurn. A
 	// check with Each is evaluated once for each part of a subject, and each part counts.
 	Turn int
-	// PluginFindings is how many findings, live and resolved, the checks of one plugin may hold on one connection. Zero means
+	// PluginFindings is how many live findings the checks of one plugin may hold on one connection. Zero means
 	// MaxPluginFindings.
 	PluginFindings int
+	// MinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step is judged
+	// at this one, and still reads now rounded to its own. Zero means no floor beyond what the check format sets.
+	MinClockStep time.Duration
 	// DropResolved says the engine keeps no resolved finding: the sink hears that a finding resolved, and the store forgets
 	// it at once, so that it never holds more than the live findings. A host that only counts the findings that are open has
 	// no use for the history that Retention keeps. Without it a resolved finding is kept for Retention.
@@ -74,7 +77,9 @@ type Engine struct {
 	store  *Store
 	sched  *scheduler
 	turn   int
-	seeds  seeds
+	// minStep is Options.MinClockStep.
+	minStep time.Duration
+	seeds   seeds
 	// evaluations counts the evaluations of a check on a subject, and prefiltered the ones that an anchor of the check decided
 	// without a run of CEL.
 	evaluations atomic.Uint64
@@ -124,6 +129,7 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	if workers <= 0 {
 		workers = min(MaxWorkers, max(1, runtime.GOMAXPROCS(0)/coresPerWorker))
 	}
+	e.minStep = options.MinClockStep
 	e.turn = options.Turn
 	if e.turn <= 0 {
 		e.turn = DefaultTurn
@@ -725,7 +731,7 @@ type plan struct {
 	retired  []*checkRun
 	withdraw []string
 	scan     []*checkRun
-	patterns []string
+	wants    []Want
 }
 
 // reconcile brings a connection to what the settings and the loaded packs say. reconcileMu is held. The error is the one
@@ -741,7 +747,7 @@ func (e *Engine) reconcile(c *connState) error {
 	if suppressionsErr == nil {
 		e.suppress(c, suppressions)
 	}
-	err := e.observe(c, pl.patterns)
+	err := e.observe(c, pl.wants)
 	e.dropTypes(c)
 	for _, run := range pl.scan {
 		for _, ts := range known {
@@ -858,13 +864,14 @@ func (e *Engine) install(c *connState, desired map[string]*checkRun) plan {
 			pl.withdraw = append(pl.withdraw, id)
 		}
 	}
-	patterns := make(map[string]struct{})
+	patterns := make(map[string]bool)
 	for _, id := range slices.Sorted(maps.Keys(desired)) {
 		next := desired[id]
 		if c.runs[id] != next {
 			pl.scan = append(pl.scan, next)
 		}
-		patterns[next.c.Data().Target.Type] = struct{}{}
+		pattern := next.c.Data().Target.Type
+		patterns[pattern] = patterns[pattern] || next.c.NeedsBody()
 	}
 	if len(pl.scan) > 0 {
 		c.epoch++
@@ -872,7 +879,9 @@ func (e *Engine) install(c *connState, desired map[string]*checkRun) plan {
 			run.since.Store(c.epoch)
 		}
 	}
-	pl.patterns = slices.Sorted(maps.Keys(patterns))
+	for _, pattern := range slices.Sorted(maps.Keys(patterns)) {
+		pl.wants = append(pl.wants, Want{Type: pattern, Body: patterns[pattern]})
+	}
 	c.runs = desired
 	c.byType = make(map[string][]*checkRun)
 	return pl
@@ -917,29 +926,29 @@ func (e *Engine) refreshExpiry() {
 	e.armLocked()
 }
 
-// observe asks the adapter for the types the checks of the connection target, if they are not the ones it observes. The new
+// observe asks the adapter for what the checks of the connection read, if it is not what it observes. The new
 // observation starts before the old one stops, so that what the two share is not listed again for nothing.
-func (e *Engine) observe(c *connState, patterns []string) error {
+func (e *Engine) observe(c *connState, wants []Want) error {
 	c.mu.Lock()
-	same := slices.Equal(c.patterns, patterns)
+	same := slices.Equal(c.wants, wants)
 	c.mu.Unlock()
 	if same {
 		return nil
 	}
 	var next *feed
 	var stop func()
-	if len(patterns) > 0 {
+	if len(wants) > 0 {
 		next = &feed{e: e, c: c, live: atomic.Bool{}}
 		next.live.Store(true)
 		var err error
-		if stop, err = e.ports.Inputs.Observe(e.ctx, c.conn, patterns, next); err != nil {
+		if stop, err = e.ports.Inputs.Observe(e.ctx, c.conn, wants, next); err != nil {
 			next.live.Store(false)
 			return err
 		}
 	}
 	c.mu.Lock()
 	previous, previousStop := c.feed, c.stop
-	c.feed, c.stop, c.patterns = next, stop, patterns
+	c.feed, c.stop, c.wants = next, stop, wants
 	c.mu.Unlock()
 	if previous != nil {
 		previous.live.Store(false)
@@ -1080,6 +1089,16 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun) {
 	p.finish()
 }
 
+// cadenceOf is how often a check is judged again for the sake of its clock: its step, but no more often than the floor
+// of the engine. It is zero for a check that reads no clock.
+func (e *Engine) cadenceOf(c *eval.Check) time.Duration {
+	step := c.ClockStep()
+	if step <= 0 {
+		return 0
+	}
+	return max(step, e.minStep)
+}
+
 // rebuildCadences makes the cadences the distinct steps of the clock checks that run. A step that is new starts at the
 // current one. e.mu is held.
 func (e *Engine) rebuildCadences(now time.Time) {
@@ -1087,7 +1106,7 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	for _, c := range e.conns {
 		c.mu.Lock()
 		for _, run := range c.runs {
-			if step := run.c.ClockStep(); step > 0 {
+			if step := e.cadenceOf(run.c); step > 0 {
 				steps[step] = struct{}{}
 			}
 		}
@@ -1183,7 +1202,7 @@ func (e *Engine) tick(step time.Duration) {
 		for _, ts := range c.typeStates() {
 			var ids []string
 			for _, run := range c.runsFor(ts.typ) {
-				if run.c.ClockStep() == step && !run.quarantined.Load() {
+				if e.cadenceOf(run.c) == step && !run.quarantined.Load() {
 					ids = append(ids, run.fc.ID)
 				}
 			}

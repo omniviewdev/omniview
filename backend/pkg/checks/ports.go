@@ -35,17 +35,25 @@ type Connection struct {
 	Provider string
 }
 
+// Want is one set of objects that the checks of a connection read.
+type Want struct {
+	// Type is an exact type, "<prefix>/*" or "*", the grammar of the Target of a check.
+	Type string
+	// Body says a check that runs on the types reads their bodies, so the adapter keeps them.
+	Body bool
+}
+
 // Inputs is where the objects come from. The adapter holds the objects, their facts and their bodies, and lends them to
 // the engine: the engine reads what it is lent while the call that lent it runs and keeps none of it. It keeps, for
 // each object, a digest of its key, its Version and a digest of its BodyRevision, and nothing else.
 type Inputs interface {
-	// Observe starts feeding sink with the objects of the connection whose type matches one of types, and returns the
-	// function that stops it. A type is an exact type, "<prefix>/*" or "*", the grammar of the Target of a check. It
-	// is called again with another set of types when the checks that are on change, and the engine stops the earlier
-	// observation once the new one has started, so an adapter may keep what the two share. The adapter feeds the sink
-	// first with a Snapshot of each type, then with what changes. After stop returns the adapter calls the sink no
-	// more.
-	Observe(ctx context.Context, connection Connection, types []string, sink InputSink) (stop func(), err error)
+	// Observe starts feeding sink with the objects of the connection whose type matches one of wants, which are sorted
+	// by Type and name no type twice, and returns the function that stops it. It is called again with another set when
+	// the checks that are on change what they read, the types or whether they read bodies, and the engine stops the
+	// earlier observation once the new one has started, so an adapter may keep what the two share. The adapter feeds
+	// the sink first with a Snapshot of each type, then with what changes. After stop returns the adapter calls the
+	// sink no more.
+	Observe(ctx context.Context, connection Connection, wants []Want, sink InputSink) (stop func(), err error)
 	// Subjects calls visit with the objects of one type of the connection as they are now, in batches that it picks, and
 	// stops when visit returns false. A batch, and what its subjects refer to, is the adapter's and must not change
 	// until visit returns. The engine asks when it judges the objects again for a reason that is not a change of the

@@ -72,9 +72,17 @@ func (s *feedTestSink) want(t *testing.T, expected ...string) {
 	}
 }
 
+func feedWants(types ...string) []checks.Want {
+	wants := make([]checks.Want, len(types))
+	for i, typ := range types {
+		wants[i] = checks.Want{Type: typ, Body: false}
+	}
+	return wants
+}
+
 func observeFeedTest(t *testing.T, f *graphCheckFeed, c checks.Connection, types []string, sink checks.InputSink) func() {
 	t.Helper()
-	stop, err := f.Observe(t.Context(), c, types, sink)
+	stop, err := f.Observe(t.Context(), c, feedWants(types...), sink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +186,7 @@ func TestGraphCheckFeedOrdersReplayBeforeChanges(t *testing.T) {
 	}}
 	registered := make(chan error, 1)
 	go func() {
-		stop, err := f.Observe(t.Context(), c, []string{feedTestType}, next)
+		stop, err := f.Observe(t.Context(), c, feedWants(feedTestType), next)
 		if err == nil {
 			t.Cleanup(stop)
 		}
@@ -215,7 +223,7 @@ func TestGraphCheckFeedCancellationAndStop(t *testing.T) {
 		close(entered)
 		<-release
 	}}
-	stop, err := f.Observe(ctx, c, []string{"*"}, sink)
+	stop, err := f.Observe(ctx, c, feedWants("*"), sink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +245,7 @@ func TestGraphCheckFeedCancellationAndStop(t *testing.T) {
 	f.upsert(c, feedTestType, []checks.Subject{feedTestSubject(c, "a", 2)})
 	f.reset(c, feedTestType)
 	f.snapshot(c, feedTestType, nil)
-	if _, observeErr := f.Observe(ctx, c, []string{"*"}, sink); !errors.Is(observeErr, context.Canceled) {
+	if _, observeErr := f.Observe(ctx, c, feedWants("*"), sink); !errors.Is(observeErr, context.Canceled) {
 		t.Fatalf("canceled Observe = %v", observeErr)
 	}
 	if f.wants(c, feedTestType) {

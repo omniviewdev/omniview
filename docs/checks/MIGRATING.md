@@ -42,6 +42,13 @@ What a pack file may say changed in two ways.
 - A check that declares a binding (`bind`) is refused at load with `unsupported binding kind <kind>`, whether or not an expression names it. Before, the engine loaded it and ignored the declaration.
 - `check.DecodePack` holds every member to the shape of the format. It refuses a param that is null, a binding that does not declare exactly one kind, a count that is written with a fraction and a `rollback.none` written as `yes`, `on`, `off` or `n` (write `true` or `false`), which the typed YAML decoder took. Its refusals name a line and a path of the format, and never a name or a value from the file.
 
+## The engine's observation and budgets (C3)
+
+| Before | Now |
+| --- | --- |
+| `Inputs.Observe(ctx, connection, types []string, sink)` | `Inputs.Observe(ctx, connection, wants []Want, sink)`: each want is a type pattern and whether a check on it reads bodies |
+| The budget of a plugin counts live and resolved findings | It counts live findings. Resolved ones have their own bound, `MaxResolved` of a connection, and keep no evidence |
+
 ## The host engine runs the SDK's evaluator (C1)
 
 The engine compiles and runs checks with `plugin-sdk/pkg/check/eval`, the code the SDK's check harness runs. `backend/pkg/checks` keeps the scheduler, the findings store and the ports.

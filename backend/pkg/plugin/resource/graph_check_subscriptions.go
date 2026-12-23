@@ -93,12 +93,17 @@ func (f *graphCheckFeed) wants(connection checks.Connection, typ string) bool {
 // then changes only reach the previous observers and the new one gets their
 // result in its initial Snapshot. Types first listed after registration already
 // include the new observer, even while another type is replaying.
-func (f *graphCheckFeed) Observe(ctx context.Context, connection checks.Connection, types []string, sink checks.InputSink) (func(), error) {
+func (f *graphCheckFeed) Observe(ctx context.Context, connection checks.Connection, wants []checks.Want, sink checks.InputSink) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	s := new(graphCheckSubscription)
-	s.ctx, s.patterns, s.sink = ctx, slices.Clone(types), sink
+	// The graph has no bodies to lend: a check that wants one finds none on its subjects.
+	patterns := make([]string, len(wants))
+	for i := range wants {
+		patterns[i] = wants[i].Type
+	}
+	s.ctx, s.patterns, s.sink = ctx, patterns, sink
 	f.mu.Lock()
 	t := f.connections[connection]
 	if t == nil {
