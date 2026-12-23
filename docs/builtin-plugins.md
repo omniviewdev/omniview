@@ -31,6 +31,23 @@ The current implementation covers infrastructure phases 1–4. The production ca
 9. Do not use Go shared-object plugins, reflection-based factories, global self-registration through `init`, hidden host imports, or a parallel internal SDK.
 10. In-process code shares host memory and crash fate. Subprocess execution is crash isolation, not an operating-system permission sandbox.
 
+## Credentials of a built-in
+
+Who can be bound a credential:
+
+| Who | How it declares slots | What a slot is bound for | How it reads the secret |
+|---|---|---|---|
+| A plugin process | The `credential` capability: its bind | A resource connection | The host attaches the credential to the running connection |
+| A built-in | `CatalogEntry.Credentials` in Go | An id of its own, such as a datasource | Its `CredentialPort`, at each request |
+
+A person binds both through the same credential service, and is asked for the same grant. For a built-in:
+
+- It declares slots that accept the SDK's canonical types. It has no types or issuers of its own, and neither the `resource` nor the `credential` capability.
+- It gets the port from its backend factory, one for each activation. The port answers nothing once that activation has ended, and no plugin process or frontend module can reach it.
+- It keeps no secret. An unbinding, a removed grant and a deleted credential take effect at the next request, with no restart.
+- It calls `Forget` when it removes a datasource, so that a later one of the same id starts with no binding. A disabled built-in keeps its bindings.
+- It reports no destination for a request, so a slot has no origin pin: a bound secret goes wherever the datasource that a person approved sends it. A lease that its issuer restricts to an audience is refused.
+
 ## Starting seams and constraints
 
 - `backend/pkg/plugin/types/backend.go`: shared backend and capability detection contracts.
