@@ -2,11 +2,15 @@ package graphquery
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 )
 
 // What can link to a type: the types that declare what a rule joins to it, or a relationship with it, told as a list, as not known yet, or as a type that is not there.
@@ -112,4 +116,98 @@ func TestTheListOfLinkedTypesIsBounded(t *testing.T) {
 	got := linkableTypes(many, canLinkRules(), "acme", "one", "widgets")
 	assert.Len(t, got.Types, MaxCountTypes)
 	assert.True(t, got.Truncated)
+}
+
+// Two types of one plugin that hold a kind do not hold one value of it: an identity is one resource's. The type itself, listed by another connection, and another plugin's type that holds the kind, may.
+func TestTwoTypesOfOnePluginAreNotOfferedForAValueTheyBothHold(t *testing.T) {
+	declared := []ConnectionDeclarations{
+		{Plugin: "acme", Connection: "one", Planned: true, Types: []TypeDeclaration{typeOf("buckets", []string{"serial"}, nil), typeOf("roles", []string{"serial"}, nil)}},
+		{Plugin: "globex", Connection: "one", Planned: true, Types: []TypeDeclaration{typeOf("mirrors", []string{"serial"}, nil)}},
+	}
+
+	got := linkableTypes(declared, canLinkRules(), "acme", "one", "buckets")
+
+	assert.Equal(t, []string{"acme/buckets", "globex/mirrors"}, canLinkNames(got.Types))
+}
+
+func TestATypeThatASureAndAProbableRuleBothJoinIsNotWeak(t *testing.T) {
+	declared := []ConnectionDeclarations{
+		{Plugin: "acme", Connection: "one", Planned: true, Types: []TypeDeclaration{typeOf("lamps", []string{"host", "port", "serial"}, nil)}},
+		{Plugin: "globex", Connection: "one", Planned: true, Types: []TypeDeclaration{typeOf("bulbs", []string{"host", "port", "serial"}, nil)}},
+	}
+	for _, rules := range [][]graphhistory.KeyLinkRule{canLinkRules(), reversed(canLinkRules())} {
+		got := linkableTypes(declared, rules, "acme", "one", "lamps")
+
+		assert.Contains(t, got.Types, LinkedType{PluginID: "globex", Type: "bulbs", Weak: false})
+	}
+}
+
+func reversed(rules []graphhistory.KeyLinkRule) []graphhistory.KeyLinkRule {
+	slices.Reverse(rules)
+	return rules
+}
+
+// Every link that the captured catalogs of the Kubernetes and AWS plugins make is between types that are offered for one another.
+func TestEveryLinkOfTheCapturedCatalogsIsBetweenTypesThatAreOffered(t *testing.T) {
+	var rules []graphhistory.KeyLinkRule
+	readEstateFile(t, "rules.json", &rules)
+	var aws struct {
+		Types []struct {
+			Type string          `json:"type"`
+			Keys []link.KeyField `json:"keys"`
+		} `json:"types"`
+	}
+	readEstateFile(t, "aws/catalog.json", &aws)
+	var kubernetes struct {
+		Types map[string][]link.KeyField `json:"types"`
+	}
+	readEstateFile(t, "kubernetes/keys.json", &kubernetes)
+	declares := func(typ string, keys []link.KeyField) TypeDeclaration {
+		one := TypeDeclaration{Type: typ, Holds: nil, Refers: nil, Targets: nil}
+		for _, field := range keys {
+			if field.Relationship == "" {
+				one.Holds = append(one.Holds, field.Kind)
+			} else {
+				one.Refers = append(one.Refers, TypeReference{Kind: field.Kind, Relationship: field.Relationship})
+			}
+		}
+		return one
+	}
+	declared := []ConnectionDeclarations{
+		{Plugin: "aws", Connection: "one", Planned: true, Types: nil}, {Plugin: "kubernetes", Connection: "one", Planned: true, Types: nil},
+	}
+	for _, typ := range aws.Types {
+		declared[0].Types = append(declared[0].Types, declares(typ.Type, typ.Keys))
+	}
+	for typ, keys := range kubernetes.Types {
+		declared[1].Types = append(declared[1].Types, declares(typ, keys))
+	}
+	// An end of a link is `plugin/type/name`, and a type and a name may each hold a slash.
+	endOf := func(id string) (string, string) {
+		plugin, rest, _ := strings.Cut(id, "/")
+		found := ""
+		for _, one := range declared {
+			for _, typ := range one.Types {
+				if one.Plugin == plugin && strings.HasPrefix(rest, typ.Type+"/") && len(typ.Type) > len(found) {
+					found = typ.Type
+				}
+			}
+		}
+		require.NotEmpty(t, found, id)
+		return plugin, found
+	}
+	var captured struct {
+		Links []struct{ From, To, Strength string } `json:"links"`
+	}
+	readEstateFile(t, "links.json", &captured)
+	require.NotEmpty(t, captured.Links)
+
+	for _, made := range captured.Links {
+		fromPlugin, from := endOf(made.From)
+		toPlugin, to := endOf(made.To)
+		offered := linkableTypes(declared, rules, fromPlugin, "one", from)
+		assert.Contains(t, canLinkNames(offered.Types), toPlugin+"/"+to, "%s to %s", made.From, made.To)
+		back := linkableTypes(declared, rules, toPlugin, "one", to)
+		assert.Contains(t, canLinkNames(back.Types), fromPlugin+"/"+from, "%s to %s, read from its far end", made.From, made.To)
+	}
 }

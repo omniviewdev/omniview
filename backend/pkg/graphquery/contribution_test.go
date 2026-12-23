@@ -628,3 +628,21 @@ func TestARowThatAStrongAndAWeakRuleJoinNamesTheStrongOne(t *testing.T) {
 	assert.Equal(t, "uses-arn", got.Asks[0].Edges[0].Via.Rule)
 	assert.Equal(t, "strong", got.Asks[0].Edges[0].Via.Strength)
 }
+
+// A contribution is joined by the rules of the subject's connection and of the contributor's own: the subject refers to a value and the contributor's resource holds it, and a rule that needs what both declare
+// makes the link only when neither connection is left out of what the rules are asked of.
+func TestAContributionIsJoinedByTheRulesOfTheSubjectsConnectionAndTheContributorsOwn(t *testing.T) {
+	w := shared(t, 1, 0, false)
+	of := func(id string) access.Key {
+		r := w.byID(id)
+		return access.Key{Plugin: r.Plugin, Connection: w.connectionOf(r)}
+	}
+	source, ok := w.hub.links.(*worldSource)
+	require.True(t, ok)
+	source.needs = map[string][]access.Key{"uses-arn": {of("kubernetes/ingresses/web"), of("aws/certificates/z000")}}
+
+	got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
+
+	assert.Equal(t, LinkedYes, got.Asks[0].Linked)
+	assert.Equal(t, []string{"z000"}, namesIn(got.Asks[0]))
+}
