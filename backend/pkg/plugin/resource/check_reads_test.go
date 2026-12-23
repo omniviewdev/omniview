@@ -246,6 +246,123 @@ func TestAFactThatTheObjectDoesNotHaveIsNoSecret(t *testing.T) {
 	assert.False(t, secret)
 }
 
+// An object is a name with its value when it is small or a value of it is read. The fields of an ordinary object that
+// lie beside the name of a secret store are no secret.
+func TestAnOrdinaryFieldBesideTheNameOfASecretStoreIsOffered(t *testing.T) {
+	word := bodyText
+	workload := func(member, name string, with map[string]resourcev2.Value) map[string]resourcev2.Value {
+		object := map[string]resourcev2.Value{member: word(name), "replicas": word("3"), "paused": word("no")}
+		for name, value := range with {
+			object[name] = value
+		}
+		return specBody(map[string]resourcev2.Value{"workload": members(object)})
+	}
+	for name, of := range map[string]readObject{
+		"the replicas of a workload with a service account": {
+			fix: fixOf("self.body.spec.workload.replicas"), body: workload("serviceAccountName", "vault-secrets", map[string]resourcev2.Value{"selector": word("web")}),
+		},
+		"the replicas of a workload with a service": {
+			fix:  fixOf("self.body.spec.workload.replicas"),
+			body: workload("serviceName", "credential-store", map[string]resourcev2.Value{"selector": word("web")}),
+		},
+		"the image of a container": {
+			fix: fixOf("self.body.spec.containers[0].image"),
+			body: specBody(map[string]resourcev2.Value{"containers": items(members(map[string]resourcev2.Value{
+				"name": word("external-secrets"), "image": word("registry.example.test/operator:1"),
+				"ports": items(), "resources": members(nil),
+			}))}),
+		},
+		"an argument that names a file": {
+			fix:  fixOf("self.body.spec.args[1]"),
+			body: specBody(map[string]resourcev2.Value{"args": items(word("--password-file=/etc/x"), word("--verbose"))}),
+		},
+		"a path in a list": {
+			fix:  fixOf("self.body.spec.mounts[1]"),
+			body: specBody(map[string]resourcev2.Value{"mounts": items(word("/var/run/secrets"), word("/data"))}),
+		},
+		"a label beside the name label of the object": {
+			id: "auth-token-service", fix: fixOf("self.body.metadata.labels.team"),
+			body: map[string]resourcev2.Value{
+				"spec": specBody(nil)["spec"],
+				"metadata": members(map[string]resourcev2.Value{
+					"name": word("auth-token-service"), "labels": members(map[string]resourcev2.Value{
+						"app.kubernetes.io/name": word("auth-token-service"), "team": word("web"),
+						"tier": word("back"), "env": word("test"),
+					}),
+				}),
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			call := boundOn(t, of)
+
+			assert.Empty(t, call.Reason)
+			assert.NotEmpty(t, call.Params)
+		})
+	}
+}
+
+// bodyReading says whether the path of a body may read a secret.
+func bodyReading(body resourcev2.Value, paths ...[]string) bool {
+	secret, _ := mayReadSecret(eval.ParamReads{Known: true, Body: paths}, nil,
+		func() (resourcev2.Value, error) { return body, nil }, nil)
+	return secret
+}
+
+func TestAValueOfALargeObjectStandsBesideItsName(t *testing.T) {
+	for _, member := range []string{"value", "valueFrom", "data", "content", "default", "current", "text", "string", "literal", "secret", "stringData"} {
+		body := members(map[string]resourcev2.Value{"entry": members(map[string]resourcev2.Value{
+			"name": bodyText("DB_PASSWORD"), member: bodyText(readCanary), "a": bodyText("1"), "b": bodyText("2"),
+		})})
+
+		assert.True(t, bodyReading(body, []string{"entry", member}), member)
+		assert.False(t, bodyReading(body, []string{"entry", "a"}), member)
+		assert.True(t, bodyReading(body, []string{"entry"}), "%s read whole", member)
+	}
+}
+
+// Every rule that withholds has a case that only it decides.
+func TestEachRuleWithholdsOnItsOwn(t *testing.T) {
+	read := func(value resourcev2.Value) bool {
+		return bodyReading(members(map[string]resourcev2.Value{"at": value}), []string{"at"})
+	}
+	for name, value := range map[string]resourcev2.Value{
+		"bytes":                   {Kind: "bytes", String: "AAAA"},
+		"the mark of redaction":   bodyText("see " + devdiag.Placeholder),
+		"the mark of the catalog": bodyText(resourcecatalog.Withheld),
+		"a member ending in type": members(map[string]resourcev2.Value{"DbType": bodyText("password"), "of": bodyText("x")}),
+		"a list read whole":       items(bodyText("--password"), bodyText("x")),
+	} {
+		assert.True(t, read(value), name)
+	}
+	secret, _ := mayReadSecret(eval.ParamReads{Known: true, Facts: []string{"password"}}, nil, nil, nil)
+	assert.True(t, secret, "a secret fact name")
+	secret, _ = mayReadSecret(eval.ParamReads{Known: true, Body: [][]string{{"at"}}}, nil,
+		func() (resourcev2.Value, error) { return resourcev2.Value{}, errors.New("unread") }, nil)
+	assert.True(t, secret, "a body that cannot be read")
+}
+
+func TestASubjectWithoutABodyHasNoFixThatReadsIt(t *testing.T) {
+	var subject checks.Subject
+	var offer checks.Judged
+	offer.Calls = []eval.FixCall{{ID: "repair", Reads: eval.ParamReads{Known: true, Body: [][]string{{"spec"}}}}}
+
+	calls := clearedCalls(t.Context(), subject, offer)
+
+	assert.Equal(t, check.ReasonForbidden, calls[0].Reason)
+}
+
+// The bytes of the strings that are read are bounded, however many paths read them.
+func TestTheBytesThatTheWalkReadsAreBounded(t *testing.T) {
+	body := func(size int) resourcev2.Value {
+		return members(map[string]resourcev2.Value{"a": bodyText(strings.Repeat(".", size))})
+	}
+
+	assert.False(t, bodyReading(body(maxReadBytes), []string{"a"}))
+	assert.True(t, bodyReading(body(maxReadBytes+1), []string{"a"}))
+	assert.True(t, bodyReading(body(maxReadBytes/2+1), []string{"a"}, []string{"a"}))
+}
+
 func TestAFixIsBoundOnlyWhenNothingItReadsMayBeASecret(t *testing.T) {
 	canary := bodyText(readCanary)
 	pair := func(name, value string) resourcev2.Value {
