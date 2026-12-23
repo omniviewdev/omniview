@@ -117,7 +117,8 @@ export class ConnectionProfile {
 
     /**
      * SignInAgain says that a sign-in was saved for this connection under an id it had before, and was not carried to it:
-     * the plugin's configuration of it is not what it was saved for. A person enters it again.
+     * the plugin's configuration of it is not what it was saved for. A person enters it again. A screen that asks for it
+     * shows first where the connection goes, which may not be where the old sign-in went.
      */
     "signInAgain"?: boolean;
 

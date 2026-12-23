@@ -206,15 +206,19 @@ func sameTarget(saved, listed map[string]any) bool {
 	return true
 }
 
-// agrees says that no key which both the saved data and the listed data have differs. A plugin update that only adds to
-// what it says of a connection keeps agreeing with what was saved for it.
+// agrees says that no key which both the saved data and the listed data have differs, and that listed data which says
+// anything shares a key with the saved data. A plugin update that only adds to what it says of a connection keeps
+// agreeing with what was saved for it.
 func agrees(saved, listed map[string]any) bool {
+	shared := false
 	for key, value := range listed {
-		if held, ok := saved[key]; ok && !sameValue(value, held) {
+		held, ok := saved[key]
+		if ok && !sameValue(value, held) {
 			return false
 		}
+		shared = shared || ok
 	}
-	return true
+	return shared || len(listed) == 0
 }
 
 // sameValue compares a listed value with a saved one by what each encodes to: a saved value was read from a file and
@@ -229,8 +233,7 @@ func sameValue(listed, saved any) bool {
 // now, whatever was read of the list since. The caller of an apply holds profilesMu.
 type laidSource struct {
 	connectionProfileSource
-	c        *controller
-	pluginID string
+	process *pluginState
 }
 
 func (s laidSource) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
@@ -239,13 +242,10 @@ func (s laidSource) ApplyConnectionOverlay(ctx context.Context, overlay resource
 	err := s.connectionProfileSource.ApplyConnectionOverlay(ctx, overlay)
 	if err != nil {
 		// What the source holds now is not known.
-		delete(s.c.laidOverlays, s.pluginID)
+		s.process.laid = nil
 		return err
 	}
-	if s.c.laidOverlays == nil {
-		s.c.laidOverlays = make(map[string]resourcev2.ConnectionOverlay)
-	}
-	s.c.laidOverlays[s.pluginID] = asked
+	s.process.laid = &asked
 	return nil
 }
 
@@ -292,16 +292,12 @@ func (c *controller) followWatchedClaims(
 	}
 	for range maxJudgements {
 		now := claimsOfFormerIDs(judged.native, true).resolve(state).state
-		if reflect.DeepEqual(now.overlay(), c.laidOverlays[pluginID]) {
+		if generation.laid != nil && reflect.DeepEqual(now.overlay(), *generation.laid) {
 			return judged, nil
 		}
-		more, layErr := c.layOverList(ctx, pluginID, generation, &judged, now)
-		if layErr != nil {
+		if layErr := c.layOverList(ctx, pluginID, generation, &judged, now); layErr != nil {
 			judged.release()
 			return judgedConnections{native: nil, listed: nil, releases: nil}, layErr
-		}
-		if !more {
-			return judged, nil
 		}
 	}
 	judged.release()
@@ -309,34 +305,65 @@ func (c *controller) followWatchedClaims(
 		resourcev2.NewError("RESET_REQUIRED", "The connections changed while their saved settings were applied.")
 }
 
-// layOverList applies the state now to the plugin's list and reads both lists again. It reports whether what the plugin
-// lists itself could be read, and so is to be judged once more.
+// sameOwnConnections says that two reads of what a plugin lists itself say the same of what the host judges: the
+// connections, what each was called before and where each goes. The order a plugin lists them in is its own.
+func sameOwnConnections(a, b []types.Connection) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	byID := make(map[string]types.Connection, len(a))
+	for _, connection := range a {
+		byID[connection.ID] = connection
+	}
+	for _, connection := range b {
+		other, listed := byID[connection.ID]
+		if !listed || !slices.Equal(other.FormerIDs, connection.FormerIDs) || !reflect.DeepEqual(other.Data, connection.Data) {
+			return false
+		}
+	}
+	return true
+}
+
+// changedWhileRead is the failure of a list that the plugin changed while the host read it: the next change is judged.
+func changedWhileRead() error {
+	return resourcev2.NewError("RESET_REQUIRED", "The connections changed while they were read.")
+}
+
+// layOverList applies the state now to the plugin's list and reads it again, between two reads of what the plugin lists
+// itself. Where those cannot be read, or differ, what it lists now was judged by nobody: that fails, and what is
+// published stays.
 func (c *controller) layOverList(
 	ctx context.Context, pluginID string, generation *pluginState, judged *judgedConnections, now desiredConnectionState,
-) (bool, error) {
+) error {
 	source, _, err := c.connectionProfileSource(ctx, pluginID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	routes, retire := profileConnectionChanges(judged.listed, judged.native, now)
 	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if release != nil {
 		judged.releases = append(judged.releases, release)
 	}
 	if err = source.ApplyConnectionOverlay(ctx, now.overlay()); err != nil {
-		return false, err
+		return err
+	}
+	before, err := source.NativeConnections(ctx)
+	if err != nil {
+		return err
 	}
 	if judged.listed, err = source.ListConnections(ctx); err != nil {
-		return false, err
+		return err
 	}
-	if again, readErr := source.NativeConnections(ctx); readErr == nil {
-		judged.native = again
-		return true, nil
+	if judged.native, err = source.NativeConnections(ctx); err != nil {
+		return err
 	}
-	return false, nil
+	if !sameOwnConnections(before, judged.native) {
+		return changedWhileRead()
+	}
+	return nil
 }
 
 // release is the stored state with nothing saved under a former id left to stand for the connection id, for a reset that

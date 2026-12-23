@@ -169,14 +169,17 @@ type Controller interface {
 
 // pluginState holds per-plugin runtime state.
 type pluginState struct {
-	provider                 ResourceProvider
-	backend                  plugintypes.PluginBackend
-	version                  int
-	cancel                   context.CancelFunc
-	ctx                      context.Context
-	generationID             string
-	features                 resource.FeatureSet
-	featuresReady            bool
+	provider      ResourceProvider
+	backend       plugintypes.PluginBackend
+	version       int
+	cancel        context.CancelFunc
+	ctx           context.Context
+	generationID  string
+	features      resource.FeatureSet
+	featuresReady bool
+	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
+	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by profilesMu.
+	laid                     *resource.ConnectionOverlay
 	sourceEpoch              map[string]uint64
 	sourceChanging           map[string]bool
 	sourceAuthorityRetiring  map[string]uint64
@@ -244,11 +247,9 @@ type controller struct {
 	// lostConnections is, by plugin and connection, what the host listed when a refresh or a load failed and emptied the
 	// list: what was read is of it, so the next list that is listed successfully is compared with it (connection_change.go).
 	// Guarded by connsMu.
-	lostConnections map[string]map[string][]types.Connection
-	profilesMu      sync.Mutex
-	profileNative   map[string][]types.Connection
-	// laidOverlays is, by plugin, the overlay last applied to its list (connection_former.go). Guarded by profilesMu.
-	laidOverlays         map[string]resource.ConnectionOverlay
+	lostConnections      map[string]map[string][]types.Connection
+	profilesMu           sync.Mutex
+	profileNative        map[string][]types.Connection
 	connectionChangeHook func(pluginID, connectionID string) func()
 	// connectionRemovedHook is told of each connection that is removed (OnConnectionRemoved).
 	connectionRemovedHook func(pluginID, connectionID string) func() error

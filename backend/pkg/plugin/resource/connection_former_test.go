@@ -43,6 +43,22 @@ func startFormerSource(
 	t *testing.T, svc *appstate.Service, states bool, natives *[]types.Connection,
 ) (*controller, *resourcev2.Controller[struct{}]) {
 	t.Helper()
+	provider, backend := formerProcess(t, states, natives, new(bool))
+	ctrl, _ := newLastKnownController(t, svc)
+	ctrl.OnPluginInit(formerPlugin, defaultMeta())
+	require.NoError(t, ctrl.OnPluginStartWithoutAutoConnect(formerPlugin, defaultMeta(), backend))
+	t.Cleanup(func() { _ = ctrl.OnPluginStop(formerPlugin, defaultMeta()) })
+	_, err := ctrl.LoadConnections(testInvocationContext(), formerPlugin)
+	require.NoError(t, err)
+	return ctrl, provider
+}
+
+// formerProcess is one process of the plugin: it holds nothing of what a host laid over an earlier one. It cannot read
+// its connections while broken.
+func formerProcess(
+	t *testing.T, states bool, natives *[]types.Connection, broken *bool,
+) (*resourcev2.Controller[struct{}], plugintypes.PluginBackend) {
+	t.Helper()
 	provider, err := resourcev2.NewController(resourcev2.Config[struct{}]{
 		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			return resourcev2.Catalog{Provider: "sdk-fixture", Revision: "1", Types: []resourcev2.ResourceType{}, Coverage: resourcev2.Coverage{Kind: "complete"}}, nil
@@ -50,6 +66,9 @@ func startFormerSource(
 		ConnectionFormerIDs: states,
 		Lifecycle: &resourcev2.Lifecycle[struct{}]{
 			LoadConnections: func(context.Context) ([]types.Connection, error) {
+				if *broken {
+					return nil, errors.New("the file cannot be read")
+				}
 				loaded := make([]types.Connection, len(*natives))
 				for i, connection := range *natives {
 					loaded[i] = resourcev2.CloneConnection(connection)
@@ -64,13 +83,7 @@ func startFormerSource(
 	t.Cleanup(func() { require.NoError(t, provider.Close()) })
 	backend, err := plugintypes.ComposeNativeBackend(plugintypes.NativeProviders{Resource: provider})
 	require.NoError(t, err)
-	ctrl, _ := newLastKnownController(t, svc)
-	ctrl.OnPluginInit(formerPlugin, defaultMeta())
-	require.NoError(t, ctrl.OnPluginStartWithoutAutoConnect(formerPlugin, defaultMeta(), backend))
-	t.Cleanup(func() { _ = ctrl.OnPluginStop(formerPlugin, defaultMeta()) })
-	_, err = ctrl.LoadConnections(testInvocationContext(), formerPlugin)
-	require.NoError(t, err)
-	return ctrl, provider
+	return provider, backend
 }
 
 func listedConnections(t *testing.T, ctrl *controller) map[string]types.Connection {
@@ -526,6 +539,9 @@ func TestAutoConnectIsCarriedOnlyToTheSameTarget(t *testing.T) {
 		want    *types.ConnectionAutoConnect
 	}{
 		"another endpoint": {native("alpha-1111111111", "other-file", "alpha"), nil},
+		"nothing in common": {types.Connection{
+			ID: "alpha-1111111111", Name: "x", Data: map[string]any{"server": "elsewhere"}, FormerIDs: types.FormerIDs{"alpha"},
+		}, nil},
 		"only a key added": {withData(native("alpha-1111111111", "a", "alpha"), "context", "prod"), auto},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -696,6 +712,221 @@ func TestAConnectionIsUsedAfterAWatchedChangeOfItsClaims(t *testing.T) {
 	_, err = ctrl.StartConnection(testInvocationContext(), formerPlugin, "alpha-1111111111")
 
 	require.NoError(t, err)
+}
+
+// A process that starts again holds nothing of what was laid over the one before it, whether or not its first load is
+// made: what was removed stays removed when the watch speaks first.
+func TestANewProcessIsLaidOverAgain(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	natives := []types.Connection{native("beta-1111111111", "b", "beta")}
+	ctrl := startFormer(t, svc, true, natives...)
+	require.NotContains(t, ids(listedConnections(t, ctrl)), "beta-1111111111")
+	require.NoError(t, ctrl.OnPluginStop(formerPlugin, defaultMeta()))
+
+	broken := true
+	provider, backend := formerProcess(t, true, &natives, &broken)
+	require.NoError(t, ctrl.OnPluginStartWithoutAutoConnect(formerPlugin, defaultMeta(), backend))
+	broken = false
+	_, err := provider.LoadConnections(t.Context())
+	require.NoError(t, err)
+	ctrl.pluginsMu.RLock()
+	generation := ctrl.plugins[formerPlugin]
+	ctrl.pluginsMu.RUnlock()
+	_, err = ctrl.refreshWatchedConnections(testInvocationContext(), formerPlugin, watched{provider}, generation)
+	require.NoError(t, err)
+
+	assert.NotContains(t, ids(listedConnections(t, ctrl)), "beta-1111111111")
+}
+
+// silenced is a plugin that stops saying what it lists itself once something is laid over its list.
+type silenced struct{ unreadable }
+
+func (g silenced) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
+	*g.failing = true
+	return g.Controller.ApplyConnectionOverlay(ctx, overlay)
+}
+
+// A list that cannot be judged after the overlay is not published.
+func TestARefreshThatCannotReadAgainKeepsThePublishedList(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	natives := []types.Connection{native("gamma", "g")}
+	ctrl, provider := startFormerSource(t, svc, true, &natives)
+	failing := false
+	ctrl.pluginsMu.Lock()
+	generation := ctrl.plugins[formerPlugin]
+	generation.provider = silenced{unreadable{provider, &failing}}
+	ctrl.pluginsMu.Unlock()
+	natives = []types.Connection{native("alpha-1111111111", "a", "alpha")}
+	_, err := provider.LoadConnections(t.Context())
+	require.NoError(t, err)
+
+	_, err = ctrl.refreshWatchedConnections(testInvocationContext(), formerPlugin, watched{provider}, generation)
+
+	require.Error(t, err)
+	assert.NotContains(t, ids(listedConnections(t, ctrl)), "alpha-1111111111")
+}
+
+// hooked is a plugin that does something around what the host asks of it, once or each time.
+type hooked struct {
+	*resourcev2.Controller[struct{}]
+	applied func() error
+	listed  *func()
+}
+
+func (h hooked) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
+	if err := h.Controller.ApplyConnectionOverlay(ctx, overlay); err != nil {
+		return err
+	}
+	if h.applied == nil {
+		return nil
+	}
+	return h.applied()
+}
+
+func (h hooked) ListConnections(ctx context.Context) ([]types.Connection, error) {
+	list, err := h.Controller.ListConnections(ctx)
+	if h.listed != nil && *h.listed != nil {
+		change := *h.listed
+		*h.listed = nil
+		change()
+	}
+	return list, err
+}
+
+// hookedRig is a started host whose plugin's connections a test changes, with what a watch of them runs.
+type hookedRig struct {
+	ctrl       *controller
+	provider   *resourcev2.Controller[struct{}]
+	generation *pluginState
+	natives    []types.Connection
+}
+
+func newHookedRig(t *testing.T) *hookedRig {
+	t.Helper()
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	rig := &hookedRig{natives: []types.Connection{native("gamma", "g")}}
+	rig.ctrl, rig.provider = startFormerSource(t, svc, true, &rig.natives)
+	rig.ctrl.pluginsMu.RLock()
+	rig.generation = rig.ctrl.plugins[formerPlugin]
+	rig.ctrl.pluginsMu.RUnlock()
+	return rig
+}
+
+func (r *hookedRig) hook(with hooked) {
+	with.Controller = r.provider
+	r.ctrl.pluginsMu.Lock()
+	r.generation.provider = with
+	r.ctrl.pluginsMu.Unlock()
+}
+
+func (r *hookedRig) change(t *testing.T, natives ...types.Connection) {
+	t.Helper()
+	r.natives = natives
+	_, err := r.provider.LoadConnections(t.Context())
+	require.NoError(t, err)
+}
+
+func (r *hookedRig) watch(browser resourcev2.ConnectionBrowser) error {
+	_, err := r.ctrl.refreshWatchedConnections(testInvocationContext(), formerPlugin, browser, r.generation)
+	return err
+}
+
+// listing is what a watch lists through, with a change of the plugin's connections right after the list.
+type listing struct {
+	watched
+	after func()
+}
+
+func (l listing) ListConnections(ctx context.Context) ([]types.Connection, error) {
+	list, err := l.watched.ListConnections(ctx)
+	l.after()
+	return list, err
+}
+
+// A list is published with the plugin's own list it was made of, read before and after it, or not at all.
+func TestAListThatChangedWhileItWasReadIsNotPublished(t *testing.T) {
+	alpha, delta := native("alpha-1111111111", "a", "alpha"), native("delta", "d")
+	t.Run("the watched list", func(t *testing.T) {
+		rig := newHookedRig(t)
+
+		err := rig.watch(listing{watched{rig.provider}, func() { rig.change(t, native("gamma", "g"), delta) }})
+
+		require.Error(t, err)
+		assert.NotContains(t, ids(listedConnections(t, rig.ctrl)), "delta")
+	})
+	t.Run("the list read after the overlay", func(t *testing.T) {
+		rig := newHookedRig(t)
+		var after func()
+		rig.hook(hooked{listed: &after})
+		rig.change(t, alpha)
+		// The first list after the apply is the one that is judged.
+		rig.hook(hooked{listed: &after, applied: func() error {
+			after = func() { rig.change(t, alpha, delta) }
+			return nil
+		}})
+
+		require.Error(t, rig.watch(watched{rig.provider}))
+	})
+}
+
+// A list that never settles is left for the next change, and nothing stays held back by the judgements of it.
+func TestAListThatNeverSettlesHoldsNothingBack(t *testing.T) {
+	rig := newHookedRig(t)
+	rig.change(t, native("alpha-1111111111", "a", "alpha"))
+	count := 0
+	rig.hook(hooked{applied: func() error {
+		count++
+		claimers := []types.Connection{native("alpha-1111111111", "a", "alpha")}
+		if count%2 == 1 {
+			claimers = append(claimers, native("beta-2222222222", "b", "beta"))
+		}
+		rig.change(t, claimers...)
+		return nil
+	}})
+
+	require.Error(t, rig.watch(watched{rig.provider}))
+
+	rig.ctrl.pluginsMu.RLock()
+	held := len(rig.generation.sourceChanging)
+	rig.ctrl.pluginsMu.RUnlock()
+	assert.Zero(t, held)
+}
+
+// What a reload held back for a claimer that came beside it is let go: the claimer is used afterwards.
+func TestAClaimerThatCameBesideAReloadIsUsed(t *testing.T) {
+	rig := newHookedRig(t)
+	rig.generation.laid = nil
+	once := false
+	rig.hook(hooked{applied: func() error {
+		if !once {
+			once = true
+			rig.change(t, native("gamma", "g"), native("alpha-1111111111", "a", "alpha"))
+		}
+		return nil
+	}})
+
+	_, err := rig.ctrl.replayConnectionProfiles(testInvocationContext(), formerPlugin, nil)
+	require.NoError(t, err)
+	_, err = rig.ctrl.StartConnection(testInvocationContext(), formerPlugin, "alpha-1111111111")
+
+	require.NoError(t, err)
+}
+
+// An apply that failed leaves the list as nobody knows it: the next change lays the profiles over it again.
+func TestAFailedApplyIsNotTakenForWhatWasApplied(t *testing.T) {
+	rig := newHookedRig(t)
+	rig.change(t, native("alpha-1111111111", "a", "alpha"))
+	rig.hook(hooked{applied: func() error { return errors.New("not all of it") }})
+	require.Error(t, rig.watch(watched{rig.provider}))
+	rig.hook(hooked{})
+	rig.change(t, native("gamma", "g"))
+
+	require.NoError(t, rig.watch(watched{rig.provider}))
+
+	assert.NotContains(t, ids(listedConnections(t, rig.ctrl)), "alpha-1111111111")
 }
 
 // requireEachClaimer holds what each claimer of a former id got against what was saved for that id.

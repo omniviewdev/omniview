@@ -448,6 +448,8 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// What the plugin lists itself is read on both sides of the list: a list is published with the one it was made of.
+	before := c.watchedNative(ctx, pluginID)
 	connections, err := provider.ListConnections(ctx)
 	if err != nil {
 		c.connsMu.Lock()
@@ -472,6 +474,9 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	native := c.watchedNative(ctx, pluginID)
+	if before != nil && native != nil && !sameOwnConnections(before, native) {
+		return nil, changedWhileRead()
+	}
 	judged, err := c.followWatchedClaims(ctx, pluginID, generation, native, connections)
 	if err != nil {
 		return nil, err

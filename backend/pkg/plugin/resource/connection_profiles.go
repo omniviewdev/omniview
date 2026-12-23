@@ -314,7 +314,13 @@ func (c *controller) connectionProfileSource(ctx context.Context, pluginID strin
 	if !ok {
 		return nil, false, resourcev2.NewError("UNSUPPORTED", "Explicit connection profiles are not supported by this provider.")
 	}
-	return laidSource{connectionProfileSource: source, c: c, pluginID: pluginID}, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
+	c.pluginsMu.RLock()
+	process := c.plugins[pluginID]
+	c.pluginsMu.RUnlock()
+	if process == nil {
+		return nil, false, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
+	}
+	return laidSource{connectionProfileSource: source, process: process}, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
 }
 
 // replayConnectionProfiles is called after native discovery and before host
