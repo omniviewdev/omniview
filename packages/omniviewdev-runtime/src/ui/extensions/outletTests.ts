@@ -14,8 +14,8 @@ const UNREAD_LIMIT = 64;
 
 /** An outlet as the tests read it: whose it is, the connection it is read in, and its context, which for a point of the host says what the tab is at (`placements/chromeFacts.ts`). */
 export type Outlet = { readonly owner: string; readonly connection?: string | undefined; readonly context: unknown };
-/** What a connection serves, and the tests of it that held last: kept for as long as the connection is the one it was. */
-export type Connected = { readonly catalog: Served; readonly held: WeakSet<object> };
+/** What a connection serves, and by placement the tests of it that held last there: kept for as long as the connection is the one it was. */
+export type Connected = { readonly catalog: Served; readonly held: WeakMap<object, WeakSet<object>> };
 
 type Facts = { readonly plugin?: string; readonly connection?: string; readonly resourceType?: string };
 
@@ -36,14 +36,18 @@ export function neededBy(when: readonly Asked[] | undefined, at: Outlet): string
 }
 
 /**
- * Whether a `type` or `serves` test holds at an outlet. It has three answers: yes, no and not known. What is not known does not hold, but for a `serves` test that held last on the same connection: what is there stays until there is an
- * answer. `served` is what the connections that were asked about say, by their keys.
+ * Whether a `type` or `serves` test holds at an outlet. It has three answers: yes, no and not known. What is not known does not hold, but for a `serves` test that held last for the same placement on the same connection: what is drawn
+ * stays until there is an answer, and nothing new is drawn. `served` is what the connections that were asked about say, by their keys.
  */
-export function holds(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>): boolean {
+export function holds(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object): boolean {
   const connected = test.serves ? served.get(connectionOf(at) ?? '') : undefined;
   const answer = answerOf(test, factsOf(at).resourceType, connected?.catalog);
-  if (connected && answer !== undefined) connected.held[answer ? 'add' : 'delete'](test);
-  return answer ?? !!connected?.held.has(test);
+  if (connected && answer !== undefined) {
+    const kept = connected.held.get(placement) ?? new WeakSet();
+    kept[answer ? 'add' : 'delete'](test);
+    connected.held.set(placement, kept);
+  }
+  return answer ?? !!connected?.held.get(placement)?.has(test);
 }
 
 type Asked = { readonly type?: readonly Selector[]; readonly serves?: readonly Selector[] };

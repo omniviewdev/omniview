@@ -43,6 +43,7 @@ type Dependencies = {
 export function createTerminalExtensionMenu({ shells, panel, sessions, authority, tabs, notices, actions, name, evaluate = evaluateExtensionFeature }: Dependencies): TerminalExtensionMenu {
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = null, retire: (() => void) | undefined, serial = 0;
+  let unask: (() => void) | undefined;
   function show(next: Snapshot) {
     snapshot = next; for (const listener of listeners) {
       listener();
@@ -78,6 +79,9 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
       const { entry, route, connection, extensionScopeKey, verify } = bound;
       const launch = bound;
       const key = ++serial;
+      // A terminal has no page: what its menus ask of the connection is read from the first one opened there.
+      unask?.();
+      unask = connection === undefined ? undefined : authority.showPage(entry.id, connection);
       const visit = {};
       const from = tabs && navigationOrigin(tabs.getSnapshot());
       const lifetime = new AbortController();

@@ -612,6 +612,25 @@ it('reads the links of the object a row is when the submenu opens, not of the on
   expect(contribution.mock.calls.map(([, subject]) => subject.reference)).toEqual([replaced.record?.record.reference]);
 });
 
+it('offers on a row menu what its connection serves, from the first opening after the catalog has loaded', async () => {
+  const serves: ExtensionSource = { ...peer, manifest: manifest('peer', { offers, bindings: edges.map((edge) => edge.offer === 'always'
+    ? { ...edge, when: [{ serves: [{ provider: 'owner', type: '*' }] }] }
+    : edge) }) };
+  const { authority } = await mount('list', { contributing: serves });
+  const key = JSON.stringify(['owner', 'west']);
+  await waitFor(() => {
+    expect(authority.servedNeeds()).toBe(key);
+  });
+  act(() => {
+    authority.setServed(key, { provider: 'owner', types: [itemType.type], unread: [] });
+  });
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
+  dismissMenu();
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
+});
+
 it('combines local and contributed items with ordered row actions, and keeps destructive actions last', async () => {
   serveRowActions(rowActions);
   const { notices } = await mount('list', { rows: ROWS.map(row => observedRow(row)), record: row => row.record, filterList: true });

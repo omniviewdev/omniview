@@ -43,6 +43,23 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
   const { entry, route, tabs, tabId, connections } = host;
   const { id: owner, generation } = entry;
 
+  // What the menus of this page ask of its connection is read while the page is up, for a menu takes no newcomer once it is open.
+  useLayoutEffect(() => {
+    let hide: (() => void) | undefined;
+    const show = () => {
+      hide?.();
+      const connection = placeNow({ entry, route, tabs, tabId, connections }, bare)?.connection;
+      hide = connection === undefined ? undefined : authority?.showPage(owner, connection);
+    };
+
+    show();
+    const stop = connections?.subscribe(show);
+    return () => {
+      stop?.();
+      hide?.();
+    };
+  }, [authority, entry, owner, route, tabs, tabId, connections, bare]);
+
   const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean, about: string | undefined, detail?: RowTarget, object?: (connection: string) => ResourceReference | undefined): readonly MenuItem[] | MenuSource => {
     // A menu that was made and never shown, and one that has ended, are done. A menu that is on screen, or whose chosen item is being answered, is not touched by a call that may be no menu's.
     for (const old of openings) {

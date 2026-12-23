@@ -22,6 +22,7 @@ async function rig(when: ReadonlyArray<Record<string, unknown>> = [widgets]) {
   let token = place();
   return {
     authority,
+    visit,
     drawn: () => authority.eligible(token).map((binding) => binding.offer),
     at: (next: Record<string, string>) => {
       facts = next;
@@ -57,6 +58,29 @@ describe('what a connection serves', () => {
     expect(drawn()).toEqual(['tested/pulse']);
     authority.setServed(C1, catalog([]));
     expect(drawn()).toEqual([]);
+  });
+
+  it('keeps what is drawn for the placement that drew it, and draws nothing in a new one while the answer is not known', async () => {
+    const { authority, drawn, visit } = await rig();
+    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    expect(drawn()).toEqual(['tested/pulse']);
+    authority.setServed(C1, catalog([], ['acme:widgets/*']));
+    expect(drawn()).toEqual(['tested/pulse']);
+    const newer = authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit, subject: 'host', context: { plugin: 'owner', connection: 'c1' } })!;
+    expect(authority.eligible(newer)).toEqual([]);
+  });
+
+  it('tells nothing to the points where no placement asks of the connection that answered', async () => {
+    const { authority, drawn } = await rig();
+    expect(drawn()).toEqual([]);
+    let told = 0;
+    authority.subscribePoint('host/status-bar', () => {
+      told++;
+    });
+    authority.setServed(C2, catalog(['acme:widgets/Widget']));
+    expect(told).toBe(0);
+    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    expect(told).toBe(1);
   });
 
   it('takes its answers with the connection, and never answers one connection for another', async () => {

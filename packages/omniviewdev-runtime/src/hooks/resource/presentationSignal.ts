@@ -112,7 +112,9 @@ function follow(client: QueryClient): Delivery {
   Events.On(REVISION_EVENT, (event) => {
     const change = event.data as PresentationChange & { revision: string };
     const { predicate } = catalogsOf(change);
-    void client.invalidateQueries({ predicate: (query) => predicate(query) && (!change.pluginId || (query.state.data as Catalog | undefined)?.revision !== change.revision) });
+    const older = { predicate: (query: Query) => predicate(query) && (!change.pluginId || (query.state.data as Catalog | undefined)?.revision !== change.revision) };
+    // A read on its way, the first one too, may have been made before this revision: it is stopped, never joined.
+    void client.cancelQueries(older).then(() => client.invalidateQueries(older)).catch(report);
   });
   observeEventsLink((link) => {
     if (link === 'down' && delivery.connected) {

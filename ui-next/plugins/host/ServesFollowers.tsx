@@ -4,7 +4,7 @@ import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource
 import type { ExtensionAuthority } from './extensionAuthority';
 
 // The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
-// (`fenceCatalogRevision`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
+// (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
 
 const served = (catalog: Catalog) => ({ provider: catalog.provider, types: catalog.types.map(type => type.type), unread: catalog.unread ?? [] });
 

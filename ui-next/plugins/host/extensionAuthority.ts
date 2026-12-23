@@ -288,6 +288,8 @@ export class ExtensionAuthority {
   readonly #ending: AbortController[] = [];
   /** By needed connection: what its catalog says, and the tests of it that were last answered yes. */
   readonly #served = new Map<string, Connected>();
+  /** The pages on screen, by their holders: what the menus of their owners ask of the connection is needed before one opens. */
+  readonly #pages = new Set<readonly [owner: string, connection: string]>();
   #selectedView?: Demand;
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
@@ -1199,23 +1201,47 @@ export class ExtensionAuthority {
         return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak);
       }
 
-      return !!row.peer.edge.rules?.holds(test, lease.outlet, this.#served);
+      return !!row.peer.edge.rules?.holds(test, lease.outlet, this.#served, lease);
     };
   }
 
-  /** The connections whose catalog a placement asks something of, as one text that is the same while they are: a line for each, which `setServed` answers. */
+  /**
+   * A page is on screen, until what this answers is called: a menu of its owner's points takes no newcomer once it is open, so what its offers ask of the page's connection is asked from now.
+   */
+  showPage(owner: string, connection: string): () => void {
+    const page = [owner, connection] as const;
+    this.#pages.add(page);
+    this.#slotsChanged();
+    return () => {
+      this.#pages.delete(page);
+      this.#slotsChanged();
+    };
+  }
+
+  /** The connections whose catalog a placement or a page asks something of, as one text that is the same while they are: a line for each, which `setServed` answers. */
   servedNeeds(): string {
     const needs = new Set<string>();
     for (const lease of this.#leases.values()) {
-      for (const row of this.#cache.get(lease.token.point)?.list ?? []) {
-        const key = row.peer.edge.rules?.neededBy(row.rule.when, lease.outlet);
-        if (key) {
-          needs.add(key);
+      for (const need of this.#neededBy(lease.token.point, lease.outlet)) {
+        needs.add(need);
+      }
+    }
+
+    for (const [owner, connection] of this.#pages) {
+      for (const [point, published] of this.#points) {
+        if (published.source.row.id === owner && isPlacementOf('menu', published.point.info.declaration.placement)) {
+          for (const need of this.#neededBy(point, { owner, connection, context: undefined }, this.#snapshot(point))) {
+            needs.add(need);
+          }
         }
       }
     }
 
     return [...needs].join('\n');
+  }
+
+  #neededBy(point: string, at: Parameters<NonNullable<PreparedEdge['rules']>['neededBy']>[1], snapshot = this.#cache.get(point)): string[] {
+    return (snapshot?.list ?? []).flatMap(row => row.peer.edge.rules?.neededBy(row.rule.when, at) ?? []);
   }
 
   /** What the catalog of one needed connection says; nothing when the connection has no catalog now, which takes every answer of it. */
@@ -1226,12 +1252,12 @@ export class ExtensionAuthority {
     }
 
     if (catalog) {
-      this.#served.set(key, { catalog, held: served?.held ?? new WeakSet() });
+      this.#served.set(key, { catalog, held: served?.held ?? new WeakMap() });
     } else {
       this.#served.delete(key);
     }
 
-    this.#reanswer(() => true);
+    this.#reanswer(lease => this.#neededBy(lease.token.point, lease.outlet).includes(key));
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {
