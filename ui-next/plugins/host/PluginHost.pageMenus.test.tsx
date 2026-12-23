@@ -1684,8 +1684,7 @@ it('opens the page\'s own menu behind More actions of its quick view, with what 
 
 it('offers the contributor\'s sidebar tool in a row of a list, which has the plugin\'s sidebar to open it in, and opens it', async () => {
   await mount('list', { tool: true });
-  await waitFor(() => {
-    openRow('alpha');
+  await reopened(() => openRow('alpha'), () => {
     expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item', 'Open tool']);
   });
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Open tool' }));
