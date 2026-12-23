@@ -362,6 +362,22 @@ func TestHostLaneDispatchesNothingAfterShutdownBegan(t *testing.T) {
 	require.Equal(t, string(sdkaction.OutcomeCancelled), records[0].Task.State)
 }
 
+// A record that took as long as the change may take leaves nothing to commit with: nothing is written, and the run says so.
+func TestHostLaneDispatchesNothingOnceTheDeadlinePassed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newHostRunFixture(t)
+		f.hub.SetRecorder(afterBeginRecorder{Recorder: NewRecorder(f.activity, nil, nil), after: func() { time.Sleep(actionExecutionDeadline + time.Second) }})
+
+		_, err := f.send(f.windows.caller(1), hostRunRequest)
+
+		require.Error(t, err)
+		require.Zero(t, f.run.committed)
+		records := f.records()
+		require.Len(t, records, 1)
+		require.Equal(t, string(sdkaction.OutcomeCancelled), records[0].Task.State)
+	})
+}
+
 func TestHostLaneRecordsTheActionAndItsDigestAndOffersNoRetry(t *testing.T) {
 	f := newHostRunFixture(t)
 	f.run.commit = func(context.Context) error { return ErrNothingWritten }

@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -209,8 +210,8 @@ func (h *Hub) commitHostRun(ctx context.Context, entry hostRunEntry, call HubCal
 	}
 	request, _ := invocation.FromContext(ctx)
 	var event ActionEventDTO
-	// Nothing is dispatched once a shutdown has begun.
-	if err = h.consentLifetime.Err(); err != nil {
+	// Nothing is dispatched once a shutdown has begun, or once the record took the time the change had.
+	if err = cmp.Or(h.consentLifetime.Err(), ctx.Err()); err != nil {
 		event = cancelledActionEvent()
 	} else {
 		markDispatched(recording)
