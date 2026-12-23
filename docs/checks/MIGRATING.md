@@ -49,6 +49,9 @@ What a pack file may say changed in two ways.
 | `Inputs.Observe(ctx, connection, types []string, sink)` | `Inputs.Observe(ctx, connection, wants []Want, sink)`: each want is a type pattern and whether a check on it reads bodies |
 | The budget of a plugin counts live and resolved findings | It counts live findings. Resolved ones have their own bound, `MaxResolved` of a connection, and keep no evidence |
 | `resource/graph_check_{feed,subscriptions}.go` and their `graphCheck*` types | `resource/check_{feed,subscriptions}.go`, `checkFeed`, `checkTargets`, `checkSubscription`, `checkPopulation` |
+| `GraphIngest.EnableChecks`: checks over the populations the graph history records | `resource.NewCheckHost`: checks over followers of their own, on every connected connection, with or without history. `resource/check_{host,connection,follow,stage,policy,coverage}.go` |
+| `checks.Options.DropResolved` | Removed: a resolved finding is kept for `Retention`, without evidence, up to `MaxResolved` of a connection |
+| `NewGraphQueryService(admission, hub, policy)` | `NewGraphQueryService(admission, hub, policy, checkHost)` |
 
 ## The host engine runs the SDK's evaluator (C1)
 

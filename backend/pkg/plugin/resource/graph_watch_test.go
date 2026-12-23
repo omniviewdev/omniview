@@ -266,7 +266,7 @@ func (r *watchHostRig) callerOf(scope *invocation.Scope, window application.Wind
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	admission := NewGraphHistoryAdmission(valid, scope, r.boundary, r.settings, r.ingest, logging.NewNop())
 	return &watchCaller{
-		service: NewGraphQueryService(admission, r.hub, r.policy), ctx: context.WithValue(context.Background(), application.WindowKey, window),
+		service: NewGraphQueryService(admission, r.hub, r.policy, nil), ctx: context.WithValue(context.Background(), application.WindowKey, window),
 		scope: scope, window: recorder, principal: scope.Principal(),
 	}
 }
@@ -495,8 +495,8 @@ func TestGraphWatchNextUsesCurrentDetail(t *testing.T) {
 	rig := newWatchHostRig(t, access.WithWindows(windows), access.WithHostWindows(windows))
 	ctx := open(1)
 	fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
-	full := NewGraphQueryService(fixture.admission, rig.hub, rig.policy)
-	trimmed := NewGraphQueryService(fixture.admission, rig.hub, access.New(rig.ingest))
+	full := NewGraphQueryService(fixture.admission, rig.hub, rig.policy, nil)
+	trimmed := NewGraphQueryService(fixture.admission, rig.hub, access.New(rig.ingest), nil)
 	watched, err := full.Watch(ctx, watchOf("busy", "load"))
 	require.NoError(t, err)
 	limited, err := trimmed.Watch(ctx, watchOf("busy", "load"))

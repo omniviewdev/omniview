@@ -30,6 +30,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -932,7 +934,28 @@ func main() {
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
 	graphLive.SetKeyPolicy(graphKeyPolicy)
 	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, graphLive)
-	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess)
+	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
+	var checkDatabase checksettings.Database
+	if settingsStore != nil {
+		checkDatabase = settingsStore
+	}
+	checkHost, checkHostErr := resource.NewCheckHost(resourceController, resource.CheckHostOptions{
+		Settings: checksettings.Open(checkDatabase),
+		Background: func() bool {
+			on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
+			return on
+		},
+		Development: profile.Descriptor.Kind == developmentKind,
+		Clock:       checks.SystemClock(),
+		Log:         log.Named("checks"),
+		Wake:        graphIngest.FindingsChanged,
+		Sinks:       nil,
+	})
+	if checkHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
+		os.Exit(1)
+	}
+	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess, checkHost)
 	// A confirmation of a destructive action counts what depends on its target through the hub, as the window of the person who is asked.
 	graphReads := resource.NewGraphReadPool(graphHistoryAdmission)
 	resourceController.SetDependents(resource.NewGraphDependents(resourceBoundary, graphHub, graphReads))
@@ -1052,10 +1075,7 @@ func main() {
 	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
 	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)
-	if graphHistoryErr == nil && graphhistory.InBuild() {
-		// Only the native ingest owns checks and the observed sources they run on.
-		pluginManager.SetCheckPacks(graphIngest.EnableChecks(context.Background()))
-	}
+	pluginManager.SetCheckPacks(checkHost.Engine())
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
@@ -1203,6 +1223,7 @@ func main() {
 		PluginRegistryClient: pluginRegistryClient,
 		ResourceVisuals:      visualEngine,
 		GraphHistory:         graphIngest,
+		Checks:               checkHost,
 		InstalledPlugins:     graphIngest.PluginsInstalled,
 		PluginsSettled:       func() { startupJoin.Observe(startup.PluginsReady, time.Now()) },
 		Network:              networkController,

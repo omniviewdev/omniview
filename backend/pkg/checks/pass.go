@@ -261,6 +261,10 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 		if run.retired.Load() || !n.judges(run, seen) || len(w.programs[i].refused) > 0 {
 			continue
 		}
+		// A sensitive object is judged only by a check that names its type, whatever made the engine hold it.
+		if s.Sensitive && run.c.Data().Target.Type != s.Type {
+			continue
+		}
 		// A check that joined has judged what an event or a list brought to it since it did.
 		if p.join[run] && run.since.Load() <= seen {
 			continue

@@ -424,7 +424,7 @@ func (u *Upkeep) FindingsChanged(plugin, connection string) {
 	woke := false
 	if index := r.conns[key]; index != nil {
 		for _, e := range index.entries {
-			if e.followsFindings(key) && (e.suspended() || observesConnection(e.reach, key)) {
+			if e.followsFindings(key) && (e.suspended() || e.reads(key)) {
 				woke = r.holdLinkLocked(e, linkMark{key: key, order: 0, liveOrder: r.seq}) || woke
 			}
 		}
@@ -454,13 +454,6 @@ func (e *entry) followsFindings(key access.Key) bool {
 	}
 	return slices.ContainsFunc(e.changes.Connections, func(c WatchConnection) bool {
 		return c.PluginID == key.Plugin && c.Connection == key.Connection && len(c.Types) == 0 && len(c.Scope) == 0
-	})
-}
-
-// Unlike a link, a finding never comes from an unrecorded source.
-func observesConnection(reach access.Reach, key access.Key) bool {
-	return slices.ContainsFunc(reach.Connections(), func(c access.Connection) bool {
-		return c.Key == key && c.Reason == access.Reads
 	})
 }
 

@@ -163,7 +163,7 @@ func newCrowdedEstate(t *testing.T, authority invocation.Authorizer, crowd int, 
 	policy := access.New(sources, access.WithWindows(windows), access.WithHostWindows(windows), access.WithAgents(agents))
 	reads := &countedGraphReads{Reader: history}
 	hub := resource.NewGraphHub(reads, admission, policy, nil)
-	return countedEstate{service: resource.NewGraphQueryService(admission, hub, policy), hub: hub, boundary: boundary, window: caller, reads: reads}
+	return countedEstate{service: resource.NewGraphQueryService(admission, hub, policy, nil), hub: hub, boundary: boundary, window: caller, reads: reads}
 }
 
 func TestGraphStatementWholePopulationUnderTheRealAuthority(t *testing.T) {

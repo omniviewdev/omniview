@@ -88,45 +88,6 @@ func TestAPluginWhoseFindingsFillItsBudgetOnAConnectionIsStoppedWhole(t *testing
 	})
 }
 
-func TestAnEngineThatDropsResolvedFindingsKeepsOnlyWhatIsLive(t *testing.T) {
-	inBubble(t, checks.Options{PluginFindings: 3, DropResolved: true}, func(t *testing.T, r *rig) {
-		r.load(t, widgetCheck())
-		r.observe(t, connA())
-		r.inputs.Put(connA(), widgetType, object("cleared", "failed"))
-		r.inputs.Put(connA(), widgetType, object("cleared", "ok"))
-		// Objects come and go one at a time, many more than the budget holds: nothing that resolved is kept, so none of them
-		// takes room from the next.
-		for i := range 10 {
-			key := fmt.Sprintf("w-%d", i)
-			r.inputs.Put(connA(), widgetType, object(key, "failed"))
-			r.inputs.Remove(connA(), widgetType, key)
-		}
-		r.settle()
-		if stats := r.engine.Stats(); stats.Open+stats.Suppressed+stats.Resolved != 0 {
-			t.Fatalf("stats = %+v, want no finding held", stats)
-		}
-		if got := quarantines(r); len(got) != 0 {
-			t.Fatalf("quarantined with no finding held: %+v", got)
-		}
-		// The sink heard of each of them all the same.
-		kinds := r.kinds("conn-a")
-		want := []checks.TransitionKind{checks.TransitionOpened, checks.TransitionCleared}
-		for range 10 {
-			want = append(want, checks.TransitionOpened, checks.TransitionSubjectGone)
-		}
-		if !slices.Equal(kinds, want) {
-			t.Fatalf("transitions = %v, want %v", kinds, want)
-		}
-		// A finding that fires again opens as a new one: there is no history to reopen.
-		r.inputs.Put(connA(), widgetType, object("cleared", "failed"))
-		r.settle()
-		wantLive(t, r, "conn-a", widgetCheck().ID+"|cleared")
-		if finding := r.engine.Findings(checks.Query{}).At(0); finding.Count != 1 {
-			t.Fatalf("finding opened %d times, want 1", finding.Count)
-		}
-	})
-}
-
 // A check with Each gives one evaluation for each part of a subject. A turn ends when it holds as many evaluations as the
 // turn allows, and not as many subjects: what it holds is what the store has to take in one hold of its lock, and a list of
 // 256 parts for each of 4,096 subjects is a million findings.

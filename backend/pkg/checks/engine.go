@@ -49,10 +49,6 @@ type Options struct {
 	// MinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step is judged
 	// at this one, and still reads now rounded to its own. Zero means no floor beyond what the check format sets.
 	MinClockStep time.Duration
-	// DropResolved says the engine keeps no resolved finding: the sink hears that a finding resolved, and the store forgets
-	// it at once, so that it never holds more than the live findings. A host that only counts the findings that are open has
-	// no use for the history that Retention keeps. Without it a resolved finding is kept for Retention.
-	DropResolved bool
 }
 
 // cadence is the time of the clock of the checks that share one step.
@@ -117,14 +113,11 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	e.ports = ports
 	e.ctx, e.cancel = context.WithCancel(ctx)
 	e.lib = newLibrary()
-	retention, budget := Retention, options.PluginFindings
-	if options.DropResolved {
-		retention = 0
-	}
+	budget := options.PluginFindings
 	if budget <= 0 {
 		budget = MaxPluginFindings
 	}
-	e.store = newStore(ctx, ports.Clock, ports.Sink, retention, budget)
+	e.store = newStore(ctx, ports.Clock, ports.Sink, Retention, budget)
 	workers := options.Workers
 	if workers <= 0 {
 		workers = min(MaxWorkers, max(1, runtime.GOMAXPROCS(0)/coresPerWorker))
@@ -158,6 +151,27 @@ func (e *Engine) LoadPacks(plugin string, packs []check.Pack) []check.Issue {
 		_ = e.reconcile(c)
 	}
 	return issues
+}
+
+// Target is a loaded check and the type it reads.
+type Target struct {
+	Check CheckInfo
+	// Type is the type pattern of the check's target, and Provider the provider it targets.
+	Type     string
+	Provider string
+}
+
+// Targets lists what the loaded checks of an owner read, whether or not a connection is watched.
+func (e *Engine) Targets(owner string) []Target {
+	var targets []Target
+	for _, ck := range e.lib.checks() {
+		if data := ck.Data(); ck.Owner() == owner {
+			targets = append(targets, Target{
+				Check: CheckInfo{ID: data.ID, Maturity: data.Maturity}, Type: data.Target.Type, Provider: data.Target.Provider,
+			})
+		}
+	}
+	return targets
 }
 
 // connections returns the connections the engine watches, ordered by id.
@@ -223,6 +237,34 @@ func (e *Engine) Forget(connection string) {
 	if c != nil {
 		e.forget(c)
 	}
+}
+
+// WithdrawType takes back what the engine holds of one type of a connection: the findings on it are withdrawn and
+// forgotten, evidence, sentence and all, and what is fed of it next is judged as new. It is for a type that reads
+// otherwise than when they were found, so that what they hold may not be kept. The adapter has stopped feeding the type
+// as it was before the call.
+func (e *Engine) WithdrawType(connection, typ string) {
+	e.reconcileMu.Lock()
+	defer e.reconcileMu.Unlock()
+	e.mu.Lock()
+	c := e.conns[connection]
+	e.mu.Unlock()
+	if c == nil {
+		return
+	}
+	// The turns that are recording what they found end first.
+	c.turns.Lock()
+	defer c.turns.Unlock()
+	if ts := c.typeState(typ, false); ts != nil {
+		c.mu.Lock()
+		delete(c.types, typ)
+		c.mu.Unlock()
+		ts.mu.Lock()
+		e.dropEnvs(ts.env)
+		ts.env = eval.Env{Facts: nil, Body: nil}
+		ts.mu.Unlock()
+	}
+	e.store.ForgetType(connection, typ)
 }
 
 // forget drops a connection. reconcileMu is held.

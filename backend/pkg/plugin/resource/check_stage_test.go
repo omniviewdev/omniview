@@ -25,7 +25,7 @@ func TestGraphCheckSubjectIdentityFollowsScopeAndEnvironmentNotIncarnation(t *te
 	other := member("first", "original", group, resourcev2.ScopeEntry{Dimension: "zone", Value: "a"})
 	key := func(owner, environment string, h *sourceMemberHeader) string {
 		t.Helper()
-		got, durable, err := graphCheckKey(owner, ingestTestEnvironment(environment), h)
+		got, durable, err := checkKey(owner, ingestTestEnvironment(environment), h)
 		require.NoError(t, err)
 		require.True(t, durable)
 		return got
@@ -39,7 +39,7 @@ func TestGraphCheckSubjectIdentityFollowsScopeAndEnvironmentNotIncarnation(t *te
 	// A weak fingerprint must not join two independently issued authorities.
 	weak := []resourcev2.EnvironmentIdentity{{Scheme: "hint", ID: "west", Strength: resourcev2.EnvironmentWeak}}
 	for _, h := range []*sourceMemberHeader{first, replacement} {
-		got, durable, err := graphCheckKey("owner", weak, h)
+		got, durable, err := checkKey("owner", weak, h)
 		require.NoError(t, err)
 		require.False(t, durable)
 		require.Equal(t, h.key, got)
@@ -49,7 +49,7 @@ func TestGraphCheckSubjectIdentityFollowsScopeAndEnvironmentNotIncarnation(t *te
 
 func TestGraphCheckSubjectInvalidDurableIdentityCannotFallBackToLocalAddress(t *testing.T) {
 	h := &sourceMemberHeader{key: "prior"}
-	key, durable, err := graphCheckKey("owner", ingestTestEnvironment("west"), h)
+	key, durable, err := checkKey("owner", ingestTestEnvironment("west"), h)
 	require.Error(t, err)
 	require.False(t, durable)
 	require.Empty(t, key)

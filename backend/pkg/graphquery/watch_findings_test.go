@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -86,6 +87,67 @@ func TestWatchFindingsOnlyNudgeAuthenticatedLiveGraphsOfTheNamedRoute(t *testing
 	rig.advance(time.Second)
 	assert.Len(t, rig.log.of(root.Token), 1, "cancel drops queued changes even for a root not following links")
 	require.NoError(t, rig.hub.watches.invariants())
+}
+
+// Checks run whether or not the history of a connection is recorded, so a badge on a connection that is served live is
+// told of too.
+func TestWatchFindingsReachAConnectionThatIsNotRecorded(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0")
+	rig.settle()
+	windows, scope, stamped := authenticatedWindow(t)
+	window := scope.Principal()
+	rig.hub.policy = access.New(rig.sources, access.WithRecording(func(string, string) bool { return false }),
+		access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: window}))
+	ctx := scope.Context(stamped)
+	ctx, err := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })).
+		Admit(ctx, OperationWatch, invocation.Target{})
+	require.NoError(t, err)
+	named := &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}}
+	for _, changes := range []*WatchChanges{named, rig.rootOf("web-0", false)} {
+		watched, watchErr := rig.hub.Watch(ctx, window, WatchRequest{Changes: changes, Notify: true, Findings: true}, DetailTrimmed)
+		require.NoError(t, watchErr)
+		rig.hub.FindingsChanged(rigPlugin, rigConnection)
+		rig.step()
+		rig.advance(time.Second)
+
+		require.NotEmpty(t, rig.log.of(watched.Token), "root %v", changes.Root != nil)
+		delta := rig.next(window, ctx, watched, watched.Cursor)
+		require.NotNil(t, delta.Reset, "root %v", changes.Root != nil)
+		assert.Equal(t, ResetLive, delta.Reset.Cause)
+		require.NoError(t, rig.hub.Unwatch(ctx, window, watched.Token))
+	}
+}
+
+// A root that the reach refuses hears no finding, also one of a connection that it may read.
+func TestWatchFindingsSayNothingToARootThatIsRefused(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0")
+	rig.settle()
+	windows, scope, stamped := authenticatedWindow(t)
+	window := scope.Principal()
+	rig.hub.policy = access.New(rig.sources, access.WithWindows(windows), access.WithHostWindows(stateHostWindow{native: window}))
+	ctx, err := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })).
+		Admit(scope.Context(stamped), OperationWatch, invocation.Target{})
+	require.NoError(t, err)
+	root := rig.rootOf("web-0", true, WatchConnection{PluginID: rigOther, Connection: rigOtherConn})
+	watched, err := rig.hub.Watch(ctx, window, WatchRequest{Changes: root, Notify: true, Findings: true}, DetailTrimmed)
+	require.NoError(t, err)
+	// The connection lists another namespace than the root's from here on, so that the reach does not hold the object.
+	rig.sources.set(accesstest.Connection{
+		Key: access.Key{Plugin: rigPlugin, Connection: rigConnection}, Provider: rigPlugin,
+		Observed: []access.Observed{{
+			Type: "pods", Authority: "authority-of-" + rigConnection, Environment: rig.env,
+			Scopes: []string{graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "unlisted"}})},
+		}},
+	})
+
+	read := rig.next(window, ctx, watched, watched.Cursor)
+
+	rig.hub.FindingsChanged(rigOther, rigOtherConn)
+	rig.step()
+
+	assert.Nil(t, rig.next(window, ctx, watched, read.Cursor).Reset)
 }
 
 func TestWatchFindingsRecheckRevocationAndCoalesceWithLiveChanges(t *testing.T) {
