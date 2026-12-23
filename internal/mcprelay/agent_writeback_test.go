@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -29,7 +31,55 @@ func requireUnasked(t *testing.T, h *harness, done <-chan relayToolReply) (strin
 
 func wantHiddenRefusal(path string) string {
 	return "INVALID_REQUEST: " + path + ` holds "[REDACTED]", which stands for a value the host does not show. Nothing was sent. ` +
-		"An update replaces the whole object, so a field left out is removed. Ask the person for the value."
+		"An update replaces the whole object, so a field left out is removed. Ask the person for the value. " +
+		"If the text really holds this word, the person writes it in their own window."
+}
+
+// An action is read or written only once it is known which it is: only one that writes is refused, before anyone is asked
+// about it. The question about the group, which a person can waive, comes before the action is known.
+func TestAnActionIsRefusedForThePlaceholderOnlyWhenItWrites(t *testing.T) {
+	const group = "fixture_resource_action"
+	for _, effect := range []sdkaction.Effect{sdkaction.EffectRead, sdkaction.EffectDestructive} {
+		t.Run(string(effect), func(t *testing.T) {
+			h := newHarness(t)
+			controller, source := generatedController(t)
+			source.actions = true
+			descriptor := groupChangeDescriptor()
+			descriptor.Effect = effect
+			if effect == sdkaction.EffectRead {
+				descriptor.Confirmation = nil
+			}
+			source.actionDescriptors = []sdkaction.Descriptor{descriptor}
+			service := &recordingService{laneService: newLaneService(t, controller), body: resourcev2.Value{Kind: "string", String: "done"}, sent: nil}
+			serveResources(h, service, service)
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, group, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+			action := findGenerated(t, laneTools(t, service, ResourceReaders{}), "route-a", opResourceAction)
+			session := h.connect(t, nil)
+			done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: group, Arguments: map[string]any{
+				"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": "clean",
+				"arguments": map[string]any{"input": map[string]any{"kind": "map", "value": map[string]any{"label": map[string]any{"kind": "string", "value": "[REDACTED]"}}}},
+			}})
+			reply, failed := requireUnasked(t, h, done)
+			if effect == sdkaction.EffectRead {
+				require.False(t, failed, reply)
+				return
+			}
+			require.True(t, failed)
+			require.Equal(t, wantHiddenRefusal("/arguments/input/label"), reply)
+		})
+	}
+}
+
+// Text that only starts like a document is text.
+func TestATextThatStartsLikeADocumentIsNotReadAsOne(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
+	session := h.connect(t, nil)
+	call := changeToolCall("prod", `["REDACTED"] is how YAML reads it`)
+	result, err := h.presenter.call(t.Context(), t, session, call, true)
+	reply, failed := toolText(t, result, err)
+	require.False(t, failed, reply)
+	require.Equal(t, 1, h.hub.callCount())
 }
 
 // serveResources makes the relay serve the resources of one connection from service.
@@ -189,6 +239,17 @@ func (s *recordingService) Action(context.Context, string, resourcev2.ActionRequ
 
 // requireSensitiveReply requires every name of sensitiveObject in the reply, and its values exactly when the type is not sensitive.
 func requireSensitiveReply(t *testing.T, value any, sensitive bool, call string) {
+	t.Helper()
+	const withheldSentence = "The type is sensitive: the values of this answer are withheld."
+	if operation, answered := value.(ResourceOperationResult); answered && operation.Value != nil {
+		encoded, err := json.Marshal(value)
+		require.NoError(t, err)
+		require.Equal(t, sensitive, strings.Contains(string(encoded), withheldSentence), "%s: an answer says that it is withheld", call)
+	}
+	requireSensitiveValues(t, value, sensitive, call)
+}
+
+func requireSensitiveValues(t *testing.T, value any, sensitive bool, call string) {
 	t.Helper()
 	encoded, err := json.Marshal(value)
 	require.NoError(t, err)

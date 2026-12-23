@@ -59,6 +59,8 @@ type ResourceOperationResult struct {
 	Action     string                        `json:"action,omitempty"`
 	Record     *resourcev2.Record            `json:"record,omitempty"`
 	Value      *resourcev2.Value             `json:"value,omitempty"`
+	// Withheld says that the values of the answer are not shown, and why.
+	Withheld string `json:"withheld,omitempty"`
 }
 
 // The results of a read that has a list say, in the member Cut, when the reply left some of the list out (see reply.go).

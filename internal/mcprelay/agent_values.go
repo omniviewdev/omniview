@@ -3,6 +3,8 @@ package mcprelay
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"maps"
 	"slices"
 	"strconv"
@@ -124,10 +126,13 @@ const verbUpdate = "update"
 // replacesWhole is what an agent is told of an update, where it is offered and where one is refused.
 const replacesWhole = "An update replaces the whole object, so a field left out is removed."
 
+// answerWithheld is what the answer of an action of a sensitive type says, so that the placeholder is not read as the answer.
+const answerWithheld = "The type is sensitive: the values of this answer are withheld."
+
 // hiddenRefusal is the answer to a call that would write the placeholder at the field.
 func hiddenRefusal(field string) string {
 	return codeInvalidRequest + ": " + field + ` holds "` + agentout.Redacted + `", which stands for a value the host does not show. Nothing was sent. ` +
-		replacesWhole + " Ask the person for the value."
+		replacesWhole + " Ask the person for the value. If the text really holds this word, the person writes it in their own window."
 }
 
 // The placeholder as a client may write it back: in base64, as a secret value is often held, and as the one entry of a list,
@@ -156,11 +161,16 @@ func mayHold(doc []byte) bool {
 	return bytes.Contains(doc, []byte(hiddenBare)) || bytes.Contains(doc, []byte(hiddenBase64)) || bytes.Contains(doc, []byte(`\u`))
 }
 
+// decodedJSON is the value of a text that is one document of JSON and nothing after it.
 func decodedJSON(doc []byte) (any, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(doc))
 	decoder.UseNumber()
 	var value any
-	return value, decoder.Decode(&value) == nil
+	if decoder.Decode(&value) != nil {
+		return nil, false
+	}
+	_, err := decoder.Token()
+	return value, errors.Is(err, io.EOF)
 }
 
 func hiddenIn(value any, at resourcev2.FieldPath) (resourcev2.FieldPath, bool) {

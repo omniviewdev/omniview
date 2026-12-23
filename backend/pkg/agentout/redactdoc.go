@@ -28,18 +28,20 @@ func RedactDocument(doc []byte, declarations bool) []byte {
 
 // RedactListing is [RedactDocument] for a listing that holds identifiers that a caller sends back: a string that identifies
 // answers for, by the name of the member that it is the value of, or is listed under, stays as it is. An identifier is not
-// a credential. One under a member whose key names a credential is hidden as any string there is, unless kept says of the
-// whole value of that member, as it is written, that it stays: a caller that says so has hidden in it what is to be hidden.
-// kept may be nil, and is not asked of a document that a string holds.
-func RedactListing(doc []byte, declarations bool, identifies func(member, value string) bool, kept func(member string, value []byte) bool) []byte {
-	return redactDocument(doc, declarations, true, identifies, kept)
+// a credential. One under a member whose key names a credential is hidden as any string there is.
+//
+// ruled is asked of the value of each member called body, as it is written. True says that the caller has applied the rule
+// for keys that name a credential to it, so the rule is not applied again within it; its strings are still redacted for the
+// shapes of credentials. ruled may be nil, and is not asked of a document that a string holds.
+func RedactListing(doc []byte, declarations bool, identifies func(member, value string) bool, ruled func(body []byte) bool) []byte {
+	return redactDocument(doc, declarations, true, identifies, ruled)
 }
 
 // redactDocument is [RedactDocument]; nested says whether a string that holds JSON is read as JSON, which the strings of that JSON
 // are not: the work is bounded by the size of the document, whatever the strings hold.
-func redactDocument(doc []byte, declarations, nested bool, identifies func(member, value string) bool, kept func(member string, value []byte) bool) []byte {
+func redactDocument(doc []byte, declarations, nested bool, identifies func(member, value string) bool, ruled func(body []byte) bool) []byte {
 	edit := redaction{doc: doc, out: nil, copied: 0}
-	spanEnd := 0                 // the strings before this index are under a key that names a credential
+	spanEnd, ruledEnd := 0, 0    // the strings before spanEnd are under a key that names a credential; no key before ruledEnd is asked
 	lastKey, lastValue := "", -1 // the last key that was read, and where its value starts
 	for i := 0; i < len(doc); {
 		if doc[i] != '"' {
@@ -53,8 +55,8 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 			// not hide its value.
 			shown := clean(text)
 			lastKey, lastValue = shown, start
-			if !declarations && i >= spanEnd {
-				spanEnd, end = openSpan(doc, end, start, shown, kept)
+			if !declarations && i >= spanEnd && i >= ruledEnd {
+				spanEnd, ruledEnd = openSpan(doc, start, shown, ruled)
 			}
 			i = end
 			continue
@@ -76,17 +78,25 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 	return edit.bytes()
 }
 
+// CredentialKey says whether a member of a document, as it is written, names a credential: a character that hides in the
+// name does not hide it.
+func CredentialKey(name string) bool { return SecretKey(strings.Map(dropFormat, clean(name))) }
+
 // openSpan looks at the value of the member called key, which starts at start. It answers where what stands under a name of a
-// credential ends, 0 when nothing does, and where the reading goes on: at end, or past the value when kept says that it stays.
-func openSpan(doc []byte, end, start int, key string, kept func(member string, value []byte) bool) (int, int) {
-	if start >= len(doc) || !SecretKey(strings.Map(dropFormat, key)) {
-		return 0, end
+// credential ends, and where a body that ruled answers for ends; 0 for each that the member is not.
+func openSpan(doc []byte, start int, key string, ruled func(body []byte) bool) (int, int) {
+	if start >= len(doc) {
+		return 0, 0
 	}
-	spanEnd := valueEnd(doc, start)
-	if kept != nil && kept(key, doc[start:spanEnd]) {
-		return 0, spanEnd
+	if ruled != nil && key == "body" {
+		if end := valueEnd(doc, start); ruled(doc[start:end]) {
+			return 0, end
+		}
 	}
-	return spanEnd, end
+	if !SecretKey(strings.Map(dropFormat, key)) {
+		return 0, 0
+	}
+	return valueEnd(doc, start), 0
 }
 
 // redactString is a string of a document, redacted as [RedactShown] says. A string that is a JSON object or array is a document of its own,
