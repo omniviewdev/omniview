@@ -558,6 +558,13 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'The owner chose to replace the history handle of a page by `ctx.graph` in place, with no new major (G8 PR 5b).',
     revision: 1,
   },
+  {
+    surface: 'host/ui-runtime@2',
+    exports: ['Binding.first', 'ResourcesBinding.first'],
+    pr: 1,
+    reason: 'A list has one way to show its rows while it loads, so the option goes in place, with no new major (DQ13).',
+    revision: 32,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */
