@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -244,10 +245,21 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 			return false, err
 		}
 	}
-	next.ids = r.cfg.ids // The connections may have been read again while the person decided.
+	// The connections may have been read again while the person decided. What they approved is written under the former ids
+	// that the connection alone claimed then, so it is stale when another claims one of them now.
+	if request.MCPName != "" && request.Target.Connection != "" && !slices.Equal(
+		next.ids.writable(request.Target.Provider, request.Target.Connection),
+		r.cfg.ids.writable(request.Target.Provider, request.Target.Connection),
+	) {
+		return false, errSettingsStale
+	}
+	next.ids = r.cfg.ids
+	closed, _ := next.closedRows()
+	next.putRows(closed)
 	if err = r.save(next); err != nil {
 		return false, err
 	}
+	r.viewUnsaved = false
 	r.adoptPolicyLocked(next)
 	r.projectPolicyLocked(r.configRevision, false)
 	return r.inventoryReady, nil

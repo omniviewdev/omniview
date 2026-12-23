@@ -238,8 +238,10 @@ Before, an agent read a compressed text as it was stored. Redaction is by patter
 
 ## A saved connection rule outlives its connection's id (H4)
 
-A plugin may list a connection under another id after an update, and the host cannot tell it from a new one. Before, such a connection had no rule, so one that was blocked for agents was allowed again.
+A plugin may list a connection under another id after an update. Before, such a connection had no rule, so one that was blocked for agents was allowed again.
 
-- **What an agent reaches now.** A rule saved for a connection that the plugin no longer lists restricts the plugin's listed connections that have no choice of their own: a block, a restrictive preset, a disabled tool and a required confirmation. An allowance is never passed on. A connection that no read of the list has named is restricted by every other saved rule of its plugin. So removing a connection that had such a rule passes the rule on to the others.
-- **What lifts it.** What the person sets on the connection itself: Allowed lifts an inherited block, and a preset or a tool set on the connection lifts the inherited ones. Default lifts nothing.
-- **Not covered.** A connection that the person saved an override of stays listed under its old id, so its rule still counts as that entry's own.
+- **A plugin that lists each connection with the ids it had before** (SDK `connectionFormerIds`) gets an exact answer: a connection inherits the rules of its former ids and no others. A block, a restrictive preset, a disabled tool and a required confirmation are inherited; an allowance is never. Where two connections claim one former id, both inherit. A claim never reaches the rule of a connection that the plugin lists itself.
+- **What is closed is saved under both ids.** A block and the preset "none" are written to the new id, and, where one connection alone claims a former id, to that one. So they hold after the claim goes, and in an earlier release of the app. An access choice (Allowed, Blocked, Default) is written under the former id in the same way.
+- **A plugin that states no former ids** cannot be told apart from one with new connections: a rule saved for a connection that it no longer lists restricts its listed connections that have no choice of their own, and nothing is written. So removing a connection that had such a rule passes the rule on to the others. The same holds for a connection that a saved profile adds, or keeps after the plugin stopped listing it.
+- **Before the list is read,** a connection is restricted by every other saved rule of its plugin.
+- **What lifts an inherited rule.** What the person sets on the connection itself: Allowed lifts a block, and a preset or a tool set on the connection lifts the inherited ones. Default lifts a block only where the choice can reach the former id.

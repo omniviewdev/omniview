@@ -664,7 +664,11 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 		}
 		old := before.scopedPolicy(scope).Access
 		grant := level == actions.AccessAllowed && old != actions.AccessAllowed
+		// A block can be the row of the connection, one that it inherits, or one under a former id that the choice is written to.
 		unblock := old == actions.AccessBlocked && level == actions.AccessInherit
+		if scope.OwnerID == "" {
+			unblock = liftsBlock(before, next, pluginID) || !before.scopeAccess(scope) && next.scopeAccess(scope)
+		}
 		if !grant && !unblock {
 			return settingsWithoutConfirmation(nil)
 		}

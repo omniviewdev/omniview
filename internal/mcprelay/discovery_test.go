@@ -77,6 +77,14 @@ func (w *watchedConnections) Action(ctx context.Context, plugin string, request 
 	return w.declared().Action(ctx, plugin, request)
 }
 
+func (w *watchedConnections) ListConnectionIdentities(ctx context.Context) (map[string][]resource.ConnectionIdentity, error) {
+	listed, err := w.ListAllConnections(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return new(fakeConnections).identities(listed), nil
+}
+
 func (w *watchedConnections) ListAllConnections(context.Context) (map[string][]sdktypes.Connection, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

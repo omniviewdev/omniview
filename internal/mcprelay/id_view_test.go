@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -13,8 +15,20 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
+
+// listedAs is the view of plugins that state no former ids and list these connections.
+func listedAs(ids map[string][]string) idView {
+	listed := make(map[string][]resource.ConnectionIdentity, len(ids))
+	for pluginID, connections := range ids {
+		for _, id := range connections {
+			listed[pluginID] = append(listed[pluginID], resource.ConnectionIdentity{ID: id})
+		}
+	}
+	return viewOf(listed)
+}
 
 // renaming is a harness whose plugin widgets lists the connections that a test says, and lends each of them to gadgets. A
 // connection that is listed under another id is a new connection to the host.
@@ -179,11 +193,11 @@ type unlistable struct {
 	failing *atomic.Bool
 }
 
-func (u unlistable) ListAllConnections(ctx context.Context) (map[string][]sdktypes.Connection, error) {
+func (u unlistable) ListConnectionIdentities(ctx context.Context) (map[string][]resource.ConnectionIdentity, error) {
 	if u.failing.Load() {
 		return nil, errors.New("the connections cannot be listed")
 	}
-	return u.hubFake.ListAllConnections(ctx)
+	return u.hubFake.ListConnectionIdentities(ctx)
 }
 
 func TestAFailedReadOfTheConnectionsOpensNothing(t *testing.T) {
@@ -336,5 +350,5 @@ func TestTheViewHoldsOnlyWhatTheLastReadListed(t *testing.T) {
 		r.list(t, "alpha-"+strconv.Itoa(i), "beta")
 	}
 	cfg := relaySettingsConfig(r.relay)
-	require.Equal(t, map[string]bool{"alpha-99": true, "beta": true}, cfg.ids["widgets"])
+	require.ElementsMatch(t, []string{"alpha-99", "beta"}, slices.Collect(maps.Keys(cfg.ids["widgets"])))
 }

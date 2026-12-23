@@ -143,6 +143,30 @@ type fakeConnections struct {
 	stateErr    error
 	stateHook   func()
 	listHook    func()
+	// claiming are the plugins that state the former ids of their connections (Connection.FormerIDs), and added the
+	// connections ("plugin/id") of theirs that the host's profiles added.
+	claiming map[string]bool
+	added    map[string]bool
+}
+
+func (f *fakeConnections) ListConnectionIdentities(context.Context) (map[string][]resource.ConnectionIdentity, error) {
+	return f.identities(f.connections), nil
+}
+
+// identities is listed as the host's policy reads it.
+func (f *fakeConnections) identities(listed map[string][]sdktypes.Connection) map[string][]resource.ConnectionIdentity {
+	all := make(map[string][]resource.ConnectionIdentity, len(listed))
+	for pluginID, connections := range listed {
+		all[pluginID] = []resource.ConnectionIdentity{}
+		for _, connection := range connections {
+			identity := resource.ConnectionIdentity{ID: connection.ID, Added: f.added[pluginID+"/"+connection.ID]}
+			if f.claiming[pluginID] && !identity.Added {
+				identity.Stated, identity.FormerIDs = true, connection.FormerIDs
+			}
+			all[pluginID] = append(all[pluginID], identity)
+		}
+	}
+	return all
 }
 
 // ListPlugins is the running plugins: those that plugins names, else those that have connections.
