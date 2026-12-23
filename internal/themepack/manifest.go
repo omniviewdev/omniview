@@ -89,8 +89,8 @@ type Manifest struct {
 	// DroppedTelemetry says why the manifest's telemetry block was invalid and
 	// dropped; it is nil when nothing was dropped.
 	DroppedTelemetry error
-	// Retired says that the manifest of an installed plugin was read without keys or names this host no longer has (DecodeInstalled).
-	Retired bool
+	// Retired is what was read otherwise than it is written, in words for the log: the keys and names of an earlier host in the manifest of an installed plugin (DecodeInstalled).
+	Retired []string
 }
 
 // DecodeManifest decodes and validates one plugin.yaml. A manifest whose
@@ -103,7 +103,7 @@ func DecodeManifest(raw []byte) (Manifest, error) {
 	var meta config.PluginMeta
 	err := meta.Load(bytes.NewReader(raw))
 	if err == nil {
-		return Manifest{Meta: meta, DroppedTelemetry: nil, Retired: false}, nil
+		return Manifest{Meta: meta, DroppedTelemetry: nil, Retired: nil}, nil
 	}
 	if !errors.Is(err, config.ErrInvalidTelemetry) {
 		return Manifest{}, err
@@ -116,18 +116,22 @@ func DecodeManifest(raw []byte) (Manifest, error) {
 	if retryErr := retry.Load(bytes.NewReader(stripped)); retryErr != nil {
 		return Manifest{}, retryErr
 	}
-	return Manifest{Meta: retry, DroppedTelemetry: err, Retired: false}, nil
+	return Manifest{Meta: retry, DroppedTelemetry: err, Retired: nil}, nil
 }
 
 // DecodeInstalled is DecodeManifest for a plugin that a person already has. A release made for a host before this one names its accent `theme`, and could list the
-// capability `tools`: such a manifest is read with the accent under its name and without that capability, and Retired says that it was. A package that is installed
-// now is held to DecodeManifest, which refuses both.
+// capability `tools`: such a manifest is read with the accent under its name and the capability as EarlierCapabilities reads it, and Retired says what was read so. A
+// package that is installed now is held to DecodeManifest, which refuses both.
 func DecodeInstalled(raw []byte) (Manifest, error) {
 	manifest, err := DecodeManifest(raw)
 	if err == nil {
 		return manifest, nil
 	}
-	adapted, ok := editMapping(raw, withoutRetired)
+	var edits []string
+	adapted, ok := editMapping(raw, func(mapping *yaml.Node) bool {
+		edits = withoutRetired(mapping)
+		return len(edits) > 0
+	})
 	if !ok {
 		return Manifest{}, err
 	}
@@ -135,8 +139,29 @@ func DecodeInstalled(raw []byte) (Manifest, error) {
 	if retryErr != nil {
 		return Manifest{}, err
 	}
-	retried.Retired = true
+	retried.Retired = edits
 	return retried, nil
+}
+
+// The capability `tools` of hosts up to v0.36 gave a plugin its process. `settings` is the one capability with a process that grants a plugin nothing it does not already have.
+const (
+	retiredCapability = "tools"
+	readAsCapability  = "settings"
+)
+
+// EarlierCapabilities is the capability list of an installed plugin as this host reads it: without `tools`, and with `settings` in its place where the list has none, so
+// that a plugin that had a process is still one that has one. A list without `tools` is answered as it is.
+func EarlierCapabilities(names []string) []string {
+	at := slices.Index(names, retiredCapability)
+	if at < 0 {
+		return names
+	}
+	read := slices.Clone(names)
+	if slices.Contains(names, readAsCapability) {
+		return slices.Delete(read, at, at+1)
+	}
+	read[at] = readAsCapability
+	return read
 }
 
 // mappingPair is the number of nodes of one key and its value in a YAML mapping.
@@ -182,18 +207,29 @@ func withoutTelemetry(mapping *yaml.Node) bool {
 	return true
 }
 
-// withoutRetired names `theme` as `accent`, where no accent is named besides, and takes `tools` out of the capabilities.
-func withoutRetired(mapping *yaml.Node) bool {
-	edited := false
+// withoutRetired names `theme` as `accent`, where no accent is named besides, and reads the capabilities as EarlierCapabilities does. It answers what it changed.
+func withoutRetired(mapping *yaml.Node) []string {
+	var edits []string
 	if theme := keyAt(mapping, "theme"); theme >= 0 && keyAt(mapping, "accent") < 0 {
 		mapping.Content[theme].Value = "accent"
-		edited = true
+		edits = append(edits, "`theme` read as `accent`")
 	}
-	if at := keyAt(mapping, "capabilities"); at >= 0 && mapping.Content[at+1].Kind == yaml.SequenceNode {
-		list := mapping.Content[at+1]
-		before := len(list.Content)
-		list.Content = slices.DeleteFunc(list.Content, func(item *yaml.Node) bool { return item.Kind == yaml.ScalarNode && item.Value == "tools" })
-		edited = edited || len(list.Content) != before
+	at := keyAt(mapping, "capabilities")
+	if at < 0 {
+		return edits
 	}
-	return edited
+	var names []string
+	if mapping.Content[at+1].Decode(&names) != nil || !slices.Contains(names, retiredCapability) {
+		return edits
+	}
+	read := EarlierCapabilities(names)
+	var node yaml.Node
+	if node.Encode(read) != nil {
+		return edits
+	}
+	mapping.Content[at+1] = &node
+	if len(read) < len(names) {
+		return append(edits, "capability `"+retiredCapability+"` left out")
+	}
+	return append(edits, "capability `"+retiredCapability+"` read as `"+readAsCapability+"`")
 }

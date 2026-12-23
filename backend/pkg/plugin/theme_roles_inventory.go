@@ -3,6 +3,7 @@ package plugin
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/telemetry"
@@ -29,8 +30,8 @@ func (pm *pluginManager) installedMetadataForLoad(id string) (config.PluginMeta,
 		pm.logger.Debugw(ctx, "plugin manifest telemetry block rejected", "pluginID", id,
 			"reason", manifest.DroppedTelemetry.Error())
 	}
-	if err == nil && manifest.Retired {
-		pm.logger.Warnw(pm.lifecycleCtx(id), "plugin manifest is of an earlier host; it is read with `theme` as `accent` and without the capability `tools`", "pluginID", id)
+	if err == nil && len(manifest.Retired) > 0 {
+		pm.logger.Warnw(pm.lifecycleCtx(id), "plugin manifest is of an earlier host: "+strings.Join(manifest.Retired, ", "), "pluginID", id)
 	}
 	return manifest.Meta, err
 }

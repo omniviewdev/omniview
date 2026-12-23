@@ -20,7 +20,7 @@ func TestAReleasedManifestIsReadWhereItIsInstalledAndRefusedByAnInstall(t *testi
 	}{
 		{release: "kubernetes-0.21.2", id: "kubernetes", accent: "#326CE5", capabilities: []string{"ui", "resource", "exec", "networker", "log", "metric"}},
 		{release: "aws-0.1.4", id: "aws", accent: "#FF9900", capabilities: []string{"ui", "resource"}},
-		{release: "flux-0.4.2", id: "flux", accent: "#5468FF", capabilities: []string{"ui"}},
+		{release: "flux-0.4.2", id: "flux", accent: "#5468FF", capabilities: []string{"ui", "settings"}},
 	} {
 		t.Run(tc.release, func(t *testing.T) {
 			manifest, err := os.ReadFile(filepath.Join("testdata", "released", tc.release+".yaml"))
@@ -40,6 +40,7 @@ func TestAReleasedManifestIsReadWhereItIsInstalledAndRefusedByAnInstall(t *testi
 			require.NoError(t, err)
 			require.Equal(t, tc.accent, installed.Accent.Colors.Primary)
 			require.Equal(t, tc.capabilities, installed.Capabilities)
+			require.True(t, installed.HasBackendCapabilities(), "a release that had a process is a plugin with one")
 
 			found, err := NewReconciler(testLogger(t)).Reconcile(context.Background(), pm.pluginsRoot.ResolvePath(""), nil)
 			require.NoError(t, err)
