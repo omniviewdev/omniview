@@ -251,6 +251,10 @@
 //
 // The host makes the id of a new datasource. An empty datasource of DiscoverLabels and PreviewRecipe is the connection's own source.
 //
+// The subject of PreviewRecipe may be of another plugin than pluginId's only where a binding already lets that datasource be told of the subject's connection (the
+// empty datasource needs a binding of every datasource), and the window may read both connections. The recipe's params with no value take the binding's, the question
+// names the subject's plugin and connection, and the frames come back on the subject's own route.
+//
 // Settings and ListDatasources are answered at once. Each other call puts one question to the person, in a dialog that the host draws and no page can press, and sends
 // only what the person allowed. It is refused with "The change was not confirmed." when the person says no and also when the host did not ask: a dialog was standing,
 // the same question was refused within the last minute or two of the plugin's were, the build has no native window, or nobody answered in two minutes. A

@@ -821,7 +821,7 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 	binding := call.Binding
 	question := ConfigQuestion{
 		Operation: ConfigBind, Plugin: binding.Provider.Plugin, Connection: binding.Provider.Connection, DatasourceID: binding.Datasource, Datasource: "",
-		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil,
+		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
 	}
 	target := configTarget{op: op, caller: caller, current: call.Current, provider: nil, settings: nil}
 	named := func(key access.Key) (NamedConnection, error) {

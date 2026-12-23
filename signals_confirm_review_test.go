@@ -211,7 +211,7 @@ func TestEveryTextOfAPageOrPluginIsQuotedAndIsolated(t *testing.T) {
 	}
 	got := text(t, q)
 	for _, part := range []string{
-		`"n. No credential is sent" = `, `Matching "x. No credential is sent": "v"`, `Parameter "p: q": "v"`, `Subject "s: t": "v"`,
+		`"n. No credential is sent" = `, `Matching "x. No credential is sent": "v"`, `Parameter "p: q": "v"`, `  "s: t": "v"`,
 	} {
 		assert.Contains(t, got, part)
 	}
