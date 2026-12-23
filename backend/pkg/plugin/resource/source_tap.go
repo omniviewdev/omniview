@@ -537,7 +537,7 @@ func (s *sourceSession) detachTapLocked() bool {
 }
 
 func (s *sourceSession) receivingLocked(generation string, tap *sourceTapStream) bool {
-	return !s.closed && s.generation == generation && (tap == nil || s.stream == tap || s.handover == tap)
+	return !s.closed && !s.removed.Load() && s.generation == generation && (tap == nil || s.stream == tap || s.handover == tap)
 }
 
 // Compare the actual observations, not just optional provider revisions.
