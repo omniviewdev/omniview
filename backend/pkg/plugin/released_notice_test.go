@@ -1,13 +1,13 @@
 package plugin
 
 import (
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestTheNoticeOfAnEarlierManifestSaysOnlyWhatWasRead(t *testing.T) {
@@ -28,5 +28,5 @@ func TestTheNoticeOfAnEarlierManifestSaysOnlyWhatWasRead(t *testing.T) {
 	}
 	require.Len(t, warnings, 1)
 	assert.Contains(t, warnings[0], "`theme` read as `accent`")
-	assert.False(t, strings.Contains(warnings[0], "tools"), warnings[0])
+	assert.NotContains(t, warnings[0], "tools")
 }

@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	logging "github.com/omniviewdev/plugin-sdk/log"
-	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 )
 
 // testdata/released/v0.36.0-plugin_state.json is the state file that v0.36.0's own writer made for the three released manifests beside it: Kubernetes turned off, AWS linked to a source tree.
@@ -67,7 +67,7 @@ func TestAStateFileThatCannotBeReadIsCopiedBesideItBeforeTheFoldersReplaceIt(t *
 	sink := &logtest.RecordingSink{}
 	pm.logger = logging.New(logging.Config{Name: "state", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
 	installPluginFixture(t, pm, "acme", []string{"ui"}, false)
-	const damaged = `[{"id":"acme","enabled":false`
+	const damaged = "not a state file"
 	require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte(damaged), 0o644))
 
 	states, err := pm.startupStates(pm.pluginsRoot.ResolvePath(""))
