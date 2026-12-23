@@ -52,6 +52,9 @@ What a pack file may say changed in two ways.
 | `GraphIngest.EnableChecks`: checks over the populations the graph history records | `resource.NewCheckHost`: checks over followers of their own, on every connected connection, with or without history. `resource/check_{host,connection,follow,stage,policy,coverage}.go` |
 | `checks.Options.DropResolved` | Removed: a resolved finding is kept for `Retention`, without evidence, up to `MaxResolved` of a connection |
 | `NewGraphQueryService(admission, hub, policy)` | `NewGraphQueryService(admission, hub, policy, checkHost)` |
+| `needs: [body]` and `clock` refused when a plugin's pack is read | Both load. A check reads bodies and `now` |
+| `Engine.WithdrawType(connection, type, stands)` returned nothing | It reports whether it took back what it was asked to |
+| Findings reached no window | `checks/desktop.Service` (`List`, `Get`, `Explain`, `Coverage`, `ListChecks`) and the event `checks:findings` |
 
 ## The host engine runs the SDK's evaluator (C1)
 

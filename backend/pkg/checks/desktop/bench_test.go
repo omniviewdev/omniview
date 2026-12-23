@@ -38,9 +38,9 @@ func BenchmarkListOnePage(b *testing.B) {
 
 	b.ReportAllocs()
 	for b.Loop() {
-		answer, err := service.List(b.Context(), `{"limit":500}`)
-		if err != nil || len(answer.Findings) != 500 {
-			b.Fatal(err)
+		answer, listErr := service.List(b.Context(), `{"limit":500}`)
+		if listErr != nil || len(answer.Findings) != 500 {
+			b.Fatal(listErr)
 		}
 	}
 }

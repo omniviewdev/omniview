@@ -1,7 +1,6 @@
 package resource_test
 
 import (
-	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -167,8 +166,6 @@ func TestTheSamplePackFromConnectToStop(t *testing.T) {
 		for _, state := range []string{"open", "resolved", "suppressed"} {
 			assert.Empty(t, p.findings(t, state), state)
 		}
-		told, err := json.Marshal(rig.Host().Engine().Stats())
-		require.NoError(t, err)
-		assert.Contains(t, string(told), `"Open":0`)
+		assert.Zero(t, rig.Host().Engine().Stats().Open)
 	})
 }
