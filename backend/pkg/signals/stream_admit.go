@@ -51,10 +51,7 @@ func (a *streamAdmission) admit(frame *signals.Frame, now time.Time) (signals.Fr
 	if projected.Validate(&a.tables) != nil {
 		return none, false
 	}
-	admitted, clamped := clampClock(&projected, now.UnixMicro())
-	if clamped && a.kind == signals.KindEvents {
-		levelEvents(&admitted, now.UnixMicro())
-	}
+	admitted, _ := clampClock(&projected, now.UnixMicro())
 	if a.tables.Add(&projected) != nil {
 		return none, false
 	}
@@ -77,20 +74,6 @@ func (a *streamAdmission) project(frame *signals.Frame) signals.Frame {
 		}
 	}
 	return out
-}
-
-// levelEvents makes every time of a live events frame that was clamped the host's clock at most. [clampClock] moves only the times that are too far ahead, which can put a
-// valid frame out of its newest-first order, and a host with a slow clock would then end the session on every open. The smaller of a time and the clock keeps the order.
-func levelEvents(frame *signals.Frame, nowMicro int64) {
-	fields := slices.Clone(frame.Fields)
-	for _, index := range [...]int{eventTimeField, eventLastField} {
-		times := slices.Clone(fields[index].Times)
-		for i := range times {
-			times[i] = min(times[i], nowMicro)
-		}
-		fields[index].Times = times
-	}
-	frame.Fields = fields
 }
 
 // follows says whether a frame is the next of the session: its number, its kind, its source and the numbers of its new entries.

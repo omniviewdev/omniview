@@ -27,7 +27,7 @@ import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChan
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
 import { MountedDocument } from '../../MountedDocument';
-import { windowFollower, type HistorySource } from './historyHost';
+import type { GraphSource } from './graphHost';
 import { refreshLinks } from './graphLinksClient';
 import { type CrashNoticeHost } from './crashNotice';
 import { CrashNoticeBinding } from './hostCrashClient';
@@ -87,12 +87,11 @@ function closedId(data: unknown): string | undefined {
 }
 
 /**
- * What the window's history handles are made over (`ContextV1.history`, `historyHost.ts`): the window's reads of the history (`createGraphReads`, with the authority that is current applied) and its resolution of the authority, and the setting that says which connections the person records, which is the store the Graph page and the Settings
- * list of connections read. The reads are called when a page asks, not when this file is loaded. The handles and the Relationships port make their reads with `authority` again themselves (`historyHost.ts`, `relationships/port.ts`): that second resolution of a kind is redundant, and goes with them.
+ * What the window's own readers of the graph are made over (`graphHost.ts`): the window's reads of the history (`createGraphReads`, with the authority that is current applied) and its resolution of the authority, and the setting that says which
+ * connections the person records, which is the store the Graph page and the Settings list of connections read. The reads are called when something asks, not when this file is loaded.
  */
-const historySource: HistorySource = {
+const graphSource: GraphSource = {
   reads: createGraphReads(),
-  changes: windowFollower,
   authority: {
     // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
     resolve: (plugin, request) => ResourceClient.ResolveTarget(plugin, request),
@@ -367,7 +366,7 @@ export function PluginHostScreen() {
                   terminals={loaded.terminals}
                   activity={activity.feed}
                   networker={networker}
-                  history={historySource}
+                  graph={graphSource}
                   webviewNotices={webviewNoticeSource}
                   crashNotices={crashNoticeHost}
                   rail={rail}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
@@ -162,7 +163,7 @@ func newCrowdedEstate(t *testing.T, authority invocation.Authorizer, crowd int, 
 	policy := access.New(sources, access.WithWindows(windows), access.WithHostWindows(windows), access.WithAgents(agents))
 	reads := &countedGraphReads{Reader: history}
 	hub := resource.NewGraphHub(reads, admission, policy, nil)
-	return countedEstate{service: resource.NewGraphQueryService(admission, hub, policy), hub: hub, boundary: boundary, window: caller, reads: reads}
+	return countedEstate{service: resource.NewGraphQueryService(admission, hub, policy, nil), hub: hub, boundary: boundary, window: caller, reads: reads}
 }
 
 func TestGraphStatementWholePopulationUnderTheRealAuthority(t *testing.T) {
@@ -188,7 +189,9 @@ func TestRelayGraphStatementAdmitsOnlyReadableConnectionsBeforeInfo(t *testing.T
 	family := graphtools.New(graphtools.Config{Hub: estate.hub, Reads: idleReads{}, Boundary: estate.boundary})
 	h := hostHarness(t, family, nil, func(options *Options) { options.Authority = a })
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", actions.AccessBlocked))
+	// The person allows the other one: a connection that no read listed would answer as c1 does.
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "unknown", actions.AccessAllowed))
 	rediscover(h.relay)
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
@@ -241,7 +244,7 @@ func TestRelayGraphStatementAdmitsOnlyReadableConnectionsBeforeInfo(t *testing.T
 	require.Zero(t, estate.reads.infos.Load())
 	require.Zero(t, estate.reads.statements.Load())
 
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", actions.AccessAllowed))
 	rediscover(h.relay)
 	require.Contains(t, ask("c1", statement, sdkaction.OutcomeSucceeded, "c1"), `"rows":[[{"string":"web-0"}]]`)
 	require.Equal(t, int32(1), estate.reads.infos.Load())

@@ -62,8 +62,6 @@ type GraphIngest struct {
 	cancel   context.CancelFunc
 	work     sync.WaitGroup
 	actions  graphActionRecorder
-	// checks borrows the recorded sources' admitted populations. It is wired once, before plugins start.
-	checks *graphChecks
 	// details is the host's record of how the details of each type were recorded, and of what the person decided about older
 	// ones. It is nil for an ingest that keeps none.
 	details *GraphHistoryDetailsRecord
@@ -286,14 +284,18 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 	}
 }
 
+// FindingsChanged tells the windows that follow a connection's graph that its findings changed.
+func (g *GraphIngest) FindingsChanged(pluginID, connection string) {
+	if feed := g.watchFeed(); feed != nil {
+		feed.upkeep.FindingsChanged(pluginID, connection)
+	}
+}
+
 // SettingsChanged says that the person's settings changed: the history is given the promptness the person chose and the size it may hold of each
 // environment, and every connection decides again what it records.
 func (g *GraphIngest) SettingsChanged() {
 	if g == nil {
 		return
-	}
-	if g.checks != nil {
-		g.checks.settingsChanged()
 	}
 	if g.keyFeed() != nil {
 		g.applyLinkSwitch()
@@ -430,19 +432,14 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	cancelWrites := g.stopActionRecording()
 	g.cancel()
 	g.closeWatches()
-	done := make(chan error, 1)
+	done := make(chan struct{})
 	go func() {
 		g.work.Wait()
-		// Sources must finish their last reset before the engine drains its sink.
-		var err error
-		if g.checks != nil {
-			err = g.checks.close()
-		}
-		done <- err
+		close(done)
 	}()
 	select {
-	case err := <-done:
-		return err
+	case <-done:
+		return nil
 	case <-ctx.Done():
 		if cancelWrites != nil {
 			cancelWrites()

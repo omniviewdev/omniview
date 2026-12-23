@@ -186,10 +186,10 @@ const connectionKey = (plugin: string, connection: string) => JSON.stringify([pl
 /** Own action discovery, invocation and committed targets for exactly one window. */
 export function createActionHost({ plugins, tabs, facts, connections, contributors, load, loadHost }: HostDeps): WindowActionHost {
   const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
-    // An explicit non-resource owner must never reach the native catalog endpoint.
-    // No page entry is normal for a backend-only contributor.
+    // An explicit non-resource owner must never reach the native catalog endpoint, and nothing is read
+    // of it: its catalog stays unread. No page entry is normal for a backend-only contributor.
     if (plugins.getSnapshot().find(entry => entry.id === pluginID)?.resourceProvider === false) {
-      return [];
+      return undefined;
     }
 
     return (await GetActions(pluginID, route, type)) ?? [];

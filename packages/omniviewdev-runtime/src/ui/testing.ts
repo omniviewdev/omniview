@@ -7,3 +7,6 @@ export type { CellRefusal } from './contract/cell.js';
 export { expectNoProse, MAX_NOTICE_WORDS, MAX_TIP_WORDS, MAX_WORDS, proseOf, tipProse, watchTips, wordsOf } from './contract/prose.js';
 export type { Prose, ProseOptions, TipWatch } from './contract/prose.js';
 export { tellBody } from '../resource/v2/tellBody.js';
+// The stand-in for the graph handle of a page (`ContextV1.graph`): a test builds one and gives its `host` to the page's context.
+export { createGraphDouble } from './graphDouble';
+export type { GraphDouble, GraphDoubleRead, GraphOperation, GraphOperations } from './graphDouble';

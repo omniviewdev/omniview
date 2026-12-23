@@ -189,12 +189,16 @@
 //
 // CatalogAnswer (testdata/catalog.json):
 //
-//	signals:  [{id, kind, unit, display, stream, minIntervalMs, source, provider, status, message, alternatives}]
+//	signals:  [{id, kind, unit, display, stream, minIntervalMs, source, provider, status, message, inputs, dimensions,
+//	           options, alternatives, alternativesCut}]
 //	failures: [{provider, class, message}]
 //
 // kind is series, numeric, logs or events. source has the member names of a frame's source; provider is {pluginId,
 // connectionId}. A claim whose status is not ok describes a signal that cannot be read now. alternatives are the other
-// sources that claim the id, each with the members of the signal but its id and alternatives. No answer holds a recipe.
+// sources that claim the id, each with the members of the signal but its id and alternatives; alternativesCut says that
+// there are more of them than are listed. inputs are the names of the
+// values that a person supplies for a recipe's source; dimensions is [{key, label}] and options [{kind, label}], both of a
+// logs signal alone. No answer holds a recipe.
 // failures names each source that the window may read and that could not describe itself.
 //
 // QueryAnswer (testdata/query.json):
@@ -247,6 +251,10 @@
 //
 // The host makes the id of a new datasource. An empty datasource of DiscoverLabels and PreviewRecipe is the connection's own source.
 //
+// The subject of PreviewRecipe may be of another plugin than pluginId's only where a binding already lets that datasource be told of the subject's connection (the
+// empty datasource needs a binding of every datasource), and the window may read both connections. The recipe's params with no value take the binding's, the question
+// names the subject's plugin and connection, and the frames come back on the subject's own route.
+//
 // Settings and ListDatasources are answered at once. Each other call puts one question to the person, in a dialog that the host draws and no page can press, and sends
 // only what the person allowed. It is refused with "The change was not confirmed." when the person says no and also when the host did not ask: a dialog was standing,
 // the same question was refused within the last minute or two of the plugin's were, the build has no native window, or nobody answered in two minutes. A
@@ -261,6 +269,8 @@
 //
 //	ListBindings, ListPreferences    none
 //	AddBinding, RemoveBinding        "provider": {"pluginId": "…", "connection": "…"}, "datasource": "" or an id of the provider's list
+//	AddBinding                       "values": [{"name": "…", "value": "…"}], at most 16, for the inputs of the recipes that the
+//	                                 provider evaluates. Other values of a saved binding ask the person again and take their place.
 //	SetPreference                    "signal": "…", "source": {"pluginId": "…", "connection": "…"} or null to remove the choice, "datasource": "…"
 //
 // AddBinding alone asks the person. A window needs its rules' permission for every connection that it names, except that RemoveBinding needs the "about" connection's

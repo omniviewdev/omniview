@@ -103,7 +103,7 @@ func (r *stateRig) admissionOf(scope *invocation.Scope) *GraphHistoryAdmission {
 // callerOf makes a window of the host that calls the service, and records what it is told.
 func (r *stateRig) callerOf(scope *invocation.Scope, window *watchWindow) *watchCaller {
 	return &watchCaller{
-		service: NewGraphQueryService(r.admissionOf(scope), r.hub, r.policy), ctx: context.WithValue(context.Background(), application.WindowKey, application.Window(window)),
+		service: NewGraphQueryService(r.admissionOf(scope), r.hub, r.policy, nil), ctx: context.WithValue(context.Background(), application.WindowKey, application.Window(window)),
 		scope: scope, window: window, principal: scope.Principal(),
 	}
 }
@@ -238,7 +238,7 @@ func followEveryConnection(t testing.TB, ingest *GraphIngest, settings GraphHist
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	admission := NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), settings, ingest, logging.NewNop())
 	policy := access.New(ingest)
-	service := NewGraphQueryService(admission, newGraphHub(history, admission, policy, nil, nil), policy)
+	service := NewGraphQueryService(admission, newGraphHub(history, admission, policy, nil, nil), policy, nil)
 	_, err := service.Watch(context.Background(), GraphWatchRequest{Changes: nil, State: &graphquery.WatchState{PluginID: "", Connection: ""}, Load: "load", Replaces: "", Cursor: ""})
 	require.NoError(t, err)
 	return ingest.watchFeed().state

@@ -9,7 +9,7 @@ import { useConnectionGeneration } from '../hooks/resource/useConnectionGenerati
 import type { Value } from '../resource/v2/domain';
 import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, ObjectBinding, PluginGraphBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
+import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, GraphFeed, GraphFeedRead, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openAnswerView } from './answerView';
 import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
@@ -22,9 +22,9 @@ import { useGraphBinding } from './useGraphBinding';
 
 /**
  * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` or a `counts` binding, the output (or none yet) of the action of a `read`
- * binding, the answer (or none yet) of a plugin page's `graph` binding, and nothing of no binding.
+ * binding, the answer of a plugin page's `graph` binding, or for `history` and `changes` its first page and deltas (none yet until the host answers), and nothing of no binding.
  */
-export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? GraphAnswers[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[]
+export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? { readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read] }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[]
   : B extends ObjectBinding ? HostRecord | undefined
     : B extends SchemaBinding ? SchemaAnswer | undefined
     : B extends CountsBinding ? CountsAnswer | undefined

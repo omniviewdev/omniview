@@ -29,7 +29,7 @@ func startWaiter(t *testing.T, s *scheduler, cl class, connection, name string, 
 // turn before any has two.
 func TestSchedulerSharesWorkersFairly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := newScheduler(1, nil)
+		s := newScheduler(1, nil, nil)
 		held, err := s.acquire(t.Context(), classEvent, "held")
 		if err != nil {
 			t.Fatal(err)
@@ -57,7 +57,7 @@ func TestSchedulerSharesWorkersFairly(t *testing.T) {
 // A wait that ends because its context did gives nothing up, and a worker that was handed over at that moment is not lost.
 func TestSchedulerKeepsEveryWorkerWhenAWaitIsCancelled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := newScheduler(1, nil)
+		s := newScheduler(1, nil, nil)
 		held, err := s.acquire(t.Context(), classEvent, "held")
 		if err != nil {
 			t.Fatal(err)

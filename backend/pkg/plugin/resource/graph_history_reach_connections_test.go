@@ -60,7 +60,7 @@ func newReachRigAs(
 	admission := NewGraphHistoryAdmission(validate, realm, ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
 	policy := historyWindowPolicy(admission)
 	return &reachRig{
-		ingestRig: rig, history: history, service: NewGraphQueryService(admission, NewGraphHub(history, admission, policy, nil), policy), admin: adminOver(admission, history, nil),
+		ingestRig: rig, history: history, service: NewGraphQueryService(admission, NewGraphHub(history, admission, policy, nil), policy, nil), admin: adminOver(admission, history, nil),
 		sessions: make(map[string]scriptedSourceOpen),
 	}
 }

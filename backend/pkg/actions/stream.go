@@ -15,7 +15,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -101,7 +100,8 @@ type bulkStreamAdmission struct {
 	settled   chan struct{}
 }
 
-func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (string, Recording, error) {
+//nolint:funlen // The reservation, its deferred release and the producer's start share one scope.
+func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (string, Recording, error) {
 	validators, err := compileActionEventValidators(action.Request.ExpectedDescriptor)
 	if err != nil {
 		return "", nil, err
@@ -124,7 +124,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	defer func() {
 		if !transferred {
 			sent := opening.abort(cancel)
-			h.finishStreamOpening(ctx, reservation, producerDiagnostic, recording, err, sent, nativeReply, dispatch.legacyRemote, action.consent, batch != nil)
+			h.finishStreamOpening(ctx, reservation, producerDiagnostic, recording, err, sent, nativeReply, action.consent, batch != nil)
 		}
 	}()
 
@@ -152,7 +152,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	// ends on native readiness or failure, not on stream termination.
 	readyCtx, span := startActionStage(producerCtx, actionFirstEventSpan)
 	inbox := h.startStreamProducer(ctx, producerCtx, &opening, producerDiagnostic, pluginID, action, dispatch, proof)
-	fence := actionStreamFence{verify: action.Verify, invalidate: action.Invalidate, legacyRemote: dispatch.legacyRemote}
+	fence := actionStreamFence{verify: action.Verify, invalidate: action.Invalidate}
 
 	reservation.ready, nativeReply, err = inbox.awaitReady(ctx, readyCtx, &opening, validators, fence, reservation.request.ID())
 	endActionStage(span, err)
@@ -178,7 +178,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	return handle.id, recording, nil
 }
 
-func (h *Hub) admitStreamExecution(ctx context.Context, pluginID string, action *preparedAction, presentation *sdkactivity.Presentation, parentID string, reservation *actionReservation, batch *bulkStreamAdmission) (Recording, *bulkChildProof, error) {
+func (h *Hub) admitStreamExecution(ctx context.Context, pluginID string, action *preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, reservation *actionReservation, batch *bulkStreamAdmission) (Recording, *bulkChildProof, error) {
 	if batch != nil {
 		return batch.recording, batch.proof, h.runs.beginRecord(reservation)
 	}
@@ -202,7 +202,7 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	}
 	if recording != nil || observer != nil {
 		reservation.requestCancel = func() error {
-			// Interrupt legacy producers, but retain observation until a native
+			// Interrupt a producer that has no native stop, but retain observation until a native
 			// terminal reply, transport loss, or the execution deadline.
 			cancelCause(context.Canceled)
 			return nil
@@ -229,10 +229,10 @@ func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.R
 	}
 }
 
-func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReservation, producerDiagnostic *actionDiagnostic, recording Recording, err error, sent, nativeReply, legacyRemote bool, consent *pendingConsent, batch bool) {
+func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReservation, producerDiagnostic *actionDiagnostic, recording Recording, err error, sent, nativeReply bool, consent *pendingConsent, batch bool) {
 	var snapshot ActionSnapshot
 	if reservation.record != nil {
-		snapshot = streamOpeningFailure(reservation.request.ID(), err, sent, nativeReply, legacyRemote)
+		snapshot = streamOpeningFailure(reservation.request.ID(), err, sent, nativeReply)
 		if sent {
 			reservation.record(snapshot)
 		} else if batch {
@@ -258,13 +258,13 @@ func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReserv
 	}
 }
 
-func streamOpeningFailure(requestID string, err error, sent, nativeReply, legacyRemote bool) ActionSnapshot {
+func streamOpeningFailure(requestID string, err error, sent, nativeReply bool) ActionSnapshot {
 	if !sent {
 		return predispatchSnapshot(err, requestID)
 	}
 	var event ActionEventDTO
 	if nativeReply {
-		event = nativeActionFailureEvent(err, requestID, legacyRemote)
+		event = nativeActionFailureEvent(err, requestID)
 	} else {
 		event = unobservedActionEvent(err, requestID)
 	}
@@ -355,22 +355,12 @@ func (s *streamEstablishment) abort(cancel context.CancelFunc) bool {
 	return s.dispatched
 }
 
-type streamDispatch struct {
-	ordinary     resourcev2.StreamingActioner
-	prepared     preparedStreamingActioner
-	legacyRemote bool
-}
-
-func selectStreamDispatch(action preparedAction) (streamDispatch, error) {
-	prepared, hasPrepared := action.source.Provider.(preparedStreamingActioner)
-	if hasPrepared && action.PreparedActions {
-		return streamDispatch{ordinary: nil, prepared: prepared, legacyRemote: false}, nil
-	}
-	ordinary, ok := action.source.Provider.(resourcev2.StreamingActioner)
+func selectStreamDispatch(action preparedAction) (preparedStreamingActioner, error) {
+	streamer, ok := action.source.Provider.(preparedStreamingActioner)
 	if !ok {
-		return streamDispatch{}, actionRegistryUnsupported()
+		return nil, ErrCannotRunActions
 	}
-	return streamDispatch{ordinary: ordinary, prepared: nil, legacyRemote: hasPrepared}, nil
+	return streamer, nil
 }
 
 type streamInbox struct {
@@ -380,7 +370,7 @@ type streamInbox struct {
 	resultErr error
 }
 
-func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *streamEstablishment, diagnostic *actionDiagnostic, pluginID string, action preparedAction, dispatch streamDispatch, proof *bulkChildProof) streamInbox {
+func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *streamEstablishment, diagnostic *actionDiagnostic, pluginID string, action preparedAction, dispatch preparedStreamingActioner, proof *bulkChildProof) streamInbox {
 	events := make(chan actionStreamEvent, streamChannelBuffer)
 	result := make(chan error, 1)
 	go func() {
@@ -395,8 +385,8 @@ func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *str
 	return streamInbox{events: events, result: result, completed: false, resultErr: nil}
 }
 
-func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEstablishment, pluginID string, action preparedAction, dispatch streamDispatch, events chan<- actionStreamEvent, proof *bulkChildProof) (retErr error) {
-	if err := h.validateActionDispatch(producerCtx, pluginID, action, dispatch.prepared != nil || proof != nil); err != nil {
+func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEstablishment, pluginID string, action preparedAction, dispatch preparedStreamingActioner, events chan<- actionStreamEvent, proof *bulkChildProof) (retErr error) {
+	if err := h.validateActionDispatch(producerCtx, pluginID, action, false); err != nil {
 		return err
 	}
 	if err := opening.beginDispatch(ctx, producerCtx, action, proof); err != nil {
@@ -404,12 +394,7 @@ func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEst
 	}
 	producerCtx, span := startActionStage(producerCtx, actionDispatchSpan)
 	defer func() { endActionStage(span, retErr) }()
-	var err error
-	if dispatch.prepared != nil {
-		err = dispatch.prepared.StreamActionPrepared(producerCtx, action.Request, action.Type, events)
-	} else {
-		err = dispatch.ordinary.StreamAction(producerCtx, action.Request, events)
-	}
+	err := dispatch.StreamActionPrepared(producerCtx, handedRequest(action.Request), action.Type, events)
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()
 	}
@@ -640,9 +625,8 @@ func actionEventValidator(event actionStreamEvent, validators actionEventValidat
 }
 
 type actionStreamFence struct {
-	verify       func(context.Context) error
-	invalidate   func()
-	legacyRemote bool
+	verify     func(context.Context) error
+	invalidate func()
 }
 
 func (h *Hub) runActionStream(ctx context.Context, handle *actionHandle, events <-chan actionStreamEvent, result <-chan error, completed bool, resultErr error, validators actionEventValidators, fence actionStreamFence) {
@@ -716,11 +700,6 @@ func (h *Hub) observeActionStreamEvent(ctx context.Context, handle *actionHandle
 	}
 	if safe.Error != nil && safe.Error.Code == actionResetRequired {
 		fence.invalidate()
-		if fence.legacyRemote && safe.Type == sdkaction.EventError {
-			unknown := unobservedActionEvent(event.Error, handle.request.ID())
-			unknown.Activity = safe.Activity
-			safe = unknown
-		}
 	}
 	outcome, terminal := safe.Type.Outcome()
 	h.runs.update(handle, safe, terminal)

@@ -1132,3 +1132,28 @@ func TestTheEntryLimitsAreCounted(t *testing.T) {
 	require.Equal(t, map[string]int{fixturePlugin: 1, otherPlugin: 2}, b.Snapshot().Omitted)
 	require.Len(t, b.Snapshot().Entries, 3)
 }
+
+// What is left out is noted against the connections that it runs on, so that only a caller of those is told of it.
+func TestWhatIsLeftOutIsNotedByConnection(t *testing.T) {
+	kept, left := connectionAction("a"), connectionAction("b")
+	left.ConnectionOwner = "owner"
+	for name, one := range map[string]struct {
+		loans []Loan
+		want  gapSet
+	}{
+		"lent": {
+			[]Loan{{Consumer: fixturePlugin, Owner: "owner", Connection: "c2", Started: true}},
+			gapSet{{Plugin: fixturePlugin, Owner: "owner", Connection: "c2"}: MissingEntries},
+		},
+		"not lent": {nil, gapSet{{Plugin: fixturePlugin}: MissingEntries}},
+	} {
+		runs := runsOn{plugin: fixturePlugin, connected: []string{"c1"}, loans: one.loans, limit: 10, byOwner: map[string]cutIDs{}}
+		selected := selectActions([][]sdkaction.Descriptor{{kept, left}}, 1, &runs)
+		assert.Equal(t, one.want, selected.gaps, name)
+	}
+
+	// A connection that a kept action has no room for is noted too.
+	runs := runsOn{plugin: fixturePlugin, connected: []string{"c2", "c1"}, limit: 1, byOwner: map[string]cutIDs{}}
+	selected := selectActions([][]sdkaction.Descriptor{{kept}}, 1, &runs)
+	assert.Equal(t, gapSet{{Plugin: fixturePlugin, Connection: "c2"}: MissingConnections}, selected.gaps)
+}

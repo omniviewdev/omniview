@@ -51,6 +51,8 @@ type OpenRequest struct {
 	Binding string `json:"binding"`
 	// Projection is what the reader takes of each record, as the text of a JSON value ([DecodeProjection] reads it). Empty names nothing: the reader takes whole records.
 	Projection string `json:"projection,omitempty"`
+	// Document names the document of the window that asks: a window that reloads is another document under the same owner, and an arm that holds views retires those of the document before.
+	Document string `json:"document,omitempty"`
 	// TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls: the runtime's useResources
 	// does. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
 	TargetID string `json:"targetId,omitempty"`
@@ -62,6 +64,8 @@ type OpenRequest struct {
 
 // Reader is what one reader of a binding chooses for itself and the key of the binding leaves out. The arm that opens the view keeps it with the view.
 type Reader struct {
+	// Document names the document of the window that reads. Empty names none, and retires nothing.
+	Document string
 	// Projection is what the reader takes of each record. The zero value names nothing.
 	Projection Projection
 	// TargetID is the label the records of the view carry. Empty lets the arm make one.
@@ -170,7 +174,7 @@ func (s *Service) Open(ctx context.Context, request OpenRequest) (Opened, error)
 		return Opened{}, refuseUnsupported(memberSource, "has no arm that reads it yet")
 	}
 	opened, err := arm.Open(ctx, binding, Reader{
-		Projection: projection, TargetID: request.TargetID,
+		Document: request.Document, Projection: projection, TargetID: request.TargetID,
 		ExpectedProvider: request.ExpectedProvider, ExpectedAuthority: request.ExpectedAuthority,
 	})
 	if err == nil {

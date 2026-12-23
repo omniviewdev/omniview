@@ -275,6 +275,10 @@ export function footerText(summary: LogSummary, differs: boolean, failure?: LogF
     sentences.push(CATALOG_STOPPED);
   }
 
+  if ((summary.unlisted ?? 0) > 0) {
+    sentences.push(summary.unlisted === 1 ? '1 source is not listed' : `${n(summary.unlisted ?? 0)} sources are not listed`);
+  }
+
   return sentences.join('. ');
 }
 

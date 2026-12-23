@@ -58,8 +58,8 @@ func seedFiles() []string {
 // else of that directory is carried.
 func seedNestedFiles() []string {
 	return []string{
-		// The built-in Grafana provider's connections, secrets included.
-		"builtin/grafana/connections.json",
+		// The built-in Grafana provider's datasources, which hold no secret: their tokens are credentials.
+		"builtin/grafana/datasources.json",
 		// The metric definitions, bindings and source defaults the user made. A metric
 		// provider keeps its own connections and their secrets elsewhere.
 		"metrics/configuration.json",
@@ -67,11 +67,11 @@ func seedNestedFiles() []string {
 }
 
 // seedPluginEntries are the parts of one plugin's directory a new profile is given:
-// what the install laid down (plugin.yaml, bin, assets, visuals) and what the plugin and the
-// host keep for it (data, store: the plugin's files, its connection profiles and
-// their credential files). Anything else in the directory is not carried.
+// what the install laid down (plugin.yaml, contract.json, bin, assets, visuals, themes, checks)
+// and what the plugin and the host keep for it (data, store: the plugin's files, its connection
+// profiles and their credential files). Anything else in the directory is not carried.
 func seedPluginEntries() []string {
-	return []string{"plugin.yaml", "bin", "assets", "visuals", "data", "store"}
+	return []string{"plugin.yaml", "contract.json", "bin", "assets", "visuals", "themes", "checks", "data", "store"}
 }
 
 // firstComponent returns the first element of a slash-separated path.

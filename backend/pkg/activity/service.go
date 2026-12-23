@@ -662,7 +662,7 @@ func (s *Service) specLocked(owner string, spec sdk.Spec, createdAt string) (sdk
 // identifies a host-issued MCP session, not a transport credential or tool arg.
 func (s *Service) BeginAgentTask(owner string, source sdk.Source, title, sessionID string, origin *access.Origin) (sdk.Record, error) {
 	return s.beginOwnedTask(owner, sdk.Spec{
-		Presentation: sdk.Presentation{
+		Presentation: resourcev2.ActivityPresentation{
 			Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil,
 		},
 		Source: &source, Severity: "", ParentID: "",
@@ -731,7 +731,7 @@ var ErrLimit = errors.New("activity limit")
 // the replay budget, not an I/O failure.
 var ErrTaskPresentation = errors.New("invalid task presentation")
 
-func validateTaskPresentation(p sdk.Presentation, owner string) error {
+func validateTaskPresentation(p resourcev2.ActivityPresentation, owner string) error {
 	if err := validatePresentation(p, owner, false); err != nil {
 		return fmt.Errorf("%w: %w", ErrTaskPresentation, err)
 	}
@@ -811,7 +811,7 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 // FinishSkippedActionChild observes a batch target that never dispatched. Its
 // SDK outcome remains cancelled; the host view distinguishes it from work
 // the provider started and later stopped.
-func (s *Service) FinishSkippedActionChild(owner, id string, presentation *sdk.Presentation) (sdk.Record, error) {
+func (s *Service) FinishSkippedActionChild(owner, id string, presentation *resourcev2.ActivityPresentation) (sdk.Record, error) {
 	return s.finishOwnedTask(owner, sdk.FinishTaskRequest{
 		ID: id, State: stateCancelled, Presentation: presentation, Data: nil,
 	}, true)

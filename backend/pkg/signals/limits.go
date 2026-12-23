@@ -48,6 +48,9 @@ const (
 	CatalogTTL = 30 * time.Second
 	// CatalogEntries keeps the catalog key limit in finite_catalog.go.
 	CatalogEntries = 64
+	// MaxAlternatives is the most claims that a catalog lists beside the selected one of a signal. The choice of the claim
+	// that serves a read is made over all of them.
+	MaxAlternatives = 32
 	// CatalogEntryBytes keeps the per-catalog limit in finite_catalog.go, also the SDK's MaxCatalogBytes.
 	CatalogEntryBytes = 64 << 10
 
@@ -55,6 +58,9 @@ const (
 	MetricDeadline = 5 * time.Second
 	// RowsDeadline is new for logs and events: the plan gives larger reads the coordinator's full 30-second timeout.
 	RowsDeadline = 30 * time.Second
+	// DeadlineGrace is how much longer the hub waits for a call than the deadline that it hands the provider, which
+	// runs from when the provider got the request: an answer of what it had at its deadline still arrives.
+	DeadlineGrace = 500 * time.Millisecond
 
 	// PollFloor raises the coordinator's one-second minimum to the plan's 15 seconds to bound repeated provider work.
 	PollFloor = 15 * time.Second

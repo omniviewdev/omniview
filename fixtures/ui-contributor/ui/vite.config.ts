@@ -5,7 +5,6 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [omniviewBundleV1()],
   build: {
-    outDir: process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist',
     emptyOutDir: true,
     minify: false,
     reportCompressedSize: false,

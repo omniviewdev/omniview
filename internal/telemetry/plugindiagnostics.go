@@ -50,10 +50,15 @@ const (
 
 	// PluginDiagnosticsMetricBudget is the metric slots the host grants a schema 2 plugin
 	// (outside the reserved runtime slots). A schema 1 plugin keeps its own limit of
-	// diagnostics.LegacyMaxMetrics.
+	// legacyPluginDiagnosticsMetrics.
 	PluginDiagnosticsMetricBudget = diagnostics.MaxMetrics
 	// PluginDiagnosticsSchema is the newest payload schema the host asks for.
 	PluginDiagnosticsSchema = diagnostics.SchemaVersion
+
+	// A plugin built before SDK 0.53 answers schema 1, with at most this many metrics. The SDK no longer serves
+	// that schema, so the host names what it still reads of one.
+	legacyPluginDiagnosticsSchema  = 1
+	legacyPluginDiagnosticsMetrics = 24
 
 	// PluginDiagnosticsStatusMetric is the host-owned availability gauge.
 	PluginDiagnosticsStatusMetric = "omniview.plugin.diagnostics.status"
@@ -381,15 +386,15 @@ func healthReasonCode(code lifecyclepb.DegradedReasonCode) string {
 
 // validatePluginDiagnostics rejects the whole reply for a schema the host did not ask for,
 // wrong plugin_id or oversize payload, and drops (never clamps) nonconforming metrics and
-// points. A schema 1 reply holds at most LegacyMaxMetrics metrics and none of the schema 2
-// fields. A schema 2 reply holds at most the granted budget plus the reserved runtime metrics.
+// points. A schema 1 reply holds at most legacyPluginDiagnosticsMetrics metrics and none of the
+// schema 2 fields. A schema 2 reply holds at most the granted budget plus the reserved runtime metrics.
 func validatePluginDiagnostics(pluginID string, reply *lifecyclepb.GetDiagnosticsResponse) (*validatedDiagnostics, bool) {
 	schema := reply.GetSchemaVersion()
-	if reply == nil || schema < diagnostics.LegacySchemaVersion || schema > PluginDiagnosticsSchema ||
+	if reply == nil || schema < legacyPluginDiagnosticsSchema || schema > PluginDiagnosticsSchema ||
 		reply.GetPluginId() != pluginID || reply.GetProcessStartUnixNs() <= 0 || proto.Size(reply) > maxPluginDiagnosticsBytes {
 		return nil, false
 	}
-	budget := diagnostics.LegacyMaxMetrics
+	budget := legacyPluginDiagnosticsMetrics
 	if schema >= diagnostics.SchemaVersion {
 		budget = PluginDiagnosticsMetricBudget
 	}

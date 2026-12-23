@@ -43,11 +43,12 @@ import type { Session } from './bindings/github.com/omniviewdev/omniview/backend
 import { AckLines, CloseSession, CreateSession, GetSupportedResources } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
 import { parseAppError } from './errors/parseAppError';
 import { ErrorTypes } from './errors/types';
+import { createLineBuffer, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINES } from './logBuffer';
 import { createCatalog } from './logSessionCatalog';
+import { createVisuals, isOpening, stalledOf } from './logSources';
 import { decodePayload } from './logSessionEvents';
 import { subscribeSessionTopics, type SessionTopics } from './logSessionTopics';
 import type {
-  LogLine,
   LogSession,
   LogSessionBatch,
   LogSessionCause,
@@ -62,8 +63,6 @@ import type {
   LogSessionSupportedOptions,
   LogSourceReplay,
   LogSourceSelection,
-  LogSourceVisual,
-  LogSourceVisualInput,
 } from './logSessionTypes';
 import {
   dropsOf,
@@ -88,9 +87,6 @@ import {
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 import { observeFrontendOperation } from './telemetry/frontendSpans';
 
-/** Lines held unread: the viewer's own cap (docs/ui-next/optimisations.md, HLT-4 and HLT-6). */
-const DEFAULT_MAX_LINES = 100_000;
-const DEFAULT_MAX_CHARS = 32 * 1024 * 1024;
 /** The lines wanted for the whole view when the request says neither a tail budget nor a Since (HLT-20): a view must not start with an unbounded history read. A request with a Since has none: the range is read whole, and the view's buffer is the bound. */
 const DEFAULT_TAIL_BUDGET = 1000;
 /** The tail budget the host reads as no limit on the tail (logsv2 doc.go: an absent tail budget, or 0). */
@@ -101,8 +97,6 @@ const PUBLISH_MS = 50;
 const CREATE_DEADLINE_MS = 120_000;
 /** The host is told which payloads of lines the session has taken in at most this often: the first at once, and one more at the end of each window in which more came in. */
 const ACK_MS = 250;
-/** Past this many released slots, and once they are half of the array, the buffer is rebuilt without them. */
-const COMPACT_AFTER = 4096;
 /** How many removed sources the list keeps, as the plugin's own catalog keeps them (the ones that the selection pins stay, and count for none of them): past it the oldest to have been removed are forgotten. */
 const MAX_REMOVED = 1000;
 /** What a viewer that names no selection wants: the plugin's default sources. An absent selection would select nothing. */
@@ -137,12 +131,6 @@ type SourceRecord = {
   lastSeq: number;
   view: LogSessionSource | undefined;
 };
-
-/** Lines that the host dropped, which stood between lines that are held: before the line numbered `before`, the first that follows them, and how many of each source's. */
-type Gap = { readonly before: number; readonly bySource: ReadonlyArray<readonly [source: string, lost: number]> };
-
-/** A source that holds a slot or is about to: it is opening, streaming, or reconnecting. */
-const isOpening = (state: LogSessionSourceState): boolean => state === 'connecting' || state === 'streaming' || state === 'reconnecting';
 
 const sameSummary = (a: LogSessionSummary, b: LogSessionSummary): boolean =>
   a.total === b.total && a.selected === b.selected && a.streaming === b.streaming && a.waiting === b.waiting && a.pending === b.pending && a.failed === b.failed
@@ -201,18 +189,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   const resourceKey = request.origins[0]?.resourceKey ?? '';
   const deadline = new Error('Log session creation timed out after 120 seconds.');
 
-  // The buffer: lines from `head` on are held; the slots before it are released, and the array is rebuilt once most of it is.
-  let ring: LogLine[] = [];
-  let head = 0;
-  let heldChars = 0;
-  let seq = 0;
-  let dropped = 0;
-  let droppedSinceRead = 0;
-  const droppedBySource = new Map<string, number>();
-  // What the host dropped between lines that are held, oldest first from `gapHead`: a read ends before the lines that follow a drop, and the batch that gives those says it, so the row that says it stands where the lines were lost. What stands before the first line held is
-  // in `droppedSinceRead` and `droppedBySource`, with what the buffer dropped, which was the oldest.
-  let gaps: Gap[] = [];
-  let gapHead = 0;
+  const buffer = createLineBuffer(maxLines, maxChars);
 
   // The table of sources: which source each `n` is. Whole, and outside the buffer and its bounds.
   const table = new Map<number, string>();
@@ -283,37 +260,14 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   };
 
   // A source's visual keys, asked of the plugin once per source the session lists and again only when its labels change: a source keeps its object, and a row of the catalog for it gets the same one.
-  const visuals = new Map<string, { readonly labels: Readonly<Record<string, string>>; readonly visual: LogSourceVisual | undefined }>();
-  /** The plugin's visual keys for a source, asked anew. */
-  const describeVisual = (source: LogSourceVisualInput): LogSourceVisual | undefined => {
-    try {
-      return request.sourceVisual?.({ id: source.id, label: source.label, labels: source.labels });
-    } catch (error) {
-      console.error('A log source visual failed:', error);
-      return undefined;
-    }
-  };
-  const visualFor = (source: LogSourceVisualInput): LogSourceVisual | undefined => {
-    if (request.sourceVisual === undefined) {
-      return undefined;
-    }
-
-    const held = visuals.get(source.id);
-    if (held !== undefined && (held.labels === source.labels || sameLabels(held.labels, source.labels))) {
-      return held.visual;
-    }
-
-    const visual = describeVisual(source);
-    visuals.set(source.id, { labels: source.labels, visual });
-    return visual;
-  };
+  const visuals = createVisuals(request.sourceVisual);
 
   const viewOf = (record: SourceRecord): LogSessionSource => {
     if (record.view !== undefined) {
       return record.view;
     }
 
-    const visual = visualFor(record);
+    const visual = visuals.of(record);
     record.view = {
       id: record.id,
       label: record.label,
@@ -331,41 +285,6 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   };
 
   /**
-   * Why nothing streams while the session stays open: no source holds a slot, at least one selected source failed, and none waits or is not openable yet. The listing says it at once and the counts the plugin gave say what the listing does not (a catalog that is
-   * larger than what it lists): either says that a source holds a slot, or waits, or is not openable, and the larger count of the sources that failed is the count. It names the class the plugin gave (the failure that holds promotions back) or else the class the first
-   * failed source gave, and the words of that source. The same object stands for the same reason.
-   */
-  const stalledOf = (): LogSessionStalled | undefined => {
-    let holding = 0;
-    let waiting = 0;
-    let pending = 0;
-    let listedFailed = 0;
-    let first: SourceRecord | undefined;
-    for (const record of sources.values()) {
-      if (!record.selected) {
-        continue;
-      }
-      if (isOpening(record.state)) {
-        holding++;
-      } else if (record.state === 'waiting') {
-        waiting++;
-      } else if (record.state === 'pending') {
-        pending++;
-      } else if (record.state === 'failed') {
-        listedFailed++;
-        first ??= record;
-      }
-    }
-    const failed = Math.max(listedFailed, summary?.failed ?? 0);
-    if (failed === 0 || holding > 0 || waiting > 0 || pending > 0 || (summary?.streaming ?? 0) > 0 || (summary?.waiting ?? 0) > 0 || (summary?.pending ?? 0) > 0) {
-      return undefined;
-    }
-    const failureClass = summary?.failureClass !== undefined && summary.failureClass !== '' ? summary.failureClass : first?.code;
-    const message = first?.message ?? (failed === 1 ? 'The log source failed.' : 'The log sources failed.');
-    return stalled !== undefined && stalled.failureClass === failureClass && stalled.failed === failed && stalled.message === message ? stalled : { failureClass, failed, message };
-  };
-
-  /**
    * Forgets the oldest of the removed sources past `MAX_REMOVED` (the ones that the selection pins stay, and count for none), but never one that has a line that is held: a view that reads that line looks its source up in the listing. A source that came back is not
    * removed any more, and is none of them.
    */
@@ -377,7 +296,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     for (const record of removed) {
       surplus += Number(!record.pinned);
     }
-    const oldestHeld = head < ring.length ? (ring[head] as LogLine).seq : Infinity;
+    const oldestHeld = buffer.oldestSeq();
     let forgot = false;
     for (const record of removed) {
       if (surplus <= 0) {
@@ -385,7 +304,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       }
       if (!record.pinned && record.lastSeq < oldestHeld) {
         sources.delete(record.id);
-        visuals.delete(record.id);
+        visuals.forget(record.id);
         caughtUp.delete(record.id);
         removed.delete(record);
         surplus--;
@@ -410,7 +329,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     }
     if (stalledStale) {
       stalledStale = false;
-      stalled = stalledOf();
+      stalled = stalledOf(sources.values(), summary, stalled);
     }
     snapshot = {
       id,
@@ -664,13 +583,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
    * dropped (the contract's rule for a window whose creation fails).
    */
   const discard = (): void => {
-    ring = [];
-    head = 0;
-    heldChars = 0;
-    droppedSinceRead = 0;
-    droppedBySource.clear();
-    gaps = [];
-    gapHead = 0;
+    buffer.clear();
     table.clear();
     lastN = -1;
     lastRecord = undefined;
@@ -711,88 +624,19 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     refuse({ stage: 'create', message: app.detail || app.title, failureClass: app.code, error: app }, app.type === ErrorTypes.SESSION_NOT_FOUND);
   };
 
-  /** Releases the slots read or dropped; once most of the array is released, or all of it, the array is rebuilt. */
-  const compact = (): void => {
-    if (head === ring.length) {
-      ring = [];
-      head = 0;
-      heldChars = 0;
-    } else if (head > COMPACT_AFTER && head * 2 >= ring.length) {
-      ring = ring.slice(head);
-      head = 0;
-    }
-  };
-
-  /** Says lines of a source that were lost before the first line held: the next batch says it before its first line. */
-  const lostBeforeHeld = (source: string, lost: number): void => {
-    droppedSinceRead += lost;
-    droppedBySource.set(source, (droppedBySource.get(source) ?? 0) + lost);
-  };
-
-  /** Counts lines of a source that the buffer dropped, which were the oldest. */
-  const countDropped = (source: string, lost: number): void => {
-    dropped += lost;
-    lostBeforeHeld(source, lost);
-  };
-
-  /** The drops of the host that now stand before the first line held (the lines before them were read, or let go of), or before lines that have not come, were lost before everything the next batch gives: it says them. */
-  const foldGaps = (): void => {
-    while (gapHead < gaps.length && (head === ring.length || (ring[head] as LogLine).seq >= (gaps[gapHead] as Gap).before)) {
-      for (const [source, lost] of (gaps[gapHead++] as Gap).bySource) {
-        lostBeforeHeld(source, lost);
-      }
-    }
-    if (gapHead === gaps.length) {
-      gaps = [];
-      gapHead = 0;
-    } else if (gapHead > COMPACT_AFTER && gapHead * 2 >= gaps.length) {
-      gaps = gaps.slice(gapHead);
-      gapHead = 0;
-    }
-  };
-
-  /**
-   * Lines the host dropped, counted for the `n` it names: they stood where its payload stood, after the lines held and before the lines of the payload (a jump in `seq` says where). With no line held they were lost before the next, as those the buffer drops are.
-   */
+  /** Lines the host dropped, counted for the `n` it names. */
   const dropByHost = (drops: ReadonlyArray<readonly [n: number, count: number]>): void => {
-    let total = 0;
     const bySource = new Map<string, number>();
     for (const [n, lost] of drops) {
-      total += lost;
       const source = table.get(n) ?? '';
       bySource.set(source, (bySource.get(source) ?? 0) + lost);
     }
-    seq += total;
-    dropped += total;
-    if (head === ring.length) {
-      for (const [source, lost] of bySource) {
-        lostBeforeHeld(source, lost);
-      }
-    } else {
-      gaps.push({ before: seq + 1, bySource: [...bySource] });
-    }
-  };
-
-  /** Drops the oldest lines until the buffer is within both bounds. */
-  const enforceBounds = (): void => {
-    let held = ring.length - head;
-    if (held <= maxLines && heldChars <= maxChars) {
-      return;
-    }
-    while (held > 0 && (held > maxLines || heldChars > maxChars)) {
-      const oldest = ring[head] as LogLine;
-      heldChars -= oldest.text.length;
-      ring[head++] = undefined as never;
-      held--;
-      countDropped(oldest.source, 1);
-    }
-    foldGaps();
-    compact();
+    buffer.dropByHost(bySource);
   };
 
   /** Something is readable: a line, or the count of lines that were lost, which a batch with no line says. */
   const notifyReadable = (): void => {
-    if (!isReadableNotified && !paused && !closed && (ring.length > head || droppedSinceRead > 0 || gapHead < gaps.length)) {
+    if (!isReadableNotified && !paused && !closed && buffer.readable()) {
       isReadableNotified = true;
       notify();
     }
@@ -864,8 +708,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         if (!replay && lastRecord !== undefined && goesLive(lastRecord)) {
           liveLines++;
         }
-        ring.push({
-          seq: ++seq,
+        const line = buffer.push({
           source: lastSource,
           timestamp: timestampOf(raw.ts),
           text,
@@ -874,13 +717,12 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
           replay,
         });
         if (lastRecord !== undefined) {
-          lastRecord.lastSeq = seq;
+          lastRecord.lastSeq = line.seq;
         }
-        heldChars += text.length;
         accepted++;
       }
     }
-    enforceBounds();
+    buffer.enforceBounds();
     if (phase === 'starting' && accepted > 0) {
       begin();
     } else if (unpublished) {
@@ -962,42 +804,13 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   };
 
   const read = (maxLines: number): LogSessionBatch => {
-    const held = ring.length - head;
-    const count = Math.min(maxLines > 0 ? Math.floor(maxLines) : 0, held);
-    if (closed || paused || (count === 0 && held > 0)) {
-      return { lines: [], dropped: 0, held };
+    if (closed || paused || (!(maxLines >= 1) && buffer.held() > 0)) {
+      return { lines: [], dropped: 0, held: buffer.held() };
     }
-    // What was lost before the first line to give is this batch's to say. What the host dropped after it ends the batch, which does not pass the first line that follows the drop: the row that says it stands where the lines were lost, and the next batch says it.
-    foldGaps();
-    let end = head + count;
-    const next = gaps[gapHead];
-    if (next !== undefined) {
-      let low = head;
-      let high = end;
-      while (low < high) {
-        const middle = (low + high) >>> 1;
-        if ((ring[middle] as LogLine).seq >= next.before) {
-          high = middle;
-        } else {
-          low = middle + 1;
-        }
-      }
-      end = low;
-    }
-    const lines = ring.slice(head, end);
-    for (const line of lines) {
-      heldChars -= line.text.length;
-      ring[head++] = undefined as never;
-    }
-    compact();
-    const batch: LogSessionBatch = droppedSinceRead === 0
-      ? { lines, dropped: 0, held: ring.length - head }
-      : { lines, dropped: droppedSinceRead, droppedBySource: Object.fromEntries(droppedBySource), held: ring.length - head };
-    droppedSinceRead = 0;
-    droppedBySource.clear();
+    const batch = buffer.read(maxLines);
     isReadableNotified = false;
     // A drop of the host's that stands after the last line there was is something to read, and no line holds it: the reader is told.
-    if (head === ring.length) {
+    if (buffer.held() === 0) {
       notifyReadable();
     }
     return batch;
@@ -1036,15 +849,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     clearTimeout(ackTimer);
     ackTimer = undefined;
     topics?.release();
-    ring = [];
-    head = 0;
-    heldChars = 0;
+    buffer.clear();
     table.clear();
     lastN = -1;
     lastRecord = undefined;
-    droppedBySource.clear();
-    gaps = [];
-    gapHead = 0;
     if (phase === 'starting' || phase === 'streaming') {
       phase = 'ended';
       endSources();
@@ -1077,7 +885,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   };
 
   // A row of the catalog for a source the session lists gets that source's object; one for a source it does not list is asked for its own, and nothing of it is kept.
-  const catalog = createCatalog({ plugin, connection, id, several, ready, isClosed: () => closed, visualOf: (source) => (sources.has(source.id) ? visualFor(source) : describeVisual(source)) });
+  const catalog = createCatalog({ plugin, connection, id, several, ready, isClosed: () => closed, visualOf: (source) => (sources.has(source.id) ? visuals.of(source) : visuals.describe(source)) });
 
   // Open. Both topics are subscribed before the call leaves (output the host sends while it is still answering is kept, bounded), and the store takes them over at once: lines and events reach it from the first.
   try {
@@ -1155,7 +963,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     },
     getSnapshot: () => snapshot,
     read,
-    stats: () => ({ received: seq, dropped, held: ring.length - head, live: liveSources > 0 ? liveLines : undefined }),
+    stats: () => ({ received: buffer.received(), dropped: buffer.dropped(), held: buffer.held(), live: liveSources > 0 ? liveLines : undefined }),
     pause,
     resume,
     close,

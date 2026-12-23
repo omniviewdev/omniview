@@ -15,12 +15,14 @@ import (
 
 // library is the set of loaded checks, by plugin. It is safe for concurrent use.
 type library struct {
+	// kinds are the kinds of binding that the port of the engine answers.
+	kinds    []check.Kind
 	mu       sync.RWMutex
 	byPlugin map[string][]*eval.Check
 }
 
-func newLibrary() *library {
-	return &library{mu: sync.RWMutex{}, byPlugin: make(map[string][]*eval.Check)}
+func newLibrary(kinds ...check.Kind) *library {
+	return &library{kinds: slices.Clone(kinds), mu: sync.RWMutex{}, byPlugin: make(map[string][]*eval.Check)}
 }
 
 // load compiles the checks of the packs of a plugin and replaces with them what the plugin had loaded. A check that
@@ -30,8 +32,8 @@ func newLibrary() *library {
 // compiled, so that a plugin that loads its pack again changes nothing.
 func (l *library) load(plugin string, packs []check.Pack) []check.Issue {
 	packs, issues := bounded(packs)
-	issues = append(issues, unsupported(plugin, packs)...)
-	loaded, more := compile(plugin, packs)
+	issues = append(issues, unsupported(plugin, packs, l.kinds)...)
+	loaded, more := compile(plugin, packs, l.kinds)
 	issues = append(issues, more...)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -41,7 +43,7 @@ func (l *library) load(plugin string, packs []check.Pack) []check.Issue {
 		data := one.Data()
 		if holder := l.holder(data.ID, plugin); holder != "" {
 			issues = append(issues, check.Issue{
-				Check: labelOf(plugin, packs, data), Field: "id",
+				Check: labelOf(plugin, packs, data, l.kinds), Field: "id",
 				Message: "the plugin " + holder + " has loaded a check with this id", AuthorOnly: false,
 			})
 			continue
@@ -86,22 +88,23 @@ func ownerOf(plugin string, c *check.Check) string {
 	return plugin
 }
 
-// computable says the engine can compute what the check declares it reads. It has nothing that computes a binding, so a
-// check that declares one would be unknown for good. A binding that is not of one kind is for the format to refuse.
-func computable(c *check.Check) bool {
-	if len(c.Bind) == 0 {
-		return true
-	}
+// computable says the engine can compute what the check declares it reads: every binding of it is of one of the kinds
+// that the port answers. A check with another kind would be unknown for good. A binding that is not of one kind is for
+// the format to refuse.
+func computable(c *check.Check, kinds []check.Kind) bool {
+	answered := true
 	for _, binding := range c.Bind {
-		if _, ok := binding.Kind(); !ok {
+		kind, ok := binding.Kind()
+		if !ok {
 			return true
 		}
+		answered = answered && slices.Contains(kinds, kind)
 	}
-	return false
+	return answered
 }
 
 // unsupported is the refusals of the checks that the engine cannot compute.
-func unsupported(plugin string, packs []check.Pack) []check.Issue {
+func unsupported(plugin string, packs []check.Pack, kinds []check.Kind) []check.Issue {
 	var issues []check.Issue
 	for i := range packs {
 		if packs[i].Schema != check.PackSchema {
@@ -109,16 +112,17 @@ func unsupported(plugin string, packs []check.Pack) []check.Issue {
 		}
 		for j := range packs[i].Checks {
 			c := &packs[i].Checks[j]
-			if computable(c) {
+			if computable(c, kinds) {
 				continue
 			}
-			kinds := make(map[check.Kind]struct{})
+			refused := make(map[check.Kind]struct{})
 			for _, binding := range c.Bind {
-				kind, _ := binding.Kind()
-				kinds[kind] = struct{}{}
+				if kind, _ := binding.Kind(); !slices.Contains(kinds, kind) {
+					refused[kind] = struct{}{}
+				}
 			}
 			label := label(ownerOf(plugin, c), c, i, j)
-			for _, kind := range slices.Sorted(maps.Keys(kinds)) {
+			for _, kind := range slices.Sorted(maps.Keys(refused)) {
 				issues = append(issues, check.Issue{
 					Check: label, Field: "bind", Message: "unsupported binding kind " + string(kind), AuthorOnly: false,
 				})
@@ -145,13 +149,13 @@ func label(owner string, c *check.Check, pack, at int) string {
 
 // labelOf is the label of the check of the packs that was compiled to data: the first that the engine can compute and
 // that is it, not only one of its id. An earlier check of the id was left out, or refused and so differs.
-func labelOf(plugin string, packs []check.Pack, data check.Check) string {
+func labelOf(plugin string, packs []check.Pack, data check.Check, kinds []check.Kind) string {
 	for i := range packs {
 		if packs[i].Schema != check.PackSchema {
 			continue
 		}
 		for j := range packs[i].Checks {
-			if c := &packs[i].Checks[j]; computable(c) && reflect.DeepEqual(*c, data) {
+			if c := &packs[i].Checks[j]; computable(c, kinds) && reflect.DeepEqual(*c, data) {
 				return label(ownerOf(plugin, c), c, i, j)
 			}
 		}
@@ -160,12 +164,12 @@ func labelOf(plugin string, packs []check.Pack, data check.Check) string {
 }
 
 // compile compiles the packs of a plugin, whose checks are its own or a person's, into checks ordered by id.
-func compile(plugin string, packs []check.Pack) ([]*eval.Check, []check.Issue) {
-	loaded, issues := compileFor(plugin, plugin, packs)
+func compile(plugin string, packs []check.Pack, kinds []check.Kind) ([]*eval.Check, []check.Issue) {
+	loaded, issues := compileFor(plugin, plugin, packs, kinds)
 	if plugin == userOwner {
 		return loaded, issues
 	}
-	theirs, more := compileFor(userOwner, plugin, packs)
+	theirs, more := compileFor(userOwner, plugin, packs, kinds)
 	if len(theirs) > 0 {
 		loaded = append(loaded, theirs...)
 		slices.SortFunc(loaded, func(a, b *eval.Check) int { return compareCheckID(a, b.Data().ID) })
@@ -182,7 +186,7 @@ type origin struct {
 
 // compileFor compiles the checks of one owner that the engine can compute, and nothing besides, so that no check that is
 // left out holds an id. The positions that the issues name are those of the packs of the plugin.
-func compileFor(owner, plugin string, packs []check.Pack) ([]*eval.Check, []check.Issue) {
+func compileFor(owner, plugin string, packs []check.Pack, kinds []check.Kind) ([]*eval.Check, []check.Issue) {
 	var view []check.Pack
 	var origins []origin
 	for i := range packs {
@@ -194,7 +198,7 @@ func compileFor(owner, plugin string, packs []check.Pack) ([]*eval.Check, []chec
 			}
 			continue
 		}
-		kept, at := pick(owner, plugin, pack.Checks)
+		kept, at := pick(owner, plugin, pack.Checks, kinds)
 		if len(kept) == 0 {
 			continue
 		}
@@ -213,10 +217,10 @@ func compileFor(owner, plugin string, packs []check.Pack) ([]*eval.Check, []chec
 
 // pick returns the checks of a pack that are of an owner and that the engine can compute, and where each is in the pack:
 // nil when they are all of the pack's, which is then returned as it is.
-func pick(owner, plugin string, checks []check.Check) ([]check.Check, []int) {
+func pick(owner, plugin string, checks []check.Check, kinds []check.Kind) ([]check.Check, []int) {
 	at := make([]int, 0, len(checks))
 	for j := range checks {
-		if c := &checks[j]; ownerOf(plugin, c) == owner && computable(c) {
+		if c := &checks[j]; ownerOf(plugin, c) == owner && computable(c, kinds) {
 			at = append(at, j)
 		}
 	}
@@ -281,6 +285,18 @@ func same(previous []*eval.Check, one *eval.Check) *eval.Check {
 		return previous[at]
 	}
 	return one
+}
+
+// find returns the loaded check of an id, or nil.
+func (l *library) find(id string) *eval.Check {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	for _, loaded := range l.byPlugin {
+		if at, found := slices.BinarySearchFunc(loaded, id, compareCheckID); found {
+			return loaded[at]
+		}
+	}
+	return nil
 }
 
 // holder is the plugin, other than plugin, that has loaded a check with the id,

@@ -5,6 +5,7 @@ import { parse } from 'yaml';
 import { extensionsPreset } from '../extensions/vite';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
 import { foldCssIntoLayer } from './css';
+import { noEvidence, uiFacts } from './facts';
 import { sealedImports } from './sealed';
 
 export type OmniviewBundleV1Options = {
@@ -33,13 +34,14 @@ function manifestId(root: string): string | undefined {
 /**
  * The build of a plugin's page for the new UI: one `System.register` entry with its CSS folded into it, which imports
  * the names the host shares and compiles in the libraries it names. It refuses what the host would refuse. The
- * extension descriptor, `src/extension.ts`, is compiled beside it.
+ * extension descriptor, `src/extension.ts`, is compiled beside it, and `ui-facts.json` beside `assets/` says what the build used of the host.
  */
 export function omniviewBundleV1({ pluginId, entry = 'src/entry.ts', bundle = [] }: OmniviewBundleV1Options = {}): Plugin[] {
   const sealed = sealedImports(bundle);
   let id = '';
   let skipped: string | undefined;
   let hasPage = false;
+  let evidence = noEvidence();
 
   const rules: Plugin = {
     name: 'omniview-bundle-v1',
@@ -116,6 +118,7 @@ export function omniviewBundleV1({ pluginId, entry = 'src/entry.ts', bundle = []
     sealed,
     foldCssIntoLayer(() => id),
     checks,
-    extensionsPreset({ page: entry, descriptor: () => skipped === undefined }),
+    extensionsPreset({ page: entry, descriptor: () => skipped === undefined, evidence: read => (evidence = read) }),
+    uiFacts({ id: () => id, hasPage: () => hasPage, evidence: () => evidence }),
   ];
 }

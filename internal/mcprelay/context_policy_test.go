@@ -279,7 +279,7 @@ func TestContextPolicyWhoMayReadWhat(t *testing.T) {
 			}
 
 			// Presets name tools. They do not govern what an agent reads of resources and prompts.
-			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{}, PresetNone))
+			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{}, actions.PresetNone))
 			want := row.want
 			want.listsTool, want.callsTool = false, false
 			want.providerSharing, want.providerSearchText = SharingSelection, true

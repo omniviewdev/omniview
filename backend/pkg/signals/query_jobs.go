@@ -128,7 +128,7 @@ func (h *Hub) dispatch() {
 			}
 			started := time.Now()
 			h.nextStart = started.Add(DispatchInterval)
-			j.deadline = started.Add(limit)
+			j.deadline = started.Add(limit + DeadlineGrace)
 			j.ctx, j.cancel = context.WithDeadline(context.Background(), j.deadline)
 			h.jobs[j] = true
 			h.work.Go(func() { h.run(j) })
@@ -154,7 +154,7 @@ func (h *Hub) expireLocked(now time.Time) {
 	}
 	for _, d := range h.catalogs {
 		if d.job == nil && d.expires.IsZero() && now.Sub(d.queued) >= PendingTTL {
-			h.describedLocked(d, signals.Catalog{Descriptors: nil, Epoch: ""}, ClassDeadline)
+			h.describedLocked(d, signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, ClassDeadline)
 		}
 	}
 	for _, p := range h.demand {
@@ -167,7 +167,7 @@ func (h *Hub) expireLocked(now time.Time) {
 func (h *Hub) timeoutLocked(j *job) {
 	j.retire()
 	if j.catalog != nil {
-		h.describedLocked(j.catalog, signals.Catalog{Descriptors: nil, Epoch: ""}, ClassDeadline)
+		h.describedLocked(j.catalog, signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, ClassDeadline)
 		return
 	}
 	for _, p := range j.pairs {
@@ -253,7 +253,10 @@ func (h *Hub) batchLocked(seed *demand) *job {
 			groups[p.key.subject] = b
 		}
 		b.first = min(b.first, p.order)
-		b.signals[p.key.signal] = p
+		// Two pairs of one signal of a subject differ in their recipe. A query holds one: the seed's, or else the oldest.
+		if other := b.signals[p.key.signal]; other == nil || p == seed || (other != seed && p.order < other.order) {
+			b.signals[p.key.signal] = p
+		}
 	}
 	base := groups[seed.key.subject]
 	base.first = 0 // Another principal's older demand must not displace the seed at a cap.
@@ -280,6 +283,12 @@ func (j *job) fill(rows []*bundle, seed *demand) {
 		pairs = min(pairs, seed.maxBatch)
 	}
 	ids := rows[0].oldestSignals(seed, min(pairs, signals.MaxSignals))
+	ids = rows[0].recipesThatFit(ids)
+	// A batch that is being split asks for one signal: a provider that could not answer several together most often
+	// could not tell them apart, which halving the subjects does not change.
+	if seed.maxBatch != 0 {
+		ids = ids[:1]
+	}
 	left, headers := signals.MaxResponseBytes, 0
 	cost := seed.subjectBytes(points)
 	for i, id := range ids {
@@ -342,12 +351,30 @@ func (p *demand) subjectBytes(points int) int {
 	return frame.Size() + points*valueBytes + max(gridBytes, points*timeBytes)
 }
 
+// recipesThatFit cuts the signals to those whose recipes one query holds. The others keep their place in line, and a
+// single recipe always fits, so that the size never fails a read.
+func (b *bundle) recipesThatFit(ids []string) []string {
+	count, size := 0, 0
+	for i, id := range ids {
+		recipe := b.signals[id].desc.Recipe
+		if recipe == nil {
+			continue
+		}
+		count, size = count+1, size+recipe.Size()
+		if i != 0 && (count > signals.MaxRecipes || size > signals.MaxRecipesBytes) {
+			return ids[:i]
+		}
+	}
+	return ids
+}
+
 func (b *bundle) matches(other *bundle) bool {
 	if len(b.signals) != len(other.signals) {
 		return false
 	}
-	for id := range other.signals {
-		if b.signals[id] == nil {
+	for id, theirs := range other.signals {
+		// A batch holds one recipe for a signal: a row that was planned with another waits for its own.
+		if b.signals[id] == nil || b.signals[id].key.recipe != theirs.key.recipe {
 			return false
 		}
 	}
@@ -438,6 +465,8 @@ func (j *job) ask() Ask {
 			request.Signals = append(request.Signals, p.key.signal)
 			if recipe := p.desc.Recipe; recipe != nil {
 				request.Recipes = append(request.Recipes, cloneRecipe(*recipe))
+				// The evaluator is asked with its own datasource: the source of the claim is its.
+				request.Datasource = p.desc.Source.DatasourceUID
 			}
 		}
 	}

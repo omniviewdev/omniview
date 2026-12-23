@@ -23,7 +23,7 @@ import { useResources } from '../hooks/resource/useResources';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
 import type { GraphMatches } from '../resource/v2/graph-history';
-import type { ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
+import type { GraphFeed, ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
 import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
 import type { DataState } from './state';
@@ -882,7 +882,9 @@ describe('a graph binding', () => {
     expect(mocks.open).not.toHaveBeenCalled();
   });
 
-  it('types its data as the answer of its read', () => {
+  it('types its data as the answer of its read, and of a feed as its first page and deltas', () => {
     expectTypeOf(useBinding<Extract<PluginGraphBinding, { read: 'find' }>>).returns.toEqualTypeOf<BindingResult<GraphMatches | undefined>>();
+    expectTypeOf(useBinding<Extract<PluginGraphBinding, { read: 'changes' }>>).returns.toEqualTypeOf<BindingResult<GraphFeed<'changes'> | undefined>>();
+    expectTypeOf(useBinding<Extract<PluginGraphBinding, { read: 'history' }>>).returns.toEqualTypeOf<BindingResult<GraphFeed<'history'> | undefined>>();
   });
 });

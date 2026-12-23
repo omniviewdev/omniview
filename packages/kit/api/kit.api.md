@@ -1279,6 +1279,30 @@ export function ErrorBody(input: {
 }): JSX.Element;
 
 // @public
+export function EventList(input: EventListProps): JSX.Element;
+
+// @public
+export type EventListEntry = {
+    readonly id: string;
+    readonly at: number;
+    readonly severity: Severity;
+    readonly reason: string;
+    readonly message: string;
+    readonly count?: number | undefined;
+    readonly subject?: string | undefined;
+};
+
+// @public (undocumented)
+export type EventListProps = DataAttributes & {
+    readonly 'aria-label': string;
+    readonly events: readonly EventListEntry[];
+    readonly timeZone?: string | undefined;
+    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly selectedId?: string | undefined;
+    readonly emptyText?: string | undefined;
+};
+
+// @public
 export type ExpandState = {
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => void;
@@ -2974,6 +2998,7 @@ export type LogFeedLine = {
     readonly seq: number;
     readonly source: string;
     readonly timestamp: string;
+    readonly atUs?: number | undefined;
     readonly text: string;
     readonly level: LogFeedLevel | undefined;
     readonly replay?: boolean | undefined;
@@ -2988,6 +3013,7 @@ export type LogFeedSnapshot = {
     readonly state: LogFeedState;
     readonly paused: boolean;
     readonly cause: LogFeedCause | undefined;
+    readonly revoked?: boolean | undefined;
     readonly sources?: readonly LogFeedSource[] | undefined;
     readonly dimensions?: readonly LogFeedDimension[] | undefined;
 };
@@ -3094,6 +3120,7 @@ export type LogViewRows = {
     readonly text: (from: number, to: number, timestamps?: LogTimestamps) => string;
     readonly read: (from: number, to: number) => readonly LogViewRow[];
     readonly release: (to: number) => void;
+    readonly revoked: () => boolean;
 };
 
 // @public

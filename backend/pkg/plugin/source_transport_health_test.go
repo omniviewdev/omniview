@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/require"
 )
@@ -55,7 +56,7 @@ func TestFatalSourceTransportRetiresOnlyOwnedActivityProducer(t *testing.T) {
 	reporter := service.Reporter("p", "generation")
 	stopped := false
 	pm.activities.processes["p"] = activityProcess{generation: "generation", stop: func() { stopped = true }}
-	request := sdkactivity.BeginTaskRequest{Spec: sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Work"}}}
+	request := sdkactivity.BeginTaskRequest{Spec: sdkactivity.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Work"}}}
 	_, err := reporter.BeginTask(context.Background(), request)
 	require.NoError(t, err)
 

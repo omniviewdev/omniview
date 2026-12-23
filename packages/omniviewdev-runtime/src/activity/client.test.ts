@@ -35,6 +35,7 @@ const pinnedRequest = Object.freeze({
     paramsSchema: { type: 'object', properties: { capacity: { type: 'integer', maximum: Number('18446744073709551615') } } },
   },
   operationId: 'previous-operation',
+  expectedRevision: 'previous-revision',
 });
 const cleanRecord: ActivityRecord = {
   id: 'activity', revision: 1, source: {}, kind: 'task', severity: 'info',
@@ -309,6 +310,7 @@ describe('activity host bridge', () => {
   it.each([
     { expectedDescriptor: pinnedRequest.expectedDescriptor },
     { operationId: pinnedRequest.operationId },
+    { expectedRevision: pinnedRequest.expectedRevision },
   ])('rejects a pinned proposal in UI writes before any native call', pin => {
     const request = { ...proposal, ...pin };
     const presentation: ActivityPresentation = {

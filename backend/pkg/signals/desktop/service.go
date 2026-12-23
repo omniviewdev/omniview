@@ -49,6 +49,8 @@ type Config struct {
 	// Names says what a person knows a connection and its plugin by, for the question about a binding, and fails for a connection that there is not. It is optional: a
 	// service without it binds nothing.
 	Names func(ctx context.Context, pluginID, connectionID string) (plugin, connection string, err error)
+	// Providers lists the plugins that serve signals. It is optional: a service without it lists none.
+	Providers func() ([]ProviderAnswer, error)
 }
 
 // Service is the Wails service of signals. Each exported method is bound to the page. The package comment is the
@@ -75,6 +77,25 @@ func New(config Config) (*Service, error) {
 	service := &Service{config: config, observe: config.Hub.Observe, mu: sync.Mutex{}, sessions: make(map[string]*session), closed: false, work: sync.WaitGroup{}}
 	config.Retired(service.retire)
 	return service, nil
+}
+
+// ConnectionCatalog answers, for each signal of a connection, the sources that claim it on any of its subjects, for a person to choose among.
+func (s *Service) ConnectionCatalog(ctx context.Context, request string) (*CatalogAnswer, error) {
+	var in connectionRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := s.config.Hub.ConnectionCatalog(ctx, caller, in.key(), func() error {
+		if !s.config.Windows.CallerCurrent(ctx, caller) {
+			return classError(hub.ClassUnavailable)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, appError(err)
+	}
+	return catalogAnswer(catalog), nil
 }
 
 // Catalog answers what can be read for one subject.

@@ -367,9 +367,9 @@ describe('the runtime entry a contributor’s feature imports', () => {
   }
 
   it('is the contributor’s copy too, and a feature may import that and nothing else', async () => {
-    wire.read.mockReturnValueOnce(cancellable(features([RUNTIME], 'return { text: [typeof m0.extensionRootOf, typeof m0.createHistoryDouble, typeof m0.parseAppError, typeof m0.scopeKeyOf].join(",") };')));
+    wire.read.mockReturnValueOnce(cancellable(features([RUNTIME], 'return { text: [typeof m0.extensionRootOf, typeof m0.parseAppError, typeof m0.scopeKeyOf].join(",") };')));
     const h = await describing();
-    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: 'undefined,undefined,function,function' });
+    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: 'undefined,function,function' });
     for (const imports of [['react'], ['@omniviewdev/kit'], ['react/jsx-runtime', RUNTIME]]) {
       wire.read.mockReturnValueOnce(cancellable(features(imports, 'return { text: "ran" };')));
       const other = await describing();

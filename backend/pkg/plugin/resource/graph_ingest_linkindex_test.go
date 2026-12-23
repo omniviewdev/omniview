@@ -535,7 +535,7 @@ func TestRefreshLinksAsksTheConnectionThroughTheServiceAndSaysWhatItDid(t *testi
 	rig, index := newLinksRig(t)
 	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
 		newCallersRealm([]string{"browser", "host"}, "host"), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
-	service := NewGraphQueryService(admission, nil, access.New(rig.ingest))
+	service := NewGraphQueryService(admission, nil, access.New(rig.ingest), nil)
 	rig.ingest.connectionReady("p1", "conn-1")
 	landed(t, rig, index, rig.open(t, "gadgets"), groupA)
 	request := GraphRefreshLinksRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "conn-1"}}

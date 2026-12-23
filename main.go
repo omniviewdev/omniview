@@ -30,6 +30,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -175,6 +177,7 @@ func boundServiceTypes() []any {
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphQueryService)(nil),
+		(*resource.PluginGraphService)(nil),
 		(*resource.GraphHistoryAdminService)(nil),
 		(*derived.ResourceVisuals)(nil),
 		(*exec.ServiceWrapper)(nil),
@@ -931,7 +934,28 @@ func main() {
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
 	graphLive.SetKeyPolicy(graphKeyPolicy)
 	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, graphLive)
-	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess)
+	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
+	var checkDatabase checksettings.Database
+	if settingsStore != nil {
+		checkDatabase = settingsStore
+	}
+	checkHost, checkHostErr := resource.NewCheckHost(resourceController, resource.CheckHostOptions{
+		Settings: checksettings.Open(checkDatabase),
+		Background: func() bool {
+			on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
+			return on
+		},
+		Development: profile.Descriptor.Kind == developmentKind,
+		Clock:       checks.SystemClock(),
+		Log:         log.Named("checks"),
+		Wake:        graphIngest.FindingsChanged,
+		Sinks:       nil,
+	})
+	if checkHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
+		os.Exit(1)
+	}
+	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess, checkHost)
 	// A confirmation of a destructive action counts what depends on its target through the hub, as the window of the person who is asked.
 	graphReads := resource.NewGraphReadPool(graphHistoryAdmission)
 	resourceController.SetDependents(resource.NewGraphDependents(resourceBoundary, graphHub, graphReads))
@@ -959,16 +983,17 @@ func main() {
 	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
 	// The question about a binding names plugins as the plugin manager, which is built below, knows them.
 	var pluginManager plugin.Manager
-	names := connectionNames(resourceController, resourceUIRealm, func(id string) (string, error) {
+	pluginName := func(id string) (string, error) {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
-	})
+	}
+	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph. It is told of each plugin stop and crash by the
 	// controller the manager runs, and here of each connection change and source retirement.
 	signals, err := newHostSignals(log, graphAccess, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver), settingsStore, names)
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver), settingsStore, names, pluginName)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
@@ -1050,15 +1075,14 @@ func main() {
 	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
 	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)
-	if graphHistoryErr == nil && graphhistory.InBuild() {
-		// Only the native ingest owns checks and the observed sources they run on.
-		pluginManager.SetCheckPacks(graphIngest.EnableChecks(context.Background()))
-	}
+	pluginManager.SetCheckPacks(checkHost.Engine())
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.uninstalls)
+	// A token that a person binds to a datasource is used at the next read.
+	plugin.OnBuiltinBindingChange(pluginManager, func(pluginID string) { signals.hub.Retire(pluginID, "") })
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
 	// it was, and nothing of its parameters or its answer.
@@ -1199,6 +1223,7 @@ func main() {
 		PluginRegistryClient: pluginRegistryClient,
 		ResourceVisuals:      visualEngine,
 		GraphHistory:         graphIngest,
+		Checks:               checkHost,
 		InstalledPlugins:     graphIngest.PluginsInstalled,
 		PluginsSettled:       func() { startupJoin.Observe(startup.PluginsReady, time.Now()) },
 		Network:              networkController,
@@ -1385,6 +1410,7 @@ func main() {
 		// and only the admin service closes it.
 		application.NewService(graphHistoryAdmin),
 		application.NewService(graphQuery),
+		application.NewService(resource.NewPluginGraphService(graphQuery, func(id string) bool { return plugin.ShowsPages(pluginManager, id) })),
 		application.NewService(&resource.ServiceWrapper{
 			Ctrl:            resourceController,
 			Realm:           resourceUIRealm,

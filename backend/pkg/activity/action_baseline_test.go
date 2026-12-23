@@ -52,7 +52,7 @@ func startActionBaselineRuns(tb testing.TB, s *Service, count int) []actionBasel
 	tb.Helper()
 	runs := make([]actionBaselineRun, count)
 	for i := range runs {
-		presentation := sdk.Presentation{Title: "Restart", Message: fmt.Sprintf("Synthetic target %d", i)}
+		presentation := resourcev2.ActivityPresentation{Title: "Restart", Message: fmt.Sprintf("Synthetic target %d", i)}
 		r, err := s.BeginOwnedTask(actionBaselineOwner, sdk.Spec{Presentation: presentation}, nil)
 		if err != nil {
 			tb.Fatal(err)

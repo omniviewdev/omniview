@@ -139,7 +139,7 @@ func (h *Hub) Observe(caller invocation.Principal, request ObserveRequest, sink 
 		cancel()
 		return nil, r.err
 	}
-	interest := &Interest{hub: h, r: r, done: ctx.Done()}
+	interest := &Interest{hub: h, r: r, done: ctx.Done(), err: nil, cause: ""}
 	p := new(poll)
 	p.interest, p.cancel, p.sink, p.request = interest, cancel, sink, request
 	p.due, p.order = time.Now(), h.sequenceLocked()
@@ -270,6 +270,10 @@ func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
 			}
 			r.pairs, r.ready, r.points, r.bytes = nil, nil, 0, 0
 			clear(r.serving)
+			for key, route := range r.routes {
+				route.chosen = nil
+				r.routes[key] = route
+			}
 		}
 	}
 	h.scheduleLocked()

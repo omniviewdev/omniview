@@ -303,7 +303,7 @@ func TestGraphLiveStatusWordAndRoleThroughWatch(t *testing.T) {
 		admission := NewGraphHistoryAdmission(rig.ingest.ValidateReference, scope, boundary, rig.settings, rig.ingest, rig.ingest.log)
 		policy := access.New(rig.ingest)
 		live := NewGraphLive(rig.ingest.ctrl, boundary)
-		service := NewGraphQueryService(admission, NewGraphHub(history, admission, policy, live), policy)
+		service := NewGraphQueryService(admission, NewGraphHub(history, admission, policy, live), policy, nil)
 		window := newWatchWindow(1)
 		ctx := context.WithValue(t.Context(), application.WindowKey, window)
 		target := graphquery.Target{PluginID: "p1", Route: pods.request.Target.Route, Reference: &first.Record.Reference}

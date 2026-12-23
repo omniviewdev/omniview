@@ -395,6 +395,12 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 		if err != nil {
 			return err
 		}
+		if retirement.remove {
+			// A connection that the listing dropped is not connected.
+			for _, id := range retirement.routes {
+				c.checkHost.Load().connectionStopped(pluginID, id)
+			}
+		}
 	}
 	if err := c.publishProfileConnections(ctx, pluginID, generation, native, listed); err != nil {
 		return err

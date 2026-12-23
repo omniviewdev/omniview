@@ -78,8 +78,7 @@
 // names a subject resolves the findings on it. A resolved finding that fires
 // again reopens with its id and its history, for as long as the store keeps it
 // (Retention, by the injected clock, and no more than MaxResolved of a
-// connection, or not at all with Options.DropResolved). A resolved finding
-// keeps no evidence.
+// connection). A resolved finding keeps no evidence.
 // A suppression marks the findings it covers, and lifts that when it ends.
 //
 // A *Finding that the store gives out never changes: a change makes a new value,
@@ -107,13 +106,18 @@
 //   - now is the clock, rounded down to the step in Check.Clock. It is there only
 //     for a check that sets Clock.
 //
+// A check may also declare bindings, which are values about the subject that the host has and the object does not hold.
+// The Bindings port answers them from memory, and a check loads only when the port answers every kind it declares; with
+// no port, no check that declares one loads. Engine.Reads is what the running checks ask for, and Engine.Rejudge judges
+// them again when the adapter has a new answer.
+//
 // # The engine
 //
 // A subject, the connection it was observed through and the checks that target its
 // type are all the engine needs to judge it. Which checks judge it again after a
-// change is a matter of what the check reads: a check that reads facts when the
-// facts changed (the version of the subject), a check that needs the body when the
-// body revision did, and a check that reads neither only when the subject is new.
+// change is a matter of what the check reads: a check that reads facts or declares
+// a binding when the facts changed (the version of the subject), a check that needs
+// the body when the body revision did, and any other only when the subject is new.
 // A check that begins with a test of one fact against texts, or of its presence,
 // is decided without CEL for a subject that fails the test: the facts prefilter.
 //

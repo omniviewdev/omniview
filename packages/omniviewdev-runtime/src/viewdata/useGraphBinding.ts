@@ -13,8 +13,8 @@ import type { BindingResult } from './useBinding';
 export type GraphData<B extends GraphBinding> = B['read'] extends GraphFeedRead ? GraphFeed<B['read']> | undefined : GraphAnswers[B['read']] | undefined;
 
 /**
- * Reads a graph binding: the answer of one read of the graph hub, and the one state it is in. It is the host's own hook, and no plugin's: the answer is that of the host's window (its links, its stubs, its detail), far beyond what `ctx.history` tells
- * a plugin, so it is not exported through `ui/v2`. A plugin's page reads four of the reads through `useBinding` (`PluginGraphBinding`), which names the page's plugin in the binding and has the host narrow it.
+ * Reads a graph binding: the answer of one read of the graph hub, and the one state it is in. It is the host's own hook, and no plugin's: the answer is that of the host's window (its links, its stubs, its detail), far beyond what a plugin is told,
+ * so it is not exported through `ui/v2`. A plugin's page reads six of the reads through `useBinding` (`PluginGraphBinding`), which names the page's plugin in the binding and has the host narrow it.
  *
  * The host holds one watch of the hub for every reader of the binding in a window, reads the answer again when the hub says that what it depends on changed, and tells this window only an answer that differs from the last; the runtime asks the hub
  * for nothing and holds no timer. A feed (`changes`, `history`) is told as its first page and then each delta of the watch, in order. A binding that is `undefined` reads nothing (the state is `idle`), and a window that is hidden when the

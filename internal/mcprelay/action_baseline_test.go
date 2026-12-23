@@ -100,6 +100,17 @@ func (s *actionBaselineSource) GetActions(_ context.Context, _ resourcev2.Access
 	return s.actions[resourceType], nil
 }
 
+func (s *actionBaselineSource) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	return preparedFeatures(ctx, struct {
+		*actionBaselineSource
+		noFeatures
+	}{actionBaselineSource: s})
+}
+
+func (*actionBaselineSource) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
+	panic("a listing ran an action")
+}
+
 func actionBaselineController(tb testing.TB, source *actionBaselineSource) resource.Controller {
 	tb.Helper()
 	state := appstate.NewTestService(tb)

@@ -11,12 +11,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The graph family is a host family that reads through the hub, names the operations it asks the boundary to admit, and lets go of what it holds when a session ends.
@@ -71,10 +73,14 @@ func (f *nativeFamily) Tools() []toolcatalog.HostTool {
 // connection that the settings block. The call is audited with the session that made it.
 func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *testing.T) {
 	family := &nativeFamily{}
-	h := hostHarness(t, family, nil)
+	h := hostHarness(t, family, nil, func(o *Options) {
+		hub, ok := o.Connections.(*hubFake)
+		require.True(t, ok)
+		hub.connections = map[string][]sdktypes.Connection{"kubernetes": {{ID: "prod"}, {ID: "staging"}}}
+	})
 	family.boundary = invocation.NewBoundary(h.relay.authority)
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
 	rediscover(h.relay)
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
@@ -261,7 +267,7 @@ func TestGraphToolsRequireAnExplicitSwitchOutsideEveryBuiltInPreset(t *testing.T
 	require.NotContains(t, toolNames(t, session), find)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, find, ToolOverride{Enabled: new(true)}))
 	require.NotContains(t, toolNames(t, session), find, "a dormant override cannot bypass the switch")
-	for _, preset := range []string{PresetAll, PresetNone, PresetReadOnly} {
+	for _, preset := range []string{actions.PresetAll, actions.PresetNone, actions.PresetReadOnly} {
 		require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 		require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, preset))
 		require.False(t, h.service.GetConfig().GraphReads)
