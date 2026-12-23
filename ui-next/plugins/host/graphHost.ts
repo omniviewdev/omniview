@@ -124,10 +124,15 @@ async function ended<Answer>(start: () => Cancellable<Answer>, options: GraphRea
   return promise;
 }
 
-/** Whether a request, or anything it names (a target, a connection), is of another plugin than the page's. */
-const namesAnother = (plugin: string, request: Readonly<Record<string, unknown>>): boolean =>
-  [request, ...Object.values(request).flatMap((value: unknown) => (Array.isArray(value) ? (value as unknown[]) : [value]))]
+/**
+ * Whether what a request names as whose it is (the request itself, its target or its two ends, the connections it lists) is of another plugin than the page's. Every other value of a request is the plugin's own words (a label may be called
+ * `pluginID`) and says nothing of whose it is.
+ */
+const namesAnother = (plugin: string, request: Readonly<Record<string, unknown>>): boolean => {
+  const { target, from, to, connections } = request;
+  return [request, target, from, to, ...(Array.isArray(connections) ? (connections as unknown[]) : [])]
     .some((value) => typeof value === 'object' && value !== null && 'pluginID' in value && value.pluginID !== plugin);
+};
 
 /** What the host says of a request that names another plugin, said here before anything is asked: neither the authority's answer nor its time may tell whether what was named exists. */
 const refusal = (): Error => Object.assign(new Error('A page reads only the connections of its own plugin.'), { code: 'INVALID_REQUEST', title: 'Invalid request' });

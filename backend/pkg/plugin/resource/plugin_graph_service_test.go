@@ -52,6 +52,8 @@ func (p pageReads) rows(plugin string) map[string]pageRead {
 	runs := graphquery.ActionRunsRequest{Target: resource}
 	// The window asks of the same connections: what it reads across a link would say how far another connection is covered.
 	own, ownChanges, ownDiff, ownPath, ownExplain := neighbourhood, changes, diff, path, explain
+	ownLinked := linked
+	ownLinked.Links = graphquery.LinksOff
 	own.Links, ownChanges.Links, ownDiff.Links, ownPath.Links, ownExplain.Links = graphquery.LinksOff, graphquery.LinksOff, graphquery.LinksOff, graphquery.LinksOff, graphquery.LinksOff
 	s, q := p.service, p.queries
 	return map[string]pageRead{
@@ -67,7 +69,7 @@ func (p pageReads) rows(plugin string) map[string]pageRead {
 		},
 		"Linked": {
 			func(ctx context.Context, c PluginGraphCaller) (any, error) { return s.Linked(ctx, c, linked) },
-			func(ctx context.Context) (any, error) { return q.Linked(ctx, linked) },
+			func(ctx context.Context) (any, error) { return q.Linked(ctx, ownLinked) },
 		},
 		"History": {
 			func(ctx context.Context, c PluginGraphCaller) (any, error) { return s.History(ctx, c, history) },
@@ -117,6 +119,7 @@ func pluginGraphRig(t *testing.T) (*graphArmRig, *graphReader, pageReads) {
 	t.Helper()
 	host := newHostWindowRealm()
 	rig := newGraphArmRigOver(t, &host)
+	rig.certifies = true
 	rig.linkPods()
 	own := rig.hostReader(host)
 	busy := rig.podTarget("busy")
@@ -196,12 +199,14 @@ func TestPluginGraphIsToldNoLinkNoSizeAndNoRunDetail(t *testing.T) {
 
 		// The hub follows links from the roots of a window's linked read unless it is asked not to. A page's mode is the host's, whatever it sends.
 		roots := graphquery.LinkedRequest{
-			Target: graphquery.Target{PluginID: "p1", Route: reads.busy.Route, Reference: nil}, Roots: []resourcev2.ResourceReference{*reads.busy.Reference}, Types: []string{"pods"}, Links: "every",
+			Target: graphquery.Target{PluginID: "p1", Route: reads.busy.Route, Reference: nil}, Roots: []resourcev2.ResourceReference{*reads.busy.Reference}, Types: []string{"pods"}, Links: graphquery.LinksAll,
 		}
-		_, err = reads.queries.Linked(own.ctx, roots)
-		require.Equal(t, "INVALID_REQUEST", classOf(err), "the window's mode is read")
-		_, err = reads.service.Linked(own.ctx, PluginGraphCaller{Plugin: "p1"}, roots)
-		require.NoError(t, err, "a page's mode is not")
+		across, err := reads.queries.Linked(own.ctx, roots)
+		require.NoError(t, err)
+		require.Contains(t, jsonOf(t, across), "pod-quiet", "the window follows the link from the roots")
+		bounded, err := reads.service.Linked(own.ctx, PluginGraphCaller{Plugin: "p1"}, roots)
+		require.NoError(t, err)
+		assert.NotContains(t, jsonOf(t, bounded), "pod-quiet", "a page's linked read follows none")
 
 		page, window := said("Info")
 		require.NotContains(t, window, `"size":{"usedBytes":0,"capBytes":0`)

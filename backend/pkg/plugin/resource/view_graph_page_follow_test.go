@@ -257,3 +257,43 @@ func TestAPagesFollowedInfoEndsWhenItsWindowLosesTheConnection(t *testing.T) {
 		})
 	}
 }
+
+// A page's feed of one resource covers its neighbourhood: a run on a neighbour that changed nothing wakes it, as the host's boundary admits the neighbour for the window, and a run on a resource outside it does not.
+func TestAPagesFeedIsWokenByARunOnANeighbour(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
+		own := rig.hostReader(host)
+		rig.addPod("busy", rig.busy, "pod-other")
+		around, err := rig.queries.Neighbourhood(own.ctx, graphquery.NeighbourhoodRequest{Target: rig.podTarget("busy"), Up: 1, Down: 1, Links: graphquery.LinksOff})
+		require.NoError(t, err)
+		require.Greater(t, len(around.Nodes), 1, "the pod has a neighbour")
+		neighbour := around.Nodes[1].Resource.Reference
+		opened := rig.open(own, asPage(graphBindingText("changes", map[string]any{"target": rig.podTarget("busy"), "up": 1, "down": 1}), "p1"))
+		told := func() int {
+			rig.settle()
+			return len(own.window.told(opened.ViewID))
+		}
+		record := func(id string, node graphhistory.Ref, incarnation string) {
+			rig.history.Advance(time.Second)
+			run := historyActionRun(incarnation)
+			run.RunID, run.Environment, run.PluginID = id, rig.busy, "p1"
+			run.Started, run.Finished = rig.history.Clock(), rig.history.Clock()
+			run.Links[0].Node = node
+			require.NoError(t, rig.history.RecordActionRun(context.Background(), run))
+		}
+		// The first commit after the view opens is where its watch learns where it stands.
+		record("7f1c5e6a-0000-4000-8000-000000000001", graphhistory.Ref{Environment: rig.busy, Type: "pods", Name: "pod-other"}, "uid-pod-other")
+		before := told()
+
+		record("7f1c5e6a-0000-4000-8000-000000000002", graphhistory.Ref{Environment: rig.busy, Type: "pods", Name: "pod-other"}, "uid-pod-other")
+		require.Equal(t, before, told(), "a run outside the neighbourhood wakes nobody")
+
+		incarnation := ""
+		if neighbour.Incarnation != nil {
+			incarnation = *neighbour.Incarnation
+		}
+		record("7f1c5e6a-0000-4000-8000-000000000003", graphhistory.Ref{Environment: rig.busy, Type: neighbour.Address.Type, Name: neighbour.Address.ID}, incarnation)
+		assert.Equal(t, before+1, told(), "a run on the neighbour %s %s does", neighbour.Address.Type, neighbour.Address.ID)
+	})
+}

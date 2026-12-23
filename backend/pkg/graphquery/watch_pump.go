@@ -760,7 +760,8 @@ func (r *registry) peek(ctx context.Context, work *peekWork) peekDone {
 func (r *registry) ran(ctx context.Context, work *peekWork, walk graphhistory.ChangesQuery) (bool, error) {
 	c := r.hub.begin(OperationWatch, work.e.principal, work.walk.Target, options{targets: nil, size: false, person: false, stubs: false, recorded: false, detail: DetailTrimmed, anchor: nil})
 	c.root, c.reach = work.root, work.reach
-	scope := c.changeScope(nil)
+	// The walk admits each neighbour, as the window that holds the entry.
+	scope := c.changeScope(work.e.admission)
 	var page graphhistory.ChangesResult
 	if err := scope.prepare(ctx, &walk, &page, true); err != nil {
 		return false, err

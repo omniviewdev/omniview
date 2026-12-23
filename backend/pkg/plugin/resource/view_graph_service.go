@@ -60,8 +60,8 @@ type GraphViewArm struct {
 	mu        sync.Mutex
 	upstreams map[graphUpstreamKey]*graphUpstream
 	views     map[string]*graphView
-	// documents is the document that each window last opened a view from.
-	documents map[string]string
+	// documents is what each window's opens said of its documents.
+	documents map[string]windowDocuments
 }
 
 var _ viewdata.Arm = (*GraphViewArm)(nil)
@@ -113,7 +113,7 @@ func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 func newGraphViewArm(queries *GraphQueryService, delivery *viewdata.Delivery, taps graphNudgeTaps, now func() time.Time, after func(time.Duration, func()) func() bool) *GraphViewArm {
 	arm := &GraphViewArm{
 		queries: queries, delivery: delivery, taps: taps, now: now, after: after,
-		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView), documents: make(map[string]string),
+		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView), documents: make(map[string]windowDocuments),
 	}
 	if queries.ingest != nil {
 		queries.ingest.views.Store(arm)
@@ -135,6 +135,10 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 	}
 	if reader.TargetID != "" || reader.ExpectedProvider != nil || reader.ExpectedAuthority != nil {
 		return viewdata.Opened{}, resourcev2.NewError("INVALID_REQUEST", "A graph binding holds no resolved target: a request that opens one names no \"targetId\", \"expectedProvider\" or \"expectedAuthority\".")
+	}
+	// Before anything is admitted: the order in which the opens of a window arrive is the order of its documents, which admission may not keep.
+	if caller, ok := invocation.PrincipalOf(a.windowOf(ctx)); ok && !a.arrive(caller.Owner(), reader.Document) {
+		return viewdata.Opened{}, graphViewNotFound()
 	}
 	verb, ok := graphVerbOf(b.Read)
 	if !ok {
@@ -189,28 +193,58 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	a.retireDocuments(opener.Principal().Owner(), reader.Document)
 	return a.attach(ctx, opener, key, b, verb, read, detail, reader.Document)
 }
 
-// retireDocuments closes the views that a window opened from another document than the one that asks now. A window that reloads tells the host nothing of what its old document held, and
-// keeps its owner.
-func (a *GraphViewArm) retireDocuments(owner, document string) {
+// windowOf is the context of the window that calls, as the admission of its reads makes it.
+func (a *GraphViewArm) windowOf(ctx context.Context) context.Context {
+	if a.queries.realm == nil {
+		return ctx
+	}
+	return a.queries.realm.Context(ctx)
+}
+
+// windowDocuments is what a window's opens said of its documents: the one that last asked, and those it has left, newest last. A window that reloads tells the host nothing of what its old
+// document held, and keeps its owner.
+type windowDocuments struct {
+	current string
+	left    []string
+}
+
+// maxLeftDocuments bounds what is kept of a window's past documents: an open of a document older than that many reloads is long over.
+const maxLeftDocuments = 16
+
+// arrive notes the document that an open comes from, before anything is asked for it: the first open of a new document closes the views of the one before. It answers false for an open of
+// a document that the window has left, which is refused: it was sent by a page that is gone, and must take nothing from the one that is there.
+func (a *GraphViewArm) arrive(owner, document string) bool {
 	if document == "" {
-		return
+		return true
 	}
 	a.mu.Lock()
-	prior := a.documents[owner]
-	a.documents[owner] = document
-	a.mu.Unlock()
-	if prior == "" || prior == document {
-		return
+	held := a.documents[owner]
+	switch {
+	case a.delivery.Retired(owner), held.current == document:
+		a.mu.Unlock()
+		return true
+	case slices.Contains(held.left, document):
+		a.mu.Unlock()
+		return false
 	}
+	if held.current != "" {
+		held.left = append(held.left, held.current)
+		if over := len(held.left) - maxLeftDocuments; over > 0 {
+			held.left = slices.Delete(held.left, 0, over)
+		}
+	}
+	held.current = document
+	a.documents[owner] = held
+	a.mu.Unlock()
 	for _, v := range a.viewsOf(owner) {
 		if v.up.document != document {
 			a.detach(v, false)
 		}
 	}
+	return true
 }
 
 // graphBoundaryTarget is what the boundary is asked about for a target of a read: the resource, or the connection.
@@ -246,6 +280,11 @@ func (a *GraphViewArm) attach(
 	if changes, ok := read.(changesRead); ok && slices.ContainsFunc(changes.request.Connections, a.unlistedConnection) {
 		a.mu.Unlock()
 		return viewdata.Opened{}, noGraphHistoryError()
+	}
+	// A newer document may have asked while this one was being admitted.
+	if document != "" && a.documents[owner].current != document {
+		a.mu.Unlock()
+		return viewdata.Opened{}, graphViewNotFound()
 	}
 	if err := a.delivery.TakeView(owner); err != nil {
 		a.mu.Unlock()
@@ -503,6 +542,9 @@ func (a *GraphViewArm) RetireOwner(owner string) {
 		return
 	}
 	a.delivery.Retire(owner)
+	a.mu.Lock()
+	delete(a.documents, owner)
+	a.mu.Unlock()
 	for _, v := range a.viewsOf(owner) {
 		a.detach(v, false)
 	}

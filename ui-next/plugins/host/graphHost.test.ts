@@ -42,3 +42,26 @@ describe('a page’s graph handle and another plugin', () => {
     expect(asked).not.toHaveBeenCalled();
   });
 });
+
+describe('a page’s graph handle and a request that only says a plugin’s name', () => {
+  it('asks what names no target or connection of another plugin, whatever its values are called', async () => {
+    const asked = vi.fn<() => Cancellable<{ readonly matches: readonly [] }>>(() => Object.assign(Promise.resolve({ matches: [] as const }), { cancel: () => undefined }));
+    const reads = new Proxy({} as PageGraphSource['reads'], { get: () => asked });
+    const graph = pageGraphsOf({ reads, authority: { resolve: vi.fn<PageGraphSource['authority']['resolve']>() } }, () => ({ ok: true }))('acme');
+
+    await graph.find({ target: { pluginID: 'acme', route }, type: 'widgets', labels: { pluginID: 'external-dns' } });
+
+    expect(asked).toHaveBeenCalledOnce();
+  });
+
+  it('refuses another plugin’s connection among those a feed names', async () => {
+    const asked = vi.fn<() => Cancellable<never>>();
+    const reads = new Proxy({} as PageGraphSource['reads'], { get: () => asked });
+    const graph = pageGraphsOf({ reads, authority: { resolve: vi.fn<PageGraphSource['authority']['resolve']>() } }, () => ({ ok: true }))('acme');
+
+    const refusal = await graph.changes({ target: own, connections: [{ pluginID: 'other', connection: 'north' }] } as never).then(() => undefined, (error: unknown) => error);
+
+    expect(parseAppError(refusal)).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(asked).not.toHaveBeenCalled();
+  });
+});

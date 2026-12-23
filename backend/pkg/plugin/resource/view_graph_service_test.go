@@ -339,3 +339,45 @@ func TestAViewOfANewDocumentRetiresTheViewsOfTheOldOne(t *testing.T) {
 		assert.Equal(t, 1, rig.slotsHeld(reader.owner))
 	})
 }
+
+// An open that the old document sent can still be waiting for its admission when the new one opens. It must not come back and evict what the new document holds.
+func TestADelayedOpenOfADocumentTheWindowLeftEvictsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		open := func(document, binding string) (viewdata.Opened, error) {
+			decoded, err := viewdata.Decode([]byte(binding))
+			require.NoError(t, err)
+			return rig.arm.Open(reader.ctx, decoded, viewdata.Reader{Document: document})
+		}
+		resume := rig.hold(viewdata.OperationOpen)
+		var late viewdata.Opened
+		var lateErr error
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			late, lateErr = open("first", rig.findPods("busy"))
+		}()
+		synctest.Wait()
+		rig.mu.Lock()
+		delete(rig.holds, viewdata.OperationOpen)
+		rig.mu.Unlock()
+		current, err := open("second", rig.findPods("busy"))
+		require.NoError(t, err)
+
+		resume()
+		<-done
+		synctest.Wait()
+
+		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(lateErr), "the old document is gone: %v", late)
+		require.NoError(t, rig.arm.Sync(reader.ctx, current.ViewID), "the current document's view stays")
+		_, err = open("first", rig.findPods("busy"))
+		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err), "and stays gone")
+		assert.Equal(t, 1, rig.slotsHeld(reader.owner))
+
+		rig.arm.RetireOwner(reader.owner)
+		rig.arm.mu.Lock()
+		defer rig.arm.mu.Unlock()
+		assert.Empty(t, rig.arm.documents, "nothing is kept of a window that is gone")
+	})
+}
