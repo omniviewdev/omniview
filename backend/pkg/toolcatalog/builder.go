@@ -40,6 +40,9 @@ func (p Proof) and(other Proof) Proof {
 	return Proof{Complete: p.Complete && other.Complete, Reading: p.Reading || other.Reading}
 }
 
+// ConnectionRef names a connection of a plugin. A Connection of "" is what is of the plugin and of no connection.
+type ConnectionRef struct{ Plugin, Connection string }
+
 // Snapshot is one published generation of the index. Its maps, slices and entries are shared with every reader and are not
 // changed.
 type Snapshot struct {
@@ -61,10 +64,12 @@ type Snapshot struct {
 	// ResourcesReading says that something is still to be read that a later generation can bring: ask again then. It is
 	// false when what keeps the entries from being complete will not change by waiting.
 	ResourcesReading bool
-	// ResourcesHost is the part of the two above that is of no plugin, and ResourcesByPlugin the plugins of which they are
-	// not all read or are still reading, so that a consumer counts only the plugins that its caller may see.
-	ResourcesHost     Proof
-	ResourcesByPlugin map[string]Proof
+	// ResourcesHost is the part of the two above that is of no connection, and ResourcesByConnection the connections of
+	// which they are not all read or are still reading. OmittedOn are the connections of which the index limits left
+	// something out. A consumer counts only the connections that its caller may see.
+	ResourcesHost         Proof
+	ResourcesByConnection map[ConnectionRef]Proof
+	OmittedOn             map[ConnectionRef]bool
 
 	// The fields below are what was read, for a consumer that judges each declaration itself: nothing is left out of them
 	// for a limit of the index or a rule of admission.
@@ -546,7 +551,7 @@ func (b *Builder) actionLists(ctx context.Context, plugin string, inventory Inve
 
 // pluginActions keeps at most limit of the actions of one plugin, each with the connections it runs on.
 func (b *Builder) pluginActions(plugin string, lists [][]sdkaction.Descriptor, inventory Inventory, connected map[string][]string, limit int) selection {
-	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}}
+	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}, left: nil, whole: false}
 	return selectActions(lists, limit, &runs)
 }
 
@@ -561,10 +566,11 @@ func selectActions(lists [][]sdkaction.Descriptor, limit int, runs *runsOn) sele
 				}
 			}
 		}
-	})
+	}, runs.leave)
 	for i := range chosen.actions {
 		runs.place(&chosen.actions[i])
 	}
+	chosen.omittedOn = runs.omittedOn()
 	return chosen
 }
 
@@ -575,6 +581,47 @@ type runsOn struct {
 	loans     []Loan
 	limit     int
 	byOwner   map[string]cutIDs // "" for the plugin's own
+	// left are the owners of the connection actions that are left out, and whole says that another action is.
+	left  map[string]bool
+	whole bool
+}
+
+// leave takes note of a declaration that is left out. It resolves no connection: omittedOn does that once, for all.
+func (r *runsOn) leave(out declared) {
+	if out.lane != LaneConnectionAction {
+		r.whole = true
+		return
+	}
+	if r.left == nil {
+		r.left = map[string]bool{}
+	}
+	r.left[out.descriptor.ConnectionOwner] = true
+}
+
+// omittedOn are the connections that what is left out runs on, "" where it runs on none.
+func (r *runsOn) omittedOn() connectionSet {
+	if !r.whole && r.left == nil {
+		return nil
+	}
+	out := connectionSet{}
+	found := map[string]bool{}
+	mark := func(owner, connection string) {
+		out[connection], found[owner] = true, true
+	}
+	if r.left[""] {
+		for _, connection := range r.connected {
+			mark("", connection)
+		}
+	}
+	for _, loan := range r.loans {
+		if loan.Consumer == r.plugin && r.left[loan.Owner] {
+			mark(loan.Owner, loan.Connection)
+		}
+	}
+	if r.whole || len(found) < len(r.left) {
+		out[""] = true
+	}
+	return out
 }
 
 // cutIDs are the connections of an entry within its limit, and how many more there are.
@@ -824,6 +871,16 @@ func (b *Builder) compose(number uint64, names map[string]string, host part, plu
 				next.Omitted = map[string]int{}
 			}
 			next.Omitted[plugin] += omitted
+			on := maps.Clone(p.omittedOn)
+			for _, entry := range p.entries[len(kept):] {
+				on.add(entry.Connections, entry.MoreConnections)
+			}
+			if next.OmittedOn == nil {
+				next.OmittedOn = map[ConnectionRef]bool{}
+			}
+			for connection := range on {
+				next.OmittedOn[ConnectionRef{Plugin: plugin, Connection: connection}] = true
+			}
 		}
 		same = same && offset+len(kept) <= len(previous) && slices.Equal(previous[offset:offset+len(kept)], kept)
 		offset += len(kept)

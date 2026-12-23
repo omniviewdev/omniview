@@ -47,7 +47,7 @@ func neverFits(e *Entry) bool {
 	var out bytes.Buffer
 	return rowSize(&out, &Row{
 		ID: e.ID, Title: "", Summary: "", Plugin: e.Plugin, Kind: "", Effect: e.Effect, Connections: []string{},
-		ConnectionCount: maxEntryConnections, ConnectionCountAtLeast: false, NeedsConnection: false, ActionsUnlisted: false,
+		ConnectionCount: len(e.Connections), ConnectionCountAtLeast: false, NeedsConnection: false, ActionsUnlisted: false,
 	}) > maxRowBytes
 }
 
@@ -55,15 +55,14 @@ func neverFits(e *Entry) bool {
 func rowOf(found *hit) Row {
 	entry := found.entry
 	var kind string
-	var unlisted bool
 	if r := entry.Resource; r != nil {
-		kind, unlisted = r.Kind, !r.ActionsIndexed
+		kind = r.Kind
 	}
 	return Row{
 		ID: entry.ID, Title: entry.Title, Summary: entry.Summary, Plugin: entry.Plugin, Kind: kind, Effect: entry.Effect,
 		Connections:     append([]string{}, found.connections...),
 		ConnectionCount: found.count, ConnectionCountAtLeast: entry.MoreConnections > 0,
-		NeedsConnection: found.count > 1, ActionsUnlisted: unlisted,
+		NeedsConnection: found.count > 1, ActionsUnlisted: found.unlisted,
 	}
 }
 

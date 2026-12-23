@@ -37,7 +37,7 @@ func scoreOf(e *Entry, words ...string) (int, int, bool) {
 
 // made is an entry as the builder settles it.
 func made(e *Entry) *Entry {
-	return settle(e, e.ID, e.Connections, 0, nil, 1)
+	return settle(e, e.ID, e.Connections, 0, nil, nil, 1)
 }
 
 func kindEntry(id, title, kind string, shortNames ...string) *Entry {

@@ -75,6 +75,8 @@ type Entry struct {
 	descriptor *sdkaction.Descriptor
 	mcpName    string
 	words      entryWords
+	// unlisted are the connections, in order, on which not all actions of the entry's type are listed.
+	unlisted []string
 	// variant tells entries of one id apart where the digest of the descriptor does not: "" is the digest.
 	variant string
 }

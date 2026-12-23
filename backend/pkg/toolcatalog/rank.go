@@ -55,6 +55,7 @@ type hit struct {
 	entry       *Entry
 	connections []string
 	count       int
+	unlisted    bool // not all actions of the type are listed on one of the connections the view left
 	matched     int
 	score       int
 	recent      int
@@ -108,7 +109,12 @@ func (q ranking) scored(entry *Entry, connections []string, found matches) hit {
 		recent = len(q.recent)
 	}
 	return hit{
-		entry: entry, connections: nil, count: len(connections), matched: bits.OnesCount16(found.words), score: found.score * lift / percent, recent: recent,
+		entry: entry, connections: nil, count: len(connections),
+		unlisted: slices.ContainsFunc(connections, func(connection string) bool {
+			_, lacks := slices.BinarySearch(entry.unlisted, connection)
+			return lacks
+		}),
+		matched: bits.OnesCount16(found.words), score: found.score * lift / percent, recent: recent,
 	}
 }
 

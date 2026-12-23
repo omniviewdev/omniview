@@ -46,8 +46,9 @@ type Query struct {
 	Cursor string
 }
 
-// PluginRule is the caller's rule of the plugins it may see: what is missing of another is said nowhere.
-type PluginRule func(plugin string) bool
+// ConnectionRule is the caller's rule of the connections it may see, "" being what is of a plugin and of no connection:
+// what is missing of another is said nowhere.
+type ConnectionRule func(plugin, connection string) bool
 
 // Result is one page of a search, or, with no words and no filter, the overview.
 type Result struct {
@@ -64,8 +65,8 @@ type Result struct {
 
 // Search ranks the entries of s that view allows for q. It reads nothing but its arguments: no source and no plugin, and it
 // takes no lock. view is asked once for each entry, before anything else; what it hides is in no row, count or overview,
-// and what is missing of a plugin that sees hides does not show in Complete or Reading.
-func Search(s Snapshot, view View, sees PluginRule, q Query) (Result, error) {
+// and what is missing of a connection that sees hides does not show in Complete or Reading.
+func Search(s Snapshot, view View, sees ConnectionRule, q Query) (Result, error) {
 	var none Result
 	if view == nil || sees == nil {
 		return none, ErrNoView
@@ -133,17 +134,17 @@ func overviewResult(overview *Overview) Result {
 	return Result{Total: 0, Rows: []Row{}, Cursor: "", Complete: overview.Complete, Reading: overview.Reading, Overview: overview}
 }
 
-// proof is what s proves to a caller of the host and of the plugins it may see, of which alone anything is said: what is
-// not read of them, and what was left out of them.
-func (s *Snapshot) proof(sees PluginRule) Proof {
+// proof is what s proves to a caller of the host and of the connections it may see, of which alone anything is said:
+// what is not read of them, and what was left out of them.
+func (s *Snapshot) proof(sees ConnectionRule) Proof {
 	out := s.ResourcesHost
-	for plugin, proof := range s.ResourcesByPlugin {
-		if sees(plugin) {
+	for of, proof := range s.ResourcesByConnection {
+		if sees(of.Plugin, of.Connection) {
 			out = out.and(proof)
 		}
 	}
-	for plugin, omitted := range s.Omitted {
-		if omitted > 0 && sees(plugin) {
+	for of := range s.OmittedOn {
+		if sees(of.Plugin, of.Connection) {
 			out.Complete = false
 		}
 	}

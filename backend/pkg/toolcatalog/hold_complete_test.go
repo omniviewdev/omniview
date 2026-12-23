@@ -2,6 +2,8 @@ package toolcatalog
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -115,14 +117,17 @@ func TestAHoldSaysAtOnceThatTheEntriesAreBeingRead(t *testing.T) {
 	b.Wait()
 }
 
-// The proof is kept by plugin too, so that a consumer can count only the plugins that its caller may see.
-func TestTheProofIsKeptByPlugin(t *testing.T) {
+// The proof and what was left out are kept by connection, so that a consumer counts only the connections that its caller
+// may see: one that is refused says nothing to a caller of the others.
+func TestTheProofIsKeptByConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		source := newFakeSource()
-		source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
-		source.connect("other-plugin", []string{"c2"}, resourceType("gadgets"))
+		source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+		refused := source.types["fixture-plugin/c2"]
+		refused.Catalog.Types = append(slices.Clone(refused.Catalog.Types), resourceType(strings.Repeat("x", 600)))
+		source.types["fixture-plugin/c2"] = refused
 		source.onTypeActions = func(_ context.Context, route, _ string) error {
-			if route == "other-plugin/c2" {
+			if route == "fixture-plugin/c2" {
 				return resourcev2.NewError("FORBIDDEN", "no")
 			}
 			return nil
@@ -133,16 +138,30 @@ func TestTheProofIsKeptByPlugin(t *testing.T) {
 		defer release()
 
 		snapshot := b.Snapshot()
+		second := ConnectionRef{fixturePlugin, "c2"}
 		assert.Equal(t, Proof{Complete: true, Reading: false}, snapshot.ResourcesHost)
-		assert.Equal(t, map[string]Proof{"other-plugin": {Complete: false, Reading: false}}, snapshot.ResourcesByPlugin)
+		assert.Equal(t, map[ConnectionRef]Proof{second: {Complete: false, Reading: false}}, snapshot.ResourcesByConnection)
+		assert.Equal(t, map[ConnectionRef]bool{second: true}, snapshot.OmittedOn)
+		for connection, complete := range map[string]bool{"c1": true, "c2": false} {
+			view := func(e *Entry) ([]string, bool) {
+				return []string{connection}, slices.Contains(e.Connections, connection)
+			}
+			sees := func(_, of string) bool { return of == connection || of == "" }
+			result, err := Search(snapshot, view, sees, Query{Text: "widgets get"})
+			require.NoError(t, err)
+			assert.Equal(t, complete, result.Complete, connection)
+			require.NotEmpty(t, result.Rows)
+			assert.Equal(t, !complete, result.Rows[0].ActionsUnlisted, connection)
+		}
+
 		gate := make(chan struct{})
 		source.mu.Lock()
 		source.onTypes = func(context.Context, string) error { <-gate; return nil }
 		source.mu.Unlock()
-		b.Invalidate("other-plugin", "c2")
+		b.Invalidate(fixturePlugin, "c2")
 		synctest.Wait()
 
-		assert.Equal(t, map[string]Proof{"other-plugin": {Complete: false, Reading: true}}, b.Snapshot().ResourcesByPlugin)
+		assert.Equal(t, map[ConnectionRef]Proof{second: {Complete: false, Reading: true}}, b.Snapshot().ResourcesByConnection)
 		close(gate)
 		b.Wait()
 	})

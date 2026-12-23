@@ -37,7 +37,7 @@ type OverviewKind struct {
 }
 
 // overviewOf counts the visible entries of s by plugin, lane, effect and resource kind, within its budget.
-func overviewOf(s *Snapshot, view View, sees PluginRule) *Overview {
+func overviewOf(s *Snapshot, view View, sees ConnectionRule) *Overview {
 	proof := s.proof(sees)
 	out := &Overview{
 		Plugins: []OverviewPlugin{}, Lanes: make(map[Lane]int), Effects: make(map[sdkaction.Effect]int), Kinds: []OverviewKind{},
