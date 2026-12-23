@@ -21,6 +21,11 @@
       },
       "status": "ok",
       "message": "",
+      "inputs": [
+        "cluster"
+      ],
+      "dimensions": [],
+      "options": [],
       "alternatives": [
         {
           "kind": "series",
@@ -41,7 +46,10 @@
             "connectionId": "b"
           },
           "status": "ok",
-          "message": ""
+          "message": "",
+          "inputs": [],
+          "dimensions": [],
+          "options": []
         }
       ]
     },
@@ -66,6 +74,19 @@
       },
       "status": "ok",
       "message": "",
+      "inputs": [],
+      "dimensions": [
+        {
+          "key": "part",
+          "label": "Part"
+        }
+      ],
+      "options": [
+        {
+          "kind": "since",
+          "label": "Since"
+        }
+      ],
       "alternatives": []
     }
   ],

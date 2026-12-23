@@ -2,7 +2,9 @@ package signals
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -192,6 +194,8 @@ type partition struct {
 	source          signals.Source
 	epoch           string
 	window          readWindow
+	// recipes says which recipes of the owner an evaluated read is made with, and is zero for any other.
+	recipes [sha256.Size]byte
 }
 
 type pairKey struct {
@@ -303,7 +307,11 @@ func (plan *queryPlan) demand(r *reader, index int) demand {
 	subject := plan.subjects[i]
 	catalog := r.catalogs[slot.provider]
 	var p demand
-	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window}, plan.ids[i], slot.desc.ID}
+	var recipes [sha256.Size]byte
+	if slot.desc.Recipe != nil {
+		recipes = r.catalogs[ownerOf(subject)].digest
+	}
+	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window, recipes}, plan.ids[i], slot.desc.ID}
 	p.key.window.kind = slot.kind
 	p.desc, p.subject, p.provider = slot.desc, subject, r.serving[slot.provider]
 	p.revision = catalog.order
@@ -323,8 +331,8 @@ func identify(subject signals.QuerySubject) (subjectKey, error) {
 }
 
 // claimFor chooses the claim that serves a signal of a subject among the sources of its route. Without one it says false, and the class of the subject's own provider
-// when that could not describe.
-func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string) (candidate, bool, Class) {
+// when that could not describe. A window, when it is not nil, chooses the shape first: preferences choose among the claims that take it, when one does.
+func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, window *signals.ReadWindow) (candidate, bool, Class) {
 	owner := ownerOf(subject)
 	var first [1]candidate
 	options := first[:0]
@@ -336,8 +344,22 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string) (
 		}
 		for _, desc := range d.bySignal[signal] {
 			if desc.Applies.Covers(subject.Subject) {
-				options = append(options, candidate{d, desc})
+				options = append(options, candidate{d, desc, d.failure})
 			}
+		}
+	}
+	for _, option := range r.recipeClaims(owner)[signal] {
+		if option.desc.Applies.Covers(subject.Subject) {
+			options = append(options, option)
+		}
+	}
+	if window != nil {
+		takes := func(option candidate) bool {
+			_, ok := option.desc.FrameKind(*window)
+			return ok
+		}
+		if slices.ContainsFunc(options, takes) {
+			options = slices.DeleteFunc(options, func(option candidate) bool { return !takes(option) })
 		}
 	}
 	if len(options) == 0 {
@@ -349,8 +371,12 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string) (
 
 func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {
 	var slot pairSlot
-	chosen, found, failure := h.claimFor(r, subject, signal)
+	chosen, found, failure := h.claimFor(r, subject, signal, &window)
 	if !found {
+		if failure == "" && r.needsSource(ownerOf(subject), subject, signal) {
+			slot.result = noDataResult(windowOf(window).kind, ClassUnsupported.Status(), sentenceNeedsSource)
+			return slot
+		}
 		if failure == "" {
 			failure = ClassUnsupported
 		}
@@ -363,8 +389,8 @@ func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string,
 		slot.result = failureResult(windowOf(window).kind, ClassUnsupported)
 		return slot
 	}
-	if chosen.provider.failure != "" {
-		slot.result = failureResult(kind, chosen.provider.failure)
+	if chosen.failed != "" {
+		slot.result = failureResult(kind, chosen.failed)
 		return slot
 	}
 	slot.desc, slot.kind = chosen.desc, kind

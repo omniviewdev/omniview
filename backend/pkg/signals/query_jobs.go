@@ -438,6 +438,8 @@ func (j *job) ask() Ask {
 			request.Signals = append(request.Signals, p.key.signal)
 			if recipe := p.desc.Recipe; recipe != nil {
 				request.Recipes = append(request.Recipes, cloneRecipe(*recipe))
+				// The evaluator is asked with its own datasource: the source of the claim is its.
+				request.Datasource = p.desc.Source.DatasourceUID
 			}
 		}
 	}

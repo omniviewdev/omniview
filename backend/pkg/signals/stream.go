@@ -184,13 +184,13 @@ func (h *Hub) open(ctx context.Context, caller invocation.Principal, request Liv
 
 // liveSource is the claim that serves the signal of the origin live.
 func (h *Hub) liveSource(r *reader, origin signals.QuerySubject, signal string) (candidate, error) {
-	chosen, found, failure := h.claimFor(r, origin, signal)
+	chosen, found, failure := h.claimFor(r, origin, signal, nil)
 	switch {
 	case !found && failure != "":
 	case !found, !chosen.desc.Stream, chosen.desc.Kind != signals.KindLogs && chosen.desc.Kind != signals.KindEvents:
 		failure = ClassUnsupported
 	default:
-		failure = chosen.provider.failure
+		failure = chosen.failed
 	}
 	if failure != "" {
 		return candidate{}, NewError(failure)

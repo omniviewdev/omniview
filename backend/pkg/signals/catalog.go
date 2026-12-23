@@ -3,6 +3,7 @@ package signals
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -39,6 +40,8 @@ type Claim struct {
 	Provider   access.Key
 	Status     signals.Status
 	Message    string
+	// Inputs are the names of the values that a person supplies for the recipe that serves the claim.
+	Inputs []string
 }
 
 // CatalogFailure names only a source that the caller may read. Its words come from [Table].
@@ -78,6 +81,8 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 	owner := ownerOf(subject)
 	var out Catalog
 	claims := make(map[string][]candidate)
+	// What the subject's plugin only defines, or published with a recipe that nothing can evaluate.
+	unserved := make(map[string]candidate)
 	var order []string
 	for _, key := range r.routes[owner].sources {
 		d := r.catalogs[key]
@@ -86,33 +91,42 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 		}
 		for i := range d.catalog.Descriptors {
 			desc := &d.catalog.Descriptors[i]
-			if !desc.Applies.Covers(subject.Subject) {
+			direct := desc.Recipe == nil && !desc.RecipeDropped
+			// A recipe of another plugin than the subject's is nothing that the hub reads.
+			if !desc.Applies.Covers(subject.Subject) || (!direct && key != owner) {
 				continue
 			}
-			if len(claims[desc.ID]) == 0 {
-				order = append(order, desc.ID)
+			if _, seen := claims[desc.ID]; !seen {
+				claims[desc.ID], order = nil, append(order, desc.ID)
 			}
-			claims[desc.ID] = append(claims[desc.ID], candidate{d, desc})
+			if direct {
+				claims[desc.ID] = append(claims[desc.ID], candidate{d, desc, d.failure})
+			} else if _, seen := unserved[desc.ID]; !seen {
+				unserved[desc.ID] = candidate{d, desc, d.failure}
+			}
 		}
 	}
+	derived := r.recipeClaims(owner)
 	for _, id := range order {
 		options := claims[id]
-		usable := options[:0]
-		for _, option := range options {
-			if !option.desc.RecipeDropped {
-				usable = append(usable, option)
+		for _, option := range derived[id] {
+			if option.desc.Applies.Covers(subject.Subject) {
+				options = append(options, option)
 			}
 		}
-		if len(usable) == 0 {
+		if len(options) == 0 {
 			// The signal is there, and nothing can read it.
-			claim := options[0].claim()
+			claim := unserved[id].claim()
+			claim.Inputs = nil
 			if claim.Status == signals.StatusOK {
 				claim.Status, claim.Message = ClassUnsupported.Status(), ClassUnsupported.row().Sentence
+				if r.needsSource(owner, subject, id) {
+					claim.Message = sentenceNeedsSource
+				}
 			}
 			out.Descriptors = append(out.Descriptors, Choice{Selected: claim, Alternatives: nil})
 			continue
 		}
-		options = usable
 		best := choose(r.preferences, owner, id, options)
 		choice := Choice{Selected: options[best].claim(), Alternatives: nil}
 		for i, option := range options {
@@ -165,6 +179,8 @@ func (c *Choice) fallback() {
 type candidate struct {
 	provider *description
 	desc     *signals.Descriptor
+	// failed is why the claim cannot be read now: the failure of its provider, or, for a recipe, of its owner.
+	failed Class
 }
 
 func (c candidate) claim() Claim {
@@ -172,8 +188,8 @@ func (c candidate) claim() Claim {
 	desc.Recipe = nil
 	desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
 	desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
-	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: ""}
-	if failure := c.provider.failure; failure != "" {
+	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: inputsOf(c.desc.Recipe)}
+	if failure := c.failed; failure != "" {
 		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
 	}
 	return claim
@@ -202,6 +218,8 @@ func denied() *Error { return &Error{Class: ClassDenied, cause: access.ErrNotPer
 type routes struct {
 	sources []access.Key
 	err     error
+	// derived are the claims of the recipes of the route's owner, once one was asked for (reader.recipeClaims).
+	derived map[string][]candidate
 }
 
 // A reader stays registered through projection and the last permission check, including on a cache hit.
@@ -451,7 +469,10 @@ type description struct {
 	expires  time.Time
 	catalog  signals.Catalog
 	bySignal map[string][]*signals.Descriptor
-	failure  Class
+	// recipes are the descriptors whose recipes another source may evaluate (publishedRecipes), and digest says which.
+	recipes []*signals.Descriptor
+	digest  [sha256.Size]byte
+	failure Class
 
 	// Stable across refreshes of the same epoch, never reused after retirement or eviction.
 	generation uint64
@@ -549,6 +570,12 @@ func validateCatalog(key access.Key, catalog signals.Catalog) Class {
 	if catalog.Validate() != nil {
 		return ClassInvalid
 	}
+	for i := range catalog.Evaluators {
+		source := &catalog.Evaluators[i].Source
+		if source.PluginID != key.Plugin || (source.ConnectionID != "" && source.ConnectionID != key.Connection) {
+			return ClassInvalid
+		}
+	}
 	return ""
 }
 
@@ -558,6 +585,7 @@ func (d *description) describe(ctx context.Context, provider signals.Provider) (
 		return signals.Catalog{Descriptors: nil, Epoch: ""}, failure
 	}
 	catalog.Descriptors = slices.Clone(catalog.Descriptors)
+	catalog.Evaluators = slices.Clone(catalog.Evaluators)
 	for i := range catalog.Descriptors {
 		desc := &catalog.Descriptors[i]
 		desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
@@ -591,7 +619,7 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 		d.expires = time.Now().Add(CatalogTTL)
 	} else {
 		// On a failed refresh retain only enough information to report a status. Never query from it.
-		if len(catalog.Descriptors) != 0 {
+		if len(catalog.Descriptors) != 0 || len(catalog.Evaluators) != 0 {
 			d.catalog = catalog
 		}
 		d.failure = failure
@@ -602,12 +630,15 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 	d.bySignal = make(map[string][]*signals.Descriptor, len(d.catalog.Descriptors))
 	for i := range d.catalog.Descriptors {
 		desc := &d.catalog.Descriptors[i]
-		// A recipe that the client dropped is no source: its provider does not serve the signal itself, and asked without the
-		// recipe it would answer for something else, or in place of a source that works.
-		if !desc.RecipeDropped {
+		// A descriptor with a recipe is no claim of its provider, and one whose recipe the client dropped is none either:
+		// the provider does not serve the signal itself, and asked without the recipe it would answer for something else, or
+		// in place of a source that works.
+		if desc.Recipe == nil && !desc.RecipeDropped {
 			d.bySignal[desc.ID] = append(d.bySignal[desc.ID], desc)
 		}
 	}
+	d.recipes = publishedRecipes(d.catalog.Descriptors)
+	d.digest = recipeDigest(d.recipes)
 	d.job, d.provider = nil, nil
 	close(d.done)
 }
