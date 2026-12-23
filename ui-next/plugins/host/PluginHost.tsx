@@ -4,6 +4,7 @@ import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileConten
 import { useRecordingActivity } from '../../graph/recordingActivity';
 import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
+import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../textSizeFailures';
 import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore, type DetailLayoutBinding } from '../../page/columnLayout';
@@ -2903,11 +2904,17 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => logs.attach(), [logs]);
   // The terminals are the host's too: each process is released with its session, with its plugin, and with the window.
   useEffect(() => terminals.attach(), [terminals]);
-  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal.
+  const unsavedTextSize = useContext(TextSizeFailures);
+  useEffect(() => {
+    if (unsavedTextSize > 0) {
+      host.notices.store.notify({ severity: 'warning', title: TEXT_SIZE_UNSAVED, initiator: 'user' });
+    }
+  }, [unsavedTextSize, host]);
+  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal. The zoom items are `TextZoom`'s.
   useEffect(
     () =>
       windows?.on('menu/command', (id) => {
-        if (typeof id !== 'string' || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
+        if (typeof id !== 'string' || id.startsWith('host.view.zoom') || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
             host.settings.getSnapshot().open || host.actions.runner.getSnapshot() !== null) {
           return;
         }
