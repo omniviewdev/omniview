@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 26,
+      "revision": 27,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:873456487d2d424d16a7bb472cbb9f1285b294bb620a33680c5242472c370330",
+      "digest": "sha256:6ab5fc547ab937161c1faf2d30eebd42f6c619e93b95fe787ab6d23165ee4fc9",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1117,6 +1117,18 @@
           "since": 25
         },
         {
+          "key": "export:SignalEventRow",
+          "since": 27
+        },
+        {
+          "key": "export:SignalEvents",
+          "since": 27
+        },
+        {
+          "key": "export:SignalEventsOptions",
+          "since": 27
+        },
+        {
           "key": "export:SignalFailure",
           "since": 25
         },
@@ -1185,6 +1197,10 @@
           "since": 0
         },
         {
+          "key": "export:TableSignalDemand",
+          "since": 27
+        },
+        {
           "key": "export:TypeActionTarget",
           "since": 0
         },
@@ -1227,6 +1243,10 @@
         {
           "key": "export:UseTableMetricObservationOptions",
           "since": 0
+        },
+        {
+          "key": "export:UseTableSignalDemandOptions",
+          "since": 27
         },
         {
           "key": "export:Value",
@@ -1513,12 +1533,20 @@
           "since": 25
         },
         {
+          "key": "export:useSignalEvents",
+          "since": 27
+        },
+        {
           "key": "export:useSignalQuery",
           "since": 25
         },
         {
           "key": "export:useTableMetricObservation",
           "since": 0
+        },
+        {
+          "key": "export:useTableSignalDemand",
+          "since": 27
         },
         {
           "key": "export:useVisual",
@@ -2294,13 +2322,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 3,
+      "revision": 4,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:ea8201842b871a5a7fa211a1df7f173db681c684b4429fff183ffacef004842b",
+      "digest": "sha256:be8db4224b811f962eece411ec191fea55f682919e48464919e16472ed792f94",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2969,6 +2997,18 @@
         {
           "key": "export:ErrorBody",
           "since": 0
+        },
+        {
+          "key": "export:EventList",
+          "since": 4
+        },
+        {
+          "key": "export:EventListEntry",
+          "since": 4
+        },
+        {
+          "key": "export:EventListProps",
+          "since": 4
         },
         {
           "key": "export:ExpandState",

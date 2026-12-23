@@ -1,7 +1,7 @@
-import { EventList, LineChart, LogView, Stack, Stat, Text, type LogFeed } from '@omniviewdev/kit';
+import { Button, EventList, LineChart, LogView, SectionCard, Stack, Stat, Text, type LogFeed } from '@omniviewdev/kit';
 import { openSignalLogs, useBinding, useConnectionReadiness, useSignalEvents, useSignalQuery, useTableSignalDemand, type TableSignalDemand } from '@omniviewdev/runtime/ui/v2';
 import type { CustomPageContextV1, CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChosenConnection } from './connection';
 import styles from './fixture.module.css';
 
@@ -12,7 +12,8 @@ import styles from './fixture.module.css';
 declare const FIXTURE_PLUGIN_ID: string;
 
 const STATION = 'fixture::v1::Station';
-const RANGE = { range: { durationMs: 600_000, stepMs: 10_000 } };
+// The step is the source's own sample period: a finer one leaves a gap between every two samples, and no line.
+const RANGE = { range: { durationMs: 600_000, stepMs: 15_000 } };
 const NOW = 'fixture.load';
 const HISTORY = 'fixture.load_history';
 const percent = (value: number | null | undefined): string => (typeof value === 'number' ? `${String(Math.round(value * 100))}%` : '—');
@@ -75,22 +76,31 @@ function Lines({ connection, station }: { readonly connection: string; readonly 
   );
 }
 
+const EVENTS_SAID = { idle: 'Events are not read.', loading: 'Reading events.', ready: 'Following events.', ended: 'The source ended.', error: 'Events not read.' } as const;
+
 function Happenings({ connection }: { readonly connection: string }) {
-  const { events, phase, error } = useSignalEvents({ subject: { route: { connection } }, signal: 'fixture.events' });
+  const { events, phase, error, incomplete, refresh } = useSignalEvents({ subject: { route: { connection } }, signal: 'fixture.events' });
   return (
-    <div data-signals-part="events" data-signals-phase={phase} className={styles.pane}>
-      {error === undefined ? null : <Text tone="muted">{error.detail}</Text>}
-      {phase === 'ended' ? <Text tone="muted">The source ended.</Text> : null}
-      <EventList aria-label="Events" events={events} emptyText={phase === 'loading' ? 'Loading events.' : 'No events.'} />
-    </div>
+    <>
+      <Text tone="muted">{error?.detail ?? EVENTS_SAID[phase]}</Text>
+      {incomplete ? <Text tone="muted">Some events are not listed.</Text> : null}
+      {phase === 'error' || phase === 'ended' ? <Button onClick={refresh}>Read again</Button> : null}
+      <div data-signals-part="events" data-signals-phase={phase} className={styles.pane}>
+        <EventList aria-label="Events" events={events} emptyText={phase === 'ready' || phase === 'ended' ? 'No events.' : EVENTS_SAID[phase]} />
+      </div>
+    </>
   );
 }
 
+// Each connection has its own, so that what a page asked of one is not held against another.
 function Signals({ connection }: { readonly connection: string }) {
   // Opening the page starts no connection: the page asks for its own.
   const { phase, connect } = useConnectionReadiness({ pluginID: FIXTURE_PLUGIN_ID, connectionID: connection });
+  // Once: a connection that a person disconnects afterwards stays disconnected.
+  const asked = useRef(false);
   useEffect(() => {
-    if (phase === 'disconnected') {
+    if (phase === 'disconnected' && !asked.current) {
+      asked.current = true;
       void connect();
     }
   }, [phase, connect]);
@@ -102,17 +112,25 @@ function Signals({ connection }: { readonly connection: string }) {
 
   return (
     <Stack gap={12}>
-      <Load station={first} />
-      <Stations connection={connection} stations={stations} />
-      <Lines connection={connection} station={first} />
-      <Happenings connection={connection} />
+      <SectionCard title="Load" pad>
+        <Load station={first} />
+      </SectionCard>
+      <SectionCard title="Stations" pad>
+        <Stations connection={connection} stations={stations} />
+      </SectionCard>
+      <SectionCard title="Log">
+        <Lines connection={connection} station={first} />
+      </SectionCard>
+      <SectionCard title="Events">
+        <Happenings connection={connection} />
+      </SectionCard>
     </Stack>
   );
 }
 
 function Body({ context }: { readonly context: CustomPageContextV1 }) {
   const { chosen } = useChosenConnection(FIXTURE_PLUGIN_ID, context.route.connection);
-  return chosen === undefined ? <Text tone="muted">Loading…</Text> : <Signals connection={chosen.id} />;
+  return chosen === undefined ? <Text tone="muted">Loading…</Text> : <Signals key={chosen.id} connection={chosen.id} />;
 }
 
 export const signalsPage = { kind: 'custom', scope: 'connection', title: 'Signals', icon: 'activity', Body } satisfies CustomPageV1;

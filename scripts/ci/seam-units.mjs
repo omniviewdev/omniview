@@ -45,6 +45,8 @@ export const units = [
   { id: 'scope', phases: ['scope'], seconds: 8 },
   // Scenario ab, the settings each connection of a plugin holds (LH5): the connections fixture written with `connectionSettings` on a host of its own; a read, a write, a refused note, a clear and a change of the plugin-level note through `context.settings.connection`, with a second window that hears each with no reload. Measured by the first run.
   { id: 'connection-settings', phases: ['connection-settings'], seconds: 10 },
+  // Scenario ac, the signals a plugin's page reads (S6): the signals fixture with its process on a host of its own; a value, a history, a table's rows, a log and the events, each drawn from what the process answers, then one more event and another load, which the process makes every 10 and 15 s. Measured by the first run.
+  { id: 'signals', phases: ['signals'], seconds: 30 },
 
   // The negative controls. Scenario k (a plugin's unload and the Logs sessions) and the watch over failed requests with m (the identity of a Logs session).
   { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 55 },

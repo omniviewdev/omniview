@@ -3297,22 +3297,20 @@ export interface SignalClaim extends SignalSourceClaim {
 export interface SignalEventRow {
     readonly at: number;
     readonly count?: number | undefined;
-    // (undocumented)
     readonly id: string;
     // (undocumented)
     readonly message: string;
     // (undocumented)
     readonly reason: string;
-    // (undocumented)
     readonly severity: Severity;
     readonly subject?: string | undefined;
 }
 
-// @public (undocumented)
+// @public
 export interface SignalEvents {
-    // (undocumented)
     readonly error: AppError | undefined;
     readonly events: readonly SignalEventRow[];
+    readonly incomplete: boolean;
     readonly phase: 'idle' | 'loading' | 'ready' | 'ended' | 'error';
     readonly refresh: () => void;
 }

@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 26,
+  "revision": 27,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:873456487d2d424d16a7bb472cbb9f1285b294bb620a33680c5242472c370330",
+  "digest": "sha256:6ab5fc547ab937161c1faf2d30eebd42f6c619e93b95fe787ab6d23165ee4fc9",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1110,6 +1110,18 @@
       "since": 25
     },
     {
+      "key": "export:SignalEventRow",
+      "since": 27
+    },
+    {
+      "key": "export:SignalEvents",
+      "since": 27
+    },
+    {
+      "key": "export:SignalEventsOptions",
+      "since": 27
+    },
+    {
       "key": "export:SignalFailure",
       "since": 25
     },
@@ -1178,6 +1190,10 @@
       "since": 0
     },
     {
+      "key": "export:TableSignalDemand",
+      "since": 27
+    },
+    {
       "key": "export:TypeActionTarget",
       "since": 0
     },
@@ -1220,6 +1236,10 @@
     {
       "key": "export:UseTableMetricObservationOptions",
       "since": 0
+    },
+    {
+      "key": "export:UseTableSignalDemandOptions",
+      "since": 27
     },
     {
       "key": "export:Value",
@@ -1506,12 +1526,20 @@
       "since": 25
     },
     {
+      "key": "export:useSignalEvents",
+      "since": 27
+    },
+    {
       "key": "export:useSignalQuery",
       "since": 25
     },
     {
       "key": "export:useTableMetricObservation",
       "since": 0
+    },
+    {
+      "key": "export:useTableSignalDemand",
+      "since": 27
     },
     {
       "key": "export:useVisual",
@@ -8082,6 +8110,66 @@
       "since": 25
     },
     {
+      "key": "member:SignalEventRow.at",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventRow.count",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventRow.id",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventRow.message",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventRow.reason",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventRow.severity",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventRow.subject",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEvents.error",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEvents.events",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEvents.incomplete",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEvents.phase",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEvents.refresh",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventsOptions.enabled",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventsOptions.signal",
+      "since": 27
+    },
+    {
+      "key": "member:SignalEventsOptions.subject",
+      "since": 27
+    },
+    {
       "key": "member:SignalFailure.class",
       "since": 25
     },
@@ -8458,6 +8546,38 @@
       "since": 0
     },
     {
+      "key": "member:TableSignalDemand.error",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.isFetching",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.isLoading",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.isLoadingFor",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.metrics",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.refresh",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.register",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.tokenFor",
+      "since": 27
+    },
+    {
       "key": "member:TypeActionTarget.authority",
       "since": 0
     },
@@ -8720,6 +8840,50 @@
     {
       "key": "member:UseTableMetricObservationOptions.stepMs",
       "since": 0
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.enabled",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.error",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.intervalMs",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.loading",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.ownerConnectionID",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.ownerPluginID",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.recordsByBody",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.resourceKey",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.signalIDs",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.window",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.window.range",
+      "since": 27
     },
     {
       "key": "member:Value.kind",

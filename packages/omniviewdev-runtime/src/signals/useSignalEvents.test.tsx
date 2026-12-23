@@ -7,10 +7,12 @@ import { maxEventRows, useSignalEvents, type SignalEventsOptions } from './useSi
 const host = vi.hoisted(() => ({
   opens: [] as Array<Record<string, unknown>>,
   watches: [] as Array<Record<string, unknown>>,
-  reads: [] as Array<{ readonly request: Record<string, unknown>; readonly answer: (frames: unknown[]) => void }>,
+  reads: [] as Array<{ readonly request: Record<string, unknown>; readonly answer: (frames: unknown[]) => void; readonly fail: (error: unknown) => void }>,
   topics: new Map<string, (event: { data: string }) => void>(),
   closed: [] as string[],
   streams: true,
+  catalogs: 0,
+  catalog: undefined as Promise<unknown> | undefined,
 }));
 
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
@@ -28,7 +30,10 @@ vi.mock('@wailsio/runtime', async (original) => ({
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service', () => ({
   Catalog: (request: string) => {
     void request;
-    return Object.assign(Promise.resolve({ signals: [{ id: 'alpha.events', stream: host.streams }], failures: [] }), { cancel: () => undefined });
+    host.catalogs += 1;
+    const answered = (host.catalog ?? Promise.resolve()).then(() => ({ signals: [{ id: 'alpha.events', stream: host.streams }], failures: [] }));
+    host.catalog = undefined;
+    return Object.assign(answered, { cancel: () => undefined });
   },
   Open: async (request: string) => {
     host.opens.push(JSON.parse(request) as Record<string, unknown>);
@@ -40,12 +45,14 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
   },
   Read: (request: string) => {
     let answer!: (frames: unknown[]) => void;
-    const promise = new Promise<{ frames: unknown[] }>((resolve) => {
+    let fail!: (error: unknown) => void;
+    const promise = new Promise<{ frames: unknown[] }>((resolve, reject) => {
       answer = (frames) => {
         resolve({ frames });
       };
+      fail = reject;
     });
-    host.reads.push({ request: JSON.parse(request) as Record<string, unknown>, answer });
+    host.reads.push({ request: JSON.parse(request) as Record<string, unknown>, answer, fail });
     return Object.assign(promise, { cancel: () => undefined });
   },
   Ack: async () => undefined,
@@ -55,10 +62,14 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
   ListSessions: async () => [],
 }));
 
-const subject = (id: string) => ({ n: id === 'one' ? 0 : 1, pluginId: 'alpha', route: { connection: 'a' }, reference: { address: { provider: 'alpha', authority: 'x', type: 'things', scope: [], id } } });
+/** The entry of the subject table of `name`: `one`, `two`, or `one-again`, which is `one` made anew. */
+const subject = (name: string) => ({
+  n: ['one', 'two', 'one-again'].indexOf(name), pluginId: 'alpha', route: { connection: 'a' },
+  reference: { address: { provider: 'alpha', authority: 'x', type: 'things', scope: [], id: name === 'two' ? 'two' : 'one' }, incarnation: name },
+});
 
 interface Said { readonly id: string; readonly at: number; readonly message?: string; readonly of?: string; readonly severity?: number; readonly count?: number }
-const frame = (events: readonly Said[]) => {
+const frame = (events: readonly Said[], meta: Record<string, unknown> = {}) => {
   let before = 0;
   return {
     k: 'events', v: [1, 0], r: events.length,
@@ -77,9 +88,32 @@ const frame = (events: readonly Said[]) => {
       { n: 'id', t: 'string', v: events.map(({ id }) => id) },
       { n: 'origin', t: 'string', v: events.map(() => 'node') },
     ],
-    m: { status: 'ok', source: { pluginId: 'alpha', connectionId: 'a' }, subjects: [subject('one'), subject('two')], seq: 1 },
+    m: { status: 'ok', source: { pluginId: 'alpha', connectionId: 'a' }, subjects: [subject('one'), subject('two'), subject('one-again')], seq: 1, ...meta },
   };
 };
+/** A frame of no events, which says why. */
+const nothing = (status: string) => ({ k: 'events', v: [1, 0], r: 0, f: [], m: { status, source: { pluginId: 'alpha', connectionId: 'a' } } });
+const refusal = (code: string) => new Error(JSON.stringify({ type: 'omniview:signals/refused', title: 'Refused', status: 403, detail: 'refused', code }));
+const hide = async (hidden: boolean) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await settle();
+};
+const answerRead = async (at: number, frames: unknown[]) => {
+  await act(async () => {
+    host.reads[at]!.answer(frames);
+  });
+  await pass(50);
+};
+const failRead = async (at: number, code: string) => {
+  await act(async () => {
+    host.reads[at]!.fail(refusal(code));
+  });
+  await pass(50);
+};
+const ids = (hook: { current: { readonly events: ReadonlyArray<{ readonly id: string }> } }) => hook.current.events.map(({ id }) => id);
 
 const settle = async () => {
   await act(async () => {
@@ -102,10 +136,15 @@ const send = async (body: Record<string, unknown>) => {
 };
 const rows = async (events: readonly Said[], dropped?: Record<string, number>) => send({ type: 'rows', frames: [frame(events)], ...(dropped === undefined ? {} : { dropped }) });
 const event = async (said: Record<string, unknown>) => send({ type: 'event', event: said });
+/** A session made after another numbers its payloads from the start. */
+const opened = async () => {
+  await settle();
+  seq = 0;
+};
 
 const options: SignalEventsOptions = { subject: { pluginId: 'alpha', route: { connection: 'a' } }, signal: 'alpha.events' };
-const reader = async () => {
-  const hook = renderHook(() => useSignalEvents(options));
+const reader = async (asked: SignalEventsOptions = options) => {
+  const hook = renderHook(() => useSignalEvents(asked));
   await settle();
   return hook;
 };
@@ -115,10 +154,13 @@ beforeEach(() => {
   resetSweep();
   seq = 0;
   host.streams = true;
+  host.catalogs = 0;
+  host.catalog = undefined;
 });
 afterEach(async () => {
   cleanup();
   await settle();
+  await hide(false);
   vi.useRealTimers();
   host.opens.length = 0;
   host.watches.length = 0;
@@ -174,7 +216,7 @@ describe('useSignalEvents', () => {
     expect(result.current.events.map(({ id }) => id)).toEqual(['a']);
   });
 
-  it.each(['denied', 'failed', 'restarted'])('takes its rows with a session that ended %s, and takes no read of before', async (cause) => {
+  it.each(['denied', 'failed', 'restarted', 'reconfigured'])('takes its rows with a session that ended %s, says it is over and takes no read of before', async (cause) => {
     const { result } = await reader();
     await rows([{ id: 'a', at: 1000 }], { 0: 1 });
     await event({ kind: 'ended', cause });
@@ -185,7 +227,166 @@ describe('useSignalEvents', () => {
 
     expect(result.current.events).toEqual([]);
     expect(result.current.error?.code).toBe(cause === 'denied' ? 'FORBIDDEN' : 'UNAVAILABLE');
-    expect(result.current.phase).toBe(cause === 'restarted' ? 'loading' : 'error');
+    expect(result.current.phase).toBe('error');
+  });
+
+  it('takes its rows, and asks no more, when the read for what was dropped is refused for access', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'private', at: 1000 }], { 0: 1 });
+    await event({ kind: 'ready' });
+    await rows([], { 0: 1 });
+    await failRead(0, 'FORBIDDEN');
+
+    expect(result.current.events).toEqual([]);
+    expect([result.current.phase, result.current.error?.code]).toEqual(['error', 'FORBIDDEN']);
+    expect(host.reads).toHaveLength(1);
+    expect(host.closed).toHaveLength(1);
+  });
+
+  it.each([['denied', 'FORBIDDEN'], ['failed', 'UNAVAILABLE'], ['unsupported', 'UNSUPPORTED']])('says a frame of no events that is %s as an error, its rows gone', async (status, code) => {
+    const { result } = await reader();
+    await rows([{ id: 'a', at: 1000 }]);
+    await send({ type: 'rows', frames: [nothing(status)] });
+
+    expect(result.current.events).toEqual([]);
+    expect([result.current.phase, result.current.error?.code]).toEqual(['error', code]);
+  });
+
+  it('says a status of the read after a drop, and of the answer of a watch, as it says one of the session', async () => {
+    const live = await reader();
+    await rows([{ id: 'a', at: 1000 }], { 0: 1 });
+    await answerRead(0, [nothing('denied')]);
+    expect([live.result.current.phase, live.result.current.error?.code, ids(live.result)]).toEqual(['error', 'FORBIDDEN', []]);
+    live.unmount();
+    await settle();
+
+    host.streams = false;
+    seq = 0;
+    host.opens.length = 0;
+    const watched = await reader();
+    await send({ type: 'answer', frames: [nothing('denied')], noData: [] });
+    expect([watched.result.current.phase, watched.result.current.error?.code]).toEqual(['error', 'FORBIDDEN']);
+  });
+
+  it('keeps out of a read what was retired while it was read, and keeps the resource that was made anew', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'old', at: 1000 }, { id: 'new', at: 2000, of: 'one-again' }], { 0: 1 });
+    await event({ kind: 'retired', retired: { subjects: [0], sources: [] } });
+    await answerRead(0, [frame([{ id: 'old', at: 1000 }, { id: 'older', at: 500 }])]);
+
+    expect(ids(result)).toEqual(['new']);
+  });
+
+  it('keeps what the session said over what a read says of the same moment', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'a', at: 1000, count: 2 }], { 0: 1 });
+    await rows([{ id: 'a', at: 1000, count: 3 }]);
+    await answerRead(0, [frame([{ id: 'a', at: 1000, count: 2 }])]);
+
+    expect(result.current.events[0]?.count).toBe(3);
+  });
+
+  it('takes no answer of a session that ended with its window hidden, and keeps what both hold', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'kept', at: 1000 }, { id: 'gone', at: 500 }], { 0: 1 });
+    await event({ kind: 'ready' });
+    const kept = result.current.events[0];
+
+    await hide(true);
+    expect(host.closed).toHaveLength(1);
+    await hide(false);
+    await opened();
+    expect(host.opens).toHaveLength(2);
+    await answerRead(0, [frame([{ id: 'stale', at: 700 }])]);
+    expect(ids(result)).toEqual(['kept', 'gone']);
+    expect(result.current.phase).toBe('loading');
+
+    await rows([{ id: 'kept', at: 1000 }]);
+    await event({ kind: 'ready' });
+    expect(ids(result)).toEqual(['kept']);
+    expect(result.current.events[0]).toBe(kept);
+  });
+
+  it('opens nothing in a hidden window until it is seen', async () => {
+    await hide(true);
+    const { result } = await reader();
+    expect([host.catalogs, host.opens.length, result.current.phase]).toEqual([0, 0, 'loading']);
+    await hide(false);
+    expect([host.catalogs, host.opens.length]).toEqual([1, 1]);
+  });
+
+  it('asks the catalogue again when it is refreshed after the catalogue failed', async () => {
+    host.catalog = Promise.reject(refusal('UNAVAILABLE'));
+    host.catalog.catch(() => undefined);
+    const { result } = await reader();
+    expect([result.current.phase, host.opens.length]).toEqual(['error', 0]);
+
+    act(() => {
+      result.current.refresh();
+    });
+    await settle();
+
+    expect([host.catalogs, host.opens.length, result.current.phase]).toEqual([2, 1, 'loading']);
+  });
+
+  it('opens a new session when it is refreshed after one ended, and takes no read of the former', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'a', at: 1000 }], { 0: 1 });
+    await event({ kind: 'ended', cause: 'restarted' });
+    act(() => {
+      result.current.refresh();
+    });
+    await opened();
+    await answerRead(0, [frame([{ id: 'stale', at: 700 }])]);
+
+    expect([host.opens.length, result.current.phase, ids(result)]).toEqual([2, 'loading', []]);
+  });
+
+  it('says that events are missing when the read for them fails, or a window is cut', async () => {
+    const live = await reader();
+    await rows([{ id: 'a', at: 1000 }], { 0: 1 });
+    expect(live.result.current.incomplete).toBe(false);
+    await failRead(0, 'UNAVAILABLE');
+    expect([live.result.current.incomplete, ids(live.result)]).toEqual([true, ['a']]);
+    live.unmount();
+    await settle();
+
+    host.streams = false;
+    seq = 0;
+    host.opens.length = 0;
+    const watched = await reader();
+    await send({ type: 'answer', frames: [frame([{ id: 'a', at: 1000 }], { truncated: { truncated: true, causes: ['rows'] } })], noData: [] });
+    expect(watched.result.current.incomplete).toBe(true);
+  });
+
+  it('says a severity that the source did not give as unknown', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'a', at: 1000, severity: 0 }]);
+    expect(result.current.events[0]?.severity).toBe('unknown');
+  });
+
+  it('refuses a subject whose reference is not there yet, and asks nothing', async () => {
+    const { result } = await reader({ ...options, subject: { route: { connection: 'a' }, pluginId: 'alpha', reference: undefined } });
+    expect([result.current.phase, result.current.error?.code, host.catalogs]).toEqual(['error', 'INVALID_REQUEST', 0]);
+  });
+
+  it('asks nothing while it is not enabled', async () => {
+    const { result } = await reader({ ...options, enabled: false });
+    expect([result.current.phase, host.catalogs]).toEqual(['idle', 0]);
+  });
+
+  it('opens no session for a reader that left before the catalogue answered', async () => {
+    let answer!: () => void;
+    host.catalog = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const hook = await reader();
+    hook.unmount();
+    await settle();
+    answer();
+    await settle();
+
+    expect(host.opens).toHaveLength(0);
   });
 
   it('watches a window of rows where the signal does not stream, and takes each answer as the whole of it', async () => {

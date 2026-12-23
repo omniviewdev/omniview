@@ -14918,7 +14918,7 @@ async function checkPorts(browser, engine, binary, work) {
 /**
  * y. Signals on the real host (S6), on a host of its own whose plugin `fixture-h-signals` has a PROCESS that serves signals of two stations of one connection (`fixture/signals-process`). Its one page draws each way a plugin reads a
  * signal, and each must draw what the process answers: the load now (`Stat`), its history (`LineChart`), the load of each station in the rows of a table that asks for what is in view, the station's log (`LogView`) and the connection's
- * events (`EventList`). The process adds an event every ten seconds, so the last is waited for.
+ * events (`EventList`). What is drawn must also move: the process adds an event every ten seconds and samples the load every fifteen, so one more event than the page had, and a load other than the one it showed, are waited for.
  */
 async function checkSignals(browser, engine, binary, work) {
   const dir = await mkdtemp(path.join(work, `signals-${engine}-`));
@@ -14946,6 +14946,15 @@ async function checkSignals(browser, engine, binary, work) {
     await shows(part('log').getByText(/of the station log/), 'the log of the station has no line');
     await shows(part('events').getByText('The station was sampled.'), 'the connection has no event');
     assert.equal(await part('events').getAttribute('data-signals-phase'), 'ready', `${engine}: the events are followed`);
+    const sampled = part('events').getByText('The station was sampled.');
+    const had = await sampled.count();
+    await shows(sampled.nth(had), 'no event came to the events that were listed');
+    const loads = () => page.locator('[data-station-load]').allInnerTexts();
+    const first = JSON.stringify(await loads());
+    // The two stations are a quarter turn apart, so the load of one of them always moves.
+    await page.waitForFunction((was) => JSON.stringify([...document.querySelectorAll('[data-station-load]')].map((row) => row.innerText)) !== was, first, { timeout: 60_000 }).catch((error) => {
+      throw new Error(`${engine}: the load of the stations did not change from ${first}: ${error.message}`);
+    });
     assert.deepEqual(errors, [], `${engine}: the page raised no error`);
   } finally {
     if (page !== undefined && !page.isClosed()) await page.close();
