@@ -32,6 +32,9 @@ type LinkSource interface {
 	links.Reader
 	// Rules lists the rules that join keys that are in force now, in the order the history was given them. A hub that follows links reads them for each call.
 	Rules() []graphhistory.KeyLinkRule
+	// RulesFor lists the rules that the declarations of the given connections alone make, and the keys that those connections have configured. Whether a rule is in force depends on everything that holds
+	// its kind, so an answer to a plugin is joined by these: by [LinkSource.Rules] it would say what other plugins hold.
+	RulesFor(of []access.Key) []graphhistory.KeyLinkRule
 	// Sensitive says whether the values of a kind are stored as a keyed hash and never told to a window.
 	Sensitive(kind string) bool
 	// Kinds merges only the declarations of the given connections, sorted by name. The rules used for joins remain global.
