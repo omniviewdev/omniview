@@ -328,10 +328,10 @@ export function createGraphDouble(answers: GraphAnswers = {}): GraphDouble {
 const refusedState = (error: unknown): DataState => {
   const { code, type, detail, requestId } = (typeof error === 'object' && error !== null ? error : {}) as { readonly code?: string; readonly type?: string; readonly detail?: string; readonly requestId?: string };
   const named = code ?? type?.split(/[:/]/u).at(-1)?.toUpperCase().replaceAll('-', '_') ?? 'INTERNAL';
-  const { phase } = failedState(named, LIVE_STATE);
+  const { phase, error: failed } = failedState(named, LIVE_STATE);
   // The host's own sentence and the trace of the attempt, as its state carries them.
-  const said = detail === undefined ? undefined : { code: named, message: detail, ...(requestId === undefined ? {} : { traceId: requestId }) };
-  return ownState(named === 'NOT_FOUND' ? 'not-found' : phase, LIVE_STATE, said ?? failedState(named, LIVE_STATE).error);
+  const said = detail === undefined || failed === undefined ? failed : { ...failed, message: detail, ...(requestId === undefined ? {} : { traceId: requestId }) };
+  return ownState(named === 'NOT_FOUND' ? 'not-found' : phase, LIVE_STATE, said);
 };
 
 function bindingsDouble(read: (request: GraphNeighbourhoodRequest) => Cancellable<GraphNeighbourhood>): BindingsDouble {

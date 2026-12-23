@@ -47,7 +47,7 @@ function told(kind: ViewDataEvent['kind'], generation: string, over: Partial<Vie
 /** The views a test opened: each is closed when the test ends, as the panel that holds one closes it, so that none keeps listening to the window for the tests after it. */
 const opened: GraphViewClient[] = [];
 async function open(read: GraphRead): Promise<GraphViewClient> {
-  const view = await openGraphView({ binding: '{}' }, read);
+  const view = await openGraphView({ binding: '{}' }, read, new AbortController().signal);
   opened.push(view);
   return view;
 }

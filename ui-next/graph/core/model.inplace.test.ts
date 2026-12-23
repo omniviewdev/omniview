@@ -100,7 +100,7 @@ describe('a graph that shows now is the host\u2019s own answer', () => {
   it('draws nothing of a graph the host withholds, and draws it again when a change finds it readable', async () => {
     const made = await live();
 
-    made.bindings.status('neighbourhood', ownState('denied', LIVE_STATE, { code: 'FORBIDDEN', message: 'Access to this data was refused.' }));
+    made.bindings.status('neighbourhood', ownState('denied', LIVE_STATE, { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' }));
     await settle();
 
     expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'failed', problem: { kind: 'forbidden' } });
@@ -250,7 +250,7 @@ function lookups(...answers: ReadonlyArray<'fails' | 'other'>) {
 }
 
 const boundWith = (authority: string) => ({ target: { reference: { address: { authority } } } });
-const PASSED = ownState('failed', LIVE_STATE, { code: 'RESET_REQUIRED', message: 'The connection changed.' });
+const PASSED = ownState('failed', LIVE_STATE, { code: 'RESET_REQUIRED', class: 'retrying', message: 'The connection changed.' });
 
 describe('an address whose authority cannot be had', () => {
   const staleOf = (made: World) => {
@@ -461,7 +461,7 @@ describe('an address whose authority has passed', () => {
     const made = await live({ authority, params: paramsOf(REQUEST) });
     expect(made.bindings.held('neighbourhood')[0]?.request).toMatchObject({ target: { reference: { address: { authority: 'now-1' } } } });
 
-    made.bindings.status('neighbourhood', ownState('failed', LIVE_STATE, { code: 'RESET_REQUIRED', message: 'The connection changed.' }));
+    made.bindings.status('neighbourhood', ownState('failed', LIVE_STATE, { code: 'RESET_REQUIRED', class: 'retrying', message: 'The connection changed.' }));
     await settle();
 
     expect(made.bindings.held('neighbourhood')[0]?.request).toMatchObject({ target: { reference: { address: { authority: 'now-2' } } } });
