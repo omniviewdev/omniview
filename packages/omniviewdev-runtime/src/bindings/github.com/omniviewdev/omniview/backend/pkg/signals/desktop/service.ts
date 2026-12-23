@@ -135,6 +135,15 @@ export function PreviewRecipe(request: string): $CancellablePromise<$models.Quer
 }
 
 /**
+ * Providers answers the plugins that serve signals and the connections that the host fixes for them.
+ */
+export function Providers(): $CancellablePromise<$models.ProvidersAnswer | null> {
+    return $Call.ByID(1197850316).then(($result: any) => {
+        return $$createType21($result);
+    });
+}
+
+/**
  * Query reads current values, a range, or a first page of rows.
  */
 export function Query(request: string): $CancellablePromise<$models.QueryAnswer | null> {
@@ -148,7 +157,7 @@ export function Query(request: string): $CancellablePromise<$models.QueryAnswer 
  */
 export function Read(request: string): $CancellablePromise<$models.ReadAnswer | null> {
     return $Call.ByID(4205532738, request).then(($result: any) => {
-        return $$createType21($result);
+        return $$createType23($result);
     });
 }
 
@@ -164,7 +173,7 @@ export function RemoveBinding(request: string): $CancellablePromise<void> {
  */
 export function SaveDatasource(request: string): $CancellablePromise<$models.SaveAnswer | null> {
     return $Call.ByID(2103438026, request).then(($result: any) => {
-        return $$createType23($result);
+        return $$createType25($result);
     });
 }
 
@@ -180,7 +189,7 @@ export function SetPreference(request: string): $CancellablePromise<void> {
  */
 export function Settings(request: string): $CancellablePromise<$models.SettingsAnswer | null> {
     return $Call.ByID(1351440319, request).then(($result: any) => {
-        return $$createType25($result);
+        return $$createType27($result);
     });
 }
 
@@ -189,7 +198,7 @@ export function Settings(request: string): $CancellablePromise<$models.SettingsA
  */
 export function TestDatasource(request: string): $CancellablePromise<$models.TestAnswer | null> {
     return $Call.ByID(3462341879, request).then(($result: any) => {
-        return $$createType27($result);
+        return $$createType29($result);
     });
 }
 
@@ -199,7 +208,7 @@ export function TestDatasource(request: string): $CancellablePromise<$models.Tes
  */
 export function UpdateSelection(id: string, request: string): $CancellablePromise<$models.SelectionAnswer | null> {
     return $Call.ByID(413571671, id, request).then(($result: any) => {
-        return $$createType29($result);
+        return $$createType31($result);
     });
 }
 
@@ -234,13 +243,15 @@ const $$createType16 = $models.SessionKey.createFrom;
 const $$createType17 = $Create.Nullable($$createType16);
 const $$createType18 = $models.QueryAnswer.createFrom;
 const $$createType19 = $Create.Nullable($$createType18);
-const $$createType20 = $models.ReadAnswer.createFrom;
+const $$createType20 = $models.ProvidersAnswer.createFrom;
 const $$createType21 = $Create.Nullable($$createType20);
-const $$createType22 = $models.SaveAnswer.createFrom;
+const $$createType22 = $models.ReadAnswer.createFrom;
 const $$createType23 = $Create.Nullable($$createType22);
-const $$createType24 = $models.SettingsAnswer.createFrom;
+const $$createType24 = $models.SaveAnswer.createFrom;
 const $$createType25 = $Create.Nullable($$createType24);
-const $$createType26 = $models.TestAnswer.createFrom;
+const $$createType26 = $models.SettingsAnswer.createFrom;
 const $$createType27 = $Create.Nullable($$createType26);
-const $$createType28 = $models.SelectionAnswer.createFrom;
+const $$createType28 = $models.TestAnswer.createFrom;
 const $$createType29 = $Create.Nullable($$createType28);
+const $$createType30 = $models.SelectionAnswer.createFrom;
+const $$createType31 = $Create.Nullable($$createType30);

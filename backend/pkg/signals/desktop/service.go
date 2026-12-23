@@ -49,6 +49,8 @@ type Config struct {
 	// Names says what a person knows a connection and its plugin by, for the question about a binding, and fails for a connection that there is not. It is optional: a
 	// service without it binds nothing.
 	Names func(ctx context.Context, pluginID, connectionID string) (plugin, connection string, err error)
+	// Providers lists the plugins that serve signals. It is optional: a service without it lists none.
+	Providers func() ([]ProviderAnswer, error)
 }
 
 // Service is the Wails service of signals. Each exported method is bound to the page. The package comment is the

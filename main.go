@@ -960,16 +960,17 @@ func main() {
 	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
 	// The question about a binding names plugins as the plugin manager, which is built below, knows them.
 	var pluginManager plugin.Manager
-	names := connectionNames(resourceController, resourceUIRealm, func(id string) (string, error) {
+	pluginName := func(id string) (string, error) {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
-	})
+	}
+	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph. It is told of each plugin stop and crash by the
 	// controller the manager runs, and here of each connection change and source retirement.
 	signals, err := newHostSignals(log, graphAccess, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver), settingsStore, names)
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver), settingsStore, names, pluginName)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
