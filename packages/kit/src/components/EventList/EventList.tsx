@@ -93,6 +93,15 @@ const Row = memo(function Row({ entry, id, index, size, active, selected, zone, 
   );
 });
 
+/**
+ * Events of something, newest first as the caller orders them, each a row of one height with its time, severity, reason, subject and message.
+ *
+ * It is a listbox with one Tab stop. Up and Down move one row, Home and End to the first and last, Page Up and Page Down about one screen; Enter or Space
+ * chooses the row where `onSelect` is given. A reader who has scrolled back keeps their place while newer events come. Props are closed: no `className`, no
+ * `style`; `data-*` passes through.
+ * @category Logs & history
+ * @icon activity
+ */
 export function EventList({ 'aria-label': label, events, timeZone, onSelect, selectedId, emptyText = 'No events.', ...rest }: EventListProps) {
   const uid = useId();
   const scroller = useRef<HTMLDivElement>(null);

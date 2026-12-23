@@ -166,6 +166,8 @@ beforeEach(() => {
   host.cancelThrows = false;
 });
 afterEach(async () => {
+  // What a reader lets go of after its test must not throw outside of one.
+  host.cancelThrows = false;
   cleanup();
   await settle();
   await hide(false);

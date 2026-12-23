@@ -1278,7 +1278,7 @@ export function ErrorBody(input: {
     readonly action?: FormAction | undefined;
 }): JSX.Element;
 
-// @public (undocumented)
+// @public
 export function EventList(input: EventListProps): JSX.Element;
 
 // @public
