@@ -1,10 +1,12 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -71,8 +73,9 @@ const (
 )
 
 // GrantRequest is the question that a person is asked: which plugin would read which credential. It holds the facts that the host knows,
-// the ids, the names and the type, and no material. Plugin, PluginName and Label are text that the plugin and the user chose, and any of it
-// may be long or odd: whoever shows a request to a person shows what Prompt makes of it, which cleans and bounds each of them.
+// the ids, the names and the type, and no material. Plugin, PluginName, Label and the words of Recipe are text that a plugin and the user
+// chose, and any of it may be long or odd: whoever shows a request to a person shows what Prompt makes of it, which cleans and bounds
+// each of them.
 type GrantRequest struct {
 	Purpose GrantPurpose
 	// Plugin is the id of the plugin that would read the credential, and PluginName the name that its manifest gives it, which is empty
@@ -86,6 +89,30 @@ type GrantRequest struct {
 	Type       string
 	// Datasources says that the plugin is a built-in, whose slots are bound for its datasources and not for connections.
 	Datasources bool
+	// Recipe is what a credential that a plugin issues does: of the credential that would be bound, or of the one being made that reads
+	// this credential. It is nil for a binding of a credential that was entered.
+	Recipe *GrantRecipe
+}
+
+// GrantRecipe is what an issuer is asked to make: the label of a credential is its page's to choose, and says nothing of this.
+type GrantRecipe struct {
+	// Plugin and PluginName are of the issuer's plugin, Issuer its id and Title its own name.
+	Plugin     string
+	PluginName string
+	Issuer     string
+	Title      string
+	// Candidate is what the issuer signs in as, such as a profile.
+	Candidate  string
+	Parameters []GrantParameter
+	// Unknown says that the issuer's plugin is not running, so that which of its values are secret is not known and none is here.
+	Unknown bool
+}
+
+// GrantParameter is one value that the issuer is given, by the label that it declares. A secret one has no value here.
+type GrantParameter struct {
+	Label  string
+	Value  string
+	Secret bool
 }
 
 // GrantApprover puts a grant to a person. It is the host's own: a window that plugin code can reach cannot be one.
@@ -136,7 +163,10 @@ func (g recordedGrants) recorded(ctx context.Context, pluginID string, id creden
 // waits for the person, and reads the store for no more than what a person needs to be told: whose credential it is and what it is.
 // A credential that the plugin cannot name is not asked about, and is refused as one that is not there, and one whose record cannot be read
 // as one that is unreadable: there is nothing to tell a person of either.
-func (s *CredentialService) granted(ctx context.Context, pluginID string, id credentialhost.CredentialID, purpose GrantPurpose) error {
+// made is the recipe that reads the credential, for a question about an input, and nil for a binding.
+func (s *CredentialService) granted(
+	ctx context.Context, pluginID string, id credentialhost.CredentialID, purpose GrantPurpose, made *GrantRecipe,
+) error {
 	recorded, err := s.grants.recorded(ctx, pluginID, id)
 	if err != nil || recorded {
 		return err
@@ -144,6 +174,12 @@ func (s *CredentialService) granted(ctx context.Context, pluginID string, id cre
 	request, err := s.grantRequest(ctx, pluginID, id, purpose)
 	if err != nil {
 		return err
+	}
+	request.Recipe = made
+	if purpose == GrantToBind && isIssuedID(id) {
+		if request.Recipe, err = s.boundRecipe(ctx, id); err != nil {
+			return err
+		}
 	}
 	if s.approver == nil {
 		return ErrCredentialGrantNoWindow
@@ -154,7 +190,7 @@ func (s *CredentialService) granted(ctx context.Context, pluginID string, id cre
 // grantedInputs makes sure that a person let the issuer's plugin read each credential that a recipe is given for its inputs: one question
 // for each credential, in the order of the names of the inputs. An input that the plugin cannot name is refused as the recipe refuses it,
 // and says no name, because the caller chose the name and the issuer may not declare it.
-func (s *CredentialService) grantedInputs(ctx context.Context, issuerPlugin string, inputs map[string]string) error {
+func (s *CredentialService) grantedInputs(ctx context.Context, recipe NewIssuedCredential, inputs map[string]string) error {
 	asked := make(map[string]struct{}, len(inputs))
 	for _, name := range slices.Sorted(maps.Keys(inputs)) {
 		id := inputs[name]
@@ -162,7 +198,8 @@ func (s *CredentialService) grantedInputs(ctx context.Context, issuerPlugin stri
 			continue
 		}
 		asked[id] = struct{}{}
-		err := s.granted(ctx, issuerPlugin, credentialhost.CredentialID(id), GrantToIssue)
+		made := s.grantRecipe(recipe.IssuerPlugin, recipe.Issuer, recipe.Candidate, recipe.Parameters)
+		err := s.granted(ctx, recipe.IssuerPlugin, credentialhost.CredentialID(id), GrantToIssue, made)
 		if errors.Is(err, ErrCredentialNotFound) {
 			return invalidIssued(IssuedReasonInputCredential)
 		}
@@ -195,8 +232,63 @@ func (s *CredentialService) grantRequest(
 	builtin, _ := s.manager.(interface{ takesBuiltinCredentials(pluginID string) bool })
 	return GrantRequest{
 		Purpose: purpose, Plugin: pluginID, PluginName: meta.Name, Credential: id, Label: info.Label, Type: info.Type,
-		Datasources: builtin != nil && builtin.takesBuiltinCredentials(pluginID),
+		Datasources: builtin != nil && builtin.takesBuiltinCredentials(pluginID), Recipe: nil,
 	}, nil
+}
+
+// boundRecipe is what the recipe of an issued credential does. A recipe that cannot be read is nothing to ask about.
+func (s *CredentialService) boundRecipe(ctx context.Context, id credentialhost.CredentialID) (*GrantRecipe, error) {
+	issued, err := s.issued()
+	if err != nil {
+		return nil, err
+	}
+	recipe, err := issued.Info(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.grantRecipe(recipe.IssuerPlugin, recipe.Issuer, recipe.Candidate, recipe.Parameters), nil
+}
+
+// grantRecipe is what a person is told of a recipe: its values by the labels that the issuer declares, in the order in which it declares
+// them, and of a value that it declares secret only that it is set. A value that it does not declare, which no recipe that the host made
+// of this declaration holds, is told as a secret one is.
+func (s *CredentialService) grantRecipe(plugin, issuer, candidate string, values map[string]string) *GrantRecipe {
+	recipe := &GrantRecipe{
+		Plugin: plugin, PluginName: "", Issuer: issuer, Title: "", Candidate: candidate, Parameters: nil, Unknown: true,
+	}
+	if meta, err := s.manager.GetPluginMeta(plugin); err == nil {
+		recipe.PluginName = meta.Name
+	}
+	declarer, ok := s.manager.(interface {
+		issuerDeclaration(plugin, issuer string) (credential.IssuerDeclaration, bool)
+	})
+	if !ok {
+		return recipe
+	}
+	declared, ok := declarer.issuerDeclaration(plugin, issuer)
+	if !ok {
+		return recipe
+	}
+	recipe.Title, recipe.Unknown = declared.Title, false
+	told := make(map[string]bool, len(values))
+	for _, field := range declared.Parameters {
+		value, set := values[field.Name]
+		if !set {
+			continue
+		}
+		told[field.Name] = true
+		parameter := GrantParameter{Label: cmp.Or(field.Label, field.Name), Value: value, Secret: field.Secret}
+		if field.Secret {
+			parameter.Value = ""
+		}
+		recipe.Parameters = append(recipe.Parameters, parameter)
+	}
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		if !told[name] {
+			recipe.Parameters = append(recipe.Parameters, GrantParameter{Label: name, Value: "", Secret: true})
+		}
+	}
+	return recipe
 }
 
 // The bounds of what a question says of a plugin or a credential, in characters, and the words of it that are the host's own.
@@ -205,6 +297,11 @@ const (
 	maxGrantPluginName = 48
 	maxGrantLabel      = 64
 	maxGrantType       = 64
+	maxGrantParameters = 8
+	maxGrantParameter  = 48
+	// maxGrantValue keeps a role's ARN whole, and maxGrantLine is the most that any line of a question holds.
+	maxGrantValue = 160
+	maxGrantLine  = 240
 
 	grantTitle  = "Let this plugin use a credential?"
 	grantAdvice = "Only allow it if you just chose this yourself."
@@ -236,14 +333,60 @@ func (r GrantRequest) Prompt() (string, string) {
 	case GrantToIssue:
 		use = "If you allow it, the plugin can read the secret values of this credential to issue other credentials from it."
 	}
-	return grantTitle, strings.Join([]string{
+	lines := []string{
 		"Plugin: " + plugin,
 		"Credential: " + label,
 		"Type: " + grantText(grantTypeTitle(r.Type), maxGrantType),
-		"",
-		use,
-		grantAdvice,
-	}, "\n")
+	}
+	if r.Recipe != nil {
+		lines = append(lines, r.Recipe.lines()...)
+	}
+	return grantTitle, strings.Join(append(lines, "", use, grantAdvice), "\n")
+}
+
+// lines is what the question says of a recipe. The values are indented under the host's own lines, so that none of them passes for one.
+func (r *GrantRecipe) lines() []string {
+	plugin := grantText(r.Plugin, maxGrantPluginID)
+	if name := grantText(r.PluginName, maxGrantPluginName); name != "" && name != plugin {
+		plugin = name + " (" + plugin + ")"
+	}
+	issuer := cmp.Or(grantText(r.Title, maxGrantLabel), grantText(r.Issuer, maxGrantLabel))
+	lines := []string{
+		"Issued by: " + plugin,
+		"Issuer: " + issuer,
+		"Signs in as: " + grantValue(r.Candidate, maxGrantValue),
+	}
+	if r.Unknown {
+		return append(lines, "The issuer's plugin is not running, so what it was set to is not shown.")
+	}
+	for i, parameter := range r.Parameters {
+		if i == maxGrantParameters {
+			lines = append(lines, "  and "+strconv.Itoa(len(r.Parameters)-i)+" more")
+			break
+		}
+		value := "(set, not shown)"
+		if !parameter.Secret {
+			value = grantValue(parameter.Value, maxGrantValue)
+		}
+		lines = append(lines, "  "+grantText(parameter.Label, maxGrantParameter)+": "+value)
+	}
+	return lines
+}
+
+// grantValue is grantText for a value whose end matters, as the name of a role does: what does not fit is cut from the middle. It reads
+// no more of each end than the line needs.
+func grantValue(text string, limit int) string {
+	// Four bytes hold any character, so this much of an end holds every character that is shown of it.
+	// ends is what is kept of a value that is cut: its head and its tail.
+	const window, ends = 4, 2
+	whole := grantText(text, limit)
+	if utf8.RuneCountInString(whole) < limit || !strings.HasSuffix(whole, "…") {
+		return whole
+	}
+	half := (limit - 1) / ends
+	head := []rune(grantText(text[:min(len(text), window*limit)], limit))[:limit-1-half]
+	tail := []rune(grantText(text[max(0, len(text)-window*limit):], window*limit))
+	return string(head) + "…" + string(tail[max(0, len(tail)-half):])
 }
 
 // grantTypeTitle is the words for a type of credential: a type of the host's own by its name, as the SDK defines it, and any other by its
