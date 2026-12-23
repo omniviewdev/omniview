@@ -3,7 +3,7 @@ import { badgeOf, UNSEARCHED } from '../../../shell/panel/problems/model';
 import type { Fixes, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
 import type { ProblemsApi } from './api';
-import { reading } from './reading';
+import { reading, withLimit } from './reading';
 
 // What a window needs of the host's list of problems before anybody opens it: the badge of the tool's tab, and the publication of what only the window knows (a plugin whose interface did not load, the activity
 // service it cannot observe, extensions it refused). The list itself (`./list.ts`) is loaded with the tool's body.
@@ -107,6 +107,8 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
 
   /** What each source of this window says, and what the host was last told of it. */
   const said = new Map<WindowSource, { latest: string; told: string | undefined; telling: boolean }>();
+  /** How often the window reached its host again: a publication answered across that was told to a host that is gone. */
+  let reconnects = 0;
 
   async function tell(source: WindowSource): Promise<void> {
     const state = said.get(source);
@@ -117,9 +119,12 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     state.telling = true;
     while (state.latest !== state.told && attached) {
       const body = state.latest;
+      const to = reconnects;
       try {
-        await api.publish(body);
-        state.told = body;
+        await withLimit(api.publish(body));
+        if (to === reconnects) {
+          state.told = body;
+        }
       } catch (error) {
         // It is told again with the next change, of the list or of what the window says.
         console.error('[problems] could not publish what the window knows', error);
@@ -159,6 +164,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       attached = true;
       // A host that the window reconnected to may be another one, which holds nothing the window said.
       const stop = api?.onChange(changed, () => {
+        reconnects += 1;
         for (const state of said.values()) {
           state.told = undefined;
         }

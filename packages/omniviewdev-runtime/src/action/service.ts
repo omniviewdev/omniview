@@ -23,6 +23,7 @@ type RunResults = {
   bulk: { record: ActivityRecord };
   retry: { record: ActivityRecord };
   apply: { record: ActivityRecord };
+  host: { record: ActivityRecord };
   delete: { delete: DeleteBatchResult };
   'delete-current': { value: Value };
   'delete-withdraw': { value: Value };
