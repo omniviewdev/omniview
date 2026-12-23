@@ -35,6 +35,7 @@ export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said
   const binding = boundTo(plugin, runtime.useBinding);
   const signalCatalog = boundTo(plugin, runtime.useSignalCatalog);
   const signalQuery = boundTo(plugin, runtime.useSignalQuery);
+  const signalDemand = boundTo(plugin, runtime.useTableSignalDemand);
   return {
     // Bound hooks read the bound plugin's subjects whatever a subject says (`useSignalQuery`), so the caller's values are handed on as they are and read once, without their getters.
     useSignalCatalog: subject => {
@@ -56,6 +57,7 @@ export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said
     useMetricCatalog: options => runtime.useMetricCatalog({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
     useMetricObservation: options => runtime.useMetricObservation({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
     useTableMetricObservation: options => runtime.useTableMetricObservation({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
+    useTableSignalDemand: options => signalDemand({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
     // oxlint-disable-next-line typescript/promise-function-async -- the entry's own promise is the answer, and a call that throws throws
     listConnections: options => runtime.listConnections({ ...hearing(options, 'plugin'), plugin }),
     openLogSession: (request, options) => runtime.openLogSession({ ...hearing(request, 'plugin'), plugin }, options),

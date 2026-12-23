@@ -3497,6 +3497,21 @@ export interface TableMetricObservation {
 }
 
 // @public (undocumented)
+export interface TableSignalDemand {
+    // (undocumented)
+    readonly error: unknown;
+    // (undocumented)
+    readonly isFetching: boolean;
+    readonly isLoading: boolean;
+    readonly isLoadingFor: (body: object, signalID: string) => boolean;
+    readonly metrics: ReadonlyMap<string, ReadonlyMap<string, SignalResult>>;
+    // (undocumented)
+    readonly refresh: () => Promise<void>;
+    readonly register: (body: object) => () => void;
+    readonly tokenFor: (body: object) => string | undefined;
+}
+
+// @public (undocumented)
 export function telemetry(): PluginTelemetry;
 
 declare namespace time$0 {
@@ -3843,6 +3858,29 @@ export interface UseTableMetricObservationOptions extends Pick<UseMetricObservat
     shape?: 'current' | 'range';
     // (undocumented)
     stepMs?: number;
+}
+
+// @public (undocumented)
+export function useTableSignalDemand(options: UseTableSignalDemandOptions): TableSignalDemand;
+
+// @public (undocumented)
+export interface UseTableSignalDemandOptions {
+    // (undocumented)
+    readonly enabled?: boolean | undefined;
+    readonly error?: unknown;
+    // (undocumented)
+    readonly intervalMs?: number | undefined;
+    readonly loading?: boolean | undefined;
+    // (undocumented)
+    readonly ownerConnectionID: string;
+    // (undocumented)
+    readonly ownerPluginID: string;
+    readonly recordsByBody: WeakMap<object, HostRecord>;
+    readonly resourceKey: string;
+    readonly signalIDs: readonly string[];
+    readonly window?: {
+        readonly range: SignalRange;
+    } | undefined;
 }
 
 // @public

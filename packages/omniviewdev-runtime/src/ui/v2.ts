@@ -258,6 +258,9 @@ export { useSignalCatalog } from '../signals/useSignalCatalog';
 export type { SignalCatalog, SignalClaim, SignalFailure, SignalSourceClaim } from '../signals/useSignalCatalog';
 export { useSignalQuery } from '../signals/useSignalQuery';
 export type { SignalQuery, SignalQueryOptions, SignalRange, SignalResult, SignalSeries } from '../signals/useSignalQuery';
+// The signals of the rows of a table that are in view, watched as one request. As above.
+export { useTableSignalDemand } from '../signals/useTableSignalDemand';
+export type { TableSignalDemand, UseTableSignalDemandOptions } from '../signals/useTableSignalDemand';
 export type { SignalSubjectRequest } from '../signals/request';
 export type { SignalLabel } from '../signals/frame';
 
