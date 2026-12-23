@@ -10,7 +10,7 @@ import { moduleBytes } from './module';
 import { authorConfig, checkAuthor } from './project';
 import { StaticGraph } from './static';
 
-const sdk = '@omniviewdev/runtime/ui/extensions/v1';
+const sdk = '@omniviewdev/runtime/ui/extensions/v2';
 
 /** The names that a source file takes of the extension SDK when it runs: TypeScript leaves out what only types use. `undefined` when it does not import it. */
 function takenOfSdk(file: string, text: string): string[] | undefined {
