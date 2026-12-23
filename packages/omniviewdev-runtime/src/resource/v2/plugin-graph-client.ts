@@ -36,13 +36,14 @@ import type {
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.PluginGraphService';
 
-function read<Answer>(method: string, plugin: string, request: unknown): CancellablePromise<Answer> {
-  return Call.ByName(`${service}.${method}`, { plugin }, request);
+function read<Answer>(method: string, plugin: string, request: unknown, subject?: GraphTarget): CancellablePromise<Answer> {
+  return Call.ByName(`${service}.${method}`, subject === undefined ? { plugin } : { plugin, subject }, request);
 }
 
 export const Info = (plugin: string, request: GraphHistoryInfoRequest): CancellablePromise<GraphHistoryInfo> => read('Info', plugin, request);
-export const Neighbourhood = (plugin: string, request: GraphNeighbourhoodRequest): CancellablePromise<GraphNeighbourhood> => read('Neighbourhood', plugin, request);
-export const Linked = (plugin: string, request: GraphLinkedRequest): CancellablePromise<GraphLinked> => read('Linked', plugin, request);
+/** `subject` is that of the page a view of the plugin is on, when the request is rooted at it: the answer is then of the subject and the plugin's own resources alone, as of [Linked] and [Explain]. */
+export const Neighbourhood = (plugin: string, request: GraphNeighbourhoodRequest, subject?: GraphTarget): CancellablePromise<GraphNeighbourhood> => read('Neighbourhood', plugin, request, subject);
+export const Linked = (plugin: string, request: GraphLinkedRequest, subject?: GraphTarget): CancellablePromise<GraphLinked> => read('Linked', plugin, request, subject);
 /** One selection of the links of a page's subject that a contributor asks about: one offer or one condition of its bindings. */
 export type LinkedAsk = { readonly id: string; readonly kinds: readonly string[]; readonly relationships?: readonly string[]; readonly weak?: boolean };
 export type ContributionRequest = { readonly links?: 'strong' | 'all'; readonly asks: readonly LinkedAsk[] };
@@ -66,7 +67,7 @@ export const Changes = (plugin: string, request: GraphChangesRequest): Cancellab
 export const Find = (plugin: string, request: GraphFindRequest): CancellablePromise<GraphMatches> => read('Find', plugin, request);
 export const Path = (plugin: string, request: GraphPathRequest): CancellablePromise<GraphPath> => read('Path', plugin, request);
 export const Diff = (plugin: string, request: GraphDiffRequest): CancellablePromise<GraphChanges> => read('Diff', plugin, request);
-export const Explain = (plugin: string, request: GraphExplainRequest): CancellablePromise<GraphExplanation> => read('Explain', plugin, request);
+export const Explain = (plugin: string, request: GraphExplainRequest, subject?: GraphTarget): CancellablePromise<GraphExplanation> => read('Explain', plugin, request, subject);
 export const Dependents = (plugin: string, request: GraphDependentsRequest): CancellablePromise<GraphDependents> => read('Dependents', plugin, request);
 export const Coverage = (plugin: string, request: GraphCoverageRequest): CancellablePromise<GraphCoverageResult> => read('Coverage', plugin, request);
 export const Catalog = (plugin: string, request: GraphCatalogRequest): CancellablePromise<GraphCatalogResult> => read('Catalog', plugin, request);

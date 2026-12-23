@@ -1,7 +1,7 @@
 import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
-import type { OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
+import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
 import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { Component, createRef, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
@@ -23,6 +23,8 @@ type Props = {
   /** The foreground outlet owns both handles. Never derive either from a tab title, route or contributor prop. */
   readonly placement: ExtensionPlacement | undefined;
   readonly binding: ExtensionBinding | undefined;
+  /** What the Body reads the graph through (`ViewProps`), made by the page for the view's contributor and held for as long as both are what they are. */
+  readonly reads?: ViewGraphV2 | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab'; readonly onBack?: never });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
@@ -36,13 +38,13 @@ type State = { readonly mount: Mount | null };
 const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
 
 /** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
-function LinkedBody({ authority, demand, offer, Body }: {
-  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly Body: ExtensionBody;
+function LinkedBody({ authority, demand, offer, reads, Body }: {
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: ViewGraphV2 | undefined; readonly Body: ExtensionBody;
 }) {
   const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
   const linked = useMemo(() => linkedFor(answer, offer), [answer, offer]);
-  return <Body input={demand.input} linked={linked} />;
+  return <Body input={demand.input} linked={linked} {...reads} />;
 }
 
 /**
@@ -196,7 +198,7 @@ export class ExtensionView extends Component<Props, State> {
 
     const { mount } = this.state;
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
-    const { onBack, binding, placement, surface } = this.props;
+    const { onBack, binding, placement, surface, reads } = this.props;
     const Body = mount?.Body;
     const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
     const unavailable = (
@@ -213,8 +215,8 @@ export class ExtensionView extends Component<Props, State> {
           }}>
             <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
               <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={linked
-                ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} Body={Body} />
-                : <Body input={live.demand.input} />} />
+                ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={reads} Body={Body} />
+                : <Body input={live.demand.input} {...reads} />} />
             </Suspense>
           </PlacementBoundary>
         ) : live ? <Loading key={live.demand.generation} visit={live} /> : unavailable}

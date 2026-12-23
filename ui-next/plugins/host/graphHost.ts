@@ -1,5 +1,5 @@
 import { PluginGraphClient, ResourceClient, withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryReads } from '@omniviewdev/runtime/api';
-import type { GraphHandleTargetV1, GraphHostV1, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import type { GraphHandleTargetV1, GraphHostV1, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1, GraphTarget, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
@@ -33,19 +33,24 @@ type Reads = typeof PluginGraphClient;
 
 /** A read of the service as this file asks it: the plugin, the request, and a call that can be ended. */
 type Asked<Read extends (plugin: string, request: never) => Cancellable<unknown>> = (plugin: string, request: Parameters<Read>[1]) => Cancellable<Awaited<ReturnType<Read>>>;
+/** A read that a view of a contributor may root at the subject of its page, which the call then names. */
+type Anchorable<Read extends (plugin: string, request: never) => Cancellable<unknown>> = (plugin: string, request: Parameters<Read>[1], subject?: GraphTarget) => Cancellable<Awaited<ReturnType<Read>>>;
+
+/** The handle by which a view on the page of a resource names that resource, the subject of the page: no handle the host seals can be it. */
+export const ANCHOR = 'omniview:anchor';
 
 /** What `ctx.graph` is made over: the reads of the host's service for plugin pages, and the authority a plugin names a resource under. */
 export type PageGraphSource = {
   readonly reads: {
     readonly info: Asked<Reads['Info']>;
-    readonly neighbourhood: Asked<Reads['Neighbourhood']>;
-    readonly linked: Asked<Reads['Linked']>;
+    readonly neighbourhood: Anchorable<Reads['Neighbourhood']>;
+    readonly linked: Anchorable<Reads['Linked']>;
     readonly history: Asked<Reads['History']>;
     readonly changes: Asked<Reads['Changes']>;
     readonly find: Asked<Reads['Find']>;
     readonly path: Asked<Reads['Path']>;
     readonly diff: Asked<Reads['Diff']>;
-    readonly explain: Asked<Reads['Explain']>;
+    readonly explain: Anchorable<Reads['Explain']>;
     readonly dependents: Asked<Reads['Dependents']>;
     readonly coverage: Asked<Reads['Coverage']>;
     readonly catalog: Asked<Reads['Catalog']>;
@@ -72,7 +77,7 @@ export type Graphs = {
   /** What the host's own sections read through: absent in a window that is given no source. */
   readonly window: WindowGraph | undefined;
   /** What `ctx.graph` is for a plugin. */
-  readonly page: (plugin: string) => GraphHostV1;
+  readonly page: (plugin: string, subject?: GraphTarget) => GraphHostV1;
 };
 
 /** Shows the Graph page with the parameters of a route (`{ plugin: 'host', contribution: 'graph', params }`) in a new tab, and answers why not when the tab model refuses. */
@@ -142,7 +147,7 @@ const refusal = (): Error => Object.assign(new Error('A page reads only the conn
 type Plain<Request> = { [Member in keyof Request]: Exclude<Request[Member], GraphHandleTargetV1> };
 
 /** What `ctx.graph` is for one plugin. */
-function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: OpenGraph): GraphHostV1 {
+function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: OpenGraph, subject?: GraphTarget): GraphHostV1 {
   // The reads that name one resource are made with the authority that is current for its kind.
   const named = withCurrentAuthority<GraphHistoryReads>({
     info: (request) => reads.info(plugin, request),
@@ -159,7 +164,9 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
     const opened = { ...(request as Record<string, { readonly handle?: string } | undefined>) };
     for (const member of ['target', 'from', 'to']) {
       const handle = opened[member]?.handle;
-      if (handle !== undefined) {
+      if (handle === ANCHOR && subject) {
+        opened[member] = subject as { readonly handle?: string };
+      } else if (handle !== undefined) {
         opened[member] = await ended(() => reads.open(plugin, handle), options) as { readonly handle?: string };
       }
     }
@@ -179,14 +186,15 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
 
   return Object.freeze({
     info: async (request, options) => own(request, (r) => named.info(r), options),
-    neighbourhood: async (request, options) => own(request, (r) => named.neighbourhood(r), options),
-    linked: async (request, options) => own(request, (r) => reads.linked(plugin, r), options),
+    // A read rooted at the subject is made with the address the page has: the authority of another plugin's kind is not the contributor's to ask.
+    neighbourhood: async (request, options) => own(request, (r) => (subject && r.target === subject ? reads.neighbourhood(plugin, r, subject) : named.neighbourhood(r)), options),
+    linked: async (request, options) => own(request, (r) => (subject && r.target === subject ? reads.linked(plugin, r, subject) : reads.linked(plugin, r)), options),
     history: async (request, options) => own(request, (r) => named.history(r), options),
     changes: async (request, options) => own(request, (r) => named.changes(r), options),
     find: async (request, options) => own(request, (r) => named.find(r), options),
     path: async (request, options) => own(request, (r) => reads.path(plugin, r), options),
     diff: async (request, options) => own(request, (r) => reads.diff(plugin, r), options),
-    explain: async (request, options) => own(request, (r) => reads.explain(plugin, r), options),
+    explain: async (request, options) => own(request, (r) => (subject && r.from === subject ? reads.explain(plugin, r, subject) : reads.explain(plugin, r)), options),
     dependents: async (request, options) => own(request, (r) => reads.dependents(plugin, r), options),
     coverage: async (request, options) => own(request, (r) => named.coverage(r), options),
     catalog: async (request, options) => own(request, (r) => reads.catalog(plugin, r), options),
@@ -203,10 +211,17 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
   });
 }
 
-/** The window's `ctx.graph` handles, one for each plugin, made on the first ask and given again as it was. */
-export function pageGraphsOf(source: PageGraphSource, open: OpenGraph): (plugin: string) => GraphHostV1 {
+/**
+ * The window's `ctx.graph` handles, one for each plugin, made on the first ask and given again as it was; and, for a view on the page of a resource, one that also reads from that resource, the
+ * `subject`, which the caller holds for as long as the page shows it.
+ */
+export function pageGraphsOf(source: PageGraphSource, open: OpenGraph): (plugin: string, subject?: GraphTarget) => GraphHostV1 {
   const made = new Map<string, GraphHostV1>();
-  return (plugin) => {
+  return (plugin, subject) => {
+    if (subject) {
+      return handleFor(plugin, source, open, subject);
+    }
+
     let handle = made.get(plugin);
     if (handle === undefined) {
       handle = handleFor(plugin, source, open);

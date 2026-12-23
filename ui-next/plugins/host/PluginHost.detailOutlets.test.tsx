@@ -1,4 +1,5 @@
 import { MenuHost, Sheet } from '@omniviewdev/kit';
+import type { GraphSource } from './graphHost';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -93,7 +94,9 @@ function view(key = 'first', context: Readonly<Record<string, string>> = scope, 
 
 const ready = (v: DetailView): DetailSource => ({ state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: v });
 const noShells: readonly never[] = [];
-async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: DetailPageViewV1['scope'] = []) {
+const OBJECT = { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: 'first' } };
+
+async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: DetailPageViewV1['scope'] = [], graph?: GraphSource) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([contributor, owner]);
   let source = ready(initial);
@@ -116,7 +119,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
   // The page's hook runs in the window, so it can hand the test the window's own notices.
   const usePage = () => {
     notices = useNotices().store;
-    return { scope: lane, source: useSyncExternalStore(subscribe, () => source) };
+    return { scope: lane, source: useSyncExternalStore(subscribe, () => source), ...(graph ? { resourceReference: OBJECT } : {}) };
   };
 
   const page: DetailPageV1 = { kind: 'detail', resourceType: 'type:acme/items', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
@@ -140,7 +143,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
     });
   };
 
-  render(<MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+  render(<MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} graph={graph}
     terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }}
     session={{ ...session, attach: parts => {
       tabs = parts.tabs as TabsStore; return session.attach(parts);
@@ -187,6 +190,20 @@ afterEach(() => {
   expect(network).not.toHaveBeenCalled();
 });
 
+it('gives a view on the page of a resource that resource as an anchor of its graph', async () => {
+  // oxlint-disable-next-line typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own
+  const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+  const recorded = { phase: 'loading', weakLinks: false } satisfies Partial<ReturnType<GraphSource['recorded']['getSnapshot']>>;
+  await mount(view(), 'detail', peer, [], {
+    reads: new Proxy({}, { get: () => never }) as GraphSource['reads'], authority: { resolve: never }, catalog: never, refreshLinks: never,
+    recorded: { subscribe: () => () => undefined, getSnapshot: () => recorded as ReturnType<GraphSource['recorded']['getSnapshot']>, markNoticed: never }, offered: () => true,
+  });
+
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+
+  expect(await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{},"anchor":{"handle":"omniview:anchor"}}' })).toBeVisible();
+});
+
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {
   const { tabs, authority } = await mount();
   const strip = screen.getByRole('tablist', { name: 'Item sections' });
@@ -203,7 +220,7 @@ it('lists ordered rich tabs without code, avoids owner IDs and mounts only on se
   fireEvent.keyDown(activity, { key: 'End' });
   expect(await screen.findByText('Peer notes: loading')).toBeVisible();
   fireEvent.keyDown(faces[4], { key: 'ArrowLeft' });
-  const button = await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"}}' });
+  const button = await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{}}' });
   expect(within(screen.getByRole('tabpanel', { name: 'Peer panel (peer/inspect)' })).getByRole('button')).toBe(button);
   act(() => {
     button.focus();
@@ -599,7 +616,7 @@ it('refreshes an admitted selection on changed effective facts without retaining
   const { set } = await mount();
   const face = tab('Peer panel (peer/inspect)');
   fireEvent.click(face);
-  const before = await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"}}' });
+  const before = await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{}}' });
   set(ready(view('first', { tag: 'enabled', note: 'new' })));
   const updated = await screen.findByRole('button', { name: /^Inspect .*"note":"new"/ });
   expect(updated).not.toBe(before);

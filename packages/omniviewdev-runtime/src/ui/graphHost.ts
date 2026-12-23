@@ -56,7 +56,10 @@ export type GraphHandleTargetV1 = { readonly handle: string };
 /** A request of the graph in which a target may be named by a handle. */
 export type GraphByHandleV1<Request> = { readonly [Member in keyof Request]: NonNullable<Request[Member]> extends GraphTarget ? Request[Member] | GraphHandleTargetV1 : Request[Member] };
 
-export type GraphReadOptionsV1 = { readonly signal?: AbortSignal | undefined };
+/** The window's `AbortSignal`, where the code is compiled with the DOM: a contributor's features are compiled without it, and name these types too. */
+export type Signal = typeof globalThis extends { readonly AbortSignal: { readonly prototype: infer S } } ? S : never;
+
+export type GraphReadOptionsV1 = { readonly signal?: Signal | undefined };
 
 /** What `show` is asked: the resource, and the instant to show it as of (now when left out). */
 export type GraphShowRequestV1 = { readonly target: GraphTarget; readonly at?: GraphHistoryInstant | undefined };

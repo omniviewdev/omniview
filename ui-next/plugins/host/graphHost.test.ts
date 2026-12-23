@@ -1,7 +1,7 @@
 import type { Cancellable } from '@omniviewdev/runtime/api';
 import { parseAppError, type GraphHostV1, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
-import { pageGraphsOf, type PageGraphSource } from './graphHost';
+import { ANCHOR, pageGraphsOf, type PageGraphSource } from './graphHost';
 
 // `ctx.graph` names no connection of another plugin to anything: the handle refuses it itself, so that neither the authority's answer nor its time says whether the other plugin, connection or kind exists.
 
@@ -106,3 +106,37 @@ export const takesNoHandle = (graph: GraphHostV1): void => {
   // @ts-expect-error a coverage takes no handle
   void graph.coverage({ target: { handle: 'h1' } });
 };
+
+/* oxlint-disable typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own */
+describe('the graph of a view on the page of a resource', () => {
+  const answered = <Answer>(answer: Answer) => Object.assign(Promise.resolve(answer), { cancel: () => undefined });
+  const subject = { pluginID: 'owner', route, reference: { address: { provider: 'owner', authority: 'saved', type: 'things', scope: [], id: 't1' } } };
+
+  it('reads from the subject of the page, which it names to the host and the view names by no address', async () => {
+    const neighbourhood = vi.fn<PageGraphSource['reads']['neighbourhood']>(() => answered({} as never));
+    const linked = vi.fn<PageGraphSource['reads']['linked']>(() => answered({} as never));
+    const explain = vi.fn<PageGraphSource['reads']['explain']>(() => answered({} as never));
+    const resolve = vi.fn<PageGraphSource['authority']['resolve']>();
+    const reads = { neighbourhood, linked, explain } as unknown as PageGraphSource['reads'];
+    const graph = pageGraphsOf({ reads, authority: { resolve } }, () => ({ ok: true }))('acme', subject);
+
+    await graph.neighbourhood({ target: { handle: ANCHOR } });
+    await graph.linked({ target: { handle: ANCHOR }, types: ['widgets'] });
+    await graph.explain({ from: { handle: ANCHOR }, to: own });
+
+    expect(neighbourhood.mock.calls[0]).toEqual(['acme', { target: subject }, subject]);
+    expect(linked.mock.calls[0]).toEqual(['acme', { target: subject, types: ['widgets'] }, subject]);
+    expect(explain.mock.calls[0]).toEqual(['acme', { from: subject, to: own }, subject]);
+    // The subject is another plugin's: no authority of the contributor's is asked for it.
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses the subject written out, as any other resource of another plugin', async () => {
+    const asked = vi.fn<() => Cancellable<never>>();
+    const reads = new Proxy({} as PageGraphSource['reads'], { get: () => asked });
+    const graph = pageGraphsOf({ reads, authority: { resolve: vi.fn<PageGraphSource['authority']['resolve']>() } }, () => ({ ok: true }))('acme', subject);
+
+    await expect(graph.neighbourhood({ target: subject })).rejects.toThrow('A page reads only the connections of its own plugin.');
+    expect(asked).not.toHaveBeenCalled();
+  });
+});

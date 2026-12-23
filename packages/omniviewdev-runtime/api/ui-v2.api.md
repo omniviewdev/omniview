@@ -1682,7 +1682,7 @@ export type GraphProjectionOptions = Pick<SceneOptions, 'kindName' | 'words' | '
 
 // @public (undocumented)
 export type GraphReadOptionsV1 = {
-    readonly signal?: AbortSignal | undefined;
+    readonly signal?: Signal | undefined;
 };
 
 // @public
@@ -3323,6 +3323,13 @@ export function scopeKeyOf(scope: readonly ScopeEntry[]): string;
 // @public
 export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>, kit: Pick<GraphKit, 'parseInstant'>): number | undefined;
 
+// @public
+type Signal = typeof globalThis extends {
+    readonly AbortSignal: {
+        readonly prototype: infer S;
+    };
+} ? S : never;
+
 // @public (undocumented)
 export interface SignalCatalog {
     // (undocumented)
@@ -4199,6 +4206,7 @@ export interface WriteOnlyValues {
 // dist/ui-v2/resource/v2/graph-history.d.ts:1255:5 - (ae-forgotten-export) The symbol "GraphTypeCount" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1371:5 - (ae-forgotten-export) The symbol "GraphCatalogEntry" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1375:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:36:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

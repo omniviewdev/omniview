@@ -2193,13 +2193,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:6f42fde4f2dda0b1a4c31e26ac8b1d1e8beca6bb761fe84d1f89bc735626d7e9",
+      "digest": "sha256:689ec02d037ed6e87c1b101c239c0108ae91044324af9b9b3db7eb6e8435a588",
       "items": [
         {
           "key": "export:CommandConfirmV1",
@@ -2312,6 +2312,10 @@
         {
           "key": "export:TopItemV1",
           "since": 0
+        },
+        {
+          "key": "export:ViewGraphV2",
+          "since": 1
         },
         {
           "key": "export:ViewProps",
