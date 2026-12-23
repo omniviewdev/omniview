@@ -111,63 +111,76 @@ export const takesNoHandle = (graph: GraphHostV1): void => {
 describe('the graph of a view on the page of a resource', () => {
   const answered = <Answer>(answer: Answer) => Object.assign(Promise.resolve(answer), { cancel: () => undefined });
   const subject = { pluginID: 'owner', route, reference: { address: { provider: 'owner', authority: 'saved', type: 'things', scope: [], id: 't1' } } };
+  const current = { ...subject, reference: { ...subject.reference, address: { ...subject.reference.address, authority: 'current' } } };
+  const owners = () => vi.fn<PageGraphSource['authority']['resolve']>(() => answered({ target: { provider: 'owner', authority: 'current' } }));
+  const linkedReads = () => vi.fn<PageGraphSource['reads']['linked']>(() => answered({} as never));
+  const made = (linked = linkedReads(), resolve = owners(), weak?: () => boolean, shown?: () => boolean) =>
+    pageGraphsOf({ reads: { linked } as unknown as PageGraphSource['reads'], authority: { resolve } }, () => ({ ok: true }), weak)('acme', subject, shown);
 
-  it('reads from the subject of the page, which it names to the host and the view names by no address', async () => {
-    const neighbourhood = vi.fn<PageGraphSource['reads']['neighbourhood']>(() => answered({} as never));
-    const linked = vi.fn<PageGraphSource['reads']['linked']>(() => answered({} as never));
-    const explain = vi.fn<PageGraphSource['reads']['explain']>(() => answered({} as never));
-    const resolve = vi.fn<PageGraphSource['authority']['resolve']>(() => answered({ target: { provider: 'owner', authority: 'saved' } }));
-    const reads = { neighbourhood, linked, explain } as unknown as PageGraphSource['reads'];
-    const graph = pageGraphsOf({ reads, authority: { resolve } }, () => ({ ok: true }))('acme', subject);
+  it('reads what is linked to the subject, under the authority its owner gives now, which the view is not told', async () => {
+    const linked = linkedReads();
+    const resolve = owners();
 
-    await graph.neighbourhood({ target: { handle: ANCHOR } });
-    await graph.linked({ target: { handle: ANCHOR }, types: ['widgets'] });
-    await graph.explain({ from: { handle: ANCHOR }, to: own });
+    await made(linked, resolve).linked({ target: ANCHOR, types: ['widgets'] });
 
-    expect(neighbourhood.mock.calls[0]).toEqual(['acme', { target: subject }, subject]);
-    expect(linked.mock.calls[0]).toEqual(['acme', { target: subject, types: ['widgets'] }, subject]);
-    expect(explain.mock.calls[0]).toEqual(['acme', { from: subject, to: own }, subject]);
-    // The subject is another plugin's: the authority is its owner's, and none of the contributor's is asked for it.
-    expect(resolve.mock.calls.every(([plugin]) => plugin === 'owner')).toBe(true);
-  });
-
-  it('reads from the subject under the authority that is current for its kind, and tells the view nothing of why it cannot', async () => {
-    const neighbourhood = vi.fn<PageGraphSource['reads']['neighbourhood']>(() => answered({} as never));
-    const resolve = vi.fn<PageGraphSource['authority']['resolve']>(() => answered({ target: { provider: 'owner', authority: 'current' } }));
-    const graph = pageGraphsOf({ reads: { neighbourhood } as unknown as PageGraphSource['reads'], authority: { resolve } }, () => ({ ok: true }))('acme', subject);
-
-    await graph.neighbourhood({ target: { handle: ANCHOR } });
-
-    const current = { ...subject, reference: { ...subject.reference, address: { ...subject.reference.address, authority: 'current' } } };
     expect(resolve).toHaveBeenCalledWith('owner', { route, type: 'things' });
-    expect(neighbourhood.mock.calls[0]).toEqual(['acme', { target: current }, current]);
+    expect(linked.mock.calls[0]).toEqual(['acme', { target: current, types: ['widgets'] }, current]);
 
     resolve.mockImplementation(() => Object.assign(Promise.reject(new Error('owner: connection north is closed')), { cancel: () => undefined }));
-    const refusal = await graph.neighbourhood({ target: { handle: ANCHOR } }).then(() => undefined, (error: unknown) => error);
+    const refusal = await made(linked, resolve).linked({ target: ANCHOR, types: ['widgets'] }).then(() => undefined, (error: unknown) => error);
     expect(parseAppError(refusal)).toMatchObject({ code: 'UNAVAILABLE', detail: 'The resource of this page cannot be read now.' });
-    expect(neighbourhood).toHaveBeenCalledOnce();
+    expect(linked).toHaveBeenCalledOnce();
+  });
+
+  it('offers no walk from the subject, and asks nothing for one', async () => {
+    const asked = vi.fn<() => Cancellable<never>>();
+    const reads = new Proxy({} as PageGraphSource['reads'], { get: () => asked });
+    const graph = pageGraphsOf({ reads, authority: { resolve: owners() } }, () => ({ ok: true }))('acme', subject);
+    const walks = [
+      async () => graph.neighbourhood({ target: ANCHOR } as never),
+      async () => graph.explain({ from: ANCHOR, to: own } as never),
+      async () => graph.history({ target: ANCHOR } as never),
+    ];
+
+    for (const walk of walks) {
+      const refusal = await walk().then(() => undefined, (error: unknown) => error);
+      expect(parseAppError(refusal)).toMatchObject({ code: 'INVALID_REQUEST', detail: 'This read is not offered from a page’s subject: read what is linked to it.' });
+    }
+
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it('follows the probable links from the subject only where the person has them on', async () => {
-    const neighbourhood = vi.fn<PageGraphSource['reads']['neighbourhood']>(() => answered({} as never));
-    const resolve = vi.fn<PageGraphSource['authority']['resolve']>(() => answered({ target: { provider: 'owner', authority: 'saved' } }));
-    const source = { reads: { neighbourhood } as unknown as PageGraphSource['reads'], authority: { resolve } };
+    const linked = linkedReads();
     let weak = false;
-    const graph = pageGraphsOf(source, () => ({ ok: true }), () => weak)('acme', subject);
+    const graph = made(linked, owners(), () => weak);
 
-    await graph.neighbourhood({ target: { handle: ANCHOR }, links: 'all' });
+    await graph.linked({ target: ANCHOR, types: ['widgets'], links: 'all' });
     weak = true;
-    await graph.neighbourhood({ target: { handle: ANCHOR }, links: 'all' });
+    await graph.linked({ target: ANCHOR, types: ['widgets'], links: 'all' });
 
-    expect(neighbourhood.mock.calls.map(([, request]) => request.links)).toEqual(['strong', 'all']);
+    expect(linked.mock.calls.map(([, request]) => request.links)).toEqual(['strong', 'all']);
+  });
+
+  it('reads nothing from the subject once the visit of its page has ended, however long the view keeps it', async () => {
+    const linked = linkedReads();
+    let shown = true;
+    const graph = made(linked, owners(), undefined, () => shown);
+    await graph.linked({ target: ANCHOR, types: ['widgets'] });
+    shown = false;
+
+    const refusal = await graph.linked({ target: ANCHOR, types: ['widgets'] }).then(() => undefined, (error: unknown) => error);
+
+    expect(parseAppError(refusal)).toMatchObject({ code: 'UNAVAILABLE' });
+    expect(linked).toHaveBeenCalledOnce();
   });
 
   it('refuses the subject written out, as any other resource of another plugin', async () => {
     const asked = vi.fn<() => Cancellable<never>>();
     const reads = new Proxy({} as PageGraphSource['reads'], { get: () => asked });
-    const graph = pageGraphsOf({ reads, authority: { resolve: vi.fn<PageGraphSource['authority']['resolve']>() } }, () => ({ ok: true }))('acme', subject);
+    const graph = pageGraphsOf({ reads, authority: { resolve: owners() } }, () => ({ ok: true }))('acme', subject);
 
-    await expect(graph.neighbourhood({ target: subject })).rejects.toThrow('A page reads only the connections of its own plugin.');
+    await expect(graph.linked({ target: subject, types: ['widgets'] })).rejects.toThrow('A page reads only the connections of its own plugin.');
     expect(asked).not.toHaveBeenCalled();
   });
 });

@@ -7,7 +7,7 @@
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:689ec02d037ed6e87c1b101c239c0108ae91044324af9b9b3db7eb6e8435a588",
+  "digest": "sha256:c596918c050f01610b3c0251c98cbcaf49d434bfd463c8239b3ea178ebe83321",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -675,6 +675,10 @@
     },
     {
       "key": "member:GraphActionRunsResult.truncation",
+      "since": 1
+    },
+    {
+      "key": "member:GraphAnchorV1.anchor",
       "since": 1
     },
     {
@@ -1723,6 +1727,38 @@
     },
     {
       "key": "member:GraphLinked.truncation",
+      "since": 1
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.at",
+      "since": 1
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.attributes",
+      "since": 1
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.links",
+      "since": 1
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.perRoot",
+      "since": 1
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.relationships",
+      "since": 1
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.roots",
+      "since": 1
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.target",
+      "since": 1
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.types",
       "since": 1
     },
     {

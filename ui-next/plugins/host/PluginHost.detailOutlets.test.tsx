@@ -203,7 +203,7 @@ it('gives a view on the page of a resource that resource as an anchor of its gra
 
   fireEvent.click(tab('Peer panel (peer/inspect)'));
 
-  expect(await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{},"anchor":{"handle":"omniview:anchor"}}' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{},"anchor":{"anchor":"page"}}' })).toBeVisible();
 
   // The page reads its object again: the view is drawn again with the graph it had.
   const renders = graphs.length;
