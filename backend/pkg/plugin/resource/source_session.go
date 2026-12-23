@@ -1330,6 +1330,10 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		if frame.Changes != nil {
 			return true, resourcev2.NewError("INVALID_REQUEST", "Source frame has multiple member payloads.")
 		}
+		if !s.hasSnapshot && frameContext.descriptor != nil {
+			// The rows of a first snapshot are told while it is read (loadingRows), so what withholds a name is known before the first of them.
+			s.describeSearchLocked(*frameContext.descriptor)
+		}
 		var costs [resourcev2.MaxSourceBatchItems]sourceMemberCost
 		reserved := s.stagingBytes
 		frameBytes, err := sourceFrameEnvelopeTransientEstimate(transport, maxSourceTransientBytes)
