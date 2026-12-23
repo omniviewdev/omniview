@@ -31,6 +31,7 @@ import type { HostSnapshot, SettingsClient, SettingsRequest } from '../settings/
 import { createPluginViews } from '../settings/plugins/pluginViews';
 import SettingsWindow from '../settings/window';
 import { createHostSlots, SettingsSlots } from '../settings/view/coreSlots';
+import type { AgentServerClient, AgentServerState } from '../settings/model/agentServer';
 import * as fixtureViews from '../../plugins/fixture/src/entry-settings-views';
 import { staticTabs, STATIC_RAIL } from '../testing';
 
@@ -215,7 +216,46 @@ const agents: AgentAccessClient = {
   liftNone: async () => undefined,
   onChanged: () => () => undefined,
 };
-const slots = createHostSlots(views, agents);
+// The agent server in memory: what the host says of one that is off, and turns it on when asked.
+let server: AgentServerState = {
+  enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, blockByDefault: false, globalPreset: 'read-only', graphReads: true,
+  savedToolChoices: 2, widerConnections: 1, looserToolChoices: 1,
+};
+const serverListeners = new Set<() => void>();
+const changeServer = (next: Partial<AgentServerState>): void => {
+  server = { ...server, ...next };
+  for (const listener of serverListeners) {
+    listener();
+  }
+};
+
+const agentServer: AgentServerClient = {
+  read: async () => server,
+  setEnabled: async (enabled) => {
+    changeServer({ enabled, running: enabled });
+  },
+  setPort: async (port) => {
+    changeServer({ port, endpoint: `http://127.0.0.1:${port}/mcp` });
+  },
+  setBlockByDefault: async (blockByDefault) => {
+    changeServer({ blockByDefault });
+  },
+  copy: async () => undefined,
+  rotateToken: async () => undefined,
+  resetTools: async () => {
+    changeServer({ globalPreset: 'read-only', graphReads: false, savedToolChoices: 0, widerConnections: 0, looserToolChoices: 0 });
+  },
+  setGraphReadsOff: async () => {
+    changeServer({ graphReads: false });
+  },
+  onChanged: (listener) => {
+    serverListeners.add(listener);
+    return () => {
+      serverListeners.delete(listener);
+    };
+  },
+};
+const slots = createHostSlots(views, agents, undefined, agentServer);
 
 const root = createRoot(document.getElementById('root')!);
 const draw = (): void => {

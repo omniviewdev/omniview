@@ -169,7 +169,7 @@ export function withKeymap(client: SettingsClient): SettingsClient {
 }
 
 /** The Agent access page as the Go side declares it (`internal/settings/agent_access.go`): a view of the host draws it, and it holds no setting. */
-export const AGENT_ACCESS = category('agentAccess', 'Agent access', 'Which connections agents may use.', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
+export const AGENT_ACCESS = category('agentAccess', 'Agent access', 'The agent server, and which connections agents may use.', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
 
 /** A host that declares the Agent access page. */
 export function withAgentAccess(client: SettingsClient): SettingsClient {

@@ -1,4 +1,4 @@
-import { Button } from '@omniviewdev/kit';
+import { Button, Notice, Stack } from '@omniviewdev/kit';
 import { createContext, lazy, Suspense, useState, useSyncExternalStore } from 'react';
 import { useAppearanceCapabilities } from '../../../appearance';
 import type { FormStore } from '../../core/fields';
@@ -9,6 +9,7 @@ import { CustomizeThemes } from '../themes/CustomizeThemes';
 import { useFindMoreThemes } from '../useFindMoreThemes';
 import { hostAgentAccess } from '../agentAccessService';
 import type { AgentAccessClient } from '../model/agentAccess';
+import type { AgentServerClient } from '../model/agentServer';
 import { AgentAccessSettings } from './AgentAccess';
 import { hostClearClient } from './clearClient';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';
@@ -21,6 +22,7 @@ import { PluginRegistrySettings } from './PluginRegistrySettings';
 import { LEVEL_FIELD, PrivacySummary, usePrivacyRules } from './PrivacySettings';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 import { createPluginSlotResolver } from '../plugins/pluginSlots';
+import { PluginSlotBoundary } from '../plugins/PluginSlotBoundary';
 import { pluginViews } from '../plugins/hostPluginViews';
 import type { PluginViews } from '../plugins/pluginViews';
 import { hostUpdateClient } from '../../updates/hostUpdateClient';
@@ -33,6 +35,34 @@ import { ThemePicker } from './ThemePicker';
 
 // The Keyboard page's rows need the workspace's catalogues when the window has them (`plugins/host/actions`), so its code is the workspace's, read when the page is first opened.
 const KeyboardSettings = lazy(async () => import('../../../plugins/host/actions/KeyboardSettings'));
+// Read when the Agent access page is first opened.
+const loadAgentServer = async () => import('./AgentServer');
+const AgentServer = lazy(loadAgentServer);
+
+/** The connections with the agent server around them. Where the server's code cannot be read, the connections are drawn under a line that says so, and Retry reads it again. */
+function AgentAccessPage({ level, agents, server }: { readonly level: 'h3' | 'h4'; readonly agents: AgentAccessClient; readonly server: AgentServerClient | undefined }) {
+  // A lazy component keeps its failure, so each try has one of its own.
+  const [tried, setTried] = useState(() => ({ count: 0, Server: AgentServer }));
+  const connections = <AgentAccessSettings level={level} client={agents} />;
+  const retry = (
+    <Button size="row" onClick={() => {
+      setTried(({ count }) => ({ count: count + 1, Server: lazy(loadAgentServer) }));
+    }}>Retry</Button>
+  );
+  const failed = (
+    <Stack gap={12}>
+      <Notice tone="error" live="alert" actions={retry}>Couldn’t load the agent server’s settings.</Notice>
+      {connections}
+    </Stack>
+  );
+  return (
+    <PluginSlotBoundary key={tried.count} onCrash={() => undefined} fallback={failed}>
+      <Suspense fallback={<p role="status">Loading</p>}>
+        <tried.Server level={level} client={server}>{connections}</tried.Server>
+      </Suspense>
+    </PluginSlotBoundary>
+  );
+}
 
 function ResetMaterial({ form, session }: { readonly form: FormStore; readonly session: ScopeSession }) {
   const blocked = useSyncExternalStore(form.subscribe, () => materialResetBlock(form));
@@ -81,10 +111,16 @@ function useMaterialRules(fieldId: string): RowRules {
   return { disabledReason: solid };
 }
 
-/** The host's slots, with the views of plugins as `views` loads them and the policy for agents of `agents` (the window's own unless a test gives its own). */
-export function createHostSlots(views: PluginViews = pluginViews, agents: AgentAccessClient = hostAgentAccess, updates: UpdateClient = hostUpdateClient): SlotRegistry {
+/** The host's slots, with the views of plugins as `views` loads them, the policy for agents of `agents`, the updates of `updates` and the agent server of `server` (the window's own unless a test gives its own). */
+export function createHostSlots(
+  views: PluginViews = pluginViews, agents: AgentAccessClient = hostAgentAccess, updates: UpdateClient = hostUpdateClient, server?: AgentServerClient,
+): SlotRegistry {
   const slots = createSlotRegistry();
-  slots.registerPage({ id: 'host:agent-access', position: 'replace', render: ({ level }) => <AgentAccessSettings level={level} client={agents} /> });
+  slots.registerPage({
+    id: 'host:agent-access',
+    position: 'replace',
+    render: ({ level }) => <AgentAccessPage level={level} agents={agents} server={server} />,
+  });
   slots.registerPage({
     id: 'host:keymap',
     position: 'replace',
