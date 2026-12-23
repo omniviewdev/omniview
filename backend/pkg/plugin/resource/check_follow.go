@@ -59,6 +59,10 @@ type checkFollower struct {
 	interest *sourceInterest
 	// bodyReason says why the checks that read bodies have none, empty when they have.
 	bodyReason CheckCoverageReason
+	// published counts the publications that ended, and hidden says that a badge was withheld since the last one of a
+	// subject that has an open finding.
+	published uint64
+	hidden    bool
 	// admissions counts what became of the bodies the engine asked for under the schema.
 	admissions *checkAdmissions
 }

@@ -58,7 +58,9 @@ func (h *host) Watched() []resource.CheckWatched {
 func (h *host) Coverage(string, string) resource.CheckConnectionCoverage { return h.coverage }
 
 func (h *host) CheckSettings(_, _ string, infos []checks.CheckInfo) []checks.CheckSettings {
+	h.mu.Lock()
 	h.reads++
+	h.mu.Unlock()
 	chosen := make([]checks.CheckSettings, len(infos))
 	for i, info := range infos {
 		chosen[i] = checks.CheckSettings{Enabled: info.ID == plugin+"/widget.failed", Params: h.params, Severity: severity.Error}

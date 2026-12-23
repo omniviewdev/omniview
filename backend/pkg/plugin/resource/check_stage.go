@@ -287,14 +287,17 @@ func (f *checkFollower) publish(pass checkPass) {
 	for _, member := range dropped {
 		member.release()
 	}
+	withheld := false
 	f.say(func() {
+		f.published++
+		withheld, f.hidden = f.hidden, false
 		// The bodies are covered once the type has been staged with them.
 		if f.adopted {
 			f.adopted, f.bodyReason = false, ""
 		}
 		f.attempt, f.reason = pass.attempt, ""
 	})
-	if f.conn.settled(f.typ) || badged {
+	if f.conn.settled(f.typ) || badged || withheld {
 		f.conn.host.findingsChanged(f.conn.key)
 	}
 }
@@ -338,13 +341,12 @@ func (f *checkFollower) difference(pass checkPass) ([]checks.Subject, []checkRow
 	var replaced []checkRow
 	for address, row := range pass.rows {
 		before, known := f.rows[address]
-		// A badge is read against the member's receipt: what was read between a change and this publication of it showed
-		// none, whether or not there is anything to judge again.
-		if known && before.receipt != row.receipt {
-			replaced = append(replaced, before)
-		}
 		if known && before.subject.Version == row.subject.Version && before.subject.BodyRevision == row.subject.BodyRevision {
 			continue
+		}
+		// A badge is held on the facts version: a change of the body alone moves none.
+		if known && before.subject.Version != row.subject.Version {
+			replaced = append(replaced, before)
 		}
 		changed = append(changed, row.subject)
 	}
