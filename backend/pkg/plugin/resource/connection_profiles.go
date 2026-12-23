@@ -416,6 +416,7 @@ func listConnectionProfiles(state desiredConnectionState, native, effective, can
 	for _, connection := range native {
 		copy := connection
 		copy.SetSensitiveData(nil)
+		copy.SignIn = nil
 		_, exists := active[connection.ID]
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: "native", Connection: &copy, Active: exists}
 	}
@@ -426,6 +427,7 @@ func listConnectionProfiles(state desiredConnectionState, native, effective, can
 			connection = current
 		}
 		connection.SetSensitiveData(nil)
+		connection.SignIn = nil
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: desired.Source, Connection: &connection, Active: exists}
 	}
 	for _, id := range state.DisabledIDs {

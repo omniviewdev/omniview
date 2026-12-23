@@ -125,6 +125,9 @@ func TestActivityProducersCannotPublishUnsupportedIntents(t *testing.T) {
 		"operationId": func(a *resourcev2.ActivityAction) {
 			a.Intent.Request.OperationID = "caller-selected-id"
 		},
+		"expectedRevision": func(a *resourcev2.ActivityAction) {
+			a.Intent.Request.ExpectedRevision = new("previewed-revision")
+		},
 		"connection scope": func(a *resourcev2.ActivityAction) {
 			a.Intent.Request.Reference = resourcev2.ResourceReference{}
 		},
