@@ -81,7 +81,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 
     return {
       ...sidebar,
-      linked: object && { ...object, opens: navigation?.opensResource },
+      linked: object,
       destination: binding => {
         const { declaration } = binding;
         const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), 'detail-tab') : undefined;

@@ -1,4 +1,4 @@
-import type { LinkedResource, MenuItem, MenuSource } from '@omniviewdev/kit';
+import type { MenuItem, MenuSource } from '@omniviewdev/kit';
 import type { HostRecord, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 
 import type { NoticesStore } from '../../shell';
@@ -68,6 +68,8 @@ export type MenuActs = {
   readonly name: (contributor: string) => string;
   /** The object the menu is of; absent where the surface does not know its reference, which then offers no item that opens what is linked. */
   readonly linked?: LinkedObject | undefined;
+  /** Whether the window has a page for a resource: what it has none for is not to be chosen. */
+  readonly opens?: ExtensionMenuNavigation['opensResource'];
 };
 
 /** The contributed items of one opening, as a source that keeps an open menu current (it only dismisses it, and says which commands run), and the end of the opening. */
@@ -90,8 +92,6 @@ export type LinkedObject = {
   readonly connection: string;
   readonly reference: ResourceReference | (() => Pick<HostRecord, 'route' | 'record'> | undefined);
   readonly tab?: string | undefined;
-  /** Whether the window has a page for a resource: what it has none for is not to be chosen. */
-  readonly opens?: ((resource: LinkedResource) => boolean) | undefined;
 };
 
 const contributorOf = (binding: ExtensionBinding) => binding.offer.slice(0, binding.offer.indexOf('/'));
@@ -317,16 +317,14 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   };
 
   const readLinked = (contributor: string) => {
-    const { linked } = acts;
-    if (!linked || linkedItems.has(contributor)) {
+    if (linkedItems.has(contributor)) {
       return;
     }
 
     linkedItems.set(contributor, state('Reading…'));
-    const offers = openersOf(contributor).map(binding => ({ binding, kinds: authority.linkedKinds(binding) }));
     void import('./openLinked')
-      .then(async ({ linkedEntries }) => linkedEntries(linked, offers, choose))
-      .then(entries => (entries.length > 0 ? entries : state('Nothing linked')), () => state('Could not be read'))
+      .then(async ({ linkedEntries }) => linkedEntries(acts, authority, openersOf(contributor), choose))
+      .catch(() => state('Could not be read'))
       .then(entries => {
         if (!ended) {
           linkedItems.set(contributor, entries);
@@ -507,6 +505,7 @@ export function sidebarActs(
 ): MenuActs {
   const { current, watch, connection } = scope;
   return {
+    opens: navigation?.opensResource,
     current,
     watch,
     destination(binding) {

@@ -231,7 +231,7 @@ const purge = defineMenuOffer(menu.protocol, { /* label, requests, targets */
 
 ### Opening what is linked
 
-A menu offer with `action: { kind: 'openLinked' }` has no export: the host draws it. Its binding names the types to open in `when: [{ linked: 'certificates' }]`, which are types of your plugin, and each must be linked. In the menu of a resource's page and of its row in a list, the person sees `Open <name>` for up to five linked resources of yours, then how many more, which leads to the resource's Relationships. Your code is told nothing: not that the menu opened, not the resource, not the choice. It is not offered where the host does not know which resource a menu is of.
+A menu offer with `action: { kind: 'openLinked' }` has no export: the host draws it. Its binding names the types to open in `when: [{ linked: 'certificates' }]`, which are types of your plugin, and each must be linked. In the menu of a resource's page and of its row in a list, your plugin has one row, **Open linked**, with a submenu: the links are read when it opens, and it lists up to five linked resources of yours as `Open <name>`, then how many more, which leads to the resource's Relationships; or it says that nothing is linked, or that the links could not be read. The offer's `label` is not drawn, and the offer takes one of your places in the menu even when nothing turns out to be linked. Your code is told nothing: not that the menu opened, not the resource, not the choice. It is not offered where the host does not know which resource a menu is of.
 
 ### A command on an item
 

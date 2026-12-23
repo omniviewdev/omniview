@@ -2,8 +2,8 @@ import type { MenuItem } from '@omniviewdev/kit';
 import { openResource, PluginGraphClient } from '@omniviewdev/runtime/api';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { line } from '../../shell/core/notices/text';
-import type { ExtensionBinding } from './extensionAuthority';
-import type { LinkedObject } from './extensionMenu';
+import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
+import type { LinkedObject, MenuActs } from './extensionMenu';
 
 // What a menu lists of what its object is linked to, under the one "Open linked" row of a contributor (`openLinked`): loaded when such a submenu first opens, so that the entry of the window holds none of it. The host reads, names and
 // opens each resource; the plugin that offers the items is told nothing of them.
@@ -13,8 +13,8 @@ const LISTED = 5;
 /** The longest name an entry says whole; a longer one keeps both its ends, which is where two long ones differ. */
 const WHOLE = 40;
 
-/** An item of the contributor's: its binding, and the types that its conditions name. */
-export type LinkedOffer = { readonly binding: ExtensionBinding; readonly kinds: readonly string[] };
+/** A row of the submenu that says how the read stands. */
+const state = (label: string): readonly MenuItem[] => [{ id: 'extension:linked:state', kind: 'action', label, disabled: true, onSelect: () => undefined }];
 
 /** The reference of the menu's object; a list's record of a row names it only in the connection the menu is in, and an adapter of the page's that fails names none. */
 function referenceOf({ reference, connection }: LinkedObject): ResourceReference | undefined {
@@ -74,10 +74,13 @@ function revealRelationships(tabId: string): void {
 const middle = (text: string): string => (text.length <= WHOLE ? text : `${text.slice(0, 22)}…${text.slice(1 - WHOLE + 22)}`);
 
 /**
- * The entries of a contributor's submenu: the resources of its own that the object is linked to, of the types of each of its items all of whose types are linked. None where nothing is; it throws where that could not be told.
+ * The entries of a contributor's submenu: the resources of its own that the object is linked to, of the types of each of its items (`bindings`) all of whose types are linked, or the one row that says there are none. It throws where that
+ * could not be told.
  */
-export async function linkedEntries(object: LinkedObject, offers: readonly LinkedOffer[], choose: (binding: ExtensionBinding, open: () => void) => void): Promise<readonly MenuItem[]> {
-  const { plugin, connection, tab, opens } = object;
+export async function linkedEntries({ linked, opens }: MenuActs, authority: ExtensionAuthority, bindings: readonly ExtensionBinding[], choose: (binding: ExtensionBinding, open: () => void) => void): Promise<readonly MenuItem[]> {
+  const object = linked!;
+  const { plugin, connection, tab } = object;
+  const offers = bindings.map(binding => ({ binding, kinds: authority.linkedKinds(binding) }));
   const reference = referenceOf(object);
   const contributor = offers[0].binding.offer.slice(0, offers[0].binding.offer.indexOf('/'));
   if (reference === undefined) {
@@ -96,7 +99,7 @@ export async function linkedEntries(object: LinkedObject, offers: readonly Linke
       throw new Error('the links are not known');
     }
 
-    return [];
+    return state('Nothing linked');
   }
 
   const shown = nodes.slice(0, LISTED);

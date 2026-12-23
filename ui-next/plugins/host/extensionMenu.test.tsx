@@ -730,9 +730,9 @@ describe('a menu item that opens what the subject is linked to', () => {
     await user.keyboard('{ArrowRight}');
   };
 
-  const listed = async (answered: (...args: Parameters<ReturnType<typeof answer>>) => Promise<unknown>, expected: readonly string[], sources: readonly ExtensionSource[] = [alpha], linked: MenuActs['linked'] = object) => {
+  const listed = async (answered: (...args: Parameters<ReturnType<typeof answer>>) => Promise<unknown>, expected: readonly string[], sources: readonly ExtensionSource[] = [alpha], linked: MenuActs['linked'] = object, opens?: MenuActs['opens']) => {
     contribution.mockImplementation(answered);
-    const menuOf = await trigger(sources, surface({ linked }).acts);
+    const menuOf = await trigger(sources, surface({ linked, opens }).acts);
     await menuOf.show();
     await openLinked(menuOf.user);
     await waitFor(() => {
@@ -794,7 +794,7 @@ describe('a menu item that opens what the subject is linked to', () => {
   });
 
   it('draws what the host has no page for as that, and not to be chosen', async () => {
-    await listed(named('w1', 'w2'), ['Open w1', 'Open w2'], [alpha], { ...object, opens: ({ reference }) => reference.address.id === 'w1' });
+    await listed(named('w1', 'w2'), ['Open w1', 'Open w2'], [alpha], object, ({ reference }) => reference.address.id === 'w1');
     expect(screen.getByRole('menuitem', { name: 'Open w1' })).not.toHaveAttribute('aria-disabled');
     expect(screen.getByRole('menuitem', { name: 'Open w2' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('menuitem', { name: 'Open w2' })).toHaveAttribute('data-ov-tip', 'No page shows it.');

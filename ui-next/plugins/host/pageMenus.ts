@@ -69,7 +69,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
       ? rowActs(authority, reach, sidebar, { entry, connection, extensionScopeKey: detail.key, route: { page: detail.page, params: detail.params }, ...heldOf({ entry, route, connections }, connection) })
       : sidebar;
     // A row that the list may name an object for offers what opens its links.
-    const linked = object && connection !== undefined ? { plugin: owner, connection, reference: object, tab: tabId, opens: reach?.opensResource } : undefined;
+    const linked = object && connection !== undefined ? { plugin: owner, connection, reference: object, tab: tabId } : undefined;
     const menu = contributedMenu(authority, own, {
       owner, ownerGeneration: generation, point: outlet.point, context: outlet.context, subject: aboutConnection ? (place.connection ?? owner) : owner,
       connection: place.connection, scopeKey: key, visit: place.visit, about,

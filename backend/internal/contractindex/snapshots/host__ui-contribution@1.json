@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 2,
+  "revision": 3,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:1ae5cdc8d920b3512725f53009b9dba5a94f47fa001a6a2c80ca7c69eeef4a14",
+  "digest": "sha256:96b756c76ece63342613a81bd01f4199bb84c8938503c11cd23060415609a7d6",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -2965,6 +2965,10 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].tip",
+      "since": 3
+    },
+    {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].visual",
       "since": 0
     },
@@ -3023,6 +3027,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].shortcut",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].tip",
+      "since": 3
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].visual",
@@ -3125,8 +3133,16 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].onOpen",
+      "since": 3
+    },
+    {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].shortcut",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].tip",
+      "since": 3
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].visual",
