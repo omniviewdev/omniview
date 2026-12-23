@@ -3,13 +3,18 @@ package resource
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -234,10 +239,11 @@ func TestANameAtTheTopOfABodyGuardsWhatLiesBesideIt(t *testing.T) {
 	assert.True(t, secret)
 }
 
-func TestAFactThatCannotBeLookedUpIsWithheld(t *testing.T) {
+// A fact that the object does not have reads as nothing.
+func TestAFactThatTheObjectDoesNotHaveIsNoSecret(t *testing.T) {
 	secret, _ := mayReadSecret(eval.ParamReads{Known: true, Facts: []string{"labels"}}, nil, nil, nil)
 
-	assert.True(t, secret)
+	assert.False(t, secret)
 }
 
 func TestAFixIsBoundOnlyWhenNothingItReadsMayBeASecret(t *testing.T) {

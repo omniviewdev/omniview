@@ -21,6 +21,8 @@ import (
 const (
 	// maxReadNodes is the most values that are looked at to clear the reads of one fix.
 	maxReadNodes = 10_000
+	// maxReadBytes is the most bytes of strings that are looked at to clear the reads of one fix.
+	maxReadBytes = 1 << 20
 	// maxReadDocuments is how many documents held in strings may lie inside one another.
 	maxReadDocuments = 2
 	// minEncodedBytes is the shortest text that is read as base64.
@@ -62,7 +64,7 @@ func clearedCalls(ctx context.Context, subject checks.Subject, offer checks.Judg
 }
 
 // mayReadSecret says a param of a fix may hold a secret, from what the params read, and how many values it looked at.
-// What cannot be told, looked up or looked at whole counts as a secret.
+// What cannot be told or looked at whole counts as a secret.
 func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (resourcev2.Value, error), bindings map[string]check.Binding) (bool, int) {
 	switch {
 	case !reads.Known || slices.ContainsFunc(reads.Facts, agentout.CredentialKey):
@@ -70,12 +72,9 @@ func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (
 	case slices.ContainsFunc(reads.Bindings, func(name string) bool { return bindings[name].Metric == nil }):
 		return true, 0
 	}
-	walk := readWalk{looked: 0, own: ""}
-	for _, name := range reads.Facts {
-		value, found := factRead(facts, name)
-		if !found || walk.secretWhole(value, 0) {
-			return true, walk.looked
-		}
+	walk := readWalk{looked: 0, read: 0, own: ""}
+	if walk.secretFacts(facts, reads.Facts) {
+		return true, walk.looked
 	}
 	if len(reads.Body) == 0 {
 		return false, walk.looked
@@ -98,16 +97,26 @@ func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (
 	return false, walk.looked
 }
 
-// factRead is a fact of the subject as a value of a body.
-func factRead(facts checks.FactReader, name string) (resourcev2.Value, bool) {
-	var none resourcev2.Value
+// secretFacts says a secret may be among the facts that are read. A fact that the object does not have reads as
+// nothing.
+func (w *readWalk) secretFacts(facts checks.FactReader, names []string) bool {
 	if facts == nil {
-		return none, false
+		return false
 	}
-	fact, found := facts.Lookup(name)
-	if !found {
-		return none, false
+	for _, name := range names {
+		fact, found := facts.Lookup(name)
+		if !found {
+			continue
+		}
+		if value, told := factValue(fact); !told || w.secretWhole(value, 0) {
+			return true
+		}
 	}
+	return false
+}
+
+// factValue is a fact of the subject as a value of a body.
+func factValue(fact resourcev2.FactValue) (resourcev2.Value, bool) {
 	var native any
 	switch fact.Kind() {
 	case resourcev2.FactKindString:
@@ -129,6 +138,7 @@ func factRead(facts checks.FactReader, name string) (resourcev2.Value, bool) {
 	case resourcev2.FactKindNumber:
 		native = *fact.Number
 	default:
+		var none resourcev2.Value
 		return none, false
 	}
 	value, err := resourcev2.ValueFromNative(native)
@@ -137,9 +147,16 @@ func factRead(facts checks.FactReader, name string) (resourcev2.Value, bool) {
 
 // readWalk looks at the values that a fix reads.
 type readWalk struct {
-	looked int
+	// looked counts the values, and read the bytes of the strings.
+	looked, read int
 	// own is the name of the subject.
 	own string
+}
+
+// past counts the bytes of a string, and says that too many have been read.
+func (w *readWalk) past(text string) bool {
+	w.read += len(text)
+	return w.read > maxReadBytes
 }
 
 // ownName is the member of the metadata of the body that holds the name of the object, when the path goes through the
@@ -168,10 +185,10 @@ func (w *readWalk) secretOn(value resourcev2.Value, path []string, own string) b
 	if len(path) == 0 {
 		return w.secretWhole(value, 0)
 	}
-	if w.looked++; w.looked > maxReadNodes || namedBeside(value, "") || listsAName(value.List) {
+	segment, rest := path[0], path[1:]
+	if w.looked++; w.looked > maxReadNodes || w.namedBeside(value, "", isValueName(segment)) || w.listsAName(value.List) {
 		return true
 	}
-	segment, rest := path[0], path[1:]
 	if segment != eval.EveryElement {
 		member, held := value.Map[segment]
 		if !held {
@@ -193,7 +210,7 @@ func (w *readWalk) secretOn(value resourcev2.Value, path []string, own string) b
 
 // secretInMetadata is secretOn at the metadata of the body, whose member own is not a name beside a value.
 func (w *readWalk) secretInMetadata(metadata resourcev2.Value, path []string, own string) bool {
-	if w.looked++; w.looked > maxReadNodes || namedBeside(metadata, own) {
+	if w.looked++; w.looked > maxReadNodes || w.namedBeside(metadata, own, isValueName(path[0])) {
 		return true
 	}
 	member, held := metadata.Map[path[0]]
@@ -207,7 +224,7 @@ func (w *readWalk) secretWhole(value resourcev2.Value, documents int) bool {
 
 // secretUnder looks at everything that is read whole.
 func (w *readWalk) secretUnder(value resourcev2.Value, documents int) bool {
-	if w.looked++; w.looked > maxReadNodes || namedBeside(value, "") || listsAName(value.List) {
+	if w.looked++; w.looked > maxReadNodes || w.namedBeside(value, "", holdsValueName(value)) || w.listsAName(value.List) {
 		return true
 	}
 	switch value.Kind {
@@ -228,7 +245,7 @@ func (w *readWalk) secretUnder(value resourcev2.Value, documents int) bool {
 // secretText says a secret may be in a string: a mark that something was withheld, or what a document or base64 that it
 // holds says.
 func (w *readWalk) secretText(text string, documents int) bool {
-	if strings.Contains(text, devdiag.Placeholder) || strings.Contains(text, resourcecatalog.Withheld) {
+	if w.past(text) || strings.Contains(text, devdiag.Placeholder) || strings.Contains(text, resourcecatalog.Withheld) {
 		return true
 	}
 	trimmed := strings.TrimSpace(text)
@@ -291,14 +308,43 @@ func readBase64(text string) (string, bool) {
 	return out, !strings.ContainsFunc(out, unreadable)
 }
 
+// maxPairMembers is the most members of an object that is a name with its value, whatever its members are called.
+const maxPairMembers = 3
+
 // namedBeside says an object holds a member that tells its other members are a secret, as {name, value}, {Key, Value}
-// and {ParameterKey, ParameterValue} pairs do. The member called but is not asked.
-func namedBeside(value resourcev2.Value, but string) bool {
+// and {ParameterKey, ParameterValue} pairs do. Only a small object, or one of which a value is read (valueRead), is
+// such a pair: the fields of an ordinary object beside the name of a secret store are none. The member called but is
+// not asked.
+func (w *readWalk) namedBeside(value resourcev2.Value, but string, valueRead bool) bool {
+	if len(value.Map) > maxPairMembers && !valueRead {
+		return false
+	}
 	for name, member := range value.Map {
 		if member.Kind != valueKindString || name == but && but != "" {
 			continue
 		}
-		if (endsFold(name, "name") || endsFold(name, "key") || endsFold(name, "type")) && agentout.CredentialKey(member.String) {
+		if (endsFold(name, "name") || endsFold(name, "key") || endsFold(name, "type")) &&
+			(w.past(member.String) || agentout.CredentialKey(member.String)) {
+			return true
+		}
+	}
+	return false
+}
+
+// isValueName says a member is called as the value of a pair is.
+func isValueName(name string) bool {
+	return slices.ContainsFunc(
+		[]string{"value", "valueFrom", "data", "content", "default", "current", "text", "string", "literal", "secret"},
+		func(word string) bool { return endsFold(name, word) })
+}
+
+// holdsValueName says an object that is read whole has a member that is called as the value of a pair is.
+func holdsValueName(value resourcev2.Value) bool {
+	if len(value.Map) <= maxPairMembers {
+		return false
+	}
+	for name := range value.Map {
+		if isValueName(name) {
 			return true
 		}
 	}
@@ -309,10 +355,13 @@ func endsFold(text, suffix string) bool {
 	return len(text) >= len(suffix) && strings.EqualFold(text[len(text)-len(suffix):], suffix)
 }
 
-// listsAName says a list holds a word that names a secret, which the item beside it may then be.
-func listsAName(list []resourcev2.Value) bool {
+// listsAName says a list holds a word that names a secret, which the item beside it may then be. A path, and a flag
+// that holds its own value, name none.
+func (w *readWalk) listsAName(list []resourcev2.Value) bool {
 	return slices.ContainsFunc(list, func(item resourcev2.Value) bool {
-		return item.Kind == valueKindString && !strings.ContainsFunc(item.String, unicode.IsSpace) && agentout.CredentialKey(item.String)
+		return item.Kind == valueKindString && (w.past(item.String) ||
+			!strings.ContainsFunc(item.String, unicode.IsSpace) && !strings.ContainsAny(item.String, "=/") &&
+				agentout.CredentialKey(item.String))
 	})
 }
 
