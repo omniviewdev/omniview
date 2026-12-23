@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
@@ -172,9 +173,10 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 		return before, true, true
 	}
 	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m)), f.spec.history)
+	made := madeAt(m.metadata)
 	version := uint64(0)
 	if known {
-		if prior, ok := before.subject.Facts.(derived.CheckFacts); ok && sameCheckFacts(prior, facts) {
+		if prior, ok := before.subject.Facts.(derived.CheckFacts); ok && sameCheckFacts(prior, facts) && before.subject.Created.Equal(made) {
 			if body == nil && before.subject.Body == nil {
 				before.receipt = h.memberRevision
 				return before, true, true
@@ -194,12 +196,21 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	row.subject = checks.Subject{
 		Connection: f.connection.ID, Provider: f.connection.Provider, Type: f.typ, Key: key, Durable: durable,
 		Reference: h.reference, Version: version, Facts: facts, Sensitive: f.spec.sensitive(), Body: body, BodyRevision: "",
+		Created: made,
 	}
 	if body != nil {
 		m.retain()
 		row.held, row.subject.BodyRevision = m, h.memberRevision
 	}
 	return row, true, true
+}
+
+// madeAt is when an object was made, and zero where its source does not say.
+func madeAt(metadata *resourcev2.ResourceMetadata) time.Time {
+	if metadata == nil || metadata.CreatedAt == nil {
+		return time.Time{}
+	}
+	return *metadata.CreatedAt
 }
 
 // checkFacts reads a label whose value its type withholds as withheld, so that no check can match or quote it.

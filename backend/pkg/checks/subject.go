@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -43,6 +44,8 @@ type Subject struct {
 	// credentials. A check can read neither the body of such a subject nor keep
 	// the evidence of it, whatever the check asks for: self.body is forbidden.
 	Sensitive bool
+	// Created is when the object was made, and zero where its source does not say.
+	Created time.Time
 	// Facts reads the facts of the object. A nil Facts is a subject without any.
 	Facts FactReader
 	// Body reads the body of the object. It is called only by a check that needs
