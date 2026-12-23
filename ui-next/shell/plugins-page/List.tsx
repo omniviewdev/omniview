@@ -99,9 +99,11 @@ type ListProps = {
   readonly onListingChoice: (id: string) => void;
   readonly releaseChangingId?: string | undefined;
   readonly onLocalPick?: ((kind: LocalPluginPick) => void) | undefined;
+  /** A plugin is being added: the button stays, so the focus has where to return, and takes no press. */
+  readonly localBusy?: boolean | undefined;
 };
 
-export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick }: ListProps) {
+export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick, localBusy }: ListProps) {
   const { status, ids, selected } = useList(model);
   const localMenu = useMenu(onLocalPick === undefined ? [] : [
     { id: 'archive', kind: 'action', label: 'Install from file…', onSelect: () => {
@@ -251,7 +253,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
           <Button size="compact" variant="ghost" {...menuTrigger(sortMenu)}>Sort</Button>
           <span className={styles.refresh}>
             <IconButton label="Refresh the registry" icon="refresh" variant="ghost" size="row" disabledReason={catalog.fetching ? 'Refreshing the registry…' : undefined} onClick={catalog.refresh} />
-            {onLocalPick === undefined ? null : <IconButton label="Add a plugin" icon="plus" variant="ghost" size="row" {...menuTrigger(localMenu)} />}
+            {onLocalPick === undefined ? null : <IconButton label="Add a plugin" icon="plus" variant="ghost" size="row" disabledReason={localBusy === true ? 'Adding a plugin…' : undefined} {...menuTrigger(localMenu)} />}
           </span>
         </RovingGroup>
       </div>

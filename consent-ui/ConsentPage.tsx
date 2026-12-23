@@ -101,7 +101,7 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
 };
 
 type Confirmation = BaseConfirmation & (
-  | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' }
+  | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
 );
 
@@ -286,7 +286,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
 
   const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context, dependentCounts, linkedEvidence };
   const { challenge } = value;
-  if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential') {
+  if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential' || stage === 'plugin-install') {
     return { challenge, request: { ...request, stage } };
   }
 

@@ -109,7 +109,6 @@ export type LocalPluginPreview = {
   readonly version: string;
   readonly description: string;
   readonly path: string;
-  readonly dev: boolean;
 };
 
 /** The work this page started on a plugin and has not seen the end of. */

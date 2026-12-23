@@ -116,7 +116,11 @@ export const productionDeps: PluginsPageDeps = {
   registries: { list: readRegistryDirectory, client: registryClientFor },
   readInstalledReadme: async (id, revision) => PluginManager.GetInstalledPluginReadme(id, revision),
   local: isNativeWindow() ? {
-    pick: async (kind) => PluginManager.PickNewLocalPlugin(kind === 'folder'),
-    install: async (token) => PluginManager.InstallNewLocalPlugin(token),
+    installFile: async () => {
+      const meta = await PluginManager.InstallFromPathPrompt();
+      return meta === null ? null : { name: meta.name || meta.id, version: meta.version };
+    },
+    pickFolder: async () => PluginManager.PickNewLocalPlugin(),
+    linkFolder: async (token) => PluginManager.InstallNewLocalPlugin(token),
   } : undefined,
 };

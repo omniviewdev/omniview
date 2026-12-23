@@ -93,11 +93,11 @@ type Manager interface {
 	InstallInDevMode() (*config.PluginMeta, error)
 	InstallDevPluginFromPath(path string) (plugintypes.PluginInfo, error)
 	UnlinkDevPlugin(id string) (plugintypes.PluginInfo, error)
-	InstallFromPathPrompt() (*config.PluginMeta, error)
+	InstallFromPathPrompt(context.Context, InstallApproval) (*config.PluginMeta, error)
 	InstallPluginFromPath(path string) (*config.PluginMeta, error)
 	InstallPluginVersion(pluginID string, version string) (*config.PluginMeta, error)
 	InstallRegistryRelease(pluginID string, selection RegistryRelease) (*config.PluginMeta, error)
-	PickNewLocalPlugin(dev bool) (*LocalPluginPreview, error)
+	PickNewLocalPlugin() (*LocalPluginPreview, error)
 	InstallNewLocalPlugin(token string) error
 
 	LoadPlugin(id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error)

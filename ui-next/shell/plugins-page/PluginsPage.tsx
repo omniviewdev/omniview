@@ -16,7 +16,7 @@ import { capabilityWord } from './capabilityWords';
 import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type RegistryClient, type RegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
 import { uninstallWords } from './core/words';
 import { createPluginsModel, type PluginActions } from './core/model';
-import type { InventoryEntry, LocalPluginPick, LocalPluginPreview } from './core/types';
+import type { InventoryEntry, LocalPluginPreview } from './core/types';
 import { ConfirmUninstall } from './ConfirmUninstall';
 import { Detail, type ReleaseFailure } from './Detail';
 import type { OfferedRelease } from './registry';
@@ -51,8 +51,10 @@ export type PluginsPageDeps = {
   } | undefined;
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
   readonly local?: {
-    readonly pick: (kind: LocalPluginPick) => Promise<LocalPluginPreview | null>;
-    readonly install: (token: string) => Promise<void>;
+    /** The host shows its own file dialog, asks in its own consent window and installs: the page names no file. */
+    readonly installFile: () => Promise<{ readonly name: string; readonly version: string } | null>;
+    readonly pickFolder: () => Promise<LocalPluginPreview | null>;
+    readonly linkFolder: (token: string) => Promise<void>;
   } | undefined;
   readonly development?: DevelopmentClient | undefined;
   /** The runtime's `Events`. */
@@ -271,7 +273,21 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   }, [model, running]);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [localPreview, setLocalPreview] = useState<LocalPluginPreview | null>(null);
-  const localError = (error: unknown) => {
+  const fileError = (error: unknown) => {
+    const problem = parseAppError(error);
+    if (problem.type === 'omniview:cancelled') {
+      store.notify({ severity: 'info', title: 'Nothing was installed', detail: 'The installation was cancelled.', initiator: 'user' });
+      return;
+    }
+
+    // Any other refusal is said in the host's words: they name what is wrong with the file.
+    const refusal = manifestRefusal(problem, false) ?? (problem.type === 'omniview:plugin/selection-changed'
+      ? { title: 'Nothing was installed', detail: 'The file or the installed plugin changed while you were asked. Choose the file again.' }
+      : problem);
+    store.notify({ severity: 'error', title: refusal.title, detail: refusal.detail, initiator: 'user' });
+  };
+
+  const folderError = (error: unknown) => {
     const problem = parseAppError(error);
     const { type } = problem;
     if (type === 'omniview:cancelled') {
@@ -290,19 +306,31 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     store.notify({ severity: 'error', title: 'Couldn’t add the plugin', detail, initiator: 'user' });
   };
 
-  const picker = useMutation({
-    mutationFn: async (kind: LocalPluginPick) => deps.local?.pick(kind),
-    onSuccess: (preview) => {
-      setLocalPreview(preview ?? null);
+  const installFile = useMutation({
+    mutationFn: async () => deps.local?.installFile(),
+    onSuccess: (installed) => {
+      if (installed) {
+        store.notify({ severity: 'success', title: `${installed.name} ${installed.version} is installed`, initiator: 'user' });
+      }
     },
-    onError: localError,
-  });
-  const installLocal = useMutation({
-    mutationFn: async (token: string) => deps.local?.install(token),
     onSettled: () => {
       model.refresh();
     },
-    onError: localError,
+    onError: fileError,
+  });
+  const pickFolder = useMutation({
+    mutationFn: async () => deps.local?.pickFolder(),
+    onSuccess: (preview) => {
+      setLocalPreview(preview ?? null);
+    },
+    onError: folderError,
+  });
+  const linkFolder = useMutation({
+    mutationFn: async (token: string) => deps.local?.linkFolder(token),
+    onSettled: () => {
+      model.refresh();
+    },
+    onError: folderError,
   });
   const target = confirming === null ? undefined : model.row(confirming);
   useEffect(() => {
@@ -409,8 +437,12 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         onClearThemeFilter={themesOnly ? () => {
           clearThemeFilter('registry');
         } : undefined}
-        releaseChangingId={running?.id} onLocalPick={deps.local === undefined || picker.isPending || installLocal.isPending ? undefined : (kind) => {
-          picker.mutate(kind);
+        releaseChangingId={running?.id} localBusy={installFile.isPending || pickFolder.isPending || linkFolder.isPending} onLocalPick={deps.local === undefined ? undefined : (kind) => {
+          if (kind === 'archive') {
+            installFile.mutate();
+          } else {
+            pickFolder.mutate();
+          }
         }} />
       <Detail
         key={revealed.count}
@@ -492,12 +524,10 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       )}
       {localPreview === null ? null : (
         <ConfirmDialog
-          title={`${localPreview.dev ? 'Link' : 'Install'} ${localPreview.name.trim() || localPreview.id}?`}
+          title={`Link ${localPreview.name.trim() || localPreview.id}?`}
           icon="download"
-          message={localPreview.dev
-            ? 'Omniview will build and run code from this folder. Link only a project you trust.'
-            : 'Omniview will load this local package. Install only a plugin you trust.'}
-          confirmLabel={localPreview.dev ? 'Link folder' : 'Install plugin'}
+          message="Omniview will build and run code from this folder. Link only a project you trust."
+          confirmLabel="Link folder"
           details={<>
             <Text>{localPreview.description}</Text>
             <Text tone="muted">Signature: Unsigned (local)</Text>
@@ -509,7 +539,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
           }}
           onConfirm={() => {
             setLocalPreview(null);
-            installLocal.mutate(localPreview.token);
+            linkFolder.mutate(localPreview.token);
           }}
         />
       )}

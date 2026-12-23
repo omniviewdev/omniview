@@ -954,41 +954,83 @@ describe('registry', () => {
     expect(JSON.stringify(toastsOf(notices))).not.toContain(CANARY);
   });
 
-  it('shows a refused local manifest without claiming that a previous installation exists', async () => {
-    const pick = vi.fn<NonNullable<PluginsPageDeps['local']>['pick']>().mockRejectedValue(new Error(manifestError));
-    const { notices } = await mount([], { entries: [], local: { pick, install: vi.fn() } });
+  type Local = NonNullable<PluginsPageDeps['local']>;
+  const hostAlone = (over: Partial<Local> = {}): Local => ({
+    installFile: vi.fn<Local['installFile']>().mockResolvedValue({ name: 'Local Example', version: '1.2.3' }),
+    pickFolder: vi.fn<Local['pickFolder']>().mockResolvedValue(null),
+    linkFolder: vi.fn<Local['linkFolder']>().mockResolvedValue(undefined),
+    ...over,
+  });
+  const fromFile = async (): Promise<void> => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add a plugin' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Install from file…', hidden: true }));
+  };
+
+  it('leaves the choice of a package file and the question to the host, and says what was installed', async () => {
+    const local = hostAlone();
+    const { notices } = await mount([], { entries: [], local });
+    await fromFile();
     await waitFor(() => {
-      expect(toastsOf(notices)[0]?.record).toMatchObject({
-        title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.',
-      });
+      expect(toastsOf(notices)[0]?.record).toMatchObject({ title: 'Local Example 1.2.3 is installed', severity: 'success' });
+    });
+    expect(local.installFile).toHaveBeenCalledExactlyOnceWith();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(local.pickFolder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a dialog the person cancelled', { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled by the user.' },
+      { severity: 'info', title: 'Nothing was installed', text: 'The installation was cancelled.' }],
+    ['a file the host refuses', { type: 'omniview:validation', title: 'Not a plugin package', status: 422, detail: 'notes.txt is not a .tar.gz plugin package.' },
+      { severity: 'error', title: 'Not a plugin package', text: 'notes.txt is not a .tar.gz plugin package.' }],
+    ['a file changed while the person was asked', { type: 'omniview:plugin/selection-changed', title: 'Local plugin selection changed', status: 409, detail: 'Review it again.' },
+      { severity: 'error', title: 'Nothing was installed', text: 'The file or the installed plugin changed while you were asked. Choose the file again.' }],
+    ['a manifest the host cannot read', JSON.parse(manifestError) as Record<string, unknown>,
+      { severity: 'error', title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.' }],
+  ])('words %s', async (_name, problem, record) => {
+    const { notices } = await mount([], { entries: [], local: hostAlone({ installFile: vi.fn<Local['installFile']>().mockRejectedValue(new Error(JSON.stringify(problem))) }) });
+    await fromFile();
+    await waitFor(() => {
+      expect(toastsOf(notices)[0]?.record).toMatchObject(record);
     });
   });
 
-  it('shows the selected local package before confirming its one-use receipt', async () => {
-    const pick = vi.fn<NonNullable<PluginsPageDeps['local']>['pick']>(async (kind) => ({
-      id: 'local-example', name: 'Local Example', version: '1.2.3', path: `/projects/${kind}`,
-      description: 'Source manifest description', token: `receipt-${kind}`, dev: kind === 'folder',
-    }));
-    const install = vi.fn<NonNullable<PluginsPageDeps['local']>['install']>().mockResolvedValue(undefined);
-    const { user } = await mount([], { entries: [], local: { pick, install } });
-    for (const [item, button, kind] of [
-      ['Install from file…', 'Install plugin', 'archive'],
-      ['Link a development folder…', 'Link folder', 'folder'],
-    ] as const) {
-      fireEvent.click(await screen.findByRole('button', { name: 'Add a plugin' }));
-      fireEvent.click(await screen.findByRole('menuitem', { name: item, hidden: true }));
-      const dialog = await screen.findByRole('dialog');
-      expect(dialog).toHaveTextContent(/you trust/i);
-      expect(dialog).toHaveTextContent('Unsigned (local)');
-      expect(dialog).toHaveTextContent('local-example · 1.2.3');
-      expect(dialog).toHaveTextContent(`/projects/${kind}`);
-      expect(pick).toHaveBeenLastCalledWith(kind);
-      expect(install.mock.calls.flat()).not.toContain(`receipt-${kind}`);
-      await user.click(within(dialog).getByRole('button', { name: button }));
-      expect(install).toHaveBeenLastCalledWith(`receipt-${kind}`);
-    }
+  it('keeps the Add button, unavailable, while the host has the question', async () => {
+    const answer = Promise.withResolvers<{ readonly name: string; readonly version: string }>();
+    const local = hostAlone({ installFile: vi.fn<Local['installFile']>().mockReturnValue(answer.promise) });
+    await mount([], { entries: [], local });
+    await fromFile();
+    const add = screen.getByRole('button', { name: 'Add a plugin' });
+    await waitFor(() => {
+      expect(add).toHaveAttribute('aria-disabled', 'true');
+    });
+    fireEvent.click(add);
+    expect(screen.queryByRole('menuitem', { name: 'Install from file…', hidden: true })).toBeNull();
+    await act(async () => {
+      answer.resolve({ name: 'Local Example', version: '1.2.3' });
+      await settle();
+    });
+    await waitFor(() => {
+      expect(add).not.toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
+  it('shows a picked development folder before linking its one-use receipt', async () => {
+    const local = hostAlone({ pickFolder: vi.fn<Local['pickFolder']>().mockResolvedValue({
+      id: 'local-example', name: 'Local Example', version: '1.2.3', path: '/projects/folder',
+      description: 'Source manifest description', token: 'receipt-folder',
+    }) });
+    const { user } = await mount([], { entries: [], local });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a plugin' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Link a development folder…', hidden: true }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/you trust/i);
+    expect(dialog).toHaveTextContent('Unsigned (local)');
+    expect(dialog).toHaveTextContent('local-example · 1.2.3');
+    expect(dialog).toHaveTextContent('/projects/folder');
+    expect(local.linkFolder).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Link folder' }));
+    expect(local.linkFolder).toHaveBeenCalledExactlyOnceWith('receipt-folder');
   });
 
   it('shows the linked plugin’s requested output after a rebuild', async () => {
