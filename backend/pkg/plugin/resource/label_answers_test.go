@@ -55,7 +55,48 @@ func (r *labelRig) node(labels map[string]string) {
 func (r *labelRig) ask(t *testing.T, window application.Window, key string) ([]LabelAnswer, error) {
 	t.Helper()
 	ctx := context.WithValue(t.Context(), application.WindowKey, window)
-	return r.wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, 1, []LabelTest{{Label: "app"}})
+	return r.wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, "page", 1, []LabelTest{{Label: "app"}})
+}
+
+// A manifest counts the characters of a label test, so one in another script is taken, and costs no other test its answer.
+func TestALabelTestInAnyScriptIsTaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t)
+		rig.node(map[string]string{"app": "web"})
+		value := strings.Repeat("€", 256)
+		answers, err := rig.wrapper.LabelAnswers(context.WithValue(t.Context(), application.WindowKey, rig.window), "p1", checkRigConnection,
+			rig.key, "page", 1, []LabelTest{{Label: strings.Repeat("é", 317)}, {Label: "tier", Equals: &value}, {Label: "app"}})
+		require.NoError(t, err)
+		assert.Equal(t, []LabelAnswer{LabelNo, LabelNo, LabelYes}, answers)
+	})
+}
+
+// Two asks of one page can arrive in another order than they were made in: the older is answered and not kept. A page that
+// is loaded again counts from one and replaces what the earlier life asked.
+func TestAnOlderAskThatArrivesLastReplacesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t)
+		rig.node(map[string]string{"app": "web"})
+		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
+		ask := func(page string, number int) {
+			t.Helper()
+			answers, err := rig.wrapper.LabelAnswers(ctx, "p1", checkRigConnection, rig.key, page, number, []LabelTest{{Label: "app"}})
+			require.NoError(t, err)
+			assert.Equal(t, []LabelAnswer{LabelYes}, answers)
+		}
+		release := func(page string, number int) {
+			require.NoError(t, rig.wrapper.LabelRelease(ctx, "p1", checkRigConnection, rig.key, page, number))
+		}
+		ask("first", 5)
+		ask("first", 4)
+		release("first", 4)
+		assert.Len(t, rig.ctrl.labelAsks.owners, 1, "the newer ask stands")
+		ask("second", 1)
+		release("first", 5)
+		assert.Len(t, rig.ctrl.labelAsks.owners, 1, "the ask of the later page stands")
+		release("second", 1)
+		assert.Empty(t, rig.ctrl.labelAsks.owners)
+	})
 }
 
 func TestAResourceThatArrivesDuringTheFirstAskIsAnswered(t *testing.T) {
@@ -154,7 +195,7 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 		ask := func() []LabelAnswer {
 			t.Helper()
 			number++
-			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, number, tests)
+			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, "page", number, tests)
 			require.NoError(t, askErr)
 			return answers
 		}
@@ -193,17 +234,17 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 		assert.Len(t, window.heard(&window.labels), 2)
 		assert.Equal(t, []LabelAnswer{LabelYes, LabelYes, LabelNo, LabelYes, LabelNo}, ask())
 
-		require.NoError(t, wrapper.LabelRelease(ctx, "p1", checkRigConnection, key, number-1))
+		require.NoError(t, wrapper.LabelRelease(ctx, "p1", checkRigConnection, key, "page", number-1))
 		relabel(map[string]string{"app": "db"})
 		assert.Len(t, window.heard(&window.labels), 3, "a release of an earlier ask ends nothing")
-		require.NoError(t, wrapper.LabelRelease(ctx, "p1", checkRigConnection, key, number))
+		require.NoError(t, wrapper.LabelRelease(ctx, "p1", checkRigConnection, key, "page", number))
 		relabel(map[string]string{"app": "web"})
 		assert.Len(t, window.heard(&window.labels), 3, "a released resource is told of no more")
 
 		for _, refused := range [][]LabelTest{
-			make([]LabelTest, 65), {{Label: strings.Repeat("a", 318)}}, {{Label: "app", Equals: text(strings.Repeat("a", 257))}},
+			make([]LabelTest, 65), {{Label: strings.Repeat("a", 952)}}, {{Label: "app", Equals: text(strings.Repeat("a", 769))}},
 		} {
-			_, err = wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, number, refused)
+			_, err = wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, "page", number, refused)
 			require.Error(t, err)
 		}
 
@@ -221,7 +262,7 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 				Labels: map[string]string{"app": "web"}, HasLabels: true, Facts: nil,
 			})
 			tx.Commit()
-			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, other, 1, tests[:1])
+			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, other, "page", 1, tests[:1])
 			require.NoError(t, askErr)
 			assert.Equal(t, []LabelAnswer{LabelUnknown}, answers, name)
 		}

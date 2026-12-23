@@ -70,6 +70,29 @@ describe('a label of the resource an outlet is at', () => {
     expect(labels.slice(0, 2)).toEqual(['aaa0', 'zzz0']);
   });
 
+  it('shares the tests of each resource out, whatever a plugin asks of other resources', async () => {
+    const offers = Array.from({ length: 3 }, (_, i) => [
+      { target: 'host/status-bar', at: i, offer: { ...item, id: `pulse${i}` } },
+      { target: 'host/top-bar', at: i, offer: { ...item, id: `top${i}`, protocol: 'host/top-item@1' } },
+    ]).flat();
+    const many = (id: string, targets: readonly string[]): ExtensionSource => {
+      const bound = offers.filter(entry => targets.includes(entry.target));
+
+      return { id, generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: bound.map(entry => entry.offer),
+        bindings: bound.map(({ target, at: i, offer }) => ({ offer: offer.id, target, when: [{ label: `${id}${i}` }] })) }) };
+    };
+
+    const authority = new ExtensionAuthority();
+    // aaa asks of both resources, zzz only of the second.
+    await authority.replaceSources([many('aaa', ['host/top-bar', 'host/status-bar']), many('zzz', ['host/status-bar'])]);
+    const put = (point: string, placement: 'top-bar' | 'status-bar', resourceKey: string) =>
+      authority.setPlacement({}, { point, owner: 'host', placement, ready: true, visible: true, visit: {}, subject: 'host', context: { ...at, resourceKey } });
+    put('host/top-bar', 'top-bar', 'one');
+    put('host/status-bar', 'status-bar', 'two');
+    const two = servedNeeds(authority).split('\n').map(need => JSON.parse(need) as string[]).filter(need => need[2] === 'two').map(need => need[3]);
+    expect(two.slice(0, 4)).toEqual(['aaa0', 'zzz0', 'aaa1', 'zzz1']);
+  });
+
   it('asks once for two offers of the same test', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([source('tested', [{ label: 'tier' }]), source('other', [{ label: 'tier' }])]);

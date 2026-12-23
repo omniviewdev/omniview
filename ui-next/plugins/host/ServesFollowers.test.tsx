@@ -9,8 +9,20 @@ const host = vi.hoisted(() => ({
   types: ['acme:cogs/Cog'],
   revision: '1',
   connected: true,
+  readers: new Set<() => void>(),
   told: new Map<string, (event: { data: unknown }) => void>(),
 }));
+
+/** Ends or opens the connection, as the readiness store does: what reads it is drawn again. */
+function connect(connected: boolean) {
+  host.connected = connected;
+  act(() => {
+    host.readers.forEach((changed) => {
+      changed();
+    });
+  });
+}
+
 vi.mock('@wailsio/runtime', async (original) => ({
   ...await original<Record<string, unknown>>(),
   Events: {
@@ -28,9 +40,17 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (o
     return { provider: 'acme', revision: host.revision, coverage: { kind: 'complete' }, types: host.types.map((type) => ({ type })) };
   },
 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({
-  useConnectionReadiness: () => ({ phase: host.connected ? 'connected' : 'disconnected' }),
-}));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (changed: () => void) => {
+    host.readers.add(changed);
+    return () => {
+      host.readers.delete(changed);
+    };
+  };
+
+  return { useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.connected) ? 'connected' : 'disconnected' }) };
+});
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
@@ -161,20 +181,43 @@ describe('the labels that conditions ask about', () => {
     const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
     const line = JSON.stringify(['owner', 'c1', 'one', 'app', null]);
     const client = new QueryClient();
-    const view = () => <QueryClientProvider client={client}><ServesFollowers authority={asking(line)} /></QueryClientProvider>;
-    const shown = render(view());
+    const authority = asking(line);
+    const shown = render(<QueryClientProvider client={client}><ServesFollowers authority={authority} /></QueryClientProvider>);
     await waitFor(() => {
       expect(setServed).toHaveBeenLastCalledWith(line, true);
     });
     const made = asked.calls.length;
-    host.connected = false;
-    shown.rerender(view());
+    connect(false);
     await waitFor(() => {
       expect(setServed).toHaveBeenLastCalledWith(line, undefined);
     });
     expect(asked.calls).toHaveLength(made);
-    host.connected = true;
+    connect(true);
     shown.unmount();
+  });
+});
+
+describe('an ask that ends after its page is gone', () => {
+  it('is released when its answer comes, and answers nothing', async () => {
+    host.connected = true;
+    asked.hold = true;
+    asked.held.length = 0;
+    const line = JSON.stringify(['owner', 'c1', 'gone', 'app', null]);
+    const authority = { needs: line, subscribeSlots: () => () => undefined } as unknown as ExtensionAuthority;
+    const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={authority} /></QueryClientProvider>);
+    await waitFor(() => {
+      expect(asked.held).toHaveLength(1);
+    });
+    const number = asked.calls.at(-1)![3];
+    shown.unmount();
+    asked.released.length = 0;
+    setServed.mockClear();
+    await act(async () => {
+      asked.held[0]('yes');
+    });
+    expect(asked.released).toEqual([['owner', 'c1', 'gone', number]]);
+    expect(setServed).not.toHaveBeenCalled();
+    asked.hold = false;
   });
 });
 

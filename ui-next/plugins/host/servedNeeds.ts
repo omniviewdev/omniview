@@ -10,18 +10,20 @@ function neededBy([, , , , snapshot]: Asking, point: string, at: Parameters<NonN
 }
 
 /**
- * Every need once, the contributors taking turns, each in the order of its own: a resource is asked so many label tests and no more, and no plugin's offers take the places of another's.
+ * Every need once. For each resource the contributors take turns, each in the order of its own: a resource is asked so many label tests and no more, and no plugin's offers take the places of another's.
  */
 function shared(needs: ReadonlyArray<readonly [contributor: string, need: string]>): string[] {
   const queues = new Map<string, string[]>();
   for (const [contributor, need] of needs) {
-    const queue = queues.get(contributor) ?? [];
+    // The resource a label need is of: the plugin, the connection and the key.
+    const of = JSON.stringify([contributor, ...(JSON.parse(need) as unknown[]).slice(0, 3)]);
+    const queue = queues.get(of) ?? [];
     queue.push(need);
-    queues.set(contributor, queue);
+    queues.set(of, queue);
   }
 
   const taken = new Set<string>();
-  const turns = [...queues.keys()].sort().map(contributor => queues.get(contributor)!);
+  const turns = [...queues.keys()].sort().map(of => queues.get(of)!);
   for (let at = 0; turns.some(queue => at < queue.length); at++) {
     for (const queue of turns) {
       if (at < queue.length) {

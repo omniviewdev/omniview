@@ -54,16 +54,20 @@ const (
 	maxLabelTests     = 64
 	maxLabelResources = 256
 	maxLabelKeyBytes  = 4096
-	// The longest label key and value that a label can have; a longer test is refused before it is copied.
-	maxLabelNameBytes  = 317
-	maxLabelValueBytes = 256
+	maxLabelPageBytes = 64
+	// A manifest bounds a label test to 317 characters and its value to 256, counted as UTF-16 units, and a unit is at most
+	// three bytes: what a manifest may hold is never refused here, and what is longer is refused before it is copied.
+	maxLabelNameBytes  = 3 * 317
+	maxLabelValueBytes = 3 * 256
 )
 
 // labelAsk is what one window asked about one resource, kept so that a change can be told.
 type labelAsk struct {
 	change LabelsChange
 	tests  []LabelTest
-	// number is the window's own count of the ask: a release ends the ask of its number and no later one.
+	// number is the count of the ask in the page life that sent it, which page names: a release ends the ask of both and no other,
+	// and an ask of a lower number of the same page never replaces one of a higher.
+	page   string
 	number int
 	// The provider, the type and what may be said of its labels are of the catalog of the admitted connection, and
 	// authorities says which cluster that connection is: nothing is answered of a resource of another.
@@ -116,9 +120,9 @@ func (c *controller) labelAnswers(ask *labelAsk) []LabelAnswer {
 //
 //nolint:nonamedreturns // Deferred finishResource classifies the returned error.
 func (c *controller) labelAnswersFor(
-	ctx context.Context, pluginID, connection, key string, number int, tests []LabelTest,
+	ctx context.Context, pluginID, connection, key, page string, number int, tests []LabelTest,
 ) (_ []LabelAnswer, retErr error) {
-	if len(tests) == 0 || len(tests) > maxLabelTests || key == "" || len(key) > maxLabelKeyBytes {
+	if len(tests) == 0 || len(tests) > maxLabelTests || key == "" || len(key) > maxLabelKeyBytes || len(page) > maxLabelPageBytes {
 		return nil, errLabelLimit()
 	}
 	for _, test := range tests {
@@ -142,32 +146,45 @@ func (c *controller) labelAnswersFor(
 		return nil, err
 	}
 	ask := &labelAsk{
-		change: LabelsChange{PluginID: pluginID, ConnectionID: connection, Key: key}, tests: slices.Clone(tests), number: number,
+		change: LabelsChange{PluginID: pluginID, ConnectionID: connection, Key: key}, tests: slices.Clone(tests), page: page, number: number,
 		provider: catalog.Provider, history: nil, typ: "", authorities: nil, last: nil, window: window, release: nil,
 	}
 	c.finite.mu.Lock()
 	ask.authorities = c.catalogAuthorityResolverLocked(pluginID)
 	c.finite.mu.Unlock()
+	return c.keepLabelAsk(owner, ask, &catalog)
+}
+
+// keepLabelAsk answers an ask and keeps it for its owner, so that the window is told of a change.
+func (c *controller) keepLabelAsk(owner string, ask *labelAsk, catalog *resourcev2.Catalog) ([]LabelAnswer, error) {
 	c.labelAsks.mu.Lock()
 	defer c.labelAsks.mu.Unlock()
 	if c.sources.delivery.Retired(owner) {
 		return nil, resourcev2.NewError("RESET_REQUIRED", "The window is gone.")
 	}
 	asks := c.labelAsks.owners[owner]
-	previous := asks[ask.change]
+	change := ask.change
+	previous := asks[change]
 	if previous == nil && len(asks) >= maxLabelResources {
 		return nil, errLabelLimit()
 	}
-	if previous != nil {
-		previous.release()
+	// An ask that a later one of the same page overtook is answered and not kept: the later one is what is told of changes.
+	late := previous != nil && previous.page == ask.page && ask.number < previous.number
+	if !late {
+		if previous != nil {
+			previous.release()
+		}
+		ask.release = c.visuals.WatchLabels(change.Key, func() { c.labelsChanged(owner, change) })
 	}
-	change := ask.change
-	ask.release = c.visuals.WatchLabels(key, func() { c.labelsChanged(owner, change) })
 	// The type says what of a label may be answered. It is looked up once the watch stands: a resource that comes before is seen here,
 	// and one that comes after is told.
-	held, _ := c.visuals.Labels(key)
-	if at := typeIndex(&catalog, held.Type); at >= 0 {
+	held, _ := c.visuals.Labels(change.Key)
+	if at := typeIndex(catalog, held.Type); at >= 0 {
 		ask.history, ask.typ = catalog.Types[at].History, held.Type
+	}
+	ask.last = c.labelAnswers(ask)
+	if late {
+		return ask.last, nil
 	}
 	if asks == nil {
 		asks = map[LabelsChange]*labelAsk{}
@@ -176,8 +193,7 @@ func (c *controller) labelAnswersFor(
 		}
 		c.labelAsks.owners[owner] = asks
 	}
-	asks[ask.change] = ask
-	ask.last = c.labelAnswers(ask)
+	asks[change] = ask
 	return ask.last, nil
 }
 
@@ -221,25 +237,25 @@ func (c *controller) releaseLabels(owner string, match func(*labelAsk) bool) {
 // LabelAnswers says of each test whether the resource a window shows has the label: yes, no, or not known. The window is
 // told when an answer changes (EventLabelsChanged), until it releases the resource or goes.
 func (s *ServiceWrapper) LabelAnswers(
-	ctx context.Context, pluginID, connectionID, key string, number int, tests []LabelTest,
+	ctx context.Context, pluginID, connectionID, key, page string, number int, tests []LabelTest,
 ) ([]LabelAnswer, error) {
 	ctx = s.realmContext(ctx)
 	ctrl, ok := s.Ctrl.(*controller)
 	if !ok {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Labels are not answered here.")
 	}
-	return ctrl.labelAnswersFor(ctx, pluginID, connectionID, key, number, tests)
+	return ctrl.labelAnswersFor(ctx, pluginID, connectionID, key, page, number, tests)
 }
 
-// LabelRelease ends the ask of that number about a resource; a later ask of it stands.
-func (s *ServiceWrapper) LabelRelease(ctx context.Context, pluginID, connectionID, key string, number int) error {
+// LabelRelease ends the ask of that number of a page about a resource; a later ask of it stands.
+func (s *ServiceWrapper) LabelRelease(ctx context.Context, pluginID, connectionID, key, page string, number int) error {
 	ctx = s.realmContext(ctx)
 	ctrl, ok := s.Ctrl.(*controller)
 	// A release admits nothing: it ends only what the caller itself asked.
 	principal, known := invocation.PrincipalOf(ctx)
 	if ok && known {
 		asked := LabelsChange{PluginID: pluginID, ConnectionID: connectionID, Key: key}
-		ctrl.releaseLabels(principal.Owner(), func(ask *labelAsk) bool { return ask.change == asked && ask.number == number })
+		ctrl.releaseLabels(principal.Owner(), func(ask *labelAsk) bool { return ask.change == asked && ask.page == page && ask.number == number })
 	}
 	return nil
 }
