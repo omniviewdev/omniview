@@ -1,7 +1,6 @@
 package problems
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -18,13 +17,6 @@ type Source struct {
 	Name string
 	// Plugin and Connection are set for a producer that has one instance for each connection, Window for a window's.
 	Plugin, Connection, Window string
-}
-
-func compareSources(a, b Source) int {
-	return cmp.Or(
-		cmp.Compare(a.Name, b.Name), cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection),
-		cmp.Compare(a.Window, b.Window),
-	)
 }
 
 // SubjectKind says what a record is about.
@@ -74,7 +66,9 @@ type Record struct {
 	Title    string
 	// SourceName and TargetName are what a person reads; TargetName is "" for a record about nothing in particular.
 	SourceName, TargetName string
-	Labels                 map[string]string
+	// ConnectionName is the connection as a row names it, where the record is of one.
+	ConnectionName string
+	Labels         map[string]string
 	// EvidenceDigest tells the evidence of the record apart from another, without holding any of it.
 	EvidenceDigest      string
 	FirstSeen, LastSeen time.Time
@@ -84,18 +78,27 @@ type Record struct {
 	Flapping            bool
 	// Reason is a closed word of the host.
 	Reason string
+
+	// The registry sets the fields below. Order sorts the list as bytes, and places a cursor in it. Words are the texts a
+	// row shows, folded; Target the target's name folded, and ClassLower the class in lower case: a search allocates
+	// nothing for a record.
+	Order, Words, Target, ClassLower string
 }
 
-// The bounds of a record's texts, in bytes: together they keep a record under 2 KiB. A longer text is cut; a record whose
-// key is longer is left out and counted as lost.
+// The bounds of a record. A longer text is cut; a record whose key or address key is longer is left out and counted as
+// lost. All of it together, the subject's data and the labels among it, is within maxRecordBytes.
 const (
-	maxKeyBytes    = 768
-	maxTitleBytes  = 768
-	maxNameBytes   = 128
-	maxLabelBytes  = 128
-	maxWordBytes   = 64
-	maxLabels      = 8
-	maxLabelsBytes = 64
+	maxKeyBytes        = 768
+	maxTitleBytes      = 768
+	maxNameBytes       = 128
+	maxLabelBytes      = 128
+	maxWordBytes       = 64
+	maxIDBytes         = 256
+	maxReferenceBytes  = 1024
+	maxLabels          = 8
+	maxLabelNameBytes  = 128
+	maxLabelValueBytes = 512
+	maxRecordBytes     = 4096
 )
 
 // clip is the part of text that holds at most limit bytes and no half of a rune. The part is a copy, so that a short part
@@ -110,52 +113,122 @@ func clip(text string, limit int) string {
 	return strings.Clone(text[:limit])
 }
 
-// firstKeys are the first limit keys of m, in order.
-func firstKeys(m map[string]string, limit int) []string {
-	keys := slices.Sorted(maps.Keys(m))
-	return keys[:min(len(keys), limit)]
-}
-
-// bounded is r with its texts cut and its labels copied, or false for one that cannot be told apart.
+// bounded is r with its texts cut to their bounds, or false for one that cannot be told apart. Its labels and its
+// reference are still the source's: kept copies them.
 func bounded(r Record) (Record, bool) {
-	if r.Key == "" || len(r.Key) > maxKeyBytes {
+	if r.Key == "" || len(r.Key) > maxKeyBytes || len(r.Subject.AddressKey) > maxKeyBytes {
 		return r, false
 	}
 	r.Title, r.Label = clip(r.Title, maxTitleBytes), clip(r.Label, maxLabelBytes)
 	r.SourceName, r.TargetName = clip(r.SourceName, maxNameBytes), clip(r.TargetName, maxNameBytes)
+	r.ConnectionName = clip(r.ConnectionName, maxNameBytes)
 	r.Category, r.Class, r.Reason = clip(r.Category, maxWordBytes), clip(r.Class, maxNameBytes), clip(r.Reason, maxWordBytes)
 	r.EvidenceDigest = clip(r.EvidenceDigest, maxLabelBytes)
+	r.Subject.Plugin, r.Subject.Connection = clip(r.Subject.Plugin, maxIDBytes), clip(r.Subject.Connection, maxIDBytes)
+	r.Subject.Page = clip(r.Subject.Page, maxIDBytes)
+	if part := r.Subject.Part; part != nil && len(part.Kind)+len(part.Name) > maxIDBytes {
+		r.Subject.Part = &resourcev2.Part{Kind: clip(part.Kind, maxWordBytes), Name: clip(part.Name, maxLabelBytes)}
+	}
+	// The address key says what a reference says: one that is too large is dropped.
+	if referenceBytes(r.Subject.Reference) > maxReferenceBytes {
+		r.Subject.Reference = nil
+	}
 	if r.State == "" {
 		r.State = StateOpen
 	}
-	// Labels within their bounds are not copied here: a record that is kept as it was costs nothing.
-	if !labelsFit(r.Labels) {
-		kept := make(map[string]string, maxLabels)
-		for _, name := range firstKeys(r.Labels, maxLabels) {
-			kept[clip(name, maxLabelsBytes)] = clip(r.Labels[name], maxLabelsBytes)
-		}
-		r.Labels = kept
-	}
+	r.Labels = boundedLabels(r.Labels, maxRecordBytes-r.size())
 	return r, true
 }
 
-func labelsFit(labels map[string]string) bool {
-	if len(labels) > maxLabels {
-		return false
+// size is the bytes of the texts of r, its labels aside.
+func (r *Record) size() int {
+	n := len(r.Key) + len(r.Title) + len(r.Label) + len(r.SourceName) + len(r.TargetName) + len(r.ConnectionName) +
+		len(r.Category) + len(r.Class) + len(r.Reason) + len(r.EvidenceDigest) + len(r.Subject.Plugin) + len(r.Subject.Connection) +
+		len(r.Subject.Page) + len(r.Subject.AddressKey) + referenceBytes(r.Subject.Reference)
+	if part := r.Subject.Part; part != nil {
+		n += len(part.Kind) + len(part.Name)
 	}
-	for name, value := range labels {
-		if len(name) > maxLabelsBytes || len(value) > maxLabelsBytes {
-			return false
+	return n
+}
+
+func referenceBytes(reference *resourcev2.ResourceReference) int {
+	if reference == nil {
+		return 0
+	}
+	a := &reference.Address
+	n := len(a.Provider) + len(a.Authority) + len(a.Type) + len(a.ID) + len(incarnation(reference))
+	for _, entry := range a.Scope {
+		if n > maxReferenceBytes {
+			break
+		}
+		n += len(entry.Dimension) + len(entry.Value)
+	}
+	return n
+}
+
+// boundedLabels are the labels of m that are kept: the first by name, at most maxLabels and room bytes, each value cut
+// to its bound. A map that is within them is answered as it is, so that a record that is kept as it was costs nothing.
+// Nothing of a larger map is sorted or held but what is kept.
+func boundedLabels(m map[string]string, room int) map[string]string {
+	fits, total := len(m) <= maxLabels, 0
+	if fits {
+		for name, value := range m {
+			total += len(name) + len(value)
+			fits = fits && len(name) <= maxLabelNameBytes && len(value) <= maxLabelValueBytes
 		}
 	}
-	return true
+	if fits && total <= room {
+		return m
+	}
+	var names [maxLabels + 1]string
+	n := 0
+	for name := range m {
+		if len(name) > maxLabelNameBytes {
+			continue
+		}
+		at, _ := slices.BinarySearch(names[:n], name)
+		if at == maxLabels {
+			continue
+		}
+		copy(names[at+1:n+1], names[at:n])
+		names[at] = name
+		n = min(n+1, maxLabels)
+	}
+	out := make(map[string]string, n)
+	for _, name := range names[:n] {
+		value := clip(m[name], maxLabelValueBytes)
+		if room -= len(name) + len(value); room < 0 {
+			break
+		}
+		out[name] = value
+	}
+	return out
+}
+
+// kept is a copy of r that holds nothing of its source's.
+func kept(r Record) Record {
+	r.Labels = maps.Clone(r.Labels)
+	if part := r.Subject.Part; part != nil {
+		copied := *part
+		r.Subject.Part = &copied
+	}
+	if reference := r.Subject.Reference; reference != nil {
+		copied := *reference
+		copied.Address.Scope = slices.Clone(reference.Address.Scope)
+		if reference.Incarnation != nil {
+			said := *reference.Incarnation
+			copied.Incarnation = &said
+		}
+		r.Subject.Reference = &copied
+	}
+	return r
 }
 
 // same says that two records of one source and key say the same.
 func same(a, b *Record) bool {
 	return a.Severity == b.Severity && a.State == b.State && a.Title == b.Title && a.Label == b.Label &&
 		a.Category == b.Category && a.Class == b.Class && a.SourceName == b.SourceName && a.TargetName == b.TargetName &&
-		a.EvidenceDigest == b.EvidenceDigest && a.Reason == b.Reason && a.Stale == b.Stale && a.Unknown == b.Unknown &&
+		a.EvidenceDigest == b.EvidenceDigest && a.ConnectionName == b.ConnectionName && a.Reason == b.Reason && a.Stale == b.Stale && a.Unknown == b.Unknown &&
 		a.Count == b.Count && a.FirstSeen.Equal(b.FirstSeen) && a.LastSeen.Equal(b.LastSeen) && maps.Equal(a.Labels, b.Labels) &&
 		sameSubject(&a.Subject, &b.Subject)
 }

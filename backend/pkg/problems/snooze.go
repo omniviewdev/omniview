@@ -1,11 +1,12 @@
 package problems
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"cmp"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -32,112 +33,107 @@ type snooze struct {
 	// until is when it ends, or zero for one that ends when the record says something else.
 	until       time.Time
 	fingerprint string
-	// plugin and connection are of the subject, so that a removed connection leaves none.
+	// plugin and connection are of what was snoozed, so that a removed connection leaves none.
 	plugin, connection string
-	// taken orders the snoozes by age.
-	taken uint64
+	// taken is its age: when it was taken, in nanoseconds, and after every one before it.
+	taken int64
 }
 
-// fingerprint is what a snooze holds of a record: its sentence and the digest of its evidence.
-func fingerprint(record *Record) string {
-	sum := sha256.Sum256([]byte(record.Title + "\x00" + record.EvidenceDigest))
-	return hex.EncodeToString(sum[:])
-}
-
-func (s snooze) holds(record *Record, now time.Time) bool {
+func (s snooze) holds(fingerprint string, now time.Time) bool {
 	if !s.until.IsZero() {
 		return s.until.After(now)
 	}
-	return s.fingerprint == fingerprint(record)
+	return s.fingerprint == fingerprint
 }
 
-// Snooze hides one record until a time, or, with a zero time, until its sentence or evidence changes. It is in force
-// also where it cannot be saved.
+// Snooze hides one record until a time, or, with a zero time, until its sentence, severity or evidence changes. It is in
+// force also where it cannot be saved.
 func (r *Registry) Snooze(source Source, key string, until time.Time) error {
-	r.mu.Lock()
-	it := r.sources[source][key]
-	if it == nil || r.closed {
-		r.mu.Unlock()
+	id := identity{source, key}
+	found := false
+	err := r.mutate(func(now time.Time) bool {
+		it := r.sources[source][key]
+		if it == nil {
+			return false
+		}
+		found = true
+		r.taken = max(r.taken+1, now.UnixNano())
+		of := it.said.Subject
+		r.snoozes[id] = snooze{
+			until: until, fingerprint: it.fingerprint, plugin: cmp.Or(of.Plugin, source.Plugin),
+			connection: cmp.Or(of.Connection, source.Connection), taken: r.taken,
+		}
+		r.moved[id] = true
+		r.trim()
+		// One whose end has passed already is no snooze.
+		r.settle(now)
+		return true
+	})
+	if !found {
 		return ErrNoRecord
 	}
-	now := time.Now()
-	r.taken++
-	id := identity{source, key}
-	r.snoozes[id] = snooze{
-		until: until, fingerprint: fingerprint(&it.said), plugin: it.said.Subject.Plugin, connection: it.said.Subject.Connection,
-		taken: r.taken,
-	}
-	r.trim()
-	r.derive(it, now)
-	r.finish(true, now)
-	return r.save()
+	return err
 }
 
 // trim drops the oldest snoozes past the bound. mu is held.
 func (r *Registry) trim() {
-	for len(r.snoozes) > maxSnoozes {
-		var oldest identity
-		var age uint64
-		for id, held := range r.snoozes {
-			if age == 0 || held.taken < age {
-				oldest, age = id, held.taken
-			}
-		}
-		delete(r.snoozes, oldest)
-		if it := r.sources[oldest.source][oldest.key]; it != nil {
-			r.derive(it, time.Now())
-		}
+	over := len(r.snoozes) - maxSnoozes
+	if over <= 0 {
+		return
+	}
+	oldest := slices.SortedFunc(maps.Keys(r.snoozes), func(a, b identity) int {
+		return cmp.Compare(r.snoozes[a].taken, r.snoozes[b].taken)
+	})
+	for _, id := range oldest[:over] {
+		delete(r.snoozes, id)
+		r.moved[id] = true
 	}
 }
 
 // Unsnooze ends the snooze of one record. It is in force once saved.
 func (r *Registry) Unsnooze(source Source, key string) error {
 	id := identity{source, key}
+	taken, err := r.writeWithout(id)
+	if err != nil || taken == 0 {
+		return err
+	}
+	return r.mutate(func(time.Time) bool {
+		// One that was taken while this was written stands.
+		if held, ok := r.snoozes[id]; ok && held.taken == taken {
+			delete(r.snoozes, id)
+			r.moved[id] = true
+		}
+		return false
+	})
+}
+
+// writeWithout saves the snoozes without that of id, and answers the age of that one, or zero where there is none.
+func (r *Registry) writeWithout(id identity) (int64, error) {
 	r.writing.Lock()
 	defer r.writing.Unlock()
 	r.mu.Lock()
 	held, ok := r.snoozes[id]
 	values := r.encode()
+	closed := r.closed
 	r.mu.Unlock()
-	if !ok {
-		return nil
+	if !ok || closed {
+		return 0, nil
 	}
 	delete(values, id.name())
-	if err := r.write(values); err != nil {
-		return err
-	}
-	r.mu.Lock()
-	// One that was taken while this was written stands.
-	if now, still := r.snoozes[id]; !still || now.taken != held.taken {
-		r.mu.Unlock()
-		return nil
-	}
-	now := time.Now()
-	delete(r.snoozes, id)
-	if it := r.sources[id.source][id.key]; it != nil {
-		r.derive(it, now)
-	}
-	r.finish(true, now)
-	return nil
+	return held.taken, r.write(values)
 }
 
 // Forget drops the snoozes of what was about a connection that was removed.
 func (r *Registry) Forget(plugin, connection string) error {
-	r.mu.Lock()
-	now := time.Now()
-	changed := false
-	for id, held := range r.snoozes {
-		if held.plugin != plugin || held.connection != connection {
-			continue
+	return r.mutate(func(time.Time) bool {
+		for id, held := range r.snoozes {
+			if held.plugin == plugin && held.connection == connection {
+				delete(r.snoozes, id)
+				r.moved[id] = true
+			}
 		}
-		delete(r.snoozes, id)
-		if it := r.sources[id.source][id.key]; it != nil {
-			r.derive(it, now)
-			changed = true
-		}
-	}
-	r.finish(changed, now)
-	return r.save()
+		return true
+	})
 }
 
 // name is the key of a snooze in the category: the parts as a list, so that no two records spell one key.
@@ -157,12 +153,14 @@ func (r *Registry) encode() map[string]any {
 		}
 		out[id.name()] = map[string]any{
 			"until": until, "fingerprint": held.fingerprint, "plugin": held.plugin, "connection": held.connection,
+			"taken": strconv.FormatInt(held.taken, 10),
 		}
 	}
 	return out
 }
 
-// load reads what was kept. A database that cannot be read is never written, so that what it holds is not lost.
+// load reads what was kept, the newest where there is more than the bound. A database that cannot be read is never
+// written, so that what it holds is not lost.
 func (r *Registry) load() {
 	if r.db == nil {
 		return
@@ -172,14 +170,9 @@ func (r *Registry) load() {
 		r.down = true
 		return
 	}
-	names := make([]string, 0, len(stored))
-	for name := range stored {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names[:min(len(names), maxSnoozes)] {
+	for name, raw := range stored {
 		var parts []string
-		value, ok := stored[name].(map[string]any)
+		value, ok := raw.(map[string]any)
 		if !ok || json.Unmarshal([]byte(name), &parts) != nil || len(parts) != 5 {
 			continue
 		}
@@ -193,12 +186,17 @@ func (r *Registry) load() {
 				continue
 			}
 		}
+		taken, _ := strconv.ParseInt(text("taken"), 10, 64)
 		id := identity{Source{Name: parts[0], Plugin: parts[1], Connection: parts[2], Window: parts[3]}, parts[4]}
-		r.taken++
 		r.snoozes[id] = snooze{
-			until: until, fingerprint: text("fingerprint"), plugin: text("plugin"), connection: text("connection"), taken: r.taken,
+			until: until, fingerprint: text("fingerprint"), plugin: text("plugin"), connection: text("connection"), taken: taken,
 		}
+		r.taken = max(r.taken, taken)
 	}
+	r.trim()
+	clear(r.moved)
+	// What has ended since is settled by the first change, and a time that ends before one is waited for.
+	r.arm(r.nextDue())
 }
 
 // save writes the snoozes as they are in force now.

@@ -1,13 +1,19 @@
 package problems
 
 import (
+	"cmp"
+	"hash/maphash"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
+
+	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
 // The bounds of the list and of its noise.
@@ -26,30 +32,14 @@ type Snapshot struct {
 	Revision uint64
 	// Records are in the order of the list.
 	Records []*Record
-	// Lost counts, by source, the records that the bounds left out of what it last published.
+	// Lost counts, by source, the records that the bounds left out of what it published.
 	Lost map[Source]int
 }
 
-// identity tells one record from every other.
-type identity struct {
-	source Source
-	key    string
-}
-
-// item is one record that is held.
-type item struct {
-	// said is what the source published, and shown what the list says of it: a new object for every change.
-	said  Record
-	shown *Record
-	// first is when the record was first seen, and reopens how often it came back in a cooldown.
-	first   time.Time
-	reopens int
-	// coolUntil is when a record that is no longer said leaves. It is zero for one that is said.
-	coolUntil time.Time
-	// published is the last publication of its source that said it.
-	published uint64
-	// sourceOrder and targetOrder are the collation keys of the two names.
-	sourceOrder, targetOrder []byte
+type subscriber struct {
+	changed func(uint64)
+	after   uint64
+	stopped atomic.Bool
 }
 
 // Registry is the list. It is safe for use from many goroutines, and calls nothing of its callers with a lock held.
@@ -61,31 +51,44 @@ type Registry struct {
 	mu      sync.Mutex
 	sources map[Source]map[string]*item
 	count   int
-	cooling map[identity]*item
+	// history are the clears of each record that still count, the latest last, also of one that has left.
 	history map[identity][]time.Time
 	lost    map[Source]int
 	snoozes map[identity]snooze
-	taken   uint64
+	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
+	cooling map[identity]time.Time
+	flaps   map[identity]time.Time
+	// taken is the age of the latest snooze.
+	taken int64
 	// published counts the publications.
 	published uint64
+	seed      maphash.Seed
 	down      bool
-	revision  uint64
-	sorted    []*Record
 	collator  *collate.Collator
 	buffer    collate.Buffer
 
-	subscribers map[int]func(uint64)
-	next        int
-	timer       *time.Timer
-	due         time.Time
-	closed      bool
+	// moved are the records whose facts changed under the mutation under way, and changed says that what is shown did.
+	moved   map[identity]bool
+	changed bool
+
+	revision    uint64
+	sorted      []*Record
+	subscribers []*subscriber
+	delivering  bool
+	told        uint64
+
+	timer  *time.Timer
+	due    time.Time
+	armed  uint64
+	closed bool
 }
 
 // New is an empty list that keeps what a person snoozes in db, which may be nil.
 func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
-		db: db, sources: map[Source]map[string]*item{}, cooling: map[identity]*item{}, history: map[identity][]time.Time{},
-		lost: map[Source]int{}, snoozes: map[identity]snooze{}, subscribers: map[int]func(uint64){},
+		db: db, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
+		snoozes: map[identity]snooze{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
+		moved: map[identity]bool{}, seed: maphash.MakeSeed(),
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
@@ -93,229 +96,118 @@ func New(db Database) *Registry {
 	return r
 }
 
-// Close stops the timer. What is published after it is dropped.
+// Close stops the timer. What is published after it is dropped, and nobody is told anything more.
 func (r *Registry) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
+	r.subscribers = nil
 	r.arm(time.Time{})
 }
 
-// Publish replaces what source says with records. A key that source said before and says no longer cools down, unless
-// gone holds it: that one ended on purpose, or is proved to be no longer true, and leaves at once.
-func (r *Registry) Publish(source Source, records []Record, gone []string) {
+// mutate runs one change of the facts: it settles what is due first, then has change, then shows what moved, saves where
+// asked and tells the subscribers. change says whether the snoozes are to be saved.
+func (r *Registry) mutate(change func(now time.Time) bool) error {
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
-		return
+		return nil
 	}
 	now := time.Now()
-	r.prune(now)
-	r.published++
-	held := r.sources[source]
-	if held == nil {
-		held = map[string]*item{}
-		r.sources[source] = held
+	lost := maps.Clone(r.lost)
+	save := r.settle(now)
+	save = change(now) || save
+	r.show(now, !maps.Equal(lost, r.lost))
+	r.mu.Unlock()
+	var err error
+	if save {
+		err = r.save()
 	}
-	changed, ended, lost := false, false, 0
-	for i := range records {
-		record, ok := bounded(records[i])
-		if !ok {
-			lost++
-			continue
-		}
-		record.Source = source
-		moved, unsnoozed := r.upsert(held, record, now)
-		changed, ended = changed || moved, ended || unsnoozed
-	}
-	for _, key := range gone {
-		if it, ok := held[key]; ok && it.published != r.published {
-			r.drop(identity{source, key})
-			delete(r.history, identity{source, key})
-			changed = true
-		}
-	}
-	changed = r.cool(source, held, now) || changed
-	if len(held) == 0 {
-		delete(r.sources, source)
-	}
-	if lost > 0 {
-		r.lost[source] = lost
-	} else {
-		delete(r.lost, source)
-	}
-	changed = r.shed() || changed
-	r.finish(changed, now)
-	if ended {
-		// What a change of a record ended is not to come back after a restart. A write that fails leaves it ended here.
-		_ = r.save()
-	}
+	r.deliver()
+	return err
 }
 
-// upsert takes one record of the publication under way. It says whether the list changed by it, and whether that ended a
-// snooze. A key that the publication said already is its first record. mu is held.
-func (r *Registry) upsert(held map[string]*item, record Record, now time.Time) (bool, bool) {
-	it := held[record.Key]
-	switch {
-	case it == nil:
-		it = &item{first: record.FirstSeen} //nolint:exhaustruct // The rest is derived below.
-		if it.first.IsZero() {
-			it.first = now
-		}
-		held[record.Key] = it
-		r.count++
-	case it.published == r.published:
-		return false, false
-	case !it.coolUntil.IsZero():
-		it.coolUntil = time.Time{}
-		it.reopens++
-		delete(r.cooling, identity{record.Source, record.Key})
-	case same(&it.said, &record):
-		it.published = r.published
-		return false, false
-	}
-	it.published = r.published
-	if !record.FirstSeen.IsZero() && record.FirstSeen.Before(it.first) {
-		it.first = record.FirstSeen
-	}
-	record.Labels = maps.Clone(record.Labels)
-	it.said = record
-	it.sourceOrder, it.targetOrder = r.order(record.SourceName), r.order(record.TargetName)
-	return true, r.derive(it, now)
-}
-
-// cool starts the cooldown of what the publication under way did not say, and says whether there was any. mu is held.
-func (r *Registry) cool(source Source, held map[string]*item, now time.Time) bool {
-	changed := false
-	for key, it := range held {
-		if it.published == r.published || !it.coolUntil.IsZero() {
-			continue
-		}
-		id := identity{source, key}
-		r.history[id] = append(r.history[id], now)
-		if over := len(r.history[id]) - maxCycles; over > 0 {
-			r.history[id] = slices.Delete(r.history[id], 0, over)
-		}
-		it.coolUntil = now.Add(lasting(len(r.history[id])))
-		r.cooling[id] = it
-		r.derive(it, now)
-		changed = true
-	}
-	return changed
-}
-
-// lasting is how long a record that is no longer said stays, after its clears of the last ten minutes.
-func lasting(cycles int) time.Duration {
-	out := cooldown
-	for range max(cycles-flapCycles+1, 0) {
-		out = min(out+out, maxCooldown)
-	}
-	return out
-}
-
-// prune forgets the clears that are older than the window in which they count. mu is held.
-func (r *Registry) prune(now time.Time) {
-	for id, cycles := range r.history {
-		recent := slices.IndexFunc(cycles, func(at time.Time) bool { return now.Sub(at) < flapWindow })
-		switch {
-		case recent < 0:
-			delete(r.history, id)
-		case recent > 0:
-			r.history[id] = cycles[recent:]
+// settle makes the facts those of now: what has cooled out leaves, snoozes that have ended go, and clears that count no
+// more are forgotten. It says whether a snooze went. mu is held.
+func (r *Registry) settle(now time.Time) bool {
+	for id, until := range r.cooling {
+		if !until.After(now) {
+			r.remove(id)
 		}
 	}
-}
-
-// derive makes what the list says of it, and says whether that ended a snooze. mu is held.
-func (r *Registry) derive(it *item, now time.Time) bool {
-	id := identity{it.said.Source, it.said.Key}
-	out := it.said
-	out.FirstSeen = it.first
-	if out.LastSeen.IsZero() {
-		out.LastSeen = now
-	}
-	out.Count = max(out.Count, 1) + it.reopens
-	out.Flapping = len(r.history[id]) >= flapCycles
 	ended := false
-	switch {
-	case !it.coolUntil.IsZero():
-		out.State = StateResolving
-		if it.shown != nil {
-			out.LastSeen = it.shown.LastSeen
-		}
-	case out.State == StateOpen:
-		if held, ok := r.snoozes[id]; ok {
-			if held.holds(&it.said, now) {
-				out.State = StateSnoozed
-			} else {
-				delete(r.snoozes, id)
-				ended = true
-			}
+	for id, held := range r.snoozes {
+		if !held.until.IsZero() && !held.until.After(now) {
+			delete(r.snoozes, id)
+			r.moved[id] = true
+			ended = true
 		}
 	}
-	it.shown = &out
+	for id, end := range r.flaps {
+		if !end.After(now) {
+			delete(r.flaps, id)
+			r.moved[id] = true
+		}
+	}
+	for id, clears := range r.history {
+		if left := recent(clears, now); left == nil {
+			delete(r.history, id)
+		} else {
+			r.history[id] = left
+		}
+	}
 	return ended
 }
 
-// order is the collation key of a name. mu is held.
-func (r *Registry) order(name string) []byte {
-	defer r.buffer.Reset()
-	return slices.Clone(r.collator.KeyFromString(&r.buffer, name))
-}
-
-// drop removes one record. mu is held.
-func (r *Registry) drop(id identity) {
-	held := r.sources[id.source]
-	delete(held, id.key)
-	delete(r.cooling, id)
-	r.count--
-	if len(held) == 0 {
-		delete(r.sources, id.source)
+// show presents what moved, and ends a revision where something that is shown differs. mu is held.
+func (r *Registry) show(now time.Time, changed bool) {
+	for id := range r.moved {
+		delete(r.moved, id)
+		it := r.sources[id.source][id.key]
+		if it == nil {
+			continue
+		}
+		var held *snooze
+		if s, ok := r.snoozes[id]; ok {
+			held = &s
+		}
+		clears := r.history[id]
+		next := present(it, clears, held, now)
+		if next.Flapping {
+			r.flaps[id] = clears[len(clears)-flapCycles].Add(flapWindow)
+		} else {
+			delete(r.flaps, id)
+		}
+		if it.shown == nil || it.shown.Flapping != next.Flapping || !same(it.shown, &next) {
+			copied := next
+			it.shown = &copied
+			r.changed = true
+		}
 	}
-}
-
-// shed removes what there is no room for, the least severe first, and says whether it removed anything. mu is held.
-func (r *Registry) shed() bool {
-	if r.count <= maxRecords {
-		return false
-	}
-	items := r.items()
-	for _, it := range items[maxRecords:] {
-		r.drop(identity{it.said.Source, it.said.Key})
-		r.lost[it.said.Source]++
-	}
-	return true
-}
-
-// finish ends a change: it tells the subscribers where there is one, and unlocks. mu is held.
-func (r *Registry) finish(changed bool, now time.Time) {
-	var tell []func(uint64)
-	if changed {
+	if r.changed || changed {
+		r.changed = false
 		r.revision++
 		r.sorted = nil
-		tell = slices.Collect(maps.Values(r.subscribers))
 	}
-	revision := r.revision
-	r.arm(r.nextDue(now))
-	r.mu.Unlock()
-	for _, changed := range tell {
-		changed(revision)
-	}
+	r.arm(r.nextDue())
 }
 
-// nextDue is when the next cooldown or snooze of a held record ends, or zero. mu is held.
-func (r *Registry) nextDue(now time.Time) time.Time {
+// nextDue is when time alone next changes something, or zero. mu is held.
+func (r *Registry) nextDue() time.Time {
 	var next time.Time
 	earlier := func(at time.Time) {
 		if next.IsZero() || at.Before(next) {
 			next = at
 		}
 	}
-	for _, it := range r.cooling {
-		earlier(it.coolUntil)
+	for _, at := range r.cooling {
+		earlier(at)
 	}
-	for id, held := range r.snoozes {
-		if !held.until.IsZero() && held.until.After(now) && r.sources[id.source][id.key] != nil {
+	for _, at := range r.flaps {
+		earlier(at)
+	}
+	for _, held := range r.snoozes {
+		if !held.until.IsZero() {
 			earlier(held.until)
 		}
 	}
@@ -331,45 +223,241 @@ func (r *Registry) arm(due time.Time) {
 		return
 	}
 	r.due = due
+	r.armed++
 	if r.timer != nil {
 		r.timer.Stop()
 		r.timer = nil
 	}
 	if !due.IsZero() {
-		r.timer = time.AfterFunc(time.Until(due), r.expire)
+		armed := r.armed
+		r.timer = time.AfterFunc(time.Until(due), func() { r.expire(armed) })
 	}
 }
 
-// expire ends the cooldowns and the snoozes whose time has come.
-func (r *Registry) expire() {
+// expire settles what is due. A timer that another has taken the place of does nothing.
+func (r *Registry) expire(armed uint64) {
 	r.mu.Lock()
-	if r.closed {
+	if armed != r.armed {
 		r.mu.Unlock()
 		return
 	}
-	now := time.Now()
-	r.due, r.timer = time.Time{}, nil
-	changed, ended := false, false
-	for id, it := range r.cooling {
-		if !it.coolUntil.After(now) {
-			r.drop(id)
-			changed = true
-		}
+	r.timer, r.due = nil, time.Time{}
+	r.mu.Unlock()
+	// A write that fails leaves the snooze ended here.
+	_ = r.mutate(func(time.Time) bool { return false })
+}
+
+// deliver tells the subscribers of the latest revision, one at a time, with no lock held. A call that changes the list
+// while it is told, or beside it, leaves the delivery to the loop that runs.
+func (r *Registry) deliver() {
+	r.mu.Lock()
+	if r.delivering {
+		r.mu.Unlock()
+		return
 	}
-	for id, held := range r.snoozes {
-		if held.until.IsZero() || held.until.After(now) {
+	r.delivering = true
+	for !r.closed && r.told < r.revision {
+		r.told = r.revision
+		revision, subscribers := r.told, slices.Clone(r.subscribers)
+		r.mu.Unlock()
+		for _, s := range subscribers {
+			if !s.stopped.Load() && revision > s.after {
+				s.changed(revision)
+			}
+		}
+		r.mu.Lock()
+	}
+	r.delivering = false
+	r.mu.Unlock()
+}
+
+// Publish replaces what source says with records. A key that source said before and says no longer cools down, unless
+// gone holds it: that one ended on purpose, or is proved to be no longer true, and leaves at once.
+func (r *Registry) Publish(source Source, records []Record, gone []string) {
+	source = Source{
+		Name: clip(source.Name, maxWordBytes), Plugin: clip(source.Plugin, maxIDBytes),
+		Connection: clip(source.Connection, maxIDBytes), Window: clip(source.Window, maxWordBytes),
+	}
+	// What a change of a record ended is not to come back after a restart. A write that fails leaves it ended here.
+	_ = r.mutate(func(now time.Time) bool { return r.publish(source, records, gone, now) })
+}
+
+// publish takes one publication into the facts, and says whether a snooze ended by it. mu is held.
+func (r *Registry) publish(source Source, records []Record, gone []string, now time.Time) bool {
+	r.published++
+	held := r.sources[source]
+	if held == nil {
+		held = map[string]*item{}
+		r.sources[source] = held
+	}
+	ended, lost := false, 0
+	for i := range records {
+		record, ok := bounded(records[i])
+		if !ok {
+			lost++
 			continue
 		}
-		delete(r.snoozes, id)
-		ended = true
-		if it := r.sources[id.source][id.key]; it != nil {
-			r.derive(it, now)
-			changed = true
+		record.Source = source
+		ended = r.upsert(held, record, &records[i], now) || ended
+	}
+	for _, key := range gone {
+		if it, ok := held[key]; ok && it.published != r.published {
+			r.remove(identity{source, key})
+			delete(r.history, identity{source, key})
 		}
 	}
-	r.finish(changed, now)
-	if ended {
-		_ = r.save()
+	for key, it := range held {
+		if it.published != r.published && it.coolUntil.IsZero() {
+			r.clear(identity{source, key}, it, now)
+		}
+	}
+	if len(held) == 0 {
+		delete(r.sources, source)
+	}
+	if lost > 0 {
+		r.lost[source] = lost
+	} else {
+		delete(r.lost, source)
+	}
+	r.shed()
+	return ended
+}
+
+// upsert takes one record of the publication under way, record being it within its bounds and said as the source gave
+// it. It says whether that ended a snooze. A key that the publication said already is its first record. mu is held.
+func (r *Registry) upsert(held map[string]*item, record Record, said *Record, now time.Time) bool {
+	it := held[record.Key]
+	if it != nil && it.published == r.published {
+		return false
+	}
+	var hash maphash.Hash
+	hash.SetSeed(r.seed)
+	_, _ = hash.WriteString(said.Title)
+	_, _ = hash.WriteString(said.EvidenceDigest)
+	raw := hash.Sum64()
+	id := identity{record.Source, record.Key}
+	opens := 0
+	switch {
+	case it == nil:
+		it = &item{first: now} //nolint:exhaustruct // The rest is set below.
+		held[record.Key] = it
+		r.count++
+		opens = 1
+	case !it.coolUntil.IsZero():
+		it.coolUntil = time.Time{}
+		delete(r.cooling, id)
+		opens = 1
+	case it.raw == raw && same(&it.said, &record):
+		it.published = r.published
+		return false
+	}
+	it.published = r.published
+	it.count = max(it.count+opens, record.Count)
+	if !record.FirstSeen.IsZero() && (it.said.Key == "" || record.FirstSeen.Before(it.first)) {
+		it.first = record.FirstSeen
+	}
+	record = kept(record)
+	record.Order = orderOf(&record, r.collated(record.SourceName), r.collated(record.TargetName))
+	record.Words = textfold.Fold(strings.Join([]string{
+		record.Label, record.Title, record.SourceName, record.TargetName, record.ConnectionName,
+	}, "\n"))
+	record.Target = textfold.Fold(record.TargetName)
+	record.ClassLower = strings.ToLower(record.Class)
+	it.said, it.saidAt, it.raw, it.fingerprint = record, now, raw, fingerprint(said)
+	r.moved[id] = true
+	// A snooze until it changes ends with the change, whether or not the record is one that shows it.
+	if s, ok := r.snoozes[id]; ok && s.until.IsZero() && s.fingerprint != it.fingerprint {
+		delete(r.snoozes, id)
+		return true
+	}
+	return false
+}
+
+// clear starts the cooldown of a record that its source no longer says. mu is held.
+func (r *Registry) clear(id identity, it *item, now time.Time) {
+	clears, known := r.history[id]
+	clears = append(clears, now)
+	clears = clears[max(len(clears)-maxCycles, 0):]
+	// The memory of clears is bounded like the list: past that a record is not told to flap.
+	if known || len(r.history) < maxRecords {
+		r.history[id] = clears
+	}
+	it.coolUntil = now.Add(lasting(len(recent(clears, now))))
+	r.cooling[id] = it.coolUntil
+	r.moved[id] = true
+}
+
+// collated is the collation key of a name. mu is held.
+func (r *Registry) collated(name string) []byte {
+	defer r.buffer.Reset()
+	return slices.Clone(r.collator.KeyFromString(&r.buffer, name))
+}
+
+// remove takes one record out of the list. mu is held.
+func (r *Registry) remove(id identity) {
+	held := r.sources[id.source]
+	it := held[id.key]
+	if it == nil {
+		return
+	}
+	// One that the list has said nothing of leaves nothing to tell.
+	r.changed = r.changed || it.shown != nil
+	delete(held, id.key)
+	delete(r.cooling, id)
+	delete(r.flaps, id)
+	r.count--
+	if len(held) == 0 {
+		delete(r.sources, id.source)
+	}
+}
+
+// owner is who the room of the list is shared among: a plugin, over all its sources, or else a producer.
+func owner(source Source) string { return cmp.Or(source.Plugin, source.Name) }
+
+// shed removes what there is no room for. Each owner keeps an equal share of the room, and what one leaves of its share
+// the others have. Of an owner over its share, what is resolving goes first, which is no loss, then the last in the
+// order. mu is held.
+func (r *Registry) shed() {
+	if r.count <= maxRecords {
+		return
+	}
+	owned := map[string][]*item{}
+	for source, held := range r.sources {
+		for _, it := range held {
+			owned[owner(source)] = append(owned[owner(source)], it)
+		}
+	}
+	owners := slices.SortedFunc(maps.Keys(owned), func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(owned[a]), len(owned[b])), cmp.Compare(a, b))
+	})
+	room := maxRecords
+	for i, name := range owners {
+		items := owned[name]
+		share := min(len(items), room/(len(owners)-i))
+		room -= share
+		if share == len(items) {
+			continue
+		}
+		slices.SortFunc(items, func(a, b *item) int {
+			return cmp.Or(compareBool(!a.coolUntil.IsZero(), !b.coolUntil.IsZero()), strings.Compare(a.said.Order, b.said.Order))
+		})
+		for _, it := range items[share:] {
+			if it.coolUntil.IsZero() {
+				r.lost[it.said.Source]++
+			}
+			r.remove(identity{it.said.Source, it.said.Key})
+		}
+	}
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	default:
+		return -1
 	}
 }
 
@@ -399,17 +487,17 @@ func (r *Registry) ForSubject(plugin, connection, addressKey string) []*Record {
 	return out
 }
 
-// Subscribe calls changed with the revision after every change. The function it returns ends the calls; one that runs
-// goes on.
+// Subscribe calls changed with the latest revision after changes of the list, one call at a time and in order. The
+// function it returns ends the calls; one that runs goes on.
 func (r *Registry) Subscribe(changed func(revision uint64)) func() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id := r.next
-	r.next++
-	r.subscribers[id] = changed
+	s := &subscriber{changed: changed, after: r.revision, stopped: atomic.Bool{}}
+	r.subscribers = append(r.subscribers, s)
 	return func() {
+		s.stopped.Store(true)
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		delete(r.subscribers, id)
+		r.subscribers = slices.DeleteFunc(r.subscribers, func(other *subscriber) bool { return other == s })
 	}
 }

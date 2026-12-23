@@ -9,7 +9,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -249,11 +248,11 @@ func TestTheLeastSevereGoWhereThereIsNoRoom(t *testing.T) {
 	snapshot := r.Snapshot()
 	require.Len(t, snapshot.Records, maxRecords)
 	assert.Equal(t, "f", snapshot.Records[0].Key)
-	// One error and the warning had no room: the warning is the least severe, then the last error.
-	assert.Equal(t, map[Source]int{alerts: 1, checks: 1}, snapshot.Lost)
+	// Each producer keeps its share: the one that filled the list loses, and of it the last in the order.
+	assert.Equal(t, map[Source]int{checks: 2}, snapshot.Lost)
 
 	r.Publish(alerts, nil, []string{"f"})
-	assert.Equal(t, map[Source]int{checks: 1}, r.Snapshot().Lost, "what a source lost is of what it last published")
+	assert.Equal(t, map[Source]int{checks: 2}, r.Snapshot().Lost, "what a source lost is of what it last published")
 }
 
 func TestARecordIsBounded(t *testing.T) {
@@ -270,11 +269,11 @@ func TestARecordIsBounded(t *testing.T) {
 	assert.LessOrEqual(t, len(held.Title), 768)
 	assert.True(t, strings.HasSuffix(held.Title, "\u00e9"), "no rune is cut in half")
 	assert.LessOrEqual(t, len(held.Labels), 8)
-	size := int(unsafe.Sizeof(*held)) + len(held.Key) + len(held.Title) + len(held.Label)
+	size := len(held.Key) + len(held.Title) + len(held.Label)
 	for name, value := range held.Labels {
 		size += len(name) + len(value)
 	}
-	assert.Less(t, size, 2*1024+maxKeyBytes)
+	assert.LessOrEqual(t, size, maxRecordBytes)
 	assert.Equal(t, map[Source]int{checks: 2}, r.Snapshot().Lost)
 
 	labels := maps.Clone(held.Labels)

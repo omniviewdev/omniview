@@ -13,10 +13,11 @@ import (
 // severity scale and resource values of the SDK, and the collation of golang.org/x/text.
 func TestImportBoundary(t *testing.T) {
 	allowed := map[string]bool{
-		"github.com/omniviewdev/plugin-sdk/pkg/severity":    true,
-		"github.com/omniviewdev/plugin-sdk/pkg/resource/v2": true,
-		"golang.org/x/text/collate":                         true,
-		"golang.org/x/text/language":                        true,
+		"github.com/omniviewdev/plugin-sdk/pkg/severity":       true,
+		"github.com/omniviewdev/plugin-sdk/pkg/resource/v2":    true,
+		"golang.org/x/text/collate":                            true,
+		"golang.org/x/text/language":                           true,
+		"github.com/omniviewdev/omniview/backend/pkg/textfold": true,
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) == 0 {
