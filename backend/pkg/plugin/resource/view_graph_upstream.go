@@ -37,9 +37,16 @@ type graphWatch struct {
 	token, cursor string
 	extra         []graphquery.WatchConnection
 	untap         func()
+	// standby is set for the watch of a connection that stands for the watch of a resource the history does not hold. It tells of no resource: a nudge of it says to ask for the resource again.
+	standby bool
 }
 
-func noWatch() graphWatch { return graphWatch{token: "", cursor: "", extra: nil, untap: nil} }
+// follows says that the watch follows what the read asks for.
+func (w graphWatch) follows() bool { return w.token != "" && !w.standby }
+
+func noWatch() graphWatch {
+	return graphWatch{token: "", cursor: "", extra: nil, untap: nil, standby: false}
+}
 
 // noObservation is what the hub has said of nothing yet.
 func noObservation() viewdata.GraphObservation {
@@ -180,6 +187,8 @@ type graphUpstream struct {
 	// unwatched says that no watch is to be taken until a reader asks again: the hub refused it, or let go of it to make room for another of the window's. The read is made all the same, and
 	// says that it is not followed.
 	unwatched bool
+	// retry says that the connection the standby watch follows has moved, so the resource is to be asked for again.
+	retry bool
 	// current is the read that is made: the binding's own, or the one with the smaller page that an answer too large for a window was cut to, until a reader asks again.
 	current graphRead
 	// refreshedAt is when a reader last asked for a read.
@@ -204,7 +213,7 @@ func newGraphUpstream(
 	ctx, cancel := context.WithCancel(context.WithoutCancel(reader))
 	u := &graphUpstream{
 		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, targets: read.targets(), feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
-		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, asked: false, redeliver: false, heard: 0, stateNudged: false, states: nil, unwatched: false, current: read,
+		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, asked: false, redeliver: false, heard: 0, stateNudged: false, states: nil, unwatched: false, retry: false, current: read,
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "", reason: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
@@ -344,6 +353,9 @@ func (u *graphUpstream) nudged(n graphquery.Nudge) {
 		u.wake()
 		return
 	}
+	u.mu.Lock()
+	u.retry = u.retry || u.watch.standby && n.Token == u.watch.token && (n.Data || n.Recording)
+	u.mu.Unlock()
 	if (n.Recording || n.Record) && u.countsState() {
 		u.mu.Lock()
 		u.stateNudged = true
@@ -500,7 +512,7 @@ func (u *graphUpstream) step() {
 		return
 	}
 	u.mu.Lock()
-	first, followed := u.pic.answer == nil || u.needFirst, u.watch.token != ""
+	first, followed := u.pic.answer == nil || u.needFirst, u.watch.follows()
 	u.mu.Unlock()
 	switch {
 	case first:
@@ -590,13 +602,26 @@ func pin(answer *graphAnswer, walk *walkSignal, held graphDisclosures) {
 // reason not to read: the read is made, and says that it is not followed.
 func (u *graphUpstream) ensureWatch() {
 	u.mu.Lock()
+	stood := noWatch()
+	if u.watch.standby && u.retry {
+		stood, u.watch, u.retry = u.watch, noWatch(), false
+		u.needFirst = u.needFirst || u.feed
+	}
 	// Of a plugin page's bindings only those that depend on what the host records are followed. The others are snapshots, read again when a reader asks (`refresh`).
 	skip, extra := u.closed || u.fixed || u.unwatched || u.binding.Plugin != "" && !graphPageFollows(u.read) || u.watch.token != "", slices.Clone(u.watch.extra)
 	u.mu.Unlock()
+	u.release(stood)
 	if skip {
 		return
 	}
-	watch, err := u.takeWatch(extra)
+	watch, err := u.takeWatch(u.read.follow(extra), extra)
+	// What a page asks of is not recorded under that incarnation, yet or any more: the connection is followed in its place until it says that something changed.
+	if graphErrorCode(err) == errorCodeNotFound && u.binding.Plugin != "" {
+		if standby, ok := standbyOf(u.read); ok {
+			watch, err = u.takeWatch(standby, nil)
+			watch.standby = err == nil
+		}
+	}
 	u.mu.Lock()
 	if u.closed || u.ctx.Err() != nil {
 		u.mu.Unlock()
@@ -614,11 +639,20 @@ func (u *graphUpstream) ensureWatch() {
 	u.mu.Unlock()
 }
 
+// standbyOf is the watch of the connection of the one resource a read names, and false for a read that names none.
+func standbyOf(read graphRead) (graphquery.WatchRequest, bool) {
+	targets := read.targets()
+	if len(targets) != 1 || targets[0].Reference == nil {
+		var none graphquery.WatchRequest
+		return none, false
+	}
+	return watchConnections(targets[0].PluginID, targets[0].Route.Connection, nil, nil, false), true
+}
+
 // takeWatch asks the hub for the watch of the read, admitted as a window's own watch is: the connections and the resource it names, then a place and a slot of the window. Its nudges are told
 // to the upstream and to no window.
-func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatch, error) {
+func (u *graphUpstream) takeWatch(request graphquery.WatchRequest, extra []graphquery.WatchConnection) (graphWatch, error) {
 	q := u.arm.queries
-	request := u.read.follow(extra)
 	if u.binding.Plugin != "" && request.Changes != nil {
 		request.Changes.Recorded = true
 	}
@@ -652,7 +686,7 @@ func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatc
 	if err != nil {
 		return noWatch(), err
 	}
-	return graphWatch{token: watched.Token, cursor: watched.Cursor, extra: slices.Clone(extra), untap: u.arm.tap(u.owner, watched.Token, u.nudged)}, nil
+	return graphWatch{token: watched.Token, cursor: watched.Cursor, extra: slices.Clone(extra), untap: u.arm.tap(u.owner, watched.Token, u.nudged), standby: false}, nil
 }
 
 // release lets the hub go of a watch, and stops the routing of its nudges. It is told on a context of the window that has not ended, since the upstream's own may have.
@@ -682,7 +716,7 @@ func (u *graphUpstream) walk(read changesRead, stubs bool, use func(*graphquery.
 		return nil
 	}
 	u.mu.Lock()
-	followed := !u.closed && u.watch.token != ""
+	followed := !u.closed && u.watch.follows()
 	u.mu.Unlock()
 	if !followed {
 		return nil
@@ -742,13 +776,13 @@ func (u *graphUpstream) followLinks(linked []graphquery.WatchConnection) {
 		return a.PluginID == b.PluginID && a.Connection == b.Connection
 	})
 	text := graphConnectionsText(linked)
-	if u.closed || u.watch.token == "" || same || u.shed == text {
+	if u.closed || !u.watch.follows() || same || u.shed == text {
 		u.mu.Unlock()
 		return
 	}
 	old := u.watch
 	u.mu.Unlock()
-	watch, err := u.takeWatch(linked)
+	watch, err := u.takeWatch(u.read.follow(linked), linked)
 	if err != nil {
 		u.mu.Lock()
 		u.shed = text
@@ -778,7 +812,7 @@ func graphConnectionsText(connections []graphquery.WatchConnection) string {
 // that it is over the limit. The page that fitted is the one that is read until a reader asks again.
 func (u *graphUpstream) readHub() (graphEncoded, error) {
 	u.mu.Lock()
-	read, unwatched := u.current, u.watch.token == ""
+	read, unwatched := u.current, !u.watch.follows()
 	u.mu.Unlock()
 	// Bind freshness to this read, not to the request or to the window's right to see stubs.
 	// An unfollowed answer must omit badges before sizing and comparing pages.
@@ -1063,7 +1097,7 @@ func (u *graphUpstream) fail(err error) {
 func (u *graphUpstream) observationLocked() viewdata.GraphObservation {
 	marks := u.first.merged(u.since)
 	var o viewdata.GraphObservation
-	o.Answered, o.Followed, o.Unavailable = u.answered, u.watch.token != "", u.unavailable
+	o.Answered, o.Followed, o.Unavailable = u.answered, u.watch.follows(), u.unavailable
 	o.Coverage, o.Truncation, o.Settled, o.ReadAt = marks.coverage, marks.truncation, marks.settled, u.readAt
 	o.Code, o.Reason = u.code, u.reason
 	return o

@@ -297,3 +297,37 @@ func TestAPagesFeedIsWokenByARunOnANeighbour(t *testing.T) {
 		assert.Equal(t, before+1, told(), "a run on the neighbour %s %s does", neighbour.Address.Type, neighbour.Address.ID)
 	})
 }
+
+// A page asks of a resource by the incarnation it was just drawn with, which the history may not have taken yet: the read finds nothing and the hub takes no watch of it. The feed is read again when the
+// history of the connection says something changed, so it does not stay "not found" until the person asks.
+func TestAPagesFeedOfAResourceTheHistoryHasNotTakenYetIsReadWhenItDoes(t *testing.T) {
+	for _, read := range []string{"changes", "history"} {
+		t.Run(read, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				host := newHostWindowRealm()
+				rig := newGraphArmRigOver(t, &host)
+				own := rig.hostReader(host)
+				target := rig.podTarget("busy")
+				reference, incarnation := *target.Reference, "uid-new"
+				reference.Incarnation = &incarnation
+				target.Reference = &reference
+				opened := rig.open(own, asPage(graphBindingText(read, map[string]any{"target": target}), "p1"))
+				rig.settle()
+				require.Equal(t, viewdata.PhaseNotFound, lastTold(own, opened).State.Phase)
+
+				rig.replacePod("busy", rig.busy, "pod-busy", incarnation)
+				rig.settle()
+				rig.settle()
+
+				var state viewdata.DataState
+				for _, told := range own.window.told(opened.ViewID) {
+					if told.State != nil {
+						state = *told.State
+					}
+				}
+				assert.Equal(t, viewdata.PhaseReady, state.Phase)
+				assert.Equal(t, viewdata.FreshnessLive, state.Freshness, "and is followed from there")
+			})
+		})
+	}
+}
