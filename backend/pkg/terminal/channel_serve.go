@@ -850,10 +850,17 @@ func (sd *sender) step() bool {
 		return false
 	case c.closeRefused.Swap(false):
 		return c.ch.Send([]byte{frameCloseRefused}) == nil
-	case c.displaced.Load():
+	}
+	// The count first, and then whether the stream still holds the terminal. The stream that takes it displaces this one before any
+	// input of its own is admitted: a count that holds such input is read by a sender that then sees it was displaced.
+	n := c.writer.applied.Load()
+	if sd.m.onAppliedLook != nil {
+		sd.m.onAppliedLook()
+	}
+	if c.displaced.Load() {
 		return sd.watch()
 	}
-	if n := c.writer.applied.Load(); n > sd.reported {
+	if n > sd.reported {
 		// At most one frame for the writes that returned since the last: a page that takes frames slowly is told once, with the total.
 		sd.reported = n
 		return c.ch.Send(appliedFrame(n)) == nil
