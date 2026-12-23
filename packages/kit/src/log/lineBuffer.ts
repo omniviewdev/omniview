@@ -16,6 +16,8 @@ const charsOf = (entry: LogEntry): number => (entry.kind === 'line' ? entry.text
 export class LineBuffer {
   private readonly maxChars: number;
   private chars = 0;
+  /** Whether the bound of characters is what last pushed entries out. */
+  private byChars = false;
   private cap: number;
   private slots: Array<LogEntry | undefined>;
   /** The index of the oldest entry in `slots`. */
@@ -71,6 +73,11 @@ export class LineBuffer {
     return this.goneLines;
   }
 
+  /** The bound of characters where it is what last pushed entries out, and undefined where the capacity was, or nothing was. */
+  get actingCharBound(): number | undefined {
+    return this.byChars ? this.maxChars : undefined;
+  }
+
   /** Appends the next entry. When the ring is full the oldest entry is overwritten and given back, so the caller can trim what refers to it. */
   push(entry: LogEntry): LogEntry | undefined {
     if (entry.n !== this.upcoming) {
@@ -93,6 +100,7 @@ export class LineBuffer {
     this.slots[this.head] = entry;
     this.head = (this.head + 1) % this.cap;
     this.lose(old);
+    this.byChars = false;
     return old;
   }
 
@@ -112,6 +120,7 @@ export class LineBuffer {
       this.lose(old);
     }
 
+    this.byChars = true;
     return lost;
   }
 
@@ -134,6 +143,10 @@ export class LineBuffer {
       const old = this.at(index);
       lost.push(old);
       this.lose(old);
+    }
+
+    if (lost.length > 0) {
+      this.byChars = false;
     }
 
     const slots = new Array<LogEntry | undefined>(capacity);
@@ -159,6 +172,7 @@ export class LineBuffer {
     this.goneLines = 0;
     this.markers = 0;
     this.chars = 0;
+    this.byChars = false;
   }
 
   /** The entry `index` places after the oldest. The index must be inside the buffer. */

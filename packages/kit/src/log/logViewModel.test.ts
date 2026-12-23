@@ -309,7 +309,32 @@ describe('the characters a view holds', () => {
     frames.settle();
     model.settle();
 
-    expect(model.getStats()).toMatchObject({ total: 8, dropped: 1 });
+    expect(model.getStats()).toMatchObject({ total: 8, dropped: 1, charBound: 32 * 1024 * 1024 });
+  });
+
+  const mebi = 'x'.repeat(1024 * 1024);
+
+  it('keeps a reader who scrolled back on the line they read while the cap takes the oldest', () => {
+    const { frames, feed, model } = setup();
+    feed.push(Array.from({ length: 32 }, () => mebi));
+    frames.settle();
+    model.followOff();
+    model.onScroll(24 * 6);
+    feed.push(Array.from({ length: 5 }, () => mebi));
+    frames.settle();
+
+    expect(model.getSnapshot()).toMatchObject({ following: false, count: 32, scroll: { top: 24 } });
+  });
+
+  it('counts its characters anew after a clear', () => {
+    const { frames, feed, model } = setup();
+    feed.push(Array.from({ length: 33 }, () => mebi));
+    frames.settle();
+    model.clear();
+    feed.push(Array.from({ length: 32 }, () => mebi));
+    frames.settle();
+
+    expect(model.getStats()).toMatchObject({ total: 32, dropped: 0, charBound: undefined });
   });
 });
 

@@ -190,6 +190,8 @@ export type StatsSnapshot = {
   readonly unread: number;
   /** The most lines the view keeps, for the note that says what `dropped` is made of. */
   readonly capacity: number;
+  /** The most characters of line text the view holds, where that bound and not `capacity` is what last pushed lines out; for the same note. */
+  readonly charBound: number | undefined;
 };
 
 /** A move of the active line: by rows, by a page, or to an end. */
@@ -284,7 +286,8 @@ function sameStats(a: StatsSnapshot, b: StatsSnapshot): boolean {
     a.unseen === b.unseen &&
     a.dropped === b.dropped &&
     a.unread === b.unread &&
-    a.capacity === b.capacity
+    a.capacity === b.capacity &&
+    a.charBound === b.charBound
   );
 }
 
@@ -2137,6 +2140,7 @@ export class LogViewModel {
       dropped: this.buffer.evictedLines + this.unread,
       unread: this.unread,
       capacity: this.buffer.capacity,
+      charBound: this.buffer.actingCharBound,
     };
   }
 
