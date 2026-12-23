@@ -16,7 +16,7 @@ import (
 // wire.ts), refused at the same place. What a condition tests of a fact or a link is the window's to decide.
 
 // placementsOf are the placements the point that a binding names may have: the one that the host or the manifest says,
-// and else any of the kind of the offer.
+// and else any of the kind of the offer that a point of a plugin can have.
 func placementsOf(target, kind string, points map[string]string) []Entry {
 	if entry, ok := LookupHostPoint(target); ok {
 		return []Entry{entry}
@@ -24,34 +24,31 @@ func placementsOf(target, kind string, points map[string]string) []Entry {
 	if entry, ok := Lookup(points[target]); ok {
 		return []Entry{entry}
 	}
-	return slices.DeleteFunc(All(), func(e Entry) bool { return e.Kind != kind })
+	return slices.DeleteFunc(All(), func(e Entry) bool { return e.Kind != kind || e.HostPoint != nil })
 }
 
-// What an outlet needs to be tested, as a refusal says it.
-const (
-	ofResource   = "resource"
-	ofConnection = "connection"
-)
-
-// checkConditions applies the rules of the tests of a binding of the offer that name names, at one of placements.
-func checkConditions(name string, placements []Entry, when []extmanifest.Comparison) error {
+// checkConditions applies the rules of the tests of a binding of the offer that name names, at the point target, whose
+// placement is one of placements. `type` and `label` are of the resource an outlet is at, which only a point of the host
+// that the catalogue says names one can tell: it is asked of the point, also where nobody knows its placement. `serves`
+// is of the connection an outlet is read in, which its placement says.
+func checkConditions(name, target string, placements []Entry, when []extmanifest.Comparison) error {
+	point, _ := LookupHostPoint(target)
 	seen := make(map[string]bool, len(when))
 	for i := range when {
 		test := &when[i]
 		where := "condition " + strconv.Itoa(i+1) + " of " + name
 		var once string
-		var has func(Entry) bool
-		var needs string
+		var ofResource bool
 		var err error
 		switch {
 		case test.Type != nil:
-			once, has, needs = "type", atResource, ofResource
+			once, ofResource = "type", true
 			err = checkSelectors(where, once, test, test.Type)
 		case test.Serves != nil:
-			once, has, needs = "serves", inConnection, ofConnection
+			once = "serves"
 			err = checkSelectors(where, once, test, test.Serves)
 		case test.Label != nil:
-			once, has, needs = "label:"+*test.Label, atResource, ofResource
+			once, ofResource = "label:"+*test.Label, true
 			err = checkLabel(where, test)
 		case test.Linked != nil && isHostType(*test.Linked):
 			return refuse(where, "a type of the plugin")
@@ -66,15 +63,15 @@ func checkConditions(name string, placements []Entry, when []extmanifest.Compari
 		}
 		seen[once] = true
 		// A test that can never hold is a mistake of the author.
-		if len(placements) > 0 && !slices.ContainsFunc(placements, has) {
-			return refuse(where, "a point with a "+needs+", not a "+placements[0].Placement)
+		if ofResource && point.Names == "" {
+			return refuse(where, "a point of the host that names a resource")
+		}
+		if test.Serves != nil && len(placements) > 0 && !slices.ContainsFunc(placements, func(e Entry) bool { return e.Connection }) {
+			return refuse(where, "a point with a connection, not a "+placements[0].Placement)
 		}
 	}
 	return nil
 }
-
-func atResource(e Entry) bool   { return e.Names != "" }
-func inConnection(e Entry) bool { return e.Connection }
 
 // alone says that a test of the outlet tests no fact and no link besides.
 func alone(test *extmanifest.Comparison) bool {

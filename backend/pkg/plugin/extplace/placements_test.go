@@ -121,6 +121,11 @@ func requireHostMembers(t *testing.T, want documentEntry, got Entry) {
 	require.Equal(t, HostPoint{ID: want.HostPoint.ID, Protocol: want.HostPoint.Protocol}, *got.HostPoint, want.Placement)
 	require.Equal(t, want.Facts, got.Facts, want.Placement)
 	require.Equal(t, want.Optional, got.Optional, want.Placement)
+	// Only an item and a cell answer a result.
+	if want.Result == nil {
+		require.Nil(t, got.Result, want.Placement)
+		return
+	}
 	require.NotNil(t, got.Result, want.Placement)
 	require.Equal(t, want.Result.Name, got.Result.Name, want.Placement)
 	require.Len(t, got.Result.Members, len(want.Result.Members), want.Placement)

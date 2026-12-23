@@ -118,6 +118,48 @@ export const PLACEMENTS = Object.freeze({
     orderable: false,
     hideable: false,
   } as const),
+  'resource-tab': Object.freeze({
+    placement: 'resource-tab',
+    kind: 'view',
+    hostPoint: Object.freeze({ id: 'resource-tab', protocol: 'host/resource-tab@1' } as const),
+    facts: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' } as const),
+    optional: Object.freeze(['resourceType', 'resourceKey', 'provider', 'type', 'id', 'name', 'scope', 'version'] as const),
+    actions: Object.freeze([] as const),
+    linked: true,
+    scoped: true,
+    caps: Object.freeze({ surface: 4, contributor: 3, edgeWindow: 32 } as const),
+    load: 'visible',
+    orderable: true,
+    hideable: true,
+  } as const),
+  'resource-item': Object.freeze({
+    placement: 'resource-item',
+    kind: 'menu',
+    hostPoint: Object.freeze({ id: 'resource-item', protocol: 'host/resource-item@1' } as const),
+    facts: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' } as const),
+    optional: Object.freeze(['resourceType', 'resourceKey', 'provider', 'type', 'id', 'name', 'scope', 'version'] as const),
+    actions: Object.freeze(['info', 'openView', 'openLinked', 'command', 'action'] as const),
+    linked: false,
+    scoped: true,
+    caps: Object.freeze({ surface: 12, contributor: 3, edgeWindow: 32 } as const),
+    load: 'chosen',
+    orderable: false,
+    hideable: false,
+  } as const),
+  'resource-section': Object.freeze({
+    placement: 'resource-section',
+    kind: 'section',
+    hostPoint: Object.freeze({ id: 'resource-section', protocol: 'host/resource-section@1' } as const),
+    facts: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' } as const),
+    optional: Object.freeze(['resourceType', 'resourceKey', 'provider', 'type', 'id', 'name', 'scope', 'version'] as const),
+    actions: Object.freeze([] as const),
+    linked: true,
+    scoped: true,
+    caps: Object.freeze({ surface: 6, contributor: 2, edgeWindow: 32 } as const),
+    load: 'visible',
+    orderable: false,
+    hideable: false,
+  } as const),
 } as const);
 
 /** The id of a placement. */
@@ -139,9 +181,9 @@ export function placementTakes(placement: Placement, action: ActionKind): boolea
 
 /** The placements of each kind, in the order of the catalogue. */
 export const PLACEMENTS_BY_KIND = Object.freeze({
-  section: Object.freeze(['overview-section'] as const),
-  menu: Object.freeze(['context-menu'] as const),
-  view: Object.freeze(['detail-tab', 'sidebar', 'settings-editor', 'settings-page'] as const),
+  section: Object.freeze(['overview-section', 'resource-section'] as const),
+  menu: Object.freeze(['context-menu', 'resource-item'] as const),
+  view: Object.freeze(['detail-tab', 'sidebar', 'settings-editor', 'settings-page', 'resource-tab'] as const),
   item: Object.freeze(['status-bar', 'top-bar'] as const),
 });
 
@@ -157,7 +199,7 @@ export const OWNER_KINDS = Object.freeze(['section', 'menu', 'view'] as const);
 export const HOST_OWNER = 'host';
 
 /** The generation of the host's own source: names this build of the catalogue, and is fixed for as long as the window runs. */
-export const HOST_GENERATION = 'bc2b3e2489fd2568';
+export const HOST_GENERATION = 'b7a9926df15406f1';
 
 /** The owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one. */
 export const RESERVED_OWNERS = Object.freeze(['host', 'visuals', 'navigation'] as const);
@@ -186,6 +228,27 @@ export const PUBLISHED_PROTOCOLS = Object.freeze({
     fields: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' } as const),
     optional: Object.freeze(['plugin', 'connection', 'resourceType', 'resourceKey'] as const),
   } as const),
+  'host/resource-tab@1': Object.freeze({
+    id: 'host/resource-tab@1',
+    published: true,
+    kind: 'view',
+    fields: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' } as const),
+    optional: Object.freeze(['resourceType', 'resourceKey', 'provider', 'type', 'id', 'name', 'scope', 'version'] as const),
+  } as const),
+  'host/resource-item@1': Object.freeze({
+    id: 'host/resource-item@1',
+    published: true,
+    kind: 'menu',
+    fields: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' } as const),
+    optional: Object.freeze(['resourceType', 'resourceKey', 'provider', 'type', 'id', 'name', 'scope', 'version'] as const),
+  } as const),
+  'host/resource-section@1': Object.freeze({
+    id: 'host/resource-section@1',
+    published: true,
+    kind: 'section',
+    fields: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' } as const),
+    optional: Object.freeze(['resourceType', 'resourceKey', 'provider', 'type', 'id', 'name', 'scope', 'version'] as const),
+  } as const),
 } as const);
 
 /** A protocol the host publishes. */
@@ -200,6 +263,9 @@ export function publishedProtocol(id: string): PublishedProtocol | undefined {
 export const HOST_POINTS = Object.freeze({
   statusBar: Object.freeze({ owner: 'host', id: 'status-bar', label: 'Status bar', protocol: PUBLISHED_PROTOCOLS['host/status-item@1'], placement: 'status-bar' } as const),
   topBar: Object.freeze({ owner: 'host', id: 'top-bar', label: 'Top bar', protocol: PUBLISHED_PROTOCOLS['host/top-item@1'], placement: 'top-bar' } as const),
+  resourceTab: Object.freeze({ owner: 'host', id: 'resource-tab', label: 'Resource tab', protocol: PUBLISHED_PROTOCOLS['host/resource-tab@1'], placement: 'resource-tab' } as const),
+  resourceItem: Object.freeze({ owner: 'host', id: 'resource-item', label: 'Resource item', protocol: PUBLISHED_PROTOCOLS['host/resource-item@1'], placement: 'resource-item' } as const),
+  resourceSection: Object.freeze({ owner: 'host', id: 'resource-section', label: 'Resource section', protocol: PUBLISHED_PROTOCOLS['host/resource-section@1'], placement: 'resource-section' } as const),
 } as const);
 
 /** A point the host declares. */
@@ -238,4 +304,5 @@ export type TopItemV1 = {
 };
 
 /** What an offer answers, by the protocol it is built to. */
-export type ResultOf<P extends PublishedProtocol> = { 'host/status-item@1': ItemV1; 'host/top-item@1': TopItemV1 }[P['id']];
+type Results = { 'host/status-item@1': ItemV1; 'host/top-item@1': TopItemV1 };
+export type ResultOf<P extends PublishedProtocol> = P['id'] extends keyof Results ? Results[P['id']] : never;
