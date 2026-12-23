@@ -1,4 +1,4 @@
-import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, type LinkHandler } from '@omniviewdev/kit';
+import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
@@ -97,36 +97,29 @@ function LiveBody({ authority, demand, onCommit, body }: { readonly authority: E
 }
 
 function Loading({ visit, onTimeout, onShown }: { readonly visit: Visit; readonly onTimeout?: (token: ExtensionDemand) => void; readonly onShown?: (token: ExtensionDemand) => void }) {
-  const [message, setMessage] = useState('');
+  const { demand } = visit;
+  // The native role read and the first suspended render share one deadline. A later suspension is a new local wait.
+  const [elapsed] = useState(() => (visit.committed ? 0 : performance.now() - visit.started));
+  const announced = usePendingVisible(true, { delayMs: Math.max(0, PENDING_DELAY_MS - elapsed) });
+  const slow = usePendingVisible(true, { delayMs: Math.max(0, SLOW_PENDING_MS - elapsed) });
   // The wait that stands for a Body that suspended is the first commit of that Body: its render ended there.
   useLayoutEffect(() => {
-    onShown?.(visit.demand);
-  }, [visit, onShown]);
+    onShown?.(demand);
+  }, [demand, onShown]);
   useEffect(() => {
-    const { demand } = visit;
-    // The native role read and the first suspended render share one deadline. A later suspension is a new local wait.
-    const elapsed = visit.committed ? 0 : performance.now() - visit.started;
-    const announce = setTimeout(() => {
-      if (!demand.signal.aborted) {
-        setMessage('Loading view…');
-      }
-    }, Math.max(0, PENDING_DELAY_MS - elapsed));
-    const slow = setTimeout(() => {
-      if (!demand.signal.aborted) {
-        setMessage('Still loading view…');
-      }
-    }, Math.max(0, SLOW_PENDING_MS - elapsed));
-    const expire = onTimeout && setTimeout(() => {
+    if (onTimeout === undefined) {
+      return undefined;
+    }
+
+    const expire = setTimeout(() => {
       onTimeout(demand);
     }, Math.max(0, EXTENSION_DEADLINE_MS - elapsed));
     return () => {
-      clearTimeout(announce);
-      clearTimeout(slow);
       clearTimeout(expire);
     };
-  }, [visit, onTimeout]);
+  }, [demand, elapsed, onTimeout]);
   // Keep the live announcement outside the busy group: assistive technology may defer messages inside a busy subtree.
-  return <><div role="group" aria-label="View content" aria-busy="true" /><span role="status">{message}</span></>;
+  return <><div role="group" aria-label="View content" aria-busy="true" /><span role="status">{slow ? 'Still loading view…' : announced ? 'Loading view…' : ''}</span></>;
 }
 
 const subscribeNone = () => () => undefined;
@@ -222,7 +215,7 @@ export class ExtensionView extends Component<Props, State> {
                 : <Body input={live.demand.input} />} />
             </Suspense>
           </PlacementBoundary>
-        ) : live ? <Loading visit={live} /> : unavailable}
+        ) : live ? <Loading key={live.demand.generation} visit={live} /> : unavailable}
       </section>
     );
   }

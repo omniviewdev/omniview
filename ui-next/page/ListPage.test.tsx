@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { PENDING_DELAY_MS, PENDING_FADE_MS } from '@omniviewdev/kit';
 import userEvent from '@testing-library/user-event';
 import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -275,6 +276,42 @@ describe('ListPage: the states of the body', () => {
     const strip = screen.getByRole('group', { name: 'Item state' });
     expect(within(strip).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['All', 'Running', 'Failed', 'Done']);
     expect(footer(container)).toBe('0 Items loaded');
+  });
+
+  it('draws the rows of a load that ends with the pending delay, or before it, at once', () => {
+    vi.useFakeTimers();
+    const { rerender } = render(page({ rows: [], state: { kind: 'loading' }, complete: false }));
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    rerender(page());
+    expect(screen.queryByRole('status', { name: 'Loading Items' })).toBeNull();
+    expect(screen.getByText('alpha-one')).toBeInTheDocument();
+  });
+
+  it('keeps a skeleton that has begun to show for its fade, and then draws the rows; one that is there already goes as the rows come', () => {
+    vi.useFakeTimers();
+    const pass = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+
+    const { rerender } = render(page({ rows: [], state: { kind: 'loading' }, complete: false }));
+    pass(PENDING_DELAY_MS + 20);
+    rerender(page());
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByText('alpha-one')).toBeNull();
+    pass(PENDING_FADE_MS - 21);
+    expect(screen.queryByText('alpha-one')).toBeNull();
+    pass(1);
+    expect(screen.queryByRole('status', { name: 'Loading Items' })).toBeNull();
+    expect(screen.getByText('alpha-one')).toBeInTheDocument();
+
+    rerender(page({ rows: [], state: { kind: 'loading' }, complete: false }));
+    pass(PENDING_DELAY_MS + PENDING_FADE_MS);
+    rerender(page());
+    expect(screen.getByText('alpha-one')).toBeInTheDocument();
   });
 
   it('says "No Items" for a whole set that is empty', () => {

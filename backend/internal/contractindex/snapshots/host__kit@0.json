@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:d1073813524c050c435a8a84162d64b366049a896b05c912db8c83cd4ec4c188",
+  "digest": "sha256:4684d532cbe5a983fb26c56c9f4a6ab476a54c9cd543240b2b13d33550b41161",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1888,6 +1888,10 @@
     {
       "key": "export:PENDING_DELAY_MS",
       "since": 0
+    },
+    {
+      "key": "export:PENDING_FADE_MS",
+      "since": 1
     },
     {
       "key": "export:PENDING_MIN_VISIBLE_MS",

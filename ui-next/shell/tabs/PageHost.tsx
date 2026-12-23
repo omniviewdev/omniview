@@ -224,7 +224,7 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
     }
   }, [release]);
   return (
-    <div ref={entry} className={styles.layer} data-page-layer={layer} data-layout={layout} inert={staged} aria-hidden={staged ? true : undefined}>
+    <div ref={entry} className={styles.layer} data-page-layer={layer} data-layout={layout} inert={layer !== 'shown'} aria-hidden={staged ? true : undefined}>
       {/* `/` reaches only the shown layer (`shownLayer`), so a held or staged page draws no hint. */}
       <SearchShortcutProvider keys={layer === 'shown' ? searchKeys : undefined} root={entry}>
         <DrawnPageContext value={drawn}>

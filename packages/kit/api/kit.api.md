@@ -3851,6 +3851,9 @@ export function Pending(input: PendingProps): JSX.Element;
 export const PENDING_DELAY_MS = 250;
 
 // @public
+export const PENDING_FADE_MS = 150;
+
+// @public
 export const PENDING_MIN_VISIBLE_MS = 300;
 
 // @public (undocumented)

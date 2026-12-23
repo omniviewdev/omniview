@@ -920,7 +920,7 @@ describe('the Graph page, while it updates', () => {
     expect(legend(), 'the Legend is the one that was opened').toBe(opened);
   });
 
-  it('draws no mark that the graph is updated for a refresh that is over before it has lasted 400 ms, and draws it once, for at least 600 ms, for one that lasts longer', async () => {
+  it('draws no mark that the graph is updated for a refresh that is over before it has lasted 250 ms, and draws it once, for at least 600 ms, for one that lasts longer', async () => {
     const made = await explored(paramsOf(REQUEST), around(range(0, 6)));
     let appeared = 0;
     const observer = new MutationObserver((records) => {
@@ -935,9 +935,9 @@ describe('the Graph page, while it updates', () => {
     observer.observe(made.container, { childList: true, subtree: true });
     const mark = () => made.container.querySelector('[aria-label="Updating"]');
 
-    // Quick: answered after 300 ms.
+    // Quick: answered after 200 ms.
     await tells(made);
-    await pass(300);
+    await pass(200);
     await act(async () => {
       made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 8)), settled: instant(2_000) });
       await settle();
@@ -946,10 +946,10 @@ describe('the Graph page, while it updates', () => {
     expect(appeared, 'a quick refresh draws nothing').toBe(0);
     expect(mark()).toBeNull();
 
-    // Slow: answered after 450 ms.
+    // Slow: answered after 300 ms.
     await tells(made);
-    await pass(450);
-    expect(mark(), 'drawn once it has lasted 400 ms').not.toBeNull();
+    await pass(300);
+    expect(mark(), 'drawn once it has lasted 250 ms').not.toBeNull();
     await act(async () => {
       made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 10)), settled: instant(3_000) });
       await settle();

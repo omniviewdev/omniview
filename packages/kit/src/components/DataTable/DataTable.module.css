@@ -401,40 +401,6 @@
     margin-inline-start: auto;
   }
 
-  :where(:root:not([data-ov-motion='reduced'])) .table[data-ov-loading] > tbody {
-    animation: reveal-fade 150ms ease-out 250ms both;
-  }
-
-  @keyframes reveal-fade {
-    from {
-      opacity: 0;
-      visibility: hidden;
-    }
-
-    to {
-      opacity: 1;
-      visibility: visible;
-    }
-  }
-
-  :where(:root[data-ov-motion='reduced']) .table[data-ov-loading] > tbody {
-    visibility: hidden;
-    animation: reveal-step 0s linear 250ms forwards;
-  }
-
-  @keyframes reveal-step {
-    to {
-      visibility: visible;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .table[data-ov-loading] > tbody {
-      visibility: hidden;
-      animation: reveal-step 0s linear 250ms forwards;
-    }
-  }
-
   /* Unavailable for a reason (`selection.disabledReason`): the disabled roles on the mark, as the Checkbox part paints its own, never opacity, and no hover (the hover rule above leaves it out, as the Checkbox part's does). The column keeps its width and the
      checkbox stays a Tab stop, so that nothing moves when selecting goes and comes back. */
   .check[aria-disabled='true'] {

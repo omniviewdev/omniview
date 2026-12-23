@@ -774,7 +774,8 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     go(h, id, 'beta');
 
     expect(layer('held')).toContainElement(probe('alpha'));
-    expect(layer('held')).not.toHaveAttribute('inert');
+    // The page that is left stays to be seen, and takes no press and no key: they would act on a page the person has left.
+    expect(layer('held')).toHaveAttribute('inert');
     expect(layer('held')).not.toHaveAttribute('aria-hidden');
     const staged = layer('staged');
     expect(staged).toContainElement(probe('beta'));
@@ -876,7 +877,7 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     ]);
   });
 
-  it('replaces the page that waits when the tab moves again: the one in between is never shown, and the hold keeps its first deadline, so a chain of moves never keeps the old page up longer than the hold', () => {
+  it('replaces the page that waits when the tab moves again: the one in between is never shown, and the hold has a deadline of its own for each, which is when the skeleton of the page that waits is due', () => {
     const { h, id } = hold({ beta: undefined, gamma: undefined });
     go(h, id, 'beta');
     wait(200);
@@ -887,7 +888,7 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(layer('staged')).toContainElement(probe('gamma'));
     expect(marks).toEqual(['on alpha', 'on beta', 'off beta', 'on gamma']);
 
-    wait(PAGE_HOLD_MS - 200 - 1);
+    wait(PAGE_HOLD_MS - 1);
     expect(layer('held')).toContainElement(probe('alpha'));
     wait(1);
     expect(probe('alpha')).toBeNull();
@@ -967,7 +968,7 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(marks).toEqual(['on alpha', 'off alpha', 'on alpha']);
   });
 
-  it('keeps holding when the page that waits is drawn again for its own route (a reload while it loads), and keeps the first deadline', () => {
+  it('keeps holding when the page that waits is drawn again for its own route (a reload while it loads), until its own deadline', () => {
     const { h, id } = hold({ beta: undefined });
     go(h, id, 'beta');
     wait(100);
@@ -977,7 +978,9 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
 
     expect(layer('held')).toContainElement(probe('alpha'));
     expect(layer('staged')).toContainElement(probe('beta'));
-    wait(PAGE_HOLD_MS - 100);
+    wait(PAGE_HOLD_MS - 1);
+    expect(layer('held')).toContainElement(probe('alpha'));
+    wait(1);
     expect(layer('held')).toBeNull();
     expect(layer('shown')).toContainElement(probe('beta'));
   });

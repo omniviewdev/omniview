@@ -1,4 +1,4 @@
-import { bucketMinutesFor, changeDensityOf, changeTimes, formatUnit, instantFromMillis, instantOf, isRangePresetValue, isSeverity, isStatusRole, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type GraphChip, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
+import { bucketMinutesFor, changeDensityOf, changeTimes, formatUnit, instantFromMillis, instantOf, isRangePresetValue, isSeverity, isStatusRole, justBefore, observedBandsOf, parseInstant, PENDING_DELAY_MS, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type GraphChip, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphHistoryRecording, GraphMatches, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphStatementResult, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf, type DataState, type GraphLens, type VisualReader } from '@omniviewdev/runtime/ui/v2';
 import {
@@ -106,8 +106,7 @@ import type {
 // just now, the connection changed) is not told as a failure at once: the page asks what the host records of the connection again (`doubted`), and tells the refusal only if the host says the same. A clearing is said in that answer: the page ends every read, draws nothing of the
 // history but that it is clearing, and keeps what the person typed in the finder and selected. A read about a kind the host is listing or trying again (`starting`, `interrupted`) waits for it instead of failing, and the finder asks about no kind that is not recorded.
 
-/** How long a graph is read again before the page says it is being updated, and the least time it says so once it does: a read that is quick is not announced, and the mark does not blink. */
-export const UPDATING_AFTER_MS = 400;
+/** The least time the page says that its graph is being updated once it does, which is when the read again has lasted `PENDING_DELAY_MS`: a read that is quick is not announced, and the mark does not blink. */
 export const UPDATING_LEAST_MS = 600;
 /** How long typing in the finder rests before it reads. */
 export const FIND_REST_MS = 250;
@@ -207,7 +206,7 @@ export type GraphSnapshot = {
   readonly current: boolean;
   /** The host tells the page of changes of the connection it shows: false while the host has not granted what the page follows with, has let go of it, or the page's events do not reach it. A page with nothing to follow is live. */
   readonly live: boolean;
-  /** The graph is being read again, and has been for a while: a read that is quick is not announced, and one that was announced stays for a moment (`UPDATING_AFTER_MS`, `UPDATING_LEAST_MS`). */
+  /** The graph is being read again, and has been for a while: a read that is quick is not announced, and one that was announced stays for a moment (`PENDING_DELAY_MS`, `UPDATING_LEAST_MS`). */
   readonly updating: boolean;
   /** What the page asks the host to keep it told of: the page binds each (`useGraphBinding`) and says what they answer (`hearInfo`, `hearFeed`). Nothing while the page is not attached. */
   readonly follows: Follows;
@@ -1341,7 +1340,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return key;
   };
 
-  /** Says whether the graph that is drawn is being read again. The page says so only once that has lasted `UPDATING_AFTER_MS`, and for at least `UPDATING_LEAST_MS` once it does: a read that is quick is not announced, and the mark does not blink. */
+  /** Says whether the graph that is drawn is being read again. The page says so only once that has lasted `PENDING_DELAY_MS`, and for at least `UPDATING_LEAST_MS` once it does: a read that is quick is not announced, and the mark does not blink. */
   const readingAgain = (on: boolean): void => {
     if (on === rereading) {
       return;
@@ -1352,7 +1351,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       updatingHold?.();
       updatingHold = undefined;
       if (!updating) {
-        updatingWait ??= timers.after(UPDATING_AFTER_MS, () => {
+        updatingWait ??= timers.after(PENDING_DELAY_MS, () => {
           updatingWait = undefined;
           if (rereading) {
             updating = true;

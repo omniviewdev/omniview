@@ -1,5 +1,6 @@
 import type { MouseEventHandler } from 'react';
 import type { VirtualRow } from '../../table/useVirtualRows';
+import reveal from '../../shared/reveal.module.css';
 import bars from '../../shared/placeholder.module.css';
 import styles from './DataTable.module.css';
 import { Row, type Pins } from './Row';
@@ -48,7 +49,7 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
   const below = last === undefined ? 0 : Math.max(0, totalSize - last.start - rowHeight);
   if (placeholder) {
     return (
-      <tbody aria-hidden="true">
+      <tbody className={reveal.reveal} aria-hidden="true">
         {Array.from({ length: PLACEHOLDER_ROWS }, (_, index) => (
           <tr key={index} className={styles.row} data-ov-placeholder="">
             {selection === undefined ? null : <td className={styles.cell} data-ov-kind="select" />}
