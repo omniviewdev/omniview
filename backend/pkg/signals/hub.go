@@ -49,6 +49,9 @@ type Hub struct {
 	bindings *Saved
 	saved    *Saved
 
+	// retired is told of every retirement. It may be nil.
+	retired func(plugin, connection string)
+
 	// mu is the only lock. It guards admission, dispatch, retirement and both caches. Never call a port,
 	// provider or sink under it. Published catalogs and pair results are immutable, even after eviction.
 	mu         sync.Mutex
@@ -241,9 +244,17 @@ func retires(plugin, connection string, key access.Key) bool {
 
 // retire is Retire under the lock, and returns the sessions whose sinks are to be told.
 func (h *Hub) retire(plugin, connection string, cause EndCause, writing *configOp) []*Live {
+	ended, told := h.retireHeld(plugin, connection, cause, writing)
+	if told != nil {
+		told(plugin, connection)
+	}
+	return ended
+}
+
+func (h *Hub) retireHeld(plugin, connection string, cause EndCause, writing *configOp) ([]*Live, func(string, string)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.retireLocked(plugin, connection, cause, writing)
+	return h.retireLocked(plugin, connection, cause, writing), h.retired
 }
 
 func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *configOp) []*Live {
@@ -346,4 +357,13 @@ func (h *Hub) preferencesNow() Preferences {
 		return changing.Snapshot()
 	}
 	return h.preferences
+}
+
+// OnRetired has told of every retirement that follows, as [Hub.Retire] names it, before the sessions that it ended are
+// told. It is called with no lock of the hub held and replaces what was registered before. It may be called under a
+// lock of a caller of the hub, so told must wait for none.
+func (h *Hub) OnRetired(told func(plugin, connection string)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.retired = told
 }

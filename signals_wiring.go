@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -34,7 +35,9 @@ type hostSignals struct {
 	controller plugintypes.Controller
 	// service is what a window reaches of the hub.
 	service *signalsdesktop.Service
-	log     logging.Logger
+	// checks is what the checks read their signals from.
+	checks resource.CheckSignals
+	log    logging.Logger
 	// uninstalls erases what was saved of a plugin that is uninstalled. The plugin manager is told of it.
 	uninstalls plugin.UninstallObserver
 	// close stops the hub and its diagnostics.
@@ -162,7 +165,7 @@ func signalProviders(list func() ([]string, error), pluginName func(id string) (
 
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
 func newHostSignals(
-	log logging.Logger, policy hubsignals.Policy, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
+	log logging.Logger, policy hubsignals.Policy, connected func(access.Key) bool, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
 	current func(admitted context.Context) error, emit func(topic, payload string), retired func(func(*invocation.Scope)),
 	approver hubsignals.ConfigApprover, documents signalsdesktop.Documents, names func(context.Context, string, string) (string, string, error),
 	pluginName func(id string) (string, error),
@@ -173,7 +176,10 @@ func newHostSignals(
 		// What cannot be read binds nothing and is left as it is.
 		log.Errorw(context.Background(), "the saved signal connections could not be read", "errorClass", telemetryutil.ErrorClass(err))
 	}
-	hub, err := hubsignals.New(hubsignals.Config{Providers: providers, Policy: policy, Sources: nil, Preferences: nil, Approver: approver, Saved: saved})
+	connected = hostConnected(providers.HasPlugin, connected)
+	hub, err := hubsignals.New(hubsignals.Config{
+		Providers: providers, Policy: hostReadsOpen(policy, connected), Sources: nil, Preferences: nil, Approver: approver, Saved: saved,
+	})
 	if err != nil {
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)
 	}
@@ -199,6 +205,9 @@ func newHostSignals(
 		log:        log,
 		controller: signalsprovider.Retiring(providers, hub.Retire),
 		service:    service,
+		checks: resource.CheckSignals{
+			Hub: hub, Saved: saved, Serves: providers.HasPlugin, Connected: connected, OnRetired: hub.OnRetired,
+		},
 		uninstalls: savedUninstalls{hub},
 		close: func() {
 			unregister()
@@ -208,4 +217,31 @@ func newHostSignals(
 			hub.Close()
 		},
 	}, nil
+}
+
+// hostConnected is the one rule of which connections the host may read: one that a person connected, and the one that
+// the host fixes for a built-in plugin while it serves signals, which there is nothing to connect.
+func hostConnected(serves func(pluginID string) bool, connected func(access.Key) bool) func(access.Key) bool {
+	return func(key access.Key) bool {
+		if fixed, ok := fixedConnections()[key.Plugin]; ok && fixed.ID == key.Connection {
+			return serves(key.Plugin)
+		}
+		return connected(key)
+	}
+}
+
+// hostReadsOpen keeps the host's own reads to the connections that are connected: a person connects one, and no check
+// does. It says nothing of what a window or an agent may read.
+func hostReadsOpen(policy hubsignals.Policy, connected func(access.Key) bool) hubsignals.Policy {
+	return connectedForHost{policy: policy, connected: connected}
+}
+
+type connectedForHost struct {
+	policy    hubsignals.Policy
+	connected func(access.Key) bool
+}
+
+// Permits implements signals.Policy.
+func (p connectedForHost) Permits(caller invocation.Principal, key access.Key) bool {
+	return p.policy.Permits(caller, key) && (caller.Kind() != invocation.KindHost || p.connected(key))
 }

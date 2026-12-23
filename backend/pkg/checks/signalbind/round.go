@@ -196,6 +196,7 @@ func (b *Binder) run() {
 				continue
 			}
 		}
+		b.reword()
 		timer.set(b.config.Clock, now, earliest(wake, due))
 		select {
 		case <-b.poke:
@@ -292,7 +293,7 @@ func (b *Binder) hold(id string, route Route, reads []checks.Read) bool {
 	if c == nil {
 		c = &connection{
 			route: route, groups: make(map[groupKey]*group), events: nil, ctx: nil, cancel: nil, generation: 0, unreached: nil,
-			slow: false,
+			slow: false, words: "",
 		}
 		c.ctx, c.cancel = context.WithCancel(b.ctx)
 		b.connections[id] = c
@@ -459,25 +460,60 @@ func (b *Binder) prune(g *plannedGroup, p *population, now time.Time) {
 
 // unreached records the saved sources of a connection that are not connected.
 func (b *Binder) unreached(c *planned, now time.Time) {
-	if b.config.Saved == nil {
-		return
-	}
-	var keys []access.Key
-	for _, binding := range b.config.Saved.Bindings(c.route.Key) {
-		if !b.config.Host.Connected(binding.Provider) {
-			keys = append(keys, binding.Provider)
-		}
-	}
+	_, away := b.saved(c.route.Key)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	was := c.held.unreached
-	c.held.unreached = make(map[access.Key]time.Time, len(keys))
-	for _, key := range keys {
-		since, ok := was[key]
+	if b.liveLocked(c, nil) {
+		b.awayLocked(c.held, away, now)
+	}
+}
+
+// saved is where the saved sources of a connection stand now: the ones that are connected and serve signals, and then
+// the ones that are not connected. The host is called with no lock held.
+func (b *Binder) saved(subject access.Key) ([]access.Key, []access.Key) {
+	if b.config.Saved == nil {
+		return nil, nil
+	}
+	var present, away []access.Key
+	for _, binding := range b.config.Saved.Bindings(subject) {
+		switch source := binding.Provider; {
+		case !b.config.Host.Connected(source):
+			away = append(away, source)
+		case b.config.Host.Serves(source.Plugin):
+			present = append(present, source)
+		}
+	}
+	return present, away
+}
+
+// awayLocked records the saved sources of a connection that are not connected, and since when. b.mu is held.
+func (b *Binder) awayLocked(c *connection, away []access.Key, now time.Time) {
+	was := c.unreached
+	c.unreached = make(map[access.Key]time.Time, len(away))
+	for _, source := range away {
+		since, ok := was[source]
 		if !ok {
 			since = now
 		}
-		c.held.unreached[key] = since
+		c.unreached[source] = since
+	}
+	b.waitsLocked(c)
+}
+
+// waitsLocked says whether the list of the events of a connection waits for a saved source: one that is away, unless its
+// catalog was seen in this run with no live events signal. One that was never seen may report events. b.mu is held.
+func (b *Binder) waitsLocked(c *connection) {
+	w := c.events
+	if w == nil {
+		return
+	}
+	waits := false
+	for source := range c.unreached {
+		waits = waits || !b.quiet[savedSource{subject: c.route.Key, source: source}]
+	}
+	if waits != w.away {
+		w.away = waits
+		b.noticeLocked(w)
 	}
 }
 
@@ -778,7 +814,9 @@ func (b *Binder) answered(r *round, j *job, ended *result) {
 // followed takes the catalog of the events of a connection. It does not name what applies to objects alone, so it
 // stands in for the catalog of no type: each is asked for itself.
 func (b *Binder) followed(j *job, ended *result) {
-	b.follow(j, ended.catalog, ended.err)
+	// What is away is read again: it may have left while the catalog was asked.
+	present, away := b.saved(j.conn.route.Key)
+	b.follow(j, ended.catalog, ended.err, present, away)
 	b.mark(j.conn, timedOut(&ended.catalog, ended.err))
 }
 

@@ -1377,3 +1377,23 @@ func TestACallThatTheEndOvertakesIsNotAnswered(t *testing.T) {
 		require.Empty(t, page.Sources)
 	})
 }
+
+// A retirement that is told off the caller's lock is one all the same: who keeps what it read through the hub hears of it.
+func TestEveryRetirementIsToldToTheOneThatAsked(t *testing.T) {
+	for name, retire := range map[string]func(*hub.Hub){
+		"at once":               func(h *hub.Hub) { h.Retire(hubtest.Alpha, "a") },
+		"off the caller's lock": func(h *hub.Hub) { h.RetireOffLock(hubtest.Alpha, "a") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: hubtest.NewFake()}})
+				var told []string
+				h.OnRetired(func(plugin, connection string) { told = append(told, plugin+"/"+connection) })
+
+				retire(h)
+
+				require.Equal(t, []string{"alpha/a"}, told)
+			})
+		})
+	}
+}

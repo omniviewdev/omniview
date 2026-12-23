@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -85,12 +86,22 @@ func (d datedBindings) LastRound(string, string) time.Time { return d.from }
 func TestJudgeCheckSaysHowOldTheSignalDataIs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		from := rigEpoch().Add(-time.Hour)
-		port := memports.NewBindings(check.KindMetric)
+		port := memports.NewBindings(check.KindMetric, check.KindEvents)
 		port.Set("conn-a", "w1", "load", reading(5))
+		port.Set("conn-a", "w1", "seen", eval.BindingValue{Events: []check.EventValue{{Reason: "BackOff"}}})
+		// A list of events is as old as a reading is: a clear one from before a write says nothing of the write.
+		listed := widgetCheck()
+		listed.ID = demo + "/widget.listed"
+		listed.Bind = map[string]check.Binding{"seen": {Events: &check.Events{Window: "5m"}}}
+		listed.When, listed.Message = "size(seen) > 0", "the widget had events"
 		r := newBoundRig(t, datedBindings{Bindings: port, from: from})
-		r.load(t, busyCheck(), widgetCheck())
+		r.load(t, busyCheck(), widgetCheck(), listed)
 		r.observe(t, connA())
 
+		seen, err := r.engine.JudgeCheck(context.Background(), subjectWith("failed"), listed.ID, nil, nil)
+		if err != nil || !seen.Signals || !seen.DataFrom.Equal(from) {
+			t.Fatalf("JudgeCheck of a check of events = %v %v %v, want the age of the list", seen.Signals, seen.DataFrom, err)
+		}
 		busy, err := r.engine.JudgeCheck(context.Background(), subjectWith("failed"), demo+"/widget.busy", nil, nil)
 		if err != nil || !busy.Signals || !busy.DataFrom.Equal(from) {
 			t.Fatalf("JudgeCheck = %v %v %v, want the age of the data", busy.Signals, busy.DataFrom, err)
