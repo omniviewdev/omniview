@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -49,6 +50,44 @@ func ingestFactsOfAPod(phase string, restarts float64, icon string) map[string]r
 // ingestPod is a pod on the first node, as a source observes it.
 func ingestPod(open scriptedSourceOpen, name string, labels map[string]string, facts map[string]resourcev2.FactValue) resourcev2.SourceObservation {
 	return ingestObservationFacts(open, name, "uid-"+name, ingestNodeName("node-1"), labels, facts)
+}
+
+// phaseFact says how it is tracked, so that a fact beside it that says so too changes nothing of what Info says.
+func phaseFact() resourcev2.FactField {
+	return resourcev2.FactField{Name: "phase", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackLatest}
+}
+
+// extraFact is one that the history records nothing of.
+func extraFact() resourcev2.FactField {
+	return resourcev2.FactField{Name: "extra", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackNone}
+}
+
+// Declarations that the history records nothing of are no part of what is recorded of a type: a fact that is not tracked
+// leaves its source as it was, and the history without a gap.
+func TestAnUntrackedFactDoesNotRestartASource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newIngestRig(t, resourcev2.QueryScope{})
+		rig.provider.declare("pods", []resourcev2.FactField{phaseFact()}, nil)
+		ingestBaselineOfBoth(t, rig)
+		synctest.Wait()
+		connection := rig.ingest.connection("p1", "conn-1")
+		first, _, before := connection.decided()
+
+		rig.provider.declare("pods", []resourcev2.FactField{phaseFact(), extraFact()}, nil)
+		rig.provider.mu.Lock()
+		declarations := rig.provider.declarations
+		rig.provider.mu.Unlock()
+		rig.provider.set("r2", declarations)
+		for _, held := range rig.ingest.held() {
+			held.wake()
+		}
+		synctest.Wait()
+
+		plan, _, after := connection.decided()
+		require.NotEqual(t, first.revision, plan.revision, "the new catalog was planned")
+		assert.Same(t, before["pods"], after["pods"])
+		assert.Empty(t, rig.sink.of("reset", "pods"))
+	})
 }
 
 // ingestChanged sends a change of the session: the observations are upserted.

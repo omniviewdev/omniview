@@ -206,6 +206,13 @@ function* chunksOf(pieces: Iterable<string>, limit: number, chars: number): Gene
   }
 }
 
+/** Throws once the log has said that what it gave may no longer be shown: a file of it is given up, what was written of it too (`FileSink.abort`). */
+function shown(rows: LogViewRows): void {
+  if (rows.revoked()) {
+    throw new Error('These logs may no longer be shown.');
+  }
+}
+
 /**
  * Writes the rows to the sink a chunk at a time and ends the file. A turn of the event loop is given up between two chunks and not after the last. Each chunk's rows are let go of (`LogViewRows.release`) once the sink has the chunk, so that
  * a slow export holds only the rows it has still to write, and not the lines the view evicted since it began. The sink is told to let go when a write or the end fails, and the error is the caller's. Answers the name the file was saved
@@ -215,6 +222,7 @@ export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onP
   try {
     for (const { part, to } of chunksOf(piecesOf(rows, format, timestamps), chunk, chars)) {
       signal?.throwIfAborted();
+      shown(rows);
       await sink.write(part);
       // The first `to` rows are in the sink now; the row at `to` has been read already (its part's text is made) and is let go of with the next part.
       rows.release(to);
@@ -226,6 +234,7 @@ export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onP
 
     // The end of the file is where nothing is saved after the file was given up: the abort may have come while the last chunk was written, or while the turn was given up.
     signal?.throwIfAborted();
+    shown(rows);
     return await sink.finish();
   } catch (error) {
     sink.abort();

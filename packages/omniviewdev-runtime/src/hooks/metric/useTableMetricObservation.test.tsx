@@ -615,23 +615,23 @@ it('publishes touches every 50ms at the maximum wait after the first, not later'
   expect(transport.leases).toHaveLength(1);
 });
 
-it('arms at most two timers and clears none during a burst of cells', () => {
+it('arms one timer and clears none during a burst of cells', () => {
   fakeClock();
   const { result } = renderTable();
   const set = vi.spyOn(window, 'setTimeout');
   const clear = vi.spyOn(window, 'clearTimeout');
   act(() => { burst(result, 49); result.current.register(first); });
-  expect(set.mock.calls.length).toBeLessThanOrEqual(2);
+  expect(set).toHaveBeenCalledTimes(1);
   expect(clear).not.toHaveBeenCalled();
   act(() => { vi.advanceTimersByTime(120); });
   expect(transport.leases).toHaveLength(1);
 });
 
-it('clears both timers when the owner detaches while pending, and re-arms QUIET_MS after it attaches again', () => {
+it('clears its timer when the owner detaches while pending, and re-arms QUIET_MS after it attaches again', () => {
   fakeClock();
   const view = render(<StrictMode><Table options={base} rows={[firstRow]} /></StrictMode>);
   // The StrictMode replay detached the owner with demand pending, then attached it again.
-  expect(vi.getTimerCount()).toBe(2);
+  expect(vi.getTimerCount()).toBe(1);
   act(() => { vi.advanceTimersByTime(119); });
   expect(transport.leases).toHaveLength(0);
   act(() => { vi.advanceTimersByTime(1); });

@@ -7,7 +7,71 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+// badge joins an admitted graph address to the subject published for it, not to
+// another route that happens to share the durable key. OpenBadge verifies the
+// entire reference (including scope and incarnation) and verdict version.
+func (h *CheckHost) badge(res graphquery.Resource) checks.Badge {
+	var none checks.Badge
+	if h == nil || res.Reference == nil || res.Part != nil || res.Handle != "" || res.AddressKey == "" {
+		return none
+	}
+	key := ingestConnectionKey{pluginID: res.PluginID, connection: res.Route.Connection}
+	if !h.enabled(key) {
+		return none
+	}
+	a := res.Reference.Address
+	f, observed := h.follower(key, a.Type)
+	if f == nil || observed.Provider != a.Provider {
+		return none
+	}
+	f.mu.Lock()
+	row, found := f.rows[res.AddressKey]
+	attempt, interest := f.attempt, f.interest
+	f.mu.Unlock()
+	if !found || interest == nil || interest.target.Authority != a.Authority {
+		return none
+	}
+	subject, ok := h.feed.lookup(observed, a.Type, row.subject.Key)
+	if !ok || subject.Version != row.subject.Version {
+		return none
+	}
+	badge := h.engine.OpenBadge(observed.ID, row.subject.Key, *res.Reference, row.subject.Version)
+	// A replacement or removal can reach the session before the follower reads it, and what narrowed the connection ends
+	// the follower before anything else.
+	if badge.Count == 0 || !currentCheckMember(interest, attempt, res.AddressKey, row.receipt) || !f.stands() {
+		return none
+	}
+	return badge
+}
+
+// follower returns the follower that the table of a connection holds for a type, and the connection it reads for.
+func (h *CheckHost) follower(key ingestConnectionKey, typ string) (*checkFollower, checks.Connection) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.liveLocked(key)
+	if c == nil || c.table[typ] == nil || c.table[typ].follower == nil {
+		return nil, checks.Connection{ID: "", Provider: ""}
+	}
+	f := c.table[typ].follower
+	return f, f.connection
+}
+
+// currentCheckMember says the session still lists the member as it was published, from the listing it was published of.
+func currentCheckMember(interest *sourceInterest, attempt, address, receipt string) bool {
+	session := interest.session
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if interest.readAccessLocked() != nil || !session.hasSnapshot || session.status.State != sourceStateFollowing ||
+		session.status.Coverage == nil || session.readCurrentStale || len(session.stale) != 0 || session.provenance == nil || session.generation != attempt ||
+		session.provenance.generation != attempt || session.provenance.coverage.Enumeration != resourcev2.EnumerationExhausted {
+		return false
+	}
+	member, present := session.members[address]
+	return present && session.admissionContext == session.ctx && member.admission == session.admission && member.header.memberRevision == receipt
+}
 
 // A view retains only the subjects it actually badged, not the graph or the
 // findings. The references belong to the immutable answer that passed admission.
@@ -30,7 +94,7 @@ func (f *checkFeed) hasDemand() bool {
 // always trimmed, so a feed can never carry full action runs.
 func (u *graphUpstream) followsFindings(ctx context.Context) bool {
 	q := u.arm.queries
-	if u.fixed || u.detail != graphquery.DetailFull || q.ingest == nil || q.ingest.checks == nil || !q.ownWindow(ctx) {
+	if u.fixed || u.detail != graphquery.DetailFull || q.checks == nil || !q.ownWindow(ctx) {
 		return false
 	}
 	switch read := u.read.(type) {
@@ -50,7 +114,7 @@ func (s *GraphQueryService) projectFindings(ctx context.Context, result *graphqu
 	if coverage.Partial || coverage.BeforeHistoryStart || coverage.UnobservedTotal != 0 || len(coverage.Unobserved) != 0 || len(coverage.Skipped) != 0 {
 		return
 	}
-	if s.ingest == nil || s.ingest.checks == nil || !s.ingest.checks.feed.hasDemand() || !s.ownWindow(ctx) {
+	if s.checks == nil || !s.checks.feed.hasDemand() || !s.ownWindow(ctx) {
 		return
 	}
 	for i := range result.Nodes {
@@ -58,7 +122,7 @@ func (s *GraphQueryService) projectFindings(ctx context.Context, result *graphqu
 		if node.State != graphquery.NodeLive || node.Unresolved || node.Stub != nil {
 			continue
 		}
-		badge := s.ingest.checks.badge(node.Resource)
+		badge := s.checks.badge(node.Resource)
 		if badge.Count == 0 {
 			continue
 		}
@@ -90,7 +154,7 @@ func (g *graphAdmission) admitsBadges(v *graphView) bool {
 // to the event, outside all delivery and view locks. A change in a finding is
 // not an access denial: keep the reader and resync it without another hub read.
 func (g *graphAdmission) badgesCurrent() bool {
-	current := g.up.arm.queries.ingest.checks
+	current := g.up.arm.queries.checks
 	for i := range g.badges {
 		grant := &g.badges[i]
 		if current.badge(grant.resource) != grant.badge {

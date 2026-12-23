@@ -101,7 +101,7 @@ const RequirePointNotSensitive ObjectRequire = "pointNotSensitive"
 // GraphBinding is one read of the graph hub: a verb of the hub, and the request value that the hub defines for it.
 type GraphBinding struct {
 	// Plugin is set by the page of a plugin and by nothing else: it makes the binding page-shaped, which the arm narrows to the reads of that plugin's own connections (no links, no stubs, trimmed
-	// detail, the neighbourhood, find, coverage and info verbs only) and keeps in an upstream of its own. It is an attribution, not a proof: a page shares the JS realm of its window and so has the reach of
+	// detail, the neighbourhood, find, coverage, info, history and changes verbs only) and keeps in an upstream of its own. It is an attribution, not a proof: a page shares the JS realm of its window and so has the reach of
 	// the window until the host can tell pages apart. The host's own sections leave it empty.
 	Plugin string
 	// Read is the hub verb: a lower camel case word, such as neighbourhood. The arm holds the table of the verbs it reads, and refuses another as unsupported.

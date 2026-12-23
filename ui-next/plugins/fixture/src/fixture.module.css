@@ -51,3 +51,8 @@
   display: flex;
   gap: var(--ov-spacing-8);
 }
+
+/* The box of a view that scrolls on its own (a log, a list of events): its height is the page's to give. */
+.pane {
+  height: 240px;
+}

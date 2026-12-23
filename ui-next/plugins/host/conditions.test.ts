@@ -430,8 +430,8 @@ describe('extensionConditions: extensions that cannot do what they declare', () 
   const about = { source: { id: 'peer', name: 'Peer Tools' }, target: 'Peer Tools', subject: { kind: 'plugin', plugin: 'peer' } };
 
   it('is an error for a plugin whose manifest the host refused, worded with its name and the host’s sentence', () => {
-    expect(extensionConditions(refusals([], [['bad', 'extensions.v1.json could not be read.']]), diagnostics(), name)).toEqual([{
-      key: 'extension:source:bad', severity: 'error', label: 'Extensions refused', title: 'Bad Plugin\'s extensions were refused: extensions.v1.json could not be read.',
+    expect(extensionConditions(refusals([], [['bad', 'extensions.v2.json could not be read.']]), diagnostics(), name)).toEqual([{
+      key: 'extension:source:bad', severity: 'error', label: 'Extensions refused', title: 'Bad Plugin\'s extensions were refused: extensions.v2.json could not be read.',
       source: { id: 'bad', name: 'Bad Plugin' }, target: 'Bad Plugin', subject: { kind: 'plugin', plugin: 'bad' },
     }]);
   });

@@ -89,6 +89,10 @@ type request struct {
 	// added is what the edit can add to a document, for the bounds.
 	added   addition
 	narrows bool
+	// atOnce marks an erasure of key that is in force from the moment it has its place (EraseLater).
+	atOnce bool
+	// off is what an edit that turns the connection off or on sets.
+	off *bool
 
 	// done, failed and erased are the outcome, under the writing token.
 	done   bool
@@ -154,10 +158,44 @@ func (s *Store) For(plugin, connection string) Document {
 	k := key{plugin, connection}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.entries[k]; s.down || !k.valid() || (e != nil && e.damaged) {
+	if e := s.entries[k]; s.down || !k.valid() || (e != nil && e.damaged && !s.gone(k)) {
 		return offDocument()
 	}
 	return s.inForce(k)
+}
+
+// Off reports whether a connection is off, as For does, without copying its document.
+func (s *Store) Off(plugin, connection string) bool {
+	k := key{plugin, connection}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.entries[k]
+	if s.down || !k.valid() || (e != nil && e.damaged && !s.gone(k)) {
+		return true
+	}
+	off := false
+	if e != nil {
+		off = e.written.Off
+		for _, r := range e.unwritten {
+			if r.off != nil {
+				off = *r.off
+			}
+		}
+	}
+	for _, r := range s.queue {
+		switch {
+		case r.atOnce && r.key == k:
+			off = false
+		case r.erases == nil && r.narrows && r.key == k && r.off != nil:
+			off = *r.off
+		}
+	}
+	return off
+}
+
+// gone says that an erasure that is in force at once waits for the document. mu is held.
+func (s *Store) gone(k key) bool {
+	return slices.ContainsFunc(s.queue, func(r *request) bool { return r.atOnce && r.key == k })
 }
 
 // inForce is the written document with every narrowing not yet written replayed over it. mu is held.
@@ -170,7 +208,10 @@ func (s *Store) inForce(k key) Document {
 		}
 	}
 	for _, r := range s.queue {
-		if r.erases == nil && r.narrows && r.key == k {
+		switch {
+		case r.atOnce && r.key == k:
+			d = noDocument()
+		case r.erases == nil && r.narrows && r.key == k:
 			r.apply(&d)
 		}
 	}
@@ -200,7 +241,7 @@ func (s *Store) asked(k key) Document {
 // SetOff turns every check of a connection off, or back on. Off is taken whatever the document holds.
 func (s *Store) SetOff(plugin, connection string, off bool) error {
 	r := edit(plugin, connection, func(d *Document) { d.Off = off })
-	r.narrows = off
+	r.narrows, r.off = off, &off
 	return s.submit(r, nil)
 }
 
@@ -261,6 +302,24 @@ func (s *Store) RemoveSuppression(plugin, connection, id string) error {
 // Erase forgets what was set for a connection, whether or not it can be read.
 func (s *Store) Erase(plugin, connection string) error {
 	return s.submit(erasure(func(k key) bool { return k == key{plugin, connection} }), nil)
+}
+
+// EraseLater erases what was set for a connection from what is in force, at once, and returns what writes that down. It
+// does no I/O itself: for a connection that is removed, under whose id another may be made before the write. What is
+// asked of the store afterwards follows the erasure. It is in force also when it cannot be written.
+func (s *Store) EraseLater(plugin, connection string) func() error {
+	r := erasure(func(k key) bool { return k == key{plugin, connection} })
+	r.atOnce, r.key = true, key{plugin, connection}
+	if err := s.place(r, nil); err != nil {
+		return func() error { return err }
+	}
+	return func() error {
+		s.write(r)
+		for _, k := range r.erased {
+			s.tell(k)
+		}
+		return r.failed
+	}
 }
 
 // ErasePlugin forgets what was set for every connection of a plugin.
@@ -436,8 +495,14 @@ func (s *Store) prepareErasure(r *request) (map[string]any, func(landed bool)) {
 		return nil, nothing
 	}
 	return values, func(landed bool) {
-		if !landed {
+		if !landed && !r.atOnce {
 			return
+		}
+		// An erasure that was in force at once stays so: the next write of the category carries it.
+		if !landed {
+			for _, k := range erased {
+				delete(s.stored, k.String())
+			}
 		}
 		for _, k := range erased {
 			delete(s.entries, k)

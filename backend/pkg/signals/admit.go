@@ -433,7 +433,8 @@ func copyNumericValues(frame *signals.Frame) {
 
 // clampClock makes right the source times of a frame that are ahead of the host's clock by more than [signals.MaxClockSkew]: the observed time of a series, the observed times
 // of a numeric frame, and the times of the events of an events frame. It returns the frame as it was, with false, when no time is, and otherwise a copy that shares every
-// column it did not change, with the truncation that says so. It never changes the frame it is given.
+// column it did not change, with the truncation that says so. It never changes the frame it is given. An events frame that was clamped is leveled too ([levelEvents]),
+// for a read and for a live frame alike.
 func clampClock(frame *signals.Frame, nowMicro int64) (signals.Frame, bool) {
 	limit := nowMicro + signals.MaxClockSkew.Microseconds()
 	out := *frame
@@ -453,9 +454,26 @@ func clampClock(frame *signals.Frame, nowMicro int64) (signals.Frame, bool) {
 	if !changed {
 		return *frame, false
 	}
+	if frame.Meta.Kind == signals.KindEvents {
+		levelEvents(&out, nowMicro)
+	}
 	causes := append(slices.Clone(frame.Meta.Truncated.Causes), signals.CauseClockSkew)
 	out.Meta.Truncated = signals.Cut(causes...)
 	return out, true
+}
+
+// levelEvents makes every time of an events frame that was clamped the host's clock at most. Moving only the times that are too far ahead can put a valid frame out of its
+// newest-first order, and a host with a slow clock would then refuse every read and end every live session. The smaller of a time and the clock keeps the order.
+func levelEvents(frame *signals.Frame, nowMicro int64) {
+	fields := slices.Clone(frame.Fields)
+	for _, index := range [...]int{eventTimeField, eventLastField} {
+		times := slices.Clone(fields[index].Times)
+		for i := range times {
+			times[i] = min(times[i], nowMicro)
+		}
+		fields[index].Times = times
+	}
+	frame.Fields = fields
 }
 
 // clampField makes the times of one field of the frame that are after limit the host's clock. The frame holds a copy of the field before the first change, and shares the rest.

@@ -274,6 +274,70 @@ function setup(over: Partial<ViewModelOptions> = {}, { silent = false }: { reado
 
 const numbered = (count: number, from = 1, text = 'line') => Array.from({ length: count }, (_, index) => `${text} ${from + index}`);
 
+describe('a line whose time is a number', () => {
+  const atUs = (ms: number): number => Date.parse('2024-01-15T10:30:00.000Z') * 1000 + ms * 1000 + 7;
+
+  it('is ordered by it among the lines of other sources, shows its clock and copies it', () => {
+    const { frames, feed, model } = setup();
+    feed.pushRaw([
+      { seq: 1, source: 'a', timestamp: '', atUs: atUs(20), text: 'second', level: 'info' },
+      { seq: 2, source: 'b', timestamp: '', atUs: atUs(10), text: 'first', level: 'info' },
+    ]);
+    frames.settle();
+    model.settle();
+    model.selectAll();
+
+    expect(model.copyText('utc')?.split('\n')).toEqual(['10:30:00.010Z INFO  b  first', '10:30:00.020Z INFO  a  second']);
+  });
+
+  it('writes it in full where the line has no text of its time', () => {
+    const { frames, feed, model } = setup();
+    feed.pushRaw([{ seq: 1, source: '', timestamp: '', atUs: atUs(20), text: 'only', level: 'info' }]);
+    frames.settle();
+    model.settle();
+    model.selectAll();
+
+    expect(model.rows()?.read(0, 1)[0]?.time).toBe('2024-01-15T10:30:00.020007Z');
+  });
+});
+
+describe('the characters a view holds', () => {
+  it('drops the oldest lines past its cap and counts them', () => {
+    const { frames, feed, model } = setup();
+    const mebi = 'x'.repeat(4 * 1024 * 1024);
+    feed.push(Array.from({ length: 9 }, () => mebi));
+    frames.settle();
+    model.settle();
+
+    expect(model.getStats()).toMatchObject({ total: 8, dropped: 1, charBound: 32 * 1024 * 1024 });
+  });
+
+  const mebi = 'x'.repeat(1024 * 1024);
+
+  it('keeps a reader who scrolled back on the line they read while the cap takes the oldest', () => {
+    const { frames, feed, model } = setup();
+    feed.push(Array.from({ length: 32 }, () => mebi));
+    frames.settle();
+    model.followOff();
+    model.onScroll(24 * 6);
+    feed.push(Array.from({ length: 5 }, () => mebi));
+    frames.settle();
+
+    expect(model.getSnapshot()).toMatchObject({ following: false, count: 32, scroll: { top: 24 } });
+  });
+
+  it('counts its characters anew after a clear', () => {
+    const { frames, feed, model } = setup();
+    feed.push(Array.from({ length: 33 }, () => mebi));
+    frames.settle();
+    model.clear();
+    feed.push(Array.from({ length: 32 }, () => mebi));
+    frames.settle();
+
+    expect(model.getStats()).toMatchObject({ total: 32, dropped: 0, charBound: undefined });
+  });
+});
+
 describe('reading the feed', () => {
   it('reads what the feed already holds on the first frame, and nothing before it', () => {
     const { frames, feed, model } = setup();
@@ -2709,5 +2773,71 @@ describe('the lines a Copy control copies (copyLines)', () => {
     const utc = model.copyLines('utc')?.text;
     expect(model.copyLines('utc')?.text).toBe(utc);
     expect(model.copyLines('local')?.text).not.toBe(utc);
+  });
+});
+
+describe('a feed that says what it gave may no longer be shown', () => {
+  it('takes every line, held line, source and copy from the view at once, before any frame', () => {
+    const { frames, feed, model } = setup();
+    feed.list([{ id: 'secret/a', label: 'the secret' }, { id: 'secret/b' }]);
+    feed.pushFrom('secret/a', ['first secret']);
+    frames.settle();
+    // Read by the view and still held by its ordering stage: nothing of it has been drawn.
+    feed.pushFrom('secret/b', ['second secret']);
+    frames.frame();
+    model.selectAll();
+    const rows = model.rows()!;
+    expect(rows.text(0, rows.length)).toContain('second secret');
+
+    feed.set({ state: 'failed', paused: false, cause: { stage: 'session', message: 'denied' }, revoked: true });
+
+    expect(model.getSnapshot().count).toBe(0);
+    expect(model.copyLines()).toBeUndefined();
+    expect(model.copyText()).toBeUndefined();
+    expect(model.rows()).toBeUndefined();
+    expect(rows.text(0, rows.length)).toBe('');
+    expect(rows.read(0, rows.length)).toEqual([]);
+    expect(rows.revoked()).toBe(true);
+    expect(model.sourceMemory().size).toBe(0);
+    frames.settle();
+    expect(model.getSnapshot().count).toBe(0);
+  });
+
+  it('takes them from rows handed out before the view stopped reading, when they are next read', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    const rows = model.rows()!;
+    model.detach();
+
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    expect(rows.text(0, rows.length)).toBe('');
+    expect(rows.read(0, rows.length)).toEqual([]);
+    expect(rows.revoked()).toBe(true);
+  });
+
+  it('has nothing of them to draw from the moment the view reads again', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    model.detach();
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    model.attach();
+
+    expect(model.getSnapshot().count).toBe(0);
+  });
+
+  it('takes them from a view that reads no more, as soon as it is asked for any of them', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    model.detach();
+
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    expect(model.copyLines()).toBeUndefined();
+    expect(model.rows()).toBeUndefined();
   });
 });

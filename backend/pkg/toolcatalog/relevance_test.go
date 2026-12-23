@@ -22,6 +22,16 @@ type relevanceCorpus struct {
 	Fields  map[string]string `json:"fields"`
 	Entries []corpusEntry     `json:"entries"`
 	Queries []corpusQuery     `json:"queries"`
+	// Requests are judged over testdata/catalogue.json (rank_requests_internal_test.go).
+	Requests []corpusRequest `json:"requests"`
+}
+
+// corpusRequest is one thing an agent asks: one of First3 is among the first three results, unless Unmet says why none is.
+type corpusRequest struct {
+	ID     string   `json:"id"`
+	Query  string   `json:"query"`
+	First3 []string `json:"first3"`
+	Unmet  string   `json:"unmet"`
 }
 
 type corpusEntry struct {
@@ -106,7 +116,10 @@ func checkCorpusEntry(t *testing.T, entry corpusEntry) {
 	require.Contains(t, []string{"op", "action", "connection-action", "plugin-action", "host"}, entry.Lane, entry.ID)
 	require.Contains(t, []string{"read", "write", "destructive", "open-ui"}, entry.Effect, entry.ID)
 	require.NotEmpty(t, entry.Title, entry.ID)
-	require.NotEmpty(t, entry.Summary, entry.ID)
+	// An action whose descriptor declares no description has no summary.
+	if entry.Lane != "action" {
+		require.NotEmpty(t, entry.Summary, entry.ID)
+	}
 	require.LessOrEqual(t, len(entry.Summary), 160, "%s: the summary cap", entry.ID)
 	require.True(t, strings.HasPrefix(entry.ID, entry.Plugin+"/"), "%s: plugin %q", entry.ID, entry.Plugin)
 	require.True(t, strings.HasSuffix(entry.ID, "/"+entry.Name), "%s: name %q", entry.ID, entry.Name)

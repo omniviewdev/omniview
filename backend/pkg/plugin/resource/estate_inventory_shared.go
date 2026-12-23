@@ -10,7 +10,6 @@ import (
 
 	"google.golang.org/grpc/metadata"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
@@ -23,7 +22,7 @@ import (
 func estateInventoryGrant(ctx context.Context, provider any, route resourcev2.AccessRoute) ([sha256.Size]byte, bool) {
 	var digest [sha256.Size]byte
 	switch p := provider.(type) {
-	case *resourceplugin.Client, *extensionread.Client:
+	case *resourceplugin.Client:
 		md, _ := metadata.FromOutgoingContext(ctx)
 		return digest, len(md) == 0
 	case interface {

@@ -23,6 +23,11 @@ func TestFold(t *testing.T) {
 	}
 }
 
+func TestCompose(t *testing.T) {
+	assert.Equal(t, "Caf\u00e9", textfold.Compose("Cafe\u0301"))
+	assert.Equal(t, "Widget", textfold.Compose("Widget"))
+}
+
 func TestIsASCII(t *testing.T) {
 	assert.True(t, textfold.IsASCII(""))
 	assert.True(t, textfold.IsASCII("Widget 1\x7f"))

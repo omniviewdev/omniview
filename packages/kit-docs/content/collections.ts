@@ -27,9 +27,11 @@ export const entries = {
     summary: 'Follow a bounded stream of log lines with find, level filtering, and a status strip for stream state and dropped lines.',
     guidance: [
       'Give each session a distinct label and a stable LogFeed with one reader. Replacing the feed starts with an empty buffer.',
-      'Set maxLines to the history users need. The view evicts older lines at the cap and reports drops instead of implying the buffer is complete.',
+      'Set maxLines to the history users need. The view evicts older lines at the cap and reports drops instead of implying the buffer is complete. It also holds no more than 32 Mi characters of line text, whatever maxLines says, and counts what that drops the same way.',
+      'A feed that has a line\'s time as a number passes atUs, microseconds since the Unix epoch, and may leave timestamp empty: the view orders by the number, shows its clock and writes it in the tip.',
       'Use arrows, Page Up, Page Down, Home, and End to move through the focused list. In find, Enter and Shift+Enter move between matches.',
       'Use createLogViewControls for external follow, pause, clear, and copy commands. Use DataTable for structured records that need sorting instead of tailing.',
+      'A feed whose access ended says revoked in its snapshot: the view lets go of its lines, source names and copies at once. A writer of LogViewRows asks revoked() and gives up its file.',
       'Use createPushLogFeed when the stream already exists elsewhere: the producer pushes lines with their own numbers and times, calls drop for the lines it lost and setState when the stream ended or failed, and the view reads at its own pace.',
       'Every level has a glyph, a word and a colour of its own, trace quietest to fatal loudest; a fatal is never folded into an error. A feed gives a line its level, or the view reads one from the text (FATAL, panic and critical are fatal). The level choice (All, Debug+, Info+, Warn+, Error+) keeps the lines at or above it, and a line that says no level counts as info.',
     ],
@@ -227,6 +229,16 @@ export const entries = {
       'A version whose rail sign and chips already say what its title says (a ≠ and Restarts 1 → 2 under “Changed”) sets showTitle to false: the chips are the row’s content, and the title stays its accessible name and its copy. A version with no chips, or that is an event (first recorded, removed), keeps its title.',
       'Comparing is a mode: pass compare and onCompareChange and Space marks version A and then B. The caller keeps the marks and draws the DiffView.',
       'Pass zone (local or utc) and timeZone the way you pass them to TimeAxis, so the day groups and clocks read in the zone the screen uses. Use ChangeList for the changes of many things.',
+    ],
+  },
+  EventList: {
+    summary: 'Scan many events in a window, one row each: time, severity, reason, subject, how often, and the message.',
+    guidance: [
+      'Pass each id once, newest first, and replace an entry with a new object when its version changes: only that row is drawn again.',
+      'Give the list a box with a height. It mounts only the rows around the viewport, so tens of thousands cost a screenful.',
+      'Reasons, messages and subjects are shown as text. A row shows one line of the message.',
+      'Pass selectedId for the event a detail shows. Say beside the list that events are loading, failed or ended; emptyText is for none.',
+      'Use ChangeList for what was created, removed and updated over days; an event is a report, not a change.',
     ],
   },
   ChangeList: {

@@ -2,12 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodeExtensionManifest } from '@omniviewdev/runtime/internal/extensions-v1';
+import { decodeExtensionManifest } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { isManifestShape, parseManifestJson } from '../../../packages/omniviewdev-runtime/src/ui/extensions/json';
 import type { RawManifest } from '../../../packages/omniviewdev-runtime/src/ui/extensions/manifest.gen';
 
-// `extensions.v1.schema.json` is the one place that says which members a manifest has, of which types and within which bounds. `scripts/gen-extension-manifest.mjs` writes the table of it that the window's decoder
+// `extensions.v2.schema.json` is the one place that says which members a manifest has, of which types and within which bounds. `scripts/gen-extension-manifest.mjs` writes the table of it that the window's decoder
 // reads (`manifest.gen.ts`) and the one the host's reads (`extmanifest/manifest_gen.go`). The cases of `manifest.cases.json` are decided here and by `extmanifest/decode_test.go`, so the two decide alike.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -68,7 +68,7 @@ function windowAccepts(text: string): boolean {
   }
 }
 
-describe('the schema of extensions.v1.json', () => {
+describe('the schema of extensions.v2.json', () => {
   it('is what the generated tables of both languages hold', () => {
     const check = spawnSync(process.execPath, ['scripts/gen-extension-manifest.mjs', '--check'], { cwd: root, encoding: 'utf8' });
 

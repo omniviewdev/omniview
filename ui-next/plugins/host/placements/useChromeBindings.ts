@@ -1,4 +1,4 @@
-import { PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ColumnLayouts } from '../../../page/columnLayout';
 import type { NoticesStore } from '../../../shell';

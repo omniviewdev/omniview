@@ -8,7 +8,7 @@
         // Analyze sibling public entries as external to this report. The packed check uses their exports directly.
         "paths": {
           "@omniviewdev/runtime/ui/v2": ["../../node_modules/@omniviewdev/runtime/dist/ui-v2/ui/v2.d.ts"],
-          "@omniviewdev/runtime/ui/extensions/v1": ["../../node_modules/@omniviewdev/runtime/dist/ui-v2/ui/extensions/v1.d.ts"]
+          "@omniviewdev/runtime/ui/extensions/v2": ["../../node_modules/@omniviewdev/runtime/dist/ui-v2/ui/extensions/v2.d.ts"]
         }
       },
       "files": ["pages-v1/index.d.ts"]

@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-export const SDK = '@omniviewdev/runtime/ui/extensions/v1';
+export const SDK = '@omniviewdev/runtime/ui/extensions/v2';
 export type Data = string | number | boolean | Data[] | DataObject;
 export type DataObject = { [key: string]: Data };
 export type Locator = { package: string; version: string; export: string };
@@ -11,7 +11,7 @@ export type Role = { source: 'features.ts' | 'views.tsx'; asset: 'extensions.js'
 export type Watch = (file: string) => void;
 
 export function fail(message: string): never {
-  throw new Error(`Omniview extensions v1: ${message}`);
+  throw new Error(`Omniview extensions v2: ${message}`);
 }
 
 /** A constant of the SDK as the data it is: the SDK freezes what it publishes, and a frozen tuple is a list to every reader here. */

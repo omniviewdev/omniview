@@ -35,6 +35,7 @@ func TestRegistryThemePreviewDoesNotInstall(t *testing.T) {
 		wantError string
 	}{
 		{name: "signed release", version: version},
+		{name: "signed release with its facts", version: version, extra: []tarEntry{{name: "contract.json", mode: 0o644, body: "{}"}}},
 		{name: "wrong manifest version", version: "2.0.0", wantError: apperror.TypeValidation},
 		{name: "signed executable", version: version, extra: []tarEntry{{name: "run.sh", mode: 0o755, body: "exit 0"}}, wantError: apperror.TypeValidation},
 		{name: "signed undeclared family", version: version, extra: []tarEntry{{name: "themes/extra.theme.json", mode: 0o644, body: family}}, wantError: apperror.TypeValidation},

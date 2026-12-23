@@ -13,7 +13,9 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -37,9 +39,18 @@ type graphWatch struct {
 	token, cursor string
 	extra         []graphquery.WatchConnection
 	untap         func()
+	// standby is set for the watch of a connection that stands for the watch of a resource the history does not hold. It tells of no resource: a nudge of it says to ask for the resource again.
+	standby bool
+	// end is why the hub let go of the watch, once it has said so: it may say it before the watch is the upstream's. The upstream's lock guards it.
+	end *graphquery.EndCause
 }
 
-func noWatch() graphWatch { return graphWatch{token: "", cursor: "", extra: nil, untap: nil} }
+// follows says that the watch follows what the read asks for.
+func (w graphWatch) follows() bool { return w.token != "" && !w.standby }
+
+func noWatch() graphWatch {
+	return graphWatch{token: "", cursor: "", extra: nil, untap: nil, standby: false, end: nil}
+}
 
 // noObservation is what the hub has said of nothing yet.
 func noObservation() viewdata.GraphObservation {
@@ -141,7 +152,9 @@ type graphEncoded struct {
 type graphUpstream struct {
 	arm   *GraphViewArm
 	owner string
-	key   viewdata.Key
+	// document is the document of the window whose views read this, empty when it named none: its watch is of that load, so that the hub can tell a window's old load from the one that is open.
+	document string
+	key      viewdata.Key
 	// binding is the binding the views read, read the request of it as the hub defines it, feed whether it is told as a feed, fixed whether it names the instant it reads as of, and detail how
 	// much the window is told: the key says it.
 	binding viewdata.GraphBinding
@@ -332,8 +345,7 @@ func (u *graphUpstream) nudged(n graphquery.Nudge) {
 		if n.Token == u.watch.token {
 			untap = u.watch.untap
 			u.watch = noWatch()
-			u.needFirst = u.needFirst || u.feed
-			u.unwatched = u.unwatched || n.Ended != graphquery.EndReplaced
+			u.lostLocked(n.Ended)
 		}
 		u.mu.Unlock()
 		if untap != nil {
@@ -350,6 +362,16 @@ func (u *graphUpstream) nudged(n graphquery.Nudge) {
 	if n.Data || n.Recording || (n.Record && u.followsRecord()) {
 		u.wake()
 	}
+}
+
+// endUnheard is the end of a watch whose notice nobody heard: why the hub let go of it is not known, so another is asked for.
+const endUnheard graphquery.EndCause = "unheard"
+
+// lostLocked is what the end of a watch of the read asks of the upstream: a feed is read again from its first page, and no other watch is taken unless it ended because its resource was replaced
+// or nobody heard why.
+func (u *graphUpstream) lostLocked(cause graphquery.EndCause) {
+	u.needFirst = u.needFirst || u.feed
+	u.unwatched = u.unwatched || cause != graphquery.EndReplaced && cause != endUnheard
 }
 
 // countsState says that the read is an info that names no connection, which holds neither what a connection records nor its record: what the hub tells of them is counted (heard).
@@ -498,7 +520,7 @@ func (u *graphUpstream) step() {
 		return
 	}
 	u.mu.Lock()
-	first, followed := u.pic.answer == nil || u.needFirst, u.watch.token != ""
+	first, followed := u.pic.answer == nil || u.needFirst, u.watch.follows()
 	u.mu.Unlock()
 	switch {
 	case first:
@@ -510,9 +532,10 @@ func (u *graphUpstream) step() {
 
 // readAnswer reads the answer, or the first page of a feed, and tells the readers what is new.
 func (u *graphUpstream) readAnswer(first bool) {
+	// The requests are taken here, so that one made while the read is out is kept for the next.
 	u.mu.Lock()
-	asked := u.asked
-	u.asked = false
+	asked, began := u.asked, u.watch.token
+	u.asked, u.needFirst = false, false
 	u.mu.Unlock()
 	encoded, err := u.readHub()
 	changes, isChanges := u.read.(changesRead)
@@ -529,8 +552,8 @@ func (u *graphUpstream) readAnswer(first bool) {
 		}
 	}
 	// An answer whose walk could not be read is told when it is another. One that says what the readers hold is left as it is: they are told of the failure and no more.
-	if walkErr == nil || u.unlike(encoded) {
-		u.record(encoded, err, first, walk, asked)
+	if (walkErr == nil || u.unlike(encoded)) && !u.record(encoded, err, began, first, walk, asked) {
+		return
 	}
 	switch {
 	case err != nil:
@@ -586,15 +609,37 @@ func pin(answer *graphAnswer, walk *walkSignal, held graphDisclosures) {
 // ensureWatch holds a watch of the hub when the read is one that a watch follows and the hub gives one. The watch is taken before the read, so that a change that comes after the read began
 // is told and read again, and one that came before is in the read. A watch that the hub refuses (for a limit of the window's, or for an incarnation that is no longer the current one) is no
 // reason not to read: the read is made, and says that it is not followed.
+//
+// A page asks of a resource by the incarnation it was drawn with, which the history may not hold: not yet, or no longer. The connection's records of the resource's type are then followed in its
+// place, by one watch that stands until the resource's own is given. Every step that watch wakes asks for both again, unless the history shows that the incarnation was replaced.
 func (u *graphUpstream) ensureWatch() {
 	u.mu.Lock()
-	// A plugin page's binding is a snapshot: it never takes a watch (so no changes watch, no live interest and no tick entry), is read again only when a reader asks (`refresh`), and says it is not followed.
-	skip, extra := u.closed || u.fixed || u.unwatched || u.binding.Plugin != "" || u.watch.token != "", slices.Clone(u.watch.extra)
+	held := u.watch
+	// Of a plugin page's bindings only those that depend on what the host records are followed. The others are snapshots, read again when a reader asks (`refresh`).
+	skip := u.closed || u.fixed || u.unwatched || u.binding.Plugin != "" && !graphPageFollows(u.read) || held.token != "" && !held.standby
+	// What stands by says nothing of the resource, so a step it woke reads the feed from its first page.
+	u.needFirst = u.needFirst || u.feed && held.standby
+	extra := slices.Clone(held.extra)
 	u.mu.Unlock()
 	if skip {
 		return
 	}
-	watch, err := u.takeWatch(extra)
+	watch, err := u.takeWatch(u.read.follow(extra), extra)
+	if target, one := u.resource(); one && u.binding.Plugin != "" && graphErrorCode(err) == errorCodeNotFound {
+		if u.replaced(target) {
+			u.mu.Lock()
+			stood := u.watch
+			u.watch, u.unwatched = noWatch(), true
+			u.mu.Unlock()
+			u.release(stood)
+			return
+		}
+		if held.standby {
+			return
+		}
+		watch, err = u.takeWatch(watchConnections(target.PluginID, target.Route.Connection, []string{target.Reference.Address.Type}, nil, false), nil)
+		watch.standby = err == nil
+	}
 	u.mu.Lock()
 	if u.closed || u.ctx.Err() != nil {
 		u.mu.Unlock()
@@ -604,20 +649,70 @@ func (u *graphUpstream) ensureWatch() {
 		return
 	}
 	if err != nil {
-		u.unwatched = true
+		u.unwatched = u.unwatched || !u.watch.standby
 		u.mu.Unlock()
 		return
 	}
+	if *watch.end != "" {
+		// The hub let go of it before it was the upstream's. A standby watch goes with it where no other watch is to be taken.
+		u.lostLocked(*watch.end)
+		u.owed = true
+		stood := noWatch()
+		if u.unwatched {
+			stood, u.watch = u.watch, stood
+		}
+		u.mu.Unlock()
+		watch.untap()
+		u.release(stood)
+		return
+	}
+	stood := u.watch
 	u.watch = watch
 	u.mu.Unlock()
+	u.release(stood)
+}
+
+// resource is the one resource the read names, and false for a read that names none.
+func (u *graphUpstream) resource() (graphquery.Target, bool) {
+	if len(u.targets) != 1 || u.targets[0].Reference == nil {
+		var none graphquery.Target
+		return none, false
+	}
+	return u.targets[0], true
+}
+
+// replaced says that the history holds the incarnation the target names and has recorded another at its address since: what was named is gone for good. The newest versions of the address are
+// asked, and a history that cannot be read shows nothing of it.
+func (u *graphUpstream) replaced(target graphquery.Target) bool {
+	reference := *target.Reference
+	if reference.Incarnation == nil || *reference.Incarnation == "" {
+		return false
+	}
+	named := *reference.Incarnation
+	reference.Incarnation = nil
+	target.Reference = &reference
+	q := u.arm.queries
+	var history graphquery.HistoryResult
+	err := q.serveWith(u.ctx, q.realm, graphquery.OperationHistory, target, nil, q.readTimeout, true, requireWindow, func(ctx context.Context, _ *graphHistoryCall) error {
+		var request graphquery.HistoryRequest
+		request.Target, request.Limit = target, graphhistory.MaxHistoryVersions
+		var err error
+		history, err = q.hub.History(ctx, principalOf(ctx), request)
+		return err
+	})
+	return err == nil && len(history.Versions) > 0 && history.Versions[0].Incarnation != named &&
+		slices.ContainsFunc(history.Versions, func(version graphquery.Version) bool { return version.Incarnation == named })
 }
 
 // takeWatch asks the hub for the watch of the read, admitted as a window's own watch is: the connections and the resource it names, then a place and a slot of the window. Its nudges are told
 // to the upstream and to no window.
-func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatch, error) {
+func (u *graphUpstream) takeWatch(request graphquery.WatchRequest, extra []graphquery.WatchConnection) (graphWatch, error) {
 	q := u.arm.queries
-	request := u.read.follow(extra)
+	if u.binding.Plugin != "" && request.Changes != nil {
+		request.Changes.Recorded = true
+	}
 	var watched graphquery.Watch
+	var holder invocation.Principal
 	var empty graphquery.Target
 	err := q.serveWith(u.ctx, q.realm, graphquery.OperationWatch, empty, nil, q.readTimeout, false, requireWindow, func(ctx context.Context, call *graphHistoryCall) error {
 		asked := GraphWatchRequest{Changes: request.Changes, State: request.State, Load: "", Replaces: "", Cursor: ""}
@@ -636,8 +731,10 @@ func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatc
 			defer release()
 		}
 		var err error
+		request.Load = u.document
 		request.Findings = u.followsFindings(ctx)
-		watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
+		holder = principalOf(ctx)
+		watched, err = q.hub.Watch(ctx, holder, request, graphquery.DetailTrimmed)
 		if err == nil && request.State != nil {
 			feed.state.touch()
 		}
@@ -646,7 +743,29 @@ func (u *graphUpstream) takeWatch(extra []graphquery.WatchConnection) (graphWatc
 	if err != nil {
 		return noWatch(), err
 	}
-	return graphWatch{token: watched.Token, cursor: watched.Cursor, extra: slices.Clone(extra), untap: u.arm.tap(u.owner, watched.Token, u.nudged)}, nil
+	end := new(graphquery.EndCause)
+	untap := u.arm.tap(u.owner, watched.Token, func(n graphquery.Nudge) {
+		if n.Ended != "" {
+			u.mu.Lock()
+			*end = n.Ended
+			u.mu.Unlock()
+		}
+		u.nudged(n)
+	})
+	u.checkHeard(holder, watched.Token, end)
+	return graphWatch{token: watched.Token, cursor: watched.Cursor, extra: slices.Clone(extra), untap: untap, standby: false, end: end}, nil
+}
+
+// checkHeard marks a watch that the hub let go of before its notices were routed: what it said of it until then reached nobody, so the watch is dead though nothing will say so.
+func (u *graphUpstream) checkHeard(holder invocation.Principal, token string, end *graphquery.EndCause) {
+	if u.arm.queries.hub.Watching(holder, token) {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if *end == "" {
+		*end = endUnheard
+	}
 }
 
 // release lets the hub go of a watch, and stops the routing of its nudges. It is told on a context of the window that has not ended, since the upstream's own may have.
@@ -676,7 +795,7 @@ func (u *graphUpstream) walk(read changesRead, stubs bool, use func(*graphquery.
 		return nil
 	}
 	u.mu.Lock()
-	followed := !u.closed && u.watch.token != ""
+	followed := !u.closed && u.watch.follows()
 	u.mu.Unlock()
 	if !followed {
 		return nil
@@ -736,13 +855,13 @@ func (u *graphUpstream) followLinks(linked []graphquery.WatchConnection) {
 		return a.PluginID == b.PluginID && a.Connection == b.Connection
 	})
 	text := graphConnectionsText(linked)
-	if u.closed || u.watch.token == "" || same || u.shed == text {
+	if u.closed || !u.watch.follows() || same || u.shed == text {
 		u.mu.Unlock()
 		return
 	}
 	old := u.watch
 	u.mu.Unlock()
-	watch, err := u.takeWatch(linked)
+	watch, err := u.takeWatch(u.read.follow(linked), linked)
 	if err != nil {
 		u.mu.Lock()
 		u.shed = text
@@ -753,6 +872,16 @@ func (u *graphUpstream) followLinks(linked []graphquery.WatchConnection) {
 	if u.closed || u.watch.token != old.token {
 		u.mu.Unlock()
 		u.release(watch)
+		return
+	}
+	if *watch.end != "" {
+		if *watch.end == endUnheard {
+			u.owed = true
+		} else {
+			u.shed = text
+		}
+		u.mu.Unlock()
+		watch.untap()
 		return
 	}
 	u.watch, u.shed = watch, ""
@@ -772,7 +901,7 @@ func graphConnectionsText(connections []graphquery.WatchConnection) string {
 // that it is over the limit. The page that fitted is the one that is read until a reader asks again.
 func (u *graphUpstream) readHub() (graphEncoded, error) {
 	u.mu.Lock()
-	read, unwatched := u.current, u.watch.token == ""
+	read, unwatched := u.current, !u.watch.follows()
 	u.mu.Unlock()
 	// Bind freshness to this read, not to the request or to the window's right to see stubs.
 	// An unfollowed answer must omit badges before sizing and comparing pages.
@@ -791,7 +920,8 @@ func (u *graphUpstream) readHub() (graphEncoded, error) {
 		}
 		if len(encoded.raw) <= maxGraphAnswerBytes {
 			u.mu.Lock()
-			if !u.closed {
+			// A reader that asked while the read was out has been given the binding's own page again, which this one does not take back.
+			if !u.closed && !u.asked {
 				u.current = read
 			}
 			u.mu.Unlock()
@@ -886,12 +1016,16 @@ func (u *graphUpstream) readDeltas() {
 		// The cursor is the hub's, sealed for the holder that reads: it stays here, and a window is told the delta without it.
 		told := delta
 		told.Cursor = ""
+		// A page is told that a run touched what its feed is of, by the delta, and nothing of the run or of the keys.
+		if u.binding.Plugin != "" {
+			told.Runs, told.Keys = []graphquery.RunChange{}, []graphquery.KeyChange{}
+		}
 		raw, marshalErr := json.Marshal(told)
 		if marshalErr != nil {
 			u.fail(resourcev2.NewError(graphInternalCode, "The delta of the hub could not be written."))
 			return
 		}
-		more, views := u.keep(delta, raw)
+		more, views := u.keep(token, delta, raw)
 		for _, v := range views {
 			v.signal()
 		}
@@ -905,11 +1039,12 @@ func (u *graphUpstream) readDeltas() {
 	}
 }
 
-// keep puts a delta in the picture, with what it says of how far to trust the feed, and says whether the watch has another page of its window.
-func (u *graphUpstream) keep(delta graphquery.Delta, raw json.RawMessage) (bool, []*graphView) {
+// keep puts a delta of the watch of token in the picture, with what it says of how far to trust the feed, and says whether the watch has another page of its window. A watch that is no longer the
+// upstream's says nothing.
+func (u *graphUpstream) keep(token string, delta graphquery.Delta, raw json.RawMessage) (bool, []*graphView) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.closed {
+	if u.closed || u.watch.token != token {
 		return false, nil
 	}
 	if delta.Cursor != "" {
@@ -969,13 +1104,24 @@ func (u *graphUpstream) discloseDeltaLocked(delta *graphquery.Delta) {
 
 func (u *graphUpstream) viewListLocked() []*graphView { return slices.Collect(maps.Values(u.views)) }
 
-// record puts what a read gave in the picture, and tells the readers what is new. An answer that is the last is told to nobody; a different one is told to every reader, whatever the state
+// outdatedLocked says that a read that began with the watch of the token began is not to be taken: the upstream is closed, or holds another watch or none. The requests the read took are then kept
+// for the next one.
+func (u *graphUpstream) outdatedLocked(began string, first, asked bool) bool {
+	if u.closed || u.watch.token == began {
+		return u.closed
+	}
+	u.asked, u.needFirst, u.owed = u.asked || asked, u.needFirst || first, true
+	return true
+}
+
+// record puts what a read gave in the picture, and tells the readers what is new. It takes nothing of a read whose watch is no longer the upstream's, the one of the token began: what was answered may be of
+// what the watch ended for, so it is read again, and record answers false. An answer that is the last is told to nobody; a different one is told to every reader, whatever the state
 // says; an error keeps the answer the readers hold and changes the state, except that of a reader the host refuses and of a subject that is gone: what they held is no longer theirs to hold.
-func (u *graphUpstream) record(encoded graphEncoded, err error, first bool, walk *walkSignal, asked bool) {
+func (u *graphUpstream) record(encoded graphEncoded, err error, began string, first bool, walk *walkSignal, asked bool) bool {
 	u.mu.Lock()
-	if u.closed {
+	if u.outdatedLocked(began, first, asked) {
 		u.mu.Unlock()
-		return
+		return false
 	}
 	changed := false
 	// The walk beside the answer says other links than the one the readers were told with.
@@ -983,6 +1129,7 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool, walk
 	if err != nil {
 		u.code, u.reason = graphReadFailure(err)
 		u.redeliver = true
+		u.needFirst = u.needFirst || first
 	} else {
 		u.code, u.reason = "", ""
 		u.answered, u.unavailable, u.readAt = true, encoded.answer.observed.Unavailable, u.arm.now()
@@ -992,13 +1139,12 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool, walk
 			// The first page is read again and says what the readers hold, they hold no delta that it would take back, and the hub did not say reset: there is nothing to build again. A reset says that
 			// what the readers follow may be stale in ways the first page does not hold, so it is told as a view built again, whatever the first page says.
 			u.first, u.since = marks, noMarks()
-			u.needFirst = false
 		case first:
 			u.pic.answer, u.pic.identity, u.pic.deltas, u.deltaBytes = encoded.raw, encoded.identity, nil, 0
 			u.first, u.since = marks, noMarks()
 			u.pic.answerVersion++
 			u.pic.epoch++
-			u.needFirst, u.resetOwed, changed = false, false, true
+			u.resetOwed, changed = false, true
 		case u.pic.answer == nil || encoded.identity != u.pic.identity || u.redeliver || moved:
 			if moved && encoded.identity == u.pic.identity {
 				// The answer says what it said, and a reader that is given it again keeps what it holds: it is told as a view built again.
@@ -1017,8 +1163,8 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool, walk
 			u.pic.walk = walk
 		}
 	}
-	if changed && (u.pic.admission.notice != encoded.answer.notice || len(u.pic.admission.badges) != 0 || len(encoded.answer.badges) != 0 || !maps.Equal(u.pic.admission.far, encoded.answer.far)) {
-		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far, notice: encoded.answer.notice, badges: encoded.answer.badges}
+	if changed {
+		u.holdDeliveryLocked(encoded.answer)
 	}
 	u.setStateLocked(changed)
 	if err != nil && asked {
@@ -1029,6 +1175,15 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool, walk
 	u.mu.Unlock()
 	for _, v := range views {
 		v.signal()
+	}
+	return true
+}
+
+// holdDeliveryLocked holds the delivery of an answer that the readers are told to what it discloses.
+func (u *graphUpstream) holdDeliveryLocked(answer graphAnswer) {
+	held := u.pic.admission
+	if held.notice != answer.notice || len(held.badges) != 0 || len(answer.badges) != 0 || !maps.Equal(held.far, answer.far) {
+		u.pic.admission = &graphAdmission{up: u, far: answer.far, notice: answer.notice, badges: answer.badges}
 	}
 }
 
@@ -1053,7 +1208,7 @@ func (u *graphUpstream) fail(err error) {
 func (u *graphUpstream) observationLocked() viewdata.GraphObservation {
 	marks := u.first.merged(u.since)
 	var o viewdata.GraphObservation
-	o.Answered, o.Followed, o.Unavailable = u.answered, u.watch.token != "", u.unavailable
+	o.Answered, o.Followed, o.Unavailable = u.answered, u.watch.follows(), u.unavailable
 	o.Coverage, o.Truncation, o.Settled, o.ReadAt = marks.coverage, marks.truncation, marks.settled, u.readAt
 	o.Code, o.Reason = u.code, u.reason
 	return o

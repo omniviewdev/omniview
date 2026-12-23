@@ -76,7 +76,7 @@ describe('the host contract index', { timeout: 120_000 }, () => {
     // A member of an object written inside a member.
     ['packages/omniviewdev-runtime/api/pages-v1.api.md', /; readonly accent\?: ShellAccent \| undefined(?= \};\r?\n {4}readonly rail)/, 'member:ContributionV1.plugin.accent'],
     // A member of a type that no entry exports. A union that names the type is the first to miss it.
-    ['packages/omniviewdev-runtime/api/ui-extensions-v1.api.md', /(?<=\{\r?\n {4}readonly kind: 'view';\r?\n(?: {4}.*\r?\n){2}) {4}readonly read\?: ReadRef;\r?\n/, '.read from host/ui-extensions@1'],
+    ['packages/omniviewdev-runtime/api/ui-extensions-v2.api.md', /(?<=\{\r?\n {4}readonly kind: 'view';\r?\n {4}.*\r?\n) {4}readonly optional\?: readonly string\[\];\r?\n/, '.optional from host/ui-extensions@2'],
   ])('refuses a removal from %s: %s', (path, line, name) => {
     expect(() => generate(withFile(path, without(line)))).toThrow(name);
   });
@@ -170,7 +170,7 @@ describe('the host contract index', { timeout: 120_000 }, () => {
   });
 
   it('refuses a new required member of the manifest schema', () => {
-    const add = (required: boolean) => withFile('packages/omniviewdev-runtime/src/ui/extensions/extensions.v1.schema.json', (text) => {
+    const add = (required: boolean) => withFile('packages/omniviewdev-runtime/src/ui/extensions/extensions.v2.schema.json', (text) => {
       const schema = JSON.parse(text) as { $defs: { Point: { required: string[]; properties: Record<string, unknown> } } };
       schema.$defs.Point.properties.added = { type: 'string' };
       if (required) {

@@ -1,5 +1,5 @@
 import type * as Kit from '@omniviewdev/kit';
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,7 +64,7 @@ const detail = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'
 const quiet = { ...definition, id: 'quiet', label: 'Quiet', requests: ['kind'] } as const satisfies ExtensionOffer;
 
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], name: string): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
   return { id, generation: `generation-${id}`, manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, name };
 }
 

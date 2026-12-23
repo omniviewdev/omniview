@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
@@ -21,6 +20,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
@@ -346,7 +346,7 @@ func (b *stopFailingBackend) Dispense(name string) (interface{}, error) {
 	if err != nil || name != resource.PluginName {
 		return dispensed, err
 	}
-	client, ok := dispensed.(*extensionread.Client)
+	client, ok := dispensed.(*resourceplugin.Client)
 	if !ok {
 		return nil, errors.New("the resource client is not the host's")
 	}
@@ -354,7 +354,7 @@ func (b *stopFailingBackend) Dispense(name string) (interface{}, error) {
 }
 
 type stopFailingClient struct {
-	*extensionread.Client
+	*resourceplugin.Client
 	fail *atomic.Bool
 }
 

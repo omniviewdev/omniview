@@ -23,7 +23,9 @@
     "!dist/types/src/components/SourceChips/sourceCatalog.d.ts",
     "!dist/types/src/components/TimeAxis/scenario.d.ts",
     "LICENSE",
-    "NOTICE"
+    "NOTICE",
+    "llms.txt",
+    "llms"
   ],
   "exports": {
     ".": {
@@ -70,6 +72,7 @@
     }
   },
   "scripts": {
+    "prepack": "node ../kit-docs/scripts/generate.ts --package",
     "generate": "node scripts/generate.ts",
     "generate:check": "node scripts/generate.ts --check",
     "contrast:audit": "node scripts/contrastAudit.ts",

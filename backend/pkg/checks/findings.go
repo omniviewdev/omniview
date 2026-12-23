@@ -18,7 +18,7 @@ import (
 
 // Retention is how long the store keeps a resolved finding, by the injected clock. Until the graph history keeps what
 // happened to a finding, a resolved finding that fires again reopens with its id and its history only within this
-// time. An engine made with Options.DropResolved keeps none.
+// time.
 const Retention = 7 * 24 * time.Hour
 
 // MaxResolved is how many resolved findings the store keeps of a connection: the one resolved longest ago is dropped first.
@@ -337,9 +337,6 @@ type partition struct {
 	// refused holds the plugins that fired on the connection while the store had no room for a finding of theirs, until the
 	// engine takes them (see Refused).
 	refused map[string]struct{}
-	// discard holds the keys of the subjects that resolved a finding since the store last swept, for a store that keeps no
-	// resolved finding: the sweep drops them, and looks at no other subject.
-	discard []string
 	// view is the findings in the order of a Snapshot, shared by every snapshot until the partition changes. A change
 	// lets go of it, so that it keeps no finding that is replaced or dropped.
 	view []*Finding
@@ -387,7 +384,7 @@ func NewStore(ctx context.Context, clock Clock, sink FindingSink) *Store {
 	return newStore(ctx, clock, sink, Retention, MaxPluginFindings)
 }
 
-// newStore is NewStore for a store that keeps resolved findings for retention, none when it is not above zero, and takes
+// newStore is NewStore for a store that keeps resolved findings for retention, and takes
 // budget findings of a plugin on a connection.
 func newStore(ctx context.Context, clock Clock, sink FindingSink, retention time.Duration, budget int) *Store {
 	s := new(Store)
@@ -622,11 +619,7 @@ func (s *Store) resolve(p *partition, prev *Finding, kind TransitionKind, now ti
 	next.Resolved = now
 	next.Transitions = pushStep(prev.Transitions, Step{Kind: kind, At: now})
 	p.swap(prev, &next)
-	if s.retention <= 0 {
-		p.discard = append(p.discard, next.Key)
-	} else {
-		p.resolved = append(p.resolved, &next)
-	}
+	p.resolved = append(p.resolved, &next)
 	s.announce(p, kind, &next, now)
 }
 
@@ -729,6 +722,48 @@ func (s *Store) Forget(connection string) {
 		s.release(p, checkID, now)
 	}
 	delete(s.parts, connection)
+}
+
+// ForgetType drops what the store holds of one type of a connection, its coverage with it. The live findings are
+// withdrawn first, so the sink hears of each.
+func (s *Store) ForgetType(connection, typ string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	p := s.parts[connection]
+	if p == nil {
+		return
+	}
+	p.each(func(f *Finding) {
+		if f.Type == typ && f.State.Live() {
+			s.resolve(p, f, TransitionWithdrawn, now)
+		}
+	})
+	for key, records := range p.bySubject {
+		kept := records[:0]
+		for _, f := range records {
+			if f.Type == typ {
+				// A finding that is forgotten is resolved, and leaves the count of the ones kept.
+				p.kept--
+				continue
+			}
+			kept = append(kept, f)
+		}
+		clear(records[len(kept):])
+		if len(kept) == 0 {
+			delete(p.bySubject, key)
+		} else {
+			p.bySubject[key] = kept
+		}
+	}
+	for key := range p.rows {
+		if key.typ == typ {
+			delete(p.rows, key)
+		}
+	}
+	delete(p.relisting, typ)
+	p.view = nil
+	s.sweep(now)
 }
 
 // SetSuppressions replaces the suppressions of a connection and marks the findings they cover suppressed, and the ones
@@ -1079,11 +1114,9 @@ func (p *partition) nextEnd(now time.Time) (time.Time, bool) {
 	return next, found
 }
 
-// purge drops the resolved findings that are past retention or past MaxResolved, the one resolved longest ago first, and
-// the ones that a store which keeps none has resolved. It reads no finding that it does not drop or pass over, but for
-// the first that stays.
+// purge drops the resolved findings that are past retention or past MaxResolved, the one resolved longest ago first. It
+// reads no finding that it does not drop or pass over, but for the first that stays.
 func (p *partition) purge(now time.Time, retention time.Duration) {
-	p.dropDiscarded()
 	for len(p.resolved) > 0 {
 		f := p.resolved[0]
 		// The head is looked up only when it is due: every verdict passes here.
@@ -1123,33 +1156,6 @@ func (p *partition) drop(key string, at int) {
 	}
 	p.kept--
 	p.view = nil
-}
-
-// dropDiscarded drops the resolved findings of the subjects that resolved one since the last sweep, in a store that keeps no
-// resolved finding: it reads those subjects and no others, so that the cost of a clear does not grow with the findings held.
-func (p *partition) dropDiscarded() {
-	for _, key := range p.discard {
-		recs := p.bySubject[key]
-		kept := recs[:0]
-		for _, f := range recs {
-			if f.State == StateResolved {
-				p.kept--
-				continue
-			}
-			kept = append(kept, f)
-		}
-		clear(recs[len(kept):])
-		if len(kept) == 0 {
-			delete(p.bySubject, key)
-		} else {
-			p.bySubject[key] = kept
-		}
-	}
-	if len(p.discard) > 0 {
-		clear(p.discard)
-		p.discard = p.discard[:0]
-		p.view = nil
-	}
 }
 
 // frozen returns the findings of the partition in the order of a Snapshot. The slice is made again only after the

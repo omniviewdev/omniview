@@ -1,5 +1,5 @@
 import type { DataTableLayout } from '@omniviewdev/kit';
-import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ArrangedItem, ChromeArrangement } from '../../../page/columnLayout';
 import { arrangedView, hostOrder, type Arranged, type Arrangement, type Ranked } from '../extensionOrder';
 import type { ItemPlacement } from './itemResult';

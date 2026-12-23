@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 1,
+  "revision": 4,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:4684d532cbe5a983fb26c56c9f4a6ab476a54c9cd543240b2b13d33550b41161",
+  "digest": "sha256:be8db4224b811f962eece411ec191fea55f682919e48464919e16472ed792f94",
   "items": [
     {
       "key": "export:AccessChip",
@@ -676,6 +676,18 @@
     {
       "key": "export:ErrorBody",
       "since": 0
+    },
+    {
+      "key": "export:EventList",
+      "since": 4
+    },
+    {
+      "key": "export:EventListEntry",
+      "since": 4
+    },
+    {
+      "key": "export:EventListProps",
+      "since": 4
     },
     {
       "key": "export:ExpandState",
@@ -6050,6 +6062,58 @@
       "since": 0
     },
     {
+      "key": "member:EventListEntry.at",
+      "since": 4
+    },
+    {
+      "key": "member:EventListEntry.count",
+      "since": 4
+    },
+    {
+      "key": "member:EventListEntry.id",
+      "since": 4
+    },
+    {
+      "key": "member:EventListEntry.message",
+      "since": 4
+    },
+    {
+      "key": "member:EventListEntry.reason",
+      "since": 4
+    },
+    {
+      "key": "member:EventListEntry.severity",
+      "since": 4
+    },
+    {
+      "key": "member:EventListEntry.subject",
+      "since": 4
+    },
+    {
+      "key": "member:EventListProps.aria-label",
+      "since": 4
+    },
+    {
+      "key": "member:EventListProps.emptyText",
+      "since": 4
+    },
+    {
+      "key": "member:EventListProps.events",
+      "since": 4
+    },
+    {
+      "key": "member:EventListProps.onSelect",
+      "since": 4
+    },
+    {
+      "key": "member:EventListProps.selectedId",
+      "since": 4
+    },
+    {
+      "key": "member:EventListProps.timeZone",
+      "since": 4
+    },
+    {
       "key": "member:ExpandState.defaultOpen",
       "since": 0
     },
@@ -9478,6 +9542,10 @@
       "since": 0
     },
     {
+      "key": "member:LogFeedLine.atUs",
+      "since": 2
+    },
+    {
       "key": "member:LogFeedLine.level",
       "since": 0
     },
@@ -9516,6 +9584,10 @@
     {
       "key": "member:LogFeedSnapshot.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshot.revoked",
+      "since": 3
     },
     {
       "key": "member:LogFeedSnapshot.sources",
@@ -9724,6 +9796,10 @@
     {
       "key": "member:LogViewRows.release",
       "since": 0
+    },
+    {
+      "key": "member:LogViewRows.revoked",
+      "since": 3
     },
     {
       "key": "member:LogViewRows.text",

@@ -50,7 +50,21 @@ type sampleFixture struct {
 		Facts     map[string]resourcev2.FactValue `json:"facts"`
 		Body      json.RawMessage                 `json:"body"`
 		Fired     map[string][]string             `json:"fired"`
+		Bindings  map[string]sampleBinding        `json:"bindings"`
 	} `json:"subjects"`
+}
+
+// sampleBinding is what a fixture gives for one binding of a kind that the engine has a port for: why it cannot be read,
+// or its value.
+type sampleBinding struct {
+	Status check.Reason       `json:"status"`
+	Metric *check.MetricValue `json:"metric"`
+	Events []check.EventValue `json:"events"`
+}
+
+// signalBindings returns a port of the kinds that the sample pack is judged with.
+func signalBindings() *memports.Bindings {
+	return memports.NewBindings(check.KindMetric, check.KindEvents)
 }
 
 // sampleExpect is one expectation as a fixture writes it.
@@ -107,7 +121,7 @@ func testsOf(c check.Check) []string {
 
 // The engine, fed each sample fixture through its ports, gives what checktest gives: the same results byte for byte as
 // the evaluator that checktest drives, which checktest itself then holds to what the engine gave. The fixtures it cannot
-// run are those of the checks with a binding it has no port for.
+// run are those of the checks with a binding of a kind it has no port for.
 func TestSDKParityOverTheSamplePack(t *testing.T) {
 	root := sampleRoot(t)
 	pack, err := check.DecodePack(readFile(t, root, "checks/example.yaml"))
@@ -115,11 +129,8 @@ func TestSDKParityOverTheSamplePack(t *testing.T) {
 		t.Fatal(err)
 	}
 	runnable, fixtures, beyond := split(t, pack)
-	// C7 and S9 give the engine the ports of these bindings, and must take their fixtures from this list.
-	want := []string{
-		"fixtures/high-cpu.yaml", "fixtures/host-down.yaml", "fixtures/out-of-memory.yaml",
-		"fixtures/restarting.yaml", "fixtures/several-problems.yaml",
-	}
+	// C7 gives the engine the other kinds, and must take their fixtures from this list.
+	want := []string{"fixtures/host-down.yaml", "fixtures/out-of-memory.yaml", "fixtures/several-problems.yaml"}
 	if !slices.Equal(beyond, want) {
 		t.Fatalf("fixtures the engine cannot run = %q, want %q", beyond, want)
 	}
@@ -203,7 +214,7 @@ func asChecktestAll(t *testing.T, pack check.Pack, f fed) []typed {
 	for _, typ := range slices.Sorted(maps.Keys(f.envs)) {
 		err := f.inputs.Subjects(t.Context(), f.connection, typ, func(batch []checks.Subject) bool {
 			for i := range batch {
-				for _, e := range asChecktest(t, lib, f.envs[typ], f.fixture, batch[i]) {
+				for _, e := range asChecktest(t, lib, f, typ, batch[i]) {
 					out = append(out, typed{Evaluation: e, typ: typ})
 				}
 			}
@@ -222,7 +233,7 @@ func split(t *testing.T, pack check.Pack) (check.Pack, []string, []string) {
 	t.Helper()
 	loader := checks.New(t.Context(), checks.Ports{
 		Inputs: memports.NewInputs(), Settings: memports.NewSettings(), Clock: memports.NewClock(rigEpoch()),
-		Sink: nil, Redactor: memports.NewRedactor(),
+		Sink: nil, Redactor: memports.NewRedactor(), Bindings: signalBindings(),
 	}, checks.Options{})
 	refused := make(map[string]struct{})
 	for _, issue := range loader.LoadPacks(sampleOwner, []check.Pack{pack}) {
@@ -270,6 +281,8 @@ type fed struct {
 	inputs     *memports.Inputs
 	settings   *memports.Settings
 	envs       map[string]eval.Env
+	// bindings holds what the fixture gives for the bindings of its subjects.
+	bindings *memports.Bindings
 	// ids are the ids of the subjects of the fixture by their keys.
 	ids map[string]string
 }
@@ -296,7 +309,7 @@ func feed(t *testing.T, name string, data []byte) fed {
 	f := fed{
 		connection: checks.Connection{ID: "fixture", Provider: sampleOwner}, fixture: decodeFixture(t, data),
 		inputs: memports.NewInputs(), settings: memports.NewSettings(),
-		envs: map[string]eval.Env{}, ids: map[string]string{},
+		envs: map[string]eval.Env{}, bindings: signalBindings(), ids: map[string]string{},
 	}
 	for id, params := range f.fixture.Params {
 		f.settings.SetParams(f.connection.ID, id, params)
@@ -338,6 +351,9 @@ func feed(t *testing.T, name string, data []byte) fed {
 			object.Body, object.BodyRevision = &body, "1"
 		}
 		f.ids[key] = s.ID
+		for name, given := range s.Bindings {
+			f.bindings.Set(f.connection.ID, key, name, eval.BindingValue{Reason: given.Status, Metric: given.Metric, Events: given.Events})
+		}
 		f.inputs.Put(f.connection, s.Type, object)
 	}
 	return f
@@ -350,7 +366,7 @@ func parity(t *testing.T, pack check.Pack, name string, data []byte) []byte {
 	f := feed(t, name, data)
 	engine := checks.New(t.Context(), checks.Ports{
 		Inputs: f.inputs, Settings: f.settings, Clock: memports.NewClock(f.fixture.Now), Sink: nil,
-		Redactor: memports.NewRedactor(),
+		Redactor: memports.NewRedactor(), Bindings: f.bindings,
 	}, checks.Options{})
 	defer closeEngine(t, engine)
 	if issues := engine.LoadPacks(sampleOwner, []check.Pack{pack}); len(issues) != 0 {
@@ -396,7 +412,7 @@ func judge(
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := asChecktest(t, lib, f.envs[typ], f.fixture, subject)
+				want := asChecktest(t, lib, f, typ, subject)
 				compare(t, name+", subject "+f.ids[subject.Key], got, want)
 				expects = append(expects, expectations(t, f.ids[subject.Key], subject.Key, lib, got)...)
 				held(t, name+", subject "+f.ids[subject.Key], subject.Key, lib, got, found)
@@ -432,10 +448,9 @@ func rewrite(t *testing.T, data []byte, expects []sampleExpect) []byte {
 
 // asChecktest judges a subject as checktest does: a program for the declarations of its type, the params the fixture
 // gives, and the time of the fixture.
-func asChecktest(
-	t *testing.T, lib *eval.Library, env eval.Env, fixture sampleFixture, subject checks.Subject,
-) []eval.Evaluation {
+func asChecktest(t *testing.T, lib *eval.Library, f fed, typ string, subject checks.Subject) []eval.Evaluation {
 	t.Helper()
+	env, fixture := f.envs[typ], f.fixture
 	var out []eval.Evaluation
 	for _, c := range lib.Checks() {
 		if !c.Matches(subject.Provider, subject.Type) {
@@ -456,7 +471,8 @@ func asChecktest(
 			evaluator = eval.NewEvaluator(keepEvidence{})
 		}
 		evaluator.Reset(eval.Subject{
-			Source: nil, Sensitive: subject.Sensitive, Facts: subject.Facts, Body: subject.Body, Bindings: nil,
+			Source: nil, Sensitive: subject.Sensitive, Facts: subject.Facts, Body: subject.Body,
+			Bindings: fixtureReader{fed: f, key: subject.Key},
 		})
 		out, _, err = evaluator.Evaluate(t.Context(), program, eval.Request{Params: params, Now: fixture.Now, Fired: nil}, out)
 		if err != nil {
@@ -464,6 +480,24 @@ func asChecktest(
 		}
 	}
 	return out
+}
+
+// fixtureReader answers the bindings of one subject as checktest does, from the fixture.
+type fixtureReader struct {
+	fed fed
+	key string
+}
+
+func (r fixtureReader) Binding(_ context.Context, _ *eval.Subject, request eval.BindingRequest) (eval.BindingValue, error) {
+	for i := range r.fed.fixture.Subjects {
+		if s := &r.fed.fixture.Subjects[i]; s.ID == r.fed.ids[r.key] {
+			given, ok := s.Bindings[request.Name]
+			if ok {
+				return eval.BindingValue{Reason: given.Status, Metric: given.Metric, Events: given.Events}, nil
+			}
+		}
+	}
+	return eval.BindingValue{Reason: check.ReasonUnavailable}, nil
 }
 
 type keepEvidence struct{}

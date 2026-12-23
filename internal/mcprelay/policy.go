@@ -14,14 +14,6 @@ import (
 )
 
 const (
-	PresetAll      = actions.PresetAll
-	PresetReadOnly = actions.PresetReadOnly
-	PresetNone     = actions.PresetNone
-
-	AccessInherit = actions.AccessInherit
-	AccessAllowed = actions.AccessAllowed
-	AccessBlocked = actions.AccessBlocked
-
 	DefaultPort = 9590
 	minPort     = 1024
 	maxPort     = 65535
@@ -114,6 +106,8 @@ type Config struct {
 	AgentContent      map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
+	// ids are the connections that the plugins list, as the relay last read them (id_view.go). Never saved.
+	ids idView
 	// refused are the ids of the installed plugins that the host refuses for their id, as the relay last heard them. Never saved. A grant with no owner that one of them could have owned applies to nothing.
 	refused []string
 	// refusedUnknown says that the application could not say which ids it refuses. Never saved. No grant without an owner applies then: any of them could have been a refused id's.
@@ -127,7 +121,7 @@ func DefaultConfig(token string) Config {
 		GraphReads:    false,
 		Port:          DefaultPort,
 		Token:         token,
-		Global:        Policy{Preset: PresetReadOnly, ToolOverrides: map[string]ToolOverride{}},
+		Global:        Policy{Preset: actions.PresetReadOnly, ToolOverrides: map[string]ToolOverride{}},
 		PluginEnabled: map[string]bool{},
 		UserPresets:   map[string]UserPreset{},
 		Connections:   map[string]map[string]ConnectionPolicy{},
@@ -491,7 +485,7 @@ func (c *Config) SetPresetOwners(name string, owners map[string]string) {
 }
 
 func isBuiltInPreset(name string) bool {
-	return name == PresetAll || name == PresetReadOnly || name == PresetNone
+	return name == actions.PresetAll || name == actions.PresetReadOnly || name == actions.PresetNone
 }
 
 func (c *Config) presetExists(name string) bool {
@@ -532,7 +526,7 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("connection %s: %w", scope, err)
 		}
 		switch policy.Access {
-		case AccessInherit, AccessAllowed, AccessBlocked:
+		case actions.AccessInherit, actions.AccessAllowed, actions.AccessBlocked:
 		default:
 			return fmt.Errorf("connection %s: access %q is not one of allowed, blocked", scope, policy.Access)
 		}
@@ -606,6 +600,9 @@ func (c *Config) effectivePreset(scope Scope) string {
 		if preset := c.scopedPolicy(scope).Preset; preset != "" {
 			return preset
 		}
+		if c.anyInherited(scope, func(row ConnectionPolicy) bool { return row.Preset == actions.PresetNone }) {
+			return actions.PresetNone
+		}
 	}
 	return c.Global.Preset
 }
@@ -631,11 +628,15 @@ func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
 
 // scopeAccess is the person's access decision of one connection. A connection that a plugin borrows is reached only on the person's
 // explicit allowance under its owner: no default, and no row saved before borrowed connections were decided for their owner, stands
-// for it.
+// for it. A plugin's own connection is as its row says; where that says nothing, a block that it inherits comes before the default.
 func (c *Config) scopeAccess(scope Scope) bool {
 	policy := c.scopedPolicy(scope)
 	if scope.OwnerID != "" {
-		return policy.Access == AccessAllowed
+		return policy.Access == actions.AccessAllowed
+	}
+	if policy.Access == actions.AccessInherit &&
+		c.anyInherited(scope, func(row ConnectionPolicy) bool { return row.Access == actions.AccessBlocked }) {
+		return false
 	}
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
@@ -652,11 +653,11 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 	if scope.OwnerID == "" || !saved {
 		return nothing, false
 	}
-	carried := ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
-	if legacy.Access == AccessBlocked {
-		carried.Access = AccessBlocked
+	carried := ConnectionPolicy{Access: actions.AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
+	if legacy.Access == actions.AccessBlocked {
+		carried.Access = actions.AccessBlocked
 	}
-	if legacy.Preset == PresetNone || legacy.Preset == PresetReadOnly {
+	if legacy.Preset == actions.PresetNone || legacy.Preset == actions.PresetReadOnly {
 		carried.Preset = legacy.Preset
 	}
 	for name, override := range legacy.ToolOverrides {
@@ -671,7 +672,7 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 			carried.ToolOverrides[name] = kept
 		}
 	}
-	if carried.Access == AccessInherit && carried.Preset == "" && len(carried.ToolOverrides) == 0 {
+	if carried.Access == actions.AccessInherit && carried.Preset == "" && len(carried.ToolOverrides) == 0 {
 		return nothing, false
 	}
 	return carried, true
@@ -686,7 +687,7 @@ func (c *Config) connectionRow(scope Scope) ConnectionPolicy {
 	if carried, ok := c.carriedPolicy(scope); ok {
 		return carried
 	}
-	return ConnectionPolicy{Access: AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
+	return ConnectionPolicy{Access: actions.AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
 }
 
 // hasRow says that the scope has a row of its own.
@@ -722,7 +723,29 @@ func (c *Config) ConnectionEnabled(pluginID, connectionID string, t ToolInfo) bo
 	if !c.toolAllowed(t) || !c.connectionAllowed(scope) {
 		return false
 	}
-	return t.agentPolicy().Enabled(c.globalScope(t), c.scopedPolicy(scope).toolScope(t.MCPName), c.presetToolsOf(t))
+	return c.enabledIn(scope, t.agentPolicy(), c.globalScope(t), c.presetToolsOf(t), true)
+}
+
+// enabledIn is the preset and override rule for a tool on the connection of a scope. What the person set on the connection itself,
+// a preset or an override of the tool, decides. Where it set neither, the global rule and every row that the connection inherits
+// must each enable the tool: an inherited row can only take away. overrides is false for the tool that stands for every tool that
+// no override names (settings_policy.go).
+func (c *Config) enabledIn(
+	scope Scope, tool actions.AgentToolPolicy, global actions.AgentPolicyScope, custom func(string) []string, overrides bool,
+) bool {
+	of := func(row ConnectionPolicy) actions.AgentPolicyScope {
+		out := row.toolScope(tool.Name)
+		if !overrides {
+			out.EnabledOverride = nil
+		}
+		return out
+	}
+	own := of(c.scopedPolicy(scope))
+	if !tool.Enabled(global, own, custom) {
+		return false
+	}
+	return own.EnabledOverride != nil || own.Preset != "" ||
+		!c.anyInherited(scope, func(row ConnectionPolicy) bool { return !tool.Enabled(global, of(row), custom) })
 }
 
 // Confirm reports whether a call must be confirmed by the user. connectionID
@@ -736,6 +759,12 @@ func (c *Config) confirmOperation(pluginID, connectionID string, policyTool, ope
 	if connectionID != "" {
 		scope := Scope{PluginID: pluginID, OwnerID: policyTool.ConnectionOwner, ConnectionID: connectionID}
 		connectionOverride = c.scopedPolicy(scope).ToolOverrides[policyTool.MCPName].Confirm
+		if connectionOverride == nil && c.anyInherited(scope, func(row ConnectionPolicy) bool {
+			confirm := row.ToolOverrides[policyTool.MCPName].Confirm
+			return confirm != nil && *confirm
+		}) {
+			connectionOverride = new(true)
+		}
 	}
 	var globalOverride *bool
 	if override := c.Global.ToolOverrides[policyTool.MCPName]; override.Confirm != nil && (*override.Confirm || c.grantApplies(policyTool.MCPName, override.Owner, policyTool.PluginID)) {
@@ -917,7 +946,7 @@ func (c *Config) DeleteUserPreset(name string) error {
 // the owner.
 func (c *Config) SetConnectionAccess(scope Scope, access string) error {
 	switch access {
-	case AccessInherit, AccessAllowed, AccessBlocked:
+	case actions.AccessInherit, actions.AccessAllowed, actions.AccessBlocked:
 	default:
 		return fmt.Errorf("access %q is not one of allowed, blocked", access)
 	}

@@ -50,8 +50,16 @@ func (p *bulkTestProvider) StreamAction(ctx context.Context, request resourcev2.
 	return p.stream(ctx, request, out)
 }
 
+func (p *bulkTestProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
+}
+
+func (p *bulkTestProvider) StreamActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType, out chan<- actionStreamEvent) error {
+	return p.StreamAction(ctx, request, out)
+}
+
 func (p *bulkTestProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	traits := []resourcev2.Feature{resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions}
+	traits := []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions}
 	if p.stop != nil {
 		traits = append(traits, resourcev2.FeatureActionCancellation)
 	}
@@ -873,7 +881,7 @@ func TestTrackedActionCannotInjectBatchParent(t *testing.T) {
 	f := newBulkTestFixture(t, 1, false, nil)
 	_, err := f.hub.StartResourceAction(f.ctx, sdkactivity.StartResourceActionRequest{
 		PluginID: pipelineGuardPlugin, Request: f.input.Requests[0],
-		Presentation: sdkactivity.Presentation{Title: "Restart", Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
+		Presentation: resourcev2.ActivityPresentation{Title: "Restart", Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
 		ParentID:     "caller-supplied-parent",
 	})
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))

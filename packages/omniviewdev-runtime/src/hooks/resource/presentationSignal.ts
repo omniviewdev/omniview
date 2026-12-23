@@ -57,6 +57,8 @@ async function readType(client: QueryClient, query: Query, change: PresentationC
   const answer = await CatalogType(change.pluginId, query.queryKey[3] as AccessRoute, type).catch(() => undefined);
   if (changes.get(type) !== change) return;
   changes.delete(type);
+  // A query that the cache has let go is not written to: that would put its old catalog back under the key.
+  if (client.getQueryCache().get(query.queryHash) !== query) return;
   const held = query.state.data as Catalog | undefined;
   const read = answer?.types[0];
   if (!held || !read || answer.revision !== held.revision) {
@@ -73,8 +75,9 @@ async function apply(client: QueryClient, change: PresentationChange) {
   const oneType = new Set(type ? client.getQueryCache().findAll(catalogsOf(change, true)).filter(({ state }) => state.fetchStatus === 'idle' && !state.isInvalidated) : []);
   const { predicate } = catalogsOf(change);
   const whole = { predicate: (query: Query) => predicate(query) && !oneType.has(query) };
+  // Emptied and not forgotten: a read of one type that is on its way holds the map, and finds its change gone from it.
   for (const query of client.getQueryCache().findAll(whole)) lastChanges.get(query)?.clear();
-  // Asked for at once, so that a later change finds the read it has to outdate.
+  // Asked for at once, so that this change outdates a read that is on its way, and a later one finds the read it has to outdate.
   const reads = [...oneType].map(async (query) => readType(client, query, change, type!));
   // An answer that is on its way may have been made before the change: it is not taken, and the catalog is read again.
   // What a screen does with more to show is its own to decide.

@@ -1,6 +1,6 @@
-import { commandExportOf, placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
+import { commandExportOf, placementTakes } from '@omniviewdev/runtime/internal/extensions-v2';
 import { onEventsReconnect } from '@omniviewdev/runtime/runtime';
-import type { CommandContextV1, CommandResultV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import type { CommandContextV1, CommandResultV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { confirmExtensionCommand } from '../../../packages/omniviewdev-runtime/src/action/host';
 import { copyToClipboard, type NoticesStore } from '../../shell';
 import { line } from '../../shell/core/notices/text';

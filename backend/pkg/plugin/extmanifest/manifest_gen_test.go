@@ -11,7 +11,7 @@ import (
 )
 
 // schemaFile is the path of the one data file the tables are generated from, as the tests of this package read it.
-const schemaFile = "../../../../packages/omniviewdev-runtime/src/ui/extensions/extensions.v1.schema.json"
+const schemaFile = "../../../../packages/omniviewdev-runtime/src/ui/extensions/extensions.v2.schema.json"
 
 // schemaNode is a node of the schema, as much of JSON Schema as the tables can hold.
 type schemaNode struct {

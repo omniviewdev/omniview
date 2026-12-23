@@ -137,7 +137,7 @@ func TestNativeRecorderSkippedChildSurvivesRejectedPresentation(t *testing.T) {
 	child := children[0]
 	initial := child.Current().Presentation
 
-	var invalid sdkactivity.Presentation
+	var invalid resourcev2.ActivityPresentation
 	skipBatchRecording(child, invalid)
 	notice := receiveConsentTest(t, notices)
 	require.Equal(t, child.ID(), notice.id)
@@ -355,8 +355,83 @@ func TestRetryRejectsChangedIncarnationAndUnobservedOutcome(t *testing.T) {
 	require.EqualValues(t, 2, provider.dispatches.Load())
 }
 
-func recorderTestPresentation(plugin string) sdkactivity.Presentation {
-	return sdkactivity.Presentation{
+// acquireCountingHost counts the plugin sources a hub asks for.
+type acquireCountingHost struct {
+	Host
+	acquired *int
+}
+
+func (h acquireCountingHost) Acquire(ctx context.Context, plugin string, route resourcev2.AccessRoute) (Source, func(), error) {
+	*h.acquired++
+	return h.Host.Acquire(ctx, plugin, route)
+}
+
+func TestRetryRefusesARunThatAFindingStartedBeforeAnyPluginCall(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Scope = sdkaction.ScopeInstance
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	declaresDryRun(&fixture.list[0])
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+	service := usePipelineGuardRecorder(t, hub)
+	request := recorderInstanceRequest(fixture, "object", new("original"))
+	provider.replyErr = resourcev2.NewError("CONFLICT", "action failed")
+	_, err := hub.Action(WithOrigin(ctx, fixtureOrigin()), pipelineGuardPlugin, request)
+	require.Error(t, err)
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, string(sdkaction.OutcomeFailed), records[0].Task.State)
+	require.False(t, records[0].RetryEligible)
+
+	var acquired int
+	hub.host = acquireCountingHost{Host: hub.host, acquired: &acquired}
+	record, err := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: records[0].ID})
+
+	// As the window is told it.
+	shown := classifyRunError(err, false)
+	requirePipelineCode(t, shown, "CONFLICT")
+	require.ErrorContains(t, shown, "Run it again from the finding.")
+	require.Empty(t, record.ID)
+	require.Zero(t, acquired)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	require.Len(t, service.Snapshot().Records, 1)
+}
+
+// The caller names the plugin apart from the attempt, so the attempt must be that plugin's before anything of the plugin is looked up.
+func TestRetryRefusesAnotherPluginsOrAMissingAttemptBeforeAnyPluginCall(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Scope = sdkaction.ScopeInstance
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	declaresDryRun(&fixture.list[0])
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+	service := usePipelineGuardRecorder(t, hub)
+	request := recorderInstanceRequest(fixture, "object", new("original"))
+	provider.replyErr = resourcev2.NewError("CONFLICT", "action failed")
+	_, err := hub.Action(WithOrigin(ctx, fixtureOrigin()), pipelineGuardPlugin, request)
+	require.Error(t, err)
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+
+	var acquired int
+	hub.host = acquireCountingHost{Host: hub.host, acquired: &acquired}
+	for name, attempt := range map[string]struct{ plugin, retryOf string }{
+		"another plugin's attempt": {plugin: "another", retryOf: records[0].ID},
+		"no such attempt":          {plugin: pipelineGuardPlugin, retryOf: strings.Repeat("0", len(records[0].ID))},
+	} {
+		record, retryErr := hub.RetryAction(ctx, attempt.plugin, RetryRequest{Request: request, RetryOf: attempt.retryOf})
+
+		shown := classifyRunError(retryErr, false)
+		requirePipelineCode(t, shown, "CONFLICT")
+		require.ErrorContains(t, shown, "The selected action attempt cannot be retried.", name)
+		require.NotContains(t, shown.Error(), "finding", name)
+		require.Empty(t, record.ID, name)
+		require.Zero(t, acquired, name)
+	}
+}
+
+func recorderTestPresentation(plugin string) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{
 		Title: "Work",
 		Actions: []resourcev2.ActivityAction{{
 			ID: "view", Kind: "navigate-resource", Label: "View resource",
@@ -379,7 +454,7 @@ func TestProviderUpdatesPreserveContextualNavigationThroughCompletion(t *testing
 	require.NoError(t, err)
 	result := &resourcev2.Value{Kind: "string", String: "private business result"}
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{
-		Type: sdkaction.EventProgress, Activity: &sdkactivity.Presentation{Title: "Provider phase"}, Data: result,
+		Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Provider phase"}, Data: result,
 	}})
 	recording.Observe(ActionSnapshot{Sequence: 2, Terminal: true, Event: ActionEventDTO{
 		Type: sdkaction.EventComplete, Data: result,
@@ -410,7 +485,7 @@ func TestForeignProviderPresentationCannotPoisonTerminalOutcome(t *testing.T) {
 	foreign := recorderTestPresentation("beta")
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventReady, Activity: &foreign}})
 	recording.Observe(ActionSnapshot{Sequence: 2, Event: ActionEventDTO{
-		Type: sdkaction.EventProgress, Activity: &sdkactivity.Presentation{Title: "Accepted phase"},
+		Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Accepted phase"},
 	}})
 	recording.Observe(ActionSnapshot{Sequence: 3, Event: ActionEventDTO{Type: sdkaction.EventProgress, Activity: &foreign}})
 	recording.Observe(ActionSnapshot{Sequence: 4, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete, Activity: &foreign}})
@@ -451,7 +526,7 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 		}
 	})
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{
-		Type: sdkaction.EventProgress, Activity: &sdkactivity.Presentation{Title: "Waiting for completion"},
+		Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Waiting for completion"},
 	}})
 	select {
 	case n := <-notices:

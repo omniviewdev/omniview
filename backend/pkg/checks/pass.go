@@ -22,6 +22,9 @@ const (
 // errForgotten ends a pass whose connection the engine stopped watching.
 var errForgotten = errors.New("the connection is forgotten")
 
+// errWithdrawn ends a pass whose type the engine no longer holds as the pass does.
+var errWithdrawn = errors.New("the type was withdrawn")
+
 // mode says what a pass judges, and what it records of the objects.
 type mode int
 
@@ -129,6 +132,10 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	ts := p.ts
 	p.c.turns.RLock()
 	defer p.c.turns.RUnlock()
+	// The objects may have been listed before the type was withdrawn: they are of the type as it was.
+	if ts.detached.Load() {
+		return 0, errWithdrawn
+	}
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	first := !ts.envRead
@@ -171,6 +178,16 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	return consumed, nil
 }
 
+// standing runs write while the engine still holds the type as the pass does: a withdrawal waits for it, and after one it
+// does not run.
+func (p *pass) standing(write func()) {
+	p.c.turns.RLock()
+	defer p.c.turns.RUnlock()
+	if !p.ts.detached.Load() {
+		write()
+	}
+}
+
 // release lets go of everything a turn lent the worker, so that the worker keeps no object of the adapter.
 func (p *pass) release(w *worker) {
 	w.eval.Release()
@@ -203,13 +220,17 @@ func (p *pass) accountsFor(runs []*checkRun) []*account {
 
 // subject judges one object, if the table says a check has something to judge again about it.
 func (p *pass) subject(ctx context.Context, w *worker, s *Subject, runs []*checkRun, accts []*account) (int, error) {
+	if s.Sensitive && !p.ts.sensitive.Load() {
+		p.ts.sensitive.Store(true)
+		p.ts.told.Store(false)
+	}
 	d := p.e.seeds.key(s.Key)
 	rev := p.e.seeds.revision(s.BodyRevision)
 	held, known := p.ts.table[d]
 	n := p.need(s, d, rev, held, known)
 	count := 0
 	if n != 0 {
-		w.eval.Reset(eval.Subject{Source: s, Sensitive: s.Sensitive, Facts: s.Facts, Body: s.Body, Bindings: nil})
+		w.eval.Reset(eval.Subject{Source: s, Sensitive: s.Sensitive, Facts: s.Facts, Body: s.Body, Bindings: w.bindings})
 		var err error
 		if count, err = p.judge(ctx, w, s, n, held.seen, runs, accts); err != nil {
 			return count, err
@@ -259,6 +280,10 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 	for i, run := range runs {
 		// A check that the facts of the type refuse judges none of its objects: the coverage says so once.
 		if run.retired.Load() || !n.judges(run, seen) || len(w.programs[i].refused) > 0 {
+			continue
+		}
+		// A sensitive object is judged only by a check that names its type, whatever made the engine hold it.
+		if s.Sensitive && !run.names(s.Type) {
 			continue
 		}
 		// A check that joined has judged what an event or a list brought to it since it did.
@@ -337,7 +362,7 @@ func (p *pass) finish() {
 	for _, run := range runs {
 		a := p.accounts[run]
 		if p.budgeted && a.skipped > 0 && !run.retired.Load() {
-			p.e.store.Skipped(p.c.conn.ID, p.ts.typ, run.fc.ID, a.skipped)
+			p.standing(func() { p.e.store.Skipped(p.c.conn.ID, p.ts.typ, run.fc.ID, a.skipped) })
 		}
 		// A pass that ended over its budget is a breach, and so is each evaluation the limit stopped: a stop that took
 		// the budget with it is one breach, not two.
@@ -347,4 +372,5 @@ func (p *pass) finish() {
 		}
 		p.e.breached(p.c, run, breaches)
 	}
+	p.e.announce(p.c, p.ts)
 }

@@ -261,7 +261,7 @@ func TestAnErasureThatNothingCouldWriteIsKept(t *testing.T) {
 func TestAPreferenceTakesEffectAtTheNextReadAndEndsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRouted(t, newDocuments())
-		require.NoError(t, r.bind(t, bound()))
+		require.NoError(t, r.bind(t, wide()))
 		watch, err := r.hub.Observe(window(), hub.ObserveRequest{QueryRequest: ofThing("cpu")}, func(context.Context, hub.Answer) {})
 		require.NoError(t, err)
 		advance(time.Second)

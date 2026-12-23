@@ -16,10 +16,10 @@ import (
 const maxChecksPerPlugin = 2 * check.MaxChecksPerPack
 
 // parseCheckPack reads one declared file from the pinned plugin bundle. A plugin
-// can target another provider, but can never supply a user check. Facts need no
-// binding. Engine.LoadPacks is the sole admission and compilation step: without
-// a body need it refuses body reads in every expression, including evidence and
-// message placeholders.
+// can target another provider, but can never supply a user check. Engine.LoadPacks
+// is the sole admission and compilation step: without a body need it refuses body
+// reads in every expression, including evidence and message placeholders, and it
+// refuses every binding.
 func parseCheckPack(pluginID string, bundle *os.Root, file string) (check.Pack, error) {
 	if !config.ValidCheckPackPath(file) {
 		return check.Pack{}, errors.New("invalid check pack path")
@@ -46,9 +46,6 @@ func parseCheckPack(pluginID string, bundle *os.Root, file string) (check.Pack, 
 		owner, name, _ := strings.Cut(c.ID, "/")
 		if owner == "" || owner == "user" || owner != pluginID || name == "" || strings.Contains(name, "/") {
 			return check.Pack{}, fmt.Errorf("check %d must have an id of the form <plugin>/<name> owned by the declaring plugin", i+1)
-		}
-		if len(c.Needs) != 0 || c.Clock != "" {
-			return check.Pack{}, fmt.Errorf("check %d must use only subject facts, without extra inputs or a clock", i+1)
 		}
 	}
 	return pack, nil

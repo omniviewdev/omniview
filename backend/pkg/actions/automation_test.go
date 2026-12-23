@@ -223,7 +223,7 @@ type automationEntry struct {
 func automationEntries() []automationEntry {
 	tracked := func(ctx context.Context, rig *automationRig) error {
 		_, err := rig.hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-			PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: sdkactivity.Presentation{Title: "Run action"},
+			PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 		})
 		return err
 	}
@@ -625,6 +625,10 @@ type holdingProvider struct {
 	release chan struct{}
 }
 
+func (p *holdingProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
+}
+
 func (p *holdingProvider) Action(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	if admitted, ok := invocation.FromContext(ctx); ok && admitted.Principal().Kind() == invocation.KindAutomation {
 		p.started <- struct{}{}
@@ -696,7 +700,7 @@ func TestAutomationRunsOfOneGrantAreBoundOnTheTrackedAndStagedLanesToo(t *testin
 		scope := func() context.Context { return invocation.ForAutomation(handle).Context(t.Context()) }
 		tracked := func() error {
 			_, err := rig.hub.StartResourceAction(scope(), sdkactivity.StartResourceActionRequest{
-				PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: sdkactivity.Presentation{Title: "Run action"},
+				PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 			})
 			return err
 		}

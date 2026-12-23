@@ -33,7 +33,20 @@ export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said
   const resourceTypes = boundTo(plugin, runtime.useResourceTypes);
   const target = boundTo(plugin, runtime.useResolvedResourceTarget);
   const binding = boundTo(plugin, runtime.useBinding);
+  const signalCatalog = boundTo(plugin, runtime.useSignalCatalog);
+  const signalQuery = boundTo(plugin, runtime.useSignalQuery);
+  const signalDemand = boundTo(plugin, runtime.useTableSignalDemand);
+  const signalEvents = boundTo(plugin, runtime.useSignalEvents);
   return {
+    // Bound hooks read the bound plugin's subjects whatever a subject says (`useSignalQuery`), so the caller's values are handed on as they are and read once, without their getters.
+    useSignalCatalog: subject => {
+      named(ownData(subject, 'pluginId'));
+      return signalCatalog(subject);
+    },
+    useSignalQuery: options => {
+      named(ownData(ownData(ownData(options, 'subjects'), '0'), 'pluginId'));
+      return signalQuery(options);
+    },
     useConnectionReadiness: options => readiness({ ...hearing(options, 'pluginID'), pluginID: plugin }),
     useConnectionMetadata: options => metadata({ ...hearing(options, 'pluginID'), pluginID: plugin }),
     useConnections: options => connections({ ...hearing(options, 'plugin'), plugin }),
@@ -45,8 +58,14 @@ export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said
     useMetricCatalog: options => runtime.useMetricCatalog({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
     useMetricObservation: options => runtime.useMetricObservation({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
     useTableMetricObservation: options => runtime.useTableMetricObservation({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
+    useTableSignalDemand: options => signalDemand({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
+    useSignalEvents: options => {
+      named(ownData(ownData(options, 'subject'), 'pluginId'));
+      return signalEvents(options);
+    },
     // oxlint-disable-next-line typescript/promise-function-async -- the entry's own promise is the answer, and a call that throws throws
     listConnections: options => runtime.listConnections({ ...hearing(options, 'plugin'), plugin }),
     openLogSession: (request, options) => runtime.openLogSession({ ...hearing(request, 'plugin'), plugin }, options),
+    openSignalLogs: (request, options) => runtime.openSignalLogs({ ...hearing(request, 'plugin'), plugin }, options),
   } satisfies Partial<typeof Runtime>;
 }

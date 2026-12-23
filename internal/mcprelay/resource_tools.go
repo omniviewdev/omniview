@@ -680,8 +680,8 @@ func boundResourceTool(route ResourceRoute, binding ResourceBinding, label strin
 }
 
 func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string) ToolInfo {
-	properties := map[string]any{connectionIDArg: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: []string{route.Route.Connection}}}
-	required := []string{connectionIDArg}
+	properties := map[string]any{actions.MCPConnectionID: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: []string{route.Route.Connection}}}
+	required := []string{actions.MCPConnectionID}
 	if binding.Operation == "resource.ScopeValues" {
 		properties[resourceDimensionField] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: binding.Dimensions}
 		required = append(required, resourceDimensionField)
@@ -1069,7 +1069,7 @@ func dispatchResourceAction(ctx context.Context, service resource.Service, bindi
 	if err != nil {
 		return nil, err
 	}
-	// What an action of a sensitive type answers may be the object itself, or a part of it.
+	// What an action of a type that agents may not read answers may be the object itself, or a part of it.
 	var withheld string
 	if declared := binding.declared(args); withholdsValues(&declared) {
 		value, withheld = withheldBody(value, identityOf(args.Reference)), answerWithheld

@@ -29,6 +29,7 @@ import * as dividerModule from '../components/Divider/Divider.examples';
 import * as donutModule from '../components/Donut/Donut.examples';
 import * as editorWorkspaceModule from '../components/EditorWorkspace/EditorWorkspace.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
+import * as eventListModule from '../components/EventList/EventList.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
@@ -163,6 +164,7 @@ export const partExamples = {
   Donut: donutModule,
   EditorWorkspace: editorWorkspaceModule,
   EmptyState: emptyStateModule,
+  EventList: eventListModule,
   FacetLabel: facetLabelModule,
   Field: fieldModule,
   FileButton: fileButtonModule,

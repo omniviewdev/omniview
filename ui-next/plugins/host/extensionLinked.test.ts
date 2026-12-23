@@ -1,0 +1,92 @@
+import type { PluginGraphClient } from '@omniviewdev/runtime/api';
+import type { GraphCoverage, GraphEdge, GraphNode } from '@omniviewdev/runtime/models';
+import { describe, expect, it } from 'vitest';
+import { askId, holdsLink, linkedFor, wantsOf, type LinkedAnswer } from './extensionLinked';
+import { linkedAnswerOf } from './extensionLinkedRows';
+
+const covered: GraphCoverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
+const node = (plugin: string, connection: string, type: string, id: string, handle: string) => ({
+  resource: { pluginID: plugin, route: { connection }, reference: { address: { provider: plugin, authority: 'a', type, scope: [], id } }, addressKey: `key-${id}`, handle },
+  depth: 1, state: 'live', unresolved: false,
+}) as unknown as GraphNode;
+const edge = (source: number, target: number, type: string, over: Partial<GraphEdge> = {}): GraphEdge => ({ source, target, type, label: '', from: '100', to: '', ...over });
+const groups = askId(['groups'], undefined, false);
+const answered = (asks: ReadonlyArray<Omit<PluginGraphClient.AskAnswer, 'coverage'>>, unrecorded = false): PluginGraphClient.ContributionAnswer => ({ asks: asks.map(one => ({ ...one, coverage: covered })), unrecorded });
+const labelOf = (_plugin: string, connection: string) => (connection === 'north' ? 'North' : connection);
+
+describe('the rows of a contribution', () => {
+  it('are each resource of an ask with what joined it, its handle, and no address', () => {
+    const answer = linkedAnswerOf(answered([{
+      id: groups, linked: 'yes', truncated: true,
+      nodes: [node('acme', 'north', 'groups', 'web', 'h1'), node('acme', 'south', 'groups', 'db', 'h3')],
+      edges: [edge(0, 1, 'uses', { via: { kind: 'aws.arn', value: 'arn:1', rule: 'holds', strength: 'strong' } }), edge(2, 0, 'serves', { via: { kind: 'dns', value: '', rule: 'named', strength: 'weak' } })],
+    }]), labelOf);
+    const linked = linkedFor(answer, { kinds: ['groups'] });
+    expect(linked).toMatchObject({ state: 'ready', truncated: true });
+    expect(linked.state === 'ready' && linked.rows).toStrictEqual([
+      { relationship: 'uses', sense: 'outgoing', via: { kind: 'aws.arn', rule: 'holds', strength: 'strong', value: 'arn:1' }, plugin: 'acme', type: 'groups', connectionLabel: 'North', name: 'web', displayName: 'web', handle: 'h1' },
+      { relationship: 'serves', sense: 'incoming', via: { kind: 'dns', rule: 'named', strength: 'weak' }, plugin: 'acme', type: 'groups', connectionLabel: 'south', name: 'db', displayName: 'db', handle: 'h3' },
+    ]);
+    expect(JSON.stringify(linked)).not.toMatch(/authority|addressKey|reference|route/);
+  });
+
+  it('leaves out a row that the host gave no reference or no handle', () => {
+    const bare = { ...node('acme', 'north', 'groups', 'web', 'h1'), resource: { pluginID: 'acme', route: { connection: 'north' }, addressKey: 'k', handle: 'h' } } as unknown as GraphNode;
+    const answer = linkedAnswerOf(answered([{ id: groups, linked: 'yes', truncated: false, nodes: [bare], edges: [edge(0, 1, 'uses')] }]), labelOf);
+    expect(linkedFor(answer, { kinds: ['groups'] })).toMatchObject({ state: 'ready', rows: [] });
+  });
+
+  it('are those of the ask the offer makes, and nothing before it is answered', () => {
+    const answer = linkedAnswerOf(answered([
+      { id: groups, linked: 'no', truncated: false, nodes: [], edges: [] },
+      { id: askId(['groups'], ['serves', 'uses'], true), linked: 'yes', truncated: false, nodes: [node('acme', 'north', 'groups', 'web', 'h1')], edges: [edge(0, 1, 'serves')] },
+    ]), labelOf);
+    expect(linkedFor(answer, { kinds: ['groups'], relationships: ['uses', 'serves'], includeWeak: true })).toMatchObject({ rows: [{ name: 'web' }] });
+    expect(linkedFor(answer, { kinds: ['groups'] })).toMatchObject({ rows: [] });
+    expect(linkedFor(answer, { kinds: ['volumes'] })).toEqual({ state: 'loading' });
+    expect(linkedFor(undefined, { kinds: ['groups'] })).toEqual({ state: 'loading' });
+    expect(linkedFor({ state: 'not-recorded' }, { kinds: ['groups'] })).toEqual({ state: 'not-recorded' });
+  });
+
+  it('says that nothing is recorded, which is no failure', () => {
+    expect(linkedAnswerOf(answered([], true), labelOf)).toEqual({ state: 'not-recorded' });
+  });
+});
+
+describe('when a subject is linked', () => {
+  const verdict = (linked: 'yes' | 'no' | 'unknown') => linkedAnswerOf(answered([{ id: groups, linked, truncated: false, nodes: [], edges: [] }]), labelOf);
+
+  it('holds as the host says: a link, or not known', () => {
+    expect(holdsLink(verdict('yes'), 'groups', false)).toBe(true);
+    expect(holdsLink(verdict('unknown'), 'groups', false)).toBe(true);
+    expect(holdsLink(verdict('no'), 'groups', false)).toBe(false);
+    expect(holdsLink(verdict('yes'), 'volumes', false)).toBe(false);
+    expect(holdsLink(verdict('yes'), 'groups', true), 'another ask').toBe(false);
+  });
+
+  it('says nothing before the first answer and where the window reads no links; what was not read is not an absence', () => {
+    const answers: Array<[LinkedAnswer | undefined, boolean]> = [[undefined, false], [{ state: 'loading' }, false], [{ state: 'unavailable' }, false], [{ state: 'failed' }, true], [{ state: 'not-recorded' }, true]];
+    for (const [answer, holds] of answers) {
+      expect(holdsLink(answer, 'groups', false)).toBe(holds);
+    }
+  });
+});
+
+describe('the asks of each contributor', () => {
+  it('are one for each selection its offers and conditions make, and none is widened by another', () => {
+    const [acme, other, ...rest] = wantsOf([
+      { contributor: 'acme', load: 'two', linked: { kinds: ['groups'], relationships: ['uses'] }, when: undefined },
+      { contributor: 'acme', load: 'two', linked: { kinds: ['groups'], relationships: ['uses'] }, when: undefined },
+      { contributor: 'acme', load: 'two', linked: { kinds: ['certificates'], includeWeak: true }, when: [{ linked: 'groups' }, { field: 'kind', equals: 'x' }] },
+      { contributor: 'other', load: 'five', linked: undefined, when: [{ linked: 'volumes' }] },
+      { contributor: 'plain', load: 'one', linked: undefined, when: [{ field: 'kind', equals: 'x' }] },
+    ]);
+    expect(rest).toEqual([]);
+    expect(acme).toStrictEqual({ contributor: 'acme', load: 'two', asks: [
+      { id: askId(['groups'], ['uses'], false), kinds: ['groups'], relationships: ['uses'] },
+      { id: askId(['certificates'], undefined, true), kinds: ['certificates'], weak: true },
+      { id: askId(['groups'], undefined, true), kinds: ['groups'], weak: true },
+    ] });
+    expect(other).toStrictEqual({ contributor: 'other', load: 'five', asks: [{ id: askId(['volumes'], undefined, false), kinds: ['volumes'] }] });
+  });
+});

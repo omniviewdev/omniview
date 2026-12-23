@@ -17,6 +17,7 @@ export function makeLineEntry(line: LogFeedLine, n: number, sourceIndex?: number
     seq: line.seq,
     source: line.source,
     timestamp: line.timestamp,
+    atUs: line.atUs,
     text,
     level: line.level ?? detectLevel(text),
     runs: parsed.hasAnsi ? paintedRuns(parsed.segments) : undefined,

@@ -1,6 +1,6 @@
 import { Button, EmptyState, Text, usePendingVisible } from '@omniviewdev/kit';
 import { createElement, useEffect, useId, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
-import type { SettingsEditorMetadataV2, SettingsEditorPropsV2, SettingsPagePropsV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import type { SettingsEditorMetadataV2, SettingsEditorPropsV2, SettingsPagePropsV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { FieldState, Scalar } from '../../core/fields';
 import type { EditorSlot, PageSlot, PageSlotContext, SlotResolver } from '../view/slots';
 import styles from './PluginSlot.module.css';

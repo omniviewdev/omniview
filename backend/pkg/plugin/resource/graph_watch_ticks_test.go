@@ -124,7 +124,7 @@ func newTickServiceOver(t testing.TB, realm hostWindowRealm, authorizer invocati
 		Clock: r.clock, Nudge: func(_ string, n graphquery.Nudge) { r.nudges <- n }, Ticks: newGraphWatchTicks(ctrl, realm),
 	})
 	t.Cleanup(upkeep.Close)
-	r.service, r.reader, r.upkeep = NewGraphQueryService(admission, hub, policy), readWatcher{c: ctrl, hub: hub}, upkeep
+	r.service, r.reader, r.upkeep = NewGraphQueryService(admission, hub, policy, nil), readWatcher{c: ctrl, hub: hub}, upkeep
 	return r
 }
 

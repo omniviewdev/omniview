@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecorded, incarnate, neighbourhood, node } from '../../../graph/testing';
-import { historyHostsOf } from '../historyHost';
+import { windowGraphOf } from '../graphHost';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSlot } from './RelationshipsSlot';
 import { createSourceDouble, link, REQUEST } from './testing';
@@ -90,7 +90,7 @@ describe('the slot a detail page is given', () => {
     }
   });
 
-  it('opens only the page’s centre through its history handle and loses that action without rebinding when recording is withdrawn', async () => {
+  it('opens only the page’s centre in the Graph page and loses that action without rebinding when recording is withdrawn', async () => {
     const centre = incarnate(node('widgets', 'alpha', 0, 'live', [['bay', 'east']]), 'one');
     const reference = { ...centre.resource.reference, address: { ...centre.resource.reference.address, authority: 'saved' } };
     const request = { ...REQUEST, reference };
@@ -102,11 +102,11 @@ describe('the slot a detail page is given', () => {
     const catalog = vi.spyOn(source, 'catalog');
     const connection = { plugin: request.plugin, connection: request.connection };
     const { source: recorded } = fakeRecorded([connection]);
-    const open = vi.fn<Parameters<typeof historyHostsOf>[1]>(() => ({ ok: true }) as const);
-    const hosts = historyHostsOf({ ...source, recorded: { ...recorded, markNoticed: async () => undefined }, offered: () => true }, open);
+    const open = vi.fn<Parameters<typeof windowGraphOf>[1]>(() => ({ ok: true }) as const);
+    const hosts = windowGraphOf({ ...source, recorded: { ...recorded, markNoticed: async () => undefined }, offered: () => true }, open);
     const refreshes = createRefreshes();
     const section = () => (
-      <RelationshipsSlot source={hosts.relationships} request={request} refreshes={refreshes} history={hosts.handleOf(hosts.getSnapshot(), request.plugin, request.connection)} />
+      <RelationshipsSlot source={hosts.relationships} request={request} refreshes={refreshes} show={hosts.showOf(hosts.getSnapshot(), request.plugin, request.connection)} />
     );
 
     const user = userEvent.setup();

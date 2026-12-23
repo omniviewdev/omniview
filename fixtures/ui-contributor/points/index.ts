@@ -1,4 +1,4 @@
-import { definePoint, defineProtocol } from '@omniviewdev/runtime/ui/extensions/v1';
+import { definePoint, defineProtocol } from '@omniviewdev/runtime/ui/extensions/v2';
 
 // The owner's contract: what a thing is (`kind`, `name`) and where a contributor may add to it. Each point keeps its inferred `const` type, so a contributor's compiler can read the facts.
 const facts = { kind: 'string', name: 'string' } as const;

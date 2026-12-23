@@ -1,0 +1,54 @@
+{
+  "fields": [
+    {
+      "display": "",
+      "labels": [],
+      "name": "subject",
+      "type": "subject",
+      "unit": "",
+      "values": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "cpu_usage",
+      "type": "number",
+      "unit": "cores",
+      "values": [
+        0,
+        null,
+        null
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "status",
+      "type": "enum",
+      "unit": "",
+      "values": [
+        1,
+        2,
+        4
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "observedAt",
+      "type": "time",
+      "unit": "",
+      "values": [
+        1795000000000000,
+        null,
+        1795000015000000
+      ]
+    }
+  ],
+  "kind": "numeric",
+  "rows": 3
+}

@@ -99,7 +99,7 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 					return result, nil
 				},
 			}
-			registerMockPlugin(ctrl, plugin, provider)
+			registerMockPlugin(ctrl, plugin, preparedMock{provider})
 
 			var catalogRoute actions.CatalogRoute
 			require.NoError(t, json.Unmarshal([]byte(encodeActionBaselineWails(t, tc.route)), &catalogRoute))
@@ -172,14 +172,14 @@ func TestNativeScopedActionObservationsFenceRetirement(t *testing.T) {
 				dispatches++
 				return resourcev2.Value{Kind: "null"}, nil
 			}
-			registerMockPlugin(ctrl, plugin, provider)
+			registerMockPlugin(ctrl, plugin, preparedMock{provider})
 			list, observation, err := ctrl.ObserveActions(ctx, plugin, route, "")
 			require.NoError(t, err)
 			require.Len(t, list, 1)
 			request := resourcev2.ActionRequest{Route: route, Action: descriptor.ID, ExpectedDescriptor: &list[0], Input: resourcev2.Value{Kind: "null"}}
 
 			if scope == sdkaction.ScopePlugin {
-				registerMockPlugin(ctrl, plugin, provider)
+				registerMockPlugin(ctrl, plugin, preparedMock{provider})
 			} else {
 				_, catalogObservation, observeErr := ctrl.ObserveCatalog(ctx, plugin, route)
 				require.NoError(t, observeErr)

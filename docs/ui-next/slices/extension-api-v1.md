@@ -7,7 +7,7 @@ On `main` (#805, then the EX track, #844 to #869: [`status/EX.md`](../status/EX.
 | The person sees | The owner supplies | The contributor supplies | Choosing it |
 |---|---|---|---|
 | A card in an Overview | A `section` point in an Overview | A scalar feature: `{ label, value }` | A visible, eligible card asks once for its pair. |
-| A tab on a detail page | A `view` point on the page's tab strip (`detail-tab`) | A Body, drawn with the kit | Mounts the Body inside the page. An optional related read supplies rows. |
+| A tab on a detail page | A `view` point on the page's tab strip (`detail-tab`) | A Body, drawn with the kit | Mounts the Body inside the page. An offer that declares `linked` is given its own resources that the page's resource is linked to. |
 | A menu item in a page header (detail, overview, list), a list row, a custom page's menu or a terminal session's menu | A `menu` point | An item: information, `openView` or a command | Shows information, opens a contributed view, or runs the contributor's code: the host asks first only when the offer declares `confirm`, and otherwise runs the command as chosen. |
 | A view in the owner's sidebar tree | A `view` point on the owner's sidebar (`sidebar`) | A Body | Pushes one owner-hosted location in the same tab; Back returns to where the person was. |
 
@@ -25,7 +25,7 @@ A **point** is a place an owner publishes. An **outlet** places it in a live vie
 
 | Role | File | Imports |
 |---|---|---|
-| Owner's contract publisher | A small npm package, packed on its own | Value builders from `@omniviewdev/runtime/ui/extensions/v1`; the points are its named root exports. |
+| Owner's contract publisher | A small npm package, packed on its own | Value builders from `@omniviewdev/runtime/ui/extensions/v2`; the points are its named root exports. |
 | Owner's page author | The owner's `ui/src/entry.ts` and page hooks | The points; the pure outlet builders `outlet`, `tabOutlet`, `menuOutlet`; `extensionRootOf`, `pluginData` (the owner's own saved data) and `callAction` (one action of the owner's backend, run once) from `@omniviewdev/runtime/ui/v2`, **in owner code only**. |
 | Owner's descriptor | `ui/src/extension.ts` | `definePlugin({ id, points })` with the points imported from the package root. |
 | Contributor's descriptor | `ui/src/extension.ts` | The points from the owner's package root, exact version; the `define*` offer builders. No owner page or backend import. |
@@ -33,7 +33,7 @@ A **point** is a place an owner publishes. An **outlet** places it in a live vie
 | Views | `ui/src/views.tsx` | React and `@omniviewdev/kit` (the host's instances); `@omniviewdev/runtime/ui/v2` for the contributor's own data. |
 | Build | `ui/vite.config.ts` | `omniviewBundleV1()` from `@omniviewdev/vite-plugin`. |
 
-`@omniviewdev/runtime/ui/extensions/v1` is a pure library subpath: bundle it, do not expect a shared singleton. The ordinary page contract (`contributionV1`, `assets/entry.js`) is described in [`n19-plugin-seam.md`](n19-plugin-seam.md) and is unchanged. A plugin with no page, only extension offers, is **route-less**: it needs no home, rail entry or `entry.js`.
+`@omniviewdev/runtime/ui/extensions/v2` is a pure library subpath: bundle it, do not expect a shared singleton. The ordinary page contract (`contributionV1`, `assets/entry.js`) is described in [`n19-plugin-seam.md`](n19-plugin-seam.md) and is unchanged. A plugin with no page, only extension offers, is **route-less**: it needs no home, rail entry or `entry.js`.
 
 ## A worked example
 
@@ -42,7 +42,7 @@ The conformance pair that the host's tests build with the real packager (`packag
 **1. The owner publishes the places** (the contract package, `src/points.ts`, re-exported from its root as `terminal`, `details` and `cpu`). Facts are strings, numbers or lists of strings; `optional` names the ones the owner may not know.
 
 ```ts
-import { defineProtocol, definePoint, defineRead } from '@omniviewdev/runtime/ui/extensions/v1';
+import { defineProtocol, definePoint } from '@omniviewdev/runtime/ui/extensions/v2';
 
 const fields = { kind: 'string', manager: 'string', tags: 'list' } as const;
 const workload = { fields, optional: ['manager', 'tags'] } as const;
@@ -51,9 +51,8 @@ export const ctx = definePoint('fixture-x-owner', 'actions',
   defineProtocol('fixture-x-owner/actions@1', { kind: 'menu', ...workload }),
   { label: 'Context actions', placement: 'context-menu' });
 
-const related = defineRead('fixture-x-owner/edges@1', { row: { name: 'string' } });
 export const tab = definePoint('fixture-x-owner', 'tabs',
-  defineProtocol('fixture-x-owner/details@1', { kind: 'view', ...workload, read: related }),
+  defineProtocol('fixture-x-owner/details@1', { kind: 'view', ...workload }),
   { label: 'Detail tabs', placement: 'detail-tab' });
 
 export const cpu = definePoint('fixture-x-owner', 'cpu',
@@ -82,7 +81,7 @@ tabPoints: ['tabs'],                            extensionScopeKey: uid,
 **3. The contributor declares offers** (`fixture-y-peer`, `ui/src/extension.ts`). `requests` is the most it will be given, `targets` where it is willing to appear, `when` which facts must hold.
 
 ```ts
-import { defineMenuOffer, defineOffer, definePlugin, defineViewOffer } from '@omniviewdev/runtime/ui/extensions/v1';
+import { defineMenuOffer, defineOffer, definePlugin, defineViewOffer } from '@omniviewdev/runtime/ui/extensions/v2';
 import { cpu, details, terminal as menu } from '@fixture/owner-points';
 
 const when = [{ field: 'kind', equals: 'Thing' }, { field: 'manager', equals: 'tools' }] as const;
@@ -92,7 +91,7 @@ const showEdges = defineMenuOffer(menu.protocol, { label: 'Show edges', requests
   targets: [{ point: menu, when: [{ field: 'manager', equals: 'other' }] }],
   action: { kind: 'openView', point: details, offer: 'detail' } });
 const fact = defineOffer(cpu.protocol, { label: 'Used', requests: ['used', 'capacity'], targets: [cpu] });
-const detail = defineViewOffer(details.protocol, { label: 'Edges', requests: ['kind'], targets: [details], requestRead: true });
+const detail = defineViewOffer(details.protocol, { label: 'Edges', requests: ['kind'], targets: [details], linked: { kinds: ['items'] } });
 const purge = defineMenuOffer(menu.protocol, { label: 'Purge cache', requests: ['kind', 'manager'],
   targets: [{ point: menu, when: [{ field: 'kind', equals: 'Task' }] }],
   action: { kind: 'command', confirm: { title: 'Purge the cache', body: 'Everything the peer cached is lost.', verb: 'Purge', destructive: true } } });
@@ -105,7 +104,7 @@ export default definePlugin({ id: 'fixture-y-peer', offers: { note, 'show-edges'
 ```ts
 // ui/src/features.ts
 import type plugin from './extension.js';
-import type { OfferInput, OfferResult } from '@omniviewdev/runtime/ui/extensions/v1';
+import type { OfferInput, OfferResult } from '@omniviewdev/runtime/ui/extensions/v2';
 import { listConnections } from '@omniviewdev/runtime/ui/v2';
 type Offers = typeof plugin.offers;
 
@@ -119,17 +118,17 @@ export async function purge(input: OfferInput<Offers['purge']>): OfferResult<Off
 
 ```tsx
 // ui/src/views.tsx
-import type { ViewProps } from '@omniviewdev/runtime/ui/extensions/v1';
+import type { ViewProps } from '@omniviewdev/runtime/ui/extensions/v2';
 import type plugin from './extension.js';
 type Offers = typeof plugin.offers;
 
-function Detail({ input, related }: ViewProps<Offers['detail']>) {
-  return <div><p>{input.kind} {related.state}</p>{related.state === 'ready' && <ul>{related.rows.map(row => <li key={row.name}>{row.name}</li>)}</ul>}</div>;
+function Detail({ input, linked }: ViewProps<Offers['detail']>) {
+  return <div><p>{input.kind} {linked.state}</p>{linked.state === 'ready' && <ul>{linked.rows.map(row => <li key={row.handle}>{row.name}</li>)}</ul>}</div>;
 }
 export { Detail as detail };
 ```
 
-**5. The build writes the manifest** (`assets/extensions.v1.json`) beside `extensions.js` (exports `note`, `fact`, `purge`) and `views.js` (exports `detail`). Two of its bindings, as the packager's own test asserts them:
+**5. The build writes the manifest** (`assets/extensions.v2.json`) beside `extensions.js` (exports `note`, `fact`, `purge`) and `views.js` (exports `detail`). Two of its bindings, as the packager's own test asserts them:
 
 ```json
 { "offer": "note",  "target": "fixture-x-owner/actions", "when": [{ "field": "kind", "equals": "Thing" }, { "field": "manager", "equals": "tools" }] }
@@ -146,7 +145,7 @@ export { Detail as detail };
 |---|---|---|---|
 | `section` | `overview-section` | A feature returning `{ label, value }` | |
 | `menu` | `context-menu` | An action: `info`, `openView` or `command` | |
-| `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view may declare a `read`. A `sidebar` point may declare facts and never a read. |
+| `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view or an `overview-section` offer may declare `linked`. |
 | `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
 
 **Facts.** A protocol declares `fields` with the tags `'string'`, `'number'` and `'list'` (a list of strings). A fact is a string, a finite number or a list of at most 64 strings of at most 256 UTF-16 units: no resources, nested objects, `null`, functions or credentials. A contributor is handed *owner-declared ∩ offer-requested*, copied into a frozen snapshot; a key outside that set is absent, not `undefined`. `0`, `''` and `[]` are real values. The type of what the owner hands is exact (`PointContext<typeof point>`); what the contributor is handed is a subset (`OfferInput<typeof offer>`).
@@ -157,7 +156,7 @@ The same three states apply to a sidebar point's facts, which the owner's hook `
 
 **Conditions.** A target is a point reference, or `{ point, when }` on every kind of offer. `when` is a conjunction of 1 to 4 tests, each field once, every field both declared by the point and requested by the offer. A string or number fact is tested with `equals` (a finite number, or a string of at most 256 units). A list fact is tested with `includes`: one string of at most 256 units that the list holds as a member, exactly. `equals` on a list and `includes` on a scalar are refused at build, with the offer and the field named. No regex, label selector, disjunction or callback. A non-match is **no item**, not a disabled one: nothing reveals that a condition would have matched. Only this binding is affected; conditions are checked again on selection.
 
-**Compatibility.** The SDK path `/v1` and the manifest's `schemaVersion: 1` are the contract generation; the protocol and read major (`id@1`) is the meaning. Input keys, optionality, result and row shapes, units and kind are immutable for a major: change one by publishing a new major and a new point if both must coexist. A contributor built against another definition of the same protocol ID than the owner now declares is refused for that one binding and no other, with a sentence that names both sides.
+**Compatibility.** The SDK path `/v2` and the manifest's `schemaVersion: 2` are the contract generation; the protocol major (`id@1`) is the meaning. Input keys, optionality, result shapes, units and kind are immutable for a major: change one by publishing a new major and a new point if both must coexist. A contributor built against another definition of the same protocol ID than the owner now declares is refused for that one binding and no other, with a sentence that names both sides.
 
 ## Owners: placing points
 
@@ -191,7 +190,7 @@ A list says where each row's own page is with `rowDetail`: build the row's link 
 | Builder | Takes | Returns |
 |---|---|---|
 | `defineOffer(protocol, { label, requests, targets })` | A `section` protocol | A scalar offer. |
-| `defineViewOffer(protocol, { label, requests, targets, requestRead? })` | A `view` protocol; `requestRead: true` only if the protocol declares a read | A view offer. |
+| `defineViewOffer(protocol, { label, requests, targets, linked? })` | A `view` protocol; `linked` only at a `detail-tab` point | A view offer. |
 | `defineMenuOffer(protocol, { label, requests, targets, action })` | A `menu` protocol | A menu offer; `action` is one of `info`, `openView` and `command`. |
 | `definePlugin({ id, offers })` | Offers keyed by **local offer ID** | The default export of `ui/src/extension.ts`. |
 
@@ -201,9 +200,9 @@ Every builder returns data, preserving literal types. Inference is frozen with `
 
 **`openView`** has no handler, URL, page or parameter. It names an exported view point and the local view offer of the **same contributor** that targets it. The host rechecks both bindings and derives the destination from the owner: no origin, wrong object, incompatible point or withdrawn binding means no navigation, never a guess or a fall back to either plugin's home.
 
-**Views.** A Body is a synchronous function component taking `ViewProps<O>`: `input`, and `related` only if the offer set `requestRead`. It is drawn as a component under a local boundary and is **never called** to find a label. It receives no `CustomPageContextV1`, `setParams` or connection handle, and not the owner's `LinkProvider` (an `href` resolved under it could disclose the owner's connection); local controls are fine, navigating as the host is not. Use the host's React and kit: no portals into the owner's chrome, global styles or listeners, Wails, network, raw runtime APIs or externally actionable links. Name components freely and export them under the offer keys (`export { Detail as detail }`; a legal ID that is not a JS identifier is `export { Body as 'deployment-status' }`).
+**Views.** A Body is a synchronous function component taking `ViewProps<O>`: `input`, and `linked` only if the offer declares it. It is drawn as a component under a local boundary and is **never called** to find a label. It receives no `CustomPageContextV1`, `setParams` or connection handle, and not the owner's `LinkProvider` (an `href` resolved under it could disclose the owner's connection); local controls are fine, navigating as the host is not. Use the host's React and kit: no portals into the owner's chrome, global styles or listeners, Wails, network, raw runtime APIs or externally actionable links. Name components freely and export them under the offer keys (`export { Detail as detail }`; a legal ID that is not a JS identifier is `export { Body as 'deployment-status' }`).
 
-**Related reads.** An owner's view point may name one fixed read (`defineRead(id, { row })`, a closed nonempty row of strings and numbers). The contributor writes `requestRead: true`; the owner's own backend answers, under the current person's rights, and you choose no query, principal, connection or root. `related` is `{ state: 'unavailable' | 'loading' | 'failed' }` or `{ state: 'ready', rows, coverage: 'complete' | 'partial', truncated }`. `unavailable` is never an empty `ready`. `partial` and `truncated` mean the rows you have are proven, not that there are no others; only `complete` and untruncated allows "none found". What an edge means is the owner's contract: its package documents it.
+**Linked resources.** A view or a section offer may declare `linked: { kinds, relationships?, includeWeak? }`, with types of your own plugin. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address; `relationship` and `sense` say how it is linked. The links are those that keys make: a link that only a connection's declaration makes is not among them. An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions.
 
 ### Commands
 
@@ -270,12 +269,12 @@ export default definePlugin({ id: 'my-plugin', offers: { tools, alerts } });
 
 A view or feature that imports `@omniviewdev/runtime/ui/v2` is not linked to the entry the owners' pages share. The host links one frozen copy for each load of the contributor in a window, in which:
 
-- every hook that takes a plugin ID (`useConnections`, `useConnectionReadiness`, `useConnectionMetadata`, `useResourceTypes`, `useResolvedResourceTarget`, `useResources`), the `ownerPluginID` of the metric hooks (`useMetricCatalog`, `useMetricObservation`, `useTableMetricObservation`: the measurements of your own resources) and the `request.plugin` of `openLogSession` is **your plugin**, whatever you pass or leave out; naming the owner or any other reads your own backend all the same. Reads use the window's query cache, in the partition of your plugin ID;
+- every hook that takes a plugin ID (`useConnections`, `useConnectionReadiness`, `useConnectionMetadata`, `useResourceTypes`, `useResolvedResourceTarget`, `useResources`), the `ownerPluginID` of the metric hooks (`useMetricCatalog`, `useMetricObservation`, `useTableMetricObservation`: the measurements of your own resources), the `request.plugin` of `openLogSession`, the plugin of every subject of `useSignalCatalog`, `useSignalQuery` and `useSignalEvents`, the `ownerPluginID` of `useTableSignalDemand` and the `plugin` of `openSignalLogs` is **your plugin**, whatever you pass or leave out; naming the owner or any other reads your own backend all the same. Reads use the window's query cache, in the partition of your plugin ID;
 - `listConnections({ plugin? })` is `useConnections` for code that is not a component (a command): asked once, as your plugin;
 - the pure helpers (`isCancelledError`, `jsonToValue`, `parseAppError`, `valueToJSON`) and a frozen `ErrorTypes` are passed through;
 - `extensionRootOf`, `pluginData` (an owner's own saved data) and `callAction` (running an action of the backend) are absent, and a build that imports any of them is refused by name (a type-only import goes through). The host tells every window and session `plugin/data/changed` (`{ pluginID, key }`) after any plugin's write, so code in a window can see THAT a plugin wrote a key, and when, and never the value. The owner's connection ID is a fact only when its point publishes it;
 - a plugin with no backend (the capability `ui` alone) has nothing to read: the call fails with "It has no backend, so it has no data to read.", which the host attributes to your offer;
-- when your load is withdrawn (reload, update, uninstall, the window going) the copy answers "Its load was withdrawn, so it can read nothing more.", so does every function a hook handed you (`connect`, `retry`, `refresh`, `refetch`), and a log session you opened is closed. A view that merely unmounts keeps no hook running; close a session you opened in the effect that opened it;
+- when your load is withdrawn (reload, update, uninstall, the window going) the copy answers "Its load was withdrawn, so it can read nothing more.", so does every function a hook handed you (`connect`, `retry`, `refresh`, `refetch`), and a log session you opened and the signal reads of your views are closed. A view that merely unmounts keeps no hook running; close a session you opened in the effect that opened it;
 - the host counts your calls per load (how many, how many were refused or failed, the latest by name and time) for the Extensions page. A failure a hook hands you as state (`error`, `phase: 'error'`) is yours to show and is not counted.
 
 ## Build, install and develop
@@ -284,7 +283,7 @@ A view or feature that imports `@omniviewdev/runtime/ui/v2` is not linked to the
 
 | Asset | When | Contract |
 |---|---|---|
-| `assets/extensions.v1.json` | The plugin declares extensions | Closed UTF-8 JSON, at most 256 KiB, never hand-edited. |
+| `assets/extensions.v2.json` | The plugin declares extensions | Closed UTF-8 JSON, at most 256 KiB, never hand-edited. |
 | `assets/extensions.js` | A section, `info` or `command` offer | One anonymous self-contained `System.register`; exports the named functions. At most 1 MiB. Imports only `@omniviewdev/runtime/ui/v2`. |
 | `assets/views.js` | A view offer | One anonymous `System.register`; exports the named components. At most 1 MiB. Imports only `react`, `react/jsx-runtime`, `react/compiler-runtime`, `@omniviewdev/kit` and `@omniviewdev/runtime/ui/v2`. |
 | `assets/entry.js` | An ordinary page exists | The existing page ABI; a route-less plugin needs none. |

@@ -1,0 +1,34 @@
+{
+  "fields": [
+    {
+      "display": "",
+      "labels": [],
+      "name": "time",
+      "type": "time",
+      "unit": "",
+      "values": [
+        1795000000000000,
+        1795000015000000,
+        1795000030137000,
+        1795000045411000,
+        1795000060822000
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "latency",
+      "type": "number",
+      "unit": "seconds",
+      "values": [
+        0,
+        1,
+        null,
+        3,
+        4
+      ]
+    }
+  ],
+  "kind": "series",
+  "rows": 5
+}

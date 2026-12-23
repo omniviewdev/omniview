@@ -12,7 +12,7 @@ const feature = vi.hoisted(() => ({ evaluate: vi.fn() }));
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: feature.evaluate }));
 
 const placement = 'overview-section' as unknown as ExtensionPlacement;
-const binding = {} as unknown as ExtensionBinding;
+const binding = { declaration: { kind: 'section' } } as unknown as ExtensionBinding;
 
 function scope(): DetailScope {
   const demand = { signal: new AbortController().signal, generation: 1, binding };
@@ -21,6 +21,8 @@ function scope(): DetailScope {
     endDemand: () => undefined,
     current: () => true,
     eligible: () => [binding],
+    subscribeLinked: () => () => undefined,
+    linkedAnswer: () => undefined,
   };
   return { authority, current: () => true } as unknown as DetailScope;
 }
