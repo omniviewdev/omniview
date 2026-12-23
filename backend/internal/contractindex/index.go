@@ -37,6 +37,24 @@ var merged = sync.OnceValues(func() (contract.Index, error) { //nolint:gocheckno
 // Index is the host's surfaces and the SDK's. It is built once; a caller does not change it.
 func Index() (contract.Index, error) { return merged() }
 
+// sharedModuleKind is the kind of a surface that the host serves to a bundle by name; the SDK exports no constant for it.
+const sharedModuleKind = "shared-module"
+
+// SharedSpecifiers is the names the host serves to a new-UI bundle, as the rows of its shared modules name them.
+func SharedSpecifiers() ([]string, error) {
+	index, err := Index()
+	if err != nil {
+		return nil, err
+	}
+	var specifiers []string
+	for _, row := range index.Surfaces {
+		if slices.Contains(row.Kind, sharedModuleKind) {
+			specifiers = append(specifiers, row.Native)
+		}
+	}
+	return specifiers, nil
+}
+
 // Snapshots is the folder of the host's snapshot files, as contract.CheckWithFolder reads one.
 func Snapshots() fs.FS {
 	folder, err := fs.Sub(snapshotFiles, "snapshots")

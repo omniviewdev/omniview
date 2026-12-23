@@ -38,6 +38,8 @@ describe('the host contract index', { timeout: 120_000 }, () => {
     expect([...files.keys()].sort()).toStrictEqual([
       `${folder}/index.json`,
       ...surfaces.map(({ id }) => snapshotPath(id)),
+      'packages/omniviewdev-vite-plugin/src/sharedSpecifiers.gen.ts',
+      'ui-next/plugins/loader/specifiers.ts',
     ].sort());
     for (const [path, content] of files) {
       // Compared as a boolean: a failure names the file, not a megabyte of JSON.
@@ -47,6 +49,21 @@ describe('the host contract index', { timeout: 120_000 }, () => {
     expect([...repository.list(`${folder}/snapshots`)].sort()).toStrictEqual(
       surfaces.map(({ id }) => `${id.replace('/', '__')}.json`).sort(),
     );
+  });
+
+  it('generates the shared list without an import, as the plugins read the host\'s file with Node', () => {
+    expect(generate(repository).get('ui-next/plugins/loader/specifiers.ts')).not.toMatch(/^\s*import\b|\brequire\(|\bfrom '/m);
+  });
+
+  it('lists what each role may import, and no development allowance', () => {
+    expect(committed('host/extension-roles@1').items.map(({ key }) => key)).toStrictEqual([
+      'import:features:@omniviewdev/runtime/ui/v2',
+      'import:views:@omniviewdev/kit',
+      'import:views:@omniviewdev/runtime/ui/v2',
+      'import:views:react',
+      'import:views:react/compiler-runtime',
+      'import:views:react/jsx-runtime',
+    ]);
   });
 
   it('writes the same bytes on every run', () => {
