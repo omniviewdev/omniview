@@ -20,7 +20,7 @@ import (
 const (
 	resourcesJSON = `{"binding":"omniview.binding/v1","source":"resources","plugin":"acme","connection":"prod","type":"widgets",` +
 		`"scope":[{"dimension":"zone","match":"oneOf","values":["b","a"]},{"dimension":"team","match":"any"}],` +
-		`"representation":"native","updates":"none","first":"page"}`
+		`"representation":"native","updates":"none"}`
 	objectJSON = `{"binding":"omniview.binding/v1","source":"object","plugin":"acme","subject":{"route":{"connection":"prod"},` +
 		`"reference":{"address":{"provider":"acme","authority":"auth-1","type":"widgets","scope":[{"dimension":"zone","value":"a"},{"dimension":"team","value":"t"}],"id":"w-1"},` +
 		`"incarnation":"inc-1"},"part":{"kind":"gear","name":"g1"}},"representation":"native"}`
@@ -80,7 +80,7 @@ func TestEveryArmDecodesWithItsMembers(t *testing.T) {
 	}
 	want := map[string]Binding{
 		string(SourceResources): ResourcesBinding{
-			Plugin: "acme", Connection: "prod", Type: "widgets", Representation: "native", Updates: UpdatesNone, First: FirstPage,
+			Plugin: "acme", Connection: "prod", Type: "widgets", Representation: "native", Updates: UpdatesNone,
 			Scope: scopeOf(`[{"dimension":"team","match":"any"},{"dimension":"zone","match":"oneOf","values":["a","b"]}]`),
 		},
 		string(SourceObject): ObjectBinding{
@@ -146,7 +146,7 @@ func TestAnObjectBindingCanRequireAPointReadOfATypeThatIsNotSensitive(t *testing
 func TestAnArmThatIsLeftToItsDefaultsReadsThem(t *testing.T) {
 	minimal := `{"binding":"omniview.binding/v1","source":"resources","plugin":"acme","connection":"prod","type":"widgets"}`
 	require.Equal(t,
-		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: UpdatesIfSupported, First: FirstNone},
+		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: UpdatesIfSupported},
 		mustDecode(t, minimal))
 	// An empty scope is no scope: the binding that says nothing of it and the one that says an empty one are one binding.
 	require.Equal(t, mustDecode(t, minimal), mustDecode(t, strings.Replace(minimal, `"type":"widgets"`, `"type":"widgets","scope":[]`, 1)))
@@ -221,8 +221,8 @@ func TestAValueBuiltInGoIsHeldToTheRulesOfTheDecoder(t *testing.T) {
 		deep = resourcev2.Value{Kind: "list", List: []resourcev2.Value{deep}}
 	}
 	for _, b := range []Binding{
-		ResourcesBinding{Plugin: "", Connection: "prod", Type: "widgets", Updates: UpdatesNone, First: FirstNone},
-		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: "always", First: FirstNone},
+		ResourcesBinding{Plugin: "", Connection: "prod", Type: "widgets", Updates: UpdatesNone},
+		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: "always"},
 		ObjectBinding{Plugin: "acme", Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: "prod"}}},
 		GraphBinding{Read: "find", Request: json.RawMessage(`[1]`)},
 		GraphBinding{Read: "find", Request: json.RawMessage(`{"target":{"pluginID":"acme"},"target":{"route":{"connection":"prod"}}}`)},
@@ -241,9 +241,9 @@ func TestAValueBuiltInGoIsHeldToTheRulesOfTheDecoder(t *testing.T) {
 		ReadBinding{Plugin: "acme", Action: "a", Params: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{bad: nullValue()}}},
 		ReadBinding{Plugin: "acme", Action: "a", Params: resourcev2.Value{Kind: "string", String: strings.Repeat("x", 70<<10)}},
 		ReadBinding{Plugin: "acme", Action: "a", Params: deep},
-		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: UpdatesNone, First: FirstNone,
+		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: UpdatesNone,
 			Scope: resourcev2.QueryScope{{Dimension: "team", Match: "any"}, {Dimension: "team", Match: "any"}}},
-		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: UpdatesNone, First: FirstNone,
+		ResourcesBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Updates: UpdatesNone,
 			Scope: resourcev2.QueryScope{{Dimension: strings.Repeat("a", MaxBindingBytes), Match: "any"}}},
 		ReadBinding{Plugin: "acme", Action: "a", Target: ActionTarget{Route: resourcev2.AccessRoute{Connection: ""}, Reference: &resourcev2.ResourceReference{}}},
 		SchemaBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Path: "spec"},
@@ -308,7 +308,6 @@ func refusals() []refusalCase {
 		// What a reader chooses for itself is a member of no binding: a projection and the visibility of a panel are never part of one.
 		{"a projection", resources + `,"projection":{"fields":["/SENTINEL"]}}`, invalid, `Binding field "projection" is not defined for source "resources".`},
 		{"a visibility", schema + `,"visible":false}`, invalid, `Binding field "visible" is not defined for source "schema".`},
-		{"a first member outside the resources arm", schema + `,"first":"page"}`, invalid, `Binding field "first" is not defined for source "schema".`},
 		{"a member of another arm, on the graph", graph + `,"request":{},"action":"SENTINEL"}`, invalid, `Binding field "action" is not defined for source "graph".`},
 		{"first member left over, in order", schema + `,"zeta":1,"alpha":2}`, invalid, `Binding field "alpha" is not defined for source "schema".`},
 		{"an unknown member with a name that is unsafe to repeat", schema + `,"a b":"SENTINEL"}`, invalid, `Binding field (unnamed) is not defined for source "schema".`},
@@ -332,7 +331,6 @@ func refusals() []refusalCase {
 		// Enums.
 		{"updates that is not a word", resources + `,"updates":"SENTINEL"}`, invalid, `Binding field "updates" must be one of ifSupported, none.`},
 		{"updates that is required", resources + `,"updates":"required"}`, invalid, `Binding field "updates" must be one of ifSupported, none.`},
-		{"first that is not a word", resources + `,"first":"SENTINEL"}`, invalid, `Binding field "first" must be one of none, page.`},
 		// Scopes.
 		{"a scope that is not a list", resources + `,"scope":"SENTINEL"}`, invalid, `Binding field "scope" is not valid.`},
 		{"a scope that is null", resources + `,"scope":null}`, invalid, `Binding field "scope" must not be null.`},

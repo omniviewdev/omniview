@@ -433,9 +433,8 @@ func TestAPageOnTheSessionOfGraphIngestIsToldItsOwnStateAndFields(t *testing.T) 
 		key, err := viewdata.KeyOf(access.AudienceOf(scope.Principal()), binding, graphquery.DetailTrimmed)
 		require.NoError(t, err)
 
-		// The session has begun to read its snapshot: the page is given the rows it holds, as it is given those of a session it opened.
-		binding.First = viewdata.FirstPage
-		stagePage(opens[0], "r1")
+		// The session has begun to read its snapshot: the page is told the rows it holds, as it is told those of a session it opened.
+		stageRows(opens[0], "r1")
 		whole := openReader(ctx, t, rig, binding, viewdata.Reader{})
 		named := openReader(ctx, t, rig, binding, viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/absent"}}})
 		synctest.Wait()
@@ -454,7 +453,7 @@ func TestAPageOnTheSessionOfGraphIngestIsToldItsOwnStateAndFields(t *testing.T) 
 					require.Equal(t, view.ViewID == whole.ViewID, len(viewdatatest.Exact(record.Record).Map) != 0, "%s: a page takes the fields it named", event.Kind)
 				}
 			}
-			require.Equal(t, []string{viewdata.KindPage, "snapshot", "snapshotEnd"}, kinds)
+			require.Equal(t, []string{"snapshot", "snapshotEnd"}, kinds)
 		}
 	})
 }

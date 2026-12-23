@@ -22,7 +22,7 @@ const (
 	MaxEvidenceLabelBytes = 128
 	MaxEvidenceValueBytes = 512
 	maxRunNotes           = 4
-	maxRunNoteBytes       = 256
+	MaxRunNoteBytes       = 256
 )
 
 const invalidRunContext = "Invalid action run context."
@@ -194,7 +194,7 @@ func (f *fixRun) note(notes []access.Note) error {
 	}
 	f.reason.Notes = make([]access.Note, len(notes))
 	for i, note := range notes {
-		if note.Source != access.NoteFromHost && note.Source != access.NoteFromCheck || !explanationText(&note.Text, maxRunNoteBytes) {
+		if note.Source != access.NoteFromHost && note.Source != access.NoteFromCheck || !explanationText(&note.Text, MaxRunNoteBytes) {
 			return resourcev2.NewError("INVALID_REQUEST", invalidRunContext)
 		}
 		f.reason.Notes[i] = note

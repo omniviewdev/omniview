@@ -35,6 +35,8 @@ const (
 	StateGone State = "gone"
 	// StateUnproven says nothing shows whether the fix cleared the finding.
 	StateUnproven State = "unproven"
+	// StateRolledBack says the run that undoes a fix ended. It is not verified: the check may fire again.
+	StateRolledBack State = "rolled-back"
 	// StateRunFailed says the run failed or was cancelled.
 	StateRunFailed State = "run-failed"
 )
@@ -74,7 +76,14 @@ type entry struct {
 	// lost says the source was lost while the run was running: the finding stays held until the run ends, and what
 	// became of it is not proven.
 	lost bool
+	// undo is what undoes the fix, nil for one that cannot be undone, and of is the record of the fix that a rollback
+	// undoes, empty for a fix.
+	undo *undo
+	of   string
 }
+
+// undoable says a fix has ended and can be undone. A rollback is not undone.
+func (e *entry) undoable() bool { return e.undo != nil && !e.state.live() && e.of == "" }
 
 // ledger holds the runs, oldest first. It is in memory: a restart forgets them, with the findings. Coordinator.mu guards
 // it.

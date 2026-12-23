@@ -1125,7 +1125,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	sc := c.sources
 	// A window that joins a session another reads is fed the rows it holds only if the host admits the window for the session as it is when the view is published: the
 	// answer that the lock is taken with is for the session at that moment, and is asked again if the session moved while the host answered.
-	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest, page: nil})
+	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest})
 	if !ok {
 		sc.releaseInterest(interest)
 		return viewdata.Opened{}, sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source retired.")}
@@ -1194,10 +1194,6 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.awaitListener = request.binding != nil
 	v.projection, v.fields = request.projection, sourceFields(request.projection)
 	v.loaded = request.loaded
-	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
-		// A session that reads more holds its rows, so there is no page to tell before them.
-		v.firstPage = resources.First == viewdata.FirstPage && interest.part == nil
-	}
 	v.part = interest.part
 	cursor := rand.Text()
 	v.cursors.Current = cursor
@@ -1317,10 +1313,6 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 	v.syncParent = trace.SpanContextFromContext(ctx)
 	v.mu.Unlock()
 	v.awaitListener = false
-	if v.firstPage && !s.hasSnapshot {
-		v.firstPage, v.waitingPage = false, true
-		v.offerPageLocked()
-	}
 	v.syncLocked("resync")
 	// Sync may successfully queue a failed snapshot. Report that status
 	// without changing the RPC result or retrying the read.

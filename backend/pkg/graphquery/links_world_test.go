@@ -126,6 +126,9 @@ func (w *hubWorld) bears() []KeyBearing {
 
 func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
 
+// A world's rules are those of the connections that hold its resources: it has no declarations to leave out.
+func (s *worldSource) RulesFor([]access.Key) []graphhistory.KeyLinkRule { return s.rules }
+
 func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
 
 func (s *worldSource) Kinds(allowed []access.Key) []KeyKind {

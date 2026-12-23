@@ -145,8 +145,8 @@ type sourceSession struct {
 	runTimer       *sourceRunTimer
 	runKeys        map[string]struct{}
 	runQueued      bool
-	// Arrival order of the first staged members, for readers that request an early page.
-	stagingOrder []string
+	// stagedOrder is the order in which the rows of the first snapshot arrived, for the views that are told them while it is read (source_loading_rows.go).
+	stagedOrder []*sourceMemberHeader
 }
 
 func (s *sourceSession) updateCount() {
@@ -169,7 +169,10 @@ func releaseSourceMembers(members map[string]sourceMember) {
 }
 
 func (s *sourceSession) discardStagingLocked() {
-	s.dropStagingOrderLocked()
+	s.stagedOrder = nil
+	for _, v := range s.views {
+		v.restartStreamed("sourceReset", "Source snapshot was read again.")
+	}
 	releaseSourceMembers(s.staging)
 	s.staging = nil
 	s.stagingBytes = 0
@@ -1145,6 +1148,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 		s.publishStatusLocked(sourceStateFollowing, nil)
 	}
 	s.deliverSnapshotLocked("resync")
+	s.stagedOrder = nil
 	return nil
 }
 
@@ -1226,7 +1230,6 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	s.stagingBytes = 0
 	s.hasSnapshot = true
 	s.warm.Store(true)
-	s.dropStagingOrderLocked()
 	s.confirmed.Store(s.coordinator.now().UnixNano())
 	s.autoReopening = false
 }
@@ -1372,7 +1375,6 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		defer func() { s.memberLedger.releaseMembers(unassigned, unassignedItems) }()
 		stagingLimit := s.memberLedger.populationItemLimit()
-		first := len(s.staging) == 0
 		for i, o := range frame.Snapshot.Observations {
 			if err = s.validateFrameObservation(frameContext, o); err != nil {
 				return true, err
@@ -1398,16 +1400,12 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			unassigned -= member.size
 			unassignedItems--
 			old.release()
-			if !exists {
-				s.rememberStagedKeyLocked(key)
-			}
 			s.staging[key] = member
 			s.stagingBytes += member.size - old.size
+			s.stageRowLocked(member.header)
 		}
-		if first && len(s.stagingOrder) != 0 {
-			for _, v := range s.views {
-				v.offerPageLocked()
-			}
+		for _, v := range s.views {
+			v.offerRowsLocked()
 		}
 	case frame.SnapshotEnd != nil:
 		if err := s.commitSnapshotLocked(frameContext, frame.SnapshotEnd); err != nil {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -291,4 +292,62 @@ func TestPluginGraphOpensTheHandleOfARowForTheUIItWasGivenTo(t *testing.T) {
 		_, err = reads.service.Open(rig.reader(11).ctx, PluginGraphCaller{Plugin: "p1", Subject: nil}, handle)
 		assert.Equal(t, "FORBIDDEN", classOf(err), "not the person's own window: %v", err)
 	})
+}
+
+// What a contributor is told rests on what the subject's plugin and its own declare: two resources of one type link by a value only when something else holds its kind too, and another plugin that comes to hold it, by its
+// catalog or by the keys of a connection it has configured, must not be how a contributor learns that. The person's own window follows every rule.
+func TestPluginGraphContributionIsNotToldWhetherAnotherPluginHoldsAKind(t *testing.T) {
+	vpc := keyKind{name: link.KindAWSVPCID, cardinality: link.Exclusive, strength: link.Strong}
+	holdsOne := func(plugin string) *keyContribution {
+		return &keyContribution{
+			plugin: plugin, specs: nil, kinds: []keyKind{vpc}, references: nil, holders: []keyHolder{{name: plugin + "/pods", connection: false, kinds: []string{link.KindAWSVPCID}}},
+		}
+	}
+	others := map[string]func(rig *graphArmRig){
+		"by its catalog": func(rig *graphArmRig) {
+			rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "p2", connection: "cloud"}, holdsOne("p2"))
+		},
+		"by a configured connection": func(rig *graphArmRig) {
+			rig.ingest.ruleSet.replaceConfigured("p2", map[ingestConnectionKey][]string{{pluginID: "p2", connection: "closed"}: {link.KindAWSVPCID}})
+		},
+	}
+	for how, comes := range others {
+		t.Run(how, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig, own, reads := pluginGraphRig(t)
+				for _, connection := range []string{"busy", "quiet"} {
+					rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "p1", connection: connection}, holdsOne("p1"))
+				}
+				// The pod of busy holds the value as the pod of quiet does, in the history and in the index.
+				held := graphhistory.Key{Kind: link.KindAWSVPCID, Value: "vpc-1", Relationship: ""}
+				var pod graphhistory.Upsert
+				pod.Name, pod.Incarnation, pod.Keys = "pod-busy", "uid-busy", []graphhistory.Key{held}
+				rig.history.Advance(time.Second)
+				require.NoError(t, rig.history.Update(graphhistory.Population{Environment: rig.sink.named("busy"), Type: "pods", Scope: ""}, []graphhistory.Upsert{pod}, nil))
+				require.True(t, rig.history.Drain(time.Minute))
+				indexMember(rig, "busy", "pod-busy", "uid-busy", held)
+				caller, request := contribution(reads.busy, "p1")
+				answered := func() (graphquery.LinkedVerdict, int, int) {
+					// As the host does when its rules change.
+					require.NoError(t, rig.history.SetKeyLinkRules(t.Context(), rig.ingest.ruleSet.rules()))
+					synctest.Wait()
+					got, err := reads.service.Contribution(own.ctx, caller, request)
+					require.NoError(t, err)
+					window, err := reads.queries.Linked(own.ctx, graphquery.LinkedRequest{Target: reads.busy, Types: []string{"pods"}})
+					require.NoError(t, err)
+					require.Len(t, window.Roots, 1)
+					return got.Asks[0].Linked, len(got.Asks[0].Nodes), len(window.Roots[0].Nodes)
+				}
+
+				verdict, rows, windowRows := answered()
+				assert.Zero(t, windowRows, "one type holds the kind, so no rule joins it yet")
+				comes(rig)
+				verdictAfter, rowsAfter, windowRowsAfter := answered()
+
+				assert.Equal(t, verdict, verdictAfter, "the contributor's answer is the same")
+				assert.Equal(t, rows, rowsAfter)
+				assert.Equal(t, 1, windowRowsAfter, "while the person's window now follows the link")
+			})
+		})
+	}
 }

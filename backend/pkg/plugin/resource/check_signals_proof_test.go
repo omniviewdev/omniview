@@ -24,7 +24,10 @@ import (
 // what they target, which is the fixture plugin's.
 func sampleSignalChecks(t *testing.T) []check.Check {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "github.com/omniviewdev/plugin-sdk").Output()
+	command := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "github.com/omniviewdev/plugin-sdk")
+	// The module's own requirement, not that of a go.work in a folder above the checkout.
+	command.Env = append(command.Environ(), "GOWORK=off")
+	out, err := command.Output()
 	require.NoError(t, err)
 	root, err := os.OpenRoot(filepath.Join(strings.TrimSpace(string(out)), "templates", "checks"))
 	require.NoError(t, err)
