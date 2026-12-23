@@ -93,6 +93,9 @@ func TestQuitRetiresRemoteForwardsAndReleasesPendingCalls(t *testing.T) {
 	for _, mode := range []string{modeForward, modeHangForward} {
 		t.Run(mode, func(t *testing.T) {
 			pm := newTestManager(t)
+			// What the plugin is told is at stake here, not the 200 ms that each RPC of a quit is given: a child on a loaded
+			// machine can take longer than that to hear anything, and is then killed with nothing heard.
+			pm.quit.rpcBudget = 2 * time.Second
 			fixture := installShutdownPlugin(t, pm, mode)
 			backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
 			require.NoError(t, err)
