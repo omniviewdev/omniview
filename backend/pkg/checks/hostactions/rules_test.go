@@ -27,6 +27,12 @@ const (
 // loadParameterized adds a check whose title is markup and whose parameters are bounded.
 func (r *rig) loadParameterized(t *testing.T) {
 	t.Helper()
+	r.loadLimited(t, `5`)
+}
+
+// loadLimited is loadParameterized with another default of the limit.
+func (r *rig) loadLimited(t *testing.T, limit string) {
+	t.Helper()
 	base := check.Check{
 		ID: checkID, Version: "1.0.0", Title: "Widget has failed", Category: check.CategoryReliability,
 		Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "widget"},
@@ -35,7 +41,7 @@ func (r *rig) loadParameterized(t *testing.T) {
 	limited := base
 	limited.ID, limited.Title = paramCheck, markupTitle
 	limited.Params = map[string]check.Param{
-		"limit": {Schema: action.SchemaProperty{Type: action.SchemaInteger, Minimum: action.Number("1"), Maximum: action.Number("10")}, Default: []byte(`5`)},
+		"limit": {Schema: action.SchemaProperty{Type: action.SchemaInteger, Minimum: action.Number("1"), Maximum: action.Number("10")}, Default: []byte(limit)},
 		"word":  {Schema: action.SchemaProperty{Type: action.SchemaString}, Default: []byte(`"a"`)},
 	}
 	require.Empty(t, r.engine.LoadPacks(plugin, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{base, limited}}}))
@@ -171,15 +177,19 @@ func TestAResetWritesNothingOnceTheSettingsCanBeRead(t *testing.T) {
 	})
 }
 
-// stopped is an engine that says a check is stopped on the connection, and counts what is asked to run again.
+// stopped is an engine that says a check is stopped on the connection, since since, and counts what is asked to run
+// again. A zero since says it runs.
 type stopped struct {
 	*checks.Engine
-	ran []string
+	since time.Time
+	ran   []string
 }
 
 func (s *stopped) Coverage(connection string) checks.Coverage {
 	coverage := s.Engine.Coverage(connection)
-	coverage.Quarantines = []checks.Quarantine{{Connection: connection, Check: checkID, At: time.Now()}}
+	if !s.since.IsZero() {
+		coverage.Quarantines = []checks.Quarantine{{Connection: connection, Check: checkID, At: s.since}}
+	}
 	return coverage
 }
 
@@ -188,7 +198,7 @@ func (s *stopped) Reenable(checkID, connection string) { s.ran = append(s.ran, c
 func TestAStoppedCheckRunsAgainOnItsConnectionWhileItIsServed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, new(database))
-		engine := &stopped{Engine: r.engine, ran: nil}
+		engine := &stopped{Engine: r.engine, since: time.Now(), ran: nil}
 		entries, err := hostactions.Entries(hostactions.Config{Store: r.store, Host: r.host, Engine: engine, Clock: checks.SystemClock()})
 		require.NoError(t, err)
 		var reenable actions.HubRun
@@ -202,6 +212,15 @@ func TestAStoppedCheckRunsAgainOnItsConnectionWhileItIsServed(t *testing.T) {
 		require.Empty(t, engine.ran)
 		require.NoError(t, call.Commit(t.Context()))
 		require.Equal(t, []string{engineID + " " + checkID}, engine.ran)
+
+		// What was asked about is one stop: it ran again, or was stopped once more.
+		for _, since := range []time.Time{{}, engine.since.Add(time.Minute)} {
+			held := engine.since
+			engine.since = since
+			require.ErrorIs(t, call.Commit(t.Context()), actions.ErrNothingWritten)
+			engine.since = held
+		}
+		require.Len(t, engine.ran, 1)
 
 		r.host.remove()
 

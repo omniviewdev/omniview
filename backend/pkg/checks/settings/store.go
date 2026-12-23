@@ -101,6 +101,8 @@ type request struct {
 	// check and change are of an edit of one check.
 	check  string
 	change func(Check) Check
+	// holds, when set, says that the document is still what the edit was asked about.
+	holds func(Document) bool
 
 	// done, failed and erased are the outcome, under the writing token.
 	done   bool
@@ -274,13 +276,14 @@ func (s *Store) setOff(plugin, connection string, off bool, since *uint64) error
 // SetCheck replaces what a person set for one check. The zero Check removes it.
 func (s *Store) SetCheck(plugin, connection, id string, choice Check) error {
 	choice = choice.clone()
-	return s.changeCheck(plugin, connection, id, func(Check) Check { return choice }, nil)
+	return s.changeCheck(plugin, connection, id, nil, func(Check) Check { return choice }, nil)
 }
 
 // changeCheck makes change of what holds for one check once every request before it is written, so that two changes of
 // one check keep what each says. change sets the members it is about and nothing else, answers the same however often it
-// is asked, and keeps nothing of what it is given. A change that leaves the zero Check removes it.
-func (s *Store) changeCheck(plugin, connection, id string, change func(Check) Check, since *uint64) error {
+// is asked, and keeps nothing of what it is given. A change that leaves the zero Check removes it. holds, when set, says
+// that the check is still what the change was asked about.
+func (s *Store) changeCheck(plugin, connection, id string, holds func(Check) bool, change func(Check) Check, since *uint64) error {
 	r := edit(plugin, connection, func(d *Document) {
 		// Each document it is applied to gets its own: For hands documents out.
 		next := change(d.Checks[id].clone()).clone()
@@ -294,6 +297,9 @@ func (s *Store) changeCheck(plugin, connection, id string, change func(Check) Ch
 	alone := change(Check{Enabled: nil, Params: nil, Severity: ""})
 	r.narrows, r.since = alone.Enabled != nil && !*alone.Enabled, since
 	r.check, r.change = id, change
+	if holds != nil {
+		r.holds = func(d Document) bool { return holds(d.Checks[id].clone()) }
+	}
 	return s.submit(r, nil)
 }
 
@@ -328,17 +334,15 @@ func (s *Store) putSuppression(plugin, connection string, suppression Suppressio
 
 // RemoveSuppression removes a suppression.
 func (s *Store) RemoveSuppression(plugin, connection, id string) error {
-	return s.removeSuppression(plugin, connection, id, nil)
+	return s.submit(removal(plugin, connection, id), nil)
 }
 
-func (s *Store) removeSuppression(plugin, connection, id string, since *uint64) error {
-	r := edit(plugin, connection, func(d *Document) {
+func removal(plugin, connection, id string) *request {
+	return edit(plugin, connection, func(d *Document) {
 		if at, found := d.suppression(id); found {
 			d.Suppressions = slices.Delete(d.Suppressions, at, at+1)
 		}
 	})
-	r.since = since
-	return s.submit(r, nil)
 }
 
 // Erase forgets what was set for a connection, whether or not it can be read.
@@ -376,9 +380,11 @@ func (at Since) SetOff(off bool) error {
 	return at.store.setOff(at.plugin, at.connection, off, &at.erased)
 }
 
-// ChangeCheck makes change of what holds for one check, inside the store's own order of writes.
-func (at Since) ChangeCheck(id string, change func(Check) Check) error {
-	return at.store.changeCheck(at.plugin, at.connection, id, change, &at.erased)
+// ChangeCheck makes change of what holds for one check, inside the store's own order of writes. holds, when set, is
+// asked there whether the check is still what the change was about: if not, nothing is written and the answer is
+// [ErrChanged].
+func (at Since) ChangeCheck(id string, holds func(Check) bool, change func(Check) Check) error {
+	return at.store.changeCheck(at.plugin, at.connection, id, holds, change, &at.erased)
 }
 
 // PutSuppression is [Store.PutSuppression].
@@ -386,9 +392,15 @@ func (at Since) PutSuppression(suppression Suppression) error {
 	return at.store.putSuppression(at.plugin, at.connection, suppression, &at.erased)
 }
 
-// RemoveSuppression is [Store.RemoveSuppression].
+// RemoveSuppression is [Store.RemoveSuppression] of a suppression that is there: [ErrChanged] for one that is gone.
 func (at Since) RemoveSuppression(id string) error {
-	return at.store.removeSuppression(at.plugin, at.connection, id, &at.erased)
+	r := removal(at.plugin, at.connection, id)
+	r.since = &at.erased
+	r.holds = func(d Document) bool {
+		_, found := d.suppression(id)
+		return found
+	}
+	return at.store.submit(r, nil)
 }
 
 // Erase is [Store.Erase].
@@ -499,6 +511,9 @@ func (s *Store) place(r *request, classify func()) error {
 		}
 		if e := s.entries[r.key]; e != nil && e.damaged && !s.erasing(r.key) {
 			return ErrDamaged
+		}
+		if r.holds != nil && !r.holds(s.asked(r.key)) {
+			return ErrChanged
 		}
 		if r.change != nil {
 			// What the change comes to on what is asked for so far is what has to be valid and to fit.
@@ -640,6 +655,10 @@ func (s *Store) prepareEdit(r *request) (map[string]any, func(landed bool), erro
 	next := e.written.clone()
 	for _, earlier := range e.unwritten {
 		earlier.apply(&next)
+	}
+	// A request before this one that did not land leaves another document than the one that was asked about.
+	if r.holds != nil && !r.holds(next) {
+		return nil, nothing, ErrChanged
 	}
 	r.apply(&next)
 	// What has ended takes no room.

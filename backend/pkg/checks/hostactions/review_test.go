@@ -34,8 +34,8 @@ func TestTheQuestionOfASuppressionSaysHowMuchItHidesAndForHowLong(t *testing.T) 
 	for name, one := range map[string]struct {
 		input, reach, subject, kind string
 	}{
-		"finding":    {`"finding":"ID","scope":"finding"`, "this finding", "widget scoped", "finding on an object"},
-		"subject":    {`"finding":"ID","scope":"subject"`, "every finding on this object", "widget scoped", "object"},
+		"finding":    {`"finding":"ID","scope":"finding"`, "this finding", "widget scoped (area north)", "finding on an object"},
+		"subject":    {`"finding":"ID","scope":"subject"`, "every finding on this object", "widget scoped (area north)", "object"},
 		"check":      {`"check":"demo/widget.failed","scope":"check"`, "every finding of this check", checkID, "check"},
 		"check-in":   {`"finding":"ID","scope":"check-in","dimension":"area"`, "this check within", checkID + " within area north", "check"},
 		"connection": {`"scope":"connection"`, "every finding on this connection", connection, "connection"},
@@ -127,10 +127,100 @@ func TestTheQuestionOfAChangeOfACheckSaysWhatChanges(t *testing.T) {
 			"params":{"old":{"limit":5},"new":{"limit":2}}}`, string(call.Arguments))
 		require.NoError(t, call.Commit(t.Context()))
 
-		same, err := r.prepare(t, "set_params", change)
+		graded, err := r.prepare(t, "set_params", `{`+target+`,"check":"`+paramCheck+`","severity":"info","params":{"limit":2}}`)
 		require.NoError(t, err)
-		require.Contains(t, same.Message, "No value changes")
-		require.NotContains(t, same.Message, "severity changes")
+		require.Contains(t, graded.Message, "No value changes")
+
+		_, err = r.prepare(t, "set_params", change)
+		require.ErrorContains(t, err, "Nothing changes", "nobody is asked about no change")
+	})
+}
+
+func TestAQuestionAboutValuesWritesNothingOnceTheyAreOthers(t *testing.T) {
+	to := func(severity, params string) string {
+		return `{` + target + `,"check":"` + paramCheck + `","severity":"` + severity + `","params":` + params + `}`
+	}
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, new(database))
+		r.loadParameterized(t)
+		first, err := r.prepare(t, "set_params", to("error", `{"limit":2}`))
+		require.NoError(t, err)
+		// Asked while nothing was set: it says that the values stay.
+		second, err := r.prepare(t, "set_params", to("info", `{}`))
+		require.NoError(t, err)
+		require.Contains(t, second.Message, "No value changes")
+
+		require.NoError(t, first.Commit(t.Context()))
+		require.ErrorIs(t, second.Commit(t.Context()), actions.ErrNothingWritten)
+
+		choice := r.store.For(plugin, connection).Checks[paramCheck]
+		require.Equal(t, severity.Error, choice.Severity)
+		require.JSONEq(t, `2`, string(choice.Params["limit"]))
+	})
+}
+
+func TestAQuestionAboutValuesWritesNothingWhileTheOneBeforeItIsBeingWritten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := slow{database: new(database), held: make(chan struct{})}
+		r := newRigOver(t, db, db.database)
+		first, err := r.prepare(t, "set_params", `{`+target+`,"check":"`+checkID+`","severity":"error"}`)
+		require.NoError(t, err)
+		second, err := r.prepare(t, "set_params", `{`+target+`,"check":"`+checkID+`","severity":"info"}`)
+		require.NoError(t, err)
+
+		done := make(chan error, 2)
+		go func() { done <- first.Commit(t.Context()) }()
+		synctest.Wait()
+		go func() { done <- second.Commit(t.Context()) }()
+		synctest.Wait()
+
+		require.ErrorIs(t, <-done, actions.ErrNothingWritten, "refused before the first has landed")
+		close(db.held)
+		require.NoError(t, <-done)
+		require.Equal(t, severity.Error, r.store.For(plugin, connection).Checks[checkID].Severity)
+	})
+}
+
+func TestAQuestionAboutValuesWritesNothingOnceTheCheckIsAnother(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, new(database))
+		r.loadParameterized(t)
+		call, err := r.prepare(t, "set_params", `{`+target+`,"check":"`+paramCheck+`","params":{"limit":2}}`)
+		require.NoError(t, err)
+
+		// The plugin is loaded again with another default.
+		r.loadLimited(t, `7`)
+
+		require.ErrorIs(t, call.Commit(t.Context()), actions.ErrNothingWritten)
+		require.Empty(t, r.store.For(plugin, connection).Checks)
+	})
+}
+
+func TestASuppressionThatIsGoneIsNotRemovedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, new(database))
+		r.run(t, "suppress", `{`+target+`,"scope":"connection"}`)
+		removal := `{` + target + `,"suppression":"` + r.store.For(plugin, connection).Suppressions[0].ID + `"}`
+		first, err := r.prepare(t, "unsuppress", removal)
+		require.NoError(t, err)
+		second, err := r.prepare(t, "unsuppress", removal)
+		require.NoError(t, err)
+
+		require.NoError(t, first.Commit(t.Context()))
+
+		require.ErrorIs(t, second.Commit(t.Context()), actions.ErrNothingWritten)
+	})
+}
+
+func TestTwoObjectsOfOneNameAreToldApartByTheirScope(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, new(database))
+		f := r.scoped(t, "north")
+
+		call, err := r.prepare(t, "suppress", `{`+target+`,"finding":"`+f.ID+`","scope":"subject"}`)
+		require.NoError(t, err)
+
+		require.Equal(t, "widget scoped (area north)", call.Subject)
 	})
 }
 

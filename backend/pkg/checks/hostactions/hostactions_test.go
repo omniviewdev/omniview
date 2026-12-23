@@ -200,7 +200,7 @@ func TestSuppressingHidesWhatTheLiveFindingSaysAndUnsuppressingReopensIt(t *test
 
 		call := r.run(t, "suppress", `{`+target+`,"finding":"`+id+`","scope":"finding","reason":"accepted-risk","note":"known"}`)
 
-		require.Contains(t, call.Message, "1 open finding match")
+		require.Contains(t, call.Message, "1 open finding matches now.")
 		require.Contains(t, string(call.Arguments), "Widget has failed")
 		require.Len(t, r.state(checks.StateSuppressed), 1)
 		held := r.store.For(plugin, connection).Suppressions

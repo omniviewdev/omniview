@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"reflect"
 	"strings"
 	"time"
 	"unicode"
@@ -182,8 +184,8 @@ const maxArgumentBytes = 16 << 10
 
 // written says that nothing was written when the store says so.
 func written(err error) error {
-	if errors.Is(err, settings.ErrRemoved) || errors.Is(err, settings.ErrInvalid) || errors.Is(err, settings.ErrDamaged) ||
-		errors.Is(err, settings.ErrUnavailable) {
+	if errors.Is(err, settings.ErrRemoved) || errors.Is(err, settings.ErrChanged) || errors.Is(err, settings.ErrInvalid) ||
+		errors.Is(err, settings.ErrDamaged) || errors.Is(err, settings.ErrUnavailable) {
 		return fmt.Errorf("%w: %w", actions.ErrNothingWritten, err)
 	}
 	return err
@@ -261,7 +263,16 @@ func objectOf(f *checks.Finding) string {
 	if f == nil {
 		return ""
 	}
-	return shown(f.Reference.Address.Type + " " + f.Reference.Address.ID)
+	name := f.Reference.Address.Type + " " + f.Reference.Address.ID
+	// Its scope tells it from another of the same name.
+	if len(f.Reference.Address.Scope) != 0 {
+		scope := make([]string, len(f.Reference.Address.Scope))
+		for i, entry := range f.Reference.Address.Scope {
+			scope[i] = entry.Dimension + " " + entry.Value
+		}
+		name += " (" + strings.Join(scope, ", ") + ")"
+	}
+	return shown(name)
 }
 
 // finding is the live finding of an id on a connection that is served.
@@ -426,9 +437,9 @@ func (a *runner) suppress(_ context.Context, encoded []byte) (actions.HubCall, e
 			hidden++
 		}
 	}
-	noun := "findings"
+	matching := "findings match"
 	if hidden == 1 {
-		noun = "finding"
+		matching = "finding matches"
 	}
 	stored := settings.Suppression{Suppression: one, Author: author, Note: in.Note, Created: now.UTC()}
 	if settings.ValidSuppression(stored) != nil {
@@ -436,7 +447,7 @@ func (a *runner) suppress(_ context.Context, encoded []byte) (actions.HubCall, e
 	}
 	subject, kind := named(in.target, one, objectOf(f))
 	call, err := a.call(in.target, subject, kind, "Suppress "+reach(one.Scope)+"?",
-		fmt.Sprintf("It hides %s %s. %d open %s match now.", reach(one.Scope), until(one.Expires), hidden, noun),
+		fmt.Sprintf("It hides %s %s. %d open %s now.", reach(one.Scope), until(one.Expires), hidden, matching),
 		a.shownOf(in.Plugin, one, in.Note, f), func(since settings.Since) error { return since.PutSuppression(stored) })
 	if err != nil || f == nil {
 		return call, err
@@ -614,7 +625,7 @@ func (a *runner) setEnabled(_ context.Context, encoded []byte) (actions.HubCall,
 	arguments.Check, arguments.Title = shown(in.Check), shown(loaded.Data.Title)
 	return a.call(in.target, in.Check, "check", "Turn this check "+verb+"?", "This is about one check on the connection.", arguments,
 		func(since settings.Since) error {
-			return since.ChangeCheck(in.Check, func(choice settings.Check) settings.Check {
+			return since.ChangeCheck(in.Check, nil, func(choice settings.Check) settings.Check {
 				choice.Enabled = &enabled
 				return choice
 			})
@@ -661,8 +672,12 @@ func (a *runner) setParams(_ context.Context, encoded []byte) (actions.HubCall, 
 	if !loaded.Accepts(in.Params) {
 		return none, actions.Refuse(codeInvalid, "The check does not accept these values.")
 	}
-	graded, values := changes(loaded, a.config.Store.For(in.Plugin, in.Connection).Checks[in.Check],
-		settings.Check{Enabled: nil, Params: in.Params, Severity: in.Severity})
+	held := a.config.Store.For(in.Plugin, in.Connection).Checks[in.Check]
+	next := settings.Check{Enabled: nil, Params: in.Params, Severity: in.Severity}
+	graded, values := changes(loaded, held, next)
+	if graded == nil && values == nil {
+		return none, actions.Refuse(codeInvalid, "Nothing changes: the check already runs with these.")
+	}
 	message := "What was set for the severity and the values of the check on the connection is replaced."
 	if graded != nil {
 		message += fmt.Sprintf(" The severity changes from %s to %s.", graded.Old, graded.New)
@@ -676,9 +691,20 @@ func (a *runner) setParams(_ context.Context, encoded []byte) (actions.HubCall, 
 		message += fmt.Sprintf(" %d values change: the old and the new are in the details.", len(values.New))
 	}
 	arguments := changeArguments{Check: shown(in.Check), Title: shown(loaded.Data.Title), Enabled: nil, Severity: graded, Params: values}
+	// What the person was told is compared with what holds: the check as it is loaded, and what was set for it.
+	unchanged := func(choice settings.Check) bool {
+		return choice.Severity == held.Severity && maps.EqualFunc(choice.Params, held.Params, same)
+	}
 	return a.call(in.target, in.Check, "check", "Change this check?", message, arguments,
 		func(since settings.Since) error {
-			return since.ChangeCheck(in.Check, func(choice settings.Check) settings.Check {
+			now, still := a.loaded(in.Plugin, in.Check)
+			if !still {
+				return settings.ErrChanged
+			}
+			if gradedNow, valuesNow := changes(now, held, next); !reflect.DeepEqual(gradedNow, graded) || !reflect.DeepEqual(valuesNow, values) {
+				return settings.ErrChanged
+			}
+			return since.ChangeCheck(in.Check, unchanged, func(choice settings.Check) settings.Check {
 				choice.Params, choice.Severity = in.Params, in.Severity
 				return choice
 			})
@@ -698,10 +724,7 @@ func (a *runner) reenable(_ context.Context, encoded []byte) (actions.HubCall, e
 	if id == "" {
 		return none, notConnected()
 	}
-	quarantined := false
-	for _, held := range a.config.Engine.Coverage(id).Quarantines {
-		quarantined = quarantined || held.Check == in.Check
-	}
+	stopped, quarantined := a.stoppedSince(id, in.Check)
 	if _, ok := a.loaded(in.Plugin, in.Check); !ok || !quarantined {
 		return none, actions.Refuse(codeNotFound, "The check is not stopped on the connection.")
 	}
@@ -709,13 +732,24 @@ func (a *runner) reenable(_ context.Context, encoded []byte) (actions.HubCall, e
 		"The check was stopped because it took too much. It is run again on the connection.",
 		changeArguments{Check: shown(in.Check), Title: "", Enabled: nil, Severity: nil, Params: nil}, nil)
 	call.Commit = func(context.Context) error {
-		if a.engineID(in.target) != id {
+		// The stop that was asked about is the one that still holds.
+		if since, ok := a.stoppedSince(id, in.Check); !ok || !since.Equal(stopped) || a.engineID(in.target) != id {
 			return actions.ErrNothingWritten
 		}
 		a.config.Engine.Reenable(in.Check, id)
 		return nil
 	}
 	return call, err
+}
+
+// stoppedSince says when a check was stopped on a connection of the engine, if it is.
+func (a *runner) stoppedSince(connection, checkID string) (time.Time, bool) {
+	for _, held := range a.config.Engine.Coverage(connection).Quarantines {
+		if held.Check == checkID {
+			return held.At, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // engineID is the id the engine knows a served connection by, or empty.

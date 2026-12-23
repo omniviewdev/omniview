@@ -46,6 +46,8 @@ var (
 	ErrDamaged = errors.New("the check settings of the connection cannot be read")
 	// ErrInvalid says a setting is past a bound or is not well formed.
 	ErrInvalid = errors.New("the check setting is not valid")
+	// ErrChanged says what a change was asked about is no longer what holds, so nothing was written.
+	ErrChanged = errors.New("the check settings are no longer what the change was asked about")
 	// ErrRemoved says the settings of the connection were erased since the change was begun, so nothing was written.
 	ErrRemoved = errors.New("the check settings of the connection were erased since")
 )

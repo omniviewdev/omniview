@@ -28,7 +28,10 @@ func (b *Binding) Validate(scope Scope, id string, value any) (pkgsettings.Valid
 func (b *Binding) Commit(ctx context.Context, scope Scope, values map[string]any) (CommitResult, error) {
 	if b.Before != nil && scope.Kind == hostScopeKind {
 		// What is asked ahead may write by itself, so a commit that would be refused is refused first.
-		err := b.Service.refusal(values)
+		err := validScope(scope)
+		if err == nil {
+			err = b.Service.refusal(values)
+		}
 		if err == nil {
 			err = b.Before(ctx, values)
 		}

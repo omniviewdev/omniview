@@ -43,6 +43,10 @@ func TestACommitThatIsRefusedAheadWritesNothing(t *testing.T) {
 	require.ErrorIs(t, err, refused)
 	require.Equal(t, 2, asked, "nothing was asked of a commit that is refused")
 
+	_, err = binding.Commit(t.Context(), Scope{Kind: "host", PluginID: "p"}, map[string]any{"core.secret": "x"})
+	require.Error(t, err)
+	require.Equal(t, 2, asked, "nothing is asked of a scope that is refused")
+
 	// What a plugin sets for itself is not asked here.
 	_, _ = binding.Commit(t.Context(), Scope{Kind: "plugin", PluginID: "p"}, map[string]any{"core.secret": "x"})
 	require.Equal(t, 2, asked)
