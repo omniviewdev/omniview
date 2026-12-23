@@ -102,7 +102,7 @@ func ApplyHubEntry() HubEntry {
 		Availability: nil, Cancellation: "", DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: false, OpenWorld: false, Keybinding: "",
 		Presentation: &sdkaction.Presentation{Primary: false, Palette: nil, Agent: new(false)}, Bulk: false, Preview: sdkaction.PreviewDryRun, Follows: nil,
 		MinIntervalMs: 0, ConnectionOwner: "",
-	}}
+	}, Run: nil}
 }
 
 func applyFormProperty() sdkaction.SchemaProperty {

@@ -67,11 +67,14 @@ type HostEntry struct {
 // that the entry's feature owns: the catalog lists it and runs nothing.
 type HubEntry struct {
 	Descriptor sdkaction.Descriptor
+	// Run is what the host lane runs the entry with. An entry without it is run on a lane of its own.
+	Run HubRun
 }
 
 var (
 	errHostEntryID        = errors.New("host entry id is not a host id")
 	errHostEntryInvalid   = errors.New("host entry descriptor is invalid")
+	errHostEntryPalette   = errors.New("host entry that the host lane runs must keep itself out of the palette")
 	errHostEntryStreaming = errors.New("host entry cannot stream")
 	errHostEntryTransport = errors.New("host entry does not fit the window's transport")
 	errHostEntryDuplicate = errors.New("host entry id or name is already registered")
@@ -97,7 +100,9 @@ type HostCatalog struct {
 	queued   []*hostFamilyState
 	families []*hostFamilyState
 	hub      []HostEntry
-	list     []HostEntry
+	// runs holds what the host lane runs, by entry id.
+	runs map[string]hostRunEntry
+	list []HostEntry
 	// dropped is the number of family entries that passed their own checks and were left out of the list.
 	dropped   int
 	revision  HostRevision
@@ -120,7 +125,7 @@ type hostFamilyState struct {
 // answers from the host's state is asked when that state is loaded. Close the catalog to stop the subscriptions.
 func NewHostCatalog(families ...toolcatalog.HostTools) *HostCatalog {
 	catalog := &HostCatalog{
-		mu: sync.RWMutex{}, observed: false, ready: nil, reading: false, queued: nil, families: make([]*hostFamilyState, 0, len(families)), hub: nil, list: nil,
+		mu: sync.RWMutex{}, observed: false, ready: nil, reading: false, queued: nil, families: make([]*hostFamilyState, 0, len(families)), hub: nil, runs: nil, list: nil,
 		dropped: 0, revision: 0, listeners: nil, nextID: 0, stops: nil, closed: false,
 	}
 	for _, family := range families {
@@ -191,12 +196,16 @@ func (c *HostCatalog) Close() {
 }
 
 // RegisterHub adds an entry the hub runs itself. It is refused when its id is not a host id, its descriptor fails the checks a plugin's does, it streams
-// (the hub's entries are finite), or another hub entry holds its id or its MCP name. A family's tool that holds the id or the name is dropped from the
-// list, whatever came first: the hub's entry is the host's own.
+// (the hub's entries are finite), another hub entry holds its id or its MCP name, or the host lane runs it and it does not keep itself out of the
+// palette, which collects no input for it. A family's tool that holds the id or the name is dropped from the list, whatever came first: the hub's
+// entry is the host's own.
 func (c *HostCatalog) RegisterHub(entry HubEntry) error {
 	checked, err := checkHostDescriptor(entry.Descriptor, "", RunnerHub)
 	if err != nil {
 		return err
+	}
+	if shown := checked.Descriptor.Presentation; entry.Run != nil && (shown == nil || shown.Palette == nil || *shown.Palette) {
+		return errHostEntryPalette
 	}
 	c.mu.Lock()
 	if c.closed {
@@ -210,6 +219,12 @@ func (c *HostCatalog) RegisterHub(entry HubEntry) error {
 		}
 	}
 	c.hub = append(c.hub, checked)
+	if entry.Run != nil {
+		if c.runs == nil {
+			c.runs = make(map[string]hostRunEntry)
+		}
+		c.runs[checked.Descriptor.ID] = hostRunEntry{descriptor: checked.Descriptor, digest: checked.Digest, run: entry.Run}
+	}
 	var listeners []func()
 	if c.observed && c.republishLocked() {
 		listeners = c.listenersLocked()
@@ -217,6 +232,21 @@ func (c *HostCatalog) RegisterHub(entry HubEntry) error {
 	c.mu.Unlock()
 	notify(listeners)
 	return nil
+}
+
+// hostRunEntry is a hub entry that the host lane runs. It is not changed after it is registered.
+type hostRunEntry struct {
+	descriptor sdkaction.Descriptor
+	digest     string
+	run        HubRun
+}
+
+// hubRun is the hub entry of id that the host lane runs.
+func (c *HostCatalog) hubRun(id string) (hostRunEntry, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	entry, found := c.runs[id]
+	return entry, found
 }
 
 // List is the entries now: the hub's entries in the order they were registered, then each family's by id. The revision says which list it is.
