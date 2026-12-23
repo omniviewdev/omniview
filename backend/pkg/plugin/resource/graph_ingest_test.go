@@ -517,8 +517,8 @@ type ingestRig struct {
 func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string) *ingestRig {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
-	// What the ingest does when a session is released and read again is the subject here, not the linger: a released session is gone.
-	ctrl.sources.linger = 0
+	// What the ingest does when a session is released and read again is the subject here, not what is kept idle: a released session is gone.
+	ctrl.sources.maxIdle = 0
 	rig := &ingestRig{ctrl: ctrl, sink: newIngestSink(), settings: &ingestSettings{}, clock: &ingestFakeClock{}, opens: make(map[string]scriptedSourceOpen)}
 	base := &mockProvider{}
 	base.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -93,27 +95,26 @@ func TestSourceViewTraceSurvivesBindingReturn(t *testing.T) {
 	})
 }
 
-func TestSourceTraceOpenSessionLimit(t *testing.T) {
+func TestSourceTraceOpenInterestLimit(t *testing.T) {
 	exporter := recordResourceSpans(t)
 	ctrl, _, _, target := sourceTestFixture(t)
 	sc := ctrl.sources
 	sc.mu.Lock()
-	for i := range maxSourceSessions {
-		s := lingeringSessionOf(target.Target.Route.Connection, i, 0)
-		s.ctx = t.Context()
-		sc.sessions[s.key] = s
+	for i := range maxSourceViews {
+		id := strconv.Itoa(i)
+		sc.interests[id] = &sourceInterest{id: id}
 	}
 	sc.mu.Unlock()
 	_, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	sc.mu.Lock()
-	clear(sc.sessions)
-	remaining := len(sc.interests)
+	remaining := len(sc.interests) - maxSourceViews
+	clear(sc.interests)
 	sc.mu.Unlock()
 	require.Zero(t, remaining)
-	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
+	require.Equal(t, apperror.ClassBusy, requireAppError(t, err).Class)
 	for _, span := range exporter.GetSpans() {
 		if span.Name == telemetrykeys.SpanViewdataOpen {
-			require.Contains(t, span.Attributes, telemetrykeys.AttrReason.String("connection_sessions"))
+			require.Contains(t, span.Attributes, telemetrykeys.AttrReason.String("global_interests"))
 			require.Contains(t, span.Attributes, telemetrykeys.AttrErrorCode.String("RESOURCE_LIMIT"))
 			require.Contains(t, span.Attributes, telemetrykeys.AttrErrorType.String("unavailable"))
 			return

@@ -492,7 +492,7 @@ func (st *sourceTapStream) handOver() {
 	s := st.tap.owner
 	sc := s.coordinator
 	sc.mu.Lock()
-	idle := s.lingering != nil || !sc.hasInterestsLocked(s)
+	idle := s.idle.Load() != 0 || !sc.hasInterestsLocked(s)
 	if idle && sc.sessions[s.key] == s {
 		sc.removeSessionLocked(s)
 	}

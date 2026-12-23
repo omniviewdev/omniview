@@ -106,7 +106,7 @@ func (c *controller) QueryOnce(ctx context.Context, pluginID string, encoded str
 	}
 	if c.finite.activeQueries.Add(1) > maxFiniteQueries {
 		c.finite.activeQueries.Add(-1)
-		retErr = apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Too many active finite queries."), "")
+		retErr = apperror.ForResource(apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Too many active finite queries.")), "")
 		return empty, retErr
 	}
 	work := finiteQueryWork{ctx: ctx, interest: nil, admitted: false}

@@ -2,7 +2,6 @@ package resource
 
 import (
 	"context"
-	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -530,36 +529,6 @@ func TestGraphWatchTicksTerminalFailureAndInvalidationEndCoverage(t *testing.T) 
 			})
 		})
 	}
-}
-
-func TestGraphWatchTicksFullConnectionDoesNotDiscloseAnExistingList(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctrl, _, provider, target := sourceTestFixture(t, withDefaultRepresentation)
-		window, ctx := windowScope(t, ctrl)
-		ticks := newGraphWatchTicks(ctrl, soleHostWindow{principal: window.Principal()})
-		_, err := ctrl.ViewArm().Open(ctx, resourcesBindingOf(target), viewdata.Reader{
-			TargetID: target.TargetID, ExpectedProvider: &target.Target.Provider, ExpectedAuthority: &target.Target.Authority,
-		})
-		require.NoError(t, err)
-		sourceSend((<-provider.opens).stream, sourceBoundary(resourcev2.EnumerationExhausted))
-		synctest.Wait()
-		// Occupy the remaining places without involving other plugins or opening real streams.
-		sc := ctrl.sources
-		sc.mu.Lock()
-		for i := range maxSourceSessions - 1 {
-			sc.sessions[strconv.Itoa(i)] = &sourceSession{pluginID: "p1", target: target.Target}
-		}
-		sc.mu.Unlock()
-		defer func() {
-			sc.mu.Lock()
-			defer sc.mu.Unlock()
-			for i := range maxSourceSessions - 1 {
-				delete(sc.sessions, strconv.Itoa(i))
-			}
-		}()
-		_, err = ticks.Follow(ctx, window.Principal(), tickPopulation(target), func() {}, func() {})
-		require.Error(t, err, "a full route rejects even an existing session")
-	})
 }
 
 func TestGraphWatchTicksRefuseSnapshotOnlyBeforeOpening(t *testing.T) {

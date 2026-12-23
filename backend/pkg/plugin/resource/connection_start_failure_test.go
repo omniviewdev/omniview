@@ -353,11 +353,11 @@ func publicClass(t *testing.T, code string) apperror.AppError {
 	t.Helper()
 	switch code {
 	case "UNAUTHORIZED":
-		return apperror.AppError{Type: apperror.TypeResourceUnauthorized, Status: 401, Code: code, Title: "Authentication required", Detail: "The provider requires authentication.", Recovery: "none"}
+		return apperror.AppError{Type: apperror.TypeResourceUnauthorized, Status: 401, Code: code, Class: apperror.ClassDenied, Title: "Authentication required", Detail: "The provider requires authentication.", Recovery: "none"}
 	case "FORBIDDEN":
-		return apperror.AppError{Type: apperror.TypeResourceForbidden, Status: 403, Code: code, Title: "Access denied", Detail: "The operation is not permitted.", Recovery: "none"}
+		return apperror.AppError{Type: apperror.TypeResourceForbidden, Status: 403, Code: code, Class: apperror.ClassDenied, Title: "Access denied", Detail: "The operation is not permitted.", Recovery: "none"}
 	case "INTERNAL":
-		return apperror.AppError{Type: apperror.TypeInternal, Status: 500, Code: code, Title: "Internal error", Detail: "The operation could not be completed.", Recovery: "none"}
+		return apperror.AppError{Type: apperror.TypeInternal, Status: 500, Code: code, Class: apperror.ClassInternal, Title: "Internal error", Detail: "The operation could not be completed.", Recovery: "none"}
 	}
 	require.FailNow(t, "no such class", code)
 	return apperror.AppError{}

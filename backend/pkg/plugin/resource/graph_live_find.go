@@ -102,7 +102,7 @@ func afterLive(cursor string) (graphhistory.Ref, error) {
 		number, rest, ok := strings.Cut(cursor, ":")
 		n, err := strconv.Atoi(number)
 		if !ok || err != nil || n < 0 || n > len(rest) {
-			return ref, resourcev2.NewError("INVALID_ARGUMENT", "Invalid live find position.")
+			return ref, resourcev2.NewError("INVALID_REQUEST", "Invalid live find position.")
 		}
 		*field, cursor = rest[:n], rest[n:]
 	}

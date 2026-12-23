@@ -128,7 +128,7 @@ func TestAPanelThatIsShownAgainWithinThePauseKeepsItsViewAndIsToldWhatChanges(t 
 	})
 }
 
-func TestASessionWhoseReadersAreAllHiddenLingersAndClosesAboutThirtyFiveSecondsAfterThePanelsLeft(t *testing.T) {
+func TestASessionWhoseReadersAreAllHiddenIsIdleAfterThePauseAndGoesWhenTheHostNeedsItsMemory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newHiddenRig(t)
 		_, ctx := windowScope(t, r.ctrl)
@@ -140,12 +140,16 @@ func TestASessionWhoseReadersAreAllHiddenLingersAndClosesAboutThirtyFiveSecondsA
 		synctest.Wait()
 
 		require.NoError(t, r.arm.Visible(ctx, opened.ViewID, false))
-		time.Sleep(viewdata.HiddenPause + sourceSessionLinger - time.Nanosecond)
+		time.Sleep(viewdata.HiddenPause - time.Nanosecond)
 		synctest.Wait()
-		require.False(t, streamClosed(open), "the upstream is held for a reader that returns: the pause, and then the linger")
+		require.NotNil(t, viewOf(r.ctrl, opened.ViewID))
 		time.Sleep(time.Nanosecond)
 		synctest.Wait()
-		require.True(t, streamClosed(open), "and a forgotten panel holds no watch of the plugin after them")
+		require.Nil(t, viewOf(r.ctrl, opened.ViewID))
+		require.False(t, streamClosed(open), "the upstream is held for a reader that returns")
+		keepNoneIdle(r.ctrl)
+		synctest.Wait()
+		require.True(t, streamClosed(open), "and a forgotten panel holds no memory that the host needs")
 		r.ctrl.sources.mu.Lock()
 		require.Empty(t, r.ctrl.sources.sessions)
 		r.ctrl.sources.mu.Unlock()
@@ -237,7 +241,8 @@ func TestAHiddenReaderLeavesTheSessionToTheReadersThatAreShown(t *testing.T) {
 		synctest.Wait()
 
 		require.NoError(t, r.arm.Visible(hiddenCtx, hidden.ViewID, false))
-		time.Sleep(viewdata.HiddenPause + 10*sourceSessionLinger)
+		time.Sleep(viewdata.HiddenPause)
+		keepNoneIdle(r.ctrl)
 		synctest.Wait()
 		require.Nil(t, viewOf(r.ctrl, hidden.ViewID))
 		require.NotNil(t, viewOf(r.ctrl, shown.ViewID), "the reader that is shown keeps its view")

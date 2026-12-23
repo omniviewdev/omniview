@@ -100,7 +100,7 @@ func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCove
 // coverCurrentLocked checks ownership, continuity and the admitted binding under
 // the session and coordinator locks. The reader is responsible for its scan limit.
 func (sc *sourceCoordinator) coverCurrentLocked(s *sourceSession, want sourceCover) bool {
-	if s.lingering != nil || !s.canCoverWindowLocked(want.window) {
+	if s.idle.Load() != 0 || !s.canCoverWindowLocked(want.window) {
 		return false
 	}
 	if s.closed || s.object != nil || !s.hasSnapshot || s.readFailureCode != "" || s.readBindingRetired || s.pluginGeneration != want.generation {

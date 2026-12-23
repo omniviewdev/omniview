@@ -11,6 +11,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -147,7 +148,7 @@ func (d *Delivery) TakeView(owner string) error {
 	case d.slots[owner] < 0:
 		return resourcev2.NewError(codeNotFound, "Source owner retired.")
 	case d.slots[owner] >= MaxWindowViews:
-		return resourcev2.NewError(schemaCodeLimit, "Window view limit reached.")
+		return apperror.Busy(resourcev2.NewError(schemaCodeLimit, "Window view limit reached."))
 	}
 	d.slots[owner]++
 	return nil

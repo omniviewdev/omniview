@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,10 +15,20 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The linger of a source session (source_linger.go) and the limits on sessions and views, as a reader sees them: through the calls that open and close views.
+// What the host keeps of a session with no reader (source_idle.go), and its limits on views, as a reader sees them: through the calls that open and close views.
 
-// lingeringSession opens a view that follows its source, gives the session its snapshot, and closes the view: the session now holds its rows and no reader.
-func lingeringSession(t *testing.T, ctrl *controller, provider *scriptedSourceProvider, target ResolvedTarget) scriptedSourceOpen {
+// keepNoneIdle closes every session that has no reader, as the host does when it needs their memory, and keeps none from then on.
+func keepNoneIdle(ctrl *controller) {
+	sc := ctrl.sources
+	sc.mu.Lock()
+	sc.maxIdle = 0
+	closing := sc.trimIdleLocked()
+	sc.mu.Unlock()
+	sc.closeSessions(closing)
+}
+
+// idleSession opens a view that follows its source, gives the session its snapshot, and closes the view: the session now holds its rows and no reader.
+func idleSession(t *testing.T, ctrl *controller, provider *scriptedSourceProvider, target ResolvedTarget) scriptedSourceOpen {
 	t.Helper()
 	view := sourceTestOpen(t, ctrl, target)
 	open := sourceNextOpen(t, provider)
@@ -28,51 +39,146 @@ func lingeringSession(t *testing.T, ctrl *controller, provider *scriptedSourcePr
 	return open
 }
 
-func TestASessionThatFollowsItsSourceLingersAndIsJoinedWarmByAReaderThatReturnsInTime(t *testing.T) {
+func TestASessionThatFollowsItsSourceIsJoinedWarmByAReaderThatReturns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, events, provider, target := sourceTestFixture(t)
-		open := lingeringSession(t, ctrl, provider, target)
-		require.False(t, streamClosed(open), "the session stays for a reader that returns")
+		open := idleSession(t, ctrl, provider, target)
+		time.Sleep(24 * time.Hour)
+		synctest.Wait()
+		require.False(t, streamClosed(open), "the session stays for a reader that returns, however late, while the host has the memory")
 
-		time.Sleep(sourceSessionLinger - time.Second)
 		returned := sourceTestOpen(t, ctrl, target)
 		synctest.Wait()
 		require.Empty(t, provider.opens, "the reader that returned joined the session: the host asked its plugin for no new watch")
 		require.Equal(t, 1, sourceViewEventCount(events, returned.ViewID, "snapshotEnd"), "and was given the rows that the session held")
-
-		time.Sleep(2 * sourceSessionLinger)
+		keepNoneIdle(ctrl)
 		synctest.Wait()
-		require.False(t, streamClosed(open), "a session that has a reader again has no linger to run out")
+		require.False(t, streamClosed(open), "a session that is read is not closed for its memory")
+
 		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", returned.ViewID))
 		synctest.Wait()
-		require.False(t, streamClosed(open), "and when its reader leaves it lingers for the whole time again")
-		time.Sleep(sourceSessionLinger)
-		synctest.Wait()
-		require.True(t, streamClosed(open))
+		require.True(t, streamClosed(open), "and with no memory to keep it in, it closes with its last reader")
+		require.Empty(t, ctrl.sources.sessions)
 	})
 }
 
-func TestASessionClosesWhenItsLingerIsOverAndHoldsNothingAfterwards(t *testing.T) {
+// heavyRow is a row that weighs size and a little more.
+func heavyRow(target resourcev2.ReadTarget, id string, size int) resourcev2.SourceObservation {
+	record := sourceTestRecord(target, id, "")
+	record.Body.Map = map[string]resourcev2.Value{"filler": {Kind: "string", String: strings.Repeat("x", size)}}
+	return resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}
+}
+
+// openedList opens a list of a type, gives it a snapshot of one row of the size, and answers its view and its upstream.
+func openedList(ctx context.Context, t *testing.T, rig *audienceRig, typ string, size int) (viewdata.Opened, scriptedSourceOpen) {
+	t.Helper()
+	target := admittedReadTarget(t, rig.ctrl, "p1", "conn-1", typ)
+	opened, err := rig.ctrl.ViewArm().Open(ctx, resourcesBindingOf(target), viewdata.Reader{})
+	require.NoError(t, err)
+	synctest.Wait()
+	opens, _ := rig.provider.drain()
+	require.Len(t, opens, 1)
+	sourceSend(opens[0].stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{heavyRow(opens[0].request.Target, "row", size)}}})
+	sourceSend(opens[0].stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	synctest.Wait()
+	return opened, opens[0]
+}
+
+func TestTheIdleSessionThatWasLeftLongestAgoClosesWhenTheHostNeedsTheMemory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, manyTypes(4))
+		_, ctx := rig.window(t)
+		const rows = 512 << 10
+		views, upstreams := make([]viewdata.Opened, 4), make([]scriptedSourceOpen, 4)
+		for i := range views {
+			views[i], upstreams[i] = openedList(ctx, t, rig, typeNumber(i), rows)
+		}
+		held := rig.sessionOf(views[0]).idleBytes()
+		rig.ctrl.sources.maxIdle = 2*held + rows/2 // room for two of them
+		closed := func() []bool {
+			synctest.Wait()
+			answer := make([]bool, len(upstreams))
+			for i, upstream := range upstreams {
+				answer[i] = streamClosed(upstream)
+			}
+			return answer
+		}
+		for _, i := range []int{1, 0} {
+			require.NoError(t, rig.ctrl.ViewArm().Close(ctx, views[i].ViewID))
+		}
+		require.Equal(t, []bool{false, false, false, false}, closed())
+		require.NoError(t, rig.ctrl.ViewArm().Close(ctx, views[2].ViewID))
+		require.Equal(t, []bool{false, true, false, false}, closed(), "the first that lost its reader goes first, whichever was opened first, and one that is read is not counted")
+
+		// An idle list follows its source, so it can outgrow the memory with nobody leaving.
+		upserted(upstreams[2], heavyRow(upstreams[2].request.Target, "another", rows))
+		require.Equal(t, []bool{true, true, false, false}, closed())
+	})
+}
+
+func TestAnIdleSessionThatFailsIsLetGo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		open := lingeringSession(t, ctrl, provider, target)
-
-		time.Sleep(sourceSessionLinger - time.Nanosecond)
+		open := idleSession(t, ctrl, provider, target)
+		sourceSend(open.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "private"}})
 		synctest.Wait()
-		require.False(t, streamClosed(open))
-		time.Sleep(time.Nanosecond)
-		synctest.Wait()
-		require.True(t, streamClosed(open), "after 30 s with no reader, the host holds no watch for the list")
 		ctrl.sources.mu.Lock()
-		require.Empty(t, ctrl.sources.sessions)
-		ctrl.sources.mu.Unlock()
-
-		later := sourceTestOpen(t, ctrl, target)
-		fresh := sourceNextOpen(t, provider)
-		require.False(t, streamClosed(fresh), "a reader that comes later opens a session of its own")
-		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", later.ViewID))
+		defer ctrl.sources.mu.Unlock()
+		require.Empty(t, ctrl.sources.sessions, "it has nothing to give a reader that returns")
 	})
 }
+
+// The graph follows many types for as long as a connection is open, and a person opens one list after another. Neither is refused for the other.
+func TestAListIsNeverRefusedForWhatTheGraphFollows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const followed, lists = 48, 40
+		rig := newAudienceRig(t, manyTypes(followed+lists))
+		_, ctx := rig.window(t)
+		for i := range followed {
+			target := admittedReadTarget(t, rig.ctrl, "p1", "conn-1", typeNumber(i))
+			host, err := rig.ctrl.admit(invocation.HostContext(t.Context()), sourceOpenOperation, readTarget("p1", target.Target))
+			require.NoError(t, err)
+			interest, err := rig.ctrl.sources.acquire(host, "p1", target.Target, "required")
+			require.NoError(t, err)
+			t.Cleanup(func() { rig.ctrl.sources.releaseInterest(interest) })
+		}
+		rig.ctrl.sources.mu.Lock()
+		for i := len(rig.ctrl.sources.interests); i < maxSourceViews; i++ {
+			id := strconv.Itoa(i)
+			rig.ctrl.sources.interests[id] = &sourceInterest{id: id}
+		}
+		rig.ctrl.sources.mu.Unlock()
+		synctest.Wait()
+		rig.provider.drain()
+		for i := range lists {
+			opened, _ := openedList(ctx, t, rig, typeNumber(followed+i), 0)
+			require.NoError(t, rig.ctrl.ViewArm().Close(ctx, opened.ViewID))
+		}
+		rig.ctrl.sources.mu.Lock()
+		defer rig.ctrl.sources.mu.Unlock()
+		for id, interest := range rig.ctrl.sources.interests {
+			if interest.session == nil {
+				delete(rig.ctrl.sources.interests, id)
+			}
+		}
+	})
+}
+
+// manyTypes is a catalog of n types that follow their source.
+func manyTypes(n int) func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := canonicalTestCatalog("p1", "native::Pod")
+		for i := range n {
+			catalog.Types = append(catalog.Types, canonicalTestCatalog("p1", typeNumber(i)).Types...)
+		}
+		for i := range catalog.Types {
+			catalog.Types[i].Capabilities = append(catalog.Types[i].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
+		}
+		return catalog, nil
+	}
+}
+
+func typeNumber(i int) string { return "native::T" + strconv.Itoa(i) }
 
 func TestASessionThatReadsOnceOrHoldsNoSnapshotClosesWithItsLastReader(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -96,7 +202,7 @@ func TestASessionThatReadsOnceOrHoldsNoSnapshotClosesWithItsLastReader(t *testin
 	})
 }
 
-func TestSourceBindingRecoveryRetiresNewLinger(t *testing.T) {
+func TestSourceBindingRecoveryRetiresAnIdleSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
 		view := sourceTestOpen(t, ctrl, target)
@@ -120,17 +226,17 @@ func TestSourceBindingRecoveryRetiresNewLinger(t *testing.T) {
 
 		ctrl.sources.recoverBindingSession(candidate, generation, epoch)
 		synctest.Wait()
-		require.True(t, streamClosed(open), "recovery must not leave the stale session lingering")
+		require.True(t, streamClosed(open), "recovery must not keep the stale session")
 		reopened := sourceTestOpen(t, ctrl, target)
 		require.NotEqual(t, open.stream, sourceNextOpen(t, provider).stream)
 		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", reopened.ViewID))
 	})
 }
 
-func TestAConnectionThatStopsTakesItsLingeringSessionsWithIt(t *testing.T) {
+func TestAConnectionThatStopsTakesItsIdleSessionsWithIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		open := lingeringSession(t, ctrl, provider, target)
+		open := idleSession(t, ctrl, provider, target)
 		require.False(t, streamClosed(open))
 
 		_, err := ctrl.StopConnection(testInvocationContext(), "p1", target.Target.Route.Connection)
@@ -143,7 +249,7 @@ func TestAConnectionThatStopsTakesItsLingeringSessionsWithIt(t *testing.T) {
 	})
 }
 
-func TestAReaderThatIsRevokedWhileASessionLingersIsRefusedAndTheSessionStaysForTheOthers(t *testing.T) {
+func TestAReaderThatIsRevokedWhileASessionIsIdleIsRefusedAndTheSessionStaysForTheOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, events := newTestControllerWithEmitter(t)
 		provider := newRequesterProvider("p1")
@@ -164,11 +270,11 @@ func TestAReaderThatIsRevokedWhileASessionLingersIsRefusedAndTheSessionStaysForT
 		synctest.Wait()
 		require.NoError(t, ctrl.closeView(holderCtx, "p1", view.ViewID))
 		synctest.Wait()
-		require.False(t, streamClosed(opens[0]), "the session lingers with the rows it holds")
+		require.False(t, streamClosed(opens[0]), "the session stays with the rows it holds")
 
 		hidden[revoked.Principal().Owner()] = "conn-1"
 		_, err = ctrl.openView(revokedCtx, "p1", request)
-		require.Error(t, err, "a reader that lost the connection while the session lingered is not given its rows: the host asks about it, as it asks about a reader of a session that is read")
+		require.Error(t, err, "a reader that lost the connection while the session was idle is not given its rows: the host asks about it, as it asks about a reader of a session that is read")
 		synctest.Wait()
 		require.False(t, streamClosed(opens[0]), "a reader that is refused takes nothing from the session, and does not close it")
 
@@ -217,61 +323,6 @@ func TestAReaderThatJoinsASessionMidSnapshotIsGivenTheWholeSnapshotAndNeverATail
 		require.NoError(t, ctrl.closeView(ctx, "p1", first.ViewID))
 		require.NoError(t, ctrl.closeView(ctx, "p1", joined.ViewID))
 	})
-}
-
-func lingeringSessionOf(connection string, number int, lingerNumber uint64) *sourceSession {
-	s := new(sourceSession)
-	s.key, s.pluginID, s.target.Route.Connection = connection+"/"+strconv.Itoa(number), "p1", connection
-	if lingerNumber != 0 {
-		s.lingering = &sourceLinger{stop: make(chan struct{}), seq: lingerNumber}
-	}
-	return s
-}
-
-func TestAConnectionHoldsAtMostSixtyFourSessionsAndTheOneThatHasLingeredLongestMakesRoom(t *testing.T) {
-	sc := newSourceCoordinator(&controller{})
-	other := lingeringSessionOf("other", 0, 1)
-	sc.sessions[other.key] = other
-	var oldest *sourceSession
-	for i := range maxSourceSessions {
-		s := lingeringSessionOf("conn", i, uint64(i+10))
-		if i == 7 {
-			// The session that began to linger first is not the one that was opened first.
-			s.lingering.seq = 2
-			oldest = s
-		}
-		sc.sessions[s.key] = s
-	}
-
-	sc.mu.Lock()
-	evicted, err := sc.makeRoomLocked("p1", "conn")
-	sc.mu.Unlock()
-	require.NoError(t, err)
-	require.Len(t, evicted, 1)
-	require.Same(t, oldest, evicted[0])
-	require.NotContains(t, sc.sessions, oldest.key)
-	require.Contains(t, sc.sessions, other.key, "the sessions of another connection are not counted, and are not taken")
-	require.Len(t, sc.sessions, maxSourceSessions)
-
-	sc.mu.Lock()
-	room, err := sc.makeRoomLocked("p1", "conn")
-	sc.mu.Unlock()
-	require.NoError(t, err)
-	require.Empty(t, room, "the connection has a place free now, and nothing is taken for the next session")
-}
-
-func TestAConnectionWhoseSessionsAreAllReadRefusesAnotherWithResourceLimit(t *testing.T) {
-	sc := newSourceCoordinator(&controller{})
-	for i := range maxSourceSessions {
-		s := lingeringSessionOf("conn", i, 0)
-		sc.sessions[s.key] = s
-	}
-	sc.mu.Lock()
-	evicted, err := sc.makeRoomLocked("p1", "conn")
-	sc.mu.Unlock()
-	require.Nil(t, evicted)
-	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err), "a session that is read is not closed for a reader that is not yet one")
-	require.Len(t, sc.sessions, maxSourceSessions)
 }
 
 func TestSourceCancellationAfterPublicationReturnsWindowSlot(t *testing.T) {

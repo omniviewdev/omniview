@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -116,11 +117,10 @@ type sourceCoordinator struct {
 	interests           map[string]*sourceInterest
 	viewInterests       map[string]*sourceInterest
 	connectionInterests map[string]*sourceInterest
-	readViews           atomic.Int32
-	readMetadata        sourceMemberLedger
-	readScratch         sourceMemberLedger
-	readRouteMu         sync.Mutex
-	readRoutes          map[catalogAdmission]*sourceReadRoute
+	// What a window reads and what the host reads for itself (the graph, the counts, the checks) have an allowance each, so that neither can use up the other's.
+	windowReads, hostReads sourceReads
+	readRouteMu            sync.Mutex
+	readRoutes             map[catalogAdmission]*sourceReadRoute
 	// delivery tells each window the events of its views (viewdata.Delivery).
 	delivery *viewdata.Delivery
 	now      func() time.Time
@@ -129,10 +129,10 @@ type sourceCoordinator struct {
 	runQueue     []*sourceSession
 	runWorkers   int
 	runAfterFunc func(time.Duration, func()) func() bool
-	// lingerSeq numbers the linger of each session that lingers, so that the one that began first is told from the rest (source_linger.go). The coordinator's lock guards it.
-	lingerSeq uint64
-	// linger is how long a session that lost its last reader stays: sourceSessionLinger. A test of what is not the linger sets none.
-	linger         time.Duration
+	// idleSeq numbers the sessions as each loses its last reader, so that the one that has been idle longest is told from the rest (source_idle.go). The coordinator's lock guards it.
+	idleSeq uint64
+	// maxIdle is what the idle sessions hold together at most: maxIdleBytes. A test of what is not idle sets none.
+	maxIdle        int
 	after          func(time.Duration) <-chan time.Time
 	stateMu        sync.Mutex
 	states         map[sourceStateKey]*sourceAggregate
@@ -146,7 +146,7 @@ func sourceStatusOf(state, mode string) viewdata.HostSourceStatus {
 
 func newSourceCoordinator(c *controller) *sourceCoordinator {
 	sc := new(sourceCoordinator)
-	sc.ctrl, sc.now, sc.after, sc.linger = c, time.Now, time.After, sourceSessionLinger
+	sc.ctrl, sc.now, sc.after, sc.maxIdle = c, time.Now, time.After, maxIdleBytes
 	sc.delivery = viewdata.NewDelivery(sc.resyncOwner, sc.announceOwner)
 	sc.runAfterFunc = viewdata.AfterFunc
 	sc.sessions = make(map[string]*sourceSession)
@@ -464,7 +464,6 @@ const (
 	joinSameKey sourceJoinPolicy = iota
 	joinExactCover
 	joinNoSession
-	joinTick
 )
 
 // acquireBinding acquires the session of a binding. point says that an object binding is read as a point read (see sourceObject).
@@ -542,13 +541,6 @@ retry:
 		cancel()
 		return err
 	}
-	// At the route limit even joining an existing list must fail. Decide before
-	// looking up the target so a follow cannot reveal which sessions exist.
-	if interest.joinPolicy == joinTick && !sc.tickRoomLocked(pluginID, target.Route.Connection) {
-		sc.mu.Unlock()
-		cancel()
-		return sourceAdmissionError{"connection_sessions", resourcev2.NewError(scopeCodeResourceLimit, "Source session limit reached.")}
-	}
 	// An object read prepared before a catalog that changed how its type reads registers nothing: neither a session of its own nor a join.
 	if object != nil && !sc.ctrl.objectReadCurrent(generation, target, binding.ObjectReads, object.guarded) {
 		sc.mu.Unlock()
@@ -606,13 +598,6 @@ retry:
 		}
 		goto retry
 	}
-	// The connection holds at most maxSourceSessions: the session that has lingered longest makes room for this one, and when none lingers the open is refused.
-	evicted, roomErr := sc.makeRoomLocked(pluginID, target.Route.Connection)
-	if roomErr != nil {
-		sc.mu.Unlock()
-		cancel()
-		return roomErr
-	}
 	//nolint:exhaustruct // A session starts with the zero value of everything it has not read, held or opened yet.
 	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, audience: audience, principal: sessionPrincipal, target: target, mode: mode, pluginGeneration: generation, ctx: sessionCtx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	s.selection, s.object = selection, object
@@ -624,9 +609,6 @@ retry:
 	s.updateCount()
 	sc.sessions[key] = s
 	sc.mu.Unlock()
-	for _, old := range evicted {
-		old.closeWithoutJoin()
-	}
 	go s.run()
 	return nil
 }
@@ -637,8 +619,14 @@ func (sc *sourceCoordinator) registerInterest(interest *sourceInterest) error {
 	if sc.delivery.Retired(interest.owner) {
 		return sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source owner retired.")}
 	}
-	if len(sc.interests) >= maxSourceViews {
-		return sourceAdmissionError{"global_interests", resourcev2.NewError(scopeCodeResourceLimit, "Source interest limit reached.")}
+	held := 0
+	for _, other := range sc.interests {
+		if other.window == interest.window {
+			held++
+		}
+	}
+	if held >= maxSourceViews {
+		return sourceAdmissionError{"global_interests", apperror.Busy(resourcev2.NewError(scopeCodeResourceLimit, "Source interest limit reached."))}
 	}
 	if sc.interests == nil {
 		sc.interests = make(map[string]*sourceInterest)
@@ -672,8 +660,8 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 	request := s.sourceOpenRequest(binding, "", "")
 	request.Target = interest.target
 	changed := !ok || !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, request)
-	if s.lingering != nil && (s.closed || s.status.State == sourceStateFailed || changed) {
-		// A session that failed while lingering, or reads the type as it was, has nothing a reader can use.
+	if s.idle.Load() != 0 && (s.closed || s.status.State == sourceStateFailed || changed) {
+		// A session that failed while it was idle, or reads the type as it was, has nothing a reader can use.
 		sc.removeSessionLocked(s)
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -793,14 +781,15 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 			delete(candidates, s)
 		}
 	}
-	// A session that follows its source stays, with no reader, for the linger. One that does not closes with its last reader.
+	// A session that follows its source stays, with no reader, while the host has the memory for it. One that does not closes with its last reader.
 	var closing []*sourceSession
 	for s := range candidates {
-		if sc.sessions[s.key] == s && !sc.lingerLocked(s) {
+		if sc.sessions[s.key] == s && !sc.keepIdleLocked(s) {
 			sc.removeSessionLocked(s)
 			closing = append(closing, s)
 		}
 	}
+	closing = append(closing, sc.trimIdleLocked()...)
 	sc.mu.Unlock()
 	for _, interest := range closedReads {
 		s := interest.session
@@ -822,11 +811,11 @@ func (sc *sourceCoordinator) closeConnectionInterests(pluginID, connectionID str
 	}
 	sc.mu.Unlock()
 	sc.releaseInterests(closing)
-	// What the connection's readers read it through is gone: a session that lingers for them is closed too.
-	sc.closeLingering(pluginID, connectionID)
+	// What the connection's readers read it through is gone: a session that is kept for them is closed too.
+	sc.closeIdle(pluginID, connectionID)
 }
 func (sc *sourceCoordinator) invalidate(pluginID, connectionID string) {
-	sc.closeLingering(pluginID, connectionID)
+	sc.closeIdle(pluginID, connectionID)
 	sc.mu.Lock()
 	var candidates []*sourceSession
 	for _, s := range sc.sessions {
@@ -1019,14 +1008,15 @@ func (c *controller) RetireSourceOwner(owner string) {
 	for s, interests := range left {
 		switch {
 		case sc.sessions[s.key] != s:
-		case sc.hasInterestsLocked(s) || sc.lingerLocked(s):
-			// The session stays for the owners that read it, or lingers if it has none.
+		case sc.hasInterestsLocked(s) || sc.keepIdleLocked(s):
+			// The session stays for the owners that read it, or idle if it has none.
 			staying[s] = interests
 		default:
 			sc.removeSessionLocked(s)
 			closing = append(closing, s)
 		}
 	}
+	closing = append(closing, sc.trimIdleLocked()...)
 	sc.mu.Unlock()
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {
@@ -1162,13 +1152,11 @@ func (sc *sourceCoordinator) takeViewLocked(ctx context.Context, interest *sourc
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	retired := interest.closed || interest.session.closed
-	if retired || len(sc.views) >= maxSourceViews {
-		reason := "global_views"
-		if retired {
-			reason = sourceAdmissionRetired
-		}
-		return sourceAdmissionError{reason, resourcev2.NewError(scopeCodeResourceLimit, "Source view limit reached or source retired.")}
+	if interest.closed || interest.session.closed {
+		return sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError(scopeCodeResetRequired, "Source retired while the view was opened.")}
+	}
+	if len(sc.views) >= maxSourceViews {
+		return sourceAdmissionError{"global_views", apperror.Busy(resourcev2.NewError(scopeCodeResourceLimit, "Source view limit reached."))}
 	}
 	if err := sc.delivery.TakeView(interest.owner); err != nil {
 		reason := "window_views"
@@ -1361,7 +1349,7 @@ func (c *controller) closeView(ctx context.Context, pluginID, id string) (retErr
 
 // visibleView tells the host that the panel of a view of the caller is shown or hidden. A panel that is hidden starts the hidden pause (viewdata.HiddenPause), and a panel that is shown
 // again ends it. When the pause ends with the panel still hidden the host closes the view as the reader's own close does (hiddenView): a reader that nobody looks at is told nothing more, holds
-// nothing, and gives back its place in the window. The session stays for the readers it has left, or lingers for the one that returns. A reader that is shown again after that asks for a view
+// nothing, and gives back its place in the window. The session stays for the readers it has left, or idle for the one that returns. A reader that is shown again after that asks for a view
 // again: the view that it held is not found.
 func (c *controller) visibleView(ctx context.Context, pluginID, id string, visible bool) error {
 	ctx, end := h3StartOperation(ctx, viewdata.OperationVisible, attribute.String("plugin_id", pluginID))
@@ -1383,7 +1371,7 @@ func (c *controller) visibleView(ctx context.Context, pluginID, id string, visib
 }
 
 // hiddenView closes the view of a panel that stayed hidden for the hidden pause. It is the close that the reader asks for, with no reader to ask: the view leaves its session and its
-// window, once, whatever else closed it meanwhile (a view that is gone is no view to close), and the session lingers or closes with its last reader as it does for any. A panel that is hidden
+// window, once, whatever else closed it meanwhile (a view that is gone is no view to close), and the session stays idle or closes with its last reader as it does for any. A panel that is hidden
 // is told nothing, so the close is not told either: the reader finds that its view is gone when it is shown again and asks for it (visibleView).
 func (sc *sourceCoordinator) hiddenView(v *sourceView) {
 	v.mu.Lock()

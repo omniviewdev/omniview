@@ -188,7 +188,7 @@ func TestADataStateIsWrittenWithTheNamesOfThePlan(t *testing.T) {
 	failed := StateOfSession(sessionKey(t), HostSourceStatus{State: "failed", Error: failure("TIMEOUT")}, observed())
 	encoded, err = json.Marshal(failed)
 	require.NoError(t, err)
-	require.Contains(t, string(encoded), `"error":{"code":"TIMEOUT","message":"This data cannot be reached right now."}`)
+	require.Contains(t, string(encoded), `"error":{"code":"TIMEOUT","class":"offline","message":"This data cannot be reached right now."}`)
 }
 
 // The row of the early first page: a page is loading, stale and partial whatever the source says of the whole, it says a bound cut it only when the source offered more, and it is never taken for a

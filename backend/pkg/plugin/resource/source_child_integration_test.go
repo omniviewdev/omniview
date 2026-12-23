@@ -162,7 +162,7 @@ func TestSourceChildRealSDKView(t *testing.T) {
 				})
 			}
 			require.NoError(t, ctrl.closeView(ctx, nativeChildPluginID, opened.ViewID))
-			endLingers(ctrl)
+			keepNoneIdle(ctrl)
 			if tc.name == "container" {
 				require.Eventually(t, func() bool {
 					_, err := os.Stat(filepath.Join(receipts, tc.connection+".source-cancelled"))

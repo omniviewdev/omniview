@@ -12,16 +12,15 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The memory of the three lingers of a list that its page left (V3, PR 10): the hidden pause (viewdata.HiddenPause, 5 s), the linger of the upstream that has no reader (sourceSessionLinger, 30 s)
-// and the runtime's linger of the view's rows in the webview (300 s, which Go does not hold). Run it with
+// The memory of a list that its page left: in the hidden pause (viewdata.HiddenPause, 5 s), while the upstream is idle, and once the host closed it for its memory. Run it with
 //
 //	go test -run '^$' -bench ViewDataLinger -benchmem -benchtime=1x -count=5 ./backend/pkg/plugin/resource/
 //
-// It opens a list of 5,000 Pods in a window, tells the host that the panel is hidden, and moves the clock of the host through the lingers by hand: nothing here waits for a timer on the
+// It opens a list of 5,000 Pods in a window, tells the host that the panel is hidden, and moves the clock of the host by hand: nothing here waits for a timer on the
 // machine's clock. After each step it reports what the host holds for the list (retained-B@<time since the panel was hidden>: the live heap and the stacks of the goroutines that serve it, after a
 // collection, less what the host held before the list was opened).
 
-// lingerClock is the clock of the host in the benchmark of the lingers: it runs only when the benchmark moves it, and fires the timers that fall due on the way, in the order of their times.
+// lingerClock is the clock of the host in the benchmark of an idle list: it runs only when the benchmark moves it, and fires the timers that fall due on the way, in the order of their times.
 type lingerClock struct {
 	mu     sync.Mutex
 	now    time.Duration
@@ -151,16 +150,10 @@ func (r *sourceBenchRig) lingerPass(ctx context.Context, target ResolvedTarget, 
 	sample("hidden-4.99s")
 	clock.advance(time.Nanosecond)
 	r.waitFor("the view of the hidden panel to close", func() bool { return r.viewsHeld() == 0 })
-	// The linger of the upstream that has no reader begins as the view closes, on its own goroutine: it has its timer once it is waiting.
-	r.waitFor("the upstream to linger", func() bool { return clock.held() == 1 })
-	sample("paused-5s")
-	clock.advance(sourceSessionLinger - time.Nanosecond)
-	sample("lingering-34.99s")
-	clock.advance(time.Nanosecond)
+	sample("idle-5s")
+	keepNoneIdle(r.ctrl)
 	r.waitFor("the upstream to close", func() bool { return r.sessionsHeld() == 0 })
-	sample("closed-35s")
-	clock.advance(300*time.Second - viewdata.HiddenPause - sourceSessionLinger)
-	sample("300s")
+	sample("closed")
 }
 
 // fillList answers the upstream that the list opened with a snapshot of the given number of Pods, in the batches that the host asks for, and waits until the window has been told that its view

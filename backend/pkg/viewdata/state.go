@@ -3,6 +3,7 @@ package viewdata
 import (
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -121,10 +122,17 @@ type StateSource struct {
 // StateError is the failure of a binding, in the host's own words. The code is one of the host's reviewed error codes and the sentence is the host's: text that a
 // plugin wrote never reaches a page through it.
 type StateError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code string `json:"code"`
+	// Class says what the failure asks of the reader: whether asking again helps, and whether there is anything for the person to change.
+	Class   apperror.Class `json:"class"`
+	Message string         `json:"message"`
 	// Reason identifies a known cause of a graph read failure without exposing the request or provider diagnostics.
 	Reason string `json:"reason,omitempty"`
+}
+
+// NewStateError is the failure of a code, with the class of the code.
+func NewStateError(code, message string) *StateError {
+	return &StateError{Code: code, Class: apperror.ClassOf(code), Message: message, Reason: ""}
 }
 
 // SessionState is a word that a source session says of its own state.
@@ -195,7 +203,7 @@ func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState 
 		s.Phase = PhaseIdle
 	default:
 		s.Phase = PhaseFailed
-		s.Error = &StateError{Code: codeInternal, Message: "The owner of this data reported a state that the host does not know.", Reason: ""}
+		s.Error = NewStateError(codeInternal, "The owner of this data reported a state that the host does not know.")
 	}
 	return s
 }
@@ -246,12 +254,12 @@ func failureOf(err *resourcev2.ResourceOperationError) (Phase, *StateError) {
 
 // failureOfCode is failureOf for the code of a failure that an owner reports in its own words: the same classes, and the same sentences of the host.
 func failureOfCode(code string) (Phase, *StateError) {
-	switch code {
-	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "DELEGATION_NOT_ACTIVE":
-		return PhaseDenied, &StateError{Code: code, Message: "Access to this data was refused.", Reason: ""}
-	case "UNAVAILABLE", "CONNECTION_ERROR", "CONNECTION_NOT_STARTED", "OWNER_UNAVAILABLE", "TIMEOUT", "CERTIFICATE_ERROR":
-		return PhaseUnavailable, &StateError{Code: code, Message: "This data cannot be reached right now.", Reason: ""}
+	switch apperror.ClassOf(code) {
+	case apperror.ClassDenied:
+		return PhaseDenied, NewStateError(code, "Access to this data was refused.")
+	case apperror.ClassOffline:
+		return PhaseUnavailable, NewStateError(code, "This data cannot be reached right now.")
 	default:
-		return PhaseFailed, &StateError{Code: code, Message: "This data could not be read.", Reason: ""}
+		return PhaseFailed, NewStateError(code, "This data could not be read.")
 	}
 }

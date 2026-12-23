@@ -394,7 +394,7 @@ func checkPinnedNativeReadRetirement(t *testing.T, revoked bool) {
 	}
 	awaitNativeReadClosed(ctx, t, interest.changes())
 	require.Zero(t, sourceCoverageLedgerBytes(interest.session), "the owned row cannot keep a packed member charged")
-	ledger := &ctrl.sources.readScratch
+	ledger := &interest.reads().scratch
 	ledger.mu.Lock()
 	charged := ledger.used
 	ledger.mu.Unlock()

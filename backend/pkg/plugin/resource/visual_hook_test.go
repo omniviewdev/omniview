@@ -292,7 +292,7 @@ func TestVisualDemandOpensLinkedAndReleaseTypesAndReleasesThem(t *testing.T) {
 
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 	require.Eventually(t, func() bool {
-		endLingers(ctrl)
+		keepNoneIdle(ctrl)
 		return streamClosed(opened[visualReleaseType]) && streamClosed(pods)
 	}, 5*time.Second, time.Millisecond)
 	ctrl.sources.mu.Lock()

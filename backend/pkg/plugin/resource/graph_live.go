@@ -206,7 +206,7 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 	pluginID, route := request.Target.PluginID, request.Target.Route
 	const acquisitionScratch = 8 << 20
 	if !ctrl.graphScratch.reserveLimit(acquisitionScratch, maxGraphAggregateScratchBytes) {
-		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Graph metadata acquisition scratch is saturated.")
+		return nil, apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Graph metadata acquisition scratch is saturated."))
 	}
 	defer ctrl.graphScratch.release(acquisitionScratch)
 	admission, catalog, err := ctrl.routeCatalog(ctx, pluginID, route)
@@ -1013,7 +1013,7 @@ func (w *liveWalk) take(seen map[string]sourceMember, member sourceMember, retai
 	}
 	if !w.live.ctrl.graphRetained.reserveLimit(member.size, maxGraphAggregateRetainedBytes) {
 		w.retained.release(member.size)
-		return resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph extraction retention is saturated.")
+		return apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph extraction retention is saturated."))
 	}
 	// Graph retention pays separately; it does not pin source rows.
 	member.ref = nil
@@ -1202,7 +1202,7 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 		}
 		body, err := w.live.ctrl.ingestBody(member)
 		if errors.Is(err, errSourceReadLimit) {
-			return resourcev2.NewError("RESOURCE_LIMIT", "Graph extraction scratch is saturated.")
+			return apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Graph extraction scratch is saturated."))
 		}
 		if err != nil {
 			return err
@@ -1362,7 +1362,7 @@ func (w *liveWalk) sameDeclarations(ctx context.Context, catalog resourcev2.Cata
 	}
 	const scratch = 8 << 20
 	if !ctrl.graphScratch.reserveLimit(scratch, maxGraphAggregateScratchBytes) {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Graph declaration admission scratch is saturated.")
+		return apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Graph declaration admission scratch is saturated."))
 	}
 	defer ctrl.graphScratch.release(scratch)
 	provider, _, work, cleanup, err := ctrl.operationGenerationExpected(ctx, w.pluginID, w.route, &w.admission)

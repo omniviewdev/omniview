@@ -203,7 +203,7 @@ func TestTheNamespacesOfAChoiceAreCountedInTheListOfEveryNamespace(t *testing.T)
 func TestATypeThatNobodyHoldsIsAskedForOnceUntilAPageHoldsIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCountsRig(t)
-		rig.ctrl.sources.linger = 0
+		rig.ctrl.sources.maxIdle = 0
 		rig.says["native::Pod"] = resourcev2.Count{Kind: "estimate", Value: new("89")}
 		rig.says["Node"] = exactly(0)
 		_, ctx := rig.window(t)
@@ -335,7 +335,7 @@ func TestAListThatIsFollowedIsCountedBeforeOneThatWasReadOnce(t *testing.T) {
 func TestARefusalIsNotUndoneByAnOlderAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCountsRig(t)
-		rig.ctrl.sources.linger = 0
+		rig.ctrl.sources.maxIdle = 0
 		rig.says["native::Pod"] = exactly(89)
 		_, ctx := rig.window(t)
 		view := rig.counts(ctx, t, nil, "native::Pod")

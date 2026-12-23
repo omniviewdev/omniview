@@ -192,7 +192,7 @@ func runC02SourceViewLifecycle(t *testing.T, syncAfterSnapshot bool) {
 	}
 	require.NoError(t, ctrl.closeView(ctx, "proof", opened.ViewID))
 	require.NoError(t, ctrl.closeView(ctx, "proof", opened.ViewID))
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	select {
 	case <-stopped:
 	case <-time.After(5 * time.Second):

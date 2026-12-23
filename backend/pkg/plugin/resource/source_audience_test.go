@@ -306,9 +306,9 @@ func TestTheWindowThatOpenedASessionClosesFirstAndTheOtherKeepsRowsVisualsSearch
 		require.NoError(t, rig.ctrl.closeView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		require.False(t, streamClosed(third), "the session stays for a reader that returns")
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(rig.ctrl)
 		synctest.Wait()
-		require.True(t, streamClosed(third), "the last reader takes the session with it, once the linger is over")
+		require.True(t, streamClosed(third), "and goes when the host needs the memory")
 		require.Zero(t, rig.sessions())
 	})
 }
@@ -503,9 +503,9 @@ func TestAPageAndGraphIngestBindAgainOnceAndARefusedPageJoinsNeither(t *testing.
 func (r *audienceRig) requireStillRead(t *testing.T, upstream scriptedSourceOpen, views map[string]viewdata.Opened, reading map[string]bool, left string, step int) {
 	t.Helper()
 	if len(reading) == 0 {
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(r.ctrl)
 		synctest.Wait()
-		require.True(t, streamClosed(upstream), "the last reader to leave closes the session, once the linger is over")
+		require.True(t, streamClosed(upstream), "the last reader to leave leaves nothing to keep the session for but the memory it takes")
 		require.Zero(t, r.sessions())
 		return
 	}
@@ -681,7 +681,7 @@ func TestAWindowThatLeavesASessionTakesNoneOfTheDemandsOfItsOtherReaders(t *test
 		require.False(t, streamClosed(pods))
 		require.False(t, streamClosed(owners), "the window that left takes no demand of a session the other still reads")
 		ctrl.RetireSourceOwner(b.Principal().Owner())
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(ctrl)
 		synctest.Wait()
 		require.True(t, streamClosed(pods))
 		require.True(t, streamClosed(owners), "the last reader takes the demands of the session with it")
@@ -772,7 +772,7 @@ func TestWindowsThatComeAndGoLeaveNoSessionInterestViewOrOwner(t *testing.T) {
 	wg.Wait()
 	close(stop)
 	drained.Wait()
-	endLingers(rig.ctrl)
+	keepNoneIdle(rig.ctrl)
 	sc := rig.ctrl.sources
 	sc.mu.Lock()
 	defer sc.mu.Unlock()

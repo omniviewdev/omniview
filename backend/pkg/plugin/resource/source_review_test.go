@@ -474,7 +474,7 @@ func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 	default:
 	}
 	ctrl.sources.releaseInterest(interest)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	select {
 	case <-second.stream.closed:
 	case <-time.After(time.Second):
@@ -666,7 +666,7 @@ func TestSourceStateEventsAggregateAcrossScopes(t *testing.T) {
 		}
 	}
 	ctrl.sources.releaseInterest(interest)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	assertState(start, "closed")
 }
 

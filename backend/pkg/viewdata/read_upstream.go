@@ -105,7 +105,7 @@ func (u *readUpstream) followIssueLocked(ctx context.Context, err error) {
 	} else if errors.Is(err, graphquery.ErrFollowNotCovered) {
 		message = "Changes to a followed resource type are not being recorded."
 	}
-	u.followIssue = &StateError{Code: "UNAVAILABLE", Message: message, Reason: ""}
+	u.followIssue = NewStateError("UNAVAILABLE", message)
 	u.recomputeLocked()
 }
 

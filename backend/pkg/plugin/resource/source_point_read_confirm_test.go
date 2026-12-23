@@ -49,9 +49,9 @@ func TestALingeringPointReadIsNotOpenedAgainForNobody(t *testing.T) {
 				require.NoError(t, ctrl.ViewArm().Close(ctx, opened.ViewID))
 				synctest.Wait()
 				ctrl.sources.mu.Lock()
-				lingering := session.lingering != nil
+				idle := session.idle.Load() != 0
 				ctrl.sources.mu.Unlock()
-				require.True(t, lingering, "the session lingers with no reader")
+				require.True(t, idle, "the session stays with no reader")
 
 				open.stream.Close()
 				time.Sleep(sourceReopenBackoff[len(sourceReopenBackoff)-1])

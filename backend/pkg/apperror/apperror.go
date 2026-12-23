@@ -14,18 +14,20 @@ const statusClientClosedRequest = 499
 // Its Error() method returns a JSON string so the structured fields survive
 // the Wails IPC boundary (Wails calls .Error() and sends the string to JS).
 type AppError struct {
-	Err         error     `json:"-"`
-	Type        string    `json:"type"`
-	Title       string    `json:"title"`
-	Status      int       `json:"status"`
-	Detail      string    `json:"detail"`
-	Instance    string    `json:"instance,omitempty"`
-	Suggestions []string  `json:"suggestions,omitempty"`
-	Actions     []Action  `json:"actions,omitempty"`
-	Code        string    `json:"code,omitempty"`
-	RequestID   string    `json:"requestId,omitempty"`
-	Recovery    string    `json:"recovery,omitempty"`
-	Location    *Location `json:"location,omitempty"`
+	Err         error    `json:"-"`
+	Type        string   `json:"type"`
+	Title       string   `json:"title"`
+	Status      int      `json:"status"`
+	Detail      string   `json:"detail"`
+	Instance    string   `json:"instance,omitempty"`
+	Suggestions []string `json:"suggestions,omitempty"`
+	Actions     []Action `json:"actions,omitempty"`
+	Code        string   `json:"code,omitempty"`
+	// Class says what the failure asks of whoever meets it. Only [ForResource] sets it.
+	Class     Class     `json:"class,omitempty"`
+	RequestID string    `json:"requestId,omitempty"`
+	Recovery  string    `json:"recovery,omitempty"`
+	Location  *Location `json:"location,omitempty"`
 	// NotDispatched is a host attestation, never copied from provider errors.
 	NotDispatched bool `json:"notDispatched,omitempty"`
 	// ProviderAccess is set when a plugin said that the person's own credential does not allow the action. It is the

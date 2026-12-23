@@ -214,7 +214,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.NoError(t, otherGuard(otherCtx))
 	require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	waitCoverageViewClosed(t, events, view)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	require.Zero(t, sourceCoverageLedgerBytes(s))
 }
 
@@ -529,7 +529,7 @@ func TestSourceCoverageReplacementBudgetRejectsAtomicallyAndRecovers(t *testing.
 	s.memberLedger.releaseMembers(exactBytes, exactItems)
 	require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	waitCoverageViewClosed(t, events, view)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	require.Equal(t, pinned.size+pinned.ref.provenance.ownership.size, sourceCoverageLedgerBytes(s))
 	retiredRef := pinned.ref
 	pinned.release()
@@ -578,7 +578,7 @@ func TestSourceCoverageReplacementRetiresOnDenialCloseAndUnload(t *testing.T) {
 			case "close":
 				require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 				waitCoverageViewClosed(t, events, view)
-				endLingers(ctrl)
+				keepNoneIdle(ctrl)
 			case "unload":
 				require.NoError(t, ctrl.OnPluginStop("p1", defaultMeta()))
 				waitCoverageViewClosed(t, events, view)
@@ -639,7 +639,7 @@ func TestSourceCoverageReplacementCoveragePinSurvivesEmptyDelivery(t *testing.T)
 	close(release)
 	release = nil
 	waitCoverageViewClosed(t, events, view)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	require.Zero(t, sourceCoverageLedgerBytes(s))
 }
 

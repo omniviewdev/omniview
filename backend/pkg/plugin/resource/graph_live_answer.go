@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -118,7 +119,7 @@ func (w *liveWalk) gaps() []graphquery.Unread {
 
 func (w *liveWalk) reserveResult() error {
 	if !w.resultHeld && !w.live.ctrl.graphResults.reserveLimit(maxGraphResultBytes, maxGraphAggregateResultBytes) {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph result delivery is saturated.")
+		return apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph result delivery is saturated."))
 	}
 	w.resultHeld = true
 	return nil
