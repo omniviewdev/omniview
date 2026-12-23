@@ -248,7 +248,7 @@ The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decid
 | C3-4 | A check runs only on its own plugin's connections | Plugins may share a provider name |
 | C3-5 | A type with no source of updates is not checked | A one-time list cannot be confirmed or resolved later |
 | C3-6 | A wildcard never reads a sensitive type **(overrule)** | A background read of secrets should be asked for by name |
-| C3-7 | Checks open a new session only while the connection has fewer than 32 with a reader | Leaves half of the 64 to windows |
+| C3-7 | Checks have no session limit of their own: a `*` check opens one session for each type it matches **(overrule)** | Background reads have an allowance of their own, so they take nothing from windows. PR 4 dropped the limit of 32 and the order of types |
 | C3-8 | A partial listing resolves nothing and judges nothing new **(overrule)** | A credential that lists part of a type proves nothing of the rest |
 | C3-9 | Sensitive values are replaced before evaluation, not filtered after | Evidence cannot be traced to the field it came from |
 | C3-10 | No full schema, no body | Without it the host cannot know what is sensitive |
@@ -273,7 +273,7 @@ The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decid
 - A type over a host limit (`over-limit`) is read again at the next reconnect, catalog revision, pack change or settings change.
 - Resolved history ends with the connection.
 - A pack with more than 256 checks for a plugin is refused whole.
-- A field of a type without a schema that a check misspells is not found when the pack loads.
+- A body field that a check misspells is not found when the pack loads, where the type has no schema or an open one, which every Kubernetes type has.
 - A null member declared only inside `anyOf` or `oneOf` keeps its null, so that body is refused.
 
 ## C1: the check SDK

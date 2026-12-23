@@ -54,6 +54,10 @@ func (h *CheckHost) badge(res graphquery.Resource) checks.Badge {
 			return none
 		}
 	}
+	// A publication ended during every read: the one that follows wakes.
+	f.mu.Lock()
+	f.hidden = true
+	f.mu.Unlock()
 	return none
 }
 

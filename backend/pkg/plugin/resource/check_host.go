@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -67,8 +66,8 @@ type CheckHost struct {
 	ending map[ingestConnectionKey]*checkConnection
 	// ids names the connection behind an engine id.
 	ids map[string]ingestConnectionKey
-	// unserved is what each plugin was last warned of by warnUnserved.
-	unserved map[string]string
+	// unserved holds the ids of the checks of each plugin that warnUnserved has warned of.
+	unserved map[string]map[string]bool
 	changed  func(connection string)
 	closed   bool
 }
@@ -117,7 +116,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h.connections = make(map[ingestConnectionKey]*checkConnection)
 	h.ending = make(map[ingestConnectionKey]*checkConnection)
 	h.ids = make(map[string]ingestConnectionKey)
-	h.unserved = make(map[string]string)
+	h.unserved = make(map[string]map[string]bool)
 	h.feed = newCheckFeed()
 	h.feed.onDemand = h.demand
 	policy := &checkPolicy{host: h}
@@ -234,8 +233,8 @@ func (h *CheckHost) pluginStopped(pluginID string) {
 	}
 }
 
-// warnUnserved tells a plugin's author of the checks that never run: those whose target's provider none of the plugin's
-// watched connections serves. It says so once for the same providers and checks.
+// warnUnserved tells a plugin's author, once of each check, that it does not run: no watched connection of the plugin
+// serves the provider it targets.
 func (h *CheckHost) warnUnserved(pluginID string) {
 	targets := h.engine.Targets(pluginID)
 	h.mu.Lock()
@@ -245,24 +244,21 @@ func (h *CheckHost) warnUnserved(pluginID string) {
 			providers = append(providers, c.observed.Provider)
 		}
 	}
+	warned := h.unserved[pluginID]
+	if warned == nil {
+		warned = make(map[string]bool)
+		h.unserved[pluginID] = warned
+	}
 	targets = slices.DeleteFunc(targets, func(target checks.Target) bool {
-		return slices.Contains(providers, target.Provider)
+		if len(providers) == 0 || slices.Contains(providers, target.Provider) || warned[target.Check.ID] {
+			return true
+		}
+		warned[target.Check.ID] = true
+		return false
 	})
-	if len(targets) == 0 || len(providers) == 0 {
-		h.mu.Unlock()
-		return
-	}
-	slices.Sort(providers)
-	warnedOf := slices.Compact(providers)
-	for _, target := range targets {
-		warnedOf = append(warnedOf, target.Check.ID)
-	}
-	said := strings.Join(warnedOf, "\x00")
-	warned := h.unserved[pluginID] == said
-	h.unserved[pluginID] = said
 	h.mu.Unlock()
-	if !warned {
-		h.log.Warnw(h.ctx, "checks target a provider that no connection of their plugin serves", "pluginID", pluginID, "count", len(targets))
+	for _, target := range targets {
+		h.log.Warnw(h.ctx, "no connected connection of this plugin serves "+target.Provider, "pluginID", pluginID, "check", target.Check.ID)
 	}
 }
 

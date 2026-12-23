@@ -214,7 +214,7 @@ Confirmed: the six changes are P11's scope, and P11 is the only action phase che
 
 ## C3 measurements (checks on every connection)
 
-The figures are taken in the 2-CPU container, and none has been taken yet. The benchmarks are rows of the nightly run, never unit tests.
+The figures are taken in the 2-CPU container, and none has been taken yet. They are benchmarks, never unit tests. The nightly run does not list them yet: it measures against a pinned earlier commit, which has none of them. They are added to `scripts/ci/action-benchmarks.sh` when that pin moves past them.
 
 | Row | Target | Benchmark or test | Measured |
 | --- | --- | --- | --- |

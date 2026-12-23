@@ -106,6 +106,33 @@ func (c *whenAsked) Err() error {
 	return c.Context.Err()
 }
 
+// Publications that end during every read leave the badge withheld: the next one wakes for it.
+func TestABadgeWithheldThroughEveryReadIsWokenForByTheNextPublication(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newWakeRig(t)
+		current := r.receipt("superseded")
+		follower := r.follower.ctx
+		asked := &whenAsked{Context: follower}
+		var published func()
+		published = func() {
+			r.follower.mu.Lock()
+			r.follower.published++
+			r.follower.mu.Unlock()
+			asked.do.Store(&published)
+		}
+		asked.do.Store(&published)
+		r.follower.ctx = asked
+		require.Zero(t, r.host.badge(r.resource).Count)
+		r.follower.ctx = follower
+		r.receipt(current)
+		before := r.woken.Load()
+
+		r.change("two", "uid-2", "second")
+
+		require.Greater(t, r.woken.Load(), before)
+	})
+}
+
 // A publication that ended while the badge was read has woken nobody for it: the badge is read again.
 func TestABadgeIsReadAgainAfterAPublicationThatEndedMeanwhile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
