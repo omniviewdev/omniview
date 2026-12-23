@@ -128,7 +128,7 @@ func (h *Hub) dispatch() {
 			}
 			started := time.Now()
 			h.nextStart = started.Add(DispatchInterval)
-			j.deadline = started.Add(limit)
+			j.deadline = started.Add(limit + DeadlineGrace)
 			j.ctx, j.cancel = context.WithDeadline(context.Background(), j.deadline)
 			h.jobs[j] = true
 			h.work.Go(func() { h.run(j) })

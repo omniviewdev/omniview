@@ -927,7 +927,7 @@ func TestAnOperationHasItsOwnDeadline(t *testing.T) {
 		started := time.Now()
 		_, err := b.do(t, signals.ConfigureRequest{List: &signals.ListDatasources{}})
 		require.Equal(t, hub.ClassDeadline, hub.ClassOf(err))
-		require.Equal(t, hub.RowsDeadline, time.Since(started))
+		require.Equal(t, hub.RowsDeadline+hub.DeadlineGrace, time.Since(started))
 	})
 }
 

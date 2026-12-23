@@ -294,7 +294,7 @@ func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 // answer, unless the plugin refused it before doing it. That retirement does not end this operation.
 func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
 	var none signals.ConfigureResponse
-	ctx, cancel := context.WithTimeout(target.op.ctx, request.Deadline)
+	ctx, cancel := context.WithTimeout(target.op.ctx, request.Deadline+DeadlineGrace)
 	defer cancel()
 	ctx, end := startOp(ctx, "signals.configure.call", attribute.String("signals.plugin", target.op.key.Plugin))
 	err := error(NewError(ClassFailed))
