@@ -377,11 +377,29 @@ describe('a collection', () => {
     }
   });
 
+  it('waits for a host that is busy, and tells the reader once it has been busy for too long', async () => {
+    const busy = { code: 'RESOURCE_LIMIT', class: 'busy', title: 'Limit', message: 'Too many source views are open.' };
+    mocks.open.mockRejectedValueOnce(busy);
+    const shown = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(shown.result.current.state).toMatchObject({ phase: 'loading' });
+    shown.unmount();
+
+    mocks.open.mockClear().mockRejectedValue(busy);
+    const waiting = renderHook(() => useBinding({ ...binding, type: 'other' }), { wrapper });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(waiting.result.current.state.phase).toBe('loading');
+    await vi.advanceTimersByTimeAsync(10_000);
+    await waitFor(() => { expect(waiting.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'RESOURCE_LIMIT', class: 'busy' } }); });
+    expect(mocks.open).toHaveBeenCalledTimes(9);
+    waiting.unmount();
+  });
+
   it('says what the host answers when it refuses the binding, naming the field, and never the text that a plugin wrote', async () => {
     mocks.open.mockRejectedValue({ code: 'INVALID_REQUEST', title: 'Invalid request', message: 'Binding field "scope" is not defined for source "object".' });
     const refused = renderHook(() => useBinding(binding), { wrapper });
     await waitFor(() => { expect(refused.result.current.state.phase).toBe('failed'); });
-    expect(refused.result.current.state.error).toEqual({ code: 'INVALID_REQUEST', message: 'Binding field "scope" is not defined for source "object".' });
+    expect(refused.result.current.state.error).toEqual({ code: 'INVALID_REQUEST', class: 'invalid', message: 'Binding field "scope" is not defined for source "object".' });
     expect(refused.result.current.data).toEqual([]);
     refused.unmount();
 
@@ -394,7 +412,7 @@ describe('a collection', () => {
     mocks.open.mockRejectedValue({ code: 'FORBIDDEN', title: 'Forbidden', message: 'private text' });
     const denied = renderHook(() => useBinding({ ...binding, type: 'third' }), { wrapper });
     await waitFor(() => { expect(denied.result.current.state.phase).toBe('denied'); });
-    expect(denied.result.current.state.error).toEqual({ code: 'FORBIDDEN', message: 'Access to this data was refused.' });
+    expect(denied.result.current.state.error).toEqual({ code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' });
   });
 
   it('retires the rows and says `denied` when the host tells that access lapsed', async () => {
@@ -402,7 +420,7 @@ describe('a collection', () => {
     await tell({
       viewGeneration: 'one', sequence: '3', kind: 'status',
       status: { state: 'failed', mode: 'snapshotAndUpdates', count: { kind: 'unknown' }, error: { code: 'FORBIDDEN', title: 'Forbidden', message: 'private text' } },
-      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
+      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' } },
     });
     expect(view.result.current.state.phase).toBe('denied');
   });
@@ -439,7 +457,7 @@ describe('the publication of the rows', () => {
     await tell({
       viewGeneration: 'two', sequence: '3', kind: 'status',
       status: { state: 'failed', mode: 'snapshotAndUpdates', count: { kind: 'unknown' }, error: { code: 'FORBIDDEN', title: 'Forbidden', message: 'private text' } },
-      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
+      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' } },
     });
     expect(view.result.current.publication).toBeUndefined();
   });
@@ -547,7 +565,7 @@ describe('the generation of a binding', () => {
     await tell({
       viewGeneration: 'one', sequence: '5', kind: 'status',
       status: { state: 'failed', mode: 'snapshotAndUpdates', count: { kind: 'unknown' }, error: { code: 'FORBIDDEN', title: 'Forbidden', message: 'private text' } },
-      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
+      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' } },
     });
     expect(view.result.current.state.phase).toBe('denied');
     expect(view.result.current.generation).toBe(1);

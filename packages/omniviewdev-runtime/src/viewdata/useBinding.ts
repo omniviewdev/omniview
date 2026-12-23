@@ -15,7 +15,7 @@ import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
 import { bindingOpenOf, dataOf, isComplete, UNREADABLE } from './open';
 import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
-import { failedState, idleState, loadingState, ownState, type DataState } from './state';
+import { failedState, idleState, loadingState, ownState, refusedState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 import { openingTraces, tracedState } from './trace';
 import { useGraphBinding } from './useGraphBinding';
@@ -171,8 +171,8 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
       }, (error: unknown) => {
         if (!current()) return;
         const problem = parseAppError(error);
-        const state = failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail);
-        publish({ data: source === 'resources' ? emptyRecords : undefined, state: tracedState(state, openingTraces.get(attempt.client)), answers: 0 });
+        const state = refusedState(problem, openSourceDenial(error));
+        publish({ data: source === 'resources' ? emptyRecords : undefined, state: tracedState(state, openingTraces.get(attempt.opening)), answers: 0 });
       });
     };
     entry.listeners.add(observe);

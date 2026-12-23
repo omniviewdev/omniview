@@ -5,6 +5,7 @@ import type { ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
 import * as ViewData from './client';
 import { openSourceDenial, sourceSyncFailure } from './failure';
+import { retryWait } from './retry';
 import { freshAnswers } from './freshness';
 import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
 import { closeHostView, listenToView, viewVisibility, type SourceViewClient, type SourceViewSnapshot, type ViewOpen } from './store';
@@ -13,7 +14,6 @@ import { closeHostView, listenToView, viewVisibility, type SourceViewClient, typ
 export type AnswerSource = 'schema' | 'counts';
 
 /** How long a reopen waits before it asks again, in turn: the host may be busy, or may still hold the window's earlier view. */
-const REOPEN_DELAYS = [100, 200, 400, 800, 1600] as const;
 /** A host that breaks the order of a view's events more than this often in the window of time fails the view, so that it never loops. */
 const MAX_RESYNCS = 3;
 const RESYNC_WINDOW_MS = 10_000;
@@ -195,9 +195,10 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
     update({});
     for (let attempt = 0; !closed; attempt++) {
       if (visibility.deferWhileHidden(explicit)) return;
+      let replacement: ViewDataOpened | undefined;
       try {
         // The replacement must admit the original read, not adopt an old handle.
-        const replacement = await ViewData.Open(request);
+        replacement = await ViewData.Open(request);
         if (closed) {
           void closeHostView(replacement);
           return;
@@ -214,9 +215,8 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
           return;
         }
         void stop();
-        const code = parseAppError(error).code;
-        const delay = REOPEN_DELAYS[attempt];
-        if (delay === undefined || (code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE')) {
+        const delay = retryWait(error, attempt, !!replacement && parseAppError(error).code === 'NOT_FOUND');
+        if (delay === undefined) {
           fail();
           return;
         }

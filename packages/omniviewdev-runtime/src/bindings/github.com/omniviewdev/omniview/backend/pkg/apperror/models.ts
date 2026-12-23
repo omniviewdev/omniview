@@ -53,6 +53,11 @@ export class AppError {
     "suggestions"?: string[];
     "actions"?: Action[];
     "code"?: string;
+
+    /**
+     * Class says what the failure asks of whoever meets it. Only [ForResource] sets it.
+     */
+    "class"?: Class;
     "requestId"?: string;
     "recovery"?: string;
     "location"?: Location | null;
@@ -99,9 +104,9 @@ export class AppError {
     static createFrom($$source: any = {}): AppError {
         const $$createField5_0 = $$createType0;
         const $$createField6_0 = $$createType2;
-        const $$createField10_0 = $$createType4;
-        const $$createField12_0 = $$createType6;
-        const $$createField13_0 = $$createType7;
+        const $$createField11_0 = $$createType4;
+        const $$createField13_0 = $$createType6;
+        const $$createField14_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField5_0($$parsedSource["suggestions"]);
@@ -110,17 +115,60 @@ export class AppError {
             $$parsedSource["actions"] = $$createField6_0($$parsedSource["actions"]);
         }
         if ("location" in $$parsedSource) {
-            $$parsedSource["location"] = $$createField10_0($$parsedSource["location"]);
+            $$parsedSource["location"] = $$createField11_0($$parsedSource["location"]);
         }
         if ("providerAccess" in $$parsedSource) {
-            $$parsedSource["providerAccess"] = $$createField12_0($$parsedSource["providerAccess"]);
+            $$parsedSource["providerAccess"] = $$createField13_0($$parsedSource["providerAccess"]);
         }
         if ("fields" in $$parsedSource) {
-            $$parsedSource["fields"] = $$createField13_0($$parsedSource["fields"]);
+            $$parsedSource["fields"] = $$createField14_0($$parsedSource["fields"]);
         }
         return new AppError($$parsedSource as Partial<AppError>);
     }
 }
+
+/**
+ * Class says what a failure of the data plane asks of whoever meets it. It is for deciding what to do next, where the code says what happened: every code has one class, in the one
+ * table below, and the runtime decides by the class whether it asks again and what it tells the person.
+ */
+export enum Class {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The classes. They are declared together, in one block of one file, because the binding generator orders the members of an enum by where they are declared.
+     *
+     * ClassDenied means the person may not read this, and asking again does not change it.
+     */
+    ClassDenied = "denied",
+
+    /**
+     * ClassOffline means the source cannot be reached now.
+     */
+    ClassOffline = "offline",
+
+    /**
+     * ClassRetrying means what the answer stood on changed while it was made: asking again answers.
+     */
+    ClassRetrying = "retrying",
+
+    /**
+     * ClassBusy means the host has no place for the request now. It says nothing of the request, and a place comes free by itself.
+     */
+    ClassBusy = "busy",
+
+    /**
+     * ClassInvalid means the request can never be answered as it is. It is the one class that may ask the person to change something.
+     */
+    ClassInvalid = "invalid",
+
+    /**
+     * ClassInternal means the host or the plugin failed at something that the person has no part in.
+     */
+    ClassInternal = "internal",
+};
 
 /**
  * Location uses zero-based, half-open UTF-8 byte offsets. Only host authoring

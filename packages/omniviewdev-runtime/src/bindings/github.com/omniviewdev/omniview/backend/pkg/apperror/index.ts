@@ -4,6 +4,7 @@
 export {
     Action,
     AppError,
+    Class,
     Location,
     ProviderAccessDenial
 } from "./models.js";

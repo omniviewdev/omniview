@@ -68,7 +68,7 @@ describe('a schema view', () => {
     const held = view.getSnapshot();
     expect((held.answer as SchemaAnswer | undefined)?.observation).toBe('a');
     expect(held.state.phase).toBe('ready');
-    tell('one', '3', 'schema', { state: { ...ready, phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', message: 'This data cannot be reached right now.' } } });
+    tell('one', '3', 'schema', { state: { ...ready, phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', class: 'offline', message: 'This data cannot be reached right now.' } } });
     expect(view.getSnapshot().answer).toBe(held.answer);
     expect(view.getSnapshot().state).toMatchObject({ phase: 'unavailable', freshness: 'stale' });
     expect(listener).toHaveBeenCalledTimes(3);
@@ -78,7 +78,7 @@ describe('a schema view', () => {
   it.each([false, true])('accepts a terminal refusal despite missing events, previous answer: %s', async (previous) => {
     const view = await openAnswerView(open, 'schema');
     if (previous) tell('one', '1', 'schema', { schema: answer('a'), state: ready });
-    const denied: DataState = { ...loading, phase: 'denied', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } };
+    const denied: DataState = { ...loading, phase: 'denied', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' } };
     tell('one', previous ? '0' : '2', 'schema', { state: denied });
     tell('one', previous ? '2' : '1', 'schema', { schema: answer('late'), state: ready });
     expect(view.getSnapshot().state).toEqual(denied);
@@ -91,11 +91,11 @@ describe('a schema view', () => {
     const view = await openAnswerView(open, 'schema');
     tell('one', '1', 'schema', { schema: answer('old'), state: ready });
     tell('one', '0', 'reset', { reset: { reason: 'resync', message: 'resync' } });
-    tell('two', '1', 'schema', { state: { ...loading, phase: 'unavailable', error: { code: 'UNAVAILABLE', message: 'Unavailable.' } } });
+    tell('two', '1', 'schema', { state: { ...loading, phase: 'unavailable', error: { code: 'UNAVAILABLE', class: 'offline', message: 'Unavailable.' } } });
     expect(view.getSnapshot().answer).toBeUndefined();
     expect(view.getSnapshot().state.phase).toBe('unavailable');
     tell('two', '2', 'schema', { schema: answer('new'), state: ready });
-    tell('two', '3', 'schema', { state: { ...loading, phase: 'failed', error: { code: 'RESOURCE_LIMIT', message: 'Too large.' } } });
+    tell('two', '3', 'schema', { state: { ...loading, phase: 'failed', error: { code: 'RESOURCE_LIMIT', class: 'invalid', message: 'Too large.' } } });
     expect(view.getSnapshot().answer).toBeUndefined();
     expect(view.getSnapshot().state.phase).toBe('failed');
     await view.close();
@@ -236,7 +236,7 @@ describe('a schema view', () => {
     hide.resolve();
     await Promise.all([hiding, showing]);
     expect(view.getSnapshot().answer).toBeUndefined();
-    expect(view.getSnapshot().state).toEqual({ ...loading, phase: 'denied', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } });
+    expect(view.getSnapshot().state).toEqual({ ...loading, phase: 'denied', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' } });
     reconnect();
     await view.visible(false);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -247,7 +247,7 @@ describe('a schema view', () => {
 
   it('asks again after a backoff while the host is busy, and fails when it refuses for good', async () => {
     const view = await openAnswerView(open, 'schema');
-    mocks.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: '', message: 'busy' });
+    mocks.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', class: 'busy', title: '', message: 'busy' });
     mocks.open.mockRejectedValueOnce({ code: 'FORBIDDEN', title: '', message: 'no' });
     reconnect();
     await vi.advanceTimersByTimeAsync(100);

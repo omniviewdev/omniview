@@ -4,6 +4,7 @@ import { isConnectionReadinessCurrent } from '../connection/connectionReadiness'
 import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import type { Binding } from './binding';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from './limits';
+import { openWhenFree } from './retry';
 import type { SourceViewClient } from './store';
 
 /**
@@ -21,7 +22,13 @@ export interface ViewSpec {
 }
 
 /** `view` is set once the open resolves. */
-export type ViewAttempt = { client: Promise<SourceViewClient>; state: 'pending' | 'opened' | 'failed'; view?: SourceViewClient };
+export type ViewAttempt = {
+  client: Promise<SourceViewClient>;
+  /** The last time the host was asked: a busy host is asked again. */
+  opening: Promise<SourceViewClient>;
+  state: 'pending' | 'opened' | 'failed';
+  view?: SourceViewClient;
+};
 export type ViewEntry = {
   refs: number;
   /** The view is hidden when every observer's panel is hidden, and when there are no observers. */
@@ -83,10 +90,9 @@ export function registryFor(client: QueryClient): ViewRegistry {
 }
 
 function openViewAttempt(registry: ViewRegistry, key: string, spec: ViewSpec): ViewAttempt {
-  const attempt: ViewAttempt = {
-    client: spec.open(),
-    state: 'pending',
-  };
+  let opening!: Promise<SourceViewClient>;
+  const client = openWhenFree(() => opening = spec.open(), () => registry.views.get(key)?.attempt === attempt);
+  const attempt: ViewAttempt = { client, get opening() { return opening; }, state: 'pending' };
   void attempt.client.then((client) => {
     attempt.state = 'opened';
     attempt.view = client;
@@ -230,7 +236,7 @@ export function releaseView(registry: ViewRegistry, key: string, panel: ViewObse
     closeView(registry, key, entry);
     return;
   }
-  // A released view counts as hidden: the host closes its upstream about 35 s after the page left (5 s of pause, then the upstream's own 30 s linger), while the runtime keeps the rows for its own linger.
+  // A released view counts as hidden: the host closes it after 5 s and keeps its upstream for as long as it has the memory, while the runtime keeps the rows for its own linger.
   syncShown(entry);
   // Keep applying source updates while released, so a quick remount can use the current snapshot.
   registry.lingering.set(key, entry);

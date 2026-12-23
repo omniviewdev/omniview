@@ -983,7 +983,7 @@ describe('when the host lets go of watches for room', () => {
   });
 });
 
-const refusedAs = (code: string): Error => Object.assign(new Error(code), { code, title: code, message: code });
+const refusedAs = (code: string, kind?: string): Error => Object.assign(new Error(code), { code, class: kind, title: code, message: code });
 
 describe('how the follower reads, and how it takes a refusal', () => {
   it('reads at most two watches at once, however many it holds', async () => {
@@ -1019,7 +1019,7 @@ describe('how the follower reads, and how it takes a refusal', () => {
   it('keeps its cursor and tells nobody when the host is busy, and arms no timer', async () => {
     const host = rig();
     const { page } = await follow(host, NORTH, { data: true });
-    host.refuseReadsAs(refusedAs('RESOURCE_LIMIT'));
+    host.refuseReadsAs(refusedAs('RESOURCE_LIMIT', 'busy'));
 
     host.told(BARE);
     await settle();
@@ -1102,7 +1102,7 @@ describe('how the follower reads, and how it takes a refusal', () => {
 
   it('asks again after a refusal that is only busy', async () => {
     const host = rig();
-    host.refuseWatchesAs(refusedAs('RESOURCE_LIMIT'));
+    host.refuseWatchesAs(refusedAs('RESOURCE_LIMIT', 'busy'));
     host.follower.onChange(NORTH, () => undefined);
     await settle();
     expect(host.waits()).toEqual([1000]);

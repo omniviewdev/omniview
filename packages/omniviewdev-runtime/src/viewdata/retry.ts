@@ -1,0 +1,41 @@
+import { parseAppError } from '../errors/parseAppError';
+
+const WAITS = [100, 200, 400, 800, 1600, 3200, 5000, 5000];
+/** A source that cannot be reached is asked for about 3 s, and a host that is busy for about 16 s: a place comes free by itself. */
+const UNREACHED = 5;
+
+/** The wait before asking the host again, longer for each time in a row that it could not answer: `failures` counts those before this one. */
+export const backoff = (failures: number): number => WAITS[Math.min(failures, UNREACHED - 1)]!;
+
+/** Whether the host may answer the same request later: it is busy, or cannot reach what was asked for now. Any other refusal is its verdict on the request. */
+export function mayPass(error: unknown): boolean {
+  const { code, class: kind } = parseAppError(error);
+  return kind === 'busy' || code === 'UNAVAILABLE';
+}
+
+/** The wait before asking a busy host again, the `attempt`th time in a row from 0. Nothing when it has been busy for long enough to tell the reader. */
+export const busyWait = (attempt: number): number | undefined => WAITS[attempt];
+
+/**
+ * How long a view waits before it asks the host to open it again by itself, after the refusal that `error` is, the `attempt`th in a row from 0. Nothing when asking again does not help, or has not helped for long enough: the
+ * reader is told then. `gone` says that the host lost the view it had just opened. It is the one rule for every view: the first open, and an open again after a reconnect.
+ */
+export function retryWait(error: unknown, attempt: number, gone = false): number | undefined {
+  if (parseAppError(error).class === 'busy') return busyWait(attempt);
+  return attempt < UNREACHED && (gone || mayPass(error)) ? WAITS[attempt] : undefined;
+}
+
+/** Opens a view, and asks again while the host is busy and somebody wants the view. */
+export async function openWhenFree<T>(open: () => Promise<T>, wanted: () => boolean): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await open();
+    } catch (error) {
+      const wait = parseAppError(error).class === 'busy' ? busyWait(attempt) : undefined;
+      if (wait === undefined || !wanted()) throw error;
+      // The runtime targets ES2020, which does not have Promise.withResolvers.
+      await new Promise<void>((resolve) => { setTimeout(resolve, wait); });
+      if (!wanted()) throw error;
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { classOf } from './failureClass';
 import { parseAppError } from './parseAppError';
 
 const corpusPath = process.env.C02_ERROR_CORPUS;
@@ -7,7 +8,7 @@ if (process.env.CI && !corpusPath) {
 }
 
 it.skipIf(!corpusPath)('decodes the actual SDK→gRPC→host error corpus without changing meaning', async () => {
-  const corpus = JSON.parse(await readFile(corpusPath!, 'utf8')) as Array<{ wire: string; code: string; type: string; status: number }>;
+  const corpus = JSON.parse(await readFile(corpusPath!, 'utf8')) as Array<{ wire: string; code: string; class: string; type: string; status: number }>;
   expect(new Set(corpus.map(item => item.code))).toEqual(new Set([
     'FORBIDDEN', 'UNAUTHORIZED', 'INVALID_REQUEST', 'UNSUPPORTED', 'PARTIAL_RESULT',
     'RESOURCE_LIMIT', 'RESET_REQUIRED', 'PROVIDER_ERROR', 'CANCELLED',
@@ -17,6 +18,8 @@ it.skipIf(!corpusPath)('decodes the actual SDK→gRPC→host error corpus withou
   for (const item of corpus) {
     const error = parseAppError(new Error(item.wire));
     expect(error.code).toBe(item.code);
+    expect(error.class).toBe(item.class);
+    expect(classOf(item.code), 'the class the runtime gives the code when no envelope of the host came with it').toBe(item.class);
     expect(error.type).toBe(item.type);
     expect(error.status).toBe(item.status);
     expect(error.requestId).toBeTruthy();

@@ -6,6 +6,7 @@ import type { GraphRead } from './binding';
 import * as ViewData from './client';
 import { openSourceDenial } from './failure';
 import { freshAnswers } from './freshness';
+import { busyWait, retryWait } from './retry';
 import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
 import { closeHostView, listenToView, viewVisibility } from './store';
 
@@ -37,7 +38,6 @@ const MAX_DELTAS = 256;
 /** At most this many gap resyncs in `RESYNC_WINDOW_MS`: past it the view fails. */
 const MAX_RESYNCS = 3;
 const RESYNC_WINDOW_MS = 10_000;
-const REOPEN_DELAYS = [200, 400, 800];
 
 /** The states in which the host tells nothing of what it withheld: what the view held is no longer the reader's to hold. */
 const withholds = (state: DataState): boolean => state.phase === 'denied' || state.phase === 'not-found';
@@ -67,13 +67,16 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   let snapshot: GraphSnapshot = { data: undefined, state: loadingState, answers: 0 };
   const fresh = freshAnswers();
   let recovery: Promise<void> | undefined;
+  /** How often in a row the host was too busy to read, and the wait before it is asked again. */
+  let busyReads = 0;
+  let askingAgain: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
 
   const dataNow = (): unknown => (first === undefined ? undefined : feed ? { first, deltas } : first);
   const stateNow = (): DataState => {
     if (failed) return failedState('INTERNAL', hostState ?? loadingState);
     if (closed) return ownState('idle', hostState);
-    return awaiting ? ownState('loading', hostState) : (hostState ?? loadingState);
+    return awaiting || askingAgain !== undefined ? ownState('loading', hostState) : (hostState ?? loadingState);
   };
   /**
    * Tells what changed to the readers. A generation that opens gives its first answer as it is, and not as the object the reader holds when it says the same: the host builds a view again when what a
@@ -94,7 +97,28 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     publish();
   }
 
+  /** A host that was too busy to read is asked again by itself, and the reader keeps what it holds meanwhile. It is told once the host has been busy for too long. */
+  function askAgainWhenBusy(state: DataState) {
+    clearTimeout(askingAgain);
+    askingAgain = undefined;
+    const wait = state.error?.class === 'busy' ? busyWait(busyReads++) : undefined;
+    if (wait === undefined) {
+      if (state.phase === 'ready') busyReads = 0;
+      return;
+    }
+    const view = opened;
+    askingAgain = setTimeout(() => {
+      ViewData.Refresh(view.viewId).catch(() => {
+        if (view !== opened) return;
+        askingAgain = undefined;
+        publish();
+      });
+    }, wait);
+  }
+
   function stopView(): Promise<void> {
+    clearTimeout(askingAgain);
+    askingAgain = undefined;
     if (unsubscribe) {
       visibility.detach();
       unsubscribe();
@@ -193,6 +217,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
         first = undefined;
         deltas = [];
       }
+      askAgainWhenBusy(event.state);
     }
     publish(opens, delivers && !withdraws(event.state));
   }
@@ -213,8 +238,9 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
       await stopped;
       for (let attempt = 0; !closed && !denied; attempt++) {
         if (visibility.deferWhileHidden(explicit)) return;
+        let replacement: ViewDataOpened | undefined;
         try {
-          const replacement = await ViewData.Open(request);
+          replacement = await ViewData.Open(request);
           if (closed) {
             void closeHostView(replacement);
             return;
@@ -233,10 +259,9 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
           }
           // Release this listener and its window slot before attempting another open, even on the last failure.
           await stopView();
-          const delay = REOPEN_DELAYS[attempt];
-          const code = parseAppError(error).code;
+          const delay = retryWait(error, attempt, !!replacement && parseAppError(error).code === 'NOT_FOUND');
           if (closed || denied) return;
-          if (delay === undefined || (code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE' && code !== 'NOT_FOUND')) {
+          if (delay === undefined) {
             fail();
             return;
           }
