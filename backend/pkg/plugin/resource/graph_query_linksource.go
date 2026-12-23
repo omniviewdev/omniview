@@ -71,7 +71,7 @@ func (s graphLinkSource) Lookup(digest links.Digest, into []links.Hit) []links.H
 func (s graphLinkSource) Entry(resource links.Resource, into []links.Key) (links.Entry, bool) {
 	index := s.index()
 	if index == nil {
-		return links.Entry{Incarnation: "", Keys: into, Revision: 0}, false
+		return links.Entry{Incarnation: "", Keys: into}, false
 	}
 	return index.Entry(resource, into)
 }

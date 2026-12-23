@@ -63,15 +63,23 @@ func (s checkSchema) sameBodies(other checkSchema) bool {
 }
 
 // checkAdmissions counts the bodies that were read and the ones admission refused.
-type checkAdmissions struct{ read, refused atomic.Uint64 }
+type checkAdmissions struct {
+	read, refused atomic.Uint64
+	// changed is told when the counts come to say another thing of the type.
+	changed func()
+}
 
 // counted notes what became of a body, unless the call was ended: that says nothing of the body.
 func (a *checkAdmissions) counted(ctx context.Context, err error) {
 	switch {
 	case err == nil:
-		a.read.Add(1)
+		if a.read.Add(1) == 1 && a.refused.Load() != 0 {
+			a.changed()
+		}
 	case ctx.Err() == nil:
-		a.refused.Add(1)
+		if a.refused.Add(1) == 1 && a.read.Load() == 0 {
+			a.changed()
+		}
 	}
 }
 
@@ -146,6 +154,11 @@ func (c *controller) resolveCheckSchema(ctx context.Context, pluginID string, re
 	return newCheckSchema(work, resolution.Observation, admitted.entry, resolution.Schema)
 }
 
+func (f *checkFollower) newAdmissions() *checkAdmissions {
+	//nolint:exhaustruct // Nothing is counted yet.
+	return &checkAdmissions{changed: f.conn.host.announceCoverage}
+}
+
 // reread asks for the schema of the type to be read, under the catalog of a revision, in place of one asked for before
 // and not yet taken. Only the connection's goroutine calls it, so the send has room.
 func (f *checkFollower) reread(revision, representation string) {
@@ -216,9 +229,7 @@ func (f *checkFollower) resolveSchema(ctx context.Context, ask checkSchemaAsk, a
 }
 
 func (f *checkFollower) setBodyReason(reason CheckCoverageReason) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.bodyReason = reason
+	f.say(func() { f.bodyReason = reason })
 }
 
 // adopt takes the schema of the type: what was found under other sensitive places is withdrawn, the engine is told what
@@ -238,9 +249,7 @@ func (f *checkFollower) adopt(schema checkSchema) {
 		if !before.samePlaces(schema) && !h.engine.WithdrawType(f.connection.ID, f.typ, f.stands) {
 			return
 		}
-		f.mu.Lock()
-		f.admissions = new(checkAdmissions)
-		f.mu.Unlock()
+		f.say(func() { f.admissions = f.newAdmissions() })
 	}
 	// Kept only now: whoever takes a schema next withdraws what this one hides if that has not been done.
 	h.mu.Lock()

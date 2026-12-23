@@ -26,6 +26,6 @@ func (c *controller) OnPluginUninstalled(pluginID string) error {
 	c.finite.mu.Unlock()
 	// The plugin's connections no longer exist: the host environment closes their nodes, as a plugin that is only stopped does not.
 	c.graphIngest.Load().connectionsRemoved(pluginID)
-	c.checkHost.Load().pluginUninstalled(pluginID)
-	return errors.Join(c.lastKnown.erase(pluginID), c.names.erase(pluginID))
+	checksErr := c.checkHost.Load().pluginUninstalled(pluginID)
+	return errors.Join(checksErr, c.lastKnown.erase(pluginID), c.names.erase(pluginID))
 }

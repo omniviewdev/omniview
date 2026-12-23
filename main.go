@@ -31,6 +31,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -160,6 +161,14 @@ func newUICapabilityControllers(
 	return execController, networkerController, logsController, logsV2Controller, metricController
 }
 
+// checkWake is what a change of the findings of a connection wakes: what shows its badges, and the windows.
+func checkWake(badges func(pluginID, connection string), windows *checksdesktop.Events) func(pluginID, connection string) {
+	return func(pluginID, connection string) {
+		badges(pluginID, connection)
+		windows.Changed()
+	}
+}
+
 // boundServiceTypes lists, as typed nil pointers, the type of every service
 // that main registers with the Wails app. Wails binds every exported method of
 // these types to the page, so each one must be classified in the audit gateway
@@ -173,6 +182,7 @@ func boundServiceTypes() []any {
 		(*resource.ServiceWrapper)(nil),
 		(*viewdata.Service)(nil),
 		(*signalsdesktop.Service)(nil),
+		(*checksdesktop.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.GraphQueryService)(nil),
@@ -938,6 +948,8 @@ func main() {
 	if settingsStore != nil {
 		checkDatabase = settingsStore
 	}
+	// Every window and socket is told that findings changed, and reads again what it shows.
+	checkEvents := checksdesktop.NewEvents(func(topic, payload string) { app.Event.Emit(topic, payload) })
 	checkHost, checkHostErr := resource.NewCheckHost(resourceController, resource.CheckHostOptions{
 		Settings: checksettings.Open(checkDatabase),
 		Background: func() bool {
@@ -947,11 +959,19 @@ func main() {
 		Development: profile.Descriptor.Kind == developmentKind,
 		Clock:       checks.SystemClock(),
 		Log:         log.Named("checks"),
-		Wake:        graphIngest.FindingsChanged,
+		Wake:        checkWake(graphIngest.FindingsChanged, checkEvents),
+		Covered:     checkEvents.Changed,
 		Sinks:       nil,
 	})
 	if checkHostErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
+		os.Exit(1)
+	}
+	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
+		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
+	})
+	if checkServiceErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)
 		os.Exit(1)
 	}
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess, checkHost)
@@ -1416,6 +1436,7 @@ func main() {
 		}),
 		application.NewService(viewData),
 		application.NewService(signals.service),
+		application.NewService(checkService),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(resourceVisuals),

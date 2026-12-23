@@ -255,11 +255,36 @@ type Query struct {
 	State State
 	// MinSeverity limits it to findings at least as severe. It is empty for every severity.
 	MinSeverity severity.Severity
+	// After limits it to the findings that come after a position in the order of a Snapshot.
+	After *Position
+}
+
+// Position is a place in the order of a Snapshot. It is not a finding: what was there may be gone.
+type Position struct {
+	Severity       severity.Severity
+	Check, Subject string
+	Part           *resourcev2.Part
+	Connection     string
+}
+
+// PositionOf is the place of a finding.
+func PositionOf(f *Finding) Position {
+	return Position{Severity: f.Severity, Check: f.Check, Subject: f.Key, Part: f.Part, Connection: f.Connection}
+}
+
+// precedes reports whether f comes after the position.
+func (p *Position) precedes(f *Finding) bool {
+	// Only what the order reads is set.
+	//nolint:exhaustruct // See above.
+	at := Finding{Severity: p.Severity, Check: p.Check, Key: p.Subject, Part: p.Part, Connection: p.Connection}
+	return compareFindings(&at, f) < 0
 }
 
 func (q Query) keeps(f *Finding) bool {
 	switch {
 	case q.Check != "" && f.Check != q.Check, q.Subject != "" && f.Key != q.Subject, q.ID != "" && f.ID != q.ID:
+		return false
+	case q.After != nil && !q.After.precedes(f):
 		return false
 	case q.State == "":
 		if !f.State.Live() {
@@ -761,6 +786,8 @@ func (s *Store) ForgetType(connection, typ string) {
 			delete(p.rows, key)
 		}
 	}
+	// A place in the queue would hold the sentence of a finding that is forgotten.
+	p.resolved = slices.DeleteFunc(p.resolved, func(f *Finding) bool { return f.Type == typ })
 	delete(p.relisting, typ)
 	p.view = nil
 	s.sweep(now)

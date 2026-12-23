@@ -52,9 +52,8 @@ type resource struct {
 	pos   uint32
 	unit  *unit
 	keys  []keyEntry
-	// incarnation is what the source said of the object with its keys, and revision the number of the last change of either (see [Index.Entry]).
+	// incarnation is what the source said of the object with its keys (see [Index.Entry]).
 	incarnation string
-	revision    uint64
 }
 
 // listState is the last result of a listing. The cell remembers it even when no member held a key and the unit itself was released.
@@ -326,10 +325,10 @@ func (sh *shard) replace(c *cell, id uint32, name string, m *wireMember, ended *
 	return true
 }
 
-// reincarnate gives an entry the incarnation that was listed with its keys and a number of its own. The text is short and is charged as the name is; the bounds are on admission.
+// reincarnate gives an entry the incarnation that was listed with its keys. The text is short and is charged as the name is; the bounds are on admission.
 func (sh *shard) reincarnate(r *resource, incarnation string) {
 	sh.charge(int64(len(incarnation)) - int64(len(r.incarnation)))
-	r.incarnation, r.revision = strings.Clone(incarnation), sh.index.clock.Add(1)
+	r.incarnation = strings.Clone(incarnation)
 }
 
 // sameKeys says whether a resource holds the keys that a member names.
@@ -420,10 +419,10 @@ func (sh *shard) add(c *cell, unitName string, m *wireMember, changed *kindSet) 
 		id, sh.free = sh.free[n-1], sh.free[:n-1]
 	} else {
 		id = ref(len(sh.res))
-		sh.res = append(sh.res, resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil, incarnation: "", revision: 0})
+		sh.res = append(sh.res, resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil, incarnation: ""})
 	}
 	name := strings.Clone(m.name)
-	sh.res[id] = resource{name: name, typ: c.typID, scope: scope, gen: u.gen, pos: ref(len(u.members)), unit: u, keys: nil, incarnation: "", revision: 0}
+	sh.res[id] = resource{name: name, typ: c.typID, scope: scope, gen: u.gen, pos: ref(len(u.members)), unit: u, keys: nil, incarnation: ""}
 	u.members = append(u.members, id)
 	sh.names[nameKey{typ: c.typID, scope: scope, name: name}] = id
 	sh.count++
@@ -535,7 +534,7 @@ func (sh *shard) remove(id uint32, changed *kindSet) {
 	}
 	u.members = trimSparse(u.members[:last])
 	sh.charge(-costResource - int64(len(r.name)+len(r.incarnation)) - sh.strs.release(r.scope))
-	*r = resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil, incarnation: "", revision: 0}
+	*r = resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil, incarnation: ""}
 	sh.free = append(sh.free, id)
 	sh.count--
 	sh.index.resources.Add(-1)

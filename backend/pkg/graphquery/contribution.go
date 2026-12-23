@@ -3,8 +3,10 @@ package graphquery
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -77,15 +79,14 @@ type Contribution struct {
 	// Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed. Every ask is then unknown.
 	Unrecorded bool        `json:"unrecorded,omitempty"`
 	Asks       []AskAnswer `json:"asks"`
-	// rests is what of the index the answer was joined from; nil for an answer that rests on none of it.
+	// rests is what the answer was joined from; nil for an answer that rests on nothing of the index.
 	rests *answerSet
 }
 
 // Contributed answers what a contributor asks of the subject of a page, which the person's own window reads for it. Each row carries the handle that opens it for the contributor.
 //
-// The answer rests on entries of the index and on the states of the asked types (see [answerSet]): the subject's are read before anything else is, and each far end's as it is joined. The
-// caller publishes the answer only after [Hub.Readmit] has asked the far checks again and then [Hub.Stands] says that nothing it rests on changed. A subject that is not there, or is not the
-// incarnation the page names, recorded, live or in the index, fails the call.
+// The caller publishes the answer only after [Hub.Readmit] has asked the far checks again and then [Hub.Stands] says that the answer still says what the index says. A subject that is not
+// there, or is not the incarnation the page names, recorded, live or in the index, fails the call.
 func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation.Principal, subject Target, request ContributionRequest) (Contribution, error) {
 	if err := validateAsks(&request); err != nil {
 		return Contribution{}, err
@@ -98,8 +99,7 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	for i := range request.Asks {
 		kinds = append(kinds, request.Asks[i].Kinds...)
 	}
-	of := h.subjectKeys(subject)
-	rests := &answerSet{kinds: kinds, subject: of.self, entries: map[links.Resource]uint64{of.self: of.revision}, states: nil}
+	rests := &answerSet{request: request, kinds: kinds, of: h.subjectKeys(subject), states: nil, have: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false}, admitted: nil}
 	rests.states = h.statesOf(contributor, rests)
 	err := h.present(ctx, principal, subject)
 	if ReadReasonOf(err) == ReadNotRecorded {
@@ -109,24 +109,26 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	if err != nil {
 		return answer, err
 	}
-	if named := incarnationOf(subject.Reference); named != "" && of.incarnation != "" && named != of.incarnation {
+	if named := incarnationOf(subject.Reference); named != "" && rests.of.incarnation != "" && named != rests.of.incarnation {
 		return answer, notFound()
 	}
 	if !h.asksForLinks(ctx, principal, LinksStrong) {
 		return answer, nil
 	}
-	answer, err = h.joinContribution(ctx, contributor, &of, &request, rests)
+	answer, err = h.joinContribution(ctx, contributor, rests)
 	answer.rests = rests
 	return answer, err
 }
 
-// answerSet is what of the index an answer was joined from: the entry of the subject, the entry of each far end that a key led to, and the states of the asked types and of the subject's. A
-// number of an entry that was not held is 0. Nothing else of the index matters to the answer.
+// answerSet is what an answer was joined from, kept for [Hub.Stands]: what was asked, the subject as the index held it, the listing of the asked types and of the subject's, the types of
+// the contributor's plugin, and what the host said of each far end it was asked about.
 type answerSet struct {
-	kinds   []string
-	subject links.Resource
-	entries map[links.Resource]uint64
-	states  []heldState
+	request  ContributionRequest
+	kinds    []string
+	of       subjectKeys
+	states   []heldState
+	have     ownTypes
+	admitted map[links.Resource]namedEnd
 }
 
 // heldState is what an answer read of the listing of a type.
@@ -142,7 +144,7 @@ func (h *Hub) statesOf(contributor invocation.Principal, set *answerSet) []heldS
 	var held []heldState
 	for _, one := range h.links.States(nil) {
 		asked := one.Plugin == contributor.Plugin() && slices.Contains(set.kinds, one.Type) && h.policy.Permits(contributor, access.Key{Plugin: one.Plugin, Connection: one.Connection})
-		if asked || one.Plugin == set.subject.Plugin && one.Connection == set.subject.Connection && one.Type == set.subject.Type {
+		if asked || one.Plugin == set.of.self.Plugin && one.Connection == set.of.self.Connection && one.Type == set.of.self.Type {
 			held = append(held, heldState{plugin: one.Plugin, connection: one.Connection, typ: one.Type, phase: one.Phase, whole: one.Whole, dropped: one.Dropped})
 		}
 	}
@@ -152,18 +154,38 @@ func (h *Hub) statesOf(contributor invocation.Principal, set *answerSet) []heldS
 	return held
 }
 
-// Stands says whether every entry and state an answer was joined from is as it was. It reads the index alone, so that the caller can look last, after every check of the host.
-func (h *Hub) Stands(contributor invocation.Principal, answer *Contribution) bool {
+// Stands says whether an answer still says what the index says: every value of the subject is looked up again, and the rows, the cut mark and the verdict of each ask are compared with what
+// the answer shows. What the index holds besides, however much of it changed, does not matter. It reads the index alone and asks nothing of the host, so that the caller can look last, after
+// every check of the host. An end that the host was not asked about and that would show is a difference.
+func (h *Hub) Stands(ctx context.Context, contributor invocation.Principal, answer *Contribution) bool {
 	set := answer.rests
 	if set == nil {
 		return true
 	}
-	for one, revision := range set.entries {
-		if entry, _ := h.links.Entry(one, nil); entry.Revision != revision {
+	of := h.keysOfSubject(set.of.self)
+	if of.incarnation != set.of.incarnation || !slices.Equal(set.states, h.statesOf(contributor, set)) {
+		return false
+	}
+	join, moved := h.joinAsks(contributor, set, &of)
+	if moved {
+		return false
+	}
+	now := unknownContribution(&set.request)
+	for i := range set.request.Asks {
+		if join.answer(ctx, &set.request.Asks[i], &now.Asks[i]) != nil || !reflect.DeepEqual(shown(answer.Asks[i]), shown(now.Asks[i])) {
 			return false
 		}
 	}
-	return slices.Equal(set.states, h.statesOf(contributor, set))
+	return true
+}
+
+// shown is an answer to an ask without its handles, which are sealed anew each time.
+func shown(answer AskAnswer) AskAnswer {
+	answer.Nodes = slices.Clone(answer.Nodes)
+	for i := range answer.Nodes {
+		answer.Nodes[i].Resource.Handle = ""
+	}
+	return answer
 }
 
 // contributorKeys are the connections of the contributor's plugin that the index or the plan knows and that the contributor reads, each once.
@@ -264,21 +286,21 @@ func (h *Hub) present(ctx context.Context, principal invocation.Principal, subje
 type subjectKeys struct {
 	self links.Resource
 	keys []links.Key
-	// incarnation and revision are of the subject's entry: empty and 0 when the index does not hold it.
+	// incarnation is of the subject's entry, empty when the index does not hold it or was told none.
 	incarnation string
-	revision    uint64
 	// known says that the keys are all that the subject carries: its type is listed, or the host says that the type declares none.
 	known bool
 }
 
 func (h *Hub) subjectKeys(subject Target) subjectKeys {
 	address := &subject.Reference.Address
-	of := subjectKeys{
-		self: links.Resource{Plugin: subject.PluginID, Connection: subject.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID},
-		keys: nil, incarnation: "", revision: 0, known: false,
-	}
+	return h.keysOfSubject(links.Resource{Plugin: subject.PluginID, Connection: subject.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID})
+}
+
+func (h *Hub) keysOfSubject(self links.Resource) subjectKeys {
+	of := subjectKeys{self: self, keys: nil, incarnation: "", known: false}
 	entry, held := h.links.Entry(of.self, nil)
-	of.keys, of.incarnation, of.revision = entry.Keys, entry.Incarnation, entry.Revision
+	of.keys, of.incarnation = entry.Keys, entry.Incarnation
 	slices.SortFunc(of.keys, compareKeys)
 	// A subject that is in the index has its keys. One that is not has none when its type is listed whole, or declares none.
 	of.known = held || slices.ContainsFunc(h.links.States(nil), func(state links.TypeState) bool {
@@ -319,9 +341,9 @@ type joinedEnd struct {
 }
 
 // joinEnds joins the keys of the subject with the index, and keeps the resources that wanted accepts, with every rule that joins each. A join is made of the entry of the far end as it was
-// read, and the entry is put into the set the answer rests on. Nothing is bounded here.
-func (h *Hub) joinEnds(of *subjectKeys, rules []graphhistory.KeyLinkRule, wanted func(links.Resource) bool, rests *answerSet) map[links.Resource]*joinedEnd {
-	join := endJoin{hub: h, of: of, rests: rests, read: make(map[links.Resource]links.Entry), ends: make(map[links.Resource]*joinedEnd)}
+// read. It reports that something moved when an entry no longer carries the value that it was found by. Nothing is bounded here.
+func (h *Hub) joinEnds(of *subjectKeys, rules []graphhistory.KeyLinkRule, wanted func(links.Resource) bool) (map[links.Resource]*joinedEnd, bool) {
+	join := endJoin{hub: h, of: of, read: make(map[links.Resource]links.Entry), ends: make(map[links.Resource]*joinedEnd), moved: false}
 	var hits []links.Hit
 	for _, key := range of.keys {
 		for i := range rules {
@@ -337,16 +359,16 @@ func (h *Hub) joinEnds(of *subjectKeys, rules []graphhistory.KeyLinkRule, wanted
 			}
 		}
 	}
-	return join.ends
+	return join.ends, join.moved
 }
 
 // endJoin gathers the ends of one join, reading the entry of each far end once.
 type endJoin struct {
 	hub   *Hub
 	of    *subjectKeys
-	rests *answerSet
 	read  map[links.Resource]links.Entry
 	ends  map[links.Resource]*joinedEnd
+	moved bool
 }
 
 // take keeps a far end that a key led to by a rule, if its entry carries what the rule joins.
@@ -354,21 +376,20 @@ func (j *endJoin) take(far links.Resource, relationship string, by keyedBy) {
 	entry, known := j.read[far]
 	if !known {
 		entry, _ = j.hub.links.Entry(far, nil)
-		j.read[far], j.rests.entries[far] = entry, entry.Revision
+		j.read[far] = entry
 	}
-	if !carriesJoin(j.of, by.rule, by.key.Digest, relationship, &entry) {
+	if !slices.ContainsFunc(entry.Keys, func(one links.Key) bool { return one.Digest == by.key.Digest && one.Relationship == relationship }) {
+		j.moved = true
+		return
+	}
+	// A rule of two kinds also takes a value of the second.
+	if by.rule.Join == graphhistory.JoinPair && !sharesHeld(j.of.keys, entry.Keys, by.rule.With) {
 		return
 	}
 	if j.ends[far] == nil {
 		j.ends[far] = &joinedEnd{incarnation: entry.Incarnation, by: nil}
 	}
 	j.ends[far].by = append(j.ends[far].by, by)
-}
-
-// carriesJoin says whether the entry of a far end carries what a key of the subject joins it by: the value under the relationship, and for a rule of two kinds one of the second.
-func carriesJoin(of *subjectKeys, rule *graphhistory.KeyLinkRule, digest links.Digest, relationship string, entry *links.Entry) bool {
-	carried := slices.ContainsFunc(entry.Keys, func(one links.Key) bool { return one.Digest == digest && one.Relationship == relationship })
-	return carried && (rule.Join != graphhistory.JoinPair || sharesHeld(of.keys, entry.Keys, rule.With))
 }
 
 // joinsAs says what a key of the subject is to a rule, and under which relationship the far ends it joins carry the value.
@@ -558,26 +579,33 @@ func (l *ownTypes) pending(kinds []string) []Indexing {
 	return out
 }
 
-func (h *Hub) joinContribution(ctx context.Context, contributor invocation.Principal, of *subjectKeys, request *ContributionRequest, rests *answerSet) (Contribution, error) {
-	answer := unknownContribution(request)
+// joinAsks is the join of a subject's keys with the index as it is now, from which the asks of a set are answered; it reports that something moved during it (see [Hub.joinEnds]).
+func (h *Hub) joinAsks(contributor invocation.Principal, set *answerSet, of *subjectKeys) (askJoin, bool) {
+	ends, moved := h.joinEnds(of, strongFirst(h.links.Rules()), func(far links.Resource) bool {
+		return far.Plugin == contributor.Plugin() && slices.Contains(set.kinds, far.Type)
+	})
+	return askJoin{
+		reached: nil, key: nil, of: of, have: &set.have, ends: ends, found: slices.SortedFunc(maps.Keys(ends), compareResources), admitted: set.admitted,
+		probable: set.request.Links == LinksAll,
+	}, moved
+}
+
+func (h *Hub) joinContribution(ctx context.Context, contributor invocation.Principal, set *answerSet) (Contribution, error) {
+	answer := unknownContribution(&set.request)
 	reached, err := h.endsFor(ctx, contributor)
 	if err != nil {
 		return answer, err
 	}
-	have := h.ownTypesOf(reached, rests.kinds)
 	key := h.handleKey(contributor, true)
 	if key == nil {
 		return answer, notFound()
 	}
-	ends := h.joinEnds(of, strongFirst(h.links.Rules()), func(far links.Resource) bool {
-		return far.Plugin == contributor.Plugin() && slices.Contains(rests.kinds, far.Type)
-	}, rests)
-	join := askJoin{
-		reached: reached, key: key, of: of, have: &have, ends: ends, found: slices.SortedFunc(maps.Keys(ends), compareResources), admitted: make(map[links.Resource]namedEnd),
-		probable: request.Links == LinksAll,
-	}
-	for i := range request.Asks {
-		if err = join.answer(ctx, &request.Asks[i], &answer.Asks[i]); err != nil {
+	set.have, set.admitted = h.ownTypesOf(reached, set.kinds), make(map[links.Resource]namedEnd)
+	// What moved during this join is found by the last comparison, which looks every value up again.
+	join, _ := h.joinAsks(contributor, set, &set.of)
+	join.reached, join.key = reached, key
+	for i := range set.request.Asks {
+		if err = join.answer(ctx, &set.request.Asks[i], &answer.Asks[i]); err != nil {
 			return answer, err
 		}
 	}
@@ -595,6 +623,7 @@ func strongFirst(rules []graphhistory.KeyLinkRule) []graphhistory.KeyLinkRule {
 
 // askJoin is what one join of a subject's keys found, from which each ask is answered.
 type askJoin struct {
+	// reached asks the host of an end that was not asked about yet; nil when the join repeats another and asks nothing.
 	reached  *farEnds
 	key      *handleKey
 	of       *subjectKeys
@@ -608,7 +637,7 @@ type askJoin struct {
 func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) error {
 	if j.have.known {
 		if n := slices.IndexFunc(ask.Kinds, func(kind string) bool { return !j.have.catalog[kind] }); n >= 0 {
-			out.Linked, out.Refused = LinkedNo, ask.Kinds[n]
+			out.Linked, out.Refused, out.Coverage.Partial = LinkedNo, ask.Kinds[n], false
 			return nil
 		}
 	}
@@ -668,12 +697,18 @@ type namedEnd struct {
 	state    endState
 }
 
+// errNotAsked is that of an end which the host was not asked about, in a join that asks nothing.
+var errNotAsked = errors.New("the host was not asked about this end")
+
 // end names an end and seals its handle, once for all the asks.
 func (j *askJoin) end(ctx context.Context, far links.Resource) (namedEnd, error) {
-	if named, known := j.admitted[far]; known {
-		return named, nil
+	named, known := j.admitted[far]
+	if known {
+		return named.under(j.ends[far].incarnation), nil
 	}
-	var named namedEnd
+	if j.reached == nil {
+		return named, errNotAsked
+	}
 	named.resource, named.state = j.reached.of(ctx, far, j.ends[far].incarnation)
 	if named.state == endRead {
 		handle, err := j.key.seal(&Target{PluginID: named.resource.PluginID, Route: named.resource.Route, Reference: named.resource.Reference, page: nil}, false)
@@ -684,6 +719,20 @@ func (j *askJoin) end(ctx context.Context, far links.Resource) (namedEnd, error)
 	}
 	j.admitted[far] = named
 	return named, nil
+}
+
+// under is an end as the incarnation that the index holds of it now.
+func (n namedEnd) under(incarnation string) namedEnd {
+	if n.state != endRead || incarnationOf(n.resource.Reference) == incarnation {
+		return n
+	}
+	reference := *n.resource.Reference
+	reference.Incarnation = nil
+	if incarnation != "" {
+		reference.Incarnation = &incarnation
+	}
+	n.resource.Reference = &reference
+	return n
 }
 
 func compareBool(a, b bool) int {

@@ -35,7 +35,8 @@ import (
 // start, a stop and a check, and the events that emitConnectionSync and emitConnectionStatus build). GetConnection, which plugin contexts
 // are built from, never says a name: it is the person's text and goes to no plugin.
 //
-// shown is also where a connection loses how it signs in, which names a profile or a role and is not a page's to read.
+// shown is also where a connection loses how it signs in, which names a profile or a role, and what it was called before:
+// neither is a page's to read.
 //
 // The file is connection-names-v1 in the plugin's store, written whole by writeStoreFile. A list reads pluginNames.shown and takes no lock
 // a change holds. The holder of pluginNames.lock changes a plugin's file, and every change takes the same steps: wait for the lock until a
@@ -582,10 +583,11 @@ func (c *controller) displayed(pluginID string, src []types.Connection) []types.
 	return out
 }
 
-// shown is connection as a window reads it: under the name a person gave it, and without how it signs in.
+// shown is connection as a window reads it: under the name a person gave it, and without how it signs in or what it was
+// called before.
 func (c *controller) shown(pluginID string, connection types.Connection) types.Connection {
 	connection.Name = c.displayedName(pluginID, connection.ID, connection.Name)
-	connection.SignIn = nil
+	connection.SignIn, connection.FormerIDs = nil, nil
 	return connection
 }
 

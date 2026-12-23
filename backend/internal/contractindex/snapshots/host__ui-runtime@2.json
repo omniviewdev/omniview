@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 30,
+  "revision": 31,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:172c87e82ef04d56a3511b446df052d256ee288d548ae5cddcfd03c247a0b2e1",
+  "digest": "sha256:62d4802682537cd3fd93c3fe5f7935a24b33197d5620a03a7398ed794bc57ea8",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -127,7 +127,7 @@
     },
     {
       "key": "export:BodyKinds",
-      "since": 30
+      "since": 31
     },
     {
       "key": "export:BranchCondition",
@@ -290,6 +290,10 @@
       "since": 7
     },
     {
+      "key": "export:GraphByHandleV1",
+      "since": 30
+    },
+    {
       "key": "export:GraphCatalogRequest",
       "since": 24
     },
@@ -376,6 +380,10 @@
     {
       "key": "export:GraphGroupBy",
       "since": 1
+    },
+    {
+      "key": "export:GraphHandleTargetV1",
+      "since": 30
     },
     {
       "key": "export:GraphHints",
@@ -610,6 +618,10 @@
       "since": 24
     },
     {
+      "key": "export:HandleBinding",
+      "since": 30
+    },
+    {
       "key": "export:HostEnumerateRequest",
       "since": 0
     },
@@ -839,11 +851,11 @@
     },
     {
       "key": "export:PlainBody",
-      "since": 30
+      "since": 31
     },
     {
       "key": "export:PlainValue",
-      "since": 30
+      "since": 31
     },
     {
       "key": "export:PluginData",
@@ -1343,11 +1355,11 @@
     },
     {
       "key": "export:exactAt",
-      "since": 30
+      "since": 31
     },
     {
       "key": "export:exactBody",
-      "since": 30
+      "since": 31
     },
     {
       "key": "export:extensionRootOf",
@@ -1984,6 +1996,10 @@
     {
       "key": "member:Binding.first",
       "since": 3
+    },
+    {
+      "key": "member:Binding.handle",
+      "since": 30
     },
     {
       "key": "member:Binding.params",
@@ -3878,6 +3894,10 @@
       "since": 1
     },
     {
+      "key": "member:GraphHandleTargetV1.handle",
+      "since": 30
+    },
+    {
       "key": "member:GraphHints.lenses",
       "since": 2
     },
@@ -5550,6 +5570,26 @@
       "since": 24
     },
     {
+      "key": "member:HandleBinding.handle",
+      "since": 30
+    },
+    {
+      "key": "member:HandleBinding.plugin",
+      "since": 30
+    },
+    {
+      "key": "member:HandleBinding.representation",
+      "since": 30
+    },
+    {
+      "key": "member:HandleBinding.require",
+      "since": 30
+    },
+    {
+      "key": "member:HandleBinding.source",
+      "since": 30
+    },
+    {
       "key": "member:HostEnumerateRequest.request",
       "since": 0
     },
@@ -6451,11 +6491,11 @@
     },
     {
       "key": "member:PlainBody.body",
-      "since": 30
+      "since": 31
     },
     {
       "key": "member:PlainBody.bodyKinds",
-      "since": 30
+      "since": 31
     },
     {
       "key": "member:PluginData.getSnapshot",
@@ -7127,23 +7167,23 @@
     },
     {
       "key": "member:Record_2.body",
-      "since": 30
+      "since": 31
     },
     {
       "key": "member:Record_2.coverage",
-      "since": 30
+      "since": 31
     },
     {
       "key": "member:Record_2.reference",
-      "since": 30
+      "since": 31
     },
     {
       "key": "member:Record_2.representation",
-      "since": 30
+      "since": 31
     },
     {
       "key": "member:Record_2.sourceRevision",
-      "since": 30
+      "since": 31
     },
     {
       "key": "member:RecordedFact.id",
@@ -7303,7 +7343,7 @@
     },
     {
       "key": "member:ResourceRecord.bodyKinds",
-      "since": 30
+      "since": 31
     },
     {
       "key": "member:ResourceRecord.coverage",

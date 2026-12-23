@@ -224,6 +224,25 @@ func (h *Hub) OpenHandle(ctx context.Context, principal invocation.Principal, ha
 	return h.PageAnchor(principal, target), nil
 }
 
+// OpenPageHandle names the resource that a handle of a row was sealed for, for the UI of a plugin whose window makes the call: principal is that window, admitted, and contributor the plugin UI
+// in it that the row was given to (see [Hub.Contributed]). It names a resource of that plugin alone. A handle that does not open, one given to another plugin or window and one of another
+// plugin's resource are answered alike, as a resource that is not found. It grants nothing: what reads the resource afterwards is held to the reach of its own call.
+func (h *Hub) OpenPageHandle(ctx context.Context, principal, contributor invocation.Principal, handle Handle) (Target, error) {
+	var none Target
+	if contributor.Kind() != invocation.KindPluginUI || contributor.Plugin() == "" || h.admits(ctx, principal, OperationLinked) != nil {
+		return none, notFound()
+	}
+	key := h.handleKey(contributor, false)
+	if key == nil {
+		return none, notFound()
+	}
+	target, opened := key.open(handle)
+	if !opened || target.PluginID != contributor.Plugin() {
+		return none, notFound()
+	}
+	return target, nil
+}
+
 // shown is what a caller is told of a resource of an answer. A caller that is told handles gets one with every resource, sealed afresh; and what it is told of a resource of another plugin than its own is that
 // plugin alone, and the handle: no route, no reference and no key, so that the address of what it may not read is never in an answer. Every other caller is told the resource as it was named. A resource that
 // cannot be given a handle fails the call: it is never shown without one.

@@ -83,7 +83,7 @@ func (f *checkFollower) readsBodies(w checkWant, revision string) {
 	case f.spec.history != nil && len(f.spec.history.WithholdLabelValues) != 0:
 		f.bodyReason = CheckCoverageWithheld
 	default:
-		f.bodyReason, f.asks, f.admissions = CheckCoverageWaiting, make(chan checkSchemaAsk, 1), new(checkAdmissions)
+		f.bodyReason, f.asks, f.admissions = CheckCoverageWaiting, make(chan checkSchemaAsk, 1), f.newAdmissions()
 		f.reread(revision, w.representation)
 	}
 }
@@ -208,9 +208,7 @@ func (f *checkFollower) run() {
 }
 
 func (f *checkFollower) setReason(reason CheckCoverageReason) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.reason = reason
+	f.say(func() { f.reason = reason })
 }
 
 func (f *checkFollower) setInterest(interest *sourceInterest) {
@@ -221,10 +219,11 @@ func (f *checkFollower) setInterest(interest *sourceInterest) {
 
 // lost marks what was published stale: the source that told it does not tell it any more.
 func (f *checkFollower) lost(reason CheckCoverageReason) {
-	f.mu.Lock()
-	rows := f.rows
-	f.rows, f.keys, f.reason = nil, nil, reason
-	f.mu.Unlock()
+	var rows map[string]checkRow
+	f.say(func() {
+		rows = f.rows
+		f.rows, f.keys, f.reason = nil, nil, reason
+	})
 	if rows != nil {
 		f.writer.reset()
 	}
