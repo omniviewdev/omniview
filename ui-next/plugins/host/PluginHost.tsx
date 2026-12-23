@@ -3,7 +3,7 @@ import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import { useRecordingActivity } from '../../graph/recordingActivity';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
+import { useTabLabelsSetting, useThemePreview, ZOOM_COMMANDS, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore, type DetailLayoutBinding } from '../../page/columnLayout';
@@ -2874,11 +2874,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => logs.attach(), [logs]);
   // The terminals are the host's too: each process is released with its session, with its plugin, and with the window.
   useEffect(() => terminals.attach(), [terminals]);
-  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal.
+  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal. The zoom items are the appearance reader's.
   useEffect(
     () =>
       windows?.on('menu/command', (id) => {
-        if (typeof id !== 'string' || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() ||
+        if (typeof id !== 'string' || ZOOM_COMMANDS.has(id) || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() ||
             host.settings.getSnapshot().open || host.actions.runner.getSnapshot() !== null) {
           return;
         }

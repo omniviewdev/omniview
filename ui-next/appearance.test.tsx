@@ -1006,3 +1006,79 @@ describe('the first paint of a window the host keeps hidden', () => {
     expect(committed).toEqual([true]);
   });
 });
+
+describe('the zoom items of the native menu', () => {
+  function TextSizeProbe() {
+    return <output data-testid="size">{useTheme().textSize}</output>;
+  }
+
+  /** A window at the saved text size whose saves the test answers. `choose` is the menu item: the app sends its command id to every window. */
+  async function mountZoomed(textSize: string) {
+    const fx = client();
+    let listener: ((command: unknown) => void) | undefined;
+    let revision = 1;
+    let saved = textSize;
+    fx.read.mockImplementation(async () => snapshot(revision, { textSize: saved }));
+    const commitTextSize = vi.fn<NonNullable<AppearanceSource['commitTextSize']>>(async (size) => {
+      revision += 1;
+      saved = size;
+      return true;
+    });
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    render(<WindowAppearance source={{ ...fx.source, commitTextSize, commands: (next) => {
+      listener = next;
+      return () => {
+        listener = undefined;
+      };
+    } }}><TextSizeProbe /></WindowAppearance>);
+    await waitFor(() => {
+      expect(screen.getByTestId('size')).toHaveTextContent(textSize);
+    });
+    const choose = async (...commands: string[]) => {
+      await act(async () => {
+        for (const command of commands) {
+          listener?.(command);
+        }
+      });
+    };
+
+    return { choose, commitTextSize, focused, shown: () => screen.getByTestId('size').textContent };
+  }
+
+  it('steps the saved text size up and down and puts it back to 100', async () => {
+    const window = await mountZoomed('110');
+    await window.choose('host.view.zoomIn');
+    expect(window.commitTextSize).toHaveBeenLastCalledWith('125');
+    expect(window.shown()).toBe('125');
+    await window.choose('host.view.zoomOut');
+    expect(window.shown()).toBe('110');
+    await window.choose('host.view.zoomReset');
+    expect(window.commitTextSize).toHaveBeenLastCalledWith('100');
+    expect(window.shown()).toBe('100');
+  });
+
+  it('steps once for each of two presses made before the first is saved', async () => {
+    const window = await mountZoomed('100');
+    await window.choose('host.view.zoomOut', 'host.view.zoomOut');
+    expect(window.commitTextSize.mock.calls).toEqual([['90'], ['80']]);
+    expect(window.shown()).toBe('80');
+  });
+
+  it('saves nothing at either end of the scale, for another command, or without the focus', async () => {
+    const window = await mountZoomed('125');
+    await window.choose('host.view.zoomIn', 'host.tab.close');
+    window.focused.mockReturnValue(false);
+    await window.choose('host.view.zoomOut', 'host.view.zoomReset');
+    expect(window.commitTextSize).not.toHaveBeenCalled();
+    expect(window.shown()).toBe('125');
+  });
+
+  it('says so when the size could not be saved', async () => {
+    const window = await mountZoomed('100');
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    window.commitTextSize.mockResolvedValueOnce(false);
+    await window.choose('host.view.zoomIn');
+    expect(warned).toHaveBeenCalledExactlyOnceWith('[appearance] the text size could not be saved');
+    expect(window.shown()).toBe('100');
+  });
+});

@@ -21,11 +21,20 @@ export type AppearanceSource = {
   readonly changed: (listener: (revision: number) => void) => () => void;
   readonly reconnect: (listener: () => void) => () => void;
   readonly commitTheme?: (id: string, slot: ThemeSlot) => Promise<boolean>;
+  readonly commitTextSize?: (size: TextSize) => Promise<boolean>;
+  /** The host commands the native menu sends: every window hears each one. */
+  readonly commands?: (listener: (command: unknown) => void) => () => void;
   /** How a preview reaches the app's other windows. Absent: it paints this window alone. */
   readonly previews?: PreviewChannel;
 };
 
 const PREVIEW_EVENT = 'appearance/preview';
+
+/**
+ * The menu's zoom commands (View > Zoom In, Zoom Out, Reset Zoom) and the step each takes on the text size scale; 0 is the default size. The appearance reader of the window
+ * that has the focus runs them: the text size is the app's, so they work in every window, one with no plugin host included, and behind a modal.
+ */
+export const ZOOM_COMMANDS: ReadonlyMap<unknown, -1 | 0 | 1> = new Map([['host.view.zoomIn', 1], ['host.view.zoomOut', -1], ['host.view.zoomReset', 0]]);
 
 export type ThemePreview = {
   readonly catalog: Pick<ThemeCatalog, 'getDefinition' | 'getSnapshot' | 'subscribe'>;
@@ -39,16 +48,22 @@ export function useThemePreview(): ThemePreview | undefined {
   return useContext(PreviewContext);
 }
 
+async function commitAppearance(key: ThemeSlot | 'textSize', value: string): Promise<boolean> {
+  const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${key}`]: value });
+  return result.applied && !result.uncertain;
+}
+
 const host: AppearanceSource = {
   read: async () => SettingsService.GetAppearance(),
   changed: (listener) => Events.On('appearance/changed', (event) => {
     listener(event.data);
   }),
   reconnect: (listener) => onEventsReconnect(listener),
-  commitTheme: async (id, slot) => {
-    const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${slot}`]: id });
-    return result.applied && !result.uncertain;
-  },
+  commitTheme: async (id, slot) => commitAppearance(slot, id),
+  commitTextSize: async (size) => commitAppearance('textSize', size),
+  commands: (listener) => Events.On('menu/command', ({ data }) => {
+    listener(data);
+  }),
   // The runtime's events reach every window of the app. Nothing is stored: a lost message is cosmetic, and focusing a window drops what it holds for another.
   previews: {
     send: (message) => {
@@ -180,7 +195,8 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   });
   const catalog = useThemeCatalog(themeSource, view.selection, boot?.catalog);
   const applied = useRef(view);
-  const acceptTheme = useRef<AppearanceSource['commitTheme']>(undefined);
+  /** Reads again after a save and answers whether the host now holds the value. */
+  const accept = useRef<(key: ThemeSlot | 'textSize', value: string) => Promise<boolean>>(undefined);
   const engine = useRef<Omit<LivePreview, 'supports'>>(undefined);
   const livePreview = useMemo<LivePreview>(() => ({
     supports: (setting) => liveSurface(setting) !== undefined,
@@ -214,7 +230,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
           return false;
         }
 
-        const accepted = await acceptTheme.current?.(id, slot) ?? false;
+        const accepted = await accept.current?.(slot, id) ?? false;
         if (accepted) {
           closeRegistryPreview();
         }
@@ -228,6 +244,35 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   useLayoutEffect(() => {
     boot?.handoff();
   }, [boot]);
+
+  useEffect(() => {
+    const zoom = async (step: -1 | 0 | 1) => {
+      const { selection, textSize } = applied.current;
+      const next = step === 0 ? DEFAULT_TEXT_SIZE : TEXT_SIZES[TEXT_SIZES.indexOf(textSize) + step];
+      if (!selection || next === undefined || next === textSize || !source.commitTextSize) {
+        return;
+      }
+
+      try {
+        if (await source.commitTextSize(next)) {
+          await accept.current?.('textSize', next);
+        } else {
+          console.warn('[appearance] the text size could not be saved');
+        }
+      } catch (error) {
+        console.warn('[appearance] the text size could not be saved', error);
+      }
+    };
+
+    // One step at a time: each is taken from the size the one before it left painted, so two quick presses are two steps.
+    let tail = Promise.resolve();
+    return source.commands?.((command) => {
+      const step = ZOOM_COMMANDS.get(command);
+      if (step !== undefined && document.hasFocus()) {
+        tail = tail.then(async () => zoom(step));
+      }
+    });
+  }, [source]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -249,13 +294,14 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     // The latest message heard, by window and setting.
     const heard = new Map<string, number>();
     let frame = 0;
-    let accepted: { readonly id: string; readonly slot: ThemeSlot; readonly resolve: (ok: boolean) => void } | undefined;
+    type Waiting = { readonly key: ThemeSlot | 'textSize'; readonly value: string; readonly resolve: (ok: boolean) => void };
+    let accepting: Waiting[] = [];
 
     const settle = (next?: AppearanceSnapshot) => {
-      const waiting = accepted;
-      accepted = undefined;
-      if (waiting) {
-        waiting.resolve(next?.preferences[waiting.slot] === waiting.id);
+      const waiting = accepting;
+      accepting = [];
+      for (const { key, value, resolve } of waiting) {
+        resolve(next?.preferences[key] === value);
       }
     };
 
@@ -490,9 +536,8 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     };
 
     // The application targets ES2023; only its test project has Promise.withResolvers.
-    acceptTheme.current = async (id, slot) => new Promise((resolve) => {
-      settle();
-      accepted = { id, slot, resolve };
+    accept.current = async (key, value) => new Promise((resolve) => {
+      accepting.push({ key, value, resolve });
       refresh();
     });
 
@@ -542,7 +587,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       offPreviews?.();
       cancelAnimationFrame(frame);
       held.clear();
-      acceptTheme.current = undefined;
+      accept.current = undefined;
       settle();
       offChange();
       offReconnect();

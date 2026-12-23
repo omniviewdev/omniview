@@ -137,6 +137,25 @@ describe('the menu\'s commands in a native window', () => {
     expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
+  it('leaves the zoom items to the window\'s appearance reader, and says nothing of its own about them', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const world = service();
+    mount(world.windows);
+    const region = told();
+
+    world.emit('host.view.zoomIn');
+    world.emit('host.view.zoomOut');
+    world.emit('host.view.zoomReset');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        queueMicrotask(resolve);
+      });
+    });
+    region.stop();
+
+    expect(region.said).toEqual([]);
+  });
+
   it('is ignored by a window that does not have the focus', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     const world = service();
