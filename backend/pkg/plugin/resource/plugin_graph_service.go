@@ -74,6 +74,8 @@ func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCalle
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.Linked{}, err
 	}
+	// The hub follows the links that keys make unless it is asked not to, and they reach other plugins' resources.
+	request.Links = graphquery.LinksOff
 	result, err := s.queries.Linked(ctx, request)
 	for i := range result.Roots {
 		withoutEdgeFacts(result.Roots[i].Edges)

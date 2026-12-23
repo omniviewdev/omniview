@@ -194,6 +194,15 @@ func TestPluginGraphIsToldNoLinkNoSizeAndNoRunDetail(t *testing.T) {
 		require.Contains(t, string(text), "pod-quiet", "the window follows the link that the page asked for")
 		assert.NotContains(t, page, "pod-quiet")
 
+		// The hub follows links from the roots of a window's linked read unless it is asked not to. A page's mode is the host's, whatever it sends.
+		roots := graphquery.LinkedRequest{
+			Target: graphquery.Target{PluginID: "p1", Route: reads.busy.Route, Reference: nil}, Roots: []resourcev2.ResourceReference{*reads.busy.Reference}, Types: []string{"pods"}, Links: "every",
+		}
+		_, err = reads.queries.Linked(own.ctx, roots)
+		require.Equal(t, "INVALID_REQUEST", classOf(err), "the window's mode is read")
+		_, err = reads.service.Linked(own.ctx, PluginGraphCaller{Plugin: "p1"}, roots)
+		require.NoError(t, err, "a page's mode is not")
+
 		page, window := said("Info")
 		require.NotContains(t, window, `"size":{"usedBytes":0,"capBytes":0`)
 		assert.Contains(t, page, `"size":{"usedBytes":0,"capBytes":0`)
