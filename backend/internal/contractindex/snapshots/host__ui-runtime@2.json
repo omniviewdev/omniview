@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 29,
+  "revision": 30,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:c44ffbdceb02d1ef910d06f8de6e6a7149835f7b32cc0d66296739f32ea5ef3b",
+  "digest": "sha256:9e8f1b9d5a503422340328e0bad1978e364aeebb958b5b99eaa4b454f97717b8",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -286,6 +286,10 @@
       "since": 7
     },
     {
+      "key": "export:GraphByHandleV1",
+      "since": 30
+    },
+    {
       "key": "export:GraphCatalogRequest",
       "since": 24
     },
@@ -372,6 +376,10 @@
     {
       "key": "export:GraphGroupBy",
       "since": 1
+    },
+    {
+      "key": "export:GraphHandleTargetV1",
+      "since": 30
     },
     {
       "key": "export:GraphHints",
@@ -604,6 +612,10 @@
     {
       "key": "export:GraphVia",
       "since": 24
+    },
+    {
+      "key": "export:HandleBinding",
+      "since": 30
     },
     {
       "key": "export:HostEnumerateRequest",
@@ -1964,6 +1976,10 @@
     {
       "key": "member:Binding.first",
       "since": 3
+    },
+    {
+      "key": "member:Binding.handle",
+      "since": 30
     },
     {
       "key": "member:Binding.params",
@@ -3858,6 +3874,10 @@
       "since": 1
     },
     {
+      "key": "member:GraphHandleTargetV1.handle",
+      "since": 30
+    },
+    {
       "key": "member:GraphHints.lenses",
       "since": 2
     },
@@ -5528,6 +5548,22 @@
     {
       "key": "member:GraphWatchStateFlags.recording",
       "since": 24
+    },
+    {
+      "key": "member:HandleBinding.handle",
+      "since": 30
+    },
+    {
+      "key": "member:HandleBinding.plugin",
+      "since": 30
+    },
+    {
+      "key": "member:HandleBinding.representation",
+      "since": 30
+    },
+    {
+      "key": "member:HandleBinding.source",
+      "since": 30
     },
     {
       "key": "member:HostEnumerateRequest.request",

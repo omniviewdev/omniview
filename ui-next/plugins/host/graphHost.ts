@@ -1,5 +1,5 @@
 import { PluginGraphClient, ResourceClient, withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryReads } from '@omniviewdev/runtime/api';
-import type { GraphHostV1, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import type { GraphHandleTargetV1, GraphHostV1, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
@@ -50,6 +50,7 @@ export type PageGraphSource = {
     readonly coverage: Asked<Reads['Coverage']>;
     readonly catalog: Asked<Reads['Catalog']>;
     readonly actionRuns: Asked<Reads['ActionRuns']>;
+    readonly open: Asked<Reads['Open']>;
   };
   readonly authority: AuthorityClient;
 };
@@ -57,8 +58,8 @@ export type PageGraphSource = {
 /** The host's own `ctx.graph` source: its service for plugin pages, and the authority its resource service says is current. Each is looked up when a page asks, not when this file is loaded. */
 export const hostPageGraph: PageGraphSource = {
   get reads() {
-    const { Info, Neighbourhood, Linked, History, Changes, Find, Path, Diff, Explain, Dependents, Coverage, Catalog, ActionRuns } = PluginGraphClient;
-    return { info: Info, neighbourhood: Neighbourhood, linked: Linked, history: History, changes: Changes, find: Find, path: Path, diff: Diff, explain: Explain, dependents: Dependents, coverage: Coverage, catalog: Catalog, actionRuns: ActionRuns };
+    const { Info, Neighbourhood, Linked, History, Changes, Find, Path, Diff, Explain, Dependents, Coverage, Catalog, ActionRuns, Open } = PluginGraphClient;
+    return { info: Info, neighbourhood: Neighbourhood, linked: Linked, history: History, changes: Changes, find: Find, path: Path, diff: Diff, explain: Explain, dependents: Dependents, coverage: Coverage, catalog: Catalog, actionRuns: ActionRuns, open: Open };
   },
   authority: {
     // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
@@ -137,6 +138,9 @@ const namesAnother = (plugin: string, request: Readonly<Record<string, unknown>>
 /** What the host says of a request that names another plugin, said here before anything is asked: neither the authority's answer nor its time may tell whether what was named exists. */
 const refusal = (): Error => Object.assign(new Error('A page reads only the connections of its own plugin.'), { code: 'INVALID_REQUEST', title: 'Invalid request' });
 
+/** A request whose targets are resources: what is left of a request of a page once every handle in it is opened. */
+type Plain<Request> = { [Member in keyof Request]: Exclude<Request[Member], GraphHandleTargetV1> };
+
 /** What `ctx.graph` is for one plugin. */
 function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: OpenGraph): GraphHostV1 {
   // The reads that name one resource are made with the authority that is current for its kind.
@@ -150,29 +154,44 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
     find: (request) => reads.find(plugin, request),
   }, authority);
 
+  // A target that names the handle of a row is the resource that the host says the handle names, to the plugin the row was given to.
+  const resolved = async <Request>(request: Request, options: GraphReadOptionsV1 | undefined): Promise<Request> => {
+    const opened: Record<string, unknown> = { ...(request as Record<string, unknown>) };
+    for (const member of ['target', 'from', 'to']) {
+      const given = opened[member];
+      if (typeof given === 'object' && given !== null && 'handle' in given) {
+        const { handle } = given;
+        opened[member] = await ended(() => reads.open(plugin, handle as string), options);
+      }
+    }
+
+    return opened as Request;
+  };
+
   // Every read is refused here for another plugin, and then made.
-  const own = async <Answer>(request: Readonly<Record<string, unknown>>, start: () => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> => {
-    if (namesAnother(plugin, request)) {
+  const own = async <Request, Answer>(asked: Request, start: (request: Plain<Request>) => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> => {
+    if (namesAnother(plugin, asked as Record<string, unknown>)) {
       throw refusal();
     }
 
-    return ended(start, options);
+    const request = await resolved(asked, options) as Plain<Request>;
+    return ended(() => start(request), options);
   };
 
   return Object.freeze({
-    info: async (request, options) => own(request, () => named.info(request), options),
-    neighbourhood: async (request, options) => own(request, () => named.neighbourhood(request), options),
-    linked: async (request, options) => own(request, () => reads.linked(plugin, request), options),
-    history: async (request, options) => own(request, () => named.history(request), options),
-    changes: async (request, options) => own(request, () => named.changes(request), options),
-    find: async (request, options) => own(request, () => named.find(request), options),
-    path: async (request, options) => own(request, () => reads.path(plugin, request), options),
-    diff: async (request, options) => own(request, () => reads.diff(plugin, request), options),
-    explain: async (request, options) => own(request, () => reads.explain(plugin, request), options),
-    dependents: async (request, options) => own(request, () => reads.dependents(plugin, request), options),
-    coverage: async (request, options) => own(request, () => named.coverage(request), options),
-    catalog: async (request, options) => own(request, () => reads.catalog(plugin, request), options),
-    actionRuns: async (request, options) => own(request, () => named.actionRuns(request), options),
+    info: async (request, options) => own(request, (r) => named.info(r), options),
+    neighbourhood: async (request, options) => own(request, (r) => named.neighbourhood(r), options),
+    linked: async (request, options) => own(request, (r) => reads.linked(plugin, r), options),
+    history: async (request, options) => own(request, (r) => named.history(r), options),
+    changes: async (request, options) => own(request, (r) => named.changes(r), options),
+    find: async (request, options) => own(request, (r) => named.find(r), options),
+    path: async (request, options) => own(request, (r) => reads.path(plugin, r), options),
+    diff: async (request, options) => own(request, (r) => reads.diff(plugin, r), options),
+    explain: async (request, options) => own(request, (r) => reads.explain(plugin, r), options),
+    dependents: async (request, options) => own(request, (r) => reads.dependents(plugin, r), options),
+    coverage: async (request, options) => own(request, (r) => named.coverage(r), options),
+    catalog: async (request, options) => own(request, (r) => reads.catalog(plugin, r), options),
+    actionRuns: async (request, options) => own(request, (r) => named.actionRuns(r), options),
     show: ({ target, at }: GraphShowRequestV1): GraphShowResultV1 => {
       const connection = target.route.connection;
       if (target.pluginID !== plugin || !isText(connection) || !isReference(target.reference)) {

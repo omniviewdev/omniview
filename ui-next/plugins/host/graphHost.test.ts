@@ -66,3 +66,35 @@ describe('a page’s graph handle and a request that only says a plugin’s name
     expect(asked).not.toHaveBeenCalled();
   });
 });
+
+/* oxlint-disable typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
+describe('a page’s graph handle and the handle of a row', () => {
+  const answered = <Answer>(answer: Answer) => Object.assign(Promise.resolve(answer), { cancel: () => undefined });
+
+  it('reads the resource that the host says the handle names, wherever a target is taken', async () => {
+    const open = vi.fn<PageGraphSource['reads']['open']>(() => answered(own));
+    const neighbourhood = vi.fn<PageGraphSource['reads']['neighbourhood']>(() => answered({} as never));
+    const path = vi.fn<PageGraphSource['reads']['path']>(() => answered({} as never));
+    const resolve = vi.fn<PageGraphSource['authority']['resolve']>(() => answered({ target: { provider: 'acme', authority: 'saved' } }));
+    const reads = { open, neighbourhood, path } as unknown as PageGraphSource['reads'];
+    const graph = pageGraphsOf({ reads, authority: { resolve } }, () => ({ ok: true }))('acme');
+
+    await graph.neighbourhood({ target: { handle: 'h1' } });
+    await graph.path({ from: { handle: 'h1' }, to: own, direction: 'down' });
+
+    expect(open.mock.calls).toEqual([['acme', 'h1'], ['acme', 'h1']]);
+    expect(neighbourhood.mock.calls[0]).toMatchObject(['acme', { target: own }]);
+    expect(path.mock.calls[0]).toEqual(['acme', { from: own, to: own, direction: 'down' }]);
+  });
+
+  it('asks nothing more of a handle that does not open', async () => {
+    const refused = Object.assign(Promise.reject(new Error('refused')), { cancel: () => undefined });
+    refused.catch(() => undefined);
+    const neighbourhood = vi.fn<PageGraphSource['reads']['neighbourhood']>();
+    const reads = { open: () => refused, neighbourhood } as unknown as PageGraphSource['reads'];
+    const graph = pageGraphsOf({ reads, authority: { resolve: vi.fn<PageGraphSource['authority']['resolve']>() } }, () => ({ ok: true }))('acme');
+
+    await expect(graph.neighbourhood({ target: { handle: 'h1' } })).rejects.toThrow('refused');
+    expect(neighbourhood).not.toHaveBeenCalled();
+  });
+});

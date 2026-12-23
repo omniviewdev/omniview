@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import type * as WailsRuntime from '@wailsio/runtime';
 
 // The real readiness store, registry, store and hook: only the transport is a stand-in. What the host tells the window comes through the one topic, as it does.
-const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn() }));
+const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn(), openHandle: vi.fn() }));
 vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof WailsRuntime>()), Events: { On: mocks.on } }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: mocks.check, StartConnection: vi.fn(), StopConnection: vi.fn(),
 }));
+vi.mock('../resource/v2/plugin-graph-client', () => ({ Open: mocks.openHandle }));
 vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn() }));
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
 const graphView = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string }, read: string) => Promise<unknown>>() }));
@@ -73,6 +74,7 @@ beforeEach(() => {
   mocks.check.mockReset().mockResolvedValue({ status: 'CONNECTED', connection: { id: 'c' }, error: '', details: '' });
   mocks.open.mockReset().mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
   mocks.sync.mockReset().mockResolvedValue(undefined);
+  mocks.openHandle.mockReset();
   mocks.refresh.mockReset().mockResolvedValue(undefined);
   mocks.visible.mockReset().mockResolvedValue(undefined);
   mocks.close.mockReset().mockResolvedValue(undefined);
@@ -886,5 +888,29 @@ describe('a graph binding', () => {
     expectTypeOf(useBinding<Extract<PluginGraphBinding, { read: 'find' }>>).returns.toEqualTypeOf<BindingResult<GraphMatches | undefined>>();
     expectTypeOf(useBinding<Extract<PluginGraphBinding, { read: 'changes' }>>).returns.toEqualTypeOf<BindingResult<GraphFeed<'changes'> | undefined>>();
     expectTypeOf(useBinding<Extract<PluginGraphBinding, { read: 'history' }>>).returns.toEqualTypeOf<BindingResult<GraphFeed<'history'> | undefined>>();
+  });
+});
+
+describe('an object binding by the handle of a row', () => {
+  it('opens the object that the host says the handle names', async () => {
+    owner = 'plugin';
+    mocks.openHandle.mockResolvedValue({ pluginID: 'plugin', route, reference: object.subject.reference });
+
+    await ready(() => useBinding({ source: 'object', plugin: 'plugin', handle: 'h1' }));
+
+    expect(mocks.openHandle).toHaveBeenCalledWith('plugin', 'h1');
+    const opened = JSON.parse((mocks.open.mock.calls[0]![0] as { binding: string }).binding) as Record<string, unknown>;
+    expect(opened).toMatchObject({ source: 'object', plugin: 'plugin', subject: object.subject });
+    expect(opened).not.toHaveProperty('handle');
+  });
+
+  it('opens nothing for a handle that does not open, and says why', async () => {
+    owner = 'plugin';
+    mocks.openHandle.mockRejectedValue(new Error(JSON.stringify({ code: 'NOT_FOUND', title: 'Not found', message: 'No history was found for this request.' })));
+
+    const view = renderHook(() => useBinding({ source: 'object', plugin: 'plugin', handle: 'h1' }), { wrapper });
+
+    await waitFor(() => { expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'NOT_FOUND' } }); });
+    expect(mocks.open).not.toHaveBeenCalled();
   });
 });

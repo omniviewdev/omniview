@@ -9,12 +9,13 @@ import { useConnectionGeneration } from '../hooks/resource/useConnectionGenerati
 import type { Value } from '../resource/v2/domain';
 import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, GraphFeed, GraphFeedRead, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
+import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, GraphFeed, GraphFeedRead, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openAnswerView } from './answerView';
 import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
 import { bindingOpenOf, dataOf, isComplete, UNREADABLE } from './open';
 import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
+import { useOpenedHandle } from './handleBinding';
 import { failedState, idleState, loadingState, ownState, refusedState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 import { openingTraces, tracedState } from './trace';
@@ -118,7 +119,11 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   // for it.
   const unserved = unreadable || asked !== undefined && !isGraph && !served.includes(asked?.source as string);
   const sessionBinding = unserved || isGraph ? undefined : (asked as Binding | undefined);
-  const candidate = sessionBinding && { ...sessionBinding, plugin: owner ?? sessionBinding.plugin };
+  const written = sessionBinding && { ...sessionBinding, plugin: owner ?? sessionBinding.plugin };
+  // An object binding that names a handle is that of the subject the host says the handle names, once it has said.
+  const handle = written?.source === 'object' && 'handle' in written && typeof written.handle === 'string' && !('subject' in written) ? written.handle : undefined;
+  const opened = useOpenedHandle(queryClient, written?.plugin, handle);
+  const candidate = handle === undefined ? written : opened?.subject && { source: 'object' as const, plugin: written!.plugin, subject: opened.subject, representation: (written as HandleBinding).representation };
   const refused = unserved || candidate !== undefined && !isComplete(candidate) || isGraph && owner === undefined;
   const named = refused ? undefined : candidate;
   const taking = cut as BindingProjection | undefined;
@@ -197,6 +202,10 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   // A list's data is a list whatever is wrong with its binding.
   if (refused) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: unsupported, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   if (isGraph) return graph as BindingResult<BindingData<B>>;
+  if (handle !== undefined && named === undefined) {
+    const state = opened?.error === undefined ? loadingState : refusedState(parseAppError(opened.error));
+    return { data: undefined, state, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
+  }
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),
     state: shown?.state.phase === 'ready' && hiddenPausePassed(entry?.hiddenAt) ? ownState('loading', shown.state) : shown?.state ?? (registry ? loadingState : idleState),
