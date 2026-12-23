@@ -97,14 +97,6 @@ type GraphActionRun = {
     readonly links?: readonly GraphWatchRunLink[];
 };
 
-// Warning: (ae-forgotten-export) The symbol "GraphHistoryRequest" needs to be exported by the entry point testing.d.ts
-// Warning: (ae-forgotten-export) The symbol "GraphPopulationRunsRequest" needs to be exported by the entry point testing.d.ts
-//
-// @public
-type GraphActionRunsRequest = (GraphHistoryRequest & {
-    readonly trimRuns?: boolean;
-}) | GraphPopulationRunsRequest;
-
 // @public
 type GraphActionRunsResult = {
     readonly runs: GraphActionRun[];
@@ -545,7 +537,7 @@ type GraphHostV1 = {
     readonly neighbourhood: (request: GraphNeighbourhoodRequest, options?: GraphReadOptionsV1) => Promise<GraphNeighbourhood>;
     readonly linked: (request: GraphLinkedRequest, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
     readonly history: (request: GraphHistoryRequest, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;
-    readonly changes: (request: GraphChangesRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
+    readonly changes: (request: GraphPageChangesRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
     readonly find: (request: GraphFindRequest, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
     readonly path: (request: GraphPathRequest, options?: GraphReadOptionsV1) => Promise<GraphPath>;
     readonly diff: (request: GraphDiffRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
@@ -553,7 +545,7 @@ type GraphHostV1 = {
     readonly dependents: (request: GraphDependentsRequest, options?: GraphReadOptionsV1) => Promise<GraphDependents>;
     readonly coverage: (request: GraphCoverageRequest, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
     readonly catalog: (request: GraphCatalogRequest, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
-    readonly actionRuns: (request: GraphActionRunsRequest, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
+    readonly actionRuns: (request: GraphPageActionRunsRequest, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
     readonly show: (request: GraphShowRequestV1) => GraphShowResultV1;
 };
 
@@ -735,7 +727,7 @@ export type GraphOperations = {
         readonly answer: GraphHistoryResult;
     };
     readonly changes: {
-        readonly request: GraphChangesRequest;
+        readonly request: GraphPageChangesRequest;
         readonly answer: GraphChanges;
     };
     readonly find: {
@@ -767,13 +759,25 @@ export type GraphOperations = {
         readonly answer: GraphCatalogResult;
     };
     readonly actionRuns: {
-        readonly request: GraphActionRunsRequest;
+        readonly request: GraphPageActionRunsRequest;
         readonly answer: GraphActionRunsResult;
     };
 };
 
 // @public
 type GraphOrigin = 'stored' | 'keys' | 'live';
+
+// @public
+type GraphPageActionRunsRequest = Omit<GraphHistoryRequest, 'target'> & {
+    readonly target: GraphResourceTarget;
+};
+
+// Warning: (ae-forgotten-export) The symbol "GraphChangesRequest" needs to be exported by the entry point testing.d.ts
+//
+// @public
+type GraphPageChangesRequest = Omit<GraphChangesRequest, 'target' | 'connections'> & {
+    readonly target: GraphResourceTarget;
+};
 
 // Warning: (ae-forgotten-export) The symbol "GraphHistoryInfo" needs to be exported by the entry point testing.d.ts
 //
@@ -818,17 +822,6 @@ type GraphPopulationCoverage = {
     readonly gaps: readonly GraphGap[];
 };
 
-// @public
-type GraphPopulationRunsRequest = {
-    readonly target: GraphTarget;
-    readonly units?: readonly GraphUnit[];
-    readonly from?: GraphHistoryInstant;
-    readonly to?: GraphHistoryInstant;
-    readonly limit?: number;
-    readonly cursor?: string;
-    readonly trimRuns?: boolean;
-};
-
 // @public (undocumented)
 type GraphReadOptionsV1 = {
     readonly signal?: AbortSignal | undefined;
@@ -849,6 +842,11 @@ type GraphResource = {
     readonly route: AccessRoute;
     readonly reference: ResourceReference;
     readonly addressKey: string;
+};
+
+// @public
+type GraphResourceTarget = GraphTarget & {
+    readonly reference: ResourceReference;
 };
 
 // @public
@@ -1115,47 +1113,49 @@ export function wordsOf(text: string, names?: readonly string[]): readonly strin
 // dist/ui-v2/resource/v2/graph-history.d.ts:921:5 - (ae-forgotten-export) The symbol "GraphEdgeChange" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:923:5 - (ae-forgotten-export) The symbol "GraphChangeRun" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:953:5 - (ae-forgotten-export) The symbol "GraphViaKey" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1137:5 - (ae-forgotten-export) The symbol "GraphEndReason" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1144:5 - (ae-forgotten-export) The symbol "GraphVersion" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1172:5 - (ae-forgotten-export) The symbol "GraphCountDirection" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1180:5 - (ae-forgotten-export) The symbol "GraphCount" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1188:5 - (ae-forgotten-export) The symbol "GraphRelationshipCount" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1190:5 - (ae-forgotten-export) The symbol "GraphAttributeCount" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1207:5 - (ae-forgotten-export) The symbol "GraphCountReason" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1217:5 - (ae-forgotten-export) The symbol "ResourceReference" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1242:5 - (ae-forgotten-export) The symbol "GraphLinkedRoot" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1270:5 - (ae-forgotten-export) The symbol "GraphTypeCount" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1290:5 - (ae-forgotten-export) The symbol "GraphGap" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1293:5 - (ae-forgotten-export) The symbol "GraphPopulationCoverage" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1386:5 - (ae-forgotten-export) The symbol "GraphCatalogEntry" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1390:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1391:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1118:5 - (ae-forgotten-export) The symbol "GraphEndReason" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1125:5 - (ae-forgotten-export) The symbol "GraphVersion" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1153:5 - (ae-forgotten-export) The symbol "GraphCountDirection" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1161:5 - (ae-forgotten-export) The symbol "GraphCount" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1169:5 - (ae-forgotten-export) The symbol "GraphRelationshipCount" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1171:5 - (ae-forgotten-export) The symbol "GraphAttributeCount" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1188:5 - (ae-forgotten-export) The symbol "GraphCountReason" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1198:5 - (ae-forgotten-export) The symbol "ResourceReference" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1223:5 - (ae-forgotten-export) The symbol "GraphLinkedRoot" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1251:5 - (ae-forgotten-export) The symbol "GraphTypeCount" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1271:5 - (ae-forgotten-export) The symbol "GraphGap" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1274:5 - (ae-forgotten-export) The symbol "GraphPopulationCoverage" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1367:5 - (ae-forgotten-export) The symbol "GraphCatalogEntry" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1371:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1372:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphDouble.d.ts:76:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphHistoryInfoRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphReadOptionsV1" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageInfo" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:32:5 - (ae-forgotten-export) The symbol "GraphNeighbourhoodRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:32:5 - (ae-forgotten-export) The symbol "GraphNeighbourhood" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:34:5 - (ae-forgotten-export) The symbol "GraphLinkedRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:34:5 - (ae-forgotten-export) The symbol "GraphLinked" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:36:5 - (ae-forgotten-export) The symbol "GraphHistoryResult" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:38:5 - (ae-forgotten-export) The symbol "GraphChangesRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:38:5 - (ae-forgotten-export) The symbol "GraphChanges" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:40:5 - (ae-forgotten-export) The symbol "GraphFindRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:40:5 - (ae-forgotten-export) The symbol "GraphMatches" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:42:5 - (ae-forgotten-export) The symbol "GraphPathRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:42:5 - (ae-forgotten-export) The symbol "GraphPath" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:44:5 - (ae-forgotten-export) The symbol "GraphDiffRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:46:5 - (ae-forgotten-export) The symbol "GraphExplainRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:46:5 - (ae-forgotten-export) The symbol "GraphExplanation" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:48:5 - (ae-forgotten-export) The symbol "GraphDependentsRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:48:5 - (ae-forgotten-export) The symbol "GraphDependents" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:50:5 - (ae-forgotten-export) The symbol "GraphCoverageRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:50:5 - (ae-forgotten-export) The symbol "GraphCoverageResult" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:52:5 - (ae-forgotten-export) The symbol "GraphCatalogRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:52:5 - (ae-forgotten-export) The symbol "GraphCatalogResult" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:54:5 - (ae-forgotten-export) The symbol "GraphActionRunsRequest" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:54:5 - (ae-forgotten-export) The symbol "GraphActionRunsResult" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:43:5 - (ae-forgotten-export) The symbol "GraphHistoryInfoRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:43:5 - (ae-forgotten-export) The symbol "GraphReadOptionsV1" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:43:5 - (ae-forgotten-export) The symbol "GraphPageInfo" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:45:5 - (ae-forgotten-export) The symbol "GraphNeighbourhoodRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:45:5 - (ae-forgotten-export) The symbol "GraphNeighbourhood" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:47:5 - (ae-forgotten-export) The symbol "GraphLinkedRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:47:5 - (ae-forgotten-export) The symbol "GraphLinked" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:49:5 - (ae-forgotten-export) The symbol "GraphHistoryRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:49:5 - (ae-forgotten-export) The symbol "GraphHistoryResult" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:51:5 - (ae-forgotten-export) The symbol "GraphPageChangesRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:51:5 - (ae-forgotten-export) The symbol "GraphChanges" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:53:5 - (ae-forgotten-export) The symbol "GraphFindRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:53:5 - (ae-forgotten-export) The symbol "GraphMatches" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:55:5 - (ae-forgotten-export) The symbol "GraphPathRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:55:5 - (ae-forgotten-export) The symbol "GraphPath" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:57:5 - (ae-forgotten-export) The symbol "GraphDiffRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:59:5 - (ae-forgotten-export) The symbol "GraphExplainRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:59:5 - (ae-forgotten-export) The symbol "GraphExplanation" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:61:5 - (ae-forgotten-export) The symbol "GraphDependentsRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:61:5 - (ae-forgotten-export) The symbol "GraphDependents" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:63:5 - (ae-forgotten-export) The symbol "GraphCoverageRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:63:5 - (ae-forgotten-export) The symbol "GraphCoverageResult" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:65:5 - (ae-forgotten-export) The symbol "GraphCatalogRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:65:5 - (ae-forgotten-export) The symbol "GraphCatalogResult" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:67:5 - (ae-forgotten-export) The symbol "GraphPageActionRunsRequest" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:67:5 - (ae-forgotten-export) The symbol "GraphActionRunsResult" needs to be exported by the entry point testing.d.ts
 
 // (No @packageDocumentation comment for this package)
 

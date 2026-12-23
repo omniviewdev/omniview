@@ -4,8 +4,8 @@
 /**
  * PluginGraphService is what `ctx.graph` of a plugin's page calls: the typed reads of the graph hub, one method each, of the connections of the page's own plugin. A read is made as the window
  * that the transport authenticated for the call, admitted as [GraphQueryService] admits that window's own, and narrowed as a page's binding is (see view_graph_page.go): another plugin's name
- * is refused, no link between connections is followed, and what only the person's own window is told (the links to what it may not read, the size of the history, who ran an action and with
- * which parameters, the kinds of key) is left out. So a page is never answered more than its window is.
+ * is refused, no link between connections is followed, and what only the person's own window is told (the links to what it may not read, the size of the history, the session and the
+ * parameters of a run, the facts of an edge, the kinds of key) is left out. So a page is never answered more than its window is.
  * 
  * The host's runtime names the plugin of the page in each call. A page shares the JavaScript realm of its window, so that name is an attribution and no proof: the narrowing is hygiene and a
  * stable contract until the permissions phase gives a page an identity the host can prove.
