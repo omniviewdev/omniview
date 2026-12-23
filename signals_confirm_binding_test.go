@@ -11,16 +11,55 @@ import (
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
 )
 
-func TestAPreviewOfAnotherPluginsSubjectNamesIt(t *testing.T) {
-	q := hubsignals.ConfigQuestion{
+func crossPreviewQuestion() hubsignals.ConfigQuestion {
+	return hubsignals.ConfigQuestion{
 		Operation: hubsignals.ConfigPreview, Plugin: "beta", Connection: "b1",
-		Subject: &hubsignals.NamedConnection{Plugin: "alpha", PluginName: "Alpha", Connection: "c1", ConnectionName: "first"},
+		Receiver: &hubsignals.NamedConnection{Plugin: "beta", PluginName: "Beta", Connection: "b1", ConnectionName: "metrics"},
+		Subject:  &hubsignals.NamedConnection{Plugin: "alpha", PluginName: "Alpha", Connection: "c1", ConnectionName: "first"},
 	}
-	got := lines(t, q)
-	assert.Contains(t, got, `Resource of plugin: "Alpha"`)
-	assert.Contains(t, got, `  its id "alpha"`)
-	assert.Contains(t, got, `  connection "first"`)
-	assert.Contains(t, got, `  its id "c1"`)
+}
+
+func TestAPreviewOfAnotherPluginsSubjectSaysWhoGetsWhat(t *testing.T) {
+	_, message, fits := configQuestionText(crossPreviewQuestion())
+	require.True(t, fits)
+	unwrapped := strings.ReplaceAll(message, "\n    ↪ ", "")
+	assert.Contains(t, unwrapped, "This resource's name and the query go to the plugin below, which runs it with its own connection's access.\n"+
+		"Plugin: \"\u2068Beta\u2069\", id \"\u2068beta\u2069\"\nThe provider's connection: \"\u2068metrics\u2069\"\n  its id \"\u2068b1\u2069\"\n"+
+		"Resource of plugin: \"\u2068Alpha\u2069\", id \"\u2068alpha\u2069\"\n  connection \"\u2068first\u2069\"\n  its id \"\u2068c1\u2069\"\n")
+	assert.Contains(t, unwrapped, "The access of the provider's connection is used.")
+	assert.NotContains(t, unwrapped, "The connection's own access")
+}
+
+// fullPreviewQuestion is a preview of another plugin's subject with a saved datasource and a subject of a usual shape.
+func fullPreviewQuestion() hubsignals.ConfigQuestion {
+	q := crossPreviewQuestion()
+	q.DatasourceID, q.Datasource = "0e9b1c6e-2f1a-4d0f-9a53-6a1f3f7c2b10", "team metrics"
+	q.Settings = []hubsignals.QuestionSetting{
+		{Name: "url", Value: "https://metrics.internal.example.com:9090/prometheus", URL: true, URLOrigins: []string{"https://metrics.internal.example.com:9090"}},
+		{Name: "tenant", Value: "platform-team"},
+	}
+	q.CredentialSlot, q.Origins = "token", []string{"https://metrics.internal.example.com:9090"}
+	q.Details = []hubsignals.QuestionDetail{
+		detailOf(hubsignals.DetailRecipe, "", "cpu-usage"),
+		detailOf(hubsignals.DetailEvaluator, "", "promql"),
+		detailOf(hubsignals.DetailExpression, "", `sum by (container) (rate(container_cpu_usage_seconds_total{cluster="$cluster",item="$name"}[$window]))`),
+		detailOf(hubsignals.DetailParam, "cluster", "production-east"),
+		detailOf(hubsignals.DetailParam, "window", "5m"),
+		detailOf(hubsignals.DetailSubject, "authority", "0b6f7c0a-5a53-4f0d-9d55-1f0a3c2e8b11"),
+		detailOf(hubsignals.DetailSubject, "type", "core::v1::Thing"),
+		detailOf(hubsignals.DetailSubject, "area", "payments"),
+		detailOf(hubsignals.DetailSubject, "id", "payments-api-7d9f8b6c5-x2lkp"),
+		detailOf(hubsignals.DetailSubject, "incarnation", "9a0c2b7e-1d44-4a8e-8a3b-5f2e6d1c0b99"),
+		{Kind: hubsignals.DetailWindow, Name: "", Value: hubsignals.QuestionText{Text: "2026-12-23T01:00:00Z to 2026-12-23T02:00:00Z, step 30s"}},
+	}
+	return q
+}
+
+func TestAFullPreviewQuestionOfAnotherPluginFits(t *testing.T) {
+	_, message, fits := configQuestionText(fullPreviewQuestion())
+
+	require.True(t, fits)
+	assert.LessOrEqual(t, strings.Count(message, "\n")+1, maxQuestionLines)
 }
 
 func bindQuestion() hubsignals.ConfigQuestion {

@@ -325,25 +325,43 @@ func shortened(text string) string {
 func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 	// The connection's own source has no datasource and no settings that are not saved.
 	own := q.DatasourceID == "" && q.Operation != hubsignals.ConfigTest
-	if own {
-		out.addf("The connection's own access is used.")
-	} else {
+	switch {
+	case !own:
 		writeDestinations(out, q)
 		writeCredential(out, q)
+	case q.Receiver != nil:
+		out.addf("The access of the provider's connection is used.")
+	default:
+		out.addf("The connection's own access is used.")
 	}
-	out.addf("Plugin: %s", quoted(q.Plugin))
-	out.addf("Connection: %s", quoted(q.Connection))
-	if subject := q.Subject; subject != nil {
-		out.addf("Resource of plugin: %s", quoted(subject.PluginName))
-		out.addf("  its id %s", quoted(subject.Plugin))
-		out.addf("  connection %s", quoted(subject.ConnectionName))
-		out.addf("  its id %s", quoted(subject.Connection))
+	if q.Receiver != nil && q.Subject != nil {
+		writeCrossing(out, q.Receiver, q.Subject)
+	} else {
+		out.addf("Plugin: %s", quoted(q.Plugin))
+		out.addf("Connection: %s", quoted(q.Connection))
 	}
 	writeDatasource(out, q, own)
 	writeSettings(out, q)
+	subjected := false
 	for _, detail := range q.Details {
+		// The lines of the subject stand under one heading, so that each has its width for what it names.
+		if detail.Kind == hubsignals.DetailSubject && !subjected {
+			out.addf("Subject:")
+			subjected = true
+		}
 		writeDetail(out, detail)
 	}
+}
+
+// writeCrossing says who gets what when the resource is of another plugin than the one that is asked.
+func writeCrossing(out *questionLines, receiver, subject *hubsignals.NamedConnection) {
+	out.addf("This resource's name and the query go to the plugin below, which runs it with its own connection's access.")
+	out.addf("Plugin: %s, id %s", quoted(receiver.PluginName), quoted(receiver.Plugin))
+	out.addf("The provider's connection: %s", quoted(receiver.ConnectionName))
+	out.addf("  its id %s", quoted(receiver.Connection))
+	out.addf("Resource of plugin: %s, id %s", quoted(subject.PluginName), quoted(subject.Plugin))
+	out.addf("  connection %s", quoted(subject.ConnectionName))
+	out.addf("  its id %s", quoted(subject.Connection))
 }
 
 func writeDatasource(out *questionLines, q *hubsignals.ConfigQuestion, own bool) {
@@ -501,7 +519,7 @@ func writeDetail(out *questionLines, detail hubsignals.QuestionDetail) {
 	case hubsignals.DetailParam:
 		label = "Parameter " + quoted(detail.Name)
 	case hubsignals.DetailSubject:
-		label = "Subject " + quoted(detail.Name)
+		label = "  " + quoted(detail.Name)
 	default:
 		label = quoted(string(detail.Kind))
 	}

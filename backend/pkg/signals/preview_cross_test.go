@@ -202,6 +202,10 @@ func TestTheQuestionNamesTheSubjectsPlugin(t *testing.T) {
 		assert.Equal(t, hub.NamedConnection{
 			Plugin: hubtest.Alpha, PluginName: "Alpha", Connection: connection, ConnectionName: "first",
 		}, *question.Subject)
+		require.NotNil(t, question.Receiver)
+		assert.Equal(t, hub.NamedConnection{
+			Plugin: beta, PluginName: "Beta", Connection: told().Connection, ConnectionName: "metrics",
+		}, *question.Receiver)
 		var params []string
 		for _, detail := range question.Details {
 			if detail.Kind == hub.DetailParam {
@@ -209,6 +213,9 @@ func TestTheQuestionNamesTheSubjectsPlugin(t *testing.T) {
 			}
 		}
 		assert.Equal(t, []string{"cluster=east"}, params, "the person is shown what is sent")
+		for _, detail := range question.Details {
+			assert.NotEqual(t, "provider", detail.Name, "the resource's plugin is named once")
+		}
 		assert.Equal(t, "east", c.sent[0].Recipe.Params[0].Value)
 	})
 }

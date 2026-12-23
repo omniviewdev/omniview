@@ -12,9 +12,10 @@ import (
 // crossPreview is what lets a provider preview a recipe for a subject of another plugin's connection: a saved binding that
 // already lets the previewed datasource be told of that connection. A preview is no new way to disclose one.
 type crossPreview struct {
-	// key is the subject's connection, and about names it for the question.
+	// key is the subject's connection. about names it for the question, and receiver the provider and its connection.
 	key        access.Key
 	about      NamedConnection
+	receiver   NamedConnection
 	datasource string
 	// values are the binding's, which fill the recipe's empty params and must be the same until the answer.
 	values []BindingValue
@@ -35,15 +36,23 @@ func (h *Hub) crossPreview(
 	if !shared || names == nil {
 		return nil, NewError(ClassInvalid)
 	}
-	plugin, connection, err := names(subject)
+	named := func(of access.Key) (NamedConnection, error) {
+		plugin, connection, err := names(of)
+		if err != nil {
+			return NamedConnection{Plugin: "", PluginName: "", Connection: "", ConnectionName: ""}, NewError(ClassNotFound)
+		}
+		return NamedConnection{Plugin: of.Plugin, PluginName: plugin, Connection: of.Connection, ConnectionName: connection}, nil
+	}
+	about, err := named(subject)
 	if err != nil {
-		return nil, NewError(ClassNotFound)
+		return nil, err
+	}
+	receiver, err := named(key)
+	if err != nil {
+		return nil, err
 	}
 	request.Recipe = *filled(&request.Recipe, values)
-	return &crossPreview{
-		key: subject, datasource: request.Datasource, values: values,
-		about: NamedConnection{Plugin: subject.Plugin, PluginName: plugin, Connection: subject.Connection, ConnectionName: connection},
-	}, nil
+	return &crossPreview{key: subject, about: about, receiver: receiver, datasource: request.Datasource, values: values}, nil
 }
 
 // sharedWith says whether a saved binding lets the datasource of provider be told of the subject's connection, and returns

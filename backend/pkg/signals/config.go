@@ -164,8 +164,12 @@ func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fr
 		return err
 	}
 	if target.cross != nil {
-		about := target.cross.about
-		question.Subject = &about
+		about, receiver := target.cross.about, target.cross.receiver
+		question.Subject, question.Receiver = &about, &receiver
+		// The resource's plugin is named above the details, which name it again as the provider of the resource.
+		question.Details = slices.DeleteFunc(question.Details, func(d QuestionDetail) bool {
+			return d.Kind == DetailSubject && d.Name == "provider" && d.Value.Text == about.Plugin
+		})
 	}
 	return h.confirm(target, question)
 }

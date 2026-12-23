@@ -226,7 +226,6 @@ func TestAPreviewAndADiscoveryShowWhatTheySend(t *testing.T) {
 		{Kind: hub.DetailEvaluator, Value: whole(hubtest.Alpha)},
 		{Kind: hub.DetailExpression, Value: hub.QuestionText{Text: "sum(" + strings.Repeat("é", (hub.MaxQuestionTextBytes-4)/2), Bytes: len(long)}},
 		{Kind: hub.DetailParam, Name: "window", Value: whole("5m")},
-		{Kind: hub.DetailSubject, Name: "plugin", Value: whole(hubtest.Alpha)},
 		{Kind: hub.DetailSubject, Name: "provider", Value: whole(hubtest.Alpha)},
 		{Kind: hub.DetailSubject, Name: "authority", Value: whole("authority-of-" + connection)},
 		{Kind: hub.DetailSubject, Name: "type", Value: whole("things")},
