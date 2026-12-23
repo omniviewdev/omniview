@@ -1,0 +1,123 @@
+import { GraphQueryClient } from '@omniviewdev/runtime/api';
+import type { ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
+import { recordedState } from '../../shell/settings/model/testing';
+import { openSession, SESSION_VERSION } from '../../shell/session';
+import { acme } from '../testing';
+import type { GraphSource } from './graphHost';
+import { PluginHost, type PluginHostProps } from './PluginHost';
+import type { PluginEntry } from './pluginStore';
+import { NO_ROUTE } from './route';
+
+// The linked columns of a plugin's list through the host: the page vouches for its rows with a record, the window reads the graph, and the column the person chose shows what each row is linked to, under the name its plugin gives the kind. The
+// resources here have no incarnation, as a source that gives none has.
+
+const reads = vi.hoisted(() => [] as GraphLinkedRequest[]);
+
+vi.mock('@omniviewdev/runtime/api', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  GraphQueryClient: { Catalog: vi.fn() },
+  useGraphBinding: (binding: { readonly read: string; readonly request: GraphLinkedRequest } | undefined) => {
+    if (binding?.read !== 'linked') {
+      return { data: undefined, state: { phase: 'loading' }, refresh: async () => undefined };
+    }
+
+    reads.push(binding.request);
+    return {
+      state: { phase: 'ready' }, refresh: async () => undefined,
+      data: {
+        roots: (binding.request.roots ?? []).map(() => ({ found: true, edges: [], count: { n: 1, atLeast: false }, nodes: [{ resource: { reference: { address: { id: 'gadget-1' } } } }] })),
+        coverage: { partial: false, unobserved: [] }, truncation: {},
+      },
+    };
+  },
+}));
+
+// jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 600 : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 1117 : 0;
+} });
+
+type Row = { readonly name: string };
+const ROWS: readonly Row[] = [{ name: 'alpha' }, { name: 'beta' }];
+
+const page: ListPageV1<Row> = {
+  kind: 'list',
+  resourceType: 'type:acme/res:/widgets',
+  definition: {
+    title: 'Widgets', nouns: { one: 'Widget', other: 'Widgets' }, lines: 1, getRowKey: (row) => row.name, searchText: (row) => row.name,
+    columns: [{ id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => row.name }],
+  },
+  usePage: (): ListPageViewV1<Row> => ({
+    frame: { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Widgets'], scope: [] },
+    source: { state: { kind: 'ready' }, rows: ROWS, complete: true, refreshing: false, refresh: async () => undefined },
+    record: (row) => ({
+      route: { connection: 'north', authority: 'a1' },
+      record: { reference: { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name } } },
+    }) as never,
+  }),
+};
+
+const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: page } }) }];
+const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
+
+const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+const answered = <T,>(value: T) => Object.assign(Promise.resolve(value), { cancel: () => undefined });
+const RECORDED = recordedState([]);
+const graph = {
+  reads: {
+    info: never, neighbourhood: never, linked: never, history: never, changes: never, find: never, path: never, diff: never, explain: never, dependents: never, coverage: never, catalog: never, actionRuns: never, open: never,
+  },
+  authority: { resolve: () => answered({ target: { authority: 'a1', provider: 'acme' } }) },
+  catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] }),
+  refreshLinks: never,
+  recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined },
+  offered: () => true,
+} as unknown as GraphSource;
+
+beforeEach(() => {
+  reads.length = 0;
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  vi.mocked(GraphQueryClient.Catalog).mockResolvedValue({ linkedTypes: { state: 'listed', types: [{ pluginID: 'acme', type: 'gadgets', weak: false, connection: 'north' }], truncated: false } } as never);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+it('draws the column the person chose with what each row is linked to, rows with no incarnation among them', async () => {
+  const backend = fakeBackend({ version: 1, lists: { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'linked:gadgets' }] } } });
+  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  layouts.activate();
+  backend.answer();
+  const text = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
+    rail: null, panel: { version: 1 },
+  });
+  const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
+  const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), session, graph };
+
+  render(
+    <ColumnLayoutsContext.Provider value={layouts}>
+      <PluginHost {...props} />
+    </ColumnLayoutsContext.Provider>,
+  );
+
+  expect(await screen.findByRole('columnheader', { name: 'Linked: Gadget' }, { timeout: 8000 })).toBeInTheDocument();
+  expect(await screen.findAllByText('1 · gadget-1', { selector: '*' }, { timeout: 8000 })).not.toHaveLength(0);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(reads.at(-1)).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' } }, types: ['gadgets'] });
+  expect(reads.at(-1)?.roots?.map((root) => root.address.id)).toEqual(['alpha', 'beta']);
+  layouts.dispose();
+});

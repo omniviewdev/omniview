@@ -1,137 +1,326 @@
 import { GraphQueryClient } from '@omniviewdev/runtime/api';
 import type { GraphLinked, GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useLinkedColumns } from './linkedColumns';
 import type { WindowGraph } from './graphHost';
 
-vi.mock('@omniviewdev/runtime/api', async (original) => ({ ...await original<Record<string, unknown>>(), GraphQueryClient: { Linked: vi.fn(), Catalog: vi.fn() } }));
+/** The host's side of the graph views: what is open, and what each is told. */
+const host = vi.hoisted(() => {
+  type Snapshot = { readonly data: unknown; readonly state: { readonly phase: string } };
+  const LOADING: Snapshot = { data: undefined, state: { phase: 'loading' } };
+  const listeners = new Set<() => void>();
+  const open = new Map<string, GraphLinkedRequest>();
+  const snapshots = new Map<string, Snapshot>();
+  const made = {
+    LOADING, snapshots, open,
+    /** Every read that was opened, in order. */
+    asked: [] as GraphLinkedRequest[],
+    /** While held, a read that is opened is not answered. */
+    held: false,
+    refreshed: 0,
+    answer: (_request: GraphLinkedRequest): Snapshot => LOADING,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    tell() {
+      for (const [key, request] of open) {
+        snapshots.set(key, made.answer(request));
+      }
 
-const linked = vi.mocked(GraphQueryClient.Linked);
+      listeners.forEach((listener) => {
+        listener();
+      });
+    },
+    start(key: string, request: GraphLinkedRequest) {
+      made.asked.push(request);
+      open.set(key, request);
+      if (!made.held) {
+        queueMicrotask(made.tell);
+      }
+
+      return () => {
+        open.delete(key);
+        snapshots.delete(key);
+      };
+    },
+  };
+  return made;
+});
+
+vi.mock('@omniviewdev/runtime/api', async (original) => {
+  return {
+    ...await original<Record<string, unknown>>(),
+    GraphQueryClient: { Catalog: vi.fn() },
+    useGraphBinding: (binding: { readonly read: string; readonly request: GraphLinkedRequest }) => {
+      const key = JSON.stringify(binding);
+      const snapshot = useSyncExternalStore(host.subscribe, () => host.snapshots.get(key) ?? host.LOADING);
+      // The request is the key's.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      useEffect(() => host.start(key, binding.request), [key]);
+      return {
+        data: snapshot.data, state: snapshot.state,
+        refresh: async () => {
+          host.refreshed += 1;
+        },
+      };
+    },
+  };
+});
+
 const catalog = vi.mocked(GraphQueryClient.Catalog);
 
-type Row = { readonly name: string; readonly revision: string };
+type Row = { readonly name: string };
 const ROUTE = { connection: 'east', authority: 'a1' };
+// A record names no incarnation where its source has none, as an AWS resource's does not.
 const recordOf = (row: Row) => ({
   route: ROUTE,
-  record: { reference: { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name }, incarnation: `uid-${row.name}` }, sourceRevision: row.revision },
+  record: { reference: { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name } } },
 });
-const rowsOf = (from: number, to: number, revision = '1'): readonly Row[] => Array.from({ length: to - from }, (_, i) => ({ name: `w${String(from + i)}`, revision }));
+const rowsOf = (from: number, to: number): readonly Row[] => Array.from({ length: to - from }, (_, i) => ({ name: `w${String(from + i)}` }));
+
 let weak = false;
-const graph = { getSnapshot: () => ({ weakLinks: weak }) } as unknown as WindowGraph;
+const kinds = vi.fn(async (plugin: string) => Promise.resolve({ provider: plugin, types: [{ type: 'gears', displayName: 'Gear' }, { type: 'cogs', displayName: '' }] }));
+const graph = {
+  getSnapshot: () => ({ weakLinks: weak }),
+  relationships: { catalog: kinds, weakLinks: { subscribe: () => () => undefined, getSnapshot: () => weak } },
+} as unknown as WindowGraph;
 
-/** An answer of one gear to every root; `cold` says the gears are not indexed yet. */
-const answer = (cold = false) => async (request: GraphLinkedRequest) => Promise.resolve({
-  roots: (request.roots ?? []).map(() => (cold
-    ? { found: true, nodes: [], edges: [], count: { n: 0, atLeast: true } }
-    : { found: true, nodes: [{ resource: { reference: { address: { type: 'gears', id: 'gear-1' } } } }], edges: [], count: { n: 3, atLeast: false } })),
-  coverage: { partial: cold, unobserved: [], ...(cold ? { indexing: [{ plugin: 'acme', connection: 'east', type: 'gears', state: 'cold' }] } : {}) },
-  truncation: {},
-} as unknown as GraphLinked);
+type Root = { readonly found: boolean; readonly n: number; readonly atLeast?: boolean };
 
-const reads = (implementation: (request: GraphLinkedRequest) => Promise<GraphLinked>) => {
-  // The client's promise can be cancelled; nothing here cancels one.
-  linked.mockImplementation(implementation as unknown as typeof GraphQueryClient.Linked);
-};
+/** An answer of the same to every root, a gear the first that is linked; `cold` says the gears are not indexed yet. */
+function answered(root: Root = { found: true, n: 3 }, cold = false) {
+  return (request: GraphLinkedRequest) => ({
+    state: { phase: 'ready' },
+    data: {
+      roots: (request.roots ?? []).map(() => ({
+        found: root.found, edges: [], count: { n: root.n, atLeast: root.atLeast === true },
+        nodes: root.n === 0 ? [] : [{ resource: { reference: { address: { type: request.types[0], id: `${String(request.types[0]).slice(0, -1)}-1` } } } }],
+      })),
+      coverage: { partial: cold, unobserved: [], ...(cold ? { indexing: [{ plugin: 'acme', connection: 'east', type: 'gears', state: 'cold' }] } : {}) },
+      truncation: {},
+    } as unknown as GraphLinked,
+  });
+}
 
-function Harness({ rows }: { readonly rows: readonly Row[] }) {
-  const columns = useLinkedColumns(graph, 'acme', 'east', recordOf as never, rows);
-  const [column] = columns?.columns({ order: ['linked:gears'] }) ?? [];
+type Columns = NonNullable<ReturnType<typeof useLinkedColumns<Row>>>;
+let columns: Columns | undefined;
+
+function Harness({ rows, order = ['linked:gears'], hidden }: { readonly rows: readonly Row[]; readonly order?: readonly string[]; readonly hidden?: readonly string[] }) {
+  columns = useLinkedColumns(graph, 'acme', 'east', recordOf as never, rows);
+  const drawn = columns?.columns({ order, ...(hidden === undefined ? {} : { hidden }) }).filter(({ id }) => hidden?.includes(id) !== true) ?? [];
   return (
     <>
-      <ul>{rows.map((row) => <li key={row.name} data-testid={row.name}>{column?.cell(row)}</li>)}</ul>
-      <output>{columns?.offered().map(({ id }) => id).join()}</output>
+      {columns?.follower}
+      <ul>{rows.map((row) => <li key={row.name} data-testid={row.name}>{drawn.map((column) => <span key={column.id} data-testid={`${row.name} ${column.id}`}>{column.cell(row)}</span>)}</li>)}</ul>
     </>
   );
 }
 
 const settle = async () => act(async () => {
-  await vi.dynamicImportSettled(); await new Promise<void>((done) => {
-    queueMicrotask(done); 
-  }); 
+  await vi.dynamicImportSettled();
+  for (let turn = 0; turn < 8; turn += 1) {
+    await new Promise<void>((done) => {
+      queueMicrotask(done);
+    });
+  }
 });
+
+const offer = async () => {
+  columns?.offered();
+  await settle();
+  return columns?.offered().map(({ id, header }) => `${id} ${header}`) ?? [];
+};
+
+const roots = (request: GraphLinkedRequest | undefined) => request?.roots?.map((root) => root.address.id) ?? [];
+const names = (rows: readonly Row[]) => rows.map((row) => row.name);
+const text = (row: string, type = 'gears') => screen.getByTestId(`${row} linked:${type}`).textContent;
+const reason = (row: string) => screen.getByTestId(`${row} linked:gears`).querySelector('[role="img"]')?.getAttribute('data-ov-tip');
+
+const offeredTypes = (types: ReadonlyArray<readonly [string, boolean]>, state = 'listed') =>
+  ({ linkedTypes: { state, types: types.map(([type, probable]) => ({ pluginID: 'acme', type, weak: probable, connection: 'east' })), truncated: false } } as never);
 
 beforeEach(() => {
   weak = false;
-  reads(answer());
-  catalog.mockResolvedValue({ linkedTypes: { state: 'listed', types: [{ pluginID: 'acme', type: 'gears', weak: false }, { pluginID: 'acme', type: 'cogs', weak: true }], truncated: false } } as never);
+  columns = undefined;
+  Object.assign(host, { asked: [], held: false, refreshed: 0, answer: answered() });
+  host.open.clear();
+  host.snapshots.clear();
+  catalog.mockResolvedValue(offeredTypes([['gears', false], ['cogs', true]]));
 });
 afterEach(() => {
-  cleanup(); vi.clearAllMocks(); 
+  cleanup();
+  vi.clearAllMocks();
 });
 
-it('reads a page of 50 rows with one call, and the next page with one more', async () => {
+it('reads the rows that are drawn together, rows with no incarnation among them, and then only the ones that take their place', async () => {
   const view = render(<Harness rows={rowsOf(0, 50)} />);
   await settle();
 
-  expect(linked).toHaveBeenCalledTimes(1);
-  expect(linked.mock.calls[0]?.[0]).toMatchObject({ target: { pluginID: 'acme', route: ROUTE }, types: ['gears'], links: 'strong' });
-  expect(linked.mock.calls[0]?.[0].roots).toHaveLength(50);
-  expect(screen.getByTestId('w0').textContent).toBe('3 · gear-1');
+  expect(host.asked).toHaveLength(1);
+  expect(host.asked[0]).toMatchObject({ target: { pluginID: 'acme', route: ROUTE }, types: ['gears'], links: 'strong' });
+  expect(roots(host.asked[0])).toEqual(names(rowsOf(0, 50)));
+  expect(text('w0')).toBe('3 · gear-1');
 
-  view.rerender(<Harness rows={rowsOf(0, 100)} />);
+  view.rerender(<Harness rows={rowsOf(50, 100)} />);
   await settle();
 
-  expect(linked).toHaveBeenCalledTimes(2);
-  expect(linked.mock.calls[1]?.[0].roots?.map((root) => root.address.id)).toEqual(rowsOf(50, 100).map((row) => row.name));
+  expect(host.asked).toHaveLength(2);
+  expect(roots(host.asked[1])).toEqual(names(rowsOf(50, 100)));
 });
 
-it('reads again only the row that changed', async () => {
-  const view = render(<Harness rows={rowsOf(0, 3)} />);
-  await settle();
-  view.rerender(<Harness rows={[...rowsOf(0, 2), ...rowsOf(2, 3, '2')]} />);
+it('asks at most 50 rows in one read', async () => {
+  render(<Harness rows={rowsOf(0, 120)} />);
   await settle();
 
-  expect(linked).toHaveBeenCalledTimes(2);
-  expect(linked.mock.calls[1]?.[0].roots?.map((root) => root.address.id)).toEqual(['w2']);
+  expect(host.asked.map((request) => roots(request).length)).toEqual([50, 50, 20]);
 });
 
-it('marks a link of a type that is not indexed yet, and never says none', async () => {
-  reads(answer(true));
+it('has one read of a column in flight, and asks next for the rows that are drawn by then', async () => {
+  host.held = true;
+  const view = render(<Harness rows={rowsOf(0, 10)} />);
+  await settle();
+  for (const from of [10, 20, 30]) {
+    view.rerender(<Harness rows={rowsOf(from, from + 10)} />);
+    await settle();
+  }
+
+  expect(host.asked).toHaveLength(1);
+
+  host.held = false;
+  act(() => {
+    host.tell();
+  });
+  await settle();
+
+  expect(host.asked).toHaveLength(2);
+  expect(roots(host.asked[1])).toEqual(names(rowsOf(30, 40)));
+});
+
+it('shows what the host tells next, so that no mark of indexing and no failure is the last word', async () => {
+  host.answer = answered({ found: true, n: 0, atLeast: true }, true);
+  render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+  expect(text('w0')).toBe('Indexing…');
+
+  host.answer = () => ({ data: undefined, state: { phase: 'failed' } });
+  act(() => {
+    host.tell();
+  });
+  await settle();
+  // What was read stands while a later read fails.
+  expect(text('w0')).toBe('Indexing…');
+
+  host.answer = answered();
+  act(() => {
+    host.tell();
+  });
+  await settle();
+  expect(text('w0')).toBe('3 · gear-1');
+});
+
+it('says why a count is missing: a read that failed, a row the history has not, a count not known', async () => {
+  host.answer = () => ({ data: undefined, state: { phase: 'failed' } });
+  const view = render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+  expect(reason('w0')).toBe('The read failed.');
+
+  host.answer = answered({ found: false, n: 0 });
+  view.rerender(<Harness rows={rowsOf(1, 2)} />);
+  await settle();
+  expect(reason('w1')).toBe('Not in the history.');
+
+  host.answer = answered({ found: true, n: 0, atLeast: true });
+  view.rerender(<Harness rows={rowsOf(2, 3)} />);
+  await settle();
+  expect(reason('w2')).toBe('Not known.');
+});
+
+it('reads again when the list is refreshed', async () => {
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 
-  expect(screen.getByTestId('w0').textContent).toBe('Indexing…');
+  act(() => {
+    columns?.refresh();
+  });
+  await settle();
+
+  expect(host.refreshed).toBe(1);
 });
 
-it('says that a count is not known, and never zero, where the type is not recorded', async () => {
-  reads(async (request) => Promise.resolve({
-    roots: (request.roots ?? []).map(() => ({ found: true, nodes: [], edges: [], count: { n: 0, atLeast: true } })),
-    coverage: { partial: true, unobserved: [] }, truncation: {},
-  } as unknown as GraphLinked));
+it('marks a lower bound, and clips a long name with the whole of it in the tip', async () => {
+  host.answer = answered({ found: true, n: 3, atLeast: true });
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 
-  expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Linked: gears: Not known.');
+  expect(text('w0')).toBe('3+ · gear-1');
+  const clipped = screen.getByTestId('w0 linked:gears').querySelector('[data-ov-tip]');
+  expect(clipped?.getAttribute('data-ov-tip')).toBe('3+ · gear-1');
+  expect(clipped?.hasAttribute('data-ov-clip')).toBe(true);
+});
+
+it('asks for the probable links when they are on', async () => {
+  weak = true;
+  render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+
+  expect(host.asked[0]?.links).toBe('all');
+});
+
+it('reads each column apart and none that is hidden, and keeps what one shows while another is read', async () => {
+  const both = ['linked:gears', 'linked:cogs'];
+  const view = render(<Harness rows={rowsOf(0, 1)} order={both} hidden={['linked:cogs']} />);
+  await settle();
+  expect(host.asked.map((request) => request.types)).toEqual([['gears']]);
+
+  host.held = true;
+  view.rerender(<Harness rows={rowsOf(0, 1)} order={both} />);
+  await settle();
+
+  expect(text('w0')).toBe('3 · gear-1');
+  expect(text('w0', 'cogs')).toBe('…');
+  expect(host.asked.map((request) => request.types)).toEqual([['gears'], ['cogs']]);
+});
+
+it('ends its reads with the list', async () => {
+  const view = render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+  expect(host.open.size).toBe(1);
+
+  view.unmount();
+
+  expect(host.open.size).toBe(0);
 });
 
 it.each([
-  { setting: false, offered: 'linked:gears' },
-  { setting: true, offered: 'linked:gears,linked:cogs' },
-])('offers a type that only probable links join with those on alone ($setting)', async ({ setting, offered }) => {
+  { setting: false, offered: ['linked:gears Linked: Gear'] },
+  { setting: true, offered: ['linked:gears Linked: Gear', 'linked:cogs Linked: cogs'] },
+])('offers a type by the name its plugin gives it, one that only probable links join with those on alone ($setting)', async ({ setting, offered }) => {
   weak = setting;
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 
-  expect(catalog).toHaveBeenCalledTimes(1);
+  expect(await offer()).toEqual(offered);
   expect(catalog.mock.calls[0]?.[0]).toEqual({ target: { pluginID: 'acme', route: ROUTE }, type: 'widgets' });
-  expect(screen.getByRole('status').textContent).toBe(offered);
+  // A chosen column stays under the chooser's group, so that the box that chose it keeps the focus.
+  expect(columns?.columns({ order: ['linked:gears'] })[0]).toMatchObject({ header: 'Linked: Gear', group: 'Linked' });
+  // Not one of the list's own columns, so that Reset columns takes it away, as it does the column of a key.
+  expect(columns?.columns({ order: ['linked:gears'] })[0]?.defaultHidden).toBe(true);
+  expect(kinds).toHaveBeenCalledTimes(1);
 });
 
-it('asks again when the columns are next offered, where the types were not all known', async () => {
-  catalog.mockResolvedValueOnce({ linkedTypes: { state: 'notKnownYet', types: [], truncated: false } } as never);
-  render(<Harness rows={rowsOf(0, 1)} />);
-  await settle();
-  await settle();
-
-  expect(catalog).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole('status').textContent).toBe('linked:gears');
-});
-
-it('offers none for a type nothing links to', async () => {
-  catalog.mockResolvedValue({ linkedTypes: { state: 'listed', types: [], truncated: false } } as never);
+it.each([
+  { first: 'none are listed', answer: () => Promise.resolve(offeredTypes([])) },
+  { first: 'not all are known', answer: () => Promise.resolve(offeredTypes([], 'notKnownYet')) },
+  { first: 'the read failed', answer: () => Promise.reject(new Error('down')) },
+])('asks again when the columns are next offered, where $first', async ({ answer }) => {
+  catalog.mockImplementationOnce(answer as never);
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 
-  expect(screen.getByRole('status').textContent).toBe('');
+  expect(await offer()).toEqual(['linked:gears Linked: Gear']);
 });

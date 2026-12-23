@@ -1,232 +1,359 @@
-import { MissingValue, type DataTableColumn } from '@omniviewdev/kit';
-import { GraphQueryClient } from '@omniviewdev/runtime/api';
+import { MiddleEllipsis, MissingValue, type DataTableColumn } from '@omniviewdev/kit';
+import { GraphQueryClient, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { AccessRoute, GraphLinked, ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createKindsPort } from '../../graph/kinds';
 import { LINKED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import type { WindowGraph } from './graphHost';
 
-// The cells of the linked columns of a list, and the reads behind them. The rows that are drawn together are read together: one `Linked` call for at most fifty of them, again for a row only when what was read of it changed.
+// The cells of the linked columns of a list, and the reads behind them. A cell says which row it shows while it is drawn; for each column the rows that are drawn are read together, at most fifty of them, by one view of the host's
+// (the `linked` graph binding). The host reads the view again when the links, or what it knows of them, changed, so a cell is never left at what was last read of it. One read of a column is in flight at a time, and the next one asks
+// for the rows that are drawn by then. The list's Refresh reads again.
 
 /** A row as its page vouches for it: what a read of its links is made with. */
-type LinkedSubject = {
-  readonly route: AccessRoute; readonly reference: ResourceReference;
-  /** Which state of the row this is: the source's revision of it, else its record. */
-  readonly revision: unknown;
-};
+type LinkedSubject = { readonly route: AccessRoute; readonly reference: ResourceReference };
 
-type LinkedSource = { readonly pluginID: string; readonly weak: () => boolean };
+type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean };
+/** What a cell says of its row: a count, that the history has no such row, or why nothing is known. */
+type Answer = Count | { readonly missing: string };
+type Shown = { readonly key: string; readonly subject: LinkedSubject };
+type Batch = { readonly id: string; readonly type: string; readonly route: AccessRoute; readonly rows: readonly Shown[] };
 
 const BATCH = 50;
-/** The nodes a read of several types counts each type from: with one type the answer's own count is exact. */
-const PER_ROOT = 100;
+/** The most characters of the roots that one view names: a binding of a view is bounded. */
+const BATCH_TEXT = 12_000;
 /** The rows whose answers are kept: more than a person scrolls through before the rows have changed. */
 const HELD = 2000;
 
-type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean };
-type Answer = 'failed' | 'absent' | ReadonlyMap<string, Count>;
-type Wanted = { readonly key: string; readonly subject: LinkedSubject; readonly types: readonly string[] };
+const ABSENT: Answer = { missing: 'Not in the history.' };
 
-function answerOf(answered: GraphLinked, index: number, types: readonly string[]): Answer {
-  const root = answered.roots[index];
-  if (root === undefined || !root.found) {
-    return 'absent';
+function missingBy(phase: string): Answer | undefined {
+  if (phase === 'loading' || phase === 'ready' || phase === 'idle') {
+    return undefined;
   }
 
-  // A type that is polled is known as of its last listing; the others named are not known.
-  const unknown = new Set(answered.coverage.indexing?.filter((one) => one.state !== 'indexed').map((one) => one.type));
-  return new Map(types.map((type) => {
-    const nodes = root.nodes.filter((node) => node.resource.reference.address.type === type);
-    const only = types.length === 1;
-    return [type, {
-      n: only ? root.count.n : nodes.length,
-      atLeast: root.count.atLeast || (!only && root.count.n > root.nodes.length),
-      first: nodes[0]?.resource.reference.address.id,
-      indexing: unknown.has(type),
-    }];
-  }));
+  if (phase === 'denied') {
+    return { missing: 'Not permitted.' };
+  }
+
+  return { missing: phase === 'unavailable' ? 'Not connected.' : 'The read failed.' };
 }
 
-function linkedRows(source: LinkedSource) {
-  const held = new Map<string, { readonly revision: unknown; readonly answer: Answer | undefined }>();
-  const listeners = new Set<() => void>();
-  let wanted: Wanted[] = [];
-
-  async function read(batch: readonly Wanted[]) {
-    // A batch is of one route and one set of types, which any of its rows says.
-    const [{ subject, types }] = batch as readonly [Wanted];
-    let answered: GraphLinked | undefined;
-    try {
-      answered = await GraphQueryClient.Linked({
-        target: { pluginID: source.pluginID, route: subject.route }, roots: batch.map((one) => one.subject.reference), types, perRoot: PER_ROOT, links: source.weak() ? 'all' : 'strong',
-      });
-    } catch {
-      answered = undefined;
-    }
-
-    batch.forEach((one, index) => {
-      // A row that changed while this was read is in a later read.
-      if (held.get(one.key)?.revision === one.subject.revision) {
-        held.set(one.key, { revision: one.subject.revision, answer: answered === undefined ? 'failed' : answerOf(answered, index, one.types) });
-      }
-    });
-    listeners.forEach((listener) => {
-      listener();
-    });
-  }
-
-  function flush() {
-    const groups = new Map<string, Wanted[]>();
-    for (const one of wanted) {
-      const group = JSON.stringify([one.subject.route, one.types]);
-      const members = groups.get(group);
-      if (members === undefined) {
-        groups.set(group, [one]);
-      } else {
-        members.push(one);
-      }
-    }
-
-    wanted = [];
-    for (const members of groups.values()) {
-      for (let at = 0; at < members.length; at += BATCH) {
-        void read(members.slice(at, at + BATCH));
-      }
-    }
+function countOf(answered: GraphLinked, index: number, type: string): Answer {
+  const root = answered.roots[index];
+  if (root === undefined || !root.found) {
+    return ABSENT;
   }
 
   return {
-    subscribe(listener: () => void) {
+    n: root.count.n, atLeast: root.count.atLeast, first: root.nodes[0]?.resource.reference.address.id,
+    // A type that is polled is known as of its last listing; the others named are not known yet.
+    indexing: answered.coverage.indexing?.some((one) => one.type === type && one.state !== 'indexed') === true,
+  };
+}
+
+function signal() {
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
     },
-    get: (key: string) => held.get(key)?.answer,
-    want(one: Wanted) {
-      const before = held.get(one.key);
-      if (before?.revision === one.subject.revision) {
-        return;
-      }
-
-      // The answer of the row as it was stands until the row as it is has been read.
-      held.set(one.key, { revision: one.subject.revision, answer: before?.answer });
-      if (held.size > HELD) {
-        held.delete(held.keys().next().value!);
-      }
-
-      if (wanted.length === 0) {
-        queueMicrotask(flush);
-      }
-
-      wanted.push(one);
+    tell: () => {
+      listeners.forEach((listener) => {
+        listener();
+      });
     },
   };
 }
 
-/** The types that can be columns of a list of `type`: those something can join to it, the probable ones only with probable links on. `partial` says that not every type is known yet. */
-async function offeredTypes(source: LinkedSource, route: AccessRoute, type: string): Promise<{ readonly types: readonly string[]; readonly partial: boolean }> {
-  const { linkedTypes } = await GraphQueryClient.Catalog({ target: { pluginID: source.pluginID, route }, type });
-  const weak = source.weak();
-  return { types: [...new Set(linkedTypes?.types.filter((one) => weak || !one.weak).map((one) => one.type))], partial: linkedTypes?.state === 'notKnownYet' };
+/** The rows that are drawn, by column, and what is known of each. */
+function linkedRows() {
+  const drawn = new Map<string, Map<string, { readonly subject: LinkedSubject; cells: number }>>();
+  const answers = new Map<string, Answer>();
+  const membership = signal();
+  const answered = signal();
+  let version = 0;
+  let told = false;
+
+  // The cells of one commit come and go one by one: the reads are told of them once.
+  function changed() {
+    if (!told) {
+      told = true;
+      queueMicrotask(() => {
+        told = false;
+        version += 1;
+        membership.tell();
+      });
+    }
+  }
+
+  return {
+    membership: membership.subscribe,
+    version: () => version,
+    answered: answered.subscribe,
+    get: (type: string, key: string) => answers.get(`${type}\n${key}`),
+    show(type: string, key: string, subject: LinkedSubject) {
+      let rows = drawn.get(type);
+      if (rows === undefined) {
+        rows = new Map();
+        drawn.set(type, rows);
+      }
+
+      const row = rows.get(key);
+      if (row === undefined) {
+        rows.set(key, { subject, cells: 1 });
+        changed();
+      } else {
+        row.cells += 1;
+      }
+
+      return () => {
+        const held = rows.get(key);
+        if (held !== undefined) {
+          held.cells -= 1;
+          if (held.cells === 0) {
+            rows.delete(key);
+            changed();
+          }
+        }
+      };
+    },
+    /** The reads that the rows drawn now make. */
+    batches(): readonly Batch[] {
+      const batches: Batch[] = [];
+      for (const [type, rows] of drawn) {
+        const routes = new Map<string, Shown[][]>();
+        let size = 0;
+        for (const [key, { subject }] of rows) {
+          const route = JSON.stringify(subject.route);
+          const own = routes.get(route) ?? [];
+          routes.set(route, own);
+          const text = JSON.stringify(subject.reference).length;
+          let last = own.at(-1);
+          if (last === undefined || last.length === BATCH || size + text > BATCH_TEXT) {
+            last = [];
+            own.push(last);
+            size = 0;
+          }
+
+          last.push({ key, subject });
+          size += text;
+        }
+
+        for (const [route, chunks] of routes) {
+          chunks.forEach((chunk, index) => {
+            batches.push({ id: `${type}\n${route}\n${String(index)}`, type, route: (chunk[0] as Shown).subject.route, rows: chunk });
+          });
+        }
+      }
+
+      return batches;
+    },
+    /** What the view of a batch says now: a failure says nothing of a row of which something is known already. */
+    hear(type: string, rows: readonly Shown[], data: GraphLinked | undefined, phase: string) {
+      const missing = missingBy(phase);
+      rows.forEach(({ key }, index) => {
+        const id = `${type}\n${key}`;
+        const before = answers.get(id);
+        let next: Answer | undefined;
+        if (data !== undefined && phase === 'ready') {
+          next = countOf(data, index, type);
+        } else if (missing !== undefined && (before === undefined || 'missing' in before)) {
+          next = missing;
+        }
+
+        if (next !== undefined) {
+          answers.delete(id);
+          answers.set(id, next);
+        }
+      });
+      while (answers.size > HELD) {
+        answers.delete(answers.keys().next().value!);
+      }
+
+      answered.tell();
+    },
+  };
 }
 
-type LinkedCellProps = { readonly rows: ReturnType<typeof linkedRows>; readonly subject: LinkedSubject; readonly type: string; readonly types: readonly string[]; readonly header: string };
+type Rows = ReturnType<typeof linkedRows>;
+type Refreshes = ReturnType<typeof signal>;
 
-function LinkedCell({ rows, subject, type, types, header }: LinkedCellProps) {
-  const key = JSON.stringify([subject.route, subject.reference.address, subject.reference.incarnation, types]);
-  const answer = useSyncExternalStore(rows.subscribe, () => rows.get(key));
+type ReadProps = { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly weak: boolean; readonly batch: Batch };
+
+function LinkedRead({ rows, refreshes, pluginID, weak, batch }: ReadProps) {
+  const wanted = { id: batch.rows.map(({ key }) => key).join('\n'), rows: batch.rows };
+  const [asked, setAsked] = useState(wanted);
+  const { data, state, refresh } = useGraphBinding({
+    source: 'graph', read: 'linked',
+    request: {
+      target: { pluginID, route: batch.route }, roots: asked.rows.map(({ subject }) => subject.reference), types: [batch.type], perRoot: 1,
+      links: weak ? 'all' : 'strong',
+    },
+  });
+  // One read in flight: the rows that are drawn now are asked for when the last ask is answered.
+  if (asked.id !== wanted.id && state.phase !== 'loading') {
+    setAsked(wanted);
+  }
+
   useEffect(() => {
-    rows.want({ key, subject, types });
-  }, [rows, key, subject, types]);
+    rows.hear(batch.type, asked.rows, data, state.phase);
+  }, [rows, batch.type, asked, data, state.phase]);
+  useEffect(() => refreshes.subscribe(() => {
+    void refresh();
+  }), [refreshes, refresh]);
+  return null;
+}
+
+function LinkedReads({ rows, refreshes, pluginID, window }: { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly window: WindowGraph }) {
+  const version = useSyncExternalStore(rows.membership, rows.version);
+  const { weakLinks } = window.relationships;
+  const weak = useSyncExternalStore(weakLinks.subscribe, weakLinks.getSnapshot);
+  // The batches are those of the rows drawn now, which `version` counts the changes of.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const batches = useMemo(() => rows.batches(), [rows, version]);
+  return batches.map((batch) => <LinkedRead key={batch.id} rows={rows} refreshes={refreshes} pluginID={pluginID} weak={weak} batch={batch} />);
+}
+
+function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; readonly subject: LinkedSubject; readonly type: string; readonly header: string }) {
+  const { address, incarnation } = subject.reference;
+  const key = JSON.stringify([subject.route, address, incarnation]);
+  // The key says all of the subject.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => rows.show(type, key, subject), [rows, type, key]);
+  const answer = useSyncExternalStore(rows.answered, () => rows.get(type, key));
 
   if (answer === undefined) {
     return '…';
   }
 
-  if (answer === 'failed' || answer === 'absent') {
-    return <MissingValue name={header} reason={answer === 'failed' ? 'The read failed.' : 'Not in the history.'} />;
-  }
-
-  const count = answer.get(type);
-  if (count === undefined || count.n === 0) {
+  if (!('missing' in answer) && answer.n === 0) {
     // Zero is told only where the read says that there is none: a lower bound of nothing is no count.
-    if (count?.indexing === true) {
+    if (answer.indexing) {
       return 'Indexing…';
     }
 
-    return count?.atLeast === true ? <MissingValue name={header} reason="Not known." /> : '0';
+    if (!answer.atLeast) {
+      return '0';
+    }
   }
 
-  const shown = `${String(count.n)}${count.atLeast || count.indexing ? '+' : ''}`;
-  return count.first === undefined ? shown : `${shown} · ${count.first}`;
+  if ('missing' in answer || answer.n === 0) {
+    const why = 'missing' in answer ? answer.missing : 'Not known.';
+    return <MissingValue name={header} reason={why} data-ov-tip={why} />;
+  }
+
+  const count = `${String(answer.n)}${answer.atLeast || answer.indexing ? '+' : ''}`;
+  const text = answer.first === undefined ? count : `${count} · ${answer.first}`;
+  return <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
 }
 
 function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {
   try {
     const evidence = recordOf?.(row);
-    return evidence?.record.reference.incarnation
-      ? { route: evidence.route, reference: evidence.record.reference, revision: evidence.record.sourceRevision ?? evidence.record }
-      : undefined;
+    return evidence === undefined ? undefined : { route: evidence.route, reference: evidence.record.reference };
   } catch {
     // A faulty page adapter vouches for nothing.
     return undefined;
   }
 }
 
+/** A type that can be a column, with the connection of its plugin that is asked what it calls it. */
+type Offered = { readonly type: string; readonly pluginID: string; readonly connection: string };
+
 /**
- * Makes the linked columns of a list of which `first` is a row, and tells them to `publish`: at once, and again when what they offer is known or has changed. The returned function ends it.
+ * Makes the linked columns of a list of which `first` is a row, and tells them to `publish`: at once, and again when what they offer, or what it is called, has changed. The returned function ends it.
  */
 export function followLinked<TRow>(
   window: WindowGraph, pluginID: string, recordOf: NonNullable<ListPageViewV1<TRow>['record']>, first: TRow, publish: (columns: LinkedColumns<TRow>) => void,
 ): () => void {
-  const source: LinkedSource = { pluginID, weak: () => window.getSnapshot().weakLinks };
-  const rows = linkedRows(source);
+  const rows = linkedRows();
+  const refreshes = signal();
   const listed = subjectOf(recordOf, first);
+  const catalogOf = createKindsPort({ catalog: window.relationships.catalog });
+  const names = new Map<string, ReadonlyMap<string, string>>();
+  const naming = new Set<string>();
+  let offered: readonly Offered[] = [];
+  let asking = false;
   let live = true;
-  let offered: readonly string[] = [];
-  // Whether the last answer was short of some types: it is asked for again once it has been offered.
-  let partial = false;
 
-  function column(type: string, types: readonly string[]): DataTableColumn<TRow> {
-    const header = `Linked: ${type}`;
+  const catalogKey = (one: Offered) => JSON.stringify([one.pluginID, one.connection]);
+  const headerOf = (type: string) => {
+    const one = offered.find((each) => each.type === type);
+    return `Linked: ${(one === undefined ? undefined : names.get(catalogKey(one))?.get(type)) ?? type}`;
+  };
+
+  // What the types are called, asked of each plugin once: a failure is asked again with the next offer.
+  function name() {
+    for (const one of offered) {
+      const key = catalogKey(one);
+      if (!names.has(key) && !naming.has(key)) {
+        naming.add(key);
+        void catalogOf(one.pluginID, one.connection).then((kinds) => {
+          names.set(key, kinds.names);
+          naming.delete(key);
+          if (live) {
+            tell();
+          }
+        }, () => {
+          naming.delete(key);
+        });
+      }
+    }
+  }
+
+  function ask() {
+    if (listed === undefined || asking) {
+      return;
+    }
+
+    asking = true;
+    void GraphQueryClient.Catalog({ target: { pluginID, route: listed.route }, type: listed.reference.address.type }).then(({ linkedTypes }) => {
+      asking = false;
+      const weak = window.getSnapshot().weakLinks;
+      const types = new Map((linkedTypes?.types ?? []).filter((one) => weak || !one.weak).map((one) => [one.type, { type: one.type, pluginID: one.pluginID, connection: one.connection }]));
+      const next = [...types.values()];
+      // Told only when it differs: what is offered is asked for while it is drawn.
+      if (live && JSON.stringify(next) !== JSON.stringify(offered)) {
+        offered = next;
+        tell();
+      }
+
+      name();
+    }, () => {
+      asking = false;
+    });
+  }
+
+  function column(type: string): DataTableColumn<TRow> & { readonly group: string } {
+    const header = headerOf(type);
     return {
-      id: `${LINKED_COLUMN}${type}`, header, fit: 'fixed', width: 200,
+      id: `${LINKED_COLUMN}${type}`, header, group: 'Linked', defaultHidden: true, fit: 'fixed', width: 200,
       cell: (row) => {
         const subject = subjectOf(recordOf, row);
-        return subject === undefined ? null : <LinkedCell rows={rows} subject={subject} type={type} types={types} header={header} />;
+        return subject === undefined ? null : <LinkedCell rows={rows} subject={subject} type={type} header={header} />;
       },
     };
   }
 
-  function ask() {
-    if (listed === undefined) {
-      return;
-    }
-
-    void offeredTypes(source, listed.route, listed.reference.address.type).then((answer) => {
-      if (live) {
-        offered = answer.types;
-        partial = answer.partial;
-        tell();
-      }
-    }, () => undefined);
-  }
+  const follower = <LinkedReads rows={rows} refreshes={refreshes} pluginID={pluginID} window={window} />;
 
   function tell() {
     publish({
-      columns: (layout) => {
-        const named = layout?.order?.filter((id) => id.startsWith(LINKED_COLUMN)) ?? [];
-        const drawn = named.filter((id) => layout?.hidden?.includes(id) !== true).map((id) => id.slice(LINKED_COLUMN.length));
-        return named.map((id) => column(id.slice(LINKED_COLUMN.length), drawn));
-      },
+      follower,
+      columns: (layout) => layout?.order?.filter((id) => id.startsWith(LINKED_COLUMN)).map((id) => column(id.slice(LINKED_COLUMN.length))) ?? [],
       offered: () => {
-        if (partial) {
-          partial = false;
-          ask();
-        }
-
-        return offered.map((type) => ({ id: `${LINKED_COLUMN}${type}`, header: `Linked: ${type}`, group: 'Linked' }));
+        // What can link to the type may have changed since it was asked: a connection that opened, a catalog that was read.
+        ask();
+        return offered.map(({ type }) => ({ id: `${LINKED_COLUMN}${type}`, header: headerOf(type), group: 'Linked' }));
+      },
+      refresh: () => {
+        refreshes.tell();
+        ask();
       },
     });
   }

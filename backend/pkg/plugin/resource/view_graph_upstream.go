@@ -942,7 +942,11 @@ func (u *graphUpstream) readOnce(read graphRead) (graphAnswer, error) {
 	targets := u.targets
 	// The second target of a read about two resources is admitted as the first is. The service takes a list of further ends, and owns the slice it is given: a copy of the one.
 	var ends []graphquery.Target
-	if len(targets) > 1 {
+	linked, rooted := read.(linkedRead)
+	switch {
+	case rooted:
+		ends = linked.ends()
+	case len(targets) > 1:
 		ends = []graphquery.Target{targets[1]}
 	}
 	var answer graphAnswer
@@ -951,8 +955,12 @@ func (u *graphUpstream) readOnce(read graphRead) (graphAnswer, error) {
 		if u.detail == graphquery.DetailFull && q.ownWindow(ctx) {
 			detail = graphquery.DetailFull
 		}
+		asked := read
+		if rooted {
+			asked = linked.without(ends)
+		}
 		var err error
-		answer, err = read.read(ctx, q, principalOf(ctx), detail)
+		answer, err = asked.read(ctx, q, principalOf(ctx), detail)
 		return err
 	})
 	if err != nil {

@@ -3203,6 +3203,11 @@ export class LinkedType {
      */
     "weak": boolean;
 
+    /**
+     * Connection is one the caller reads whose types declare the type, the first by name: where the plugin is asked what it calls the type.
+     */
+    "connection": string;
+
     /** Creates a new LinkedType instance. */
     constructor($$source: Partial<LinkedType> = {}) {
         if (!("pluginID" in $$source)) {
@@ -3213,6 +3218,9 @@ export class LinkedType {
         }
         if (!("weak" in $$source)) {
             this["weak"] = false;
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
         }
 
         Object.assign(this, $$source);

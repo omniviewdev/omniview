@@ -395,24 +395,55 @@ describe('ListPage: while the choices cannot be kept', () => {
 });
 
 describe('ListPage: the linked columns a list is given', () => {
+  let refreshed = 0;
   const linked: LinkedColumns<Item> = {
-    columns: (layout) => (layout?.order?.filter((id) => id.startsWith('linked:')) ?? []).map((id) => ({ id, header: id, fit: 'fixed', width: 100, cell: (row) => `3 · of ${row.name}` })),
-    offered: () => [{ id: 'linked:gears', header: 'Linked: gears', group: 'Linked' }],
+    columns: (layout) => (layout?.order?.filter((id) => id.startsWith('linked:')) ?? []).map((id) => ({ id, header: id, group: 'Linked', fit: 'fixed' as const, width: 100, cell: (row: Item) => `3 · of ${row.name}` })),
+    offered: () => [{ id: 'linked:gears', header: 'linked:gears', group: 'Linked' }],
+    follower: <output data-testid="follower" />,
+    refresh: () => {
+      refreshed += 1;
+    },
   };
   const linkedPage = (binding: ColumnLayoutBinding) => <ListPage definition={legacyDefinition} source={source()} columnLayout={binding} linked={linked} />;
+  const choose = () => {
+    open();
+    const chosen = box('linked:gears');
+    chosen.focus();
+    act(() => {
+      fireEvent.click(chosen);
+    });
+  };
 
-  it('offers one in the chooser, and draws it before the commands column once it is chosen', () => {
+  it('offers one in the chooser, and draws it before the commands column once it is chosen, with what keeps it current', () => {
     const { binding } = layoutOf();
     render(linkedPage(binding));
     expect(headers()).not.toContain('linked:gears');
+    expect(screen.getAllByTestId('follower')).toHaveLength(1);
 
-    open();
-    act(() => {
-      fireEvent.click(box('Linked: gears'));
-    });
+    choose();
 
     expect(headers()).toEqual(['Name', 'State', 'linked:gears', 'Actions']);
     expect(screen.getAllByText('3 · of alpha')).toHaveLength(1);
     expect(within(dialog()).getAllByRole('checkbox', { name: /linked/i })).toHaveLength(1);
+  });
+
+  it('leaves the keyboard focus on the column that was chosen', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+
+    choose();
+
+    expect(document.activeElement).toBe(box('linked:gears'));
+  });
+
+  it('reads the linked columns again when the list is refreshed', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    });
+
+    expect(refreshed).toBe(1);
   });
 });

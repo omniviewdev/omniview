@@ -605,8 +605,13 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   // The sort the person chose stays in the page's state and memory while its column is hidden, and is in force again when the column is shown: only a column that is drawn can be the one the rows are sorted by.
   const sort = sortInForce(resolveColumns(fields.columns, layout), chosenSort, definition.defaultSort);
+  // The list's Refresh reads the linked columns again with the rows.
+  const refresh = useMemo(() => (linked === undefined ? source.refresh : async () => {
+    linked.refresh();
+    await source.refresh();
+  }), [linked, source.refresh]);
   const feedback = useRefreshFeedback({
-    title: definition.title, refresh: source.refresh,
+    title: definition.title, refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
     failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended' || asks,
     scope: refreshAvailability === 'denied' ? null : scope,
@@ -678,6 +683,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
     <ColumnsSeatContext.Provider value={seat}>
       <div className={styles.page} ref={page} onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
         {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter)}
+        {linked?.follower}
         {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
         <span className={styles.live} role="status">
           {showFeedback && feedback.announcement !== '' ? feedback.announcement : staleSaid}
