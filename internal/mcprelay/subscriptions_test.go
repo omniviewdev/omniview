@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 

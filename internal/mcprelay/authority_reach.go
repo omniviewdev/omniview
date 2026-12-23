@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 

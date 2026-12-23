@@ -39,7 +39,9 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 		{"enable graph reads", func() error { return s.SetGraphReads(ctx, true) }},
 		{"open connection default", func() error { return s.SetBlockConnectionsByDefault(ctx, false) }},
 		{"enable plugin", func() error { return s.SetPluginEnabled(ctx, scope.PluginID, true) }},
-		{"allow connection", func() error { return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessAllowed) }},
+		{"allow connection", func() error {
+			return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, actions.AccessAllowed)
+		}},
 		{"remove explicit block under blocking default", func() error {
 			return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, actions.AccessInherit)
 		}},

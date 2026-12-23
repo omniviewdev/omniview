@@ -73,10 +73,10 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 	out := make([]ToolInfo, 0, len(resourceGroups()))
 	for _, group := range resourceGroups() {
 		properties := map[string]any{
-			connectionIDArg:   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1},
-			groupOperationArg: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString},
-			"resource_type":   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1, actions.SchemaKeyDescription: "Exact resource type from the " + pluginID + " resource catalog."},
-			"arguments":       map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyDescription: "Arguments for the selected live resource tool, excluding connection_id."},
+			actions.MCPConnectionID: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1},
+			groupOperationArg:       map[string]any{actions.SchemaKeyType: actions.SchemaTypeString},
+			"resource_type":         map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1, actions.SchemaKeyDescription: "Exact resource type from the " + pluginID + " resource catalog."},
+			"arguments":             map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyDescription: "Arguments for the selected live resource tool, excluding connection_id."},
 		}
 		var alternatives []any
 		readOnly := true

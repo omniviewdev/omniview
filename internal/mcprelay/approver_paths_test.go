@@ -229,7 +229,9 @@ func openSettingsRig(t *testing.T, person *relayApprover) relayRig {
 	details := map[string]string{settingsScopeKey: Scope{}.String(), settingsBeforeKey: string(actions.PresetReadOnly), settingsAfterKey: string(actions.PresetAll)}
 	arguments, err := json.Marshal(details)
 	require.NoError(t, err)
-	run := func(ctx context.Context) string { return relayOutcome(service.ApplyPreset(ctx, Scope{}, PresetAll)) }
+	run := func(ctx context.Context) string {
+		return relayOutcome(service.ApplyPreset(ctx, Scope{}, actions.PresetAll))
+	}
 	return relayRig{
 		ask:     func() <-chan string { return goRelayOutcome(func() string { return run(window) }) },
 		end:     closeWindow,
