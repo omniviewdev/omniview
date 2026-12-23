@@ -39,8 +39,9 @@ const codeFence = (code: string, language = 'ts') => `\`\`\`${language}\n${code.
 const read = (path: string) => ts.createSourceFile(path, readKit(path), ts.ScriptTarget.Latest, true);
 const names = (values: readonly string[]) => values.map((value) => `\`${value}\``).join(', ');
 
-function assertCleanKit() {
-  const changed = git('diff', '--name-only', 'HEAD', '--', '../kit');
+/** The paths of the Kit that must be as committed. The package's text is written when the publish has stamped its version, so there its manifest is not one of them. */
+function assertCleanKit(...except: readonly string[]) {
+  const changed = git('diff', '--name-only', 'HEAD', '--', '../kit', ...except.map((path) => `:(exclude)../kit/${path}`));
   const untracked = git('ls-files', '--others', '--exclude-standard', '--', '../kit');
   if (changed || untracked) {
     const details = [changed, untracked].filter(Boolean).join('\n');
@@ -283,8 +284,22 @@ function typecheck(bundles: ReadonlyMap<string, SourceFile[]>) {
   }
 }
 
-function generate(check: boolean) {
-  assertCleanKit();
+/** Writes the text for agents into the Kit package, where `llms.txt` and everything it links to is packed with it. */
+function writePackage(files: ReadonlyMap<string, string>, index: string) {
+  const text = join(kit, 'llms');
+  rmSync(text, { recursive: true, force: true });
+  for (const [path, content] of files) {
+    const target = join(text, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  writeFileSync(join(kit, 'llms.txt'), index);
+  console.log(`Wrote llms.txt and ${files.size} files under llms/ into the Kit package at ${revision.slice(0, 12)}.`);
+}
+
+function generate(mode: 'site' | 'check' | 'package') {
+  const check = mode === 'check';
+  assertCleanKit(...(mode === 'package' ? ['package.json'] : []));
   const report = readKit('api/kit.api.md');
   const api = apiDeclarations(report);
   const files = new Map<string, string>();
@@ -401,6 +416,23 @@ function generate(check: boolean) {
     files.set(page(part), `${lines.join('\n\n')}\n`);
   }
 
+  const components = resolved.sections.flatMap(({ categories }) => categories).flatMap(({ label, parts: members }) => {
+    const listed = members.filter(({ hidden }) => hidden !== 'all');
+    return listed.length ? [{ label, parts: listed }] : [];
+  });
+  const index = (prefix: string) => `# Omniview Kit\n\n> Public components, styling and typed examples for @omniviewdev/kit.\n\n${pinned}\n\n## Reference\n\n- [Styling guide](${prefix}styling.md): stylesheet, theme provider and cascade.\n- [Token index](${prefix}tokens.md): CSS custom property names.\n- [Machine-readable tokens](${prefix}tokens.json): token names, groups and values by theme and density.\n- [Public API report](${prefix}api.md): exact exported declarations.\n- [Machine-readable example catalog](${prefix}catalog.json): component groups and copyable source bundles.\n\n${components.map(({ label, parts: members }) => `## ${label}\n\n${members.map(({ part }) => `- [${part}](${prefix}${page(part)})`).join('\n')}`).join('\n\n')}\n`;
+  const tokenFiles = tokenArtifacts(tokensFile);
+  files.set('styling.md', stylingGuide());
+  files.set('tokens.md', tokenFiles.markdown);
+  files.set('tokens.json', tokenFiles.json);
+  files.set('api.md', report);
+  files.set('catalog.json', catalogue());
+  // The package ships the pages an agent reads and nothing of the site: its index, its data and the type check of its examples stay with the site.
+  if (mode === 'package') {
+    writePackage(files, index('llms/'));
+    return;
+  }
+
   typecheck(snippets);
   const listed = parts.filter((part) => placement.get(part)!.hidden !== 'all');
   const apiExports = searchExports(api, new Map<string, { part?: string; owner: string }>([
@@ -446,19 +478,7 @@ function generate(check: boolean) {
     synonyms,
     iconTags,
   });
-  const components = resolved.sections.flatMap(({ categories }) => categories).flatMap(({ label, parts: members }) => {
-    const listed = members.filter(({ hidden }) => hidden !== 'all');
-    return listed.length ? [{ label, parts: listed }] : [];
-  });
-  const index = (prefix: string) => `# Omniview Kit\n\n> Public components, styling and typed examples for @omniviewdev/kit.\n\n${pinned}\n\n## Reference\n\n- [Styling guide](${prefix}styling.md): stylesheet, theme provider and cascade.\n- [Token index](${prefix}tokens.md): CSS custom property names.\n- [Machine-readable tokens](${prefix}tokens.json): token names, groups and values by theme and density.\n- [Public API report](${prefix}api.md): exact exported declarations.\n- [Machine-readable example catalog](${prefix}catalog.json): component groups and copyable source bundles.\n\n${components.map(({ label, parts: members }) => `## ${label}\n\n${members.map(({ part }) => `- [${part}](${prefix}${page(part)})`).join('\n')}`).join('\n\n')}\n`;
-  const tokenFiles = tokenArtifacts(tokensFile);
   files.set('llms.txt', index(''));
-  files.set('styling.md', stylingGuide());
-  files.set('tokens.md', tokenFiles.markdown);
-  files.set('tokens.json', tokenFiles.json);
-  files.set('api.md', report);
-
-  files.set('catalog.json', catalogue());
   const outputs = [...files].map(([path, text]): [string, string] => [`${revisionPath}/${path}`, text]);
   outputs.push(['llms.txt', index(`${revisionPath}/`)]);
   outputs.push([`search/${revision}/core.json`, shards.core], [`search/${revision}/api.json`, shards.api]);
@@ -534,8 +554,8 @@ function generate(check: boolean) {
 }
 
 const args = process.argv.slice(2);
-if (args.length > 1 || (args.length === 1 && args[0] !== '--check' && args[0] !== '--explain-nav')) {
-  throw new Error('Usage: node scripts/generate.ts [--check | --explain-nav]');
+if (args.length > 1 || (args.length === 1 && args[0] !== '--check' && args[0] !== '--package' && args[0] !== '--explain-nav')) {
+  throw new Error('Usage: node scripts/generate.ts [--check | --package | --explain-nav]');
 }
 if (args[0] === '--explain-nav') explainNav();
-else generate(args[0] === '--check');
+else generate(args[0] === '--check' ? 'check' : args[0] === '--package' ? 'package' : 'site');
