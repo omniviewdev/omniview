@@ -123,6 +123,18 @@ func (s *Service) OwnedActionRetryRoot(owner, id string) string {
 	return record.NativeAction.RetryRootID
 }
 
+// OwnedActionAttempt returns whether id, an action attempt of owner, was started with an origin (by a finding, as its fix or the
+// rollback of one), and then whether it is such an attempt at all.
+func (s *Service) OwnedActionAttempt(owner, id string) (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.state.Records[id]
+	if !ok || record.Owner != owner || record.NativeAction == nil {
+		return false, false
+	}
+	return record.Origin != nil, true
+}
+
 func retryableOutcome(state string) bool {
 	return state == stateFailed || state == stateDenied || state == stateCancelled
 }
@@ -133,7 +145,8 @@ func retryEligible(v storedRecord) bool {
 		return false
 	}
 	m := v.NativeAction
-	return m != nil && m.Attempt > 0 && m.Attempt < math.MaxUint32 && !m.Superseded &&
+	// A run with an origin is bound to what was approved for its finding; repeating its request would drop that.
+	return m != nil && m.Attempt > 0 && m.Attempt < math.MaxUint32 && !m.Superseded && v.Origin == nil &&
 		v.Actor != nil && v.Actor.Kind == actorYou && v.Record.Action != nil &&
 		v.Record.Task != nil && retryableOutcome(v.Record.Task.State) && v.Record.FinishedAt != ""
 }
