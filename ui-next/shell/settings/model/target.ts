@@ -7,6 +7,9 @@ export const pluginTarget = (id: string): string => `/settings?section=plugins&p
 /** The target that names the Resource history page of Settings, which the host's own notices and pages that explain recording send a person to. */
 export const HISTORY_SETTINGS_TARGET = '/settings?category=graphHistory';
 
+/** The Agent access page, which the notice of refused connections opens. */
+export const AGENT_ACCESS_SETTINGS_TARGET = '/settings?category=agentAccess';
+
 /** The Keyboard page: the settings category `keymap`. A request for it opens in the workspace's Settings sheet, because only there are the plugins' suggested shortcuts (the live action catalogue); the window lists the same page without them. */
 export const KEYMAP_PAGE_ID = 'keymap';
 export const KEYMAP_SETTINGS_TARGET = `/settings?category=${KEYMAP_PAGE_ID}`;

@@ -64,6 +64,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   621255054: '_report_binding.Cancel',
   636960759: 'PluginManager.GetBuiltinRegistryReleaseHistory',
   637134283: 'PluginManager.ListPluginMetas',
+  646068739: '_mcprelay_servicewrapper.LiftInheritedNone',
   646846066: '_plugin_credentialservice.ReplaceCredentialMaterial',
   649742055: '_exec_servicewrapper.DismissChannelTerminal',
   667185867: 'DataClient.GetSnapshot',

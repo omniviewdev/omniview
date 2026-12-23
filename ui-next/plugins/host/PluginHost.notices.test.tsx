@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
+import { agentRow } from '../../shell/settings/model/testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import type { HostRoute } from './route';
@@ -59,6 +60,15 @@ function mount(over: Partial<PluginHostProps> = {}) {
 
 const layer = (): HTMLElement => document.querySelector<HTMLElement>('[data-notices-part="layer"]')!;
 const toasts = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-notices-part="toast"]')];
+
+describe('saved rules that refuse agents', () => {
+  it('are told by the window when it starts, from the policy it is given', async () => {
+    const refused = agentRow({ effectiveAccess: false, inheritedFrom: ['east-context'], inheritedBlockedBy: ['east-context'] });
+    mount({ agentAccess: { list: async () => [refused], onChanged: () => () => undefined } });
+
+    expect(await screen.findByText('Agents are blocked from 1 connection')).toBeInTheDocument();
+  });
+});
 
 describe('a command of a page that fails', () => {
   it('is a failure toast of that plugin: the class\'s title and the plugin\'s one sentence, an alert, with a Retry (E0-1)', async () => {

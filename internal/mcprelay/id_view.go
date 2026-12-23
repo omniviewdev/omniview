@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -104,8 +105,9 @@ func (c *Config) anyInherited(scope Scope, match func(ConnectionPolicy) bool) bo
 	if scope.OwnerID != "" {
 		return false
 	}
+	own := c.Connections[scope.PluginID][scope.ConnectionID]
 	for id, row := range c.Connections[scope.PluginID] {
-		if c.ids.standsFor(scope.PluginID, id, scope.ConnectionID) && match(row) {
+		if c.ids.standsFor(scope.PluginID, id, scope.ConnectionID) && match(own.answeredFor(id, row)) {
 			return true
 		}
 	}
@@ -217,7 +219,7 @@ func (c *Config) closedUnder(scope Scope, put func(Scope, ConnectionPolicy)) {
 func (c *Config) closedByInheritance(scope Scope) (ConnectionPolicy, bool) {
 	own, changed := c.connectionRow(scope), false
 	for _, old := range c.ids[scope.PluginID][scope.ConnectionID].former {
-		row := c.Connections[scope.PluginID][old]
+		row := own.answeredFor(old, c.Connections[scope.PluginID][old])
 		later := own.Access == actions.AccessAllowed && !slices.Contains(own.AllowedOver, old)
 		if row.Access == actions.AccessBlocked && (own.Access == actions.AccessInherit || later) {
 			own.block(old)
@@ -281,6 +283,8 @@ func (r *Relay) takeView(ids idView) {
 		}
 	}
 	altered := len(rows) > 0 || r.cfg.viewAlters(ids)
+	// The windows list connections and say which ids each claims: they read again when either changed, answers or not.
+	news := altered || !r.cfg.ids.same(ids)
 	r.cfg = next
 	if altered {
 		r.authority.narrow(next)
@@ -294,9 +298,18 @@ func (r *Relay) takeView(ids idView) {
 			r.log.Warnw(context.Background(), "mcp relay: could not save the rules kept for connections", "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}
-	if altered {
+	if news {
 		r.emit(EventConfigChanged, "")
 	}
+}
+
+// same says that both views hold the same connections, with the same claims.
+func (v idView) same(other idView) bool {
+	return maps.EqualFunc(v, other, func(a, b map[string]listedID) bool {
+		return maps.EqualFunc(a, b, func(x, y listedID) bool {
+			return x.stated == y.stated && x.added == y.added && slices.Equal(x.former, y.former) && maps.Equal(x.others, y.others)
+		})
+	})
 }
 
 // relist takes a view that alters no answer (Relay.takeView).

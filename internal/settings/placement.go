@@ -118,6 +118,8 @@ const (
 	orderExtensions
 	orderTelemetry
 	orderDeveloper
+	// The Agent access page stands between Extensions and Privacy, without moving either.
+	orderAgentAccess = orderExtensions + 5
 )
 
 // Values the page declarations share.
