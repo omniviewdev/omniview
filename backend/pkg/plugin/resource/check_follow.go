@@ -228,7 +228,7 @@ func (f *checkFollower) lost(reason CheckCoverageReason) {
 	var rows map[string]checkRow
 	f.say(func() {
 		rows = f.rows
-		f.rows, f.keys, f.part, f.reason = nil, nil, false, reason
+		f.rows, f.keys, f.reason = nil, nil, reason
 	})
 	if rows != nil {
 		f.writer.reset()

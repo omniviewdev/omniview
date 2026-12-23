@@ -319,7 +319,7 @@ func (w *checkWriter) reset() {
 }
 
 func clearPopulation(p *checkPopulation) bool {
-	p.rows, p.byKey, p.unordered, p.part = nil, nil, false, false
+	p.rows, p.byKey, p.unordered = nil, nil, false
 	return true
 }
 
@@ -364,6 +364,15 @@ func (f *checkFeed) lookup(connection checks.Connection, typ, key string) (check
 // Subjects lends batches without copying the population. An unavailable source
 // is not a successful empty pass: only a complete empty listing is one.
 func (f *checkFeed) Subjects(ctx context.Context, connection checks.Connection, typ string, visit func([]checks.Subject) bool) error {
+	return f.lend(ctx, connection, typ, false, visit)
+}
+
+// PartSubjects implements checks.PartInputs.
+func (f *checkFeed) PartSubjects(ctx context.Context, connection checks.Connection, typ string, visit func([]checks.Subject) bool) error {
+	return f.lend(ctx, connection, typ, true, visit)
+}
+
+func (f *checkFeed) lend(ctx context.Context, connection checks.Connection, typ string, parts bool, visit func([]checks.Subject) bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -374,8 +383,11 @@ func (f *checkFeed) Subjects(ctx context.Context, connection checks.Connection, 
 	p.pass.Lock()
 	defer p.pass.Unlock()
 	rows, listed := p.ordered()
-	if !listed || p.part {
+	if !listed {
 		return errGraphCheckUnlisted
+	}
+	if p.part && !parts {
+		return checks.ErrPartial
 	}
 	for batch := range slices.Chunk(rows, graphCheckBatch) {
 		if err := ctx.Err(); err != nil {

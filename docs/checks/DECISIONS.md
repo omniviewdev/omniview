@@ -276,7 +276,7 @@ The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decid
 | C3-5 | A type with no source of updates is not checked | A one-time list cannot be confirmed or resolved later |
 | C3-6 | A wildcard never reads a sensitive type **(overrule)** | A background read of secrets should be asked for by name |
 | C3-7 | Checks have no session limit of their own: a `*` check opens one session for each type it matches **(overrule)** | Background reads have an allowance of their own, so they take nothing from windows. PR 4 dropped the limit of 32 and the order of types |
-| C3-8 | A partial listing is judged for what it names, and nothing resolves because it is not named: such a finding is stale until a whole list. A check that turns on judges a partly listed type at its next change, and its clock does not run there **(overrule)** | A credential that lists part of a type proves what it lists and nothing of the rest |
+| C3-8 | A partial listing is judged for what it names, and nothing resolves because it is not named: such a finding is stale until a whole list. A member that the source says was removed resolves as ever **(overrule)** | A credential that lists part of a type proves what it lists and nothing of the rest |
 | C3-9 | Sensitive values are replaced before evaluation, not filtered after | Evidence cannot be traced to the field it came from |
 | C3-10 | No full schema, no body | Without it the host cannot know what is sensitive |
 | C3-11 | A clock steps at most once a minute **(overrule)** | A 1 s clock on 50,000 objects never rests. A floor slows a check and refuses nothing |

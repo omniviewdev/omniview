@@ -68,12 +68,12 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 		return pass, nil
 	}
 	f.mu.Lock()
-	held := f.rows
+	held, heldPart := f.rows, f.part
 	f.mu.Unlock()
 	pass.rows = make(map[string]checkRow)
 	var err error
-	// A part is told whole each time: a member that it does not name is not a member that left.
-	delta := held != nil && since.epoch != "" && !pass.part
+	// What changed is read, except where the type went from a part to the whole or back: that is a new list.
+	delta := held != nil && since.epoch != "" && heldPart == pass.part
 	if delta {
 		err = f.stageChanges(ctx, snapshot, since, coverage.attempt, held, &pass)
 	}
@@ -106,10 +106,7 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 	case err != nil:
 		return pass, err
 	}
-	pass.attempt = coverage.attempt
-	if !pass.part {
-		pass.complete, pass.watermark = true, snapshot.revision()
-	}
+	pass.attempt, pass.watermark, pass.complete = coverage.attempt, snapshot.revision(), !pass.part
 	return pass, nil
 }
 
@@ -132,7 +129,7 @@ func (f *checkFollower) stageChanges(ctx context.Context, snapshot *sourceReadSn
 		case sourceReadRemoved, sourceReadRetired:
 			pass.removed = append(pass.removed, change.addressKey)
 		case sourceReadStaled:
-			return errCheckNotWhole
+			return pass.untold()
 		}
 		return nil
 	})
@@ -151,7 +148,7 @@ func (f *checkFollower) stageChanges(ctx context.Context, snapshot *sourceReadSn
 		member.member.release()
 		switch {
 		case !told:
-			return errCheckNotWhole
+			return pass.untold()
 		case present:
 			pass.rows[address] = row
 		default:
@@ -159,6 +156,15 @@ func (f *checkFollower) stageChanges(ctx context.Context, snapshot *sourceReadSn
 		}
 	}
 	return nil
+}
+
+// untold is what a member that changes cannot tell makes of a read of changes. A part no longer names it, so the part is
+// read again whole; a whole list cannot be told.
+func (p *checkPass) untold() error {
+	if p.part {
+		return errSourceReadResetRequired
+	}
+	return errCheckNotWhole
 }
 
 // row is the published form of a member. It answers the row, whether the member is there (one that was removed is not),
@@ -288,15 +294,16 @@ func (f *checkFollower) publish(pass checkPass) {
 	first := f.rows == nil || f.part && !pass.part
 	newPart := pass.part && (f.rows == nil || !f.part)
 	changed, replaced, gone := f.difference(pass)
+	// A part that is read again whole without a member it named says so only by being told whole. What the source says
+	// was removed is told as removed, under a part too.
+	newPart = newPart || pass.part && pass.whole && len(gone) != 0
 	// Asked before the publication, which judges the new versions: afterwards nothing says what had a badge.
 	badged := f.badged(replaced)
 	removed, dropped := f.record(pass, gone)
 	switch {
-	case pass.part:
-		if newPart || len(changed) != 0 || len(gone) != 0 {
-			f.writer.partial(subjectsOf(pass.rows))
-		}
-	case first:
+	case newPart:
+		f.writer.partial(subjectsOf(pass.rows))
+	case first && !pass.part:
 		f.writer.snapshot(subjectsOf(pass.rows))
 	default:
 		f.writer.remove(removed)

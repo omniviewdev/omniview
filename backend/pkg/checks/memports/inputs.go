@@ -174,13 +174,22 @@ func matches(patterns []string, typ string) bool {
 
 // Subjects implements checks.Inputs.
 func (in *Inputs) Subjects(_ context.Context, connection checks.Connection, typ string, visit func(batch []checks.Subject) bool) error {
+	return in.visit(connection, typ, false, visit)
+}
+
+// PartSubjects implements checks.PartInputs.
+func (in *Inputs) PartSubjects(_ context.Context, connection checks.Connection, typ string, visit func(batch []checks.Subject) bool) error {
+	return in.visit(connection, typ, true, visit)
+}
+
+func (in *Inputs) visit(connection checks.Connection, typ string, parts bool, visit func(batch []checks.Subject) bool) error {
 	in.mu.Lock()
 	pop := in.populations[populationKey{connection: connection.ID, typ: typ}]
 	var objects []*stored
 	if pop != nil {
-		if pop.partial {
+		if pop.partial && !parts {
 			in.mu.Unlock()
-			return fmt.Errorf("%s is listed only in part", typ)
+			return fmt.Errorf("%s: %w", typ, checks.ErrPartial)
 		}
 		objects = in.all(pop)
 	}

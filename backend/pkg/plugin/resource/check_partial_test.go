@@ -1,12 +1,15 @@
 package resource
 
 import (
+	"maps"
 	"testing"
 	"testing/synctest"
 
-	"github.com/omniviewdev/omniview/backend/pkg/checks"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // relist has the source of a type lose its place and list it again, over the stream the host opens for that: the named
@@ -71,11 +74,79 @@ func TestAChangeUnderAPartIsJudgedAndALeaveResolvesNothing(t *testing.T) {
 		rig.judge()
 		require.Equal(t, map[string]string{"one": "badge", "two": "badge"}, rig.standing("pods"))
 
+		// A member that the source says was removed is gone, under a part too: replaced members leave nothing behind.
 		gone := sourceTestRecord(open.request.Target, "one", "uid-1").Reference
 		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &gone}}}})
 		rig.judge()
 
-		require.Equal(t, map[string]string{"one": "stale", "two": "badge"}, rig.standing("pods"))
+		require.Equal(t, map[string]string{"two": "badge"}, rig.standing("pods"))
+	})
+}
+
+func TestAPartShowsItsBadgeOnTheGraph(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.list(t, "pods", resourcev2.EnumerationPartial)
+		reference := sourceTestRecord(open.request.Target, "one", "uid-1").Reference
+		address, err := resourcev2.AddressKey(reference.Address)
+		require.NoError(t, err)
+
+		badge := rig.host.badge(graphquery.Resource{
+			PluginID: "p1", AddressKey: address,
+			Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: checkRigConnection}, Reference: &reference},
+		})
+
+		require.Equal(t, 1, badge.Count)
+	})
+}
+
+// A part says nothing of what it does not hold, so a finding on such a subject is not judged to be gone. This holds
+// while the follower has not yet said why the type is not proven.
+func TestAJudgementOfAPartNeverSaysThatASubjectIsGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.open(t, "pods")
+		ingestSnapshot(open, resourcev2.EnumerationExhausted,
+			ingestObservation(open, "one", "uid-one", map[string]resourcev2.Value{}, nil),
+			ingestObservation(open, "two", "uid-two", map[string]resourcev2.Value{}, nil))
+		rig.judge()
+		rig.relist(t, open, resourcev2.EnumerationPartial, "one")
+		follower, _ := rig.host.follower(checkRigKey(), "pods")
+		follower.mu.Lock()
+		follower.reason = ""
+		follower.mu.Unlock()
+		var two string
+		for f := range rig.findings().All() {
+			if f.Reference.Address.ID == "two" {
+				two = f.ID
+			}
+		}
+
+		judged := rig.judgeFinding(t, two)
+
+		requireUnproven(t, judged, checks.JudgeReason(CheckCoverageIncomplete))
+	})
+}
+
+// A source that relisted between two reads can give a part where the whole list is still published.
+func TestAPartThatFollowsAWholeListDirectlyIsToldThoughNothingChanged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+		f, _ := rig.host.follower(checkRigKey(), "pods")
+		found := rig.findings().At(0)
+
+		f.publish(checkPass{part: true, whole: true, rows: maps.Clone(f.rows), reason: CheckCoverageIncomplete})
+		rig.judge()
+
+		err := rig.host.feed.Subjects(t.Context(), checks.Connection{ID: found.Connection, Provider: found.Reference.Address.Provider}, "pods", func([]checks.Subject) bool { return true })
+		require.ErrorIs(t, err, checks.ErrPartial)
 	})
 }
 

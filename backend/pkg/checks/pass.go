@@ -74,10 +74,8 @@ type pass struct {
 	now time.Time
 	// gen is the number of the list that a Snapshot pass is, and restale holds the objects whose findings it confirms
 	// although they did not change, because the source lost its place since.
-	gen     uint32
-	restale map[digest]struct{}
-	// catchUp says a run that turned on since an object was judged judges it in this pass.
-	catchUp  bool
+	gen      uint32
+	restale  map[digest]struct{}
 	accounts map[*checkRun]*account
 	// out collects what modeEvery and modeJudge found.
 	out []eval.Evaluation
@@ -237,10 +235,8 @@ func (p *pass) subject(ctx context.Context, w *worker, s *Subject, runs []*check
 	rev := p.e.seeds.revision(s.BodyRevision)
 	held, known := p.ts.table[d]
 	n := p.need(s, d, rev, held, known)
-	// Of an object that did not change, only the runs that are newer than its last judgment are left to judge it.
-	judged := n != 0 || (p.catchUp && slices.ContainsFunc(runs, func(run *checkRun) bool { return run.since.Load() > held.seen }))
 	count := 0
-	if judged {
+	if n != 0 {
 		w.eval.Reset(eval.Subject{Source: s, Sensitive: s.Sensitive, Facts: s.Facts, Body: s.Body, Bindings: w.bindings})
 		var err error
 		if count, err = p.judge(ctx, w, s, n, held.seen, runs, accts); err != nil {
@@ -250,7 +246,7 @@ func (p *pass) subject(ctx context.Context, w *worker, s *Subject, runs []*check
 	if p.mode == modeEvents {
 		// An object that was judged is current for every run the turn read; one that was not keeps the epoch it had.
 		seen := held.seen
-		if judged {
+		if n != 0 {
 			seen = p.epoch
 		}
 		w.updates = append(w.updates, update{key: d, entry: entry{version: s.Version, body: rev, gen: p.ts.gen, seen: seen}})

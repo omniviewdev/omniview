@@ -3,6 +3,7 @@ package checks_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 )
@@ -66,28 +67,68 @@ func TestAResetFollowedByAPartConfirmsWhatThePartNames(t *testing.T) {
 	})
 }
 
-// A type that is told in part cannot be scanned, so a check that turns on judges it with what comes next.
-func TestACheckThatTurnsOnJudgesAPartAtItsNextDelivery(t *testing.T) {
+// The engine's own scan reads a part: a check that turns on judges it with nothing delivered, and the counts stay.
+func TestAPartIsScannedForACheckThatTurnsOn(t *testing.T) {
 	inBubble(t, checks.Options{}, func(t *testing.T, r *rig) {
 		r.observe(t, connA())
 		r.load(t, widgetCheck())
 		r.inputs.Partial(connA(), widgetType, object("w-0", "failed"), object("w-1", "failed"))
 		second := widgetCheck()
 		second.ID = "demo/widget.again"
-		r.load(t, widgetCheck(), second)
-		wantLive(t, r, "conn-a", "demo/widget.failed|w-0", "demo/widget.failed|w-1")
-		before := r.engine.Evaluations()
 
-		r.inputs.Partial(connA(), widgetType, object("w-0", "failed"), object("w-1", "failed"))
+		r.load(t, widgetCheck(), second)
 
 		wantLive(t, r, "conn-a",
 			"demo/widget.again|w-0", "demo/widget.again|w-1", "demo/widget.failed|w-0", "demo/widget.failed|w-1")
-		if made := r.engine.Evaluations() - before; made != 2 {
-			t.Fatalf("%d evaluations, want one of the new check for each object", made)
+		for _, row := range r.engine.Coverage("conn-a").Rows {
+			if row.Evaluated != 2 {
+				t.Fatalf("%s counts %d evaluations, want 2", row.Check, row.Evaluated)
+			}
 		}
-		r.inputs.Partial(connA(), widgetType, object("w-0", "failed"), object("w-1", "failed"))
-		if made := r.engine.Evaluations() - before; made != 2 {
-			t.Fatalf("%d evaluations after a delivery that changed nothing, want still 2", made)
+	})
+}
+
+func TestAClockCheckIsJudgedOnAPart(t *testing.T) {
+	inBubble(t, checks.Options{}, func(t *testing.T, r *rig) {
+		r.load(t, lateCheck())
+		r.observe(t, connA())
+		r.inputs.Partial(connA(), widgetType, deadlineObject("w-0", 80*time.Second))
+		wantLive(t, r, "conn-a")
+
+		r.clock.Advance(90 * time.Second)
+		r.settle()
+
+		wantLive(t, r, "conn-a", "demo/widget.late|w-0")
+	})
+}
+
+func TestAPartOfOneTypeLeavesTheFindingsOfAnother(t *testing.T) {
+	inBubble(t, checks.Options{}, func(t *testing.T, r *rig) {
+		r.load(t, widgetCheck(), gadgetCheck())
+		r.inputs.Replace(connA(), widgetType, object("w-0", "failed"))
+		r.inputs.Replace(connA(), gadgetType, object("g-0", "failed"))
+		r.observe(t, connA())
+
+		r.inputs.Partial(connA(), widgetType)
+
+		wantLive(t, r, "conn-a", "demo/gadget.failed|g-0", "demo/widget.failed|w-0|stale:relist")
+	})
+}
+
+func TestAFindingThatIsStaleAlreadyKeepsItsReason(t *testing.T) {
+	inBubble(t, checks.Options{}, func(t *testing.T, r *rig) {
+		r.load(t, widgetCheck())
+		r.inputs.Replace(connA(), widgetType, object("w-0", "failed"))
+		r.observe(t, connA())
+		silent := object("w-0", "ok")
+		delete(silent.Facts, "status")
+		r.inputs.Replace(connA(), widgetType, silent)
+		before := r.live("conn-a")
+
+		r.inputs.Partial(connA(), widgetType)
+
+		if after := r.live("conn-a"); !slices.Equal(after, before) || len(after) != 1 {
+			t.Fatalf("live findings = %v, want %v", after, before)
 		}
 	})
 }

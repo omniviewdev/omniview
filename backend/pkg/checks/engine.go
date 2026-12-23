@@ -655,8 +655,7 @@ func (p *pass) start(first bool, subjects []Subject, runs []*checkRun) {
 }
 
 // beginPart starts a pass over a part of a list. What the part does not name is marked unconfirmed and forgotten by the
-// table, and resolves nothing. A check that turned on since an object was judged judges it, though the object did not
-// change: no scan reaches a type that is told in part.
+// table, and resolves nothing.
 func (p *pass) beginPart(subjects []Subject, runs []*checkRun) {
 	ts := p.ts
 	named := make(map[digest]struct{}, len(subjects))
@@ -666,7 +665,6 @@ func (p *pass) beginPart(subjects []Subject, runs []*checkRun) {
 	ts.mu.Lock()
 	// What an earlier list left unconfirmed is found before this one marks more, so that what it names of that is judged.
 	first := p.number()
-	p.catchUp = true
 	p.e.store.Unlisted(p.c.conn.ID, ts.typ, func(key string) bool {
 		_, listed := named[p.e.seeds.key(key)]
 		return listed
@@ -1359,7 +1357,12 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*c
 		}
 	})
 	p.prepare(runs)
-	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, func(batch []Subject) bool { return p.run(e.ctx, batch) == nil })
+	visit := func(batch []Subject) bool { return p.run(e.ctx, batch) == nil }
+	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, visit)
+	// A scan judges what the engine holds and resolves nothing by absence, so it reads what is held of a part.
+	if parts, ok := e.ports.Inputs.(PartInputs); ok && errors.Is(err, ErrPartial) {
+		err = parts.PartSubjects(e.ctx, c.conn, ts.typ, visit)
+	}
 	if err != nil || e.ctx.Err() != nil || c.closing.Load() {
 		return
 	}
