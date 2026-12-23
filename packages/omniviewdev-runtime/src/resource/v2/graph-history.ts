@@ -1244,7 +1244,7 @@ export type GraphCountRow = {
 
 /**
  * The resources linked to each of up to 50 resources of one connection, one relationship away in either direction, in one read of the history: the list of a column or the rows of an extension. It follows the relationships that resources
- * declare, and no link that keys make. A read about one resource names it as its `target` and names no `roots`: it answers one entry, and it is the read that the UI of a plugin makes for the resource its page is about.
+ * declare and, for the host and the person's own window, the links that keys make (see `links`). A read about one resource names it as its `target` and names no `roots`: it answers one entry, and it is the read that the UI of a plugin makes for the resource its page is about.
  */
 export type GraphLinkedRequest = {
   /** The connection every root is read through, with no resource, or the one resource that is the root, with no `roots`. */
@@ -1261,6 +1261,8 @@ export type GraphLinkedRequest = {
   readonly attributes?: readonly string[];
   /** How many resources are listed for each root: 10 when it is zero, at most 100. It limits the list and never the count. */
   readonly perRoot?: number;
+  /** Which links that keys make the read follows from a root, besides the relationships that resources declare: the strong ones when it is left out, none for `off`, and the weak ones as well for `all`. */
+  readonly links?: GraphLinkMode;
 };
 
 /** The answer for one root of a linked read. */

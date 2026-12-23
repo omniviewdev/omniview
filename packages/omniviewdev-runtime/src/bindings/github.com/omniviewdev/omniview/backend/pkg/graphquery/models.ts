@@ -3041,6 +3041,12 @@ export class LinkedRequest {
      */
     "perRoot": number;
 
+    /**
+     * Links says which of the links that keys make the read crosses as well, as [NeighbourhoodRequest.Links] does: left out, the strong ones. Only the host and the person's own window
+     * follow links, whatever a request names (see [Hub.Linked]).
+     */
+    "links"?: LinkMode;
+
     /** Creates a new LinkedRequest instance. */
     constructor($$source: Partial<LinkedRequest> = {}) {
         if (!("target" in $$source)) {

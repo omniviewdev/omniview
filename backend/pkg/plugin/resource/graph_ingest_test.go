@@ -88,6 +88,9 @@ type ingestSink struct {
 
 	// ruleSets are the sets of rules that join keys that the ingest gave the history, in order.
 	ruleSets [][]graphhistory.KeyLinkRule
+	// holdRules, when set, keeps a set of rules from being taken until it is closed, and refuseRules refuses each set.
+	holdRules   chan struct{}
+	refuseRules error
 }
 
 func newIngestSink() *ingestSink {
@@ -234,6 +237,15 @@ func (s *ingestSink) SetKeyLinkRules(_ context.Context, rules []graphhistory.Key
 		s.broken = append(s.broken, "rules: "+err.Error())
 		s.mu.Unlock()
 		return err
+	}
+	s.mu.Lock()
+	hold, refuse := s.holdRules, s.refuseRules
+	s.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	if refuse != nil {
+		return refuse
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

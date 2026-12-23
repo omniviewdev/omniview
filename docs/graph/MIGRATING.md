@@ -3,6 +3,13 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## A linked read follows links
+
+Nothing is renamed or removed.
+
+- **Changed: `graphquery.Linked` of the host and of a person's own window follows the strong links by default** (`GraphLinkedRequest.links`, `LinkedRequest.Links`). Rows gain the resources that keys join a root to, each with a `via` on its edge, and counts include them. Name `links: 'off'` for the declared relationships only, or `'all'` to add weak links. Plugin reads, browser pages, audit sessions and agents answer as they did.
+- **Changed for who implements `graphquery.Live`:** `Live.Linked` returns `(LiveLinked, error)`, the answer with the keys of the roots when `LiveRequest.Keys` asks for them.
+
 ## A find match names the object it found, and the history takes more of a read (seam)
 
 Nothing is renamed or removed.

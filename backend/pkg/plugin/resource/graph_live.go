@@ -338,11 +338,15 @@ func (w *liveWalk) compile(ctx context.Context) error {
 	}) {
 		return resourcev2.NewError("UNSUPPORTED", "This type declares links but is not part of the graph.")
 	}
-	// Only the neighbourhood contributes keys to a join. A read of declared relationships
+	// Only the neighbourhood, and a linked read that follows links, contribute keys to a join. A read of declared relationships
 	// needs neither key readers nor access to the key used for sensitive kinds.
 	switch w.operation {
-	case graphquery.OperationPath, graphquery.OperationExplain, graphquery.OperationLinked, graphquery.OperationDependents:
+	case graphquery.OperationPath, graphquery.OperationExplain, graphquery.OperationDependents:
 		return nil
+	case graphquery.OperationLinked:
+		if !w.request.Keys {
+			return nil
+		}
 	}
 	policy := w.live.keyPolicy()
 	kinds, _, err := ingestKeysOf(w.pluginID, w.catalog, policy)

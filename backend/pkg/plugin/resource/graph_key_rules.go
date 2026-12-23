@@ -215,15 +215,25 @@ type graphKeyCatalog struct {
 
 	// sendMu orders the calls into the sink, so that the set that is in force is the one of the latest call. The call into the sink waits for a file, so it holds no lock but this one, which no
 	// other path takes.
-	sendMu  sync.Mutex
-	sent    []graphhistory.KeyLinkRule
-	sentAny bool
+	sendMu sync.Mutex
+	// accepted is the set that the history took last, nil before it took one: it is written under sendMu and read without any lock.
+	accepted atomic.Pointer[[]graphhistory.KeyLinkRule]
+}
+
+// holds says whether these are the rules in force and the history has accepted them. A history that was given none holds none.
+func (k *graphKeyCatalog) holds(rules []graphhistory.KeyLinkRule) bool {
+	var accepted []graphhistory.KeyLinkRule
+	if last := k.accepted.Load(); last != nil {
+		accepted = *last
+	}
+	inForce := k.rules()
+	return graphhistory.EqualKeyLinkRules(inForce, rules) && graphhistory.EqualKeyLinkRules(accepted, inForce)
 }
 
 func newGraphKeyCatalog(sink graphhistory.Sink, log logging.Logger) *graphKeyCatalog {
 	return &graphKeyCatalog{
 		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), configured: make(map[ingestConnectionKey][]string), configuredRules: make(map[string]keyContribution),
-		derived: atomic.Pointer[[]graphhistory.KeyLinkRule]{}, sendMu: sync.Mutex{}, sent: nil, sentAny: false,
+		derived: atomic.Pointer[[]graphhistory.KeyLinkRule]{}, sendMu: sync.Mutex{}, accepted: atomic.Pointer[[]graphhistory.KeyLinkRule]{},
 	}
 }
 
@@ -383,13 +393,13 @@ func (k *graphKeyCatalog) send(ctx context.Context) {
 	if rules == nil {
 		rules = []graphhistory.KeyLinkRule{}
 	}
-	if (!k.sentAny && len(rules) == 0) || (k.sentAny && graphhistory.EqualKeyLinkRules(rules, k.sent)) {
+	if last := k.accepted.Load(); (last == nil && len(rules) == 0) || (last != nil && graphhistory.EqualKeyLinkRules(rules, *last)) {
 		return
 	}
 	err := k.sink.SetKeyLinkRules(ctx, rules)
 	switch {
 	case err == nil:
-		k.sent, k.sentAny = rules, true
+		k.accepted.Store(&rules)
 	case ctx.Err() != nil, errors.Is(err, graphhistory.ErrClosed), errors.Is(err, graphhistory.ErrUnavailable):
 	default:
 		k.log.Warnw(ctx, "graph history could not take the rules that join keys", "errorClass", telemetryutil.ErrorClass(err))
