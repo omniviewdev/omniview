@@ -36,10 +36,17 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQ
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
 }));
 
+const setServed = vi.hoisted(() => vi.fn());
+vi.mock('./servedNeeds', () => ({
+  servedNeeds: (authority: { needs: string }) => authority.needs,
+  setServed: (_: unknown, key: string, catalog: unknown) => {
+    setServed(key, catalog);
+  },
+}));
+
 describe('the catalogs that conditions ask about', () => {
   it('reads one catalog for a connection, reads it again when told another revision, and reads none that is not open', async () => {
-    const setServed = vi.fn();
-    const asking = (needs: string) => ({ setServed, subscribeSlots: () => () => undefined, servedNeeds: () => needs }) as unknown as ExtensionAuthority;
+    const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
     const client = new QueryClient();
     const key = JSON.stringify(['owner', 'c1']);
     const shown = render(<QueryClientProvider client={client}><ServesFollowers authority={asking(key)} /></QueryClientProvider>);

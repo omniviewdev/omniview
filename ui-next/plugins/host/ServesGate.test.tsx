@@ -9,16 +9,16 @@ vi.mock('./ServesFollowers', () => {
   throw new Error('chunk lost');
 });
 
-const asking = (needs: string) => ({ subscribeSlots: () => () => undefined, servedNeeds: () => needs }) as unknown as ExtensionAuthority;
-const window_ = (needs: string) => render(<><ServesGate authority={asking(needs)} /><p>the window</p></>);
+const asking = (asks: boolean) => ({ subscribeSlots: () => () => undefined, asks: () => asks }) as unknown as ExtensionAuthority;
+const window_ = (asks: boolean) => render(<><ServesGate authority={asking(asks)} /><p>the window</p></>);
 
 describe('the followers of what placements ask of catalogs', () => {
   it('are loaded only when something asks, and take nothing with them when they fail', async () => {
-    const quiet = window_('');
+    const quiet = window_(false);
     expect(chunk.loads).toBe(0);
     quiet.unmount();
 
-    const shown = window_(JSON.stringify(['owner', 'c1']));
+    const shown = window_(true);
     await waitFor(() => {
       expect(chunk.loads).toBe(1);
     });

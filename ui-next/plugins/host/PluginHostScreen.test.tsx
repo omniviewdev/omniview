@@ -205,7 +205,7 @@ it('follows the catalogs that placements ask of, from when one first asks', asyn
   });
   expect(screen.queryByText('following catalogs')).toBeNull();
   const authority = world.authority!;
-  vi.spyOn(authority, 'servedNeeds').mockReturnValue(JSON.stringify(['owner', 'c1']));
+  vi.spyOn(authority, 'asks').mockReturnValue(true);
   await act(async () => {
     authority.showPage('owner', 'c1');
   });

@@ -69,8 +69,6 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
   const actions = useActionHost();
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
   const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
-  // As a list page does (`pageMenus.ts`): the menus of this page take no newcomer once they are open.
-  useLayoutEffect(() => scope?.connection === undefined ? undefined : scope.authority.showPage(scope.owner, scope.connection), [scope]);
   const acts = useMemo<MenuActs | undefined>(() => {
     if (!scope || !notices) {
       return undefined;

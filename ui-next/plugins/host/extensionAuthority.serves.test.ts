@@ -1,6 +1,7 @@
 import type { ExtensionManifest, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { servedNeeds, setServed } from './servedNeeds';
 
 const item = { id: 'pulse', label: 'Pulse', kind: 'item', protocol: 'host/status-item@1', requests: [] } as const satisfies ExtensionOffer;
 
@@ -38,50 +39,50 @@ describe('what a connection serves', () => {
   it('draws an offer only where the answer is yes, and follows the catalog with the page open', async () => {
     const { authority, drawn } = await rig();
     expect(drawn()).toEqual([]);
-    expect(authority.servedNeeds()).toEqual(C1);
+    expect(servedNeeds(authority)).toEqual(C1);
 
-    authority.setServed(C1, catalog(['acme:cogs/Cog']));
+    setServed(authority, C1, catalog(['acme:cogs/Cog']));
     expect(drawn()).toEqual([]);
-    authority.setServed(C1, catalog(['acme:cogs/Cog', 'acme:widgets/Widget']));
+    setServed(authority, C1, catalog(['acme:cogs/Cog', 'acme:widgets/Widget']));
     expect(drawn()).toEqual(['tested/pulse']);
-    authority.setServed(C1, catalog(['acme:cogs/Cog']));
+    setServed(authority, C1, catalog(['acme:cogs/Cog']));
     expect(drawn()).toEqual([]);
   });
 
   it('takes no type of another provider for one it asks about, listed or unread', async () => {
     const { authority, drawn } = await rig();
-    authority.setServed(C1, { provider: 'other', types: ['acme:widgets/Widget'], unread: ['*'] });
+    setServed(authority, C1, { provider: 'other', types: ['acme:widgets/Widget'], unread: ['*'] });
     expect(drawn()).toEqual([]);
   });
 
   it('takes more than 64 unread selectors to say nothing of any type', async () => {
     const { authority, drawn } = await rig();
     const unread = (count: number) => Array.from({ length: count }, (_, i) => `acme:other${i}/*`);
-    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    setServed(authority, C1, catalog(['acme:widgets/Widget']));
     expect(drawn()).toEqual(['tested/pulse']);
-    authority.setServed(C1, catalog([], unread(65)));
+    setServed(authority, C1, catalog([], unread(65)));
     expect(drawn()).toEqual(['tested/pulse']);
-    authority.setServed(C1, catalog([], unread(64)));
+    setServed(authority, C1, catalog([], unread(64)));
     expect(drawn()).toEqual([]);
   });
 
   it('keeps what is drawn while the answer is not known, and draws nothing new then', async () => {
     const { authority, drawn } = await rig();
-    authority.setServed(C1, catalog([], ['acme:widgets/*']));
+    setServed(authority, C1, catalog([], ['acme:widgets/*']));
     expect(drawn()).toEqual([]);
-    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    setServed(authority, C1, catalog(['acme:widgets/Widget']));
     expect(drawn()).toEqual(['tested/pulse']);
-    authority.setServed(C1, catalog([], ['acme:widgets/*']));
+    setServed(authority, C1, catalog([], ['acme:widgets/*']));
     expect(drawn()).toEqual(['tested/pulse']);
-    authority.setServed(C1, catalog([]));
+    setServed(authority, C1, catalog([]));
     expect(drawn()).toEqual([]);
   });
 
   it('keeps what is drawn for the placement that drew it, and draws nothing in a new one while the answer is not known', async () => {
     const { authority, drawn, visit } = await rig();
-    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    setServed(authority, C1, catalog(['acme:widgets/Widget']));
     expect(drawn()).toEqual(['tested/pulse']);
-    authority.setServed(C1, catalog([], ['acme:widgets/*']));
+    setServed(authority, C1, catalog([], ['acme:widgets/*']));
     expect(drawn()).toEqual(['tested/pulse']);
     const newer = authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit, subject: 'host', context: { plugin: 'owner', connection: 'c1' } })!;
     expect(authority.eligible(newer)).toEqual([]);
@@ -94,30 +95,30 @@ describe('what a connection serves', () => {
     authority.subscribePoint('host/status-bar', () => {
       told++;
     });
-    authority.setServed(C2, catalog(['acme:widgets/Widget']));
+    setServed(authority, C2, catalog(['acme:widgets/Widget']));
     expect(told).toBe(0);
-    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    setServed(authority, C1, catalog(['acme:widgets/Widget']));
     expect(told).toBe(1);
   });
 
   it('takes its answers with the connection, and never answers one connection for another', async () => {
     const { authority, drawn, at } = await rig();
-    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    setServed(authority, C1, catalog(['acme:widgets/Widget']));
     at({ plugin: 'owner', connection: 'c2' });
     expect(drawn()).toEqual([]);
-    expect(authority.servedNeeds()).toEqual(C2);
+    expect(servedNeeds(authority)).toEqual(C2);
     at({ plugin: 'owner', connection: 'c1' });
     expect(drawn()).toEqual(['tested/pulse']);
 
-    authority.setServed(C1, undefined);
+    setServed(authority, C1, undefined);
     expect(drawn()).toEqual([]);
-    authority.setServed(C1, catalog([], ['acme:widgets/*']));
+    setServed(authority, C1, catalog([], ['acme:widgets/*']));
     expect(drawn()).toEqual([]);
   });
 
   it('needs no catalog for a placement whose offers ask nothing of one', async () => {
     const { authority } = await rig([{ type: [{ provider: 'acme', type: '*' }] }]);
-    expect(authority.servedNeeds()).toEqual('');
+    expect(servedNeeds(authority)).toEqual('');
   });
 
   it('answers the type of the resource the outlet is at, and nothing where the page has none', async () => {

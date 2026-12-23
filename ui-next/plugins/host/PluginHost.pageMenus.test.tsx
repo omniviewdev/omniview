@@ -34,6 +34,7 @@ import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
+import { servedNeeds, setServed } from './servedNeeds';
 import { NO_ROUTE } from './route';
 
 
@@ -619,10 +620,10 @@ it('offers on a row menu what its connection serves, from the first opening afte
   const { authority } = await mount('list', { contributing: serves });
   const key = JSON.stringify(['owner', 'west']);
   await waitFor(() => {
-    expect(authority.servedNeeds()).toBe(key);
+    expect(servedNeeds(authority)).toBe(key);
   });
   act(() => {
-    authority.setServed(key, { provider: 'owner', types: [itemType.type], unread: [] });
+    setServed(authority, key, { provider: 'owner', types: [itemType.type], unread: [] });
   });
   openRow('alpha');
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);

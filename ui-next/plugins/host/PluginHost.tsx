@@ -694,6 +694,14 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const store = panel ?? createPanelStore({ initial: restored?.panel });
   const logs = createLogStreams(store);
   const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs }), store, windows);
+  // The menus of the page on screen take no newcomer once open: what they ask of its connection is read from when it is shown.
+  const showPage = () => {
+    const route = activePageIn(tabs)?.location.route;
+    authority?.showPage(route?.plugin, route && connectionOf(route));
+  };
+
+  tabs.subscribe(showPage);
+  showPage();
   frames.follow(tabs);
   const navigation = createTabNavigation(tabs);
   // A page forwards a port where the window has a networker to ask, from a user action: the Ports tool is shown once a forward has started, and a plugin that stops has no forwards left (the host says nothing of it, the window's own store does).

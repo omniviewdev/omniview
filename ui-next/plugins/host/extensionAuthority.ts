@@ -1,4 +1,4 @@
-import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Served } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
@@ -265,6 +265,16 @@ function accepted(binding: ExtensionBinding, screen: MenuScreen | undefined): bo
   }
 }
 
+/** The data of what placements and pages ask of catalogs, and the two calls that read a point and ask placements again. */
+export type Asking = readonly [
+  leases: ReadonlyMap<ExtensionPlacement, Lease>,
+  points: ReadonlyMap<string, Published>,
+  page: readonly [owner: string, connection: string] | undefined,
+  served: Map<string, Connected>,
+  snapshot: (point: string) => PointSnapshot,
+  reanswer: (changed: (lease: Lease) => boolean) => void,
+];
+
 /** One authority per window. This class neither evaluates a module nor subscribes to a resource, terminal or renderer. */
 export class ExtensionAuthority {
   /** What this window's contributions did: the failures, the slow loads and renders, attributed to `<plugin>/<offer>`. The authority answers the names of a binding it still admits. */
@@ -288,8 +298,8 @@ export class ExtensionAuthority {
   readonly #ending: AbortController[] = [];
   /** By needed connection: what its catalog says, and the tests of it that were last answered yes. */
   readonly #served = new Map<string, Connected>();
-  /** The pages on screen, by their holders: what the menus of their owners ask of the connection is needed before one opens. */
-  readonly #pages = new Set<readonly [owner: string, connection: string]>();
+  /** The page on screen: what the menus of its owner ask of the connection is needed before one opens. */
+  #page: readonly [owner: string, connection: string] | undefined;
   #selectedView?: Demand;
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
@@ -1133,59 +1143,25 @@ export class ExtensionAuthority {
     this.#slotWatchers.clear();
   }
 
-  /**
-   * A page is on screen, until what this answers is called: a menu of its owner's points takes no newcomer once it is open, so what its offers ask of the page's connection is asked from now.
-   */
-  showPage(owner: string, connection: string): () => void {
-    const page = [owner, connection] as const;
-    this.#pages.add(page);
-    this.#slotsChanged();
-    return () => {
-      this.#pages.delete(page);
+  /** The page on screen, or none in a connection: a menu of its owner's points takes no newcomer once it is open, so what its offers ask of the page's connection is asked from now. */
+  showPage(owner: string | undefined, connection: string | undefined): void {
+    const page = owner === undefined || connection === undefined ? undefined : [owner, connection] as const;
+    if (String(page) !== String(this.#page)) {
+      this.#page = page;
       this.#slotsChanged();
-    };
+    }
   }
 
-  /** The connections whose catalog a placement or a page asks something of, as one text that is the same while they are: a line for each, which `setServed` answers. */
-  servedNeeds(): string {
-    const needs = new Set<string>();
-    for (const lease of this.#leases.values()) {
-      for (const need of this.#neededBy(lease.token.point, lease.outlet)) {
-        needs.add(need);
-      }
-    }
-
-    for (const [owner, connection] of this.#pages) {
-      for (const [point, published] of this.#points) {
-        if (published.source.row.id === owner && isPlacementOf('menu', published.point.info.declaration.placement)) {
-          for (const need of this.#neededBy(point, { owner, connection, context: undefined }, this.#snapshot(point))) {
-            needs.add(need);
-          }
-        }
-      }
-    }
-
-    return [...needs].join('\n');
+  /** An offer in the window tests what its outlet is at. `servedNeeds.ts`, which is loaded then, says what that asks of which connection. */
+  asks(): boolean {
+    return [...this.#edges.values()].some(offers => [...offers.values()].some(offered => offered.edge.rules));
   }
 
-  /** What the catalog of one needed connection says; nothing when the connection has no catalog now, which takes every answer of it. */
-  setServed(key: string, catalog: Served | undefined): void {
-    const served = this.#served.get(key);
-    if (served?.catalog === catalog) {
-      return;
-    }
-
-    if (catalog) {
-      this.#served.set(key, { catalog, held: served?.held ?? new WeakMap() });
-    } else {
-      this.#served.delete(key);
-    }
-
-    this.#reanswer(lease => this.#neededBy(lease.token.point, lease.outlet).includes(key));
-  }
-
-  #relinked(visit: Record<string, unknown>): void {
-    this.#reanswer(lease => lease.outlet.visit === visit, this.#linkedListeners);
+  /** What `servedNeeds.ts`, loaded only when an offer tests what its outlet is at, reads and says: the data stays here, what is made of it there. */
+  asking(): Asking {
+    return [this.#leases, this.#points, this.#page, this.#served, point => this.#snapshot(point), changed => {
+      this.#reanswer(changed);
+    }];
   }
 
   /** Asks the placements that an answer changed for, and tells their readers. */
@@ -1212,6 +1188,25 @@ export class ExtensionAuthority {
 
     tell(notify);
     this.#slotsChanged();
+  }
+
+  #snapshot(point: string): PointSnapshot {
+    const cached = this.#cache.get(point);
+    if (cached) {
+      return cached;
+    }
+
+    if (!this.#points.has(point) && !this.#listeners.has(point)) {
+      return EMPTY_POINT;
+    }
+
+    const snapshot = this.#resolve(point, EMPTY_POINT);
+    this.#cache.set(point, snapshot);
+    return snapshot;
+  }
+
+  #relinked(visit: Record<string, unknown>): void {
+    this.#reanswer(lease => lease.outlet.visit === visit, this.#linkedListeners);
   }
 
   /** An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is. */
@@ -1254,10 +1249,6 @@ export class ExtensionAuthority {
 
       return !!row.peer.edge.rules?.holds(test, lease.outlet, this.#served, lease);
     };
-  }
-
-  #neededBy(point: string, at: Parameters<NonNullable<PreparedEdge['rules']>['neededBy']>[1], snapshot = this.#cache.get(point)): string[] {
-    return (snapshot?.list ?? []).flatMap(row => row.peer.edge.rules?.neededBy(row.rule.when, at) ?? []);
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {
@@ -1375,21 +1366,6 @@ export class ExtensionAuthority {
     }
 
     source.prepared = undefined;
-  }
-
-  #snapshot(point: string): PointSnapshot {
-    const cached = this.#cache.get(point);
-    if (cached) {
-      return cached;
-    }
-
-    if (!this.#points.has(point) && !this.#listeners.has(point)) {
-      return EMPTY_POINT;
-    }
-
-    const snapshot = this.#resolve(point, EMPTY_POINT);
-    this.#cache.set(point, snapshot);
-    return snapshot;
   }
 
   #resolve(point: string, before: PointSnapshot): PointSnapshot {

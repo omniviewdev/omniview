@@ -105,17 +105,12 @@ function follow(client: QueryClient): Delivery {
   const delivery: Delivery = { generation: 0, connected: true };
   following.set(client, delivery);
   const report = (error: unknown) => console.error('Failed to apply a resource presentation change', error);
-  Events.On(PRESENTATION_EVENT, (event) => {
-    void apply(client, event.data as PresentationChange).catch(report);
-  });
-  // Another revision of a connection's catalog: what a screen shows of an older one is read again. A page of a browser is told no names, and reads whatever it shows.
-  Events.On(REVISION_EVENT, (event) => {
-    const change = event.data as PresentationChange & { revision: string };
-    const { predicate } = catalogsOf(change);
-    const older = { predicate: (query: Query) => predicate(query) && (!change.pluginId || (query.state.data as Catalog | undefined)?.revision !== change.revision) };
-    // A read on its way, the first one too, may have been made before this revision: it is stopped, never joined.
-    void client.cancelQueries(older).then(() => client.invalidateQueries(older)).catch(report);
-  });
+  // Another revision of a connection's catalog is such a change of all of it: a read on its way, the first one too, is stopped and never joined.
+  for (const signal of [PRESENTATION_EVENT, REVISION_EVENT]) {
+    Events.On(signal, (event) => {
+      void apply(client, event.data as PresentationChange).catch(report);
+    });
+  }
   observeEventsLink((link) => {
     if (link === 'down' && delivery.connected) {
       delivery.connected = false;
