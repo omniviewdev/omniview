@@ -228,7 +228,8 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 }
 
 func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, opts *LoadPluginOptions) error {
-	if _, err := pm.LoadPlugin(id, opts); err != nil {
+	// An owner that runs a committed installation is not loaded again: an update of it whose cleanup is still pending refuses a load.
+	if err := pm.ensureOwnerRuns(id, opts); err != nil {
 		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
 			// An owner that waits itself passes on what it waits for: that update is the one that starts them all.
 			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
@@ -247,6 +248,20 @@ func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, o
 		return grantDenied()
 	}
 	return nil
+}
+
+func (pm *pluginManager) ensureOwnerRuns(id string, opts *LoadPluginOptions) error {
+	pm.recordsMu.RLock()
+	record := pm.records[id]
+	running := record != nil && record.Phase == lifecycle.PhaseRunning
+	pm.recordsMu.RUnlock()
+	if running {
+		if recovery, err := pm.readArchiveRecovery(id); err == nil && recovery != nil && recovery.committed {
+			return nil
+		}
+	}
+	_, err := pm.LoadPlugin(id, opts)
+	return err
 }
 
 func (pm *pluginManager) bindConnectionSharing(meta config.PluginMeta, backend plugintypes.PluginBackend) error {

@@ -99,6 +99,7 @@ func TestAPluginThatWaitedIsStartedOnceItsOwnerRuns(t *testing.T) {
 	_, err := pm.LoadPlugin("owner", nil)
 
 	require.NoError(t, err)
+	pm.borrowerStarts.Wait()
 	now := pm.records["borrower"]
 	require.NotNil(t, now.Incompatible)
 	assert.Empty(t, now.Incompatible.WaitsFor, "its owner runs: what it says now is its own")

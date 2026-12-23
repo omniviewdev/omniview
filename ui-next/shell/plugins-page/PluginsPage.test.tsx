@@ -810,6 +810,22 @@ describe('registry', () => {
     expect(laneText()).not.toContain('no newer release');
   });
 
+  it('says on the borrower\'s page that the owner changed under the confirmation, and installs nothing', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const { h, user } = await borrowing({ install });
+    await user.click(await screen.findByRole('button', { name: 'Update Cedar' }));
+
+    h.list.current = [inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed', revision: 'another-package' })];
+    await act(async () => {
+      h.events.emit('plugin/inventory_changed', { pluginID: 'cedar' });
+      await settle();
+    });
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(within(detail()).getByText('The plugin changed')).toBeInTheDocument();
+    expect(install).not.toHaveBeenCalled();
+  });
+
   it('does not change the release of an owner that is turned off', async () => {
     await borrowing({}, { enabled: false });
 

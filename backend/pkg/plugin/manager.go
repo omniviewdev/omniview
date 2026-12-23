@@ -383,6 +383,9 @@ type pluginManager struct {
 
 	quit pluginQuit
 
+	// borrowerStarts are the loads of plugins that waited for an owner to have an update (loadWaiting). Shutdown joins them.
+	borrowerStarts sync.WaitGroup
+
 	// devTicker is the clock of the watchers of development links (extension_dev.go). Nil is a time.Ticker of devExtensionInterval: only a test holds another.
 	devTicker func() (<-chan time.Time, func())
 	// devFirstWait is how long a load waits for the dev server of a development link. Zero is devExtensionFirstWait: only a test holds another.
@@ -732,6 +735,8 @@ func (pm *pluginManager) Shutdown() {
 		shutdownSpan.SetAttributes(attribute.String("outcome", "success"))
 	}
 	shutdownSpan.End()
+	// A borrower's load that was under way has ended with its process; one that had not begun is refused by the quit.
+	pm.borrowerStarts.Wait()
 
 	// The lease cache of the recipes ends when the plugins have: nothing asks it for a lease any more, and its timers and attempts end.
 	pm.credentialBinds.closeIssued()

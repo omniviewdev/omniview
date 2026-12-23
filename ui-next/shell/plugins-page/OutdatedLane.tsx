@@ -1,8 +1,8 @@
 import { Button } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
-import { waitsSentence } from '../../plugins/loader/failure';
 import { recommendedRelease, registryInstallation, releaseChangeBlocked, releaseVerb, type Release } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
+import type { State } from './core/types';
 import type { Published } from './Detail';
 import styles from './Detail.module.css';
 import { useRow } from './hooks';
@@ -40,9 +40,11 @@ function noUpdate(published: Published, row: RowView, offered: Release | undefin
   return answer.data === undefined ? undefined : `The registry has no newer release of ${release} yet.`;
 }
 
-export default function OutdatedLane({ health, model, published, update, recommendation, working, ownerWorking, releaseBusy, failure, notes }: {
+export default function OutdatedLane({ health, state, model, published, update, recommendation, working, ownerWorking, releaseBusy, failure, notes }: {
   /** The row of the installed package, which needs an update. */
   readonly health: RowView;
+  /** What the lane says of it before the registry is asked: a plugin that waits is said with the other's name. */
+  readonly state: State;
   readonly model: PluginsModel;
   readonly published: Published | undefined;
   /** The update of this plugin that the registry offers, and the registry's answer about it. */
@@ -55,6 +57,8 @@ export default function OutdatedLane({ health, model, published, update, recomme
   /** What the page says of a release change that failed, in place of the lane. */
   readonly failure: ReactNode;
   readonly notes: { readonly label: string; readonly show: () => void } | undefined;
+  /** What the pane draws in this lane's place when this chunk cannot be loaded (Detail). */
+  readonly plain: ReactNode;
 }) {
   const { waitsFor } = health.state;
   const owner = useRow(model, waitsFor ?? '');
@@ -68,12 +72,6 @@ export default function OutdatedLane({ health, model, published, update, recomme
   const reason = published === undefined || working !== undefined || ownerWorking !== undefined ? undefined : waits
     ? owner === undefined ? undefined : noUpdate(published, owner, ownerUpdate, ownerRecommendation, ownerName, ownerName)
     : noUpdate(published, health, update, recommendation, 'this plugin', 'it');
-  const sentence = waits ? waitsSentence(ownerName) : health.state.sentence;
-  const state = {
-    ...health.state,
-    title: waits ? `${health.plugin.name} waits for ${ownerName}` : health.state.title,
-    sentence: reason === undefined ? sentence : `${sentence} ${reason}`,
-  };
 
   return (
     <>
@@ -91,7 +89,7 @@ export default function OutdatedLane({ health, model, published, update, recomme
           <Button size="row" icon="refresh" onClick={published?.catalog.refresh}>Check the registry again</Button>
         </div>
       )}
-      {failure ?? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} />}
+      {failure ?? <StatusLane state={reason === undefined ? state : { ...state, sentence: `${state.sentence} ${reason}` }} working={health.op !== null || working !== undefined} update={notes} />}
     </>
   );
 }

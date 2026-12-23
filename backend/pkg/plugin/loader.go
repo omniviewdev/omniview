@@ -541,26 +541,28 @@ func (pm *pluginManager) startBackend(
 	return backend, nil
 }
 
-// loadWaiting starts the plugins that could not start before owner had an update, where owner runs now. The caller holds no plugin's lifecycle lock. What each load ends in is that plugin's own state.
+// loadWaiting starts the plugins that could not start before owner had an update, where owner runs now. Each is loaded on a goroutine of its own: its process is the plugin's code and may never answer, and nothing done
+// to the owner waits for it. What each load ends in is that plugin's own state.
 func (pm *pluginManager) loadWaiting(owner string) {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	// Under the lock that a shutdown takes after it has begun: every start is added before the shutdown waits for them, or is not made.
 	if pm.quit.started.Load() {
 		return
 	}
-	var waiting []string
-	pm.recordsMu.RLock()
-	if record := pm.records[owner]; record != nil && record.Phase == lifecycle.PhaseRunning {
-		for id, other := range pm.records {
-			if other.Incompatible != nil && other.Incompatible.WaitsFor == owner {
-				waiting = append(waiting, id)
-			}
-		}
+	if record := pm.records[owner]; record == nil || record.Phase != lifecycle.PhaseRunning {
+		return
 	}
-	pm.recordsMu.RUnlock()
-	for _, id := range waiting {
-		var again LoadPluginOptions
-		again.waitingFor = owner
-		// The load logs its failure and leaves it on the record.
-		_, _ = pm.LoadPlugin(id, &again)
+	for id, other := range pm.records {
+		if other.Incompatible == nil || other.Incompatible.WaitsFor != owner {
+			continue
+		}
+		pm.borrowerStarts.Go(func() {
+			var again LoadPluginOptions
+			again.waitingFor = owner
+			// The load logs its failure and leaves it on the record.
+			_, _ = pm.LoadPlugin(id, &again)
+		})
 	}
 }
 

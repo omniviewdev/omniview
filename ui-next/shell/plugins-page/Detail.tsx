@@ -1,6 +1,7 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
-import { lazy, Suspense, useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
+import { waitsSentence } from '../../plugins/loader/failure';
 import { availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
@@ -12,7 +13,9 @@ import { Header, RegistryHeader } from './Header';
 import { useRow } from './hooks';
 import { useOfferedRelease, useRecommendation, useReleaseHistory, type Catalog, type OfferedRelease } from './registry';
 import { ChannelVersions, Changelog, InstalledReadme, MoreReleases, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
+import type OutdatedLaneView from './OutdatedLane';
 import { StatusLane } from './StatusLane';
+import type { ThemeRegistryGallery as GalleryView } from './ThemeRegistryGallery';
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview' },
@@ -24,8 +27,10 @@ const SECTIONS = [
 ] as const;
 const NO_RELEASES: readonly Release[] = [];
 const WAIT = 'Wait for the current plugin operation to finish.';
-const OutdatedLane = lazy(async () => import('./OutdatedLane'));
-const ThemeRegistryGallery = lazy(async () => import('./ThemeRegistryGallery').then((module) => ({ default: module.ThemeRegistryGallery })));
+// Both are chunks of their own. One that cannot be loaded leaves what the pane draws without it, and not the page's failure.
+const OutdatedLane = lazy(async () => import('./OutdatedLane').catch(() => ({ default: ({ plain }: ComponentProps<typeof OutdatedLaneView>) => <>{plain}</> })));
+const ThemeRegistryGallery = lazy(async () => import('./ThemeRegistryGallery').then((module) => ({ default: module.ThemeRegistryGallery }))
+  .catch(() => ({ default: (_: ComponentProps<typeof GalleryView>) => null })));
 
 export type Published = {
   readonly entry: CatalogPlugin | undefined;
@@ -144,7 +149,11 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
       {failure.settings === undefined ? null : <Button size="row" onClick={failure.settings}>Developer settings</Button>}
     </div>
   );
-  const lane = health !== undefined ? <StatusLane state={health.state} working={health.op !== null || working !== undefined} update={notes} /> : (
+  // A plugin that waits names the other, also before the lane's own chunk is there and without it.
+  const waitsFor = health?.state.waitsFor;
+  const waitsOn = waitsFor === undefined ? undefined : model.row(waitsFor)?.plugin.name ?? waitsFor;
+  const state = health === undefined || waitsOn === undefined ? health?.state : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: waitsSentence(waitsOn) };
+  const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} /> : (
     <div className={styles.offerLane} data-pl-part="lane" role="status">
       <Text as="p" variant="title">{working ?? (otherSource === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
       <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : 'Review published versions and declared capabilities before installing.')}</Text>
@@ -252,10 +261,10 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
               } }}
         />
       )}
-      {health?.state.kind !== 'incompatible' ? failed ?? lane : (
+      {health === undefined || state?.kind !== 'incompatible' ? failed ?? lane : (
         <Suspense fallback={failed ?? lane}>
-          <OutdatedLane health={health} model={model} published={published} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
-            releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} />
+          <OutdatedLane health={health} state={state} model={model} published={published} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
+            releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} plain={failed ?? lane} />
         </Suspense>
       )}
       <Tabs id={tabId} label={`${name} sections`} tabs={sections} selected={tab} onSelect={setTab} data-pl-part="detail-tabs" />
