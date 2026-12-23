@@ -25,6 +25,8 @@ type ConfigCall struct {
 	Request signals.ConfigureRequest
 	// Current has the meaning of [QueryRequest.Current], for the window that asks. The hub asks it after a person's yes and before it answers.
 	Current func() error
+	// Names are the names of a connection and its plugin, which a preview of another plugin's subject needs.
+	Names ConnectionNames
 }
 
 // configOp is the operation on the settings of a connection that is running. The hub runs one for a connection at a time.
@@ -51,6 +53,8 @@ type configTarget struct {
 	current  func() error
 	provider signals.Provider
 	settings signals.Configurer
+	// cross is set for a preview of a subject of another plugin, whose connection the operation holds too.
+	cross *crossPreview
 }
 
 // Configure does one operation on the datasource settings of a connection, for a window that the rules let read it. Every other caller is refused before a provider is
@@ -81,15 +85,34 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if asked && call.Current == nil {
 		return none, NewError(ClassInvalid)
 	}
+	// A preview of another plugin's subject: the provider is sent its own connection in the subject's route, which the
+	// SDK requires, and the subject's own is kept.
+	var subject *access.Key
+	if asked := call.Request.Preview; asked != nil && asked.Subject.PluginID != key.Plugin {
+		subject = &access.Key{Plugin: asked.Subject.PluginID, Connection: asked.Subject.Subject.Route.Connection}
+		sent := *asked
+		sent.Subject.Subject.Route.Connection = key.Connection
+		call.Request.Preview = &sent
+	}
 	request, fresh, err := ownRequest(call.Request)
 	if err != nil {
 		return none, err
 	}
-	if request.Preview != nil && !previewable(request.Preview, key) {
-		return none, NewError(ClassInvalid)
+	var cross *crossPreview
+	var also []access.Key
+	if request.Preview != nil {
+		if !previewable(request.Preview) {
+			return none, NewError(ClassInvalid)
+		}
+		if subject != nil {
+			if cross, err = h.crossPreview(caller, key, *subject, request.Preview, call.Names); err != nil {
+				return none, err
+			}
+			also = append(also, cross.key)
+		}
 	}
 	// The connection is taken before its provider is looked for, so that a retirement from here on finds the operation.
-	op, err := h.beginConfig(ctx, key)
+	op, err := h.beginConfig(ctx, key, also...)
 	if err != nil {
 		return none, err
 	}
@@ -98,6 +121,7 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if err != nil {
 		return none, err
 	}
+	target.cross = cross
 	if asked {
 		if err = h.askFirst(target, request, fresh); err != nil {
 			return none, err
@@ -113,13 +137,15 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		}
 		return none, err
 	}
+	if cross != nil {
+		cross.restore(response.Preview)
+	}
 	return response, nil
 }
 
-// previewable reports whether a preview may be asked about. The rules were asked about this plugin's connection alone, so its provider is told of no other plugin's
-// subject; and a cursor is the provider's own text, which a person cannot be told the meaning of.
-func previewable(request *signals.PreviewRequest, key access.Key) bool {
-	return request.Subject.PluginID == key.Plugin && (request.Window.Rows == nil || request.Window.Rows.Cursor == "")
+// previewable reports whether a preview may be asked about: a cursor is the provider's own text, which a person cannot be told the meaning of.
+func previewable(request *signals.PreviewRequest) bool {
+	return request.Window.Rows == nil || request.Window.Rows.Cursor == ""
 }
 
 // retireConfigsLocked ends the operations on the settings of what is retired, the write that retires it aside.
@@ -136,6 +162,10 @@ func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fr
 	question, err := h.question(target, request, fresh)
 	if err != nil {
 		return err
+	}
+	if target.cross != nil {
+		about := target.cross.about
+		question.Subject = &about
 	}
 	return h.confirm(target, question)
 }
@@ -189,7 +219,7 @@ func (h *Hub) configGone(op *configOp) error {
 }
 
 func (h *Hub) configTarget(op *configOp, caller invocation.Principal, current func() error) (configTarget, error) {
-	target := configTarget{op: op, caller: caller, current: current, provider: nil, settings: nil}
+	target := configTarget{op: op, caller: caller, current: current, provider: nil, settings: nil, cross: nil}
 	provider, found := h.providers.Provider(op.key.Plugin)
 	if !found || provider == nil {
 		return target, NewError(ClassUnavailable)
@@ -210,6 +240,11 @@ func (h *Hub) mayAnswer(target configTarget) error {
 	}
 	if !h.policy.Permits(target.caller, target.op.key) {
 		return denied()
+	}
+	if target.cross != nil {
+		if err := h.stillShared(target.caller, target.op.key, target.cross); err != nil {
+			return err
+		}
 	}
 	return h.configGone(target.op)
 }

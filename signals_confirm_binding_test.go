@@ -11,6 +11,18 @@ import (
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
 )
 
+func TestAPreviewOfAnotherPluginsSubjectNamesIt(t *testing.T) {
+	q := hubsignals.ConfigQuestion{
+		Operation: hubsignals.ConfigPreview, Plugin: "beta", Connection: "b1",
+		Subject: &hubsignals.NamedConnection{Plugin: "alpha", PluginName: "Alpha", Connection: "c1", ConnectionName: "first"},
+	}
+	got := lines(t, q)
+	assert.Contains(t, got, `The query is about a resource of another plugin: plugin "Alpha"`)
+	assert.Contains(t, got, `  its id "alpha"`)
+	assert.Contains(t, got, `  connection "first"`)
+	assert.Contains(t, got, `  its id "c1"`)
+}
+
 func bindQuestion() hubsignals.ConfigQuestion {
 	return hubsignals.ConfigQuestion{
 		Operation: hubsignals.ConfigBind, Plugin: "beta", Connection: "b1", DatasourceID: "ds-1", Datasource: "main",

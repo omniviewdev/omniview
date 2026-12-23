@@ -333,6 +333,12 @@ func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 	}
 	out.addf("Plugin: %s", quoted(q.Plugin))
 	out.addf("Connection: %s", quoted(q.Connection))
+	if subject := q.Subject; subject != nil {
+		out.addf("The query is about a resource of another plugin: plugin %s", quoted(subject.PluginName))
+		out.addf("  its id %s", quoted(subject.Plugin))
+		out.addf("  connection %s", quoted(subject.ConnectionName))
+		out.addf("  its id %s", quoted(subject.Connection))
+	}
 	writeDatasource(out, q, own)
 	writeSettings(out, q)
 	for _, detail := range q.Details {

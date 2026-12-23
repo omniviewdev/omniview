@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -339,7 +340,11 @@ func (s *Service) datasources(ctx context.Context, request string, out any) (*da
 
 func (c *datasourceCall) do(ctx context.Context, plugin, connection string, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
 	request.Connection = connection
-	response, err := c.service.config.Hub.Configure(ctx, c.caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: c.current})
+	var names hub.ConnectionNames
+	if told := c.service.config.Names; told != nil {
+		names = func(key access.Key) (string, string, error) { return told(ctx, key.Plugin, key.Connection) }
+	}
+	response, err := c.service.config.Hub.Configure(ctx, c.caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: c.current, Names: names})
 	if err != nil {
 		return response, datasourceError(err)
 	}

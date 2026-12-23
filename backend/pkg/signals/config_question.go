@@ -126,6 +126,8 @@ type ConfigQuestion struct {
 	Details []QuestionDetail
 	// Binding is set for [ConfigBind] alone. DatasourceID and Datasource are then the datasource that is recorded with the binding, and both empty for none.
 	Binding *BindingQuestion
+	// Subject is set for a preview of a subject of another plugin's connection, and names it.
+	Subject *NamedConnection
 }
 
 var (
@@ -154,7 +156,7 @@ func (e *UncertainSaveError) Unwrap() error { return e.cause }
 func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fresh bool) (ConfigQuestion, error) {
 	question := ConfigQuestion{
 		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "",
-		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil,
+		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource
