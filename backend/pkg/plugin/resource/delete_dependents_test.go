@@ -24,6 +24,37 @@ func (f dependentCounterFunc) CountDependents(ctx context.Context, plugin string
 	return f(ctx, plugin, route, reference)
 }
 
+// linkedCounter is a counter that reads links too, as the graph of the host does.
+type linkedCounter struct {
+	dependentCounterFunc
+	linked access.LinkedEvidence
+}
+
+func (c linkedCounter) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) *access.LinkedEvidence {
+	return &c.linked
+}
+
+// The question of a deletion holds what the graph says keys link to its target, beside the count.
+func TestDeleteReviewHoldsTheLinksOfItsTarget(t *testing.T) {
+	linked := access.LinkedEvidence{Items: []access.LinkedResource{{
+		Direction: "from", Relationship: "backed_by", Plugin: "other", Type: "widgets", Connection: "conn-2", Name: "widget-1", Hidden: false,
+	}}, Omitted: 0, Partial: false, Reason: ""}
+	counter := linkedCounter{
+		dependentCounterFunc: func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {
+			return countedOf(0, false)
+		},
+		linked: linked,
+	}
+	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+	provider.GetRelationshipsFunc = ownedByName
+
+	evidence, err := reviewWith(t, provider, reviewShape{descriptor: nil, plain: true, counter: counter}, nil, nil)
+
+	require.NoError(t, err)
+	require.NotNil(t, evidence.LinkedEvidence)
+	assert.Equal(t, linked, *evidence.LinkedEvidence)
+}
+
 func countedOf(n int, partial bool, types ...access.DependentCount) access.DependentCounts {
 	return access.DependentCounts{Total: &access.DependentNumber{N: n, AtLeast: false}, ByType: types, OmittedTypes: 0, Partial: partial, Reason: ""}
 }
