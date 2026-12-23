@@ -8,6 +8,7 @@ import { useResourceTypes } from './useResourceTypes';
 
 const native = vi.hoisted(() => ({
   catalog: vi.fn(),
+  type: vi.fn(),
   listeners: new Map<string, (event: { data: unknown }) => void>(),
   link: (_state: 'up' | 'down' | 'unknown') => undefined as void,
 }));
@@ -26,7 +27,7 @@ vi.mock('@wailsio/runtime', () => ({
     },
   },
 }));
-vi.mock('../../resource/v2/client', () => ({ Catalog: native.catalog }));
+vi.mock('../../resource/v2/client', () => ({ Catalog: native.catalog, CatalogType: native.type }));
 vi.mock('../useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) => id ?? 'provider' }));
 vi.mock('../connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
 vi.mock('../../connection/connectionReadiness', () => ({
@@ -38,6 +39,9 @@ vi.mock('../../connection/connectionReadiness', () => ({
 const status = { statusRoles: { Ready: 'healthy' }, group: 'mine' };
 const hinted = { columns: [{ id: 'size', title: 'Size', path: ['spec', 'size'], cell: 'number', priority: 0 }], statusField: ['status', 'phase'], ...status };
 const answer = (presentation: unknown) => ({ revision: 'r1', types: [{ type: 'widgets', presentation }, { type: 'gadgets', presentation: hinted }] });
+
+/** What the host answers of one type. */
+const only = (presentation: unknown, revision = 'r1') => ({ revision, types: [{ type: 'widgets', presentation }] });
 
 const route = { connection: 'c1' };
 const signal = (change: Record<string, unknown>) => act(async () => {
@@ -51,6 +55,7 @@ const mount = () => renderHook(() => useResourceTypes({ route }).resourceTypes, 
 beforeEach(() => {
   client = new QueryClient();
   native.catalog.mockReset();
+  native.type.mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -58,18 +63,22 @@ afterEach(() => {
 });
 
 describe('a signal about the presentation of a catalog', () => {
-  it('drops the hints that name values at once when they are withdrawn, and reads the catalog again', async () => {
+  it('drops the hints that name values at once when they are withdrawn, and reads the type again and no other', async () => {
     const reread = Promise.withResolvers<unknown>();
-    native.catalog.mockResolvedValueOnce(answer(hinted)).mockReturnValueOnce(reread.promise);
+    native.catalog.mockResolvedValueOnce(answer(hinted));
+    native.type.mockReturnValueOnce(reread.promise);
     const screen = mount();
     await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(hinted));
+    const others = screen.result.current.data?.[1];
 
     await signal({ type: 'widgets', withdrawn: true });
 
     await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(status));
-    expect(screen.result.current.data?.[1]?.presentation).toEqual(hinted);
-    expect(native.catalog).toHaveBeenCalledTimes(2);
-    await act(async () => reread.resolve(answer(status)));
+    expect(native.type).toHaveBeenCalledExactlyOnceWith('provider', route, 'widgets');
+    await act(async () => reread.resolve(only({ group: 'other' })));
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual({ group: 'other' }));
+    expect(screen.result.current.data?.[1]).toBe(others);
+    expect(native.catalog).toHaveBeenCalledOnce();
   });
 
   it('drops them from a catalog that no screen is showing, for every type when it names none', async () => {
@@ -84,8 +93,25 @@ describe('a signal about the presentation of a catalog', () => {
     expect(next.result.current.data?.map((type) => type.presentation)).toEqual([status, status]);
   });
 
-  it('reads the catalog again for a screen that is up when there is more to show', async () => {
-    native.catalog.mockResolvedValueOnce(answer(status)).mockResolvedValue(answer(hinted));
+  it('reads the type for a screen that is up when there is more to show', async () => {
+    native.catalog.mockResolvedValueOnce(answer(status));
+    native.type.mockResolvedValue(only(hinted));
+    const screen = mount();
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(status));
+
+    await signal({ type: 'widgets', withdrawn: false });
+
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(hinted));
+    expect(native.catalog).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['is of another revision', () => native.type.mockResolvedValue(only(hinted, 'r2'))],
+    ['has no such type', () => native.type.mockResolvedValue({ revision: 'r1', types: [] })],
+    ['did not come', () => native.type.mockRejectedValue(new Error('offline'))],
+  ])('reads the whole catalog when the answer for the type %s', async (_case, arrange) => {
+    arrange();
+    native.catalog.mockResolvedValueOnce(answer(status)).mockResolvedValue({ ...answer(hinted), revision: 'r2' });
     const screen = mount();
     await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(status));
 
@@ -93,6 +119,37 @@ describe('a signal about the presentation of a catalog', () => {
 
     await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(hinted));
     expect(native.catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the type changed again', { type: 'widgets', withdrawn: true }],
+    ['every hint of the connection was withdrawn', { withdrawn: true }],
+  ])('takes no answer for a type that was asked for before %s', async (_case, later) => {
+    const early = Promise.withResolvers<unknown>();
+    native.catalog.mockResolvedValueOnce(answer(status)).mockReturnValue(Promise.withResolvers<unknown>().promise);
+    native.type.mockReturnValueOnce(early.promise).mockReturnValue(Promise.withResolvers<unknown>().promise);
+    const screen = mount();
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(status));
+    await signal({ type: 'widgets', withdrawn: false });
+
+    await signal(later);
+    await act(async () => early.resolve(only(hinted)));
+
+    expect(screen.result.current.data?.[0]?.presentation).toEqual(status);
+  });
+
+  it('takes no value hint of a type whose answer arrives while the events connection is down', async () => {
+    const late = Promise.withResolvers<unknown>();
+    native.catalog.mockResolvedValueOnce(answer(status));
+    native.type.mockReturnValueOnce(late.promise);
+    const screen = mount();
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(status));
+    await signal({ type: 'widgets', withdrawn: false });
+
+    await act(async () => native.link('down'));
+    await act(async () => late.resolve(only(hinted)));
+
+    expect(screen.result.current.data?.[0]?.presentation).toEqual(status);
   });
 
   it('does not take a first read that was on its way when there came to be more to show', async () => {

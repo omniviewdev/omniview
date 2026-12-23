@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
 // Context contains optional name-search facets. Values are matched exactly
@@ -157,7 +159,7 @@ func foldFacet(s string) string {
 	if len(s) > maxNameBytes || !utf8.ValidString(s) {
 		return ""
 	}
-	return fold(s)
+	return textfold.Fold(s)
 }
 
 func foldDocumentFacets(d *Document) (facets, facets) {
@@ -208,7 +210,7 @@ func normalizedName(name string) (string, bool) {
 	if len(name) > maxNameBytes || !utf8.ValidString(name) {
 		return "", false
 	}
-	name = fold(name)
+	name = textfold.Fold(name)
 	return name, name != "" && len(name) <= maxNameBytes
 }
 
