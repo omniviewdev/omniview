@@ -22,35 +22,58 @@ app; where one does not work, fix this page.
 1. Connect the cluster.
 2. Run the command "Data sources". Add a data source for Grafana (`grafana`, connection `default`) with the server's
    URL, bind its token as a credential, and test it. **Do not** bind it to the cluster yet.
-3. Open the web inspector and define what the steps below use:
+3. Open the web inspector and define what the steps below use. WebKit's console takes `await` only as the whole of an
+   input, so each block on this page is one input.
+
+   Importing the runtime replaces the functions that the app is sent its events through; the first block puts them back.
 
    ```js
-   const { Call } = await import('/wails/runtime.js');
-   const host = 'github.com/omniviewdev/omniview/backend/pkg/';
-   const resources = (method, ...args) => Call.ByName(host + 'plugin/resource.ServiceWrapper.' + method, ...args);
-   const signals = (method, request) =>
-     Call.ByName(host + 'signals/desktop.Service.' + method, JSON.stringify(request));
+   (async () => {
+     const own = { ...window._wails };
+     const { Call } = await import('/wails/runtime.js');
+     Object.assign(window._wails, own);
+     const host = 'github.com/omniviewdev/omniview/backend/pkg/';
+     window.resources = (method, ...args) => Call.ByName(host + 'plugin/resource.ServiceWrapper.' + method, ...args);
+     window.signals = (method, request) =>
+       Call.ByName(host + 'signals/desktop.Service.' + method, JSON.stringify(request));
+     console.log(await window.resources('ListConnections', 'kubernetes')); // take the cluster's id from here
+   })()
+   ```
 
-   await resources('ListConnections', 'kubernetes'); // take the cluster's id from here
-   const route = { connection: '<cluster connection id>' };
-   const found = await resources('ResolveReference', 'kubernetes', {
-     route, type: 'k8s:/pods', scope: [{ dimension: 'namespace', value: '<namespace>' }], id: '<pod>',
-   });
-   const subject = { pluginId: 'kubernetes', route: found.route, reference: found.reference };
-   const lastHour = () => ({ range: { from: (Date.now() - 3600e3) * 1000, to: Date.now() * 1000, step: 60e6 } });
-   const history = () => signals('Read', { subjects: [subject], signals: ['cpu.usage'], window: lastHour() });
+   With the cluster's id and a Pod filled in:
+
+   ```js
+   (async () => {
+     window.route = { connection: '<cluster connection id>' };
+     const found = await window.resources('ResolveReference', 'kubernetes', {
+       route: window.route, type: 'k8s:/pods', scope: [{ dimension: 'namespace', value: '<namespace>' }], id: '<pod>',
+     });
+     window.subject = { pluginId: 'kubernetes', route: found.route, reference: found.reference };
+     window.lastHour = () => ({ range: { from: (Date.now() - 3600e3) * 1000, to: Date.now() * 1000, step: 60e6 } });
+     window.readHistory = () =>
+       window.signals('Read', { subjects: [window.subject], signals: ['cpu.usage'], window: window.lastHour() });
+   })()
+   ```
+
+4. The id of the data source, which the steps below name:
+
+   ```js
+   await signals('ListDatasources', { pluginId: 'grafana', connection: 'default' })
    ```
 
 ## 2. Not shared: nothing is told
 
 ```js
-await signals('Catalog', { subject });
-await history();
+await signals('Catalog', { subject })
 ```
 
-Expect `cpu.usage` of the catalog to offer no history from the data source, and the read to answer with no data whose
-message says that the signal needs a source. The server's query log, where it keeps one, shows no query with the Pod's
-name.
+```js
+await readHistory()
+```
+
+Expect `cpu.usage` of the catalog to offer no history from the data source, and the read to answer with no data:
+`unsupported`, "the requested signal is not supported". The server's query log, where it keeps one, shows no query with
+the Pod's name.
 
 ## 3. Share
 
@@ -74,7 +97,7 @@ await signals('AddBinding', {
 ## 4. Read history
 
 ```js
-await history();
+await readHistory()
 ```
 
 Expect one series of CPU for the Pod, with points over the hour and the data source named as its source. Compare a few
@@ -85,6 +108,8 @@ points with the server's own graph of the same query.
 A preview asks first, then reads what an expression reads for one subject. It takes the expression from the caller; no
 catalog answer holds a recipe.
 
+The expression below is the plugin's own query of a Pod's CPU.
+
 ```js
 await signals('PreviewRecipe', {
   pluginId: 'grafana', connection: 'default', datasource: '<data source id>',
@@ -92,7 +117,7 @@ await signals('PreviewRecipe', {
   window: lastHour(),
   recipe: {
     id: 'cpu.usage', evaluator: 'promql',
-    expression: 'sum by (cluster,namespace,pod) (rate(container_cpu_usage_seconds_total{cluster=~"{{cluster}}",namespace=~"{{namespace}}",pod=~"{{pod}}"}[5m]))',
+    expression: 'sum by (cluster,namespace,pod) (max by (cluster,namespace,pod,container) (rate(container_cpu_usage_seconds_total{cluster=~"{{cluster}}",namespace=~"{{namespace}}",pod=~"{{pod}}",container!="",container!="POD"}[5m]))) or on (cluster,namespace,pod) max by (cluster,namespace,pod) (rate(container_cpu_usage_seconds_total{cluster=~"{{cluster}}",namespace=~"{{namespace}}",pod=~"{{pod}}",pod!="",container=""}[5m]))',
     params: [
       { name: 'cluster', value: '' },
       { name: 'namespace', value: 'subject.scope.namespace' },
@@ -109,7 +134,7 @@ Put the cluster label's value in `params` where the series carry one.
 In "Data sources", remove the binding and confirm. Then, without restarting anything:
 
 ```js
-await history();
+await readHistory()
 ```
 
 Expect the answer of step 2 again, and no new query with the Pod's name at the server.
