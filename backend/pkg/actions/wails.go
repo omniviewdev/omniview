@@ -33,6 +33,7 @@ const (
 	laneDeleteCurrent  = "delete-current"
 	laneApply          = "apply"
 	laneCommand        = "command"
+	laneHost           = "host"
 	// laneRunWithdraw withdraws a page's apply that the person has not yet approved.
 	laneRunWithdraw = "run-withdraw"
 	// lanePreview names the dry-run method in transport errors. It is not a Run lane.
@@ -247,7 +248,7 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
-		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead)
+		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead || lane == laneHost)
 	}
 	switch lane {
 	case laneUnary, laneStream:
@@ -272,6 +273,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return s.runApply(ctx, scope.Principal(), pluginID, encoded)
 	case laneCommand:
 		return s.runCommand(ctx, pluginID, encoded)
+	case laneHost:
+		return s.runHost(ctx, pluginID, encoded)
 	default:
 		return RunResult{}, invalidRun("Unknown resource action lane.")
 	}
