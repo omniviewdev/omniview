@@ -27,7 +27,12 @@ const answer = (cold = false) => async (request: GraphLinkedRequest) => Promise.
     : { found: true, nodes: [{ resource: { reference: { address: { type: 'gears', id: 'gear-1' } } } }], edges: [], count: { n: 3, atLeast: false } })),
   coverage: { partial: cold, unobserved: [], ...(cold ? { indexing: [{ plugin: 'acme', connection: 'east', type: 'gears', state: 'cold' }] } : {}) },
   truncation: {},
-} as unknown as GraphLinked) as ReturnType<typeof GraphQueryClient.Linked>;
+} as unknown as GraphLinked);
+
+const reads = (implementation: (request: GraphLinkedRequest) => Promise<GraphLinked>) => {
+  // The client's promise can be cancelled; nothing here cancels one.
+  linked.mockImplementation(implementation as unknown as typeof GraphQueryClient.Linked);
+};
 
 function Harness({ rows }: { readonly rows: readonly Row[] }) {
   const columns = useLinkedColumns(graph, 'acme', 'east', recordOf as never, rows);
@@ -48,7 +53,7 @@ const settle = async () => act(async () => {
 
 beforeEach(() => {
   weak = false;
-  linked.mockImplementation(answer());
+  reads(answer());
   catalog.mockResolvedValue({ linkedTypes: { state: 'listed', types: [{ pluginID: 'acme', type: 'gears', weak: false }, { pluginID: 'acme', type: 'cogs', weak: true }], truncated: false } } as never);
 });
 afterEach(() => {
@@ -82,7 +87,7 @@ it('reads again only the row that changed', async () => {
 });
 
 it('marks a link of a type that is not indexed yet, and never says none', async () => {
-  linked.mockImplementation(answer(true));
+  reads(answer(true));
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 
@@ -90,10 +95,10 @@ it('marks a link of a type that is not indexed yet, and never says none', async 
 });
 
 it('says that a count is not known, and never zero, where the type is not recorded', async () => {
-  linked.mockImplementation(async (request: GraphLinkedRequest) => Promise.resolve({
+  reads(async (request) => Promise.resolve({
     roots: (request.roots ?? []).map(() => ({ found: true, nodes: [], edges: [], count: { n: 0, atLeast: true } })),
     coverage: { partial: true, unobserved: [] }, truncation: {},
-  } as unknown as GraphLinked) as ReturnType<typeof GraphQueryClient.Linked>);
+  } as unknown as GraphLinked));
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 
