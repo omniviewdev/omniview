@@ -46,12 +46,22 @@ func (s *countingService) IndexActions(ctx context.Context, plugin string, route
 	return s.hub.IndexActions(ctx, plugin, route, typ, catalog)
 }
 
+func (s *countingService) ConfirmIndex(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+	return s.hub.ConfirmIndex(ctx, plugin, route, catalog)
+}
+
 func (s *countingService) ObserveAgentActions(ctx context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
 	return s.hub.ObserveAgentActions(ctx, plugin, route)
 }
 
 func (s *countingService) ObserveActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
 	return s.hub.ObserveActions(ctx, plugin, route, typ)
+}
+
+// countedHub is what of the controller's hub countingService asks.
+type countedHub interface {
+	agentActionSource
+	typeActionReader
 }
 
 // A relay that started and idles reads no resource type and no action of one. Held, the fill reads them over the real
@@ -148,6 +158,10 @@ func (s *retiringService) IndexActions(_ context.Context, plugin string, route r
 	return nil, nil
 }
 
+func (*retiringService) ConfirmIndex(context.Context, string, resourcev2.AccessRoute, resourcev2.Catalog) error {
+	return nil
+}
+
 func (s *retiringService) reads() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -230,6 +244,12 @@ func (s parityService) Catalog(ctx context.Context, plugin string, request resou
 	s.one.Lock()
 	defer s.one.Unlock()
 	return s.laneService.Catalog(ctx, plugin, request)
+}
+
+func (s parityService) ConfirmIndex(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+	s.one.Lock()
+	defer s.one.Unlock()
+	return s.index.ConfirmIndex(ctx, plugin, route, catalog)
 }
 
 func (s parityService) Features(context.Context, string) (resourcev2.FeatureSet, error) {

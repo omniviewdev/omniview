@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sync"
 
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -26,6 +25,8 @@ import (
 const (
 	// fillReads is how many reads of a pass are under way at once, each of another plugin.
 	fillReads = 2
+	// confirmEvery is how many lists of actions of a connection wait for one read of the catalog to confirm them.
+	confirmEvery = 32
 	// failuresInARow is how many reads of a connection that may succeed later, one after another, end its reads for the pass.
 	failuresInARow = 3
 	// coverageComplete is what a catalog says of itself when it is a whole one.
@@ -186,6 +187,8 @@ func (b *Builder) current(ctx context.Context, stamp fillStamp, route resourceRo
 type outcome struct {
 	// kept says that the answer was kept, over that the pass ended, and failed that the read may succeed later.
 	kept, over, failed bool
+	// listed is a list of actions that waits for its confirm.
+	listed *listing
 }
 
 // connectionWork is what a pass has left to read of one connection.
@@ -193,6 +196,11 @@ type connectionWork struct {
 	route resourceRoute
 	types bool // its types are to be read
 	tasks []actionTask
+	// held are the lists of actions that wait for the catalog to confirm them, under the header of from.
+	held []listing
+	from actionTask
+	// unconfirmed is how many confirms did not answer in a row.
+	unconfirmed int
 	// failed says that the last read of it, in this pass or before, did not answer, and failures how many did not in a row.
 	failed   bool
 	failures int
@@ -202,15 +210,25 @@ type connectionWork struct {
 
 // actionTask is one read of the actions of a type.
 type actionTask struct {
-	typ                string
+	typ, face          string
 	provider, revision string
 }
 
-// readJob is one read that a worker took: of the connection's types, or of a task's actions.
+// listing is what one read of a type's actions answered, admitted and not yet confirmed.
+type listing struct {
+	typ     string
+	actions []actionFact
+	left    omissions
+	cut     bool
+}
+
+// readJob is one read that a worker took: of the connection's types, of a task's actions, or of the catalog that confirms
+// the lists held.
 type readJob struct {
 	work    *connectionWork
 	task    actionTask
 	actions bool
+	confirm []listing // the lists a confirm is for
 }
 
 // fillWork is the reads of one pass, which fillReads goroutines take in turns, one at a time of each plugin.
@@ -248,7 +266,7 @@ func (c *connectionWork) rank() int {
 func (w *fillWork) pick() int {
 	pick := -1
 	for at, c := range w.turns {
-		if (!c.types && len(c.tasks) == 0) || w.busy[c.route.plugin] {
+		if (!c.types && len(c.tasks) == 0 && len(c.held) == 0) || w.busy[c.route.plugin] {
 			continue
 		}
 		if pick < 0 || c.rank() < w.turns[pick].rank() {
@@ -266,11 +284,15 @@ func (w *fillWork) next() (readJob, bool) {
 		if at := w.pick(); at >= 0 {
 			c := w.turns[at]
 			w.busy[c.route.plugin] = true
-			job := readJob{work: c, task: actionTask{typ: "", provider: "", revision: ""}, actions: !c.types}
-			if c.types {
+			job := readJob{work: c, task: actionTask{typ: "", face: "", provider: "", revision: ""}, actions: false, confirm: nil}
+			switch {
+			case c.types:
 				c.types = false
-			} else {
-				job.task, c.tasks = c.tasks[0], c.tasks[1:]
+			case len(c.held) >= confirmEvery || len(c.tasks) == 0:
+				job.task, job.confirm, c.held = c.from, c.held, nil
+			default:
+				job.task, job.actions, c.tasks = c.tasks[0], true, c.tasks[1:]
+				c.from = job.task
 			}
 			return job, true
 		}
@@ -279,7 +301,7 @@ func (w *fillWork) next() (readJob, bool) {
 		}
 		w.changed.Wait()
 	}
-	return readJob{work: nil, task: actionTask{typ: "", provider: "", revision: ""}, actions: false}, false
+	return readJob{work: nil, task: actionTask{typ: "", face: "", provider: "", revision: ""}, actions: false, confirm: nil}, false
 }
 
 // done takes what a read came to, and says whether that was the connection's last with answers to publish.
@@ -294,14 +316,26 @@ func (w *fillWork) done(job readJob, got outcome, more []actionTask) bool {
 	switch {
 	case got.failed:
 		c.failed = true
-		if c.failures++; c.failures >= failuresInARow {
-			c.tasks, c.types = nil, false
+		// A list that is answered does not excuse a catalog that keeps failing to confirm: they are counted apart.
+		if job.confirm != nil {
+			c.unconfirmed++
+		} else {
+			c.failures++
 		}
+		if c.failures >= failuresInARow || c.unconfirmed >= failuresInARow {
+			c.tasks, c.held, c.types = nil, nil, false
+		}
+	case got.listed != nil:
+		c.held = append(c.held, *got.listed)
+		c.failed, c.failures = false, 0
 	case got.kept:
 		c.failed, c.failures = false, 0
-		c.kept = c.kept || job.actions
+		if job.confirm != nil {
+			c.unconfirmed = 0
+		}
+		c.kept = c.kept || job.actions || job.confirm != nil
 	}
-	last := c.kept && len(c.tasks) == 0
+	last := c.kept && len(c.tasks) == 0 && len(c.held) == 0
 	if last {
 		c.kept = false
 	}
@@ -320,7 +354,10 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 	w.turns = make([]*connectionWork, 0, len(routes))
 	w.busy = map[string]bool{}
 	for i, route := range routes {
-		w.turns = append(w.turns, &connectionWork{route: route, types: true, tasks: nil, failed: failed[i], failures: 0, kept: false})
+		w.turns = append(w.turns, &connectionWork{
+			route: route, types: true, tasks: nil, held: nil, from: actionTask{typ: "", face: "", provider: "", revision: ""},
+			unconfirmed: 0, failed: failed[i], failures: 0, kept: false,
+		})
 	}
 	var group sync.WaitGroup
 	for range min(fillReads, len(routes)*maxIndexedTypes) {
@@ -332,10 +369,15 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 				b.mu.Unlock()
 				var got outcome
 				var more []actionTask
-				if job.actions {
+				switch {
+				case job.confirm != nil:
+					got = b.confirm(ctx, stamp, route, job.task, job.confirm)
+				case job.actions:
 					got = b.readType(ctx, stamp, route, job.task)
-				} else if got = b.readTypes(ctx, stamp, route); got.kept {
-					more = b.actionTasks(stamp, route)
+				default:
+					if got = b.readTypes(ctx, stamp, route); got.kept {
+						more = b.actionTasks(stamp, route)
+					}
 				}
 				if w.done(job, got, more) {
 					b.publishFill(ctx, stamp)
@@ -410,7 +452,7 @@ func (b *Builder) fillRoutes(stamp fillStamp, all bool) ([]resourceRoute, []bool
 // readTypes reads the types of one connection and publishes their operations.
 func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resourceRoute) outcome {
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
 	readCtx, cancel := b.bound(ctx)
 	defer cancel()
@@ -422,10 +464,10 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 		// What is published may no longer be all there is.
 		b.publishFill(ctx, stamp)
 		_, pass := b.current(ctx, stamp, route)
-		return outcome{kept: false, over: !pass, failed: true}
+		return outcome{kept: false, over: !pass, failed: true, listed: nil}
 	}
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
 	// A denial is an answer: the connection has nothing, and that is all of it.
 	if err != nil {
@@ -438,7 +480,7 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	// Asked again with publish held: no build publishes from here on, so what is kept is of the last one's inventory.
 	if read, pass := b.current(ctx, stamp, route); !read {
 		b.publish.Unlock()
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
 	delete(b.fill.failed, route)
 	if b.apply(route, next, stamp) || b.completenessMoved() {
@@ -446,7 +488,7 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	}
 	b.publish.Unlock()
 	b.deliver()
-	return outcome{kept: true, over: false, failed: false}
+	return outcome{kept: true, over: false, failed: false, listed: nil}
 }
 
 // apply keeps what was read of route, and says whether it differs from what was held. The actions of a type that did not
@@ -515,18 +557,25 @@ func (b *Builder) actionTasks(stamp fillStamp, route resourceRoute) []actionTask
 	slices.SortStableFunc(pending, func(x, y *typeState) int { return compareFailed(x.failed, y.failed) })
 	tasks := make([]actionTask, len(pending))
 	for i, t := range pending {
-		tasks[i] = actionTask{typ: t.id, provider: state.provider, revision: state.revision}
+		tasks[i] = actionTask{typ: t.id, face: t.face, provider: state.provider, revision: state.revision}
 	}
 	return tasks
 }
 
-// readType reads the actions of one type.
+// header is the catalog that a task's reads are under.
+func (t actionTask) header() resourcev2.Catalog {
+	var catalog resourcev2.Catalog
+	catalog.Provider, catalog.Revision = t.provider, t.revision
+	return catalog
+}
+
+// readType reads the actions of one type. A list is admitted and held for its confirm; a read that answers no list says
+// so of the type at once.
 func (b *Builder) readType(ctx context.Context, stamp fillStamp, route resourceRoute, task actionTask) outcome {
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
-	var catalog resourcev2.Catalog
-	catalog.Provider, catalog.Revision = task.provider, task.revision
+	catalog := task.header()
 	catalog.Types = make([]resourcev2.ResourceType, 1)
 	catalog.Types[0].Type = task.typ
 	readCtx, cancel := b.bound(ctx)
@@ -537,18 +586,67 @@ func (b *Builder) readType(ctx context.Context, stamp fillStamp, route resourceR
 		b.unanswered(stamp, route)
 	}
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: again}
+		return outcome{kept: false, over: !pass, failed: again, listed: nil}
+	}
+	if err == nil {
+		out := &listing{typ: task.typ, actions: nil, left: omissions{keys: nil, more: 0}, cut: false}
+		var of typeState
+		of.id, of.face = task.typ, task.face
+		out.actions, out.left, out.cut = admitActions(route.plugin, &of, list, b.limits.perPlugin)
+		return outcome{kept: false, over: false, failed: false, listed: out}
 	}
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
-	b.applyActions(route, task.typ, list, err, again)
-	if !again {
+	if again {
+		b.readLast(route, task.typ)
+	} else if state := b.fill.routes[route]; state != nil {
+		b.applyActions(state, task.typ, nil)
 		delete(b.fill.failed, route)
 	}
-	return outcome{kept: !again, over: false, failed: again}
+	return outcome{kept: !again, over: false, failed: again, listed: nil}
+}
+
+// confirm reads the catalog once for the lists held, and keeps them if they are of it. One that fails or differs keeps
+// none: their types stay pending, and it counts as a read of the connection that did not answer.
+func (b *Builder) confirm(ctx context.Context, stamp fillStamp, route resourceRoute, under actionTask, held []listing) outcome {
+	if read, pass := b.current(ctx, stamp, route); !read {
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
+	}
+	readCtx, cancel := b.bound(ctx)
+	defer cancel()
+	err := b.source.ConfirmTypes(readCtx, route.plugin, route.connection, under.header())
+	if err != nil {
+		b.unanswered(stamp, route)
+	}
+	if read, pass := b.current(ctx, stamp, route); !read {
+		return outcome{kept: false, over: !pass, failed: err != nil, listed: nil}
+	}
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	if read, pass := b.current(ctx, stamp, route); !read {
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
+	}
+	state := b.fill.routes[route]
+	if state == nil {
+		return outcome{kept: false, over: false, failed: false, listed: nil}
+	}
+	for i := range held {
+		if err != nil {
+			b.readLast(route, held[i].typ)
+			continue
+		}
+		b.applyActions(state, held[i].typ, &held[i])
+	}
+	if err != nil {
+		return outcome{kept: false, over: false, failed: true, listed: nil}
+	}
+	// The room is applied once for the lists confirmed together.
+	connectionRoom(route.plugin, state, b.limits.perPlugin)
+	delete(b.fill.failed, route)
+	return outcome{kept: true, over: false, failed: false, listed: nil}
 }
 
 // denied says that a catalog is refused for good, so that nothing read of its connection before holds.
@@ -578,9 +676,9 @@ func retryable(err error) bool {
 	return false
 }
 
-// applyActions keeps the actions of one type, that they cannot be read, or, of a read that may succeed later, only that it
-// failed. publish is held.
-func (b *Builder) applyActions(route resourceRoute, typ string, list []sdkaction.Descriptor, err error, again bool) {
+// readLast keeps what is held of a type whose actions are still to be read, and has it read after the others. publish is
+// held.
+func (b *Builder) readLast(route resourceRoute, typ string) {
 	state := b.fill.routes[route]
 	if state == nil {
 		return
@@ -590,20 +688,24 @@ func (b *Builder) applyActions(route resourceRoute, typ string, list []sdkaction
 		return
 	}
 	t := *state.types[at]
-	if again {
-		b.fill.failures++
-		t.failed = b.fill.failures
-		state.types[at] = &t
+	b.fill.failures++
+	t.failed = b.fill.failures
+	state.types[at] = &t
+}
+
+// applyActions keeps the actions of one type as listed, or, with no list, that they cannot be read. publish is held.
+func (b *Builder) applyActions(state *routeState, typ string, got *listing) {
+	at, found := slices.BinarySearchFunc(state.types, typ, compareTypeID)
+	if !found {
 		return
 	}
-	t.pending, t.failed, t.cut, t.indexed = false, 0, false, err == nil
+	t := *state.types[at]
+	t.pending, t.failed, t.cut, t.indexed = false, 0, false, false
 	t.actions, t.left = nil, omissions{keys: nil, more: 0}
-	if err == nil {
-		t.actions, t.left, t.cut = admitActions(route.plugin, &t, list, b.limits.perPlugin)
-		t.indexed = !t.cut
+	if got != nil {
+		t.actions, t.left, t.cut, t.indexed = got.actions, got.left, got.cut, !got.cut
 	}
 	state.types[at] = &t
-	connectionRoom(route.plugin, state, b.limits.perPlugin)
 }
 
 // scopeKey is the key of the one operation of a plugin that has no type.

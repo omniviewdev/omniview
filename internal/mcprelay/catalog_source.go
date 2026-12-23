@@ -121,6 +121,20 @@ func (s catalogSource) ResourceTypes(ctx context.Context, pluginID, connectionID
 // typeActionReader is the hub's read of the actions of a type for an index, which writes nothing that a run depends on.
 type typeActionReader interface {
 	IndexActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error)
+	ConfirmIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error
+}
+
+// ConfirmTypes confirms, with the hub's one read of the catalog, the lists that TypeActions answered under catalog.
+func (s catalogSource) ConfirmTypes(ctx context.Context, pluginID, connectionID string, catalog resourcev2.Catalog) error {
+	r := s.relay
+	if !r.ready() || r.connections == nil {
+		return errNoResourceHost
+	}
+	reader, ok := r.connections.(typeActionReader)
+	if !ok {
+		return resourcev2.NewError(codeUnsupported, "Actions are not indexed for this host.")
+	}
+	return classedForTheFill(reader.ConfirmIndex(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, catalog))
 }
 
 // errNoResourceHost says that the relay has no host to read resource types of yet: a later pass may.
@@ -138,15 +152,21 @@ func (s catalogSource) TypeActions(ctx context.Context, pluginID, connectionID, 
 		return nil, resourcev2.NewError(codeUnsupported, "Actions are not indexed for this host.")
 	}
 	list, err := reader.IndexActions(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, typ, catalog)
-	if err != nil {
-		// What the transport timed out, ended or lost says nothing of the type. Its class is the resource lanes' own: a
-		// plugin's transport answers in gRPC statuses, which carry no resource code.
-		switch code := apperror.ForResource(err, "").Code; code {
-		case codeTimeout, codeUnavailable, "CANCELLED":
-			return nil, resourcev2.NewError(code, "The read of the type's actions may succeed later.")
-		}
+	return list, classedForTheFill(err)
+}
+
+// classedForTheFill is err, or what says that the read may succeed later where the transport timed out, ended or lost it:
+// that says nothing of what was read. Its class is the resource lanes' own: a plugin's transport answers in gRPC statuses,
+// which carry no resource code.
+func classedForTheFill(err error) error {
+	if err == nil {
+		return nil
 	}
-	return list, err
+	switch code := apperror.ForResource(err, "").Code; code {
+	case codeTimeout, codeUnavailable, "CANCELLED":
+		return resourcev2.NewError(code, "The read may succeed later.")
+	}
+	return err
 }
 
 // BorrowAllowed is the person's decision about a loan.

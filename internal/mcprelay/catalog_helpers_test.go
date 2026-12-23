@@ -37,6 +37,10 @@ func (emptySource) TypeActions(context.Context, string, string, string, resource
 	return nil, nil
 }
 
+func (emptySource) ConfirmTypes(context.Context, string, string, resourcev2.Catalog) error {
+	return nil
+}
+
 // indexOf is a tool catalog that holds the families' tools and nothing else.
 func indexOf(t *testing.T, families ...toolcatalog.HostTools) *toolcatalog.Builder {
 	t.Helper()

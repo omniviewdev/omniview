@@ -141,6 +141,42 @@ func TestAnIndexReadChecksTheProvidersAnswer(t *testing.T) {
 	require.Equal(t, calls, provider.calls.Load(), "a refused request asks the provider nothing")
 }
 
+// The index read lists under the caller's catalog and reads none: one confirm holds many lists to it.
+func TestOneConfirmHoldsManyIndexReadsToTheirCatalog(t *testing.T) {
+	fixture := newRegistryFixture(t, 3, 1)
+	hub, _, window := newPipelineGuardHub(t, fixture, nil)
+	route := pipelineGuardRequest(fixture).Route
+	_, err := hub.GetActions(window, pipelineGuardPlugin, route, fixture.catalog.Resource.Types[0].Type)
+	require.NoError(t, err)
+	before, read := stateOf(hub.registry), fixture.p.catalogs.Load()
+	host := invocation.HostContext(t.Context())
+	confirm := func() error {
+		return hub.ConfirmIndex(host, pipelineGuardPlugin, route, fixture.catalog.Resource)
+	}
+
+	for _, typ := range fixture.catalog.Resource.Types {
+		_, err = hub.IndexActions(host, pipelineGuardPlugin, route, typ.Type, fixture.catalog.Resource)
+		require.NoError(t, err)
+	}
+	require.Equal(t, read, fixture.p.catalogs.Load(), "a list reads no catalog")
+	require.NoError(t, confirm())
+	require.Equal(t, read+1, fixture.p.catalogs.Load())
+
+	// The catalog moved since the caller read it.
+	fixture.p.catalog.Revision = "another"
+	requirePipelineCode(t, confirm(), actionResetRequired)
+	fixture.p.catalog.Revision = fixture.catalog.Resource.Revision
+
+	// The route moved while the catalog was read.
+	fixture.p.onCatalog = func() { fixture.catalog.Stamp.Changes++ }
+	requirePipelineCode(t, confirm(), actionResetRequired)
+	fixture.p.onCatalog = nil
+
+	require.Equal(t, before, stateOf(hub.registry), "a confirm writes nothing")
+	requirePipelineCode(t, hub.ConfirmIndex(host, pipelineGuardPlugin, resourcev2.AccessRoute{Connection: ""}, fixture.catalog.Resource), "INVALID_REQUEST")
+	requirePipelineCode(t, hub.ConfirmIndex(WithBorrowedRoute(host), pipelineGuardPlugin, route, fixture.catalog.Resource), "INVALID_REQUEST")
+}
+
 // A type is a plugin's or a cluster's text: the span of an index read does not carry it.
 func TestAnIndexReadSpanCarriesNoResourceType(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
@@ -181,6 +217,10 @@ func TestOnlyTheHostMayReadTheIndex(t *testing.T) {
 			requirePipelineCode(t, err, "FORBIDDEN")
 			require.Empty(t, list)
 			require.Zero(t, provider.calls.Load())
+
+			err = hub.ConfirmIndex(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, fixture.catalog.Resource)
+			requirePipelineCode(t, err, "FORBIDDEN")
+			require.Zero(t, fixture.p.catalogs.Load())
 		})
 	}
 }

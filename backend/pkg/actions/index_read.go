@@ -19,8 +19,9 @@ type catalogReader interface {
 // carries no observation, so it can admit no run. The Catalog read it depends on is not as quiet: for a connection with no
 // binding yet, that read retires the registry's entries of the route (Registry.Invalidate). The host alone may make it.
 //
-// The answer is of the caller's catalog or there is none: a catalog that changed by the time the actions are listed
-// answers RESET_REQUIRED, and the caller reads the catalog again.
+// The provider is asked under the revision of the caller's catalog, and the route must not have moved meanwhile. It need
+// not hold a listing to that revision, and the catalog of a connection with no binding can change with no move of the
+// route: a list is of the caller's catalog only once [Hub.ConfirmIndex] says so, which one call does for many lists.
 func (h *Hub) IndexActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
 	// The type is not on the span: nothing has admitted its text.
 	ctx, end, err := h.admitListing(ctx, pluginID, route, typ)
@@ -37,12 +38,10 @@ func (h *Hub) IndexActions(ctx context.Context, pluginID string, route resourcev
 }
 
 func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
-	// The principal of this call decides, whatever the policy admits.
-	if request, ok := invocation.FromContext(ctx); !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindHost {
-		return nil, resourcev2.NewError(actionForbiddenCode, "An index read is reserved for the host.")
+	if err := ownIndexRead(ctx, route); err != nil {
+		return nil, err
 	}
-	// A type belongs to the catalog of a connection of the plugin: a borrowed route has none.
-	if route.Connection == "" || typ == "" || borrowedRoute(ctx) {
+	if typ == "" {
 		return nil, resourcev2.NewError("INVALID_REQUEST", "An index read names one resource type of a connection.")
 	}
 	if err := resourcev2.ValidateActionCatalogResponse(route, typ, nil); err != nil {
@@ -60,8 +59,7 @@ func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.A
 	}
 	defer cleanup()
 	provider, advertised := source.Provider.(resourcev2.ActionCatalog)
-	reader, reads := source.Provider.(catalogReader)
-	if !advertised || !reads {
+	if !advertised {
 		return nil, actionRegistryUnsupported()
 	}
 	stamp, err := actionCatalogStamp(source.Context, source, route)
@@ -76,21 +74,74 @@ func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.A
 	if err != nil {
 		return nil, err
 	}
-	// The stamp does not move when the catalog of a connection with no binding changes, and a provider need not hold a
-	// listing to the revision it was asked under. So the catalog is read once more, after the listing.
-	current, err := reader.Catalog(source.Context, resourcev2.CatalogRequest{Route: route, Refresh: false})
-	if err != nil {
-		return nil, err
-	}
-	if current.Revision != catalog.Revision {
-		return nil, errRegistryChanged
-	}
-	// That read takes its time too: the stamp the listing began under must still hold when the list is answered.
+	// The stamp the listing began under must still hold when the list is answered.
 	if err = verifyActionCatalog(source.Context, source, route, listed); err != nil {
 		return nil, err
 	}
 	// As a retained discovery: nothing here proves that an action that borrows a connection could run.
 	return withoutBorrowing(cloneDescriptors(list)), nil
+}
+
+// ConfirmIndex reads the catalog of a connection once and says whether the lists IndexActions answered under catalog,
+// since the caller read it, are of it: RESET_REQUIRED when the revision differs, or when the route moved while it was read.
+// Like the listing it writes nothing, and the host alone may make it.
+func (h *Hub) ConfirmIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+	ctx, end, err := h.admitListing(ctx, pluginID, route, "")
+	defer end(&err)
+	if err != nil {
+		return err
+	}
+	func() {
+		defer h.host.Finish(ctx, &err)
+		err = h.confirmIndex(ctx, pluginID, route, catalog)
+	}()
+	return err
+}
+
+func (h *Hub) confirmIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+	if err := ownIndexRead(ctx, route); err != nil {
+		return err
+	}
+	if err := resourcev2.ValidateCatalogRevision(catalog.Revision); err != nil {
+		return err
+	}
+	source, cleanup, err := h.host.Acquire(ctx, pluginID, route)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	reader, reads := source.Provider.(catalogReader)
+	if !reads {
+		return actionRegistryUnsupported()
+	}
+	stamp, err := actionCatalogStamp(source.Context, source, route)
+	if err != nil {
+		return err
+	}
+	current, err := reader.Catalog(source.Context, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	if err != nil {
+		return err
+	}
+	if current.Revision != catalog.Revision {
+		return errRegistryChanged
+	}
+	// The read takes its time: the route must not have moved under it.
+	var listed Catalog
+	listed.Stamp = stamp
+	return verifyActionCatalog(source.Context, source, route, listed)
+}
+
+// ownIndexRead refuses every caller of an index read but the host's own, and every route that is not a connection's.
+func ownIndexRead(ctx context.Context, route resourcev2.AccessRoute) error {
+	// The principal of this call decides, whatever the policy admits.
+	if request, ok := invocation.FromContext(ctx); !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindHost {
+		return resourcev2.NewError(actionForbiddenCode, "An index read is reserved for the host.")
+	}
+	// A type belongs to the catalog of a connection of the plugin: a borrowed route has none.
+	if route.Connection == "" || borrowedRoute(ctx) {
+		return resourcev2.NewError("INVALID_REQUEST", "An index read names one resource type of a connection.")
+	}
+	return nil
 }
 
 func declaresType(catalog resourcev2.Catalog, typ string) bool {

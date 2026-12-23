@@ -22,12 +22,19 @@ const (
 )
 
 type registryTestProvider struct {
-	calls   atomic.Int64
-	list    func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
-	catalog resourcev2.Catalog
+	calls atomic.Int64
+	// catalogs counts the catalog reads, and onCatalog runs in each.
+	catalogs  atomic.Int64
+	onCatalog func()
+	list      func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
+	catalog   resourcev2.Catalog
 }
 
 func (p *registryTestProvider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	p.catalogs.Add(1)
+	if p.onCatalog != nil {
+		p.onCatalog()
+	}
 	return p.catalog, nil
 }
 

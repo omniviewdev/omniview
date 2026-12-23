@@ -29,6 +29,8 @@ type Source interface {
 	// TypeActions are the actions of one resource type of a connection, under the catalog that ResourceTypes read. The
 	// read writes nothing that a caller's run depends on.
 	TypeActions(ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error)
+	// ConfirmTypes says that the lists TypeActions answered under catalog, since it was read, are of it.
+	ConfirmTypes(ctx context.Context, pluginID, connectionID string, catalog resourcev2.Catalog) error
 }
 
 // ResourceTypes is what the host reads of the resource types of one connection.
