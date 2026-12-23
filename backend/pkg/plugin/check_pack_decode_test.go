@@ -21,7 +21,7 @@ func TestCheckPackBindingsAreRefusedAtLoad(t *testing.T) {
 		"history":  "{history: {of: self, field: a, window: 1h, kind: count}}",
 		"metric":   "{metric: {signal: cpu.usage}}",
 		"events":   "{events: {window: 15m}}",
-		"findings": "{findings: {of: self}}",
+		"findings": "{findings: {of: self, checks: [policy/other]}}",
 		"detector": "{detector: {name: private-value}}",
 	} {
 		t.Run(kind, func(t *testing.T) {

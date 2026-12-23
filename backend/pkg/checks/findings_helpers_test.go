@@ -9,6 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
@@ -82,16 +83,16 @@ func partOf(kind, name string) *resourcev2.Part { return &resourcev2.Part{Kind: 
 
 // firing, clearing and undecided are the evaluations of a check as the evaluator gives them: with the id of the check,
 // and for a part or for none.
-func firing(c checks.FindingCheck, part *resourcev2.Part, message string) checks.Evaluation {
-	return checks.Evaluation{Check: c.ID, Part: part, Result: check.Result{Outcome: check.OutcomeFire, Message: message}}
+func firing(c checks.FindingCheck, part *resourcev2.Part, message string) eval.Evaluation {
+	return eval.Evaluation{Check: c.ID, Part: part, Result: check.Result{Outcome: check.OutcomeFire, Message: message}}
 }
 
-func clearing(c checks.FindingCheck, part *resourcev2.Part) checks.Evaluation {
-	return checks.Evaluation{Check: c.ID, Part: part, Result: check.Result{Outcome: check.OutcomeClear}}
+func clearing(c checks.FindingCheck, part *resourcev2.Part) eval.Evaluation {
+	return eval.Evaluation{Check: c.ID, Part: part, Result: check.Result{Outcome: check.OutcomeClear}}
 }
 
-func undecided(c checks.FindingCheck, part *resourcev2.Part, reason check.Reason, detail string) checks.Evaluation {
-	return checks.Evaluation{
+func undecided(c checks.FindingCheck, part *resourcev2.Part, reason check.Reason, detail string) eval.Evaluation {
+	return eval.Evaluation{
 		Check:  c.ID,
 		Part:   part,
 		Result: check.Result{Outcome: check.OutcomeUnknown, Reason: reason, Detail: detail},
@@ -99,7 +100,7 @@ func undecided(c checks.FindingCheck, part *resourcev2.Part, reason check.Reason
 }
 
 // judged is what a check gave for a subject.
-func judged(subject *checks.Subject, c checks.FindingCheck, evaluations ...checks.Evaluation) checks.Verdict {
+func judged(subject *checks.Subject, c checks.FindingCheck, evaluations ...eval.Evaluation) checks.Verdict {
 	return checks.Verdict{Subject: subject, Check: c, Evaluations: evaluations}
 }
 

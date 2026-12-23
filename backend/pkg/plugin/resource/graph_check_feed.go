@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 )
 
 const graphCheckBatch = 64
@@ -239,7 +239,57 @@ func (f *graphCheckFeed) Subjects(ctx context.Context, connection checks.Connect
 	return ctx.Err()
 }
 
-// Schema implements checks.Inputs. The graph feed only supplies facts.
-func (*graphCheckFeed) Schema(ctx context.Context, _ checks.Connection, _ string) (*celtypes.Environment, error) {
-	return nil, ctx.Err()
+// describe replaces what the types of a connection declare of their facts, and
+// returns the types whose declarations are not the ones they had.
+func (f *graphCheckFeed) describe(connection checks.Connection, types []ingestType, of map[string]*eval.Facts) []string {
+	declared := make(map[string]*eval.Facts, len(types))
+	for i := range types {
+		if types[i].checkable() {
+			declared[types[i].typ] = of[types[i].typ]
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	held, known := f.declared[connection]
+	f.declared[connection] = declared
+	if !known {
+		return nil
+	}
+	var changed []string
+	for typ, facts := range declared {
+		if held[typ].ContentKey() != facts.ContentKey() {
+			changed = append(changed, typ)
+		}
+	}
+	slices.Sort(changed)
+	return changed
+}
+
+func (f *graphCheckFeed) undescribe(connection checks.Connection) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.declared, connection)
+}
+
+// redescribed tells the observations of a connection that the schema of a type changed.
+func (f *graphCheckFeed) redescribed(connection checks.Connection, typ string) {
+	var observers []*graphCheckSubscription
+	f.mu.RLock()
+	if t := f.connections[connection]; t != nil {
+		observers = slices.Clone(t.observers)
+	}
+	f.mu.RUnlock()
+	for _, s := range observers {
+		if s.matches(typ) {
+			s.deliver(func(sink checks.InputSink) { sink.Schema(typ) })
+		}
+	}
+}
+
+// Schema implements checks.Inputs. The graph feed only supplies facts, so a body
+// stays untyped.
+func (f *graphCheckFeed) Schema(ctx context.Context, connection checks.Connection, typ string) (eval.Env, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return eval.Env{Facts: f.declared[connection][typ], Body: nil}, ctx.Err()
 }

@@ -8,133 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"cel.dev/cel-go/cel"
-	celast "cel.dev/cel-go/common/ast"
-	"cel.dev/cel-go/common/operators"
-	"cel.dev/cel-go/common/types"
-
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 )
-
-// anchor is a test of one fact that a predicate cannot pass without: one of the conjuncts of its top level. It is an equality
-// with a text, a membership in a list of texts, or the presence of the fact. A subject that fails an anchor is clear, and the
-// engine says so without running CEL: the prefilter. The status logic is what it is for: statusRole in ["error", "attention"]
-// is false for nearly every object, and costs a lookup and a comparison instead of a run of the program.
-type anchor struct {
-	fact string
-	// values are the texts the fact may have. They are empty for a test of presence.
-	values []string
-}
-
-// anchorsOf finds the anchors of a predicate. The tests that it reads are the ones that hold for every subject whose facts it
-// could answer for: a fact that is a text is compared with the texts, and a fact of another kind, or one that is absent where
-// a comparison reads it, is left to CEL, which gives the result (and, for the absent fact, may be unknown).
-func anchorsOf(ast *cel.Ast) []anchor {
-	var anchors []anchor
-	collectAnchors(ast.NativeRep().Expr(), &anchors)
-	return anchors
-}
-
-// collectAnchors adds the anchors of an expression to the list: the conjuncts of its top level that are tests of one fact.
-func collectAnchors(expr celast.Expr, anchors *[]anchor) {
-	if expr.Kind() == celast.SelectKind {
-		if selected := expr.AsSelect(); selected.IsTestOnly() && isFacts(selected.Operand()) {
-			*anchors = append(*anchors, anchor{fact: selected.FieldName(), values: nil})
-		}
-		return
-	}
-	if expr.Kind() != celast.CallKind {
-		return
-	}
-	call := expr.AsCall()
-	args := call.Args()
-	if call.FunctionName() == operators.LogicalAnd {
-		for _, arg := range args {
-			collectAnchors(arg, anchors)
-		}
-		return
-	}
-	if len(args) != binaryOperands {
-		return
-	}
-	var found anchor
-	var ok bool
-	switch call.FunctionName() {
-	case operators.Equals:
-		if found, ok = equalityAnchor(args[0], args[1]); !ok {
-			found, ok = equalityAnchor(args[1], args[0])
-		}
-	case operators.In:
-		found, ok = membershipAnchor(args[0], args[1])
-	}
-	if ok {
-		*anchors = append(*anchors, found)
-	}
-}
-
-// isFacts reports whether an expression is self.facts.
-func isFacts(expr celast.Expr) bool {
-	if expr.Kind() != celast.SelectKind {
-		return false
-	}
-	selected := expr.AsSelect()
-	operand := selected.Operand()
-	return selected.FieldName() == factsField && operand.Kind() == celast.IdentKind && operand.AsIdent() == selfVar
-}
-
-// factOf returns the name of the fact an expression reads by a literal name: self.facts.name or self.facts["name"].
-func factOf(expr celast.Expr) (string, bool) {
-	if expr.Kind() == celast.SelectKind {
-		if selected := expr.AsSelect(); !selected.IsTestOnly() && isFacts(selected.Operand()) {
-			return selected.FieldName(), true
-		}
-		return "", false
-	}
-	if expr.Kind() != celast.CallKind {
-		return "", false
-	}
-	call := expr.AsCall()
-	if args := call.Args(); call.FunctionName() == operators.Index && len(args) == binaryOperands && isFacts(args[0]) {
-		return textOf(args[1])
-	}
-	return "", false
-}
-
-// textOf returns the text of a literal that is a text.
-func textOf(expr celast.Expr) (string, bool) {
-	if expr.Kind() != celast.LiteralKind {
-		return "", false
-	}
-	text, ok := expr.AsLiteral().(types.String)
-	return string(text), ok
-}
-
-// equalityAnchor reads fact == "text".
-func equalityAnchor(fact, literal celast.Expr) (anchor, bool) {
-	name, ok := factOf(fact)
-	if !ok {
-		return anchor{fact: "", values: nil}, false
-	}
-	text, ok := textOf(literal)
-	return anchor{fact: name, values: []string{text}}, ok
-}
-
-// membershipAnchor reads fact in ["text", ...].
-func membershipAnchor(fact, list celast.Expr) (anchor, bool) {
-	name, ok := factOf(fact)
-	if !ok || list.Kind() != celast.ListKind {
-		return anchor{fact: "", values: nil}, false
-	}
-	var values []string
-	for _, element := range list.AsList().Elements() {
-		text, isText := textOf(element)
-		if !isText {
-			return anchor{fact: "", values: nil}, false
-		}
-		values = append(values, text)
-	}
-	return anchor{fact: name, values: values}, len(values) > 0
-}
 
 // digest stands for the key of an object in the table of its type: 128 bits from two hashes with seeds of their own, so
 // that two keys share one only by a chance that is not worth guarding against. The table keeps this and not the key,
@@ -182,7 +57,7 @@ const (
 
 // includes reports whether the run judges an object with this need.
 func (n need) includes(run *checkRun) bool {
-	return n&needEvery != 0 || (n&needFacts != 0 && run.facts) || (n&needBody != 0 && run.c.needsBody)
+	return n&needEvery != 0 || (n&needFacts != 0 && run.facts) || (n&needBody != 0 && run.c.NeedsBody())
 }
 
 // judges reports whether the run judges an object that a change was last judged for in epoch seen: the change asks for it, or
@@ -195,11 +70,13 @@ func (n need) judges(run *checkRun, seen uint32) bool {
 // checkRun is a check as it runs on one connection: the check, the values of its parameters and the severity its findings
 // have there. A change of any of them is a new run, and the run that was is retired.
 type checkRun struct {
-	c *compiled
+	c *eval.Check
 	// overrides are the values that a person gave the parameters, from which params are bound.
 	overrides map[string]json.RawMessage
-	params    map[string]any
+	params    eval.Params
 	fc        FindingCheck
+	// each says the check judges the elements of a list.
+	each bool
 	// facts says the check reads at least one fact. A check that reads none and not the body gives the same result for
 	// every object whatever changes about it, so it is judged when the object is new and when it is scanned.
 	facts bool
@@ -211,13 +88,14 @@ type checkRun struct {
 	since atomic.Uint32
 }
 
-func newCheckRun(c *compiled, overrides map[string]json.RawMessage, params map[string]any, fc FindingCheck) *checkRun {
+func newCheckRun(c *eval.Check, overrides map[string]json.RawMessage, params eval.Params, fc FindingCheck) *checkRun {
 	run := new(checkRun)
 	run.c = c
 	run.overrides = overrides
 	run.params = params
 	run.fc = fc
-	run.facts = len(c.reads) > 0
+	run.facts = len(c.Facts()) > 0
+	run.each = c.Data().Each != nil
 	return run
 }
 
@@ -240,9 +118,9 @@ type typeState struct {
 	listed bool
 	// relisting says the source lost its place and the next Snapshot is the full pass that confirms the findings.
 	relisting bool
-	// env is the CEL declarations of the bodies of the type, and envErr says why there are none. envRead says they were asked
+	// env is what the CEL declarations of the type are made of, and envErr says why there is none. envRead says it was asked
 	// for.
-	env     *celtypes.Environment
+	env     eval.Env
 	envErr  error
 	envRead bool
 
@@ -315,7 +193,7 @@ func (c *connState) runsAt(typ string) ([]*checkRun, uint32) {
 	}
 	var runs []*checkRun
 	for _, id := range slices.Sorted(maps.Keys(c.runs)) {
-		if run := c.runs[id]; run.c.matches(c.conn.Provider, typ) {
+		if run := c.runs[id]; run.c.Matches(c.conn.Provider, typ) {
 			runs = append(runs, run)
 		}
 	}
@@ -377,15 +255,11 @@ func (c *connState) run(checkID string) *checkRun {
 	return c.runs[checkID]
 }
 
-// sameEnvironment reports whether two schema environments declare the same body.
-func sameEnvironment(a *celtypes.Environment, aErr error, b *celtypes.Environment, bErr error) bool {
-	return envKey(a) == envKey(b) && (aErr == nil) == (bErr == nil)
-}
-
-// envKey is the content key of an environment, and the empty text for none.
-func envKey(env *celtypes.Environment) string {
-	if env == nil {
-		return ""
+// envKeys are the content keys of the facts and of the body of an environment, each the empty text for none.
+func envKeys(env eval.Env) (string, string) {
+	body := ""
+	if env.Body != nil {
+		body = env.Body.ContentKey
 	}
-	return env.ContentKey
+	return env.Facts.ContentKey(), body
 }

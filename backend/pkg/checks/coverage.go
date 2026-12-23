@@ -69,6 +69,7 @@ type coverageRow struct {
 	typ, checkID                            string
 	fired, cleared, skipped, evidenceErrors uint64
 	unknown                                 unknownCounts
+	refused                                 []string
 }
 
 func newCoverageRow(typ, checkID string) *coverageRow {
@@ -101,6 +102,9 @@ type CoverageRow struct {
 	EvidenceErrors uint64
 	// Quarantined says the check does not run on the connection.
 	Quarantined bool
+	// Refused says why the check judges no object of the type: each fact it reads that the type does not declare. It is
+	// empty for a check that runs.
+	Refused []string
 }
 
 // Coverage says what the engine covered for one connection and what it could not: the Problems panel, the settings page
@@ -134,6 +138,44 @@ func (s *Store) PassDone(connection string) {
 	s.partition(connection).passes++
 }
 
+// Refuse records the checks that do not judge the objects of a type, by their ids, each with why: the facts it reads
+// that the type does not declare. A refused check confirms nothing, so the live findings it has on the type are marked
+// stale. That counts no evaluation, since none was made.
+func (s *Store) Refuse(connection, typ string, refused map[string][]check.Issue) {
+	now := s.clock.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.partition(connection)
+	for checkID, issues := range refused {
+		p.row(typ, checkID).refuse(issues)
+	}
+	p.each(func(f *Finding) {
+		if _, ok := refused[f.Check]; ok && f.Type == typ {
+			s.markStale(p, f, Cause(check.ReasonInvalid), detailRefused, now)
+		}
+	})
+}
+
+func (row *coverageRow) refuse(issues []check.Issue) {
+	if row.refused != nil {
+		return
+	}
+	// One reason for each fact, whichever of the check's expressions read it: the first is the one that is named.
+	said := make(map[string]struct{}, len(issues))
+	for _, issue := range issues {
+		if _, ok := said[issue.Message]; ok {
+			continue
+		}
+		said[issue.Message] = struct{}{}
+		reason := issue.Message
+		// The count of what the evaluator left out is of no field.
+		if issue.Field != "" {
+			reason = issue.Field + ": " + reason
+		}
+		row.refused = append(row.refused, reason)
+	}
+}
+
 // Skipped counts subjects of a type that a pass of a check did not reach because the check went over its budget.
 func (s *Store) Skipped(connection, typ, checkID string, n uint64) {
 	s.mu.Lock()
@@ -151,7 +193,8 @@ func (s *Store) Relist(connection, typ string) {
 	p := s.partition(connection)
 	p.relisting[typ] = struct{}{}
 	p.each(func(f *Finding) {
-		if f.Type == typ && f.State.Live() {
+		// A finding of a check that the type refuses is stale for that reason, which a relist does not change.
+		if f.Type == typ && f.State.Live() && (!f.IsStale() || f.Stale.Detail != detailRefused) {
 			s.markStale(p, f, CauseRelist, "", now)
 		}
 	})
@@ -195,6 +238,7 @@ func (s *Store) Coverage(connection string) Coverage {
 			Skipped:        row.skipped,
 			EvidenceErrors: row.evidenceErrors,
 			Quarantined:    quarantined,
+			Refused:        slices.Clone(row.refused),
 		})
 	}
 	for _, checkID := range slices.Sorted(maps.Keys(p.quarantined)) {

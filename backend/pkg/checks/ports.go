@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -51,11 +51,12 @@ type Inputs interface {
 	// until visit returns. The engine asks when it judges the objects again for a reason that is not a change of the
 	// objects: a check that turned on, a parameter that changed, the clock of a check, a revision of the schema.
 	Subjects(ctx context.Context, connection Connection, typ string, visit func(batch []Subject) bool) error
-	// Schema returns the CEL declarations of the body of a type of the connection: nil for a type that has no schema,
-	// whose body is read as dyn, and an error for a type whose schema is not available, whose bodies the checks that
-	// read them judge as unknown (unavailable). The engine asks once for a type, and again after the sink says the
-	// schema changed.
-	Schema(ctx context.Context, connection Connection, typ string) (*celtypes.Environment, error)
+	// Schema returns what the CEL declarations of a type of the connection are made of. Facts is nil for a type whose
+	// declarations are not known, whose facts are read as dyn, and Body is nil for a type that has no schema, whose body
+	// is read as dyn. It returns an error for a type whose schema is not available, whose bodies the checks that read
+	// them judge as unknown (unavailable). The engine asks once for a type, and again after the sink says the schema
+	// changed.
+	Schema(ctx context.Context, connection Connection, typ string) (eval.Env, error)
 }
 
 // InputSink is what an adapter feeds the engine with, for one observation of one connection.
@@ -78,7 +79,7 @@ type InputSink interface {
 	// Reset reports that the source of a type lost its place and will list the type again: until the next Snapshot the
 	// findings of the type are not confirmed, and are marked stale.
 	Reset(typ string)
-	// Schema reports that the schema of the body of a type changed. The engine asks Inputs.Schema again.
+	// Schema reports that the schema of a type changed. The engine asks Inputs.Schema again.
 	Schema(typ string)
 }
 

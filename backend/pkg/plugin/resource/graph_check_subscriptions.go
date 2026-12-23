@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 )
 
 // graphCheckFeed follows only the populations the graph source already observes.
@@ -16,6 +17,7 @@ import (
 type graphCheckFeed struct {
 	mu          sync.RWMutex
 	connections map[checks.Connection]*graphCheckTargets
+	declared    map[checks.Connection]map[string]*eval.Facts
 	onDemand    func(checks.Connection)
 }
 
@@ -24,6 +26,7 @@ var _ checks.Inputs = (*graphCheckFeed)(nil)
 func newGraphCheckFeed() *graphCheckFeed {
 	f := new(graphCheckFeed)
 	f.connections = make(map[checks.Connection]*graphCheckTargets)
+	f.declared = make(map[checks.Connection]map[string]*eval.Facts)
 	return f
 }
 
