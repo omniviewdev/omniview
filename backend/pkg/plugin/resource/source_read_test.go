@@ -503,3 +503,23 @@ func TestSourceReadSnapshotOnlyFailurePreservesClassAndEvidence(t *testing.T) {
 		})
 	}
 }
+
+func (x *sourceReadSnapshot) get(key string) (sourceReadRow, bool, error) {
+	row, err := x.getMember(key)
+	if err != nil || row.member.header == nil {
+		return sourceReadRow{}, false, err
+	}
+	defer row.member.release()
+	result, err := x.materialize(row)
+	return result, err == nil, err
+}
+
+func (x *sourceReadSnapshot) rangeRows(ctx context.Context, visit func(sourceReadRow) error) error {
+	return x.visitKeys(ctx, func(key string) error {
+		row, _, err := x.get(key)
+		if err != nil {
+			return err
+		}
+		return visit(row)
+	})
+}

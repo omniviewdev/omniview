@@ -180,7 +180,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 		return nil, err
 	}
 	binding := viewdata.ObjectBinding{Plugin: follow.Plugin, Subject: resourcev2.Subject{Route: follow.Route, Reference: &follow.Reference, Part: nil}, Representation: ""}
-	interest, err := c.sources.acquireBinding(admitted, follow.Plugin, resolved.Target, string(viewdata.UpdatesIfSupported), binding, point)
+	interest, err := c.sources.acquireInterestFor(admitted, follow.Plugin, resolved.Target, string(viewdata.UpdatesIfSupported), binding, point, joinWiderList)
 	if err != nil {
 		return nil, err
 	}

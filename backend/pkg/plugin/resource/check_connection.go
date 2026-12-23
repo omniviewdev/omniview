@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,6 +18,10 @@ import (
 
 // How long a connection whose catalog could not be read is left before it is read again.
 const checkCatalogRetry = 10 * time.Second
+
+// maxCheckTypes is the most types of one connection that the checks follow. Each is a standing source session, which
+// keeps the bodies of its members for as long as the connection is connected, as the sessions of the history are.
+const maxCheckTypes = maxGraphIngestTypes
 
 // checkConnection is one connected connection. Its goroutine alone computes its table and tells the engine of it; its
 // successor's goroutine starts after it has ended. What narrows ends the followers from the goroutine of the event.
@@ -149,7 +154,29 @@ func checkTable(catalog resourcev2.Catalog, patterns, bodies []string) map[strin
 			want[pattern] = checkWant{reason: CheckCoverageUnsupported}
 		}
 	}
+	limitCheckTypes(want, patterns)
 	return want
+}
+
+// limitCheckTypes keeps the first maxCheckTypes of the types that are to be followed, those that a check names before
+// those that a pattern selects, and each of them by name. The others say that they are over the limit.
+func limitCheckTypes(want map[string]checkWant, patterns []string) {
+	var named, selected []string
+	for _, typ := range slices.Sorted(maps.Keys(want)) {
+		switch {
+		case want[typ].reason != "":
+		case slices.Contains(patterns, typ):
+			named = append(named, typ)
+		default:
+			selected = append(selected, typ)
+		}
+	}
+	follow := slices.Concat(named, selected)
+	for _, typ := range follow[min(len(follow), maxCheckTypes):] {
+		over := want[typ]
+		over.reason = CheckCoverageOverLimit
+		want[typ] = over
+	}
 }
 
 // checkSpecOf is what a type of a catalog is read under, and whether it can be followed.

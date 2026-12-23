@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"runtime"
 	"strings"
 	"sync"
@@ -549,8 +550,8 @@ func TestAPluginStopDoesNotWaitForTheBadgeWake(t *testing.T) {
 	})
 }
 
-// A refusal of a read is a moment's: the follower goes on, and only a refused open ends it.
-func TestAReadRefusedForAMomentDoesNotEndTheFollower(t *testing.T) {
+// A refusal of a read for want of room is a moment's: what was read stands, the session is kept, and it is read again after a while.
+func TestAReadRefusedForAMomentLosesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
@@ -559,15 +560,16 @@ func TestAReadRefusedForAMomentDoesNotEndTheFollower(t *testing.T) {
 		views := &rig.ctrl.sources.backgroundReads.views
 		held := views.Swap(maxSourceReadViews)
 		ingestChanged(open, ingestObservation(open, "two", "uid-2", nil, nil))
-		synctest.Wait()
+		rig.judge()
+		require.Equal(t, 1, rig.findings().Len())
+		require.Empty(t, rig.coverage())
 		views.Store(held)
 
-		time.Sleep(time.Hour)
-		again := rig.open(t, "pods")
-		ingestSnapshot(again, resourcev2.EnumerationExhausted, ingestObservation(again, "one", "uid-1", nil, nil), ingestObservation(again, "two", "uid-2", nil, nil))
+		time.Sleep(time.Minute)
 		rig.judge()
 
 		require.Equal(t, 2, rig.findings().Len())
+		require.Empty(t, rig.provider.opens, "the session is the one that was read")
 		require.Empty(t, rig.coverage())
 	})
 }
@@ -1095,4 +1097,26 @@ func TestUninstallingAndShuttingDownThroughTheControllerEndTheChecks(t *testing.
 		require.False(t, rig.host.Connected("p1", checkRigConnection))
 		require.ErrorIs(t, rig.host.engine.Observe(checks.Connection{ID: "x", Provider: "p1"}), checks.ErrClosed)
 	})
+}
+
+// Each type that is followed is a standing session: a pack that selects more types than the host follows is told which are left out.
+func TestAPatternThatSelectsTooManyTypesIsLimited(t *testing.T) {
+	const others = 3
+	var catalog resourcev2.Catalog
+	for i := range maxCheckTypes + others {
+		catalog.Types = append(catalog.Types, ingestTestType(fmt.Sprintf("t%03d", i)))
+	}
+	last := catalog.Types[len(catalog.Types)-1].Type
+
+	want := checkTable(catalog, []string{"*", last}, nil)
+
+	require.Empty(t, want[last].reason, "a type that a check names comes first")
+	var over []string
+	for typ, w := range want {
+		if w.reason != "" {
+			require.Equal(t, CheckCoverageOverLimit, w.reason)
+			over = append(over, typ)
+		}
+	}
+	require.ElementsMatch(t, []string{"t047", "t048", "t049"}, over)
 }

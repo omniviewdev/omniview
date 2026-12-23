@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -285,6 +286,7 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		default:
 		}
 		var pass checkPass
+		var room <-chan time.Time
 		err := interest.view(ctx, func(snapshot *sourceReadSnapshot) error {
 			var passErr error
 			pass, passErr = f.stage(ctx, snapshot, since)
@@ -295,6 +297,11 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 			f.discard(pass)
 			since = sourceReadWatermark{epoch: "", revision: 0}
 			f.lost(CheckCoverageUnavailable)
+		case apperror.IsBusy(err):
+			// The host has no room for a read at the moment. What was read stands, and it is read again after a while.
+			f.discard(pass)
+			room = f.conn.host.clock.After(*backoff)
+			*backoff = min(*backoff+*backoff, graphIngestBackoffCeiling)
 		case err != nil:
 			f.discard(pass)
 			return err
@@ -308,6 +315,7 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		select {
 		case <-f.ctx.Done():
 			return f.ctx.Err()
+		case <-room:
 		case ask := <-f.asks:
 			f.replaceSchema(ask)
 		case schema := <-f.schemas:
