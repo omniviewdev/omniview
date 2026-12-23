@@ -70,6 +70,7 @@ func scopeRetirements(realm *invocation.WindowRealm) func(func(*invocation.Scope
 func (s *hostSignals) payloads(next http.Handler) http.Handler {
 	return signalsdesktop.PayloadMiddleware(s.service)(next)
 }
+
 // savedUninstalls is the hub as the plugin manager tells it of uninstalls.
 type savedUninstalls struct{ hub *hubsignals.Hub }
 
