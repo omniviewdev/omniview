@@ -23,6 +23,8 @@ const (
 )
 
 // classes is the class of each code that the data plane raises. A code that is not here is an internal failure, and a test holds that none is raised that is not here.
+//
+//nolint:gochecknoglobals,goconst // The one table of the codes, never written: each is spelled here as the packages that raise it spell it.
 var classes = map[string]Class{
 	"FORBIDDEN":             ClassDenied,
 	"PERMISSION_DENIED":     ClassDenied,

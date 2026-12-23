@@ -259,7 +259,7 @@ func failureOfCode(code string) (Phase, *StateError) {
 		return PhaseDenied, NewStateError(code, "Access to this data was refused.")
 	case apperror.ClassOffline:
 		return PhaseUnavailable, NewStateError(code, "This data cannot be reached right now.")
-	default:
-		return PhaseFailed, NewStateError(code, "This data could not be read.")
+	case apperror.ClassRetrying, apperror.ClassBusy, apperror.ClassInvalid, apperror.ClassInternal:
 	}
+	return PhaseFailed, NewStateError(code, "This data could not be read.")
 }

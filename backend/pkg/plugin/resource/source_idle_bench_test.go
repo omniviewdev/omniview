@@ -151,9 +151,26 @@ func (r *sourceBenchRig) lingerPass(ctx context.Context, target ResolvedTarget, 
 	clock.advance(time.Nanosecond)
 	r.waitFor("the view of the hidden panel to close", func() bool { return r.viewsHeld() == 0 })
 	sample("idle-5s")
-	keepNoneIdle(r.ctrl)
+	if report {
+		r.b.ReportMetric(float64(r.idleHeld()), "charged-B")
+	}
+	r.ctrl.sources.closeIdle("p1", "")
 	r.waitFor("the upstream to close", func() bool { return r.sessionsHeld() == 0 })
 	sample("closed")
+}
+
+// idleHeld is what the host charges the idle lists for.
+func (r *sourceBenchRig) idleHeld() int {
+	sc := r.ctrl.sources
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	held := 0
+	for _, s := range sc.sessions {
+		if s.idle.Load() != 0 {
+			held += s.idleBytes()
+		}
+	}
+	return held
 }
 
 // fillList answers the upstream that the list opened with a snapshot of the given number of Pods, in the batches that the host asks for, and waits until the window has been told that its view

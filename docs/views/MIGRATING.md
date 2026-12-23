@@ -529,3 +529,25 @@ Added:
 What a plugin changes: one that counts types for its sidebar or before a prefetch moves to a `counts` binding, and deletes its own memory of counts. The count mode of `find` stays for the agent tools and a plugin's backend.
 
 Why: the graph has no answer for a type it does not record, and its answer to a page is not followed. The host holds the rows, so a count is the size of a list it already has.
+
+## Idle sessions are kept by memory, and a failure says what it asks for
+
+Changed, in the host:
+
+- A session that follows its source stays open after its last reader, for as long as the idle sessions of the whole host hold no more than 256 MiB together. There is no timer: the one that was left longest ago closes first when the host needs the room, and a session with a reader never closes for another. `sourceSessionLinger` (30 s) and `maxSourceSessions` (64 for a connection) are gone, and so is the refusal of a list because a connection had 64 sessions (the reason `connection_sessions` of the span `viewdata.open`).
+- The readers of the host itself (graph ingest, checks, queries) have an allowance of their own, as large as that of the windows, for what they open and for the bytes they read at once. Neither can use up the other's.
+
+Added:
+
+- `class` on `AppError` and on the `error` of a `DataState`: `denied`, `offline`, `retrying`, `busy`, `invalid` or `internal`. The code says what happened, and the class says what to do. In Go, one table (`apperror.ClassOf`) gives every code its class, and a test fails for a code that is raised and is not in it. `RESOURCE_LIMIT` has two: `invalid` for a request that is too large, and `busy` for a host at a limit of what it does at once.
+- The runtime asks a busy host again by itself, for about 16 s, on a first open too, and a reader keeps the rows it has meanwhile.
+
+| Before | After |
+| --- | --- |
+| a list of codes that a page compares to decide whether Retry helps | `state.error.class` |
+| `RESOURCE_LIMIT` with `recovery` `correctRequest` for a host that is busy | the same code with `class` `busy` and `recovery` `none` |
+| "Narrow the scope and try again" for every limit | that a smaller scope helps, for a request that is too large, and nothing to change for a host that is busy |
+
+What a plugin changes: a test that builds a `DataState` with an `error` gives it a `class`. A page that reads `error.code` to decide what to offer reads `error.class`.
+
+Why: a page could be refused because of work that nobody on it asked for, and the words it was given told the person to change a request that was right.

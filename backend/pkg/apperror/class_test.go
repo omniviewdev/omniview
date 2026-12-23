@@ -1,7 +1,6 @@
 package apperror
 
 import (
-	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -70,29 +69,20 @@ func raises(fun ast.Expr) bool {
 	return false
 }
 
+// stringConstants is each name that the files give a string, by the string.
 func stringConstants(sources []*ast.File) map[string]string {
 	out := make(map[string]string)
 	for _, file := range sources {
-		for _, decl := range file.Decls {
-			gen, ok := decl.(*ast.GenDecl)
-			if !ok || gen.Tok != token.CONST {
-				continue
-			}
-			for _, spec := range gen.Specs {
-				values, ok := spec.(*ast.ValueSpec)
-				if !ok {
-					continue
-				}
-				for i, name := range values.Names {
-					if i >= len(values.Values) {
-						continue
-					}
-					if value, known := stringOf(values.Values[i], nil); known {
-						out[name.Name] = value
+		ast.Inspect(file, func(node ast.Node) bool {
+			if spec, ok := node.(*ast.ValueSpec); ok {
+				for i := range min(len(spec.Names), len(spec.Values)) {
+					if value, known := stringOf(spec.Values[i], nil); known {
+						out[spec.Names[i].Name] = value
 					}
 				}
 			}
-		}
+			return true
+		})
 	}
 	return out
 }
@@ -136,6 +126,6 @@ func TestACodeThatTheHostDoesNotKnowIsAnInternalFailure(t *testing.T) {
 func requireResource(t *testing.T, err error) *AppError {
 	t.Helper()
 	var app *AppError
-	require.True(t, errors.As(err, &app))
+	require.ErrorAs(t, err, &app)
 	return app
 }

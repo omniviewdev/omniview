@@ -268,7 +268,8 @@ func ForResource(err error, requestID string) *AppError {
 	}
 	class := classOfError(err, code)
 	code, c := classifyResource(code)
-	out := &AppError{Err: err, Type: c.uri, Status: c.status, Code: code, Class: class, Title: c.title, Detail: c.detail, Recovery: c.recovery, RequestID: requestID}
+	out := &AppError{Err: err, Type: c.uri, Status: c.status, Code: code, Title: c.title, Detail: c.detail, Recovery: c.recovery, RequestID: requestID}
+	out.Class = class
 	if class == ClassBusy {
 		out.Recovery = "none"
 	}
