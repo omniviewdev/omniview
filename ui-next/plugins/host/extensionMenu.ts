@@ -1,5 +1,5 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
-import type { HostRecord, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 
 import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
@@ -84,14 +84,15 @@ export type Contributed = MenuSource & {
 };
 
 /**
- * The object a menu is of, where the surface may know its reference: what an item that opens what is linked to it (`openLinked`) reads from. A list gives its own record of the row, asked for when such an item reads and not before. `tab` is the
+ * The object a menu is of, where the surface may know its reference: what an item that opens what is linked to it (`openLinked`) reads from. It is asked for and not held: a list's menu names the object its row is when it reads. `tab` is the
  * tab of the object's own page, whose Relationships section lists every link.
  */
 export type LinkedObject = {
   readonly plugin: string;
   readonly connection: string;
-  readonly reference: ResourceReference | (() => Pick<HostRecord, 'route' | 'record'> | undefined);
-  readonly tab?: string | undefined;
+  readonly reference: () => ResourceReference | undefined;
+  /** The tab the object's page is in: a list's menu asks once it has opened it, which may be a tab that had it already. */
+  readonly tab?: string | (() => string | null) | undefined;
 };
 
 const contributorOf = (binding: ExtensionBinding) => binding.offer.slice(0, binding.offer.indexOf('/'));
@@ -112,7 +113,7 @@ export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'com
 
     switch (declaration.action.kind) {
       case 'info': return true;
-      case 'openLinked': return acts.linked !== undefined;
+      case 'openLinked': return acts.linked?.reference() !== undefined;
       case 'command': return acts.command !== undefined;
       case 'openView': {
         const destination = acts.destination(binding);
@@ -284,11 +285,12 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   const openersOf = (contributor: string) => offered.filter(binding => opensLinked(binding.declaration) && contributorOf(binding) === contributor);
   const linkedItems = new Map<string, readonly MenuItem[]>();
   const state = (label: string): readonly MenuItem[] => [{ id: 'extension:linked:state', kind: 'action', label, disabled: true, onSelect: () => undefined }];
+  const reading = state('Reading…');
   const itemsNow = (): MenuItem[] => rows.flatMap(({ binding, label, metadata }): MenuItem | readonly MenuItem[] => {
     if (opensLinked(binding.declaration)) {
       const contributor = contributorOf(binding);
       return openersOf(contributor)[0] === binding ? {
-        id: `extension:linked:${contributor}`, kind: 'submenu', label: 'Open linked', metadata, items: linkedItems.get(contributor) ?? state('Reading…'), onOpen: () => {
+        id: `extension:linked:${contributor}`, kind: 'submenu', label: 'Open linked', metadata, items: linkedItems.get(contributor) ?? reading, onOpen: () => {
           readLinked(contributor);
         },
       } : [];
@@ -321,7 +323,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       return;
     }
 
-    linkedItems.set(contributor, state('Reading…'));
+    linkedItems.set(contributor, reading);
     void import('./openLinked')
       .then(async ({ linkedEntries }) => linkedEntries(acts, authority, openersOf(contributor), choose))
       .catch(() => state('Could not be read'))

@@ -136,7 +136,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     }
 
     openings.clear();
-  }, [openings, scope, menuScope, actions]);
+  }, [openings, scope, menuScope, actions, object?.reference]);
   useLayoutEffect(() => {
     for (const open of openings) {
       if (!open.menu.live()) {
@@ -154,7 +154,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 /** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. `about` is the page's heading, which the header's commands say they were chosen for. */
 export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string, graphOf: Graphs['page'], linked?: LinkedPage) {
   const owner = useOwnerScope(host);
-  const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.subject);
+  const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.menu);
   const { entry, route, tabs, tabId, source } = host;
   return {
     extendMenu,

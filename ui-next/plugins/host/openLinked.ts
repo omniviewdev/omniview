@@ -1,34 +1,19 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import { openResource, PluginGraphClient } from '@omniviewdev/runtime/api';
-import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { line } from '../../shell/core/notices/text';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import type { LinkedObject, MenuActs } from './extensionMenu';
+import type { MenuActs } from './extensionMenu';
 
 // What a menu lists of what its object is linked to, under the one "Open linked" row of a contributor (`openLinked`): loaded when such a submenu first opens, so that the entry of the window holds none of it. The host reads, names and
 // opens each resource; the plugin that offers the items is told nothing of them.
 
 /** The most resources a contributor's submenu lists; what there is beyond them is counted. */
 const LISTED = 5;
-/** The longest name an entry says whole; a longer one keeps both its ends, which is where two long ones differ. */
+/** The longest name an entry says whole; a longer one keeps both its ends, the end the longer: it is where an ARN names its object. */
 const WHOLE = 40;
 
 /** A row of the submenu that says how the read stands. */
 const state = (label: string): readonly MenuItem[] => [{ id: 'extension:linked:state', kind: 'action', label, disabled: true, onSelect: () => undefined }];
-
-/** The reference of the menu's object; a list's record of a row names it only in the connection the menu is in, and an adapter of the page's that fails names none. */
-function referenceOf({ reference, connection }: LinkedObject): ResourceReference | undefined {
-  if (typeof reference !== 'function') {
-    return reference;
-  }
-
-  try {
-    const evidence = reference();
-    return evidence?.route.connection === connection ? evidence.record.reference : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * Shows the Relationships section of the detail page of a tab, which lists every link of its object, and moves the focus to it. The page's first tab, its Overview, is selected if the section is not on screen. The page may still be on its way
@@ -51,10 +36,11 @@ function revealRelationships(tabId: string): void {
         overview.click();
       }
     } else if (section !== shown) {
-      shown = section;
       section.tabIndex = -1;
       section.scrollIntoView?.({ block: 'start' });
       section.focus({ preventScroll: true });
+      // A page that is not on screen yet takes no focus: it is asked again when it is.
+      shown = document.activeElement === section ? section : shown;
     }
   };
 
@@ -67,11 +53,11 @@ function revealRelationships(tabId: string): void {
 
   addEventListener('pointerdown', stop, true);
   addEventListener('keydown', stop, true);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-holding'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-holding', 'style'] });
   show();
 }
 
-const middle = (text: string): string => (text.length <= WHOLE ? text : `${text.slice(0, 22)}…${text.slice(1 - WHOLE + 22)}`);
+const middle = (text: string): string => (text.length <= WHOLE ? text : `${text.slice(0, 9)}…${text.slice(-29)}`);
 
 /**
  * The entries of a contributor's submenu: the resources of its own that the object is linked to, of the types of each of its items (`bindings`) all of whose types are linked, or the one row that says there are none. It throws where that
@@ -81,7 +67,7 @@ export async function linkedEntries({ linked, opens }: MenuActs, authority: Exte
   const object = linked!;
   const { plugin, connection, tab } = object;
   const offers = bindings.map(binding => ({ binding, kinds: authority.linkedKinds(binding) }));
-  const reference = referenceOf(object);
+  const reference = object.reference();
   const contributor = offers[0].binding.offer.slice(0, offers[0].binding.offer.indexOf('/'));
   if (reference === undefined) {
     throw new Error('the menu names no object');
@@ -95,11 +81,7 @@ export async function linkedEntries({ linked, opens }: MenuActs, authority: Exte
   const listed = new Map(held.flatMap(offer => offer.kinds.map(kind => [kind, offer.binding] as const)).reverse());
   const nodes = [...listed].reverse().flatMap(([kind, binding]) => answers.get(kind)!.nodes.map(({ resource }) => ({ resource, binding, name: line(resource.reference.address.id, 512) })));
   if (nodes.length === 0) {
-    if (asks.some(ask => ask.linked === 'unknown')) {
-      throw new Error('the links are not known');
-    }
-
-    return state('Nothing linked');
+    return state(asks.some(ask => ask.linked === 'unknown') ? 'Not read yet' : 'Nothing linked');
   }
 
   const shown = nodes.slice(0, LISTED);
@@ -122,16 +104,20 @@ export async function linkedEntries({ linked, opens }: MenuActs, authority: Exte
   const beyond = nodes.length - LISTED;
   const cut = held.some(offer => offer.kinds.some(kind => answers.get(kind)!.truncated));
   if (cut || beyond > 0) {
+    // The rest are in a section of the object's own page, which a list's menu has to open first.
+    const own = typeof tab === 'function' ? { plugin, connection, reference } : undefined;
     entries.push({
-      id: `extension:linked:${contributor}:more`, kind: 'action', label: cut ? 'More…' : `+${String(beyond)} more`, onSelect: () => {
+      id: `extension:linked:${contributor}:more`, kind: 'action', label: cut ? 'More…' : `+${String(beyond)} more`,
+      disabled: own !== undefined && opens !== undefined && !opens(own) ? 'No page shows it.' : undefined,
+      onSelect: () => {
         choose(held[0].binding, () => {
-          // The rest are in a section of the object's own page, which a list's menu has to open first.
-          if (typeof object.reference === 'function') {
-            openResource({ plugin, connection, reference });
+          if (own) {
+            openResource(own);
           }
 
-          if (tab !== undefined) {
-            revealRelationships(tab);
+          const at = typeof tab === 'function' ? tab() : tab;
+          if (at !== undefined && at !== null) {
+            revealRelationships(at);
           }
         });
       },

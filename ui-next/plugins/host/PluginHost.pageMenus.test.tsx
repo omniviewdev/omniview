@@ -563,6 +563,51 @@ it('offers on the row of a list what opens the links of the object its record na
   expect(contribution.mock.calls).toEqual([['peer', { pluginID: 'owner', route: { connection: 'west' }, reference: rows[1].record?.record.reference }, { asks: [{ id: '0', kinds: ['widgets'] }] }]]);
 });
 
+it.each([
+  ['has no record', () => undefined],
+  ['is recorded in another connection', (row: Row) => observedRow(row, 'elsewhere', 'east').record],
+  ['has an adapter that throws', () => {
+    throw new Error('adapter');
+  }],
+])('offers nothing that opens links on a row that %s', async (_name, record) => {
+  serveRowActions([]);
+  const linking: ExtensionSource = { ...peer, manifest: manifest('peer', {
+    offers: [...offers, { ...mp, id: 'open', label: 'Open', requests: [], action: { kind: 'openLinked' } }], bindings: [...edges, { target: 'owner/actions', offer: 'open', when: [{ linked: 'widgets' }] }],
+  }) };
+  await mount('list', { record, contributing: linking });
+  await act(async () => undefined);
+
+  openRow('beta');
+
+  expect(screen.getByRole('menuitem', { name: 'Always item' })).toBeVisible();
+  expect(screen.queryByRole('menuitem', { name: 'Open linked' })).toBeNull();
+});
+
+it('reads the links of the object a row is when the submenu opens, not of the one it was when the menu did', async () => {
+  // A list with no backend action on its rows: nothing else ends the open menu when a row's record is replaced.
+  serveRowActions([]);
+  const linking: ExtensionSource = { ...peer, manifest: manifest('peer', {
+    offers: [...offers, { ...mp, id: 'open', label: 'Open', requests: [], action: { kind: 'openLinked' } }], bindings: [...edges, { target: 'owner/actions', offer: 'open', when: [{ linked: 'widgets' }] }],
+  }) };
+  contribution.mockReset().mockImplementation(async () => ({ asks: [{ id: '0', linked: 'no', nodes: [], truncated: false }] }));
+  const rows = ROWS.map(row => observedRow(row));
+  const { set } = await mount('list', { rows, record: row => row.record, contributing: linking });
+  await act(async () => undefined);
+  openRow('beta');
+
+  // Another object has the name now, with the same facts.
+  const replaced = observedRow(ROWS[1], 'observed-b-again', 'west', '2');
+  set([rows[0], replaced, rows[2]]);
+  await act(async () => undefined);
+  act(() => {
+    screen.getByRole('menuitem', { name: 'Open linked' }).focus();
+  });
+  await userEvent.setup().keyboard('{ArrowRight}');
+
+  expect(await screen.findByRole('menuitem', { name: 'Nothing linked' })).toBeVisible();
+  expect(contribution.mock.calls.map(([, subject]) => subject.reference)).toEqual([replaced.record?.record.reference]);
+});
+
 it('combines local and contributed items with ordered row actions, and keeps destructive actions last', async () => {
   serveRowActions(rowActions);
   const { notices } = await mount('list', { rows: ROWS.map(row => observedRow(row)), record: row => row.record, filterList: true });

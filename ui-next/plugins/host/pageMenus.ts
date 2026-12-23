@@ -2,7 +2,7 @@ import type { MenuItem, MenuSource, PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ListPageProps } from '../../page';
 import { useMaybeNotices } from '../../shell/notices/context';
-import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
+import type { HostRecord, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import type { CustomPageContextV1, ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { useActionHost } from './actions/context';
 import { useHeaderMenu } from './DetailOutlets';
@@ -43,7 +43,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
   const { entry, route, tabs, tabId, connections } = host;
   const { id: owner, generation } = entry;
 
-  const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean, about: string | undefined, detail?: RowTarget, object?: () => HostRecord | undefined): readonly MenuItem[] | MenuSource => {
+  const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean, about: string | undefined, detail?: RowTarget, object?: (connection: string) => ResourceReference | undefined): readonly MenuItem[] | MenuSource => {
     // A menu that was made and never shown, and one that has ended, are done. A menu that is on screen, or whose chosen item is being answered, is not touched by a call that may be no menu's.
     for (const old of openings) {
       if (!old.shown || !old.menu.live()) {
@@ -69,7 +69,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
       ? rowActs(authority, reach, sidebar, { entry, connection, extensionScopeKey: detail.key, route: { page: detail.page, params: detail.params }, ...heldOf({ entry, route, connections }, connection) })
       : sidebar;
     // A row that the list may name an object for offers what opens its links.
-    const linked = object && connection !== undefined ? { plugin: owner, connection, reference: object, tab: tabId } : undefined;
+    const linked = object && connection !== undefined ? { plugin: owner, connection, reference: () => object(connection), tab: () => tabs.getSnapshot().active } : undefined;
     const menu = contributedMenu(authority, own, {
       owner, ownerGeneration: generation, point: outlet.point, context: outlet.context, subject: aboutConnection ? (place.connection ?? owner) : owner,
       connection: place.connection, scopeKey: key, visit: place.visit, about,
@@ -239,12 +239,15 @@ export function useRowMenu<TRow>(
       return undefined;
     }
   }, [rowOutlet, id]);
+  // What a row's menu reads when its submenu opens is the object the row is then, which may not be the one it was when the menu opened.
+  const latest = useRef(rows);
   useLayoutEffect(() => {
+    latest.current = rows;
     refresh((key) => {
       const row = rows?.find((candidate) => getRowKey(candidate) === key);
       return row === undefined ? undefined : outletOfRow(row);
     });
-  }, [refresh, rows, getRowKey, outletOfRow]);
+  }, [refresh, rows, recordOf, getRowKey, outletOfRow]);
   const extend = useCallback((row: TRow, own: readonly MenuItem[]) => {
     const outlet = outletOfRow(row);
     if (outlet === undefined) {
@@ -252,7 +255,12 @@ export function useRowMenu<TRow>(
     }
 
     const key = getRowKey(row);
-    return open(outlet, key, own, false, labelOf(entry, route.contribution, definition, row), targetOf(entry, route.contribution, definition, row, key), recordOf && (() => recordOf(row)));
+    return open(outlet, key, own, false, labelOf(entry, route.contribution, definition, row), targetOf(entry, route.contribution, definition, row, key), recordOf && ((connection) => {
+      // The list's record of the row names its object only in the connection the menu is in. An adapter of the page's that fails costs the row what opens links: the menu's screen holds that (`accepted`).
+      const now = latest.current?.find((candidate) => getRowKey(candidate) === key);
+      const evidence = now === undefined ? undefined : recordOf(now);
+      return evidence?.route.connection === connection ? evidence.record.reference : undefined;
+    }));
   }, [open, outletOfRow, getRowKey, entry, route, definition, recordOf]);
   return rowOutlet === undefined ? undefined : extend;
 }
