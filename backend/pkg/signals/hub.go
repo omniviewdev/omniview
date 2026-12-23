@@ -73,9 +73,11 @@ type Hub struct {
 	live       map[*Live]struct{}
 	liveShares map[principalKey]int
 	liveWork   sync.WaitGroup
-	// untold are the ends that [Hub.RetireOffLock] leaves to be told, in their order, and telling says that a goroutine is telling them.
-	untold  []untoldEnd
+	// untold are the ends that [Hub.RetireOffLock] leaves to be told, in their order, and telling says that a goroutine is telling them. idle is made with the first of
+	// them and closed when none is left, and is nil when none is.
+	untold  []*untoldEnd
 	telling bool
+	idle    chan struct{}
 	// shutdown ends when the hub closes, and with it every wait for a provider that has not let go of a session.
 	shutdown    context.Context //nolint:containedctx // The life of the hub, which its own goroutines wait under.
 	endShutdown context.CancelFunc
@@ -160,14 +162,16 @@ func (h *Hub) Diagnostics() Diagnostics {
 }
 
 // Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when its goroutines for the providers' sessions
-// have ended (a close is given [CloseDeadline], and one that has had it is waited for no longer) and when the calls that were inside a provider or a sink have returned,
-// or [DrainTimeout] after that. It is safe to call more than once, and must not be called from a sink.
+// have ended (a close is given [CloseDeadline], and one that has had it is waited for no longer) and when the calls that were inside a provider or a sink have returned
+// and the ends that are told off a caller's lock have been told, or [DrainTimeout] after that: an end that is not told by then is never told. It is safe to call more
+// than once, and must not be called from a sink.
 func (h *Hub) Close() {
 	for _, l := range h.shut() {
 		l.sink.End(EndClosed)
 	}
 	h.liveWork.Wait()
 	h.drain()
+	h.giveUpUntold()
 }
 
 // shut closes the hub under the lock: it cancels every call, starts no other, and returns the sessions whose sinks are to be told.
@@ -201,52 +205,6 @@ func (h *Hub) shut() []*Live {
 // an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
 func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connection, nil) }
 
-// RetireOffLock is [Hub.Retire] for a caller that holds a lock of its own, which a sink may need: nothing of what is retired is delivered once it returns, it runs no code
-// of a caller of the hub, and the sinks are told on a goroutine of the hub, in the order that their sessions ended. [Hub.Close] waits for them to be told.
-func (h *Hub) RetireOffLock(plugin, connection string) {
-	cause := retiredBy(connection)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, l := range h.retireLocked(plugin, connection, cause, nil) {
-		h.untold = append(h.untold, untoldEnd{sink: l.sink, cause: cause})
-	}
-	if len(h.untold) > 0 && !h.telling {
-		h.telling = true
-		h.liveWork.Add(1)
-		go h.tellUntold()
-	}
-}
-
-// untoldEnd is an end that a sink is still to be told. There are no more of them than sessions that have ended.
-type untoldEnd struct {
-	sink  LiveSink
-	cause EndCause
-}
-
-func (h *Hub) tellUntold() {
-	defer h.liveWork.Done()
-	for {
-		next, more := h.nextUntold()
-		if !more {
-			return
-		}
-		next.sink.End(next.cause)
-	}
-}
-
-func (h *Hub) nextUntold() (untoldEnd, bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if len(h.untold) == 0 {
-		h.untold, h.telling = nil, false
-		return untoldEnd{sink: nil, cause: ""}, false
-	}
-	next := h.untold[0]
-	h.untold[0] = untoldEnd{sink: nil, cause: ""}
-	h.untold = h.untold[1:]
-	return next, true
-}
-
 // retiredBy is the cause that the sessions of a retired connection end with, and of a plugin when the connection is empty.
 func retiredBy(connection string) EndCause {
 	if connection == "" {
@@ -272,6 +230,11 @@ func (h *Hub) retireUntold(plugin, connection string, writing *configOp) func() 
 	}
 }
 
+// retires says whether a retirement of the plugin and connection is one of the key's. An empty name stands for all.
+func retires(plugin, connection string, key access.Key) bool {
+	return (plugin == "" || key.Plugin == plugin) && (connection == "" || key.Connection == connection)
+}
+
 // retire is Retire under the lock, and returns the sessions whose sinks are to be told.
 func (h *Hub) retire(plugin, connection string, cause EndCause, writing *configOp) []*Live {
 	h.mu.Lock()
@@ -280,9 +243,7 @@ func (h *Hub) retire(plugin, connection string, cause EndCause, writing *configO
 }
 
 func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *configOp) []*Live {
-	matches := func(key access.Key) bool {
-		return (plugin == "" || key.Plugin == plugin) && (connection == "" || key.Connection == connection)
-	}
+	matches := func(key access.Key) bool { return retires(plugin, connection, key) }
 	for r := range h.readers {
 		if p := h.pollers[r]; p != nil && p.matches(matches) {
 			h.retireReaderLocked(r, cause)
