@@ -1,3 +1,4 @@
+import { tellBody } from '@omniviewdev/runtime/ui/testing';
 import type { DetailPageV1, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ResourceType, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -12,7 +13,6 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
-import { tellBody } from '../../testing/tellBody';
 import { acme, answering, widgetPage, WIDGETS } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import type { HistorySource } from './historyHost';

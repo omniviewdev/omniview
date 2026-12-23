@@ -1,4 +1,5 @@
-import type { BodyKinds, PlainBody, PlainValue, Value } from '@omniviewdev/runtime/ui/v2';
+import type { Value } from './domain.js';
+import type { BodyKinds, PlainBody, PlainValue } from './value.js';
 
 function tell(value: Value): { readonly body: PlainValue; readonly kinds?: BodyKinds } {
   switch (value.kind) {

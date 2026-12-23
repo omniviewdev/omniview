@@ -9,6 +9,26 @@ import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // @public (undocumented)
+type ActionScalar = {
+    kind: 'null';
+} | {
+    kind: 'bool';
+    value: boolean;
+} | {
+    kind: 'string';
+    value: string;
+} | {
+    kind: 'int64';
+    value: string;
+} | {
+    kind: 'uint64';
+    value: string;
+} | {
+    kind: 'double';
+    value: number;
+};
+
+// @public (undocumented)
 export type Admission = {
     readonly ok: true;
     readonly contribution: ContributionV1;
@@ -22,6 +42,11 @@ export function admit(exports: unknown, pluginId?: string): Admission;
 
 // @public
 export function admitCell(value: unknown): Cell | CellRefusal;
+
+// @public
+type BodyKinds = 'int64' | 'uint64' | 'double' | 'timestamp' | {
+    readonly [member: string]: BodyKinds;
+};
 
 // @public
 export const CELL_LIMITS: Readonly<{
@@ -64,6 +89,23 @@ export const MAX_WORDS = 4;
 export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record<string, unknown>>): readonly SidebarNodeV1[];
 
 // @public
+interface PlainBody {
+    // Warning: (ae-forgotten-export) The symbol "PlainValue" needs to be exported by the entry point testing.d.ts
+    //
+    // (undocumented)
+    readonly body: PlainValue;
+    // Warning: (ae-forgotten-export) The symbol "BodyKinds" needs to be exported by the entry point testing.d.ts
+    //
+    // (undocumented)
+    readonly bodyKinds?: BodyKinds;
+}
+
+// @public
+type PlainValue = null | boolean | number | string | readonly PlainValue[] | {
+    readonly [member: string]: PlainValue;
+};
+
+// @public
 export type Prose = {
     readonly text: string;
     readonly words: number;
@@ -85,12 +127,34 @@ export type ProseOptions = {
     readonly names?: readonly string[];
 };
 
+// Warning: (ae-forgotten-export) The symbol "Value" needs to be exported by the entry point testing.d.ts
+// Warning: (ae-forgotten-export) The symbol "PlainBody" needs to be exported by the entry point testing.d.ts
+//
+// @public
+export function tellBody(value: Value): PlainBody;
+
 // @public
 export function tipProse(element: Element, names?: readonly string[]): readonly Prose[];
 
 // @public
 export type TipWatch = {
     readonly stop: () => readonly Prose[];
+};
+
+// Warning: (ae-forgotten-export) The symbol "ActionScalar" needs to be exported by the entry point testing.d.ts
+//
+// @public
+type Value = ActionScalar | {
+    kind: 'timestamp';
+    value: string;
+} | {
+    kind: 'list';
+    value: readonly Value[];
+} | {
+    kind: 'map';
+    value: {
+        readonly [key: string]: Value;
+    };
 };
 
 // @public

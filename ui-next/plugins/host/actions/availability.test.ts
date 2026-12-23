@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { tellBody } from '@omniviewdev/runtime/ui/testing';
 import type { ActionAvailability, ActionCondition, ResourceRecord, Value } from '@omniviewdev/runtime/ui/v2';
-import { tellBody } from '../../../testing/tellBody';
 import { actionDisabledReason } from './availability';
 import type { ActionTargetV1 } from './types';
 

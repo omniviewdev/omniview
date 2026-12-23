@@ -325,11 +325,13 @@ describe('the curated entry as a contributor sees it', () => {
     expect(calls).toMatchObject({ calls: 3, failed: 0, last: { call: 'openLogSession' } });
     const readiness = seen.useConnectionReadiness({ connectionID: 'c' }) as { connect: () => void };
     readiness.connect();
-    // The pure helpers take what they are made for: text for a key, a list for populations and scopes, an address for a resource.
+    // The pure helpers take what they are made for: text for a key, a list for populations and scopes, an address for a resource, a record for its body.
     const address = { provider: 'p', authority: 'a', type: 't', scope: [], id: 'i' };
-    const given: Record<string, unknown> = { addressKey: address, coverageUnitsOf: [], populationOf: address, scopeKeyOf: [], sortedScope: [], unobservedSet: [] };
+    const given: Record<string, unknown[]> = {
+      addressKey: [address], coverageUnitsOf: [[]], exactAt: [{ body: {} }, []], exactBody: [{ body: {} }], populationOf: [address], scopeKeyOf: [[]], sortedScope: [[]], unobservedSet: [[]],
+    };
     for (const name of PASSED) {
-      seen[name](name in given ? given[name] : 'x');
+      seen[name](...(given[name] ?? ['x']));
     }
 
     expect(calls).toMatchObject({ calls: 5, failed: 0, last: { call: 'useConnectionReadiness.connect' } });
