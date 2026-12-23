@@ -137,6 +137,7 @@ type call struct {
 	request resourcev2.ActionRequest
 	// listed holds the actions that the offer was made of: the one that runs and the one that undoes it.
 	listed listing
+	undo   *undo
 }
 
 // build is the offer of one declared fix, and what it would run when it can be applied. It reads only what it is given,
@@ -177,26 +178,31 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	if err != nil {
 		return refuse(ReasonParams)
 	}
-	var undo json.RawMessage
+	var undoParams json.RawMessage
 	undoer := rollbackAction(f, declared, listed)
 	if undoer != nil && made.Rollback != nil {
-		if undo, _, reason = readParams(made.Rollback); reason != "" {
+		if undoParams, _, reason = readParams(made.Rollback); reason != "" {
 			return refuse(reason)
 		}
 	}
 	used := []sdkaction.Descriptor{*descriptor}
 	undoes := ""
-	if undo != nil {
+	if undoParams != nil {
 		offer.Rollback, undoes = RollbackBound, undoer.ID
 		used = append(used, *undoer)
 	}
 	// The hash is set last: an offer with one is an offer of what is sent.
-	offer.Hash, err = hashOffer(f, judged, declared.ID, params, undoes, undo, descriptor)
+	offer.Hash, err = hashOffer(f, judged, declared.ID, params, undoes, undoParams, descriptor)
 	if err != nil {
 		return refuse(ReasonParams)
 	}
+	var undone *undo
+	if undoParams != nil {
+		undone = &undo{action: undoes, params: undoParams, hash: offer.Hash, wrote: nil}
+	}
 	return offer, &call{
 		listed: listing{actions: used, failed: false},
+		undo:   undone,
 		//nolint:exhaustruct // An instance action that nothing pins yet: the hub adds the revision it previews.
 		request: resourcev2.ActionRequest{
 			Route: resourcev2.AccessRoute{Connection: f.Connection}, Reference: judged.Reference, Action: declared.Action.ID,
@@ -241,7 +247,8 @@ func rollbackAction(f Finding, declared *check.Fix, listed listing) *sdkaction.D
 	if rollback == nil || rollback.Action == nil || !onSelf(f, rollback.Action, rollback.Target) {
 		return nil
 	}
-	if descriptor := listedAction(listed, rollback.Action.ID); descriptor != nil && changesOneObject(descriptor) {
+	descriptor := listedAction(listed, rollback.Action.ID)
+	if descriptor != nil && changesOneObject(descriptor) && descriptor.Preview == sdkaction.PreviewDryRun {
 		return descriptor
 	}
 	return nil

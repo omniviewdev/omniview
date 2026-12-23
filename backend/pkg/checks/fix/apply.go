@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -57,8 +58,9 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		return Applied{Fresh: &fresh}, resourcev2.NewError("CONFLICT", "The offer is not what it was. Read it again.")
 	}
 	c.mu.Lock()
-	run.bound, run.verify = boundTo(judged), offer.Verify
+	run.bound, run.verify, run.undo = boundTo(judged), offer.Verify, made.undo
 	c.mu.Unlock()
+	declared := judged.Declared[at]
 	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, actions.FixRun{
 		Origin: access.Origin{
 			Kind: "fix", CheckID: judged.Check, CheckVersion: judged.CheckVersion, FindingID: f.ID, FixID: fixID,
@@ -66,7 +68,14 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		},
 		Context: explain(judged),
 		Fence:   c.fence(run, offerHash, judged, made),
-		Notes:   nil,
+		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note {
+			c.mu.Lock()
+			if run.undo != nil {
+				run.undo.wrote = written(changes)
+			}
+			c.mu.Unlock()
+			return noUndo(&declared)
+		},
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
 	if handed = record != ""; handed {
 		c.mu.Lock()
@@ -75,6 +84,15 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		c.mu.Unlock()
 	}
 	return Applied{Record: record, Fresh: nil}, err
+}
+
+// noUndo is what the question of a fix that cannot be undone says of that.
+func noUndo(declared *check.Fix) []access.Note {
+	if declared.Rollback == nil || !declared.Rollback.None {
+		return nil
+	}
+	text := cut(agentout.Redact(noUndoNote+declared.Rollback.Reason), actions.MaxRunNoteBytes)
+	return []access.Note{{Text: text, Source: access.NoteFromCheck}}
 }
 
 func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {

@@ -18,6 +18,10 @@ type Run struct {
 	FixID  string
 	Record string
 	State  State
+	// OfRun is the record of the fix that this run undoes, empty for a fix.
+	OfRun string
+	// CanRollBack says Rollback takes the record of this run.
+	CanRollBack bool
 }
 
 // Runs says what became of the runs of a finding that are remembered, oldest first.
@@ -30,7 +34,7 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	var runs []Run
 	for _, e := range c.ledger {
 		if e.finding == f {
-			runs = append(runs, Run{FixID: e.fixID, Record: e.record, State: e.state})
+			runs = append(runs, Run{FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, CanRollBack: e.undoable()})
 		}
 	}
 	return runs, nil
@@ -124,10 +128,28 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 		c.decideLocked(e, StateUnproven)
 		return
 	}
+	if e.of != "" {
+		c.rolledBack(e, snapshot.Event.Type)
+		return
+	}
 	e.state, e.ended, e.dirty = StateVerifying, c.clock.Now(), true
 	e.deadline = e.ended.Add(e.verify)
 	c.changed = true
 	c.wake()
+}
+
+func (c *Coordinator) rolledBack(e *entry, kind sdkaction.EventType) {
+	if kind != sdkaction.EventComplete {
+		c.decideLocked(e, StateUnproven)
+		return
+	}
+	// The fix is undone: it is not offered to be undone again.
+	for _, fixed := range c.ledger {
+		if fixed.record == e.of && fixed.finding == e.finding {
+			fixed.undo = nil
+		}
+	}
+	c.decideLocked(e, StateRolledBack)
 }
 
 func (c *Coordinator) decideLocked(e *entry, state State) {
