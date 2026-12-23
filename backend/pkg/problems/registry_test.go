@@ -40,9 +40,22 @@ func only(t *testing.T, r *Registry) *Record {
 	return records[0]
 }
 
+// The bounds that the tests run at: what they hold at 100 and 10 holds at the real ones.
+const (
+	testRoom = 100
+	testKept = 10
+)
+
+// small is a registry with the bounds of the tests.
+func small(db Database) *Registry {
+	r := New(db)
+	r.room, r.kept = testRoom, testKept
+	return r
+}
+
 func registry(t *testing.T, db Database) *Registry {
 	t.Helper()
-	r := New(db)
+	r := small(db)
 	t.Cleanup(r.Close)
 	return r
 }
@@ -232,7 +245,7 @@ func TestOneKeyOfTwoConnectionsIsTwoRecords(t *testing.T) {
 
 func TestTheLeastSevereGoWhereThereIsNoRoom(t *testing.T) {
 	r := registry(t, nil)
-	records := make([]Record, maxRecords)
+	records := make([]Record, testRoom)
 	for i := range records {
 		records[i] = record("e" + strconv.Itoa(i))
 	}
@@ -246,7 +259,7 @@ func TestTheLeastSevereGoWhereThereIsNoRoom(t *testing.T) {
 	fatal.Severity = severity.Fatal
 	r.Publish(alerts, []Record{warning, fatal}, nil)
 	snapshot := r.Snapshot()
-	require.Len(t, snapshot.Records, maxRecords)
+	require.Len(t, snapshot.Records, testRoom)
 	assert.Equal(t, "f", snapshot.Records[0].Key)
 	// Each producer keeps its share: the one that filled the list loses, and of it the last in the order.
 	assert.Equal(t, map[Source]int{checks: 2}, snapshot.Lost)
@@ -373,7 +386,7 @@ func TestASnoozeHoldsWhereItsWriteFailsAndAnEndDoesNot(t *testing.T) {
 func TestSnoozesAreBoundedAndForgotten(t *testing.T) {
 	db := &database{}
 	r := registry(t, db)
-	records := make([]Record, maxSnoozes+5)
+	records := make([]Record, testKept+5)
 	for i := range records {
 		records[i] = record("a" + strconv.Itoa(i))
 		records[i].Subject = Subject{Kind: SubjectConnection, Plugin: "fixture-plugin", Connection: "c" + strconv.Itoa(i%2)}
@@ -382,7 +395,7 @@ func TestSnoozesAreBoundedAndForgotten(t *testing.T) {
 	for i := range records {
 		require.NoError(t, r.Snooze(checks, records[i].Key, time.Time{}))
 	}
-	assert.Len(t, db.stored, maxSnoozes)
+	assert.Len(t, db.stored, testKept)
 
 	require.NoError(t, r.Forget("fixture-plugin", "c0"))
 	require.NoError(t, r.Forget("fixture-plugin", "c1"))
@@ -394,7 +407,7 @@ func TestSnoozesAreBoundedAndForgotten(t *testing.T) {
 
 func TestNothingWaitsWhereNothingCools(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := New(nil)
+		r := small(nil)
 		r.Publish(checks, []Record{record("a")}, nil)
 		r.Publish(checks, nil, nil)
 		time.Sleep(cooldown)

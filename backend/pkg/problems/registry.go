@@ -45,6 +45,8 @@ type subscriber struct {
 // Registry is the list. It is safe for use from many goroutines, and calls nothing of its callers with a lock held.
 type Registry struct {
 	db Database
+	// room and kept are the bounds of the records and of the snoozes.
+	room, kept int
 	// now is the wall clock: a sleep of the machine moves it and no timer.
 	now func() time.Time
 	// writing is held by the one writer of the database. mu is never held across a write.
@@ -88,7 +90,7 @@ type Registry struct {
 // New is an empty list that keeps what a person snoozes in db, which may be nil.
 func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
-		db: db, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
+		db: db, room: maxRecords, kept: maxSnoozes, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
 		snoozes: map[identity]snooze{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, seed: maphash.MakeSeed(),
 		// As the window orders names: numbers by value, and neither case nor accents count.
@@ -236,13 +238,11 @@ func (r *Registry) nextDue() time.Time {
 	return next
 }
 
-// arm has the one timer fire at due, or stops it for a zero one. mu is held.
+// arm has the one timer fire at due, or stops it for a zero one. It is set anew each time, by what is left on the wall
+// clock: after a sleep of the machine a timer set before it would be late by the time slept. mu is held.
 func (r *Registry) arm(due time.Time) {
 	if r.closed {
 		due = time.Time{}
-	}
-	if due.Equal(r.due) {
-		return
 	}
 	r.due = due
 	r.armed++
@@ -252,7 +252,7 @@ func (r *Registry) arm(due time.Time) {
 	}
 	if !due.IsZero() {
 		armed := r.armed
-		r.timer = time.AfterFunc(time.Until(due), func() { r.expire(armed) })
+		r.timer = time.AfterFunc(due.Sub(r.now()), func() { r.expire(armed) })
 	}
 }
 
@@ -409,7 +409,7 @@ func (r *Registry) clear(id identity, it *item, now time.Time) {
 	clears = append(clears, now)
 	clears = clears[max(len(clears)-maxCycles, 0):]
 	// The memory of clears is bounded like the list: past that a record is not told to flap.
-	if known || len(r.history) < maxRecords {
+	if known || len(r.history) < r.room {
 		r.history[id] = clears
 	}
 	it.coolUntil = now.Add(lasting(len(recent(clears, now))))
@@ -485,7 +485,7 @@ func divided(items map[Source][]*item, room int) map[Source]int {
 // shed removes what there is no room for. What is open has the room first, and what is resolving what that leaves, which
 // is no loss where it goes. Of a source over its share the last in the order go. mu is held.
 func (r *Registry) shed() {
-	if r.count <= maxRecords {
+	if r.count <= r.room {
 		return
 	}
 	open, resolving := map[Source][]*item{}, map[Source][]*item{}
@@ -498,7 +498,7 @@ func (r *Registry) shed() {
 			}
 		}
 	}
-	room := maxRecords
+	room := r.room
 	for _, items := range [...]map[Source][]*item{open, resolving} {
 		kept := divided(items, room)
 		for source, of := range items {

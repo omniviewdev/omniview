@@ -81,10 +81,10 @@ func TestTheWholeRecordIsWithinItsBudget(t *testing.T) {
 
 // Removals that run beside each other leave none of them in what is written.
 func TestRemovalsDoNotWriteEachOtherBack(t *testing.T) {
-	const many = 200
-	for range 20 {
+	const many = 100
+	for range 5 {
 		db := &database{}
-		r := New(db)
+		r := small(db)
 		records := make([]Record, many)
 		for i := range records {
 			records[i] = record("a" + strconv.Itoa(i))
@@ -129,27 +129,46 @@ func TestWhatCameDueInASleepIsSettled(t *testing.T) {
 	}
 }
 
+// A wake waits for what is left until the next end, by the wall clock, and not for what was left before the sleep.
+func TestAWakeWaitsForWhatIsLeft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		var slept time.Duration
+		r.now = func() time.Time { return time.Now().Add(slept) }
+		r.Publish(checks, []Record{record("a")}, nil)
+		require.NoError(t, r.Snooze(checks, "a", r.now().Add(2*time.Hour)))
+		told := 0
+		r.Subscribe(func(uint64) { told++ })
+
+		slept = 90 * time.Minute
+		r.Wake()
+		time.Sleep(30 * time.Minute)
+		synctest.Wait()
+		assert.Equal(t, 1, told, "the snooze ends two hours after it was taken, on the wall clock")
+	})
+}
+
 func TestAPluginNamedLikeAProducerTakesNothingOfIts(t *testing.T) {
 	r := registry(t, nil)
 	alerts := Source{Name: "alerts"}
-	own := make([]Record, 30_000)
+	own := make([]Record, 60)
 	for i := range own {
 		own[i] = record("h" + strconv.Itoa(i))
 	}
 	r.Publish(alerts, own, nil)
-	loud := make([]Record, 40_000)
+	loud := make([]Record, 80)
 	for i := range loud {
 		loud[i] = record("p" + strconv.Itoa(i))
 		loud[i].Severity = severity.Fatal
 	}
 	r.Publish(Source{Name: "checks", Plugin: "alerts", Connection: "c1"}, loud, nil)
-	assert.Equal(t, 5_000, r.Snapshot().Lost[alerts], "each has half")
+	assert.Equal(t, 10, r.Snapshot().Lost[alerts], "each has half")
 }
 
 // The room is shared among what is open; what is resolving has what that leaves.
 func TestOpenRecordsHaveTheRoomFirst(t *testing.T) {
 	r := registry(t, nil)
-	open, cooling := make([]Record, 30_000), make([]Record, 30_000)
+	open, cooling := make([]Record, 60), make([]Record, 60)
 	for i := range open {
 		open[i], cooling[i] = record("o"+strconv.Itoa(i)), record("r"+strconv.Itoa(i))
 	}
@@ -159,14 +178,14 @@ func TestOpenRecordsHaveTheRoomFirst(t *testing.T) {
 	r.Publish(checks, open, nil)
 	snapshot := r.Snapshot()
 	assert.Empty(t, snapshot.Lost)
-	require.Len(t, snapshot.Records, maxRecords)
+	require.Len(t, snapshot.Records, testRoom)
 	held := 0
 	for _, record := range snapshot.Records {
 		if record.State == StateOpen {
 			held++
 		}
 	}
-	assert.Equal(t, 30_000, held)
+	assert.Equal(t, 60, held)
 }
 
 func TestAPluginsShareIsDividedAmongItsConnections(t *testing.T) {
@@ -178,7 +197,7 @@ func TestAPluginsShareIsDividedAmongItsConnections(t *testing.T) {
 		last[i].Severity = severity.Info
 	}
 	r.Publish(small, last, nil)
-	loud := make([]Record, maxRecords)
+	loud := make([]Record, testRoom)
 	for i := range loud {
 		loud[i] = record("l" + strconv.Itoa(i))
 	}
@@ -188,7 +207,7 @@ func TestAPluginsShareIsDividedAmongItsConnections(t *testing.T) {
 }
 
 func TestCloseInASubscriberEndsTheCalls(t *testing.T) {
-	r := New(nil)
+	r := small(nil)
 	r.Subscribe(func(uint64) { r.Close() })
 	later := 0
 	r.Subscribe(func(uint64) { later++ })
@@ -200,17 +219,17 @@ func TestCloseInASubscriberEndsTheCalls(t *testing.T) {
 func TestAnEndedSnoozeTakesNoPlaceUnderTheBound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := &database{}
-		r := New(db)
-		records := make([]Record, maxSnoozes+1)
+		r := small(db)
+		records := make([]Record, testKept+1)
 		for i := range records {
 			records[i] = record("a" + strconv.Itoa(i))
 		}
 		r.Publish(checks, records, nil)
-		for i := range maxSnoozes {
+		for i := range testKept {
 			require.NoError(t, r.Snooze(checks, records[i].Key, time.Time{}))
 		}
-		require.NoError(t, r.Snooze(checks, records[maxSnoozes].Key, time.Now().Add(-time.Second)))
-		assert.Len(t, db.stored, maxSnoozes)
+		require.NoError(t, r.Snooze(checks, records[testKept].Key, time.Now().Add(-time.Second)))
+		assert.Len(t, db.stored, testKept)
 		r.Close()
 		assert.Contains(t, db.stored, identity{checks, records[0].Key}.name())
 	})

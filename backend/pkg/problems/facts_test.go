@@ -19,7 +19,7 @@ import (
 // A publication first settles what is due: a record whose cooldown ends at that moment has ended, every time.
 func TestAtTheEndOfTheCooldownARecordIsNew(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := New(nil)
+		r := small(nil)
 		defer r.Close()
 		for i := range 50 {
 			key := "k" + strconv.Itoa(i)
@@ -131,7 +131,7 @@ func TestLossIsToldWhenItChanges(t *testing.T) {
 	r.Publish(checks, []Record{record("a")}, nil)
 	assert.Len(t, told, 2, "a change of the losses alone is a change")
 
-	records := make([]Record, maxRecords+1)
+	records := make([]Record, testRoom+1)
 	for i := range records {
 		records[i] = record("e" + strconv.Itoa(1_000_000+i))
 	}
@@ -143,7 +143,7 @@ func TestLossIsToldWhenItChanges(t *testing.T) {
 
 func TestTheClearsAreBounded(t *testing.T) {
 	r := registry(t, nil)
-	records := make([]Record, maxRecords)
+	records := make([]Record, testRoom)
 	for round := range 3 {
 		for i := range records {
 			records[i] = record(strconv.Itoa(round) + "-" + strconv.Itoa(i))
@@ -151,7 +151,7 @@ func TestTheClearsAreBounded(t *testing.T) {
 		r.Publish(checks, records, nil)
 		r.Publish(checks, nil, nil)
 	}
-	assert.LessOrEqual(t, r.histories(), maxRecords)
+	assert.LessOrEqual(t, r.histories(), testRoom)
 }
 
 func TestASubscriberMayChangeTheList(t *testing.T) {
@@ -182,7 +182,7 @@ func TestASubscriberMayChangeTheList(t *testing.T) {
 
 func TestWhatIsResolvingGoesBeforeWhatIsOpen(t *testing.T) {
 	r := registry(t, nil)
-	flapping := make([]Record, maxRecords)
+	flapping := make([]Record, testRoom)
 	for i := range flapping {
 		flapping[i] = record("f" + strconv.Itoa(i))
 		flapping[i].Severity = severity.Fatal
@@ -192,26 +192,26 @@ func TestWhatIsResolvingGoesBeforeWhatIsOpen(t *testing.T) {
 	other := Source{Name: "connections", Plugin: "other-plugin"}
 	r.Publish(other, []Record{record("down")}, nil)
 	snapshot := r.Snapshot()
-	require.Len(t, snapshot.Records, maxRecords)
+	require.Len(t, snapshot.Records, testRoom)
 	assert.Contains(t, keys(snapshot.Records), "down")
 	assert.Empty(t, snapshot.Lost, "what had ended is no loss")
 }
 
 func TestNoPluginPushesAnotherOut(t *testing.T) {
 	r := registry(t, nil)
-	loud := make([]Record, maxRecords)
+	loud := make([]Record, testRoom)
 	for i := range loud {
 		loud[i] = record("l" + strconv.Itoa(i))
 		loud[i].Severity = severity.Fatal
 	}
 	quiet := Source{Name: "checks", Plugin: "other-plugin", Connection: "c9"}
 	r.Publish(quiet, []Record{record("q")}, nil)
-	r.Publish(checks, loud[:maxRecords/2], nil)
+	r.Publish(checks, loud[:testRoom/2], nil)
 	second := checks
 	second.Connection = "c2"
-	r.Publish(second, loud[maxRecords/2:], nil)
+	r.Publish(second, loud[testRoom/2:], nil)
 	snapshot := r.Snapshot()
-	require.Len(t, snapshot.Records, maxRecords)
+	require.Len(t, snapshot.Records, testRoom)
 	assert.Contains(t, keys(snapshot.Records), "q")
 	assert.Zero(t, snapshot.Lost[quiet])
 }
@@ -228,14 +228,14 @@ func TestForgettingAConnectionTakesWhatItsSourceSnoozed(t *testing.T) {
 func TestTheOldestSnoozeGoesAlsoAfterARestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := &database{}
-		r := New(db)
-		records := make([]Record, maxSnoozes+1)
+		r := small(db)
+		records := make([]Record, testKept+1)
 		for i := range records {
 			// The first one taken sorts last by name.
 			records[i] = record("a" + strconv.Itoa(200_000-i))
 		}
 		r.Publish(checks, records, nil)
-		for i := range maxSnoozes {
+		for i := range testKept {
 			time.Sleep(time.Second)
 			require.NoError(t, r.Snooze(checks, records[i].Key, time.Time{}))
 		}
@@ -244,7 +244,7 @@ func TestTheOldestSnoozeGoesAlsoAfterARestart(t *testing.T) {
 		r = registry(t, db)
 		r.Publish(checks, records, nil)
 		time.Sleep(time.Second)
-		require.NoError(t, r.Snooze(checks, records[maxSnoozes].Key, time.Time{}))
+		require.NoError(t, r.Snooze(checks, records[testKept].Key, time.Time{}))
 		for _, held := range r.Snapshot().Records {
 			want := StateSnoozed
 			if held.Key == records[0].Key {
@@ -314,7 +314,7 @@ func TestADatabaseThatCannotBeReadIsNeverWritten(t *testing.T) {
 func TestNothingIsTakenAfterClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := &database{}
-		r := New(db)
+		r := small(db)
 		r.Publish(checks, []Record{record("a")}, nil)
 		told := 0
 		r.Subscribe(func(uint64) { told++ })

@@ -77,7 +77,7 @@ func (r *Registry) Snooze(source Source, key string, until time.Time) error {
 
 // trim drops the oldest snoozes past the bound. mu is held.
 func (r *Registry) trim() {
-	over := len(r.snoozes) - maxSnoozes
+	over := len(r.snoozes) - r.kept
 	if over <= 0 {
 		return
 	}
