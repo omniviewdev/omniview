@@ -78,7 +78,8 @@ func (b *Builder) HoldResources() func() {
 
 func (b *Builder) releaseResources() {
 	b.mu.Lock()
-	if b.holds--; b.holds > 0 || b.closed {
+	// A closed builder drops them too: nobody is told, but nothing stays published.
+	if b.holds--; b.holds > 0 {
 		b.mu.Unlock()
 		return
 	}
@@ -95,15 +96,15 @@ func (b *Builder) releaseResources() {
 	}()
 }
 
-// dropResources drops what was read under hold and publishes that, for deliver to tell of. A hold that was taken since
-// keeps what its own fill read.
+// dropResources drops what was read under hold and publishes what is left, for deliver to tell of. A hold that was taken
+// since keeps what its own fill read; the publication is made all the same, for that fill may not have published yet.
 func (b *Builder) dropResources(hold uint64) {
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	if b.fill.hold == hold {
 		b.fill = fillState{hold: 0, routes: nil, failed: nil, failures: 0}
-		b.publishResources()
 	}
+	b.publishResources()
 }
 
 // Invalidate says that what was read of a connection, of every connection of a plugin (connection ""), or of all of them

@@ -46,8 +46,9 @@ type Snapshot struct {
 	// Plugins are the names of the running plugins by id, cleaned.
 	Plugins map[string]string
 	// ResourcesComplete says that the resource entries are all there is: a hold runs, the inventory was read in full, every
-	// connected connection of a running plugin was read since it connected and was marked, and no actions are still to be
-	// read. It does not speak of what the limits left out, which Omitted counts.
+	// connected connection of a running plugin was read since it connected and was marked, and the actions of every type of
+	// theirs were read or are none. Actions that could not be read, or that are of a type past the types whose actions are
+	// read, leave it false. It does not speak of what the limits left out, which Omitted counts.
 	ResourcesComplete bool
 
 	// The fields below are what was read, for a consumer that judges each declaration itself: nothing is left out of them
@@ -98,6 +99,8 @@ type limits struct {
 
 type subscriber struct {
 	changed func(Snapshot)
+	// after is the generation that was published when it subscribed: it is told of the later ones.
+	after   uint64
 	stopped atomic.Bool
 }
 
@@ -734,6 +737,10 @@ func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family, onl
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil {
+		// Nobody is told any more. What a release or the shutdown drops is dropped all the same.
+		if resources == nil && (b.resources != nil || b.snapshot.ResourcesComplete) {
+			b.resources, b.snapshot = nil, snapshot
+		}
 		return true
 	}
 	if !b.selectionCurrent(selected) {
@@ -764,7 +771,7 @@ func (b *Builder) deliver() {
 		subscribers := slices.Clone(b.subscribers)
 		b.mu.Unlock()
 		for _, s := range subscribers {
-			if !s.stopped.Load() {
+			if !s.stopped.Load() && next.Generation > s.after {
 				s.changed(next)
 			}
 		}
@@ -824,9 +831,9 @@ func (b *Builder) compose(number uint64, names map[string]string, host part, plu
 // new, and a change of the host's tools. One generation at a time and in order, with no lock of the builder held. The
 // function it returns ends the calls; one that runs goes on.
 func (b *Builder) Subscribe(changed func(Snapshot)) func() {
-	s := &subscriber{changed: changed, stopped: atomic.Bool{}}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	s := &subscriber{changed: changed, after: b.snapshot.Generation, stopped: atomic.Bool{}}
 	b.subscribers = append(b.subscribers, s)
 	return func() {
 		s.stopped.Store(true)
@@ -845,7 +852,8 @@ func (b *Builder) Snapshot() Snapshot {
 
 // Close ends the builder: no generation is published after it, no family, source or subscriber is called by what begins
 // after it, and it returns once every call that was in one of them ended. It holds no lock while it waits. A subscriber or a
-// family must not call it from inside a call of the builder's: it would wait for itself.
+// family must not call it from inside a call of the builder's: it would wait for itself. No resource entry stays published,
+// also when a hold was not released.
 func (b *Builder) Close() {
 	b.mu.Lock()
 	b.closed = true
@@ -857,4 +865,8 @@ func (b *Builder) Close() {
 	}
 	b.cancel()
 	b.Wait()
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	b.fill = fillState{hold: 0, routes: nil, failed: nil, failures: 0}
+	b.publishResources()
 }

@@ -151,9 +151,9 @@ type selectionStamp struct {
 	complete    bool
 }
 
-// completeLocked says whether the resource entries over inventory are all there is: a hold runs, the inventory was read in
-// full, every connected connection of a running plugin was read since it connected and was marked, and no actions are
-// still to be read. publish and mu are held.
+// completeLocked says whether the resource entries over inventory are all there is. It is the one proof of that, and what
+// it does not prove is incomplete: a hold runs, the inventory was read in full, every connected connection of a running
+// plugin was read since it connected and was marked, and every type of theirs is proven. publish and mu are held.
 func (b *Builder) completeLocked(inventory Inventory, names map[string]string) bool {
 	if b.holds == 0 || b.fill.hold != b.holdEpoch || inventory.Unread || !inventory.Complete || names == nil {
 		return false
@@ -163,12 +163,18 @@ func (b *Builder) completeLocked(inventory Inventory, names map[string]string) b
 			route := resourceRoute{plugin, connection}
 			state := b.fill.routes[route]
 			if state == nil || state.lost || b.fill.failed[route] || b.markOf(route) > state.seen ||
-				slices.ContainsFunc(state.types, func(t *typeState) bool { return t.pending }) {
+				slices.ContainsFunc(state.types, func(t *typeState) bool { return !t.proven() }) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// proven says that nothing of the type's actions is missing without being counted: they were all read, it declares none, or
+// those left out were counted against the connection's room. A read that answered no list proves nothing.
+func (t *typeState) proven() bool {
+	return !t.pending && (t.indexed || !t.actionable || t.cut)
 }
 
 // completenessMoved says that the published snapshot no longer says rightly whether it is all there is. publish is held.
