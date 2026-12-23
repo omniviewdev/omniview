@@ -872,6 +872,28 @@ func TestAListThatChangedWhileItWasReadIsNotPublished(t *testing.T) {
 	})
 }
 
+// The list a reload publishes after its apply is held to the same: a list that changed between the two reads of what the
+// plugin lists itself is not published, so that no connection removed or added in between shows on a list made without it.
+func TestAReloadDoesNotPublishAListThatChangedWhileItWasRead(t *testing.T) {
+	rig := newHookedRig(t)
+	var after func()
+	changed := false
+	rig.hook(hooked{listed: &after, applied: func() error {
+		after = func() {
+			if !changed {
+				changed = true
+				rig.change(t, native("gamma", "g"), native("delta", "d"))
+			}
+		}
+		return nil
+	}})
+
+	_, err := rig.ctrl.replayConnectionProfiles(testInvocationContext(), formerPlugin, nil)
+
+	require.Error(t, err)
+	assert.NotContains(t, ids(listedConnections(t, rig.ctrl)), "delta")
+}
+
 // A list that never settles is left for the next change, and nothing stays held back by the judgements of it.
 func TestAListThatNeverSettlesHoldsNothingBack(t *testing.T) {
 	rig := newHookedRig(t)
