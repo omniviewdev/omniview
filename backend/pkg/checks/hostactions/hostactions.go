@@ -586,10 +586,6 @@ func (a *runner) reset(_ context.Context, encoded []byte) (actions.HubCall, erro
 	}
 	return a.call(in.target, in.Connection, "check settings of a connection", "Reset the check settings of this connection?",
 		"The stored settings cannot be read. They are erased, and the checks run with their defaults.", struct{}{},
-		func(since settings.Since) error {
-			if !a.config.Store.Damaged(in.Plugin, in.Connection) {
-				return settings.ErrInvalid
-			}
-			return since.Erase()
-		})
+		// A document becomes readable by being erased alone, which the write is refused after.
+		settings.Since.Erase)
 }

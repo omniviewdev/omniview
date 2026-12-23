@@ -1,7 +1,9 @@
 package desktop_test
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -86,6 +88,50 @@ func TestAnExportReadsBackAsWhatWasWritten(t *testing.T) {
 		require.Equal(t, ": - &x", read.Suppressions[0].Note)
 		require.Equal(t, "s0000", read.Suppressions[0].ID)
 		require.Equal(t, "check", read.Suppressions[0].Scope)
+	})
+}
+
+func TestSuppressionsAreReadByAWindowAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, errors.New("not a window"))
+		r.kept.document.Suppressions = suppressions(1, "secret")
+
+		page, err := r.service.Suppressions(t.Context(), `{`+oneConnection+`}`)
+		require.Error(t, err)
+		require.Nil(t, page)
+		exported, err := r.service.ExportSuppressions(t.Context(), `{`+oneConnection+`}`)
+		require.Error(t, err)
+		require.Nil(t, exported)
+	})
+}
+
+func TestASuppressionsRequestIsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		for _, request := range []string{
+			`{"plugin":"demo"}`,
+			`{` + oneConnection + `,"cursor":"` + strings.Repeat("c", 5000) + `"}`,
+			`{` + oneConnection + `,"limit":1}`,
+		} {
+			_, err := r.service.Suppressions(t.Context(), request)
+			require.Error(t, err, request)
+		}
+	})
+}
+
+func TestExplainSaysTheDocumentOfTheCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.kept.report.Docs = map[string]string{"demo/widget.failed": "# Why"}
+		r.connect(t, "one", 1)
+		r.settle()
+		listed, err := r.service.List(t.Context(), `{}`)
+		require.NoError(t, err)
+
+		explained, err := r.service.Explain(t.Context(), `{`+oneConnection+`,"id":"`+listed.Findings[0].ID+`"}`)
+		require.NoError(t, err)
+
+		require.Equal(t, "# Why", explained.Check.Docs)
 	})
 }
 
