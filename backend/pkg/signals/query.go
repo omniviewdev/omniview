@@ -194,14 +194,15 @@ type partition struct {
 	source          signals.Source
 	epoch           string
 	window          readWindow
-	// recipes says which recipes of the owner an evaluated read is made with, and is zero for any other.
-	recipes [sha256.Size]byte
 }
 
 type pairKey struct {
 	partition
 	subject subjectKey
 	signal  string
+	// recipe says which recipe the pair is read with (recipeDigest), and is zero for a read with none. It is not of the
+	// partition: the signals of one batch have each their own.
+	recipe [sha256.Size]byte
 }
 
 // A slot belongs to one reader. It waits for either one exact demand or the outstanding spans of
@@ -307,11 +308,11 @@ func (plan *queryPlan) demand(r *reader, index int) demand {
 	subject := plan.subjects[i]
 	catalog := r.catalogs[slot.provider]
 	var p demand
-	var recipes [sha256.Size]byte
+	var recipe [sha256.Size]byte
 	if slot.desc.Recipe != nil {
-		recipes = r.catalogs[ownerOf(subject)].digest
+		recipe = recipeDigest(slot.desc.Recipe)
 	}
-	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window, recipes}, plan.ids[i], slot.desc.ID}
+	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window}, plan.ids[i], slot.desc.ID, recipe}
 	p.key.window.kind = slot.kind
 	p.desc, p.subject, p.provider = slot.desc, subject, r.serving[slot.provider]
 	p.revision = catalog.order
@@ -331,8 +332,8 @@ func identify(subject signals.QuerySubject) (subjectKey, error) {
 }
 
 // claimFor chooses the claim that serves a signal of a subject among the sources of its route. Without one it says false, and the class of the subject's own provider
-// when that could not describe. A window, when it is not nil, chooses the shape first: preferences choose among the claims that take it, when one does.
-func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, window *signals.ReadWindow) (candidate, bool, Class) {
+// when that could not describe. Preferences choose among the claims that can do what is asked (takes), when one can.
+func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, takes func(*signals.Descriptor) bool) (candidate, bool, Class) {
 	owner := ownerOf(subject)
 	var first [1]candidate
 	options := first[:0]
@@ -344,23 +345,14 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, w
 		}
 		for _, desc := range d.bySignal[signal] {
 			if desc.Applies.Covers(subject.Subject) {
-				options = append(options, candidate{d, desc, d.failure})
+				options = append(options, candidate{provider: d, desc: desc, failed: d.failure, foreign: false})
 			}
 		}
 	}
-	for _, option := range r.recipeClaims(owner)[signal] {
-		if option.desc.Applies.Covers(subject.Subject) {
-			options = append(options, option)
-		}
-	}
-	if window != nil {
-		takes := func(option candidate) bool {
-			_, ok := option.desc.FrameKind(*window)
-			return ok
-		}
-		if slices.ContainsFunc(options, takes) {
-			options = slices.DeleteFunc(options, func(option candidate) bool { return !takes(option) })
-		}
+	options = append(options, r.recipeClaims(owner, subject, signal)...)
+	able := func(option candidate) bool { return takes(option.desc) }
+	if slices.ContainsFunc(options, able) {
+		options = slices.DeleteFunc(options, func(option candidate) bool { return !able(option) })
 	}
 	if len(options) == 0 {
 		var none candidate
@@ -371,7 +363,10 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, w
 
 func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {
 	var slot pairSlot
-	chosen, found, failure := h.claimFor(r, subject, signal, &window)
+	chosen, found, failure := h.claimFor(r, subject, signal, func(desc *signals.Descriptor) bool {
+		_, ok := desc.FrameKind(window)
+		return ok
+	})
 	if !found {
 		if failure == "" && r.needsSource(ownerOf(subject), subject, signal) {
 			slot.result = noDataResult(windowOf(window).kind, ClassUnsupported.Status(), sentenceNeedsSource)

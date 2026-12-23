@@ -3,7 +3,6 @@ package signals
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -42,6 +41,8 @@ type Claim struct {
 	Message    string
 	// Inputs are the names of the values that a person supplies for the recipe that serves the claim.
 	Inputs []string
+	// foreign is candidate.foreign, for the choice among what is left after a refusal.
+	foreign bool
 }
 
 // CatalogFailure names only a source that the caller may read. Its words come from [Table].
@@ -100,20 +101,15 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 				claims[desc.ID], order = nil, append(order, desc.ID)
 			}
 			if direct {
-				claims[desc.ID] = append(claims[desc.ID], candidate{d, desc, d.failure})
+				claims[desc.ID] = append(claims[desc.ID], candidate{provider: d, desc: desc, failed: d.failure, foreign: false})
 			} else if _, seen := unserved[desc.ID]; !seen {
-				unserved[desc.ID] = candidate{d, desc, d.failure}
+				unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false}
 			}
 		}
 	}
-	derived := r.recipeClaims(owner)
 	for _, id := range order {
 		options := claims[id]
-		for _, option := range derived[id] {
-			if option.desc.Applies.Covers(subject.Subject) {
-				options = append(options, option)
-			}
-		}
+		options = append(options, r.recipeClaims(owner, subject, id)...)
 		if len(options) == 0 {
 			// The signal is there, and nothing can read it.
 			claim := unserved[id].claim()
@@ -167,8 +163,14 @@ func (c *Catalog) filter(allowed map[access.Key]bool) {
 func (c *Choice) fallback() {
 	// The preferred source is no longer a candidate. Use the normal native-first fallback.
 	best := 0
+	ranked := func(claim *Claim) signals.Source {
+		source := claim.Descriptor.Source
+		source.Native = source.Native && !claim.foreign
+		return source
+	}
 	for i := range c.Alternatives {
-		if nativeBefore(&c.Alternatives[i].Descriptor.Source, &c.Alternatives[best].Descriptor.Source) {
+		candidate, current := ranked(&c.Alternatives[i]), ranked(&c.Alternatives[best])
+		if nativeBefore(&candidate, &current) {
 			best = i
 		}
 	}
@@ -181,6 +183,9 @@ type candidate struct {
 	desc     *signals.Descriptor
 	// failed is why the claim cannot be read now: the failure of its provider, or, for a recipe, of its owner.
 	failed Class
+	// foreign says that another plugin than the subject's evaluates the claim, whose word that its source is native
+	// counts for nothing in a choice.
+	foreign bool
 }
 
 func (c candidate) claim() Claim {
@@ -188,7 +193,9 @@ func (c candidate) claim() Claim {
 	desc.Recipe = nil
 	desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
 	desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
-	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: inputsOf(c.desc.Recipe)}
+	claim := Claim{
+		Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: inputsOf(c.desc.Recipe), foreign: c.foreign,
+	}
 	if failure := c.failed; failure != "" {
 		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
 	}
@@ -202,6 +209,7 @@ func choose(preferences Preferences, owner access.Key, id string, options []cand
 	sources := make([]signals.Source, len(options))
 	for i, option := range options {
 		sources[i] = option.desc.Source
+		sources[i].Native = sources[i].Native && !option.foreign
 		// A provider may omit its own connection in frame provenance. Preferences still distinguish
 		// two configured connections of that plugin. Admission uses the unmodified source.
 		sources[i].ConnectionID = option.provider.key.Connection
@@ -218,8 +226,8 @@ func denied() *Error { return &Error{Class: ClassDenied, cause: access.ErrNotPer
 type routes struct {
 	sources []access.Key
 	err     error
-	// derived are the claims of the recipes of the route's owner, once one was asked for (reader.recipeClaims).
-	derived map[string][]candidate
+	// derived are the claims of the recipes of the route's owner that were asked for (reader.recipeClaims).
+	derived map[derivation][]candidate
 }
 
 // A reader stays registered through projection and the last permission check, including on a cache hit.
@@ -469,9 +477,8 @@ type description struct {
 	expires  time.Time
 	catalog  signals.Catalog
 	bySignal map[string][]*signals.Descriptor
-	// recipes are the descriptors whose recipes another source may evaluate (publishedRecipes), and digest says which.
-	recipes []*signals.Descriptor
-	digest  [sha256.Size]byte
+	// recipes are the descriptors whose recipes another source may evaluate, by signal (publishedRecipes).
+	recipes map[string][]*signals.Descriptor
 	failure Class
 
 	// Stable across refreshes of the same epoch, never reused after retirement or eviction.
@@ -638,7 +645,6 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 		}
 	}
 	d.recipes = publishedRecipes(d.catalog.Descriptors)
-	d.digest = recipeDigest(d.recipes)
 	d.job, d.provider = nil, nil
 	close(d.done)
 }

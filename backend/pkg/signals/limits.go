@@ -48,6 +48,9 @@ const (
 	CatalogTTL = 30 * time.Second
 	// CatalogEntries keeps the catalog key limit in finite_catalog.go.
 	CatalogEntries = 64
+	// MaxRecipeClaims is the most claims that recipes make of one signal: those beyond it, in the fixed order of claims,
+	// are not offered. Without it a route's evaluators and their datasources multiply every recipe of a catalog.
+	MaxRecipeClaims = 32
 	// CatalogEntryBytes keeps the per-catalog limit in finite_catalog.go, also the SDK's MaxCatalogBytes.
 	CatalogEntryBytes = 64 << 10
 

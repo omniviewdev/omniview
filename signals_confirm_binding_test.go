@@ -31,6 +31,7 @@ func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
 		"Share resource names with a plugin?", `Receives the names: plugin "MMMMMMMMMM Nothing is sent"`, `its id "beta"`, `connection "metrics"`, `its id "b1"`,
 		`Whose names: plugin "Atlas"`, `its id "atlas"`, `connection "production"`, `its id "a1"`, `Datasource: "main"`, `its id "ds-1"`,
 		"whichever datasource it reads", "until you remove this sharing",
+		"That plugin also runs queries that the plugin of those resources wrote, with the credentials of its own connection.",
 		"That plugin may pass the names on to its own server, and its answers appear as this connection's signals.",
 	} {
 		assert.Contains(t, got, part)

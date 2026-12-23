@@ -26,7 +26,7 @@ func TestCacheAdmissionBelongsToOneSnapshotAndAsk(t *testing.T) {
 	var cache pairCache
 	var p demand
 	p.desc, p.revision, p.subject = &desc, 1, subject
-	p.key = pairKey{partition{key, key, source, "epoch", readWindow{}, [32]byte{}}, id, desc.ID}
+	p.key = pairKey{partition{key, key, source, "epoch", readWindow{}}, id, desc.ID, [32]byte{}}
 	p.key.window.kind = signals.KindNumeric
 	p.key.window.current = signals.CurrentRead{At: at, MaxSampleAge: time.Minute}
 	store := func(ask *demand, frame signals.Frame) {
