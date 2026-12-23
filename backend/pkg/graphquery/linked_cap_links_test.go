@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
 )
 
@@ -66,54 +68,177 @@ func comparableRows(t *testing.T, got Linked) string {
 	return string(text)
 }
 
-func TestARecordedHolderThatAdmissionRefusesTakesNoPlaceOfTheCap(t *testing.T) {
+func TestARecordedHolderThatAdmissionRefusesChangesNothing(t *testing.T) {
 	without := append([]linktest.Resource{gadget(), holderOf("widgets", "live", sharedKey, true, false)}, holders(7, "r", false, false)...)
 	with := append(slices.Clone(without), holderOf("widgets", "a-refused", sharedKey, false, true))
 
 	got := serialWorld(t, nil, with...).windowLinked(LinkedRequest{}, "gadget")
 
 	assert.Contains(t, listedNames(got.Roots[0]), "live")
-	assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference, AtLeast: false}, got.Roots[0].Count)
+	assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference, AtLeast: true}, got.Roots[0].Count)
 	assert.Equal(t, comparableRows(t, serialWorld(t, nil, without...).windowLinked(LinkedRequest{}, "gadget")), comparableRows(t, got),
-		"a holder that is refused changes nothing: rows, order, counts, truncation or coverage")
+		"a holder that is refused within the history's cap changes nothing: rows, order, counts, truncation or coverage")
 }
 
-func TestTheHoldersOfATypeThatWasNotAskedForTakeTheirPlacesOfTheCap(t *testing.T) {
+// namedScopes is a source whose live types are listed in one named scope.
+type namedScopes struct{ *worldSource }
+
+func (s namedScopes) LiveScopes(plugin, connection, typ string) ([]string, bool) {
+	if _, live := s.worldSource.LiveScopes(plugin, connection, typ); !live {
+		return nil, false
+	}
+	return []string{scopeKeyOf("a")}, true
+}
+
+// A count is exact only when no live end was added and none could have been: a followed rule of the root reaches no type asked that lives only in the index, or the index is warm for those
+// types and holds none.
+func TestACountOfARecordedRootIsExactOnlyWhenNoLiveEndCouldBeAdded(t *testing.T) {
+	recorded := holderOf("widgets", "recorded", sharedKey, false, false)
+	// A live widget in a named scope that holds no serial of the gadget's.
+	elsewhere := holderOf("widgets", "elsewhere", otherKey, true, false)
+	elsewhere.Scope = "a"
+	keyless := gadget()
+	keyless.Keys = nil
+	for name, tc := range map[string]struct {
+		root  linktest.Resource
+		types []string
+		cold  bool
+		want  Count
+	}{
+		"the index is warm and holds none":          {gadget(), []string{"widgets"}, false, Count{N: 1, AtLeast: false}},
+		"a type asked for is cold in a named scope": {gadget(), []string{"widgets"}, true, Count{N: 1, AtLeast: true}},
+		"the cold type was not asked for":           {gadget(), []string{"gizmos"}, true, Count{N: 0, AtLeast: false}},
+		"the root holds no key that a rule follows": {keyless, []string{"widgets"}, true, Count{N: 0, AtLeast: false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := serialWorld(t, nil, tc.root, recorded, elsewhere)
+			w.hub.links = namedScopes{w.src}
+			if tc.cold {
+				source := w.widgetSource(annexEnv, "widgets")
+				w.src.Forget(source)
+				w.src.Follow(source)
+			}
+
+			got := w.windowLinked(LinkedRequest{Types: tc.types}, "gadget")
+
+			assert.Equal(t, tc.want, got.Roots[0].Count)
+		})
+	}
+}
+
+// The history lists what it joined, whoever recorded it: the live ends are added to those, and the count of both is a lower bound.
+func TestTheHoldersThatTheHostRecordsOfItselfAreListedWithTheLiveOnes(t *testing.T) {
 	resources := []linktest.Resource{gadget(), holderOf("widgets", "live", sharedKey, true, false)}
 	for i := range graphhistory.MaxLinksPerReference {
-		resources = append(resources, holderOf("gizmos", fmt.Sprintf("g%02d", i), sharedKey, false, false))
+		hosted := holderOf("widgets", fmt.Sprintf("h%02d", i), sharedKey, false, false)
+		hosted.Plugin, hosted.Environment = access.HostPlugin, "of-the-host"
+		resources = append(resources, hosted)
 	}
 
-	got := serialWorld(t, nil, resources...).windowLinked(LinkedRequest{}, "gadget")
+	got := serialWorld(t, nil, resources...).windowLinked(LinkedRequest{PerRoot: MaxLinkedPerRoot}, "gadget")
 
-	assert.Empty(t, listedNames(got.Roots[0]), "the recorded holders fill the cap, whatever their type")
-	assert.Equal(t, Count{N: 0, AtLeast: false}, got.Roots[0].Count)
-	assert.Contains(t, got.Truncation.Causes, CauseFanOut, "a live holder of an asked type was left out")
+	require.Len(t, got.Roots[0].Nodes, graphhistory.MaxLinksPerReference+1)
+	assert.Equal(t, "live", listedNames(got.Roots[0])[graphhistory.MaxLinksPerReference])
+	assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference + 1, AtLeast: true}, got.Roots[0].Count)
 }
 
-// A recorded type the index does not know all of can hold the value: how many places of the cap are taken is then not known, and a count that a live end is added to is a lower bound.
-func TestACountWithALiveEndIsALowerBoundWhileTheIndexDoesNotKnowEveryHolder(t *testing.T) {
-	doodad := holderOf("doodads", "cold", sharedKey, false, false)
-	w := serialWorld(t, nil, gadget(), holderOf("widgets", "recorded", sharedKey, false, false), holderOf("widgets", "live", sharedKey, true, false), doodad)
-	source := w.widgetSource(globexEnv, "doodads")
-	w.src.Forget(source)
-	w.src.Follow(source)
+// A holder that the caller cannot see is not looked at further than to find that: however many there are, the answer is the same, byte for byte.
+func TestHoldersThatTheCallerCannotSeeChangeNothing(t *testing.T) {
+	const roots = 50
+	answer := func(hidden int) string {
+		resources := []linktest.Resource{holderOf("widgets", "live", sharedKey, true, false)}
+		ids := make([]string, roots)
+		for i := range roots {
+			root := gadget()
+			root.ID, root.Name = fmt.Sprintf("gadget-%02d", i), fmt.Sprintf("gadget-%02d", i)
+			resources, ids[i] = append(resources, root), root.ID
+		}
+		for i := range hidden {
+			far := holderOf("widgets", fmt.Sprintf("a-hidden-%04d", i), sharedKey, i%2 == 0, true)
+			if i%2 == 0 {
+				far.Environment, far.Outside = vaultEnv, false
+			}
+			resources = append(resources, far)
+		}
+		w := serialWorld(t, nil, resources...)
+		scope := invocation.NewScope(invocation.KindWindow)
+		principal, ctx := w.callerWithout(OperationLinked, scope, w.byID(ids[0]), vaultEnv)
+		got, err := w.hub.Linked(ctx, principal, w.linkedRequest(LinkedRequest{}, ids...))
+		require.NoError(t, err)
+		return comparableRows(t, got)
+	}
 
-	got := w.windowLinked(LinkedRequest{}, "gadget")
+	want := answer(0)
+	for _, hidden := range []int{3, 6, 1000} {
+		assert.Equal(t, want, answer(hidden), "%d hidden", hidden)
+	}
+}
 
-	assert.Equal(t, []string{"recorded", "live"}, listedNames(got.Roots[0]))
-	assert.Equal(t, Count{N: 2, AtLeast: true}, got.Roots[0].Count)
-	assert.Contains(t, got.Truncation.Causes, CauseScan)
+// countedLookups counts the lookups of values in the index.
+type countedLookups struct {
+	*worldSource
+	lookups int
+}
+
+func (s *countedLookups) Lookup(digest links.Digest, into []links.Hit) []links.Hit {
+	s.lookups++
+	return s.worldSource.Lookup(digest, into)
+}
+
+func TestTheRootsOfALinkedReadThatShareAValueLookItUpOnce(t *testing.T) {
+	const roots, referrers = 50, 5000
+	resources := make([]linktest.Resource, 0, referrers+1)
+	resources = append(resources, holderOf("widgets", "live", sharedKey, true, false))
+	ids := make([]string, roots)
+	for i := range referrers {
+		referrer := gadget()
+		referrer.ID, referrer.Name = fmt.Sprintf("gadget-%04d", i), fmt.Sprintf("gadget-%04d", i)
+		resources = append(resources, referrer)
+		if i < roots {
+			ids[i] = referrer.ID
+		}
+	}
+	w := serialWorld(t, nil, resources...)
+	source := &countedLookups{worldSource: w.src, lookups: 0}
+	w.hub.links = source
+
+	got := w.windowLinked(LinkedRequest{}, ids...)
+
+	for i := range got.Roots {
+		require.Equal(t, []string{"live"}, listedNames(got.Roots[i]), "root %d", i)
+	}
+	assert.Equal(t, 1, source.lookups)
+}
+
+func TestTheRootCheckOfALinkedReadReadsTheChangesOnceAndNoHistory(t *testing.T) {
+	w := serialWorld(t, nil, gadget(), secondGadget(), holderOf("widgets", "live", sharedKey, true, false))
+	histories, changes := 0, 0
+	w.hub.reader = &liar{
+		Reader: w.ref,
+		history: func(query graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+			histories++
+			return w.ref.History(t.Context(), query)
+		},
+		populationChanges: func(query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+			changes++
+			return w.ref.PopulationChanges(t.Context(), query)
+		},
+	}
+
+	got := w.windowLinked(LinkedRequest{}, "gadget", "gadget-two")
+
+	assert.Equal(t, []string{"live"}, listedNames(got.Roots[1]))
+	assert.Equal(t, []int{0, 1}, []int{histories, changes})
 }
 
 func TestALinkedReadSaysThatTheCapLeftOutLiveHolders(t *testing.T) {
 	cut := serialWorld(t, nil, append([]linktest.Resource{gadget()}, holders(12, "l", true, false)...)...).windowLinked(LinkedRequest{}, "gadget")
-	assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference, AtLeast: false}, cut.Roots[0].Count)
-	assert.Equal(t, Truncation{Truncated: true, Causes: []Cause{CauseFanOut}}, cut.Truncation)
+	assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference, AtLeast: true}, cut.Roots[0].Count)
+	assert.ElementsMatch(t, []Cause{CauseScan, CauseFanOut}, cut.Truncation.Causes)
 
 	resources := append([]linktest.Resource{gadget()}, holders(graphhistory.MaxLinksPerReference, "l", true, false)...)
 	refused := serialWorld(t, nil, append(resources, holders(4, "no", true, true)...)...).windowLinked(LinkedRequest{}, "gadget")
-	assert.False(t, refused.Truncation.Truncated, "holders that are refused leave no mark")
+	assert.NotContains(t, refused.Truncation.Causes, CauseFanOut, "holders that are refused leave no mark")
 }
 
 // The history's snapshot is pinned before the keys of the roots are read: a root that was replaced meanwhile is not joined by the keys of the object that replaced it.
@@ -175,6 +300,7 @@ func TestALinkedReadSaysWhatTheIndexDidNotKnowWhenItJoined(t *testing.T) {
 	got := w.windowLinked(LinkedRequest{}, "gadget")
 
 	assert.Empty(t, listedNames(got.Roots[0]))
+	assert.Equal(t, Count{N: 0, AtLeast: true}, got.Roots[0].Count)
 	require.Len(t, got.Coverage.Indexing, 1, "an exact zero with complete coverage would say that nothing holds the serial")
 	assert.Equal(t, IndexListing, got.Coverage.Indexing[0].State)
 }
@@ -270,20 +396,8 @@ func TestALinkedReadOfAPastInstantJoinsNoLiveEnd(t *testing.T) {
 	got := w.windowLinked(LinkedRequest{At: at}, "gadget")
 
 	assert.Equal(t, []string{"recorded"}, listedNames(got.Roots[0]))
-	assert.Equal(t, Count{N: 1, AtLeast: false}, got.Roots[0].Count)
+	assert.Equal(t, Count{N: 1, AtLeast: true}, got.Roots[0].Count, "what was live only then is not known")
 	assert.Contains(t, got.Coverage.Left, LeftOut{Plugin: "globex", Connection: "c-" + annexEnv, Type: "widgets"})
-}
-
-func TestTheRootsOfALinkedReadShareOneBoundOnWhatTheyLookAtInTheIndex(t *testing.T) {
-	w := serialWorld(t, nil, append([]linktest.Resource{gadget(), secondGadget()}, holders(3, "l", true, false)...)...)
-	// The hits of the value of the serial: the two gadgets that refer to it and the three holders.
-	w.hub.linkedScan = 5
-
-	got := w.windowLinked(LinkedRequest{}, "gadget", "gadget-two")
-
-	assert.Equal(t, Count{N: 3, AtLeast: false}, got.Roots[0].Count)
-	assert.Equal(t, Count{N: 0, AtLeast: true}, got.Roots[1].Count)
-	assert.Contains(t, got.Truncation.Causes, CauseScan)
 }
 
 // smallEstate is a small estate: gadgets that refer to a serial, and holders of it and of another, recorded and live only, readable, refused and hidden, of a type that is asked for and of one that
@@ -298,7 +412,7 @@ func smallEstate(random *rand.Rand) ([]linktest.Resource, []string) {
 		second.Live = root.Live
 		resources, roots = append(resources, second), append(roots, "gadget-two")
 	}
-	for i := range random.IntN(16) {
+	for i := range random.IntN(24) {
 		typ, serial := "widgets", sharedKey
 		if random.IntN(4) == 0 {
 			typ = "gizmos"
@@ -315,8 +429,8 @@ func smallEstate(random *rand.Rand) ([]linktest.Resource, []string) {
 	return resources, roots
 }
 
-// What a linked read lists and counts for a root is what a neighbourhood of one hop shows of it, of the types asked, over estates of recorded and live ends that the caller reads, is refused and
-// cannot see. What differs is named in DECISIONS.md, and none of it is in these estates: their index knows every holder.
+// What a linked read lists for a root is what a neighbourhood of one hop shows of it, of the types asked, and, where the recorded holders take places of the cap that the live ones would have
+// had, more of the live ones; a count is exact only when no live end was added, and then what is true. The estates hold recorded and live ends that the caller reads, is refused and cannot see.
 func TestALinkedReadShowsOfEachRootWhatANeighbourhoodShowsOfIt(t *testing.T) {
 	const estates = 300
 	for seed := range uint64(estates) {
@@ -331,27 +445,79 @@ func TestALinkedReadShowsOfEachRootWhatANeighbourhoodShowsOfIt(t *testing.T) {
 		linked, err := w.hub.Linked(ctx, principal, w.linkedRequest(LinkedRequest{PerRoot: MaxLinkedPerRoot}, roots...))
 		require.NoError(t, err, "seed %d", seed)
 
-		cut := false
+		truth := truthOf(resources)
+		liveRoots := resources[0].Live
 		for i, id := range roots {
 			principal, ctx = read(OperationNeighbourhood)
 			around, readErr := w.hub.Neighbourhood(ctx, principal, NeighbourhoodRequest{Target: w.target(w.byID(id)), Up: 1, Down: 1})
 			require.NoError(t, readErr, "seed %d, %s", seed, id)
-			want := []string{}
+			shown := []string{}
 			for k := range around.Nodes {
 				if node := &around.Nodes[k]; node.Depth != 0 && node.Stub == nil && node.Resource.Reference.Address.Type == "widgets" {
-					want = append(want, node.Resource.Reference.Address.ID)
+					shown = append(shown, node.Resource.Reference.Address.ID)
 				}
 			}
-			got := listedNames(linked.Roots[i])
-			assert.ElementsMatch(t, want, got, "seed %d, %s", seed, id)
-			assert.Equal(t, Count{N: len(want), AtLeast: false}, linked.Roots[i].Count, "seed %d, %s", seed, id)
-			cut = cut || slices.Contains(around.Truncation.Causes, CauseFanOut)
+			truth.check(t, listedNames(linked.Roots[i]), shown, linked.Roots[i].Count, liveRoots, fmt.Sprintf("seed %d, %s", seed, id))
 		}
-		if slices.Contains(linked.Truncation.Causes, CauseFanOut) {
-			assert.True(t, cut, "seed %d: a linked read marks a cut that a neighbourhood does not", seed)
+		if !liveRoots {
+			assert.Equal(t, truth.liveOfAnyType > graphhistory.MaxLinksPerReference, slices.Contains(linked.Truncation.Causes, CauseFanOut),
+				"seed %d: the hub marks a cut when it cut live holders", seed)
 		}
 		if t.Failed() {
 			t.Fatalf("seed %d: %+v", seed, resources)
+		}
+	}
+}
+
+// estateTruth is what of an estate holds the serial of the gadgets and the caller reads: the widgets, the ones of them that are live only, and how many of any type are.
+type estateTruth struct {
+	readable, live map[string]bool
+	liveOfAnyType  int
+}
+
+func truthOf(resources []linktest.Resource) estateTruth {
+	truth := estateTruth{readable: map[string]bool{}, live: map[string]bool{}, liveOfAnyType: 0}
+	for i := range resources {
+		far := &resources[i]
+		if far.Plugin != "globex" || far.Outside || far.Environment == vaultEnv || far.Keys[0].Value != sharedKey {
+			continue
+		}
+		if far.Live {
+			truth.liveOfAnyType++
+		}
+		if far.Type != "widgets" {
+			continue
+		}
+		truth.readable[far.Name] = true
+		if far.Live {
+			truth.live[far.Name] = true
+		}
+	}
+	return truth
+}
+
+// check holds the rows and the count of one root of a linked read to the truth of its estate and to the rows a neighbourhood shows of it. The roots of a live read are joined by the hub
+// alone, as a neighbourhood's are, so that their count may be exact with live rows.
+func (e estateTruth) check(t *testing.T, got, shown []string, count Count, liveRoot bool, where string) {
+	t.Helper()
+	assert.Subset(t, got, shown, where)
+	mixed := false
+	for _, name := range got {
+		assert.True(t, e.readable[name], "%s: %s is not to be listed", where, name)
+		assert.True(t, slices.Contains(shown, name) || e.live[name], "%s: %s is a row that only a live holder may add", where, name)
+		mixed = mixed || e.live[name]
+	}
+	if e.liveOfAnyType <= graphhistory.MaxLinksPerReference {
+		assert.Subset(t, got, slices.Collect(maps.Keys(e.live)), where)
+	}
+	assert.LessOrEqual(t, count.N, len(e.readable), "%s: a count is of what is related", where)
+	if !liveRoot && (mixed || len(e.live) > 0) {
+		assert.True(t, count.AtLeast, "%s: a count that a live holder is or could be of is never exact", where)
+	}
+	if !count.AtLeast {
+		assert.Equal(t, len(got), count.N, where)
+		if len(e.live) == 0 {
+			assert.ElementsMatch(t, shown, got, where)
 		}
 	}
 }

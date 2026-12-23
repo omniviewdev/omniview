@@ -106,31 +106,8 @@ func (l *linkCall) liveUnit(connection access.Connection, unit graphhistory.Unit
 // nodeID names a resource of an answer by what the history and the live index both know of it.
 type nodeID struct{ plugin, connection, key string }
 
-// recordedHolders is what the history listed of the holders of one reference of a root of a linked read: the ones that the caller reads, and how many admission refused.
-type recordedHolders struct {
-	listed  map[graphhistory.Ref]bool
-	refused int
-}
-
-// noteHolder counts one holder that the history listed a root with by a key, under the rule and the value that joined them. The root is the node 0 of the join of its live ends.
-func (c *call) noteHolder(holders map[matchKey]*recordedHolders, root, far graphhistory.Ref, link *graphhistory.Link, admitted bool) {
-	rule := c.link.rules.byName[link.Via.Rule]
-	// The cap of a rule of references is on the side that refers: the resources that refer to a holder are not capped.
-	if link.Source != root && rule.Join == graphhistory.JoinReference {
-		return
-	}
-	key := groupKey(0, rule, links.DigestOf(link.Via.Kind, link.Via.Value))
-	held := holders[key]
-	if held == nil {
-		held = &recordedHolders{listed: make(map[graphhistory.Ref]bool), refused: 0}
-		holders[key] = held
-	}
-	if admitted {
-		held.listed[far] = true
-	} else {
-		held.refused++
-	}
-}
+// valueKey names the ends of one value that the roots of a linked read share: the rule, what the far end does with the value, and the values that the near node holds of it.
+type valueKey struct{ rule, relationship, values string }
 
 // matchKey is a reference of a node, by rule and by the digest of its value.
 type matchKey struct {
@@ -209,14 +186,8 @@ type joiner struct {
 	matched  map[matchKey]int
 	places   map[servedKey]served
 
-	// recorded says that the join is of a root of a linked read of recorded resources, whose holders tells what the history listed of the holders of each reference. It does not list every
-	// one: the index is asked which others take a place of the cap.
-	recorded bool
-	holders  map[matchKey]*recordedHolders
-	// budget bounds the hits of the index that the join looks at, over everything it joins, and looked counts them. Zero is no bound of its own.
-	budget, looked int
-	// unsure says that a count of what the join joined is not whole: a holder that takes a place of the cap may not be known, or the budget ran out.
-	unsure bool
+	// values holds, for the join of a linked read, the ends of each value that it has looked up, so that the roots that share a value look it up once. It is nil for a neighbourhood.
+	values map[valueKey][]farEnd
 
 	// All groups reuse the same scratch space. A resource can be a candidate for many near nodes.
 	ends       map[links.Resource]endAdmission
@@ -237,7 +208,7 @@ func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
 		c: c, l: c.link, request: request, hood: nil, seam: seam, atNow: request.At == "", maxNodes: maxNodes, near: 0, ids: make(map[nodeID]int), live: nil,
 		edges: nil, stubs: make(map[stubKey]struct{}), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
 		dangling: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
-		ends: nil, candidates: nil, visible: nil, hidden: nil, recorded: false, holders: nil, budget: 0, looked: 0, unsure: false,
+		ends: nil, candidates: nil, visible: nil, hidden: nil, values: nil,
 	}
 }
 
@@ -400,12 +371,15 @@ func groupKey(node int, rule *graphhistory.KeyLinkRule, digest links.Digest) mat
 
 // group collects visible ends before ordering. Recorded matches occupy the first slots; the uncapped reverse side occupies none.
 func (j *joiner) group(ctx context.Context, node int, self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) error {
-	if j.spent() {
-		j.unsure = true
-		return nil
-	}
 	j.l.used[access.Key{Plugin: self.Plugin, Connection: self.Connection}] = true
-	visible, hidden, err := j.partition(ctx, self, key, rule, as)
+	var visible []farEnd
+	var hidden []links.Resource
+	var err error
+	if j.values != nil {
+		visible, err = j.sharedEnds(ctx, self, key, rule, as)
+	} else {
+		visible, hidden, err = j.partition(ctx, self, key, rule, as)
+	}
 	if err != nil {
 		return err
 	}
@@ -415,18 +389,8 @@ func (j *joiner) group(ctx context.Context, node int, self links.Resource, key l
 		}
 		j.dangling[rule.Name]++
 	}
-	if j.budget > 0 && j.looked > j.budget {
-		j.unsure = true
-		return nil
-	}
 	slices.SortFunc(visible, func(a, b farEnd) int { return compareResources(a.res, b.res) })
 	room := max(0, graphhistory.MaxLinksPerReference-j.matched[groupKey(node, rule, key.Digest)])
-	if j.recorded && as != roleHeld && len(visible) > 0 {
-		if room, err = j.roomLeft(ctx, key, rule); err != nil {
-			return err
-		}
-		j.unsure = j.unsure || !j.knowsEveryRecorded()
-	}
 	if as != roleHeld && len(visible) > room {
 		for _, far := range visible[room:] {
 			j.cut(rule.Name, far.res)
@@ -442,85 +406,94 @@ func (j *joiner) group(ctx context.Context, node int, self links.Resource, key l
 	return nil
 }
 
-// spent says whether the join has looked at all that its budget allows.
-func (j *joiner) spent() bool { return j.budget > 0 && j.looked >= j.budget }
-
-// roomLeft is how many places of the cap on a reference of a recorded root the holders that are live only may take: the recorded holders that the caller reads take theirs first, the ones
-// the history listed with the root and the ones it did not (a relationship that a resource declares listed them, the list was full, or their type was not asked for), which the index of the
-// candidates names. The places that the history gave to holders that admission refused stay theirs.
-func (j *joiner) roomLeft(ctx context.Context, key links.Key, rule *graphhistory.KeyLinkRule) (int, error) {
-	held := j.holders[groupKey(0, rule, key.Digest)]
-	taken, most := 0, graphhistory.MaxLinksPerReference
-	if held != nil {
-		taken, most = len(held.listed), max(0, most-held.refused)
+// sharedEnds is the ends of one value that are live only and that the caller may read, the first of them in the order of the index, without the node that asks: as many as the cap on a
+// reference and one more, which says that the cap cut them, or, for the side that is not capped, as a count holds. The index is asked once for a value, however many roots share it, and no
+// further than the ends that are kept.
+func (j *joiner) sharedEnds(ctx context.Context, self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) ([]farEnd, error) {
+	id := valueKey{rule: rule.Name, relationship: "", values: string(key.Digest[:])}
+	if as == roleHeld {
+		id.relationship = rule.Relationship
 	}
-	var counted map[graphhistory.Ref]bool
-	for far := range j.candidates {
-		if taken >= most {
-			break
-		}
-		ref, recorded := j.recordedHolder(far, rule)
-		if !recorded || counted[ref] || (held != nil && held.listed[ref]) {
-			continue
-		}
-		admitted, err := j.c.admitEnd(ctx, ref, true)
-		if err != nil {
-			return 0, err
-		}
-		if admitted {
-			if counted == nil {
-				counted = make(map[graphhistory.Ref]bool)
+	if rule.Join == graphhistory.JoinPair {
+		// The holders of a pair share a value of each of its kinds with the node: the ends are those of all of them.
+		var values []byte
+		for _, held := range j.keys {
+			if held.Kind == rule.Kind || held.Kind == rule.With {
+				values = append(values, held.Digest[:]...)
 			}
-			counted[ref] = true
-			taken++
+		}
+		id.values = string(values)
+	}
+	ends, known := j.values[id]
+	if !known {
+		var err error
+		if ends, err = j.lookUp(ctx, key, rule, as); err != nil {
+			return nil, err
+		}
+		j.values[id] = ends
+	}
+	j.visible = j.visible[:0]
+	for _, far := range ends {
+		if far.res != self {
+			j.visible = append(j.visible, far)
 		}
 	}
-	return graphhistory.MaxLinksPerReference - min(taken, most), nil
+	return j.visible, nil
 }
 
-// recordedHolder is the recorded resource that a candidate of the index names, and whether it holds the value by the rule: a candidate of a rule of a pair shares a second kind too.
-func (j *joiner) recordedHolder(far links.Resource, rule *graphhistory.KeyLinkRule) (graphhistory.Ref, bool) {
-	var none graphhistory.Ref
-	route, reference, ok := holderReference(far)
-	if !ok {
-		return none, false
+// sparesOfAValue is how many ends of a value a linked read keeps past the most a root is linked to: one that says that the bound cut them, and one that may be the root that asks.
+const sparesOfAValue = 2
+
+// lookUp reads the ends of a value for [joiner.sharedEnds]: the ends of the role, in reach and admitted, up to the bound and its spares.
+func (j *joiner) lookUp(ctx context.Context, key links.Key, rule *graphhistory.KeyLinkRule, as role) ([]farEnd, error) {
+	keep := graphhistory.MaxLinksPerReference + sparesOfAValue
+	if as == roleHeld {
+		keep = MaxCount + sparesOfAValue
 	}
-	ref, why := j.c.reach.Ref(far.Plugin, route, reference)
-	if why != access.Reads {
-		return none, false
+	var none links.Resource
+	j.collect(none, key, rule, as)
+	var ends []farEnd
+	for _, far := range slices.SortedFunc(maps.Keys(j.candidates), compareResources) {
+		if len(ends) == keep {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if end, readable := j.candidate(ctx, far, rule); readable {
+			ends = append(ends, farEnd{res: far, key: j.candidates[far], named: end.named})
+		}
 	}
+	return ends, nil
+}
+
+// candidate admits one candidate of the index: it shares what the rule asks, its type is listed now, and the caller may read it. The second result is false for one that is not a match
+// that the caller reads; the first then says whether it is refused.
+func (j *joiner) candidate(ctx context.Context, far links.Resource, rule *graphhistory.KeyLinkRule) (endAdmission, bool) {
+	var none endAdmission
 	if rule.Join == graphhistory.JoinPair {
 		j.farKeys, _ = j.l.src.Keys(far, j.farKeys[:0])
 		if !sharesHeld(j.keys, j.farKeys, rule.With) {
 			return none, false
 		}
 	}
-	return ref, true
-}
-
-// knowsEveryRecorded says whether the index knows every recorded resource that could hold a value: each recorded type that bears keys, of each connection of the reach, is listed whole, with
-// nothing left out for want of room, and no connection stalled.
-func (j *joiner) knowsEveryRecorded() bool {
-	for _, connection := range j.c.reach.Connections() {
-		key := connection.Key
-		if connection.Reason != access.Reads && connection.Reason != access.NeverRecorded {
-			continue
-		}
-		if j.l.walk.Stalled(key) {
-			return false
-		}
-		route := resourcev2.AccessRoute{Connection: key.Connection}
-		for _, state := range j.l.indexed[key] {
-			if state.Phase == links.Indexed && state.Whole && state.Dropped == 0 {
-				continue
-			}
-			reference := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "", Authority: "", Type: state.Type, Scope: nil, ID: ""}, Incarnation: nil}
-			if _, why := j.c.reach.Ref(key.Plugin, route, reference); why == access.Reads {
-				return false
-			}
-		}
+	connection := access.Key{Plugin: far.Plugin, Connection: far.Connection}
+	if !j.l.current(connection, far.Type) {
+		return none, false
 	}
-	return true
+	end, known := j.ends[far]
+	if !known {
+		end.named, end.refused = j.c.readHolder(ctx, far, j.seam)
+		if j.ends == nil {
+			j.ends = make(map[links.Resource]endAdmission)
+		}
+		j.ends[far] = end
+	}
+	if end.named.Reference == nil {
+		return end, false
+	}
+	j.l.used[connection] = true
+	return end, true
 }
 
 // collect collects each distinct hit once. A pair takes the union across all primary values before the one cap.
@@ -539,7 +512,6 @@ func (j *joiner) collect(self links.Resource, key links.Key, rule *graphhistory.
 			continue
 		}
 		j.hits = j.l.src.Lookup(primary.Digest, j.hits[:0])
-		j.looked += len(j.hits)
 		for _, hit := range j.hits {
 			if hit.Relationship != want || hit.Resource == self {
 				continue
@@ -577,26 +549,7 @@ func (j *joiner) partition(ctx context.Context, self links.Resource, key links.K
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if rule.Join == graphhistory.JoinPair {
-			j.farKeys, _ = j.l.src.Keys(far, j.farKeys[:0])
-			if !sharesHeld(j.keys, j.farKeys, rule.With) {
-				continue
-			}
-		}
-		connection := access.Key{Plugin: far.Plugin, Connection: far.Connection}
-		if !j.l.current(connection, far.Type) {
-			continue
-		}
-		end, known := j.ends[far]
-		if !known {
-			end.named, end.refused = j.c.readHolder(ctx, far, j.seam)
-			if j.ends == nil {
-				j.ends = make(map[links.Resource]endAdmission)
-			}
-			j.ends[far] = end
-		}
-		if end.named.Reference != nil {
-			j.l.used[connection] = true
+		if end, readable := j.candidate(ctx, far, rule); readable {
 			j.visible = append(j.visible, farEnd{res: far, key: primary, named: end.named})
 		} else if end.refused && j.l.stubsTold() {
 			j.hidden = append(j.hidden, far)

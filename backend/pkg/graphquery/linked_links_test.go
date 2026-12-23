@@ -81,10 +81,12 @@ func TestALinkedReadListsWhatAKeyJoinsARootToWhetherTheFarEndIsRecordedOrLiveOnl
 		name  string
 		far   linktest.Resource
 		value string
+		// atLeast says that the count is a lower bound: a live end was added to it.
+		atLeast bool
 	}{
-		{"a far end that is recorded: the history joins the pair", farWidget(farName, globexEnv, false), sharedKey},
+		{"a far end that is recorded: the history joins the pair", farWidget(farName, globexEnv, false), sharedKey, false},
 		// A recorded root's keys are read from the index, which holds digests and no value.
-		{"a far end that is live only: the hub joins it", farWidget(farName, annexEnv, true), ""},
+		{"a far end that is live only: the hub joins it", farWidget(farName, annexEnv, true), "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := serialWorld(t, nil, gadget(), tc.far)
@@ -93,7 +95,7 @@ func TestALinkedReadListsWhatAKeyJoinsARootToWhetherTheFarEndIsRecordedOrLiveOnl
 			root := got.Roots[0]
 			assert.True(t, root.Found)
 			require.Equal(t, []string{farName}, listedNames(root))
-			assert.Equal(t, Count{N: 1, AtLeast: false}, root.Count)
+			assert.Equal(t, Count{N: 1, AtLeast: tc.atLeast}, root.Count)
 			assert.Equal(t, 1, root.Nodes[0].Depth, "the gadget refers to the widget, so it reads down to it")
 			edge := root.Edges[0]
 			edge.From, edge.To = "", ""
@@ -101,7 +103,7 @@ func TestALinkedReadListsWhatAKeyJoinsARootToWhetherTheFarEndIsRecordedOrLiveOnl
 				Source: 0, Target: 1, Type: "uses", Label: "", Sense: SenseForward, Origin: OriginKeys,
 				Via: &Via{Kind: serialKind, Value: tc.value, Rule: usesSerialRule().Name, Strength: string(graphhistory.KeyStrong), With: nil},
 			}, edge)
-			assert.False(t, got.Truncation.Truncated)
+			assert.Equal(t, tc.atLeast, slices.Contains(got.Truncation.Causes, CauseScan))
 			w.requireNoEnvironment(got)
 
 			off := w.windowLinked(LinkedRequest{Links: LinksOff}, "gadget")
@@ -144,7 +146,7 @@ func TestALinkedReadOfTheIngressListsWhatOnlyKeysJoinItTo(t *testing.T) {
 			want := linkedFrom(fixture, ingressWeb)
 			require.Len(t, want, 5)
 			assert.Equal(t, want, linked)
-			assert.Equal(t, Count{N: len(want), AtLeast: false}, root.Count)
+			assert.Equal(t, Count{N: len(want), AtLeast: tc.awsLive}, root.Count)
 			assert.Empty(t, got.Coverage.Indexing)
 			w.requireNoEnvironment(got)
 		})
@@ -162,7 +164,7 @@ func TestALinkedReadSaysThatTheIndexDoesNotKnowTheTypesOfALiveEndYet(t *testing.
 
 	got := w.windowLinked(LinkedRequest{Types: awsFixtureTypes}, ingressWeb)
 
-	assert.Equal(t, Count{N: 0, AtLeast: false}, got.Roots[0].Count)
+	assert.Equal(t, Count{N: 0, AtLeast: true}, got.Roots[0].Count)
 	cold := make([]string, 0, len(got.Coverage.Indexing))
 	for _, one := range got.Coverage.Indexing {
 		assert.Equal(t, IndexCold, one.State, one.Type)
@@ -183,11 +185,11 @@ func TestALinkedReadListsTheRecordedFirstThenTheLiveOnesInTheirOrderWithinTheLis
 			listed = min(limit, len(all))
 		}
 		assert.Equal(t, all[:listed], listedNames(got.Roots[0]), "limit %d", limit)
-		assert.Equal(t, Count{N: len(all), AtLeast: false}, got.Roots[0].Count, "limit %d: the count is of both", limit)
+		assert.Equal(t, Count{N: len(all), AtLeast: true}, got.Roots[0].Count, "limit %d: the count is of both", limit)
 		if listed < len(all) {
-			assert.Equal(t, Truncation{Truncated: true, Causes: []Cause{CauseNodes}}, got.Truncation, "limit %d", limit)
+			assert.ElementsMatch(t, []Cause{CauseNodes, CauseScan}, got.Truncation.Causes, "limit %d", limit)
 		} else {
-			assert.False(t, got.Truncation.Truncated, "limit %d", limit)
+			assert.ElementsMatch(t, []Cause{CauseScan}, got.Truncation.Causes, "limit %d", limit)
 		}
 		for i := range got.Roots[0].Edges {
 			edge := got.Roots[0].Edges[i]
@@ -196,8 +198,8 @@ func TestALinkedReadListsTheRecordedFirstThenTheLiveOnesInTheirOrderWithinTheLis
 	}
 }
 
-// The recorded holders of a reference take the first of the places of the cap, those past the list limit too, and what the cap left out is told to no one.
-func TestTheRecordedHoldersOfAReferenceTakeThePlacesOfTheCapBeforeTheLiveOnes(t *testing.T) {
+// The history caps the recorded holders of a reference, and tells no one what it left out of them; the live ones are the hub's to cap, apart from those.
+func TestTheRecordedHoldersOfAReferenceTakeNoPlaceOfTheLiveOnes(t *testing.T) {
 	resources := []linktest.Resource{gadget()}
 	for _, name := range []string{"r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9"} {
 		resources = append(resources, farWidget(name, globexEnv, false))
@@ -206,11 +208,9 @@ func TestTheRecordedHoldersOfAReferenceTakeThePlacesOfTheCapBeforeTheLiveOnes(t 
 	w := serialWorld(t, nil, resources...)
 	for _, limit := range []int{1, 0, MaxLinkedPerRoot} {
 		got := w.windowLinked(LinkedRequest{PerRoot: limit}, "gadget")
-		assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference, AtLeast: false}, got.Roots[0].Count, "limit %d", limit)
-		assert.NotContains(t, listedNames(got.Roots[0]), "live")
-		assert.Contains(t, got.Truncation.Causes, CauseFanOut, "a live holder that the caller reads was left out, limit %d", limit)
+		assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference + 1, AtLeast: true}, got.Roots[0].Count, "limit %d", limit)
+		assert.NotContains(t, got.Truncation.Causes, CauseFanOut, "what the history left out counts holders that the hub cannot check, limit %d", limit)
 	}
-	// What the cap left out of the recorded holders is the history's to tell, and counts holders that the hub cannot check.
 	recorded := serialWorld(t, nil, resources[:len(resources)-1]...).windowLinked(LinkedRequest{PerRoot: MaxLinkedPerRoot}, "gadget")
 	assert.False(t, recorded.Truncation.Truncated)
 }
@@ -223,7 +223,7 @@ func TestALiveEndOfATypeThatWasNotAskedForIsNeitherListedNorCounted(t *testing.T
 	got := w.windowLinked(LinkedRequest{}, "gadget")
 
 	assert.Equal(t, []string{farName}, listedNames(got.Roots[0]))
-	assert.Equal(t, Count{N: 1, AtLeast: false}, got.Roots[0].Count)
+	assert.Equal(t, Count{N: 1, AtLeast: true}, got.Roots[0].Count)
 }
 
 func TestAResourceThatKeysJoinToSeveralRootsIsListedForEach(t *testing.T) {
@@ -233,7 +233,7 @@ func TestAResourceThatKeysJoinToSeveralRootsIsListedForEach(t *testing.T) {
 
 	for i := range got.Roots {
 		assert.Equal(t, []string{"recorded", "live"}, listedNames(got.Roots[i]), "root %d", i)
-		assert.Equal(t, Count{N: 2, AtLeast: false}, got.Roots[i].Count, "root %d", i)
+		assert.Equal(t, Count{N: 2, AtLeast: true}, got.Roots[i].Count, "root %d", i)
 	}
 }
 

@@ -104,10 +104,6 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 		return out, notFound()
 	}
 	if c.link != nil {
-		batch.holders = make([]map[matchKey]*recordedHolders, len(out.Roots))
-		for i := range batch.holders {
-			batch.holders[i] = make(map[matchKey]*recordedHolders)
-		}
 		withholdFanOut(&out.Truncation)
 	}
 	// A partial list from a narrowed population cannot certify a total or a cut, even if
@@ -117,11 +113,7 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	}
 	limit := cmp.Or(request.PerRoot, DefaultLinkedPerRoot)
 	for i := range out.Roots {
-		var holders map[matchKey]*recordedHolders
-		if c.link != nil {
-			holders = batch.holders[i]
-		}
-		cut, admitErr := c.admitLinked(ctx, asked.Roots[i], &out.Roots[i], holders, narrow, limit)
+		cut, admitErr := c.admitLinked(ctx, &out.Roots[i], narrow, limit)
 		if admitErr != nil {
 			return out, admitErr
 		}
@@ -135,9 +127,8 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	return out, nil
 }
 
-// admitLinked keeps of the list of a root what the caller may be shown, and counts in holders, for a read that follows links, the places that the holders the history listed take of the cap on
-// a reference: it counts them after admission, so that a holder that is refused takes none.
-func (c *call) admitLinked(ctx context.Context, root graphhistory.Ref, got *graphhistory.LinkedRoot, holders map[matchKey]*recordedHolders, narrow bool, limit int) (bool, error) {
+// admitLinked keeps of the list of a root what the caller may be shown, and counts it.
+func (c *call) admitLinked(ctx context.Context, got *graphhistory.LinkedRoot, narrow bool, limit int) (bool, error) {
 	if !got.Found {
 		return false, nil
 	}
@@ -146,9 +137,6 @@ func (c *call) admitLinked(ctx context.Context, root graphhistory.Ref, got *grap
 		ok, err := c.admitEnd(ctx, got.Nodes[i].Ref, true)
 		if err != nil {
 			return false, err
-		}
-		if holders != nil && got.Links[i].Via != nil {
-			c.noteHolder(holders, root, got.Nodes[i].Ref, &got.Links[i], ok)
 		}
 		if !ok {
 			refusedDeclared = refusedDeclared || got.Links[i].Via == nil
@@ -243,8 +231,6 @@ type linkedBatch struct {
 	positions []int
 	unknown   []Population
 	unpinned  []unpinnedRoot
-	// holders tells, for each root that was asked of the history by its place there, what it listed of the holders of each reference, for a read that follows links.
-	holders []map[matchKey]*recordedHolders
 }
 
 type unpinnedRoot struct {
@@ -273,7 +259,7 @@ func (c *call) checkUnpinned(ctx context.Context, batch *linkedBatch, asked *gra
 // Admit each end before the scan. Only an observed and admitted root can spend scan capacity.
 func (c *call) linkedRoots(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery) (linkedBatch, error) {
 	n := max(1, len(request.Roots))
-	batch := linkedBatch{answers: make([]LinkedRoot, n), positions: make([]int, 0, n), unknown: nil, unpinned: nil, holders: nil}
+	batch := linkedBatch{answers: make([]LinkedRoot, n), positions: make([]int, 0, n), unknown: nil, unpinned: nil}
 	asked.Roots = make([]graphhistory.Ref, 0, n)
 	for i := range batch.answers {
 		batch.answers[i] = LinkedRoot{Found: false, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}
@@ -359,10 +345,15 @@ func checkLinked(asked *graphhistory.LinkedQuery, out *graphhistory.LinkedResult
 	limit := cmp.Or(asked.PerRoot, DefaultLinkedPerRoot)
 	stopped := false
 	for i := range out.Roots {
-		if err := checkLinkedRoot(asked, asked.Roots[i], &out.Roots[i], limit); err != nil {
+		root := &out.Roots[i]
+		if err := checkLinkedRoot(asked, asked.Roots[i], root, limit); err != nil {
 			return err
 		}
-		stopped = stopped || out.Roots[i].Count.AtLeast
+		// A count past the list is of a full list that was cut, or one that stopped.
+		if !root.Count.AtLeast && root.Count.N > len(root.Nodes) && (len(root.Nodes) < limit || !slices.Contains(out.Truncation.Causes, graphhistory.CauseNodes)) {
+			return answeredWrongly("Graph history counted more resources for a root than it listed, and did not cut the list.")
+		}
+		stopped = stopped || root.Count.AtLeast
 	}
 	return checkStopped(stopped, out.Truncation)
 }

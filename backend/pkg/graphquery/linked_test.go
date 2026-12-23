@@ -277,6 +277,12 @@ func linkedLies() []lie {
 		linkedCase("a linked answer that is within what was asked", LinkedRequest{}, showsAnswer, func(*fixture, *graphhistory.LinkedResult) {}),
 		linkedCase("a linked answer for fewer roots than were asked", LinkedRequest{}, internalFault, func(_ *fixture, out *graphhistory.LinkedResult) { out.Roots = nil }),
 		linkedCase("a list longer than the bound of the root", LinkedRequest{PerRoot: 1}, internalFault, func(*fixture, *graphhistory.LinkedResult) {}),
+		linkedCase("an exact count past a list that is not full", LinkedRequest{}, internalFault, func(_ *fixture, out *graphhistory.LinkedResult) {
+			out.Roots[0].Count = graphhistory.Count{N: 42, AtLeast: false}
+		}),
+		linkedCase("an exact count past a full list that says no cut", LinkedRequest{PerRoot: 2}, internalFault, func(_ *fixture, out *graphhistory.LinkedResult) {
+			out.Roots[0].Count = graphhistory.Count{N: 3, AtLeast: false}
+		}),
 		linkedCase("a list that holds a resource of a type that was not asked for", LinkedRequest{Types: []string{"nodes"}}, internalFault, func(*fixture, *graphhistory.LinkedResult) {}),
 		linkedCase("a link of a relationship that was not asked for", LinkedRequest{Relationships: []string{"runs_on"}}, internalFault, func(*fixture, *graphhistory.LinkedResult) {}),
 		linkedCase("a link that does not join the root and the resource", LinkedRequest{}, internalFault, func(f *fixture, out *graphhistory.LinkedResult) {

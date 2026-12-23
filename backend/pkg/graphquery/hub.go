@@ -200,8 +200,6 @@ type Hub struct {
 	handles *handles
 	// wholePopulation is the host's proof that no object-level rule narrows a population.
 	wholePopulation PopulationAdmission
-	// linkedScan bounds the candidates of the live index that one linked read looks at, over all its roots.
-	linkedScan int
 }
 
 // New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
@@ -210,7 +208,6 @@ func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, wholePopulation: config.WholePopulation, gate: config.Gate, depth: config.Depth, report: config.Report,
 		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, ticks: config.Ticks, handles: newHandles(),
-		linkedScan: graphhistory.MaxCountScan,
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	upkeep := &Upkeep{registry: h.watches}
