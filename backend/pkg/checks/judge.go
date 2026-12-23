@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -19,6 +20,9 @@ var ErrNotJudged = errors.New("the check does not judge the subject")
 // Judged is what a check judged of a part of a subject, and with what.
 type Judged struct {
 	eval.Offer
+	// Title and Declared are the title and the fixes of the check that judged. Nothing writes Declared.
+	Title    string
+	Declared []check.Fix
 	// Version is the version of the check, and Params the values of its params, that judged.
 	Version string
 	Params  map[string]json.RawMessage
@@ -103,6 +107,7 @@ func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, 
 	run := runs[at]
 	var judged Judged
 	judged.Version, judged.Params = run.fc.Version, paramsOf(run)
+	judged.Title, judged.Declared = run.c.Data().Title, run.c.Data().Fixes
 	for _, binding := range run.c.Data().Bind {
 		judged.Signals = judged.Signals || binding.Metric != nil || binding.Events != nil
 	}
