@@ -11,6 +11,8 @@ import (
 // PluginGraphCaller names the page that asks: the plugin it is a page of. It is an attribution and no proof (see [PluginGraphService]).
 type PluginGraphCaller struct {
 	Plugin string `json:"plugin"`
+	// Subject is the resource of the page that the plugin contributes to, and nil for the plugin's own page.
+	Subject *graphquery.Target `json:"subject,omitempty"`
 }
 
 // PluginGraphService is what `ctx.graph` of a plugin's page calls: the typed reads of the graph hub, one method each, of the connections of the page's own plugin. A read is made as the window
@@ -69,14 +71,40 @@ func (s *PluginGraphService) Neighbourhood(ctx context.Context, caller PluginGra
 	return result, err
 }
 
-// Linked is [GraphQueryService.Linked] of resources of one connection of the plugin.
+// Linked is [GraphQueryService.Linked] of resources of one connection of the plugin, or, for a caller that names the [PluginGraphCaller.Subject] it contributes to, of that one resource.
 func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCaller, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	if caller.Subject != nil {
+		return s.contributed(ctx, caller, request)
+	}
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.Linked{}, err
 	}
 	// The hub follows the links that keys make unless it is asked not to, and they reach other plugins' resources.
 	request.Links = graphquery.LinksOff
 	result, err := s.queries.Linked(ctx, request)
+	for i := range result.Roots {
+		withoutEdgeFacts(result.Roots[i].Edges)
+	}
+	return result, err
+}
+
+// contributed is what the resource of a page is linked to, of the plugin that contributes to the page: its own resources alone, each with the handle that opens it and what joined it. The links
+// are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are none.
+func (s *PluginGraphService) contributed(ctx context.Context, caller PluginGraphCaller, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	// The subject is of whichever plugin the page is of, so the caller is held to its own name alone.
+	if err := s.admitPage(ctx, caller); err != nil {
+		return graphquery.Linked{}, err
+	}
+	window, _ := s.queries.policy.AuthenticatedWindow(ctx)
+	if !s.queries.ownsWindow(ctx, window) {
+		return graphquery.Linked{}, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
+	}
+	if caller.Subject.Reference == nil || request.Target.PluginID != "" || request.Target.Route.Connection != "" || request.Target.Reference != nil || len(request.Roots) != 0 {
+		return graphquery.Linked{}, graphquery.Invalid("A contribution reads from the one resource it names as its subject.")
+	}
+	request.Target = *caller.Subject
+	contributor := invocation.ForPluginUI(caller.Plugin, window).Principal()
+	result, err := s.queries.linked(ctx, request, graphquery.WithContribution(contributor))
 	for i := range result.Roots {
 		withoutEdgeFacts(result.Roots[i].Edges)
 	}

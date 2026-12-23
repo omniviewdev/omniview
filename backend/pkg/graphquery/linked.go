@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -70,16 +71,33 @@ func (c *call) linkedKinds(types []string) ([]string, error) {
 	}
 	kinds := make([]string, 0, len(types))
 	for _, kind := range types {
-		// A read that follows links asks for every type: what a link ends in may be a resource of the index, which no population of the history holds.
-		if c.link == nil && !c.holdsType(kind) {
+		held := c.holdsType(kind)
+		if kind == c.anchored.Root.Type {
+			if held || c.indexesBesideTheAnchor(kind) {
+				return nil, anchoredTooLarge()
+			}
 			continue
 		}
-		if kind == c.anchored.Root.Type {
-			return nil, anchoredTooLarge()
+		// A read that follows links asks for every other type: what a link ends in may be a resource of the index, which no population of the history holds.
+		if !held && c.link == nil {
+			continue
 		}
 		kinds = append(kinds, kind)
 	}
 	return kinds, nil
+}
+
+// indexesBesideTheAnchor says whether a connection that the call reads, other than the anchor's, lists a type in the live key index.
+func (c *call) indexesBesideTheAnchor(kind string) bool {
+	if c.link == nil {
+		return false
+	}
+	for key, states := range c.link.indexed {
+		if key != c.anchored.Key && slices.ContainsFunc(states, func(state links.TypeState) bool { return state.Type == kind }) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery, batch *linkedBatch) (graphhistory.LinkedResult, error) {

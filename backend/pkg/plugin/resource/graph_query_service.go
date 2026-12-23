@@ -256,10 +256,13 @@ func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindReq
 // Linked returns, for each of up to fifty resources of one connection, the resources linked to it one relationship away in either direction, as of an instant or now, with how many there are in
 // all. See [graphquery.Hub.Linked]. Every root is admitted as the resource of a call is, before the call takes a slot.
 func (s *GraphQueryService) Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	return s.linked(ctx, request)
+}
+
+func (s *GraphQueryService) linked(ctx context.Context, request graphquery.LinkedRequest, options ...graphquery.Option) (graphquery.Linked, error) {
 	var result graphquery.Linked
 	err := s.readRoots(ctx, &request, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		var options []graphquery.Option
 		if s.ownWindow(ctx) {
 			options = append(options, graphquery.WithPerson())
 		}
