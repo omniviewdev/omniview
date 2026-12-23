@@ -403,8 +403,8 @@ allocator or process memory. Compact numeric rows reduced retained heap from 7.3
 in both workloads**. All five runs agreed on counts and charges.
 
 **Bytes bind first**, even before counting the key and frame data: at most 2,730 one-frame pairs fit,
-below the 16,384-pair ceiling. Agent sessions and automation grants together may fill at most half of both
-limits (4 MiB, 8,192 pairs; at most 1,365 one-frame pairs). Their inserts can evict only background entries.
+below the 16,384-pair ceiling. Agent sessions, automation grants and the host's background reads together may fill at
+most half of both limits (4 MiB, 8,192 pairs; at most 1,365 one-frame pairs). Their inserts can evict only background entries.
 A stress test changes the instant of two 8,192-pair agent reads and checks a window's 512 pairs stay warm.
 Hits refresh recency, not the 30 s lifetime or the time through which a range can answer.
 
