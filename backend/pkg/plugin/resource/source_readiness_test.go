@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"io"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -209,7 +210,7 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	unrelated := []types.Connection{{ID: "other", Name: "Unrelated configuration", Data: map[string]any{"marker": "untouched"}}}
 	retiringProvider := connectionOverlayTestProvider()
 	retiringProvider.setCatalog(lifecycleTestCatalog(resourceKey))
-	registerMockPlugin(ctrl, pluginID, retiringProvider)
+	registerMockPlugin(ctrl, pluginID, setupGRPCProvider(t, &grpcSourceProvider{mockProvider: retiringProvider}))
 	registerMockPlugin(ctrl, otherID, connectionOverlayTestProvider())
 	for _, connection := range saved {
 		requireSavedConnectionProfile(t, ctrl, pluginID, connection)
@@ -226,7 +227,10 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	require.ElementsMatch(t, expected, loaded, "explicit save must apply effective source configuration and persist desired profiles")
 
 	otherDeclaration := resource.RelationshipDescriptor{Type: resource.RelUses, TargetType: "proof::v1::Unrelated", TargetScope: []resource.ScopeEntry{}}
-	otherProvider := &readinessCloseProvider{mockProvider: connectionOverlayTestProvider()}
+	otherProvider := struct {
+		*grpcSourceProvider
+		io.Closer
+	}{&grpcSourceProvider{mockProvider: connectionOverlayTestProvider()}, io.NopCloser(nil)}
 	otherProvider.setCatalog(lifecycleTestCatalog(resourceKey, "proof::v1::Unrelated"))
 	otherProvider.GetRelationshipsFunc = func(context.Context, resource.AccessRoute, string) ([]resource.RelationshipDescriptor, error) {
 		return []resource.RelationshipDescriptor{otherDeclaration}, nil
