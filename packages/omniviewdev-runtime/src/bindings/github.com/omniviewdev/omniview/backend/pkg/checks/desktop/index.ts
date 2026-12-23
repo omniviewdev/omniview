@@ -18,6 +18,7 @@ export {
     ListAnswer,
     Quarantine,
     SkippedType,
+    SourceCoverage,
     Subject,
     Transition,
     TypeCoverage
