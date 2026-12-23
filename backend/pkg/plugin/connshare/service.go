@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -532,20 +533,17 @@ func (s *Service) Update(ctx context.Context, token []byte, owner, id string, re
 	if _, marked, markedErr := s.resources.Withheld(callCtx, owner, req.Route, target.Type, target.Representation, nil); markedErr != nil {
 		return v2.Record{}, markedErr
 	} else if marked {
-		return v2.Record{}, denied()
+		return v2.Record{}, v2.NewError("GRANT_DENIED", actions.ApplyWriteOnlyRefusal)
 	}
 	out, err := s.resources.Mutate(callCtx, owner, req)
-	if err != nil {
-		return v2.Record{}, err
-	}
-	lent, _, err := s.resources.Withheld(callCtx, owner, req.Route, target.Type, target.Representation, []v2.Record{out})
 	if err != nil {
 		return v2.Record{}, err
 	}
 	if err = s.finish(entry, callCtx); err != nil {
 		return v2.Record{}, err
 	}
-	return lent[0], nil
+	// The type marks nothing, or the write was refused above: what was written is answered as it is.
+	return out, nil
 }
 
 var _ hostconnections.Service = (*Service)(nil)

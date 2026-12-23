@@ -52,7 +52,8 @@ type PluginInfo struct {
 	Incompatible *Incompatibility `json:"incompatible,omitempty"`
 	// UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
 	UndeclaredCapabilities []capability.Capability `json:"undeclaredCapabilities,omitempty"`
-	// RefusedRequirements are the optional connection requirements that this start of the plugin left out.
+	// RefusedRequirements are the optional connection requirements that give nothing now. Like IconURL, it is made by the
+	// inventory reads (ListPlugins, GetPlugin).
 	RefusedRequirements []RefusedRequirement `json:"refusedRequirements,omitempty"`
 	// IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
 	IDRefused *IDRefusal `json:"idRefused,omitempty"`
@@ -110,9 +111,7 @@ type PluginRecord struct {
 	Capabilities  []capability.Capability `json:"-"`
 	// UndeclaredCapabilities are the capabilities on the host's list that the process reported and the manifest does not declare. They are not active.
 	UndeclaredCapabilities []capability.Capability `json:"-"`
-	// RefusedRequirements are set at a start and never persisted.
-	RefusedRequirements []RefusedRequirement `json:"-"`
-	ProtocolVersion     int                  `json:"-"`
+	ProtocolVersion        int                     `json:"-"`
 	// Incompatible is why the host refused the plugin's protocol, when it did: set when the failed record is stored, never persisted (the next load decides again).
 	Incompatible *Incompatibility `json:"-"`
 	// IDRefused is why the host refused the plugin's ID, when it did: set when the failed record is stored, never persisted (the next load decides again).
@@ -134,7 +133,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
-		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, IDRefused: nil, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: slices.Clone(r.RefusedRequirements), PluginInfo: sdktypes.PluginInfo{
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, IDRefused: nil, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,
 			Phase:        phase,

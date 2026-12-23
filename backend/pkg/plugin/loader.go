@@ -317,11 +317,9 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 			return plugintypes.PluginInfo{}, fmt.Errorf("plugin %q themes: %w", id, err)
 		}
 	}
-	refused, err := pm.startRequiredOwners(metadata)
-	if err != nil {
+	if err := pm.startRequiredOwners(metadata); err != nil {
 		return plugintypes.PluginInfo{}, err
 	}
-	record.RefusedRequirements = refused
 	// Remove stale entry under write lock.
 	pm.recordsMu.Lock()
 	delete(pm.records, id)

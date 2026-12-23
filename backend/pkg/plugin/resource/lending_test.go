@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -121,6 +122,51 @@ func TestASchemaThatNeverReadsDoesNotAskToTryAgain(t *testing.T) {
 
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), "Try again")
+	})
+}
+
+// A schema that does not come is not one that marks nothing, a type the owner does not list is not known, and what was
+// derived from a body goes with what is taken out of it.
+func TestNothingIsLentThatIsNotKnown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		fail := true
+		rig.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+			if fail {
+				return resourcev2.SchemaBinding{}, resourcev2.NewError("UNAVAILABLE", "Busy.")
+			}
+			return inlineSchemaBinding(checkBodySchema), nil
+		}
+		rig.start(t, "p1", checkRigConnection)
+		rig.ctrl.pluginsMu.Lock()
+		state := rig.ctrl.plugins["p1"]
+		state.features.Traits = append(state.features.Traits, resourcev2.FeatureSchemaResolver)
+		state.featuresReady = true
+		rig.ctrl.pluginsMu.Unlock()
+		ctx := invocation.HostContext(t.Context())
+		route := resourcev2.AccessRoute{Connection: checkRigConnection}
+		catalog, err := rig.ctrl.Catalog(ctx, "p1", resourcev2.CatalogRequest{Route: route})
+		require.NoError(t, err)
+		representation := catalog.Types[typeIndex(&catalog, "nodes")].Representations[0]
+		records := func() []resourcev2.Record {
+			return []resourcev2.Record{{
+				Representation: representation, Body: resourcev2.Value{Kind: "map", Map: checkBody("fine")},
+				Coverage: resourcev2.Coverage{Kind: "complete"}, Derived: new(resourcev2.DerivedFacts),
+			}}
+		}
+
+		lent, _, err := rig.ctrl.Withheld(ctx, "p1", route, "nodes", representation.ID, records())
+		require.Error(t, err)
+		assert.Empty(t, lent)
+
+		_, _, err = rig.ctrl.Withheld(ctx, "p1", route, "unlisted", representation.ID, records())
+		require.Error(t, err)
+
+		fail = false
+		time.Sleep(time.Minute)
+		lent, _, err = rig.ctrl.Withheld(ctx, "p1", route, "nodes", representation.ID, records())
+		require.NoError(t, err)
+		assert.Nil(t, lent[0].Derived)
 	})
 }
 

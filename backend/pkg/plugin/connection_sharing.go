@@ -155,25 +155,61 @@ func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 	return visit(root)
 }
 
-// startRequiredOwners starts the owners that meta borrows from, and answers the optional requirements that it left out.
-func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) ([]plugintypes.RefusedRequirement, error) {
+// refusedRequirements says which optional requirements of meta give nothing as things are now, and why. It reads
+// manifests from disk: the caller holds no lock of the records.
+func (pm *pluginManager) refusedRequirements(meta config.PluginMeta) []plugintypes.RefusedRequirement {
+	if meta.Requires == nil {
+		return nil
+	}
+	var refused []plugintypes.RefusedRequirement
+	for _, requirement := range meta.Requires.Connections {
+		if code := pm.refusalOf(meta, requirement); requirement.Optional && code != "" {
+			refused = append(refused, plugintypes.RefusedRequirement{Plugin: requirement.Plugin, Code: code})
+		}
+	}
+	return refused
+}
+
+// refusalOf is why an optional requirement of meta gives nothing, and empty where it gives what it asks.
+func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.ConnectionRequirement) string {
+	if !requirement.Optional {
+		return ""
+	}
+	if pm.leftOnACycle(meta.ID, requirement) {
+		return codeDependencyCycle
+	}
+	owner, err := pm.ownerManifest(requirement.Plugin)
+	if err != nil || !slices.Contains(owner.Capabilities, string(capability.Resource)) {
+		return v2.ErrorCode(ownerUnavailable())
+	}
+	if _, err = grantConnections(meta, owner); err != nil {
+		return v2.ErrorCode(grantDenied())
+	}
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	if record := pm.records[requirement.Plugin]; record == nil || record.Phase != lifecycle.PhaseRunning {
+		return v2.ErrorCode(ownerUnavailable())
+	}
+	return ""
+}
+
+// startRequiredOwners starts the owners that meta borrows from. An optional one that cannot be started is left out.
+func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 	if meta.Requires == nil || len(meta.Requires.Connections) == 0 {
-		return nil, nil
+		return nil
 	}
 	if pm.sharing == nil {
-		return nil, ownerUnavailable()
+		return ownerUnavailable()
 	}
 	if err := pm.validateDependencies(meta); err != nil {
-		return nil, err
+		return err
 	}
 	states, err := pm.readPluginStateJSON()
 	if err != nil {
-		return nil, ownerUnavailable()
+		return ownerUnavailable()
 	}
-	var refused []plugintypes.RefusedRequirement
 	for _, req := range meta.Requires.Connections {
 		if pm.leftOnACycle(meta.ID, req) {
-			refused = append(refused, plugintypes.RefusedRequirement{Plugin: req.Plugin, Code: codeDependencyCycle})
 			continue
 		}
 		opts := &LoadPluginOptions{dependencyOwner: true}
@@ -183,14 +219,11 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) ([]pluginty
 				break
 			}
 		}
-		if startErr := pm.startRequiredOwner(meta, req.Plugin, opts); startErr != nil {
-			if !req.Optional {
-				return nil, startErr
-			}
-			refused = append(refused, plugintypes.RefusedRequirement{Plugin: req.Plugin, Code: v2.ErrorCode(startErr)})
+		if startErr := pm.startRequiredOwner(meta, req.Plugin, opts); startErr != nil && !req.Optional {
+			return startErr
 		}
 	}
-	return refused, nil
+	return nil
 }
 
 func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, opts *LoadPluginOptions) error {

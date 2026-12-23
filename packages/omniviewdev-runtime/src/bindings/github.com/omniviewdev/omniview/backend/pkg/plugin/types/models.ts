@@ -181,7 +181,8 @@ export class PluginInfo {
     "undeclaredCapabilities"?: capability$0.Capability[];
 
     /**
-     * RefusedRequirements are the optional connection requirements that this start of the plugin left out.
+     * RefusedRequirements are the optional connection requirements that give nothing now. Like IconURL, it is made by the
+     * inventory reads (ListPlugins, GetPlugin).
      */
     "refusedRequirements"?: RefusedRequirement[];
 

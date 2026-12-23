@@ -143,8 +143,12 @@ export function listOf(entries: readonly InventoryEntry[]): readonly Installed[]
     return [];
   }
 
-  const names = new Map(entries.map((entry) => [entry.id, bounded(entry.metadata?.name, BOUNDS.name)]));
-  const nameOf = (id: string): string => names.get(id) || bounded(id, BOUNDS.name);
+  // An entry with no name is left out, so that it is called by its id.
+  const names = new Map(entries.flatMap((entry) => {
+    const name = bounded(entry.metadata?.name, BOUNDS.name);
+    return name === '' ? [] : [[entry.id, name] as const];
+  }));
+  const nameOf = (id: string): string => names.get(id) ?? bounded(id, BOUNDS.name);
   const byId = new Map<string, Installed>();
   for (const entry of entries) {
     if (typeof entry.id === 'string' && entry.id !== '') {

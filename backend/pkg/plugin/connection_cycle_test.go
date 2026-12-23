@@ -72,9 +72,8 @@ func TestAnOptionalRequirementOnACycleIsLeftOut(t *testing.T) {
 				}
 				meta, err := pm.ownerManifest(id)
 				require.NoError(t, err)
-				refused, err := pm.startRequiredOwners(meta)
-				require.NoError(t, err, id)
-				require.Equal(t, []plugintypes.RefusedRequirement{{Plugin: c.ids[(i+1)%len(c.ids)], Code: codeDependencyCycle}}, refused)
+				require.NoError(t, pm.startRequiredOwners(meta), id)
+				require.Equal(t, []plugintypes.RefusedRequirement{{Plugin: c.ids[(i+1)%len(c.ids)], Code: codeDependencyCycle}}, pm.refusedRequirements(meta))
 			}
 		})
 	}

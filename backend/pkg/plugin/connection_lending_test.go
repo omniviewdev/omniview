@@ -7,13 +7,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
-
-// secondOf is the error of a call that answers a value and an error.
-func secondOf[T any](_ T, err error) error { return err }
 
 func installManifest(t *testing.T, pm *pluginManager, id, manifest string) {
 	t.Helper()
@@ -62,14 +60,34 @@ func TestAnOptionalRequirementThatIsRefusedDoesNotStopThePlugin(t *testing.T) {
 		connectionMeta("guest", nil, catalogOf("absent", false, "widgets")))))
 }
 
-// What is left out is kept with why, for the Plugins page.
-func TestARefusedOptionalRequirementIsKeptWithItsReason(t *testing.T) {
+// Why an optional requirement gives nothing is what holds when the plugin is read, not when it started: an owner can be
+// installed or removed since.
+func TestWhyAnOptionalRequirementGivesNothingIsReadWithThePlugin(t *testing.T) {
 	pm := newTestManager(t)
 	pm.ctx = t.Context()
-	pm.sharing = &sharingState{}
+	meta := connectionMeta("guest", nil, catalogOf("owner", true, "widgets"))
+	pm.records["guest"] = newLoadRecord("guest", meta, nil)
+	refused := func() []plugintypes.RefusedRequirement {
+		t.Helper()
+		info, err := pm.GetPlugin("guest")
+		require.NoError(t, err)
+		return info.RefusedRequirements
+	}
+	because := func(code string) []plugintypes.RefusedRequirement {
+		return []plugintypes.RefusedRequirement{{Plugin: "owner", Code: code}}
+	}
 
-	refused, err := pm.startRequiredOwners(connectionMeta("guest", nil, catalogOf("absent", true, "widgets")))
+	require.Equal(t, because("OWNER_UNAVAILABLE"), refused())
 
-	require.NoError(t, err)
-	require.Equal(t, []plugintypes.RefusedRequirement{{Plugin: "absent", Code: "OWNER_UNAVAILABLE"}}, refused)
+	installManifest(t, pm, "owner", "id: owner\ncapabilities: [resource]\n")
+	require.Equal(t, because("GRANT_DENIED"), refused())
+
+	installManifest(t, pm, "owner", "id: owner\ncapabilities: [resource]\nexports:\n  connections:\n    operations: [catalog]\n    resource_types: [widgets]\n")
+	require.Equal(t, because("OWNER_UNAVAILABLE"), refused(), "installed and not running")
+
+	owner := newLoadRecord("owner", connectionMeta("owner", []string{"widgets"}), nil)
+	owner.Phase = lifecycle.PhaseRunning
+	owner.StateMachine = nil
+	pm.records["owner"] = owner
+	require.Empty(t, refused())
 }

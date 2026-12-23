@@ -528,6 +528,12 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('Gadgets reads this plugin too, so it isn\'t started for it.');
   });
 
+  it('calls an owner that has no name by its id', async () => {
+    await open([borrower(), inventoryEntry('gadgets', { metadata: { name: '' } })]);
+
+    expect(part('card')).toHaveTextContent('Through gadgets: ');
+  });
+
   it('says why an optional requirement gives nothing', async () => {
     await open([borrower({ refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED' }] }), owner]);
 

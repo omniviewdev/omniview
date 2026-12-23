@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -21,6 +22,8 @@ import (
 type lendingResources struct {
 	fixtureResources
 	record v2.Record
+	// unread says that no schema can be read any more.
+	unread bool
 }
 
 func (f *lendingResources) ResolveTarget(_ context.Context, _ string, request resource.ResolveTargetRequest) (resource.ResolvedTarget, error) {
@@ -42,6 +45,9 @@ func (f *lendingResources) Enumerate(context.Context, string, resource.HostEnume
 // Withheld stands for the host's withholding by the schema: it takes the "password" of a "guarded" object out, and
 // cannot say yet for a type it has not read.
 func (f *lendingResources) Withheld(_ context.Context, _ string, _ v2.AccessRoute, typ, _ string, records []v2.Record) ([]v2.Record, bool, error) {
+	if f.unread {
+		return nil, false, v2.NewError("UNAVAILABLE", "The schema is not read yet.")
+	}
 	switch typ {
 	case "guarded":
 		for i := range records {
@@ -147,6 +153,24 @@ func TestALentReadHoldsNoWriteOnlyValue(t *testing.T) {
 	revision := "r"
 	_, err = s.Update(context.Background(), token, "owner", id, v2.MutationRequest{Route: v2.AccessRoute{Connection: "cluster"}, Reference: reference, Operation: "update", ExpectedRevision: &revision})
 	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), "a whole object written back without what was withheld would erase it")
+	require.ErrorContains(t, err, actions.ApplyWriteOnlyRefusal, "the borrower is told why")
+}
+
+// A write that was made is not reported as failed because the schema could not be read a second time.
+func TestAWriteThatWasMadeIsAnswered(t *testing.T) {
+	s, token, resources := borrow(t)
+	id, err := resolve(t, s, token, "open")
+	require.NoError(t, err)
+	resources.onMutate = func() { resources.unread = true }
+	reference := v2.ResourceReference{Address: v2.ResourceAddress{Provider: "owner", Authority: "a", Type: "open", ID: "x"}}
+	revision := "r"
+
+	_, err = s.Update(context.Background(), token, "owner", id, v2.MutationRequest{
+		Route: v2.AccessRoute{Connection: "cluster"}, Reference: reference, Operation: "update", ExpectedRevision: &revision,
+	})
+
+	require.NoError(t, err)
+	require.EqualValues(t, 1, resources.writes.Load())
 }
 
 func TestATypeWhoseSchemaIsNotReadGivesNoBody(t *testing.T) {

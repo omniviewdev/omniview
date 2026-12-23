@@ -64,14 +64,12 @@ func TestDependencyOwnerPreservesStateAndNormalLoadPromotes(t *testing.T) {
 	consumer := config.PluginMeta{ID: "flux", Requires: &config.RequiresSpec{Connections: []config.ConnectionRequirement{{
 		Plugin: owner, Operations: []string{"catalog"}, ResourceTypes: []string{"flux/*"},
 	}}}}
-	refused, err := pm.startRequiredOwners(consumer)
-	require.NoError(t, err)
-	require.Empty(t, refused)
+	require.NoError(t, pm.startRequiredOwners(consumer))
 	require.True(t, pm.records[owner].DevMode)
 	require.Equal(t, source, pm.records[owner].DevPath)
 	require.Equal(t, 1, ctrl.dependencyStarts)
 	require.Zero(t, ctrl.promotions)
-	_, err = pm.LoadPlugin(owner, nil)
+	_, err := pm.LoadPlugin(owner, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, ctrl.promotions)
 }
