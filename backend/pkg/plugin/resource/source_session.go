@@ -1400,9 +1400,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			unassigned -= member.size
 			unassignedItems--
 			old.release()
-			s.stageRowLocked(member.header)
 			s.staging[key] = member
 			s.stagingBytes += member.size - old.size
+			s.stageRowLocked(member.header)
 		}
 		for _, v := range s.views {
 			v.offerRowsLocked()

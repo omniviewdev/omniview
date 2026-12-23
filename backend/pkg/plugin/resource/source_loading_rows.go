@@ -2,6 +2,7 @@ package resource
 
 import (
 	"iter"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -13,10 +14,19 @@ import (
 // While a session reads its first snapshot, each view is told the rows it holds so far, as chunks of the snapshot that the view is told the end of when the session commits it. The first
 // chunk carries the status, which says that the rows are some of the list; the end follows with the rows that no chunk held (syncLocked). A reset takes them all back.
 
-// stageRowLocked keeps the order in which the rows of the first snapshot arrived. A row that a later one replaced stays in the order and is passed over.
+// stageRowLocked keeps the order in which the rows of the first snapshot arrived. A row that a later one replaced stays in the order and is passed over. A source that lists the same rows over
+// and over has the replaced ones dropped, which starts the views again.
 func (s *sourceSession) stageRowLocked(header *sourceMemberHeader) {
-	if !s.hasSnapshot && s.object == nil {
-		s.stagedOrder = append(s.stagedOrder, header)
+	if s.hasSnapshot || s.object != nil {
+		return
+	}
+	s.stagedOrder = append(s.stagedOrder, header)
+	if len(s.stagedOrder) <= 2*len(s.staging)+sourceViewChunkRecords {
+		return
+	}
+	s.stagedOrder = slices.DeleteFunc(s.stagedOrder, func(staged *sourceMemberHeader) bool { return s.staging[staged.key].header != staged })
+	for _, v := range s.views {
+		v.restartStreamed("sourceReset", "Source snapshot repeats its rows.")
 	}
 }
 
@@ -98,16 +108,19 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 	return item, v.deliveryRevision
 }
 
-// unstreamedLocked are the rows of the snapshot that a view was not told while it was read, and how many there are at most: what is left of a view's snapshot when the session commits it.
+// unstreamedLocked are the rows of the snapshot that a view is told at its end, when it was told the first of them while the snapshot was read, and how many there are at most: those it was not
+// told, and those that it was told without the visuals that the host knows since the commit.
 func (s *sourceSession) unstreamedLocked(streamed int) (iter.Seq[sourceMember], int) {
-	rest := s.stagedOrder[streamed:]
 	return func(yield func(sourceMember) bool) {
-		for _, header := range rest {
+		for i, header := range s.stagedOrder {
+			if i < streamed && s.coordinator.ctrl.visualsOf(header.key) == nil {
+				continue
+			}
 			if member := s.members[header.key]; member.header == header && !yield(member) {
 				return
 			}
 		}
-	}, len(rest)
+	}, len(s.stagedOrder)
 }
 
 // restartStreamed takes back the rows that the view was told of a snapshot that is still read, so that it is told them again from the first.

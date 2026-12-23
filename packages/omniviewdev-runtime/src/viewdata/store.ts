@@ -884,7 +884,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
           shareVisuals(shared, held);
         }
         // Rows that carry a status are of a source that is still read, and are shown at once. The list is drawn once more when the snapshot ends, not at each chunk.
-        if (event.status && !snapshot.complete) {
+        // After a failure of the sync only that end shows rows again.
+        if (event.status && !snapshot.complete && !membershipFailure) {
           if (event.state) hostState = replaceEqualDeep(hostState, event.state);
           update({ records: new Map(staging), status: replaceEqualDeep(snapshot.status, event.status) });
         }

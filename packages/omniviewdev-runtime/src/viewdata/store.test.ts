@@ -1836,6 +1836,28 @@ describe('the rows of a source view whose snapshot is still read', () => {
     view.close();
   });
 
+  it('keep their visuals when they are read again after a sync that failed', async () => {
+    const listed = (key: string) => ({ ...record(key), addressKey: `address-${key}` });
+    const view = await openSourceView('plugin', request);
+    const sync = Promise.withResolvers<void>();
+    mocks.sync.mockReturnValueOnce(sync.promise);
+    event('one', '1', 'snapshot', { records: [listed('a')], status: reading, state: some });
+    event('one', '3', 'snapshot', { records: [listed('c')] });
+    sync.reject(new Error('Sync command failed'));
+    await Promise.resolve();
+    expect(view.getSnapshot().status?.state).toBe('failed');
+
+    await view.refresh();
+    event('one', '4', 'reset', { reset: { reason: 'sourceReset', message: 'Source refreshed.' } });
+    mocks.release.mockClear();
+    event('two', '1', 'snapshot', { records: [listed('b')], status: reading, state: some });
+    event('two', '2', 'snapshotEnd', { status, state: live });
+    expect(keys(view)).toEqual(['b']);
+    expect(mocks.release).not.toHaveBeenCalled();
+    view.close();
+    expect(mocks.release.mock.calls).toEqual([['address-b']]);
+  });
+
   it('go with the access of their reader: a denial is terminal, and the state is the host\'s words for it', async () => {
     const view = await openSourceView('plugin', request);
     first(['a', 'b']);

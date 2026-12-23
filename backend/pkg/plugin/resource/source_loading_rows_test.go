@@ -348,6 +348,52 @@ func TestARowThatIsStagedAgainIsToldAsItIsNow(t *testing.T) {
 	})
 }
 
+// The host knows the visuals of a row once the snapshot is committed. A row that was told before that is told again with them.
+func TestARowToldWhileItsListLoadsIsToldItsVisualsAtTheEnd(t *testing.T) {
+	ctrl, events, provider, target, _, _ := visualFixture(t)
+	view := sourceTestOpen(t, ctrl, target)
+	open := nextOpenOf(t, provider, visualPodType)
+	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
+		tiered(target.Target, "gold", "gold", nil), tiered(target.Target, "plain", "silver", nil),
+	}}})
+	first := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == sourceEventSnapshot && len(e.Records) == 2 })
+	require.Nil(t, recordsByID(first.Records)["gold"].Visuals)
+
+	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	last := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == sourceEventSnapshot && len(e.Records) == 1 })
+	require.Equal(t, first.ViewGeneration, last.ViewGeneration)
+	require.Equal(t, []string{"gold"}, idsOf(last.Records))
+	require.Equal(t, "gold", last.Records[0].Visuals.Self.Identity)
+}
+
+// A source that lists the same rows over and over makes the session keep the order of the rows it holds, and not of every time they were listed.
+func TestTheOrderOfLoadingRowsIsBoundedByTheRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLoadingRig(t)
+		_, ctx := rig.window(t)
+		view := rig.open(ctx, t, viewdata.Projection{})
+		upstream := rig.upstream(t)
+		stageRows(upstream, "r1", "r2")
+		s := rig.sessionOf(view)
+		for range 3 * sourceViewChunkRecords {
+			stageRows(upstream, "r1")
+			require.LessOrEqual(t, len(s.stagedOrder), 4+sourceViewChunkRecords)
+		}
+		endSnapshot(upstream)
+		var held []string
+		ended := false
+		for _, event := range rig.eventsOf(t, view) {
+			if event.Kind == viewdata.KindReset {
+				held = nil
+			}
+			held, ended = append(held, idsOf(event.Records)...), event.Kind == "snapshotEnd"
+		}
+		slices.Sort(held)
+		require.Equal(t, []string{"r1", "r2"}, slices.Compact(held))
+		require.True(t, ended)
+	})
+}
+
 func TestLoadingRowsWaitForTheListenerOfTheirOwnView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newLoadingRig(t)
