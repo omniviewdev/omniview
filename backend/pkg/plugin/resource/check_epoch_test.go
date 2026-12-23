@@ -508,6 +508,53 @@ func TestARefusedSessionIsNotOpenedAgain(t *testing.T) {
 	})
 }
 
+// A wake that began before a refusal was known is not a reason to ask again: what the follower was decided from has not
+// changed.
+func TestAWakeThatCrossesARefusalOpensNothingAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		var opens atomic.Int32
+		refuse := make(chan struct{})
+		rig.provider.refusing(func(resourcev2.SourceOpenRequest) error {
+			opens.Add(1)
+			<-refuse
+			return resourcev2.NewError("FORBIDDEN", "no")
+		})
+		allowed := rig.host.background
+		var hold atomic.Bool
+		held := make(chan struct{})
+		rig.host.background = func() bool {
+			if hold.CompareAndSwap(true, false) {
+				<-held
+			}
+			return allowed()
+		}
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		rig.judge()
+		require.EqualValues(t, 1, opens.Load())
+
+		// The connection's goroutine is woken and held before it decides, and the refusal arrives meanwhile.
+		hold.Store(true)
+		rig.host.mu.Lock()
+		rig.host.connections[checkRigKey()].wake()
+		rig.host.mu.Unlock()
+		synctest.Wait()
+		close(refuse)
+		rig.judge()
+		close(held)
+		rig.judge()
+
+		require.EqualValues(t, 1, opens.Load())
+		require.Equal(t, []CheckTypeCoverage{{Type: "pods", Reason: CheckCoverageDenied}}, rig.coverage())
+
+		// A reconnect is one.
+		rig.start(t, "p1", checkRigConnection)
+		rig.judge()
+		require.EqualValues(t, 2, opens.Load())
+	})
+}
+
 func TestASessionThatGaveUpIsOpenedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)

@@ -26,8 +26,9 @@ type checkFollower struct {
 	connection checks.Connection
 	typ        string
 	spec       checkSpec
-	// writer is set before the follower runs.
-	writer *checkWriter
+	// writer and decided are set before the follower runs.
+	writer  *checkWriter
+	decided checkDecision
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -70,7 +71,7 @@ func (f *checkFollower) open() (*sourceInterest, error) {
 	return interest, err
 }
 
-// parked says the follower was refused and is to be replaced when the connection next decides.
+// parked says the follower was refused: it is replaced once the connection decides from something else.
 func (f *checkFollower) parked() bool { return f.refused.Load() }
 
 // checkCoverageOf is the one place that words why a type or a catalog is not read.

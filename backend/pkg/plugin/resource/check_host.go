@@ -298,6 +298,9 @@ func (h *CheckHost) settingsOf(pluginID, connection string) {
 			c.offLocked()
 			h.mu.Unlock()
 		}
+		h.mu.Lock()
+		c.settings++
+		h.mu.Unlock()
 		c.wake()
 	}
 	if changed != nil {

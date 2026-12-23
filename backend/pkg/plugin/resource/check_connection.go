@@ -54,6 +54,8 @@ type checkConnection struct {
 	// authorities holds, for each type that was published under keys that hold the authority it was read from, that
 	// authority: it is part of what the type was read under.
 	authorities map[string]string
+	// settings counts the changes of the settings that reached the connection.
+	settings uint64
 	// pending holds the types with a transition since the last badge wake.
 	pending map[string]struct{}
 }
@@ -88,6 +90,21 @@ type checkSpec struct {
 func (s checkSpec) sensitive() bool { return s.history != nil && s.history.Sensitive }
 
 // checkWant is what the checks want of one type: how to follow it, or why it cannot be.
+// checkDecision is what a follower was decided from. A follower that was refused is asked again once one of them is
+// another: a catalog read since (a reconnect, a revision, a retry), other types wanted by the checks, or other
+// settings. A wake that changes none of them asks nothing.
+type checkDecision struct {
+	catalog  *resourcev2.Catalog
+	patterns string
+	settings uint64
+}
+
+func checkDecisionOf(catalog *resourcev2.Catalog, patterns []string, settings uint64) checkDecision {
+	wanted := slices.Clone(patterns)
+	slices.Sort(wanted)
+	return checkDecision{catalog: catalog, patterns: strings.Join(slices.Compact(wanted), "\n"), settings: settings}
+}
+
 type checkWant struct {
 	spec   checkSpec
 	reason CheckCoverageReason
@@ -398,7 +415,8 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 	if !c.tell(connection, catalog, observed == nil) {
 		return
 	}
-	want := checkTable(*catalog, h.feed.patterns(connection))
+	patterns := h.feed.patterns(connection)
+	want := checkTable(*catalog, patterns)
 
 	h.mu.Lock()
 	if !c.stands(asked) {
@@ -406,7 +424,7 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 		h.mu.Unlock()
 		return
 	}
-	change := c.retableLocked(connection, catalog, want)
+	change := c.retableLocked(connection, catalog, want, checkDecisionOf(catalog, patterns, c.settings))
 	h.mu.Unlock()
 	c.carryOut(connection, change)
 }
@@ -447,18 +465,19 @@ type tableChange struct {
 
 // retableLocked makes what the checks want the table of the connection, keeping the followers that would be made the same
 // again. host.mu is held.
-func (c *checkConnection) retableLocked(connection checks.Connection, catalog *resourcev2.Catalog, want map[string]checkWant) tableChange {
+func (c *checkConnection) retableLocked(connection checks.Connection, catalog *resourcev2.Catalog, want map[string]checkWant, decided checkDecision) tableChange {
 	change := tableChange{start: nil, ended: nil, withdrawn: c.changedLocked(catalog)}
 	table := make(map[string]*checkEntry, len(want))
 	for typ, w := range want {
 		held := c.table[typ]
-		if held.keeps(w) {
+		if held.keeps(w, decided) {
 			table[typ] = held
 			continue
 		}
 		entry := &checkEntry{spec: w.spec, follower: nil, reason: w.reason}
 		if w.reason == "" {
 			entry.follower, entry.reason = newCheckFollower(c, connection, typ, w.spec), CheckCoverageWaiting
+			entry.follower.decided = decided
 			change.start = append(change.start, entry.follower)
 			c.known[typ] = w.spec
 		} else {
@@ -502,8 +521,11 @@ func (c *checkConnection) changedLocked(catalog *resourcev2.Catalog) []string {
 }
 
 // keeps says the follower of the entry is the one that would be made for what is wanted.
-func (e *checkEntry) keeps(w checkWant) bool {
-	return e != nil && e.follower != nil && w.reason == "" && !e.follower.parked() && reflect.DeepEqual(e.spec, w.spec)
+func (e *checkEntry) keeps(w checkWant, decided checkDecision) bool {
+	if e == nil || e.follower == nil || w.reason != "" || !reflect.DeepEqual(e.spec, w.spec) {
+		return false
+	}
+	return !e.follower.parked() || e.follower.decided == decided
 }
 
 // carryOut ends and starts what a new table asks, with no lock held.
