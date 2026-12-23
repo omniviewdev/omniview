@@ -605,6 +605,11 @@ export class FixOffer {
     "reason"?: string;
     "detail"?: string;
 
+    /**
+     * VerifySeconds is how long the check has to clear after the fix ran.
+     */
+    "verifySeconds"?: number;
+
     /** Creates a new FixOffer instance. */
     constructor($$source: Partial<FixOffer> = {}) {
         if (!("id" in $$source)) {
@@ -642,6 +647,12 @@ export class FixRun {
      */
     "ofRun"?: string;
     "canRollBack": boolean;
+
+    /**
+     * StartedAt is when the run was asked for, and EndedAt when it ended.
+     */
+    "startedAt"?: string | null;
+    "endedAt"?: string | null;
 
     /** Creates a new FixRun instance. */
     constructor($$source: Partial<FixRun> = {}) {
