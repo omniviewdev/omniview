@@ -36,15 +36,24 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQ
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
 }));
 
-const asked = vi.hoisted(() => ({ calls: [] as unknown[][], released: [] as unknown[][], answer: 'no', refuse: false }));
+const asked = vi.hoisted(() => ({ calls: [] as unknown[][], released: [] as unknown[][], answer: 'no', refuse: false, hold: false, held: [] as Array<(answer: string) => void> }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/labels', () => ({
   LabelAnswers: async (...args: unknown[]) => {
     asked.calls.push(args);
+    const tests = args[4] as unknown[];
     if (asked.refuse) {
       throw new Error('refused');
     }
 
-    return (args[4] as unknown[]).map(() => asked.answer);
+    if (asked.hold) {
+      const { promise, resolve } = Promise.withResolvers<string[]>();
+      asked.held.push(answer => {
+        resolve(tests.map(() => answer));
+      });
+      return promise;
+    }
+
+    return tests.map(() => asked.answer);
   },
   LabelRelease: async (...args: unknown[]) => {
     asked.released.push(args);
@@ -102,6 +111,48 @@ describe('the labels that conditions ask about', () => {
     shown.unmount();
     expect(asked.released.at(-1)).toEqual(['owner', 'c1', 'one', last]);
     expect(setServed).toHaveBeenLastCalledWith(lines[1], undefined);
+  });
+
+  it('asks at most 64 tests, keeps the newest answer, asks again for a browser page and a new catalog revision', async () => {
+    host.connected = true;
+    host.revision = '1';
+    asked.answer = 'unknown';
+    const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const lines = Array.from({ length: 65 }, (_, at) => JSON.stringify(['owner', 'c1', 'one', `label${at}`, null]));
+    const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={asking(lines.join('\n'))} /></QueryClientProvider>);
+    // 'unknown' is no answer, which is not 'no'.
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(lines[63], null);
+    });
+    expect(asked.calls.at(-1)![4]).toHaveLength(64);
+
+    const changed = (data: Record<string, unknown>) => {
+      act(() => {
+        host.told.get('resource/labels/changed')!({ data });
+      });
+    };
+
+    asked.hold = true;
+    asked.held.length = 0;
+    changed({ pluginId: '', connectionId: '', key: '' });
+    changed({ pluginId: '', connectionId: '', key: '' });
+    expect(asked.held).toHaveLength(2);
+    await act(async () => {
+      asked.held[1]('yes');
+      asked.held[0]('no');
+    });
+    expect(setServed).toHaveBeenLastCalledWith(lines[63], true);
+    asked.hold = false;
+
+    const before = asked.calls.length;
+    host.revision = '2';
+    act(() => {
+      host.told.get('resource/catalog/revision')!({ data: { pluginId: 'owner', connectionId: 'c1', revision: '2' } });
+    });
+    await waitFor(() => {
+      expect(asked.calls.length).toBeGreaterThan(before);
+    });
+    shown.unmount();
   });
 
   it('takes back what it was answered when the connection ends, and asks of no connection that is not open', async () => {
