@@ -684,7 +684,7 @@ func TestJudgeOfASignalCheckSaysHowOldItsDataIs(t *testing.T) {
 
 		judged := rig.judgeFinding(t, found)
 
-		require.Equal(t, CheckJudgeFires, judged.State, "reason %q", judged.Reason)
+		require.Equal(t, checks.JudgeFires, judged.State, "reason %q", judged.Reason)
 		require.False(t, judged.DataFrom.IsZero())
 		require.Equal(t, rig.host.LastRound("p1", checkRigConnection, rigHigh), judged.DataFrom)
 	})
