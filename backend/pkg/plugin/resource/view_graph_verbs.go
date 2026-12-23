@@ -535,14 +535,11 @@ func (r infoRead) read(ctx context.Context, q *GraphQueryService, principal invo
 // pageInfo is what a plugin's page is told of the history of a connection: whether it can be read and why not, since when, how far a view walks to begin with, and what is recorded. A field more is a
 // decision, made here.
 func pageInfo(info GraphQueryInfo) GraphQueryInfo {
-	return GraphQueryInfo{
-		Info: graphquery.Info{
-			Available: info.Available, Reason: info.Reason, HistoryStart: info.HistoryStart, NeighbourhoodDepth: info.NeighbourhoodDepth,
-			Settings: []graphquery.Setting{}, Skipped: []graphquery.Skipped{},
-		},
-		Recording: info.Recording,
-		Heard:     0,
-	}
+	var told graphquery.Info
+	told.Available, told.Reason = info.Available, info.Reason
+	told.HistoryStart, told.NeighbourhoodDepth = info.HistoryStart, info.NeighbourhoodDepth
+	told.Settings, told.Skipped = []graphquery.Setting{}, []graphquery.Skipped{}
+	return GraphQueryInfo{Info: told, Recording: info.Recording, Heard: 0}
 }
 
 type pathRead struct{ request graphquery.PathRequest }
