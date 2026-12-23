@@ -450,6 +450,17 @@ func (source *generatedNativeSource) GetActions(context.Context, resourcev2.Acce
 		ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"amount": {Type: sdkaction.SchemaInteger}}, "amount"),
 	}}, nil
 }
+func (source *generatedNativeSource) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return source.Action(ctx, request)
+}
+
+func (source *generatedNativeSource) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	return preparedFeatures(ctx, struct {
+		*generatedNativeSource
+		noFeatures
+	}{generatedNativeSource: source})
+}
+
 func (source *generatedNativeSource) Action(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	source.actionCalls++
 	source.expectedAction = request.ExpectedDescriptor

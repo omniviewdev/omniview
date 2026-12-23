@@ -508,6 +508,27 @@ func (p *lazyCatalogProvider) Action(ctx context.Context, req resourcev2.ActionR
 	return p.generatedNativeSource.Action(ctx, req)
 }
 
+func (p *lazyCatalogProvider) ActionPrepared(ctx context.Context, req resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, req)
+}
+
+func (p *lazyCatalogProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	return preparedFeatures(ctx, struct {
+		*lazyCatalogProvider
+		noFeatures
+	}{lazyCatalogProvider: p})
+}
+
+// noFeatures beside a provider takes Features out of its method set, so that DetectFeatures reads its interfaces.
+type noFeatures struct{ Features struct{} }
+
+// preparedFeatures is what the interfaces of an undeclared provider say, with the prepared lane.
+func preparedFeatures(ctx context.Context, undeclared resourcev2.Provider) (resourcev2.FeatureSet, error) {
+	features, err := resourcev2.DetectFeatures(ctx, undeclared)
+	features.Traits = append(features.Traits, resourcev2.FeaturePreparedActions)
+	return features, err
+}
+
 func (p *lazyCatalogProvider) completedActions() int {
 	p.catalogMu.Lock()
 	defer p.catalogMu.Unlock()

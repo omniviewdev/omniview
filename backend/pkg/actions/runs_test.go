@@ -560,12 +560,6 @@ func TestActionAffectedSurvivesLiveCancellation(t *testing.T) {
 
 type preparedAffectedTestProvider struct{ *bulkTestProvider }
 
-func (p preparedAffectedTestProvider) Features(ctx context.Context) (resource.FeatureSet, error) {
-	features, err := p.bulkTestProvider.Features(ctx)
-	features.Traits = append(features.Traits, resource.FeaturePreparedActions)
-	return features, err
-}
-
 func (preparedAffectedTestProvider) StreamAction(context.Context, resource.ActionRequest, chan<- actionStreamEvent) error {
 	return errors.New("prepared action dispatched through the ordinary stream")
 }

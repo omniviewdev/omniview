@@ -25,6 +25,23 @@ type pipelineGuardProvider struct {
 	dispatches atomic.Int32
 	replyErr   error
 	stream     func(chan<- actionStreamEvent) error
+	// ordinary leaves the prepared lane unstated, for the tests of the dispatch-time lookup that only the ordinary lane has.
+	ordinary bool
+}
+
+func (p *pipelineGuardProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	if p.ordinary {
+		return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureStreamingActions}}, nil
+	}
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions}}, nil
+}
+
+func (p *pipelineGuardProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
+}
+
+func (p *pipelineGuardProvider) StreamActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType, out chan<- actionStreamEvent) error {
+	return p.StreamAction(ctx, request, out)
 }
 
 func (p *pipelineGuardProvider) Action(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -88,6 +105,7 @@ func TestOrdinaryActionDispatchRejectsChangedEffectWithoutReplay(t *testing.T) {
 			fixture := newRegistryFixture(t, 1, 1)
 			fixture.list[0].Streaming = streaming
 			hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+			provider.ordinary = true
 			request := pipelineGuardRequest(fixture)
 			_, err := hub.GetActions(ctx, pipelineGuardPlugin, request.Route, request.TypeTarget.Type)
 			require.NoError(t, err)
@@ -109,6 +127,7 @@ func TestStagedOrdinaryActionRejectsRemovedCatalogCapability(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
 	fixture.list[0].Effect = sdkaction.EffectWrite
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	provider.ordinary = true
 	service := usePipelineGuardRecorder(t, hub)
 	terminal := make(chan ActionSnapshot, 1)
 	_, start, err := hub.PrepareActivityAction(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture), func(snapshot ActionSnapshot) { terminal <- snapshot })

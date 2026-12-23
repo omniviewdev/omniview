@@ -625,6 +625,10 @@ type holdingProvider struct {
 	release chan struct{}
 }
 
+func (p *holdingProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
+}
+
 func (p *holdingProvider) Action(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	if admitted, ok := invocation.FromContext(ctx); ok && admitted.Principal().Kind() == invocation.KindAutomation {
 		p.started <- struct{}{}
