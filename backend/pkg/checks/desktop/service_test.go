@@ -12,6 +12,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
@@ -21,8 +24,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -201,12 +202,12 @@ func TestAHostileRequestIsRefusedWithoutItsValues(t *testing.T) {
 			}
 		}
 		for label, in := range map[string]string{
-			"huge limit":     `{"limit":501}`,
-			"negative limit": `{"limit":-1}`,
-			"bad cursor":     `{"cursor":"canary!"}`,
-			"a cursor of something else": `{"cursor":"e30x"}`,
-			"bad state":      `{"state":"canary"}`,
-			"bad severity":   `{"minSeverity":"canary"}`,
+			"huge limit":                      `{"limit":501}`,
+			"negative limit":                  `{"limit":-1}`,
+			"bad cursor":                      `{"cursor":"canary!"}`,
+			"a cursor of something else":      `{"cursor":"e30x"}`,
+			"bad state":                       `{"state":"canary"}`,
+			"bad severity":                    `{"minSeverity":"canary"}`,
 			"a connection without its plugin": `{"connection":"one"}`,
 		} {
 			_, err := r.service.List(t.Context(), in)
@@ -239,26 +240,36 @@ func TestPagesAreCompleteAndDoNotRepeatWhileFindingsResolve(t *testing.T) {
 			require.Less(t, page, 40, "the pages do not end")
 			// One that was just shown and one that is still to come go away.
 			last := answer.Findings[len(answer.Findings)-1]
-			gone := []string{last.SubjectKey, fmt.Sprintf("w%05d", total/2-1-page)}
-			for _, connection := range []string{"one", "two"} {
-				r.inputs.Remove(checks.Connection{ID: connectionID(connection), Provider: plugin}, widgetType, gone...)
-				for _, key := range gone {
-					resolved[connection+"|"+key] = true
-				}
-			}
-			r.settle()
+			r.remove(resolved, last.SubjectKey, fmt.Sprintf("w%05d", total/2-1-page))
 			filter["cursor"] = answer.Next
 		}
-		for _, connection := range []string{"one", "two"} {
-			for i := range total / 2 {
-				id := fmt.Sprintf("%s|w%05d", connection, i)
-				require.LessOrEqual(t, seen[id], 1, "%s was repeated", id)
-				if !resolved[id] {
-					require.Equal(t, 1, seen[id], "%s was not listed", id)
-				}
+		requireEachListedOnce(t, total/2, seen, resolved)
+	})
+}
+
+// remove takes objects from both connections and notes which.
+func (r *rig) remove(removed map[string]bool, keys ...string) {
+	for _, connection := range []string{"one", "two"} {
+		r.inputs.Remove(checks.Connection{ID: connectionID(connection), Provider: plugin}, widgetType, keys...)
+		for _, key := range keys {
+			removed[connection+"|"+key] = true
+		}
+	}
+	r.settle()
+}
+
+// requireEachListedOnce says none was listed twice, and each that stayed was listed.
+func requireEachListedOnce(t *testing.T, each int, seen map[string]int, removed map[string]bool) {
+	t.Helper()
+	for _, connection := range []string{"one", "two"} {
+		for i := range each {
+			id := fmt.Sprintf("%s|w%05d", connection, i)
+			require.LessOrEqual(t, seen[id], 1, "%s was repeated", id)
+			if !removed[id] {
+				require.Equal(t, 1, seen[id], "%s was not listed", id)
 			}
 		}
-	})
+	}
 }
 
 func TestTwoConnectionsWithOneFingerprintStayApart(t *testing.T) {

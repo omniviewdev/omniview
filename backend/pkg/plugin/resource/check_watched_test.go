@@ -4,10 +4,11 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/omniviewdev/omniview/backend/pkg/checks"
-	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
 
 // A connection stops being served when what narrows it returns, before the engine forgets it.

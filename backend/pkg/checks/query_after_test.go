@@ -3,9 +3,10 @@ package checks_test
 import (
 	"testing"
 
-	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 )
 
 // A position is a place in the order, not a finding that must still be there.

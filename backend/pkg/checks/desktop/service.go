@@ -174,7 +174,7 @@ func (s *Service) check(pluginID, connection string, loaded checks.LoadedCheck) 
 	params := make(map[string]json.RawMessage, len(data.Params))
 	for name, param := range data.Params {
 		if len(param.Default) != 0 {
-			params[name] = json.RawMessage(param.Default)
+			params[name] = param.Default
 		}
 	}
 	maps.Copy(params, chosen.Params)
