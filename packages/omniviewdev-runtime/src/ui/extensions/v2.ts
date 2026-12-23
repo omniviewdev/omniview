@@ -162,7 +162,7 @@ type Condition<C> = C extends { readonly linked: unknown } ? Declaration<C, 'lin
 type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Condition<W[I]> };
 type MatchFields<W extends readonly unknown[]> = {
   [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}`
-    : W[I] extends { readonly label: infer K extends string } ? `label:${K}` : W[I] extends { readonly type: unknown } ? 'type' : W[I] extends { readonly serves: unknown } ? 'serves' : never
+    : W[I] extends { readonly label: infer K extends string } ? `label:${K}` : W[I] extends { readonly type: unknown } ? ':type' : W[I] extends { readonly serves: unknown } ? ':serves' : never
 };
 type BoundPoint<P extends Protocol, T extends PointRef> = P extends T['protocol'] ? CheckedPoint<T> : never;
 type CheckedTarget<P extends Protocol, T> = T extends { readonly point: infer Ref extends PointRef; readonly when: infer W extends readonly unknown[] }

@@ -389,13 +389,15 @@ export type OutletTests = {
   readonly untestable: (test: object, placement: Placement) => string | undefined;
 };
 export const loadOutletTests = (): Promise<OutletTests> => import('./outletTests.js');
+/** A manifest has a test of what an outlet is at, and the decoder was not given its rules: load them and decode it again. */
+export class OutletTestsNeeded extends Error {}
 
 /**
  * `when` is 1–4 AND-ed tests: of a requested field, with the operator its field's type has (`equals` for a string or number, `includes` for a list), of a link to a type of the contributor's own (`linked`), of the type of the
  * resource the outlet is at (`type`) or a label of it (`label`), or of what its connection serves (`serves`). Any kind of offer, at a placement that has what is tested: `placements` are those the bound point may have.
  * A message names the offer and the field an author wrote.
  */
-function comparisons(value: unknown, from: Offer, placements: readonly Placement[], outlet: OutletTests): void {
+function comparisons(value: unknown, from: Offer, placements: readonly Placement[], outlet: OutletTests | undefined): void {
   list(value, `conditions of offer "${from.id}"`, 1, BOUNDS.binding.when);
   const fields = factsOf(from);
   const seen = new Set<string>();
@@ -403,6 +405,7 @@ function comparisons(value: unknown, from: Offer, placements: readonly Placement
     const test = `condition ${i + 1} of offer "${from.id}"`;
     record(comparison, test, MEMBERS.comparison);
     if (comparison.type !== undefined || comparison.serves !== undefined || comparison.label !== undefined) {
+      if (!outlet) throw new OutletTestsNeeded();
       const why = outlet.refusalOf(comparison, seen, placements);
       if (why) fail(test, why);
       continue;
@@ -447,7 +450,7 @@ function bindingTarget(value: unknown, at: string, offerId: string): asserts val
   scopedId(value, at, false);
 }
 
-function binding(value: unknown, at: string, source: string, points: Map<string, Point>, offers: Map<string, From>, outlet: OutletTests): void {
+function binding(value: unknown, at: string, source: string, points: Map<string, Point>, offers: Map<string, From>, outlet: OutletTests | undefined): void {
   record(value, at, MEMBERS.binding);
   segment(value.offer, `${at}.offer`);
   const from = offers.get(value.offer);
@@ -486,7 +489,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   from.targets.add(target);
 }
 
-function manifest(value: unknown, installedId: string, outlet: OutletTests): asserts value is Manifest {
+function manifest(value: unknown, installedId: string, outlet: OutletTests | undefined): asserts value is Manifest {
   record(value, 'root', MEMBERS.manifest);
   if (value.schemaVersion !== 2) fail('schemaVersion', '2');
   if (!isExtensionOwnerId(installedId) || value.id !== installedId) fail('id', 'the non-reserved installed source ID');
@@ -567,7 +570,7 @@ function linkedBounds({ offers, bindings }: Manifest): void {
   if (asks.size > MAX_LINKED_ASKS) fail('linked', `at most ${MAX_LINKED_ASKS} selections over all offers and conditions`);
 }
 
-export function decodeExtensionManifest(installedId: string, json: string, outlet: OutletTests): Manifest {
+export function decodeExtensionManifest(installedId: string, json: string, outlet?: OutletTests): Manifest {
   const result = parseManifestJson(json);
   manifest(result, installedId, outlet);
   linkedBounds(result);

@@ -94,6 +94,10 @@ func checkSelectors(where, member string, test *extmanifest.Comparison, selector
 			!word(selector.Type) || !typeselect.Valid(selector.Type) || seen[selector.Type] {
 			return refuse(where, "distinct selectors of one provider, each exact, a prefix and /*, or *")
 		}
+		// The key of a visual writes the provider in front of the type: an author who copies it names no type.
+		if key := "type:" + selector.Provider + "/"; strings.HasPrefix(selector.Type, key) {
+			return refuse(where, "a type without \""+key+"\", which is the key of a visual")
+		}
 		seen[selector.Type] = true
 	}
 	return nil

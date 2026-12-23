@@ -1337,9 +1337,9 @@ type MatchFields<W extends readonly unknown[]> = {
         readonly label: infer K extends string;
     } ? `label:${K}` : W[I] extends {
         readonly type: unknown;
-    } ? 'type' : W[I] extends {
+    } ? ':type' : W[I] extends {
         readonly serves: unknown;
-    } ? 'serves' : never;
+    } ? ':serves' : never;
 };
 
 // @public (undocumented)

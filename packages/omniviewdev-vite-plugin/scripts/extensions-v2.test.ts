@@ -548,7 +548,7 @@ test('an offer tests the type and the labels of the resource it is on and what i
     { type: [{ provider: 'acme', type: 'widgets:/cogs' }] }, { label: 'tier', equals: 'web' },
     { serves: [{ provider: 'acme', type: 'widgets:acme.io/*' }, { provider: 'acme', type: '*' }] },
   ] }]);
-  // The facts of the build name each new test, so a host whose contract has none refuses the plugin for the revision it needs and never reads the offer without it.
+  // The facts of the build name each new test and the revision that added it. No host reads them yet: a host from before the tests refuses the whole manifest in its window.
   const { uses } = JSON.parse(read(path.join(root, 'package-output/ui-facts.json'))) as { uses: ReadonlyArray<{ surface: string; required: number; items: readonly string[] }> };
   const manifest = uses.find((use) => use.surface === 'host/extension-manifest@2')!;
   for (const member of ['type', 'label', 'serves']) assert.ok(manifest.items.includes(`key:bindings[].when[].${member}`), member);

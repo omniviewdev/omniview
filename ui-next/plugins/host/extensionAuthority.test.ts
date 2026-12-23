@@ -499,7 +499,18 @@ describe('an offer with a test of the resource or of the connection', () => {
     expect(a.eligible(token)).toEqual([]);
     const entry = a.catalogue().points.find(one => one.point === 'host/status-bar')!.entries[0]!;
     expect(entry.state).toBe('waiting');
-    expect(entry.sentence).toContain('is waiting');
-    expect(entry.when).toBe('type is acme widgets:/cogs and label tier web and serves acme widgets:acme.io/* or acme *');
+    expect(entry.sentence).toContain('This version of Omniview cannot answer its conditions yet.');
+    expect(entry.when).toBe('type is acme widgets:/cogs and label tier equals web and serves acme widgets:acme.io/* or acme *');
+  });
+});
+
+describe('a test of a label, as words', () => {
+  it.each([
+    [{ label: 'tier' }, 'has label tier'], [{ label: 'tier', equals: '' }, 'label tier equals ""'], [{ label: 'tier', equals: 'web' }, 'label tier equals web'],
+  ])('says %o as "%s"', async (test, words) => {
+    const item = { id: 'pulse', label: 'Pulse', kind: 'item', protocol: 'host/status-item@1', requests: [] } as const satisfies ExtensionOffer;
+    const a = new ExtensionAuthority();
+    await a.replaceSources([source('peer', [], [item], [{ offer: 'pulse', target: 'host/status-bar', when: [test] }])]);
+    expect(a.catalogue().points.find(one => one.point === 'host/status-bar')!.entries[0]!.when).toBe(words);
   });
 });

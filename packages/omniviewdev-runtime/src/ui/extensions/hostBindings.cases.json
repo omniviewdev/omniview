@@ -360,7 +360,7 @@
     "manifest": {
       "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
       "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
-      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "serves": [{ "provider": "acme", "type": "widgets:/cogs" }, { "provider": "widgets", "type": "widgets:/cogs" }] }] }]
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "serves": [{ "provider": "acme", "type": "widgets:/cogs" }, { "provider": "widgets", "type": "widgets:/gears" }] }] }]
     }
   },
   {
@@ -495,6 +495,86 @@
       "schemaVersion": 2, "id": "fixture-y-peer", "points": [{ "id": "place", "label": "Place", "kind": "view", "placement": "detail-tab", "protocol": "fixture-y-peer/view@1", "fields": { "serves": "string" }, "contract": { "package": "@fixture/points", "version": "1.0.0", "export": "place" } }],
       "offers": [{ "id": "panel", "label": "Panel", "kind": "view", "protocol": "fixture-y-peer/view@1", "fields": { "serves": "string" }, "requests": ["serves"] }],
       "bindings": [{ "offer": "panel", "target": "fixture-y-peer/place", "when": [{ "field": "serves", "equals": "dinner" }, { "serves": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }]
+    }
+  },
+  {
+    "name": "a type written as the key of a visual",
+    "refused": "condition 1 of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "type": [{ "provider": "acme", "type": "type:acme/widgets:/cogs" }] }] }]
+    }
+  },
+  {
+    "name": "a selector whose type holds a line separator",
+    "refused": "condition 1 of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "serves": [{ "provider": "acme", "type": "widgets:/cogs\u2028" }] }] }]
+    }
+  },
+  {
+    "name": "a label key with a paragraph separator",
+    "refused": "condition 1 of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "label": "tier\u2029" }] }]
+    }
+  },
+  {
+    "name": "a test of the type that also tests a fact",
+    "refused": "condition 1 of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }], "field": "plugin" }] }]
+    }
+  },
+  {
+    "name": "a test of the type that also compares a value",
+    "refused": "condition 1 of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }], "equals": "widgets" }] }]
+    }
+  },
+  {
+    "name": "a test of the type that also tests a label",
+    "refused": "condition 1 of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }], "label": "tier" }] }]
+    }
+  },
+  {
+    "name": "a test of the type that also tests what is served",
+    "refused": "condition 1 of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }], "serves": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }]
+    }
+  },
+  {
+    "name": "a test of what is served at a point of another plugin, whose placement no manifest says",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "panel", "label": "Panel", "kind": "view", "protocol": "fixture-x-owner/view@1", "fields": {}, "requests": [] }],
+      "bindings": [{ "offer": "panel", "target": "fixture-x-owner/place", "when": [{ "serves": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }]
+    }
+  },
+  {
+    "name": "a test of the type at a point of another plugin, which can be at no resource",
+    "refused": "condition 1 of offer \"panel\"",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "panel", "label": "Panel", "kind": "view", "protocol": "fixture-x-owner/view@1", "fields": {}, "requests": [] }],
+      "bindings": [{ "offer": "panel", "target": "fixture-x-owner/place", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }]
     }
   }
 ]

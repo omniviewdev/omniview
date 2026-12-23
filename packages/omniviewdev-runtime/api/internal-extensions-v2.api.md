@@ -69,7 +69,7 @@ type Comparison = {
 };
 
 // @public (undocumented)
-export function decodeExtensionManifest(installedId: string, json: string, outlet: OutletTests): ExtensionManifest;
+export function decodeExtensionManifest(installedId: string, json: string, outlet?: OutletTests): ExtensionManifest;
 
 // @public
 export type ExtensionConfirm = {
@@ -296,6 +296,10 @@ export type OutletTests = {
     readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, placements: readonly Placement[]) => string | undefined;
     readonly untestable: (test: object, placement: Placement) => string | undefined;
 };
+
+// @public
+export class OutletTestsNeeded extends Error {
+}
 
 // @public
 export type Placement = keyof typeof PLACEMENTS;

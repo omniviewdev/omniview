@@ -72,6 +72,8 @@ type Source = {
   /** Why it was refused, in the host's words (the decoder's, the native inventory's): never a plugin's. */
   refusal?: string;
   pending?: Promise<void>;
+  /** Its manifest could not be read for want of the rules it needs: the next inventory read asks again. */
+  unread?: boolean;
   prepared?: PreparedSource;
   /** Ends when the window withdraws this load of the plugin (`contributorOf`): what runs for the contributor's code stops with it. */
   readonly life: AbortController;
@@ -396,6 +398,11 @@ export class ExtensionAuthority {
           source.refusal = row.error;
           changed = true;
         }
+      }
+
+      if (source.unread && !source.refused && source.manifest !== undefined) {
+        source.unread = false;
+        source.pending = this.#prepare(source, source.manifest);
       }
 
       if (source.pending) {
@@ -1202,7 +1209,7 @@ export class ExtensionAuthority {
   }
 
   async #prepare(source: Source, manifest: string): Promise<void> {
-    let prepared: PreparedSource;
+    let prepared: PreparedSource | undefined;
     try {
       prepared = await prepareExtensionSource({ id: source.row.id, generation: source.row.generation, manifest });
     } catch (error) {
@@ -1216,6 +1223,18 @@ export class ExtensionAuthority {
     source.pending = undefined;
     if (source.refused || this.#sources.get(source.row.id) !== source) {
       return;
+    }
+
+    if (!prepared) {
+      source.unread = true;
+      source.refusal = 'Its extensions could not be read yet. Omniview asks again when it next reads the plugins.';
+      this.#changed();
+      return;
+    }
+
+    if (source.refusal !== undefined) {
+      source.refusal = undefined;
+      this.#changed();
     }
 
     source.prepared = prepared;
@@ -1771,9 +1790,9 @@ export class ExtensionAuthority {
           continue; // The owner's own rules left it out: nothing is said of it.
         } else if (unanswered(peer.edge.edge.when)) {
           state = 'waiting';
-          const why = 'its tests are not answered yet.';
-          sentence = `${who} is waiting: ${why}`;
-          brief = { problem: `It is waiting: ${why}` };
+          const why = 'This version of Omniview cannot answer its conditions yet.';
+          sentence = `${who} is waiting. ${why}`;
+          brief = { problem: why };
         } else {
           // The limit leaves an offer out wherever as many offers of its contributor as it allows come before it and hold there (`crowdOf`): never shown when they hold wherever it does, whatever its own condition, and else only where enough of them hold, which the catalogue, made for no one place, says as a condition.
           const limit = PLACEMENTS[declaration.placement].caps.contributor;

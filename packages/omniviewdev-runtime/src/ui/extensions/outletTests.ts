@@ -28,6 +28,8 @@ function selectors(value: unknown): string | undefined {
     if ((selector as Test).provider !== provider || !word(provider, BOUNDS.selector.provider) || provider.includes('*') || !word(type, BOUNDS.selector.type) || !valid(type) || types.has(type)) {
       return 'distinct selectors of one provider, each exact, a prefix and /*, or *';
     }
+    // The `resourceType` fact and the key of a visual write the provider in front of the type: an author who copies it names no type.
+    if (type.startsWith(`type:${provider}/`)) return `a type without "type:${provider}/", which is the key of a visual`;
     types.add(type);
   }
   return undefined;
