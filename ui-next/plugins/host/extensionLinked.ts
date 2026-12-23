@@ -1,72 +1,75 @@
+import type { PluginGraphClient } from '@omniviewdev/runtime/api';
 import type { LinkedRowV2, LinkedV2, OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 
-// What a contributor to a page is linked to: one read of the host for each contributor and subject, over the kinds all its offers and conditions name, and what each offer is shown of it.
+// What a contributor to a page is linked to: one read of the host for each contributor and subject, which asks about each selection its offers and conditions make, and what each is answered. The host decides: nothing here filters or guesses.
 
-/** What the host read for one contributor, or why it has nothing yet. The rows are all the contributor's; each offer is shown those it names (`linkedFor`). */
-export type LinkedAnswer = LinkedV2;
-/** The one read a contributor's offers ask of a page's subject. */
-export type LinkedWant = { readonly contributor: string; readonly kinds: readonly string[]; readonly relationships: readonly string[] | undefined; readonly includeWeak: boolean };
+/** What the host answered one ask: its verdict over every link, and the rows. */
+export type AskRows = { readonly linked: PluginGraphClient.AskAnswer['linked']; readonly rows: readonly LinkedRowV2[]; readonly truncated: boolean };
+/** What the host read for one contributor, by ask, or why it has nothing. */
+export type LinkedAnswer = Exclude<LinkedV2, { readonly state: 'ready' }> | { readonly state: 'ready'; readonly asks: ReadonlyMap<string, AskRows>; readonly coverage: PluginGraphClient.ContributionAnswer['coverage'] };
+/** The one read a contributor asks of a page's subject, for the load of the contributor that asks it. */
+export type LinkedWant = { readonly contributor: string; readonly load: string; readonly asks: readonly PluginGraphClient.LinkedAsk[] };
 /** What one offer bound to a point of the page reads: what it declares, and what its binding's condition asks. */
-export type LinkedUse = { readonly contributor: string; readonly linked: OfferLinkedV2 | undefined; readonly when: ReadonlyArray<{ readonly linked?: string | undefined; readonly field?: string | undefined; readonly equals?: unknown }> | undefined };
+export type LinkedUse = {
+  readonly contributor: string; readonly load: string; readonly linked: OfferLinkedV2 | undefined;
+  readonly when: ReadonlyArray<{ readonly linked?: string | undefined; readonly field?: string | undefined; readonly equals?: unknown }> | undefined;
+};
 
-const LOADING: LinkedAnswer = Object.freeze({ state: 'loading' });
+const LOADING: LinkedV2 = Object.freeze({ state: 'loading' });
 
-/** One read for each contributor that reads links, with the union of what its offers name. A condition names no relationship, so its contributor's read follows them all. */
+/** Which ask a selection is: the same for every offer and condition that selects the same. */
+export const askId = (kinds: readonly string[], relationships: readonly string[] | undefined, weak: boolean): string =>
+  JSON.stringify([[...kinds].sort(), relationships ? [...relationships].sort() : null, weak]);
+
+function askOf(kinds: readonly string[], relationships: readonly string[] | undefined, weak: boolean): PluginGraphClient.LinkedAsk {
+  return { id: askId(kinds, relationships, weak), kinds: [...kinds].sort(), ...(relationships ? { relationships: [...relationships].sort() } : {}), ...(weak ? { weak } : {}) };
+}
+
+/** One read for each contributor that reads links, with an ask for each selection. A condition names no relationship, and takes the probable links when its offer does. */
 export function wantsOf(uses: readonly LinkedUse[]): LinkedWant[] {
-  const wants = new Map<string, { kinds: Set<string>; relationships: Set<string> | undefined; includeWeak: boolean }>();
-  for (const { contributor, linked, when } of uses) {
-    const conditions = when?.flatMap(test => (test.linked === undefined ? [] : [test.linked])) ?? [];
-    if (!linked && !conditions.length) {
+  const wants = new Map<string, { load: string; asks: Map<string, PluginGraphClient.LinkedAsk> }>();
+  for (const { contributor, load, linked, when } of uses) {
+    const weak = linked?.includeWeak === true;
+    const asks = [
+      ...(linked ? [askOf(linked.kinds, linked.relationships, weak)] : []),
+      ...(when?.flatMap(test => (test.linked === undefined ? [] : [askOf([test.linked], undefined, weak)])) ?? []),
+    ];
+    if (!asks.length) {
       continue;
     }
 
     let want = wants.get(contributor);
     if (!want) {
-      wants.set(contributor, want = { kinds: new Set(), relationships: new Set(), includeWeak: false });
+      wants.set(contributor, want = { load, asks: new Map() });
     }
 
-    for (const kind of [...linked?.kinds ?? [], ...conditions]) {
-      want.kinds.add(kind);
-    }
-
-    want.includeWeak ||= linked?.includeWeak === true;
-    if (conditions.length || !linked?.relationships) {
-      want.relationships = undefined;
-    }
-
-    for (const relationship of linked?.relationships ?? []) {
-      want.relationships?.add(relationship);
+    for (const ask of asks) {
+      want.asks.set(ask.id, ask);
     }
   }
 
-  return [...wants].sort(([a], [b]) => (a < b ? -1 : 1)).map(([contributor, { kinds, relationships, includeWeak }]) => ({
-    contributor, kinds: [...kinds].sort(), relationships: relationships && [...relationships].sort(), includeWeak,
-  }));
+  return [...wants].sort(([a], [b]) => (a < b ? -1 : 1)).map(([contributor, { load, asks }]) => ({ contributor, load, asks: [...asks.values()] }));
 }
 
-const weak = (row: LinkedRowV2): boolean => row.via?.strength === 'weak';
-
-/** What an offer is shown of its contributor's read: the rows of its kinds and relationships, and the links of weak keys only when it asks for them. */
+/** What an offer is shown of its contributor's read: the answer to its own ask. */
 export function linkedFor(answer: LinkedAnswer | undefined, offer: OfferLinkedV2): LinkedV2 {
   if (answer?.state !== 'ready') {
     return answer ?? LOADING;
   }
 
-  return Object.freeze({
-    ...answer,
-    rows: Object.freeze(answer.rows.filter(row => offer.kinds.includes(row.type) && (offer.relationships?.includes(row.relationship) ?? true) && (offer.includeWeak === true || !weak(row)))),
-  });
+  const ask = answer.asks.get(askId(offer.kinds, offer.relationships, offer.includeWeak === true));
+  return ask ? Object.freeze({ state: 'ready', rows: ask.rows, coverage: answer.coverage, truncated: ask.truncated }) : LOADING;
 }
 
 /**
- * Whether a subject is linked to a kind of a contributor, as a condition asks. It holds with a link of the kind, and while the index that kind comes from is not listed, since what is not known is not absent; so does a read that failed. Before the first answer, and in a window that
- * reads no links, nothing is said.
+ * Whether a subject is linked to a kind of a contributor, as a condition asks. It holds unless the host says there is no such link: what is not known is not absent, and neither is what a read that failed, or one of a subject nothing is recorded of, did not say. Before the
+ * first answer, and in a window that reads no links, nothing is said.
  */
-export function holdsLink(answer: LinkedAnswer | undefined, contributor: string, kind: string, includeWeak: boolean): boolean {
+export function holdsLink(answer: LinkedAnswer | undefined, kind: string, weak: boolean): boolean {
   if (answer?.state !== 'ready') {
-    return answer?.state === 'failed';
+    return answer?.state === 'failed' || answer?.state === 'not-recorded';
   }
 
-  return answer.rows.some(row => row.type === kind && (includeWeak || !weak(row))) ||
-    (answer.coverage.indexing?.some(index => index.plugin === contributor && index.type === kind && index.state !== 'indexed') ?? false);
+  const ask = answer.asks.get(askId([kind], undefined, weak));
+  return ask !== undefined && ask.linked !== 'no';
 }

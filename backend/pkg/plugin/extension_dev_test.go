@@ -800,3 +800,17 @@ func TestADisabledDevLinkKeepsNoWatcher(t *testing.T) {
 	require.Nil(t, off.snapshot, "it has no snapshot, and a watcher is started for an install that has one")
 	require.Zero(t, link.clock.running(), "so nothing watches it")
 }
+
+func TestADevLinkOfAProjectOnExtensionsV1IsToldToRebuild(t *testing.T) {
+	stub := newViteStub(t)
+	stub.serve(t, true, "page-1", map[string]string{"extensions.v1.json": `{"schemaVersion":1}`})
+	link := newDevLinkManager(t, stub)
+	_, err := link.pm.InstallDevPluginFromPath(link.source)
+	require.NoError(t, err)
+
+	row := listedPlugin(t, link.pm, "flux")
+
+	require.NotNil(t, row.Extension)
+	require.Empty(t, row.Extension.Manifest)
+	require.Equal(t, "Built on extensions v1. Rebuild it for v2.", row.Extension.Error)
+}

@@ -387,6 +387,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3612068844: 'PluginManager.SetRailEntryHidden',
   3618704113: '_resource_observedresourcesearch.ResolveObservedResource',
   3624690437: '_networker_servicewrapper.HasPlugin',
+  3626104169: '_resource_plugingraphservice.Contribution',
   3626239967: '_exec_servicewrapper.WriteTerminal',
   3633305442: 'DataClient.CompareAndSwap',
   3636860082: '_exec_servicewrapper.CheckResourceShell',

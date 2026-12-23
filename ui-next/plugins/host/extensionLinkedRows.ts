@@ -1,14 +1,16 @@
-import type { GraphEdge, GraphLinked, GraphNode } from '@omniviewdev/runtime/models';
+import type { PluginGraphClient } from '@omniviewdev/runtime/api';
+import type { GraphEdge, GraphNode } from '@omniviewdev/runtime/models';
 import type { LinkedRowV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { LinkedAnswer } from './extensionLinked';
 
 // The rows a linked read is shown as. Only the reads make them, so they come with the reads and not with the entry of the window.
 
 const NO_ROWS: readonly LinkedRowV2[] = Object.freeze([]);
+const NOT_RECORDED: LinkedAnswer = Object.freeze({ state: 'not-recorded' });
 
 function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, connection: string) => string): LinkedRowV2 | undefined {
   const { pluginID, route, reference, handle } = node.resource;
-  if (!handle) {
+  if (!handle || !reference) {
     return undefined;
   }
 
@@ -28,12 +30,18 @@ function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, conne
   });
 }
 
-/** The rows of a linked read of one subject, as a contributor is shown them: each by its handle, with no address. */
-export function linkedAnswerOf(result: GraphLinked, labelOf: (plugin: string, connection: string) => string): LinkedAnswer {
-  const root = result.roots[0];
-  const rows = root?.nodes.flatMap((node, i) => rowOf(node, root.edges[i], labelOf) ?? []) ?? [];
+/** The answers of a linked read of one subject, as a contributor is shown them: each row by its handle, with no address. */
+export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, labelOf: (plugin: string, connection: string) => string): LinkedAnswer {
+  if (result.unrecorded) {
+    return NOT_RECORDED;
+  }
+
   return Object.freeze({
-    state: 'ready', rows: rows.length ? Object.freeze(rows) : NO_ROWS, coverage: result.coverage,
-    truncated: result.truncation.truncated || (root !== undefined && root.count.n > root.nodes.length),
+    state: 'ready',
+    coverage: result.coverage,
+    asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated }) => {
+      const rows = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf) ?? []);
+      return [id, Object.freeze({ linked, truncated, rows: rows.length ? Object.freeze(rows) : NO_ROWS })] as const;
+    })),
   });
 }

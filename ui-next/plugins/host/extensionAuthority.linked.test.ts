@@ -1,7 +1,7 @@
 import type { ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import type { LinkedAnswer } from './extensionLinked';
+import { askId, type LinkedAnswer, type LinkedWant } from './extensionLinked';
 
 const point = 'owner/tabs';
 const tabs = {
@@ -18,9 +18,10 @@ function source(id: string, points: readonly ExtensionPoint[], offers: readonly 
 const owner = source('owner', [tabs], [], []);
 const peer = source('peer', [], [related, plain], [{ offer: 'related', target: point, when: [{ linked: 'volumes' }] }, { offer: 'plain', target: point }]);
 const visit = {};
-const ready = (rows: ReadonlyArray<{ readonly type: string }>): LinkedAnswer => ({
-  state: 'ready', truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
-  rows: rows.map(({ type }) => ({ type, relationship: 'uses', sense: 'outgoing', plugin: 'peer', connectionLabel: 'north', name: 'a', displayName: 'a', handle: 'h', interval: { from: '', to: '' } })),
+/** What the host answered: the kinds the subject is linked to, and no rows but those asked about. */
+const ready = (kinds: readonly string[]): LinkedAnswer => ({
+  state: 'ready', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+  asks: new Map(['groups', 'volumes'].map(kind => [askId([kind], undefined, false), { linked: kinds.includes(kind) ? 'yes' as const : 'no' as const, truncated: false, rows: [] }])),
 });
 
 async function placed() {
@@ -30,34 +31,61 @@ async function placed() {
     point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'west', visit, scopeKey: 'first', context: { kind: 'item' },
   })!;
   const offers = () => authority.eligible(placement).map(binding => binding.offer);
-  return { authority, placement, offers };
+  const [{ load }] = authority.linkedWants(visit) as [LinkedWant];
+  const read = (answer: LinkedAnswer) => {
+    authority.setLinked(visit, 'peer', load, answer);
+  };
+
+  return { authority, placement, offers, read, load };
 }
 
 describe('offers that read links', () => {
-  it('wants one read of the kinds the contributor names, for the visit that is placed', async () => {
-    const { authority } = await placed();
-    expect(authority.linkedWants(visit)).toStrictEqual([{ contributor: 'peer', kinds: ['groups', 'volumes'], relationships: undefined, includeWeak: false }]);
+  it('wants one read of the contributor, with an ask for what the offer names and one for its condition, for the visit that is placed', async () => {
+    const { authority, load } = await placed();
+    expect(authority.linkedWants(visit)).toStrictEqual([{ contributor: 'peer', load, asks: [
+      { id: askId(['groups'], undefined, false), kinds: ['groups'] },
+      { id: askId(['volumes'], undefined, false), kinds: ['volumes'] },
+    ] }]);
     expect(authority.linkedWants({})).toEqual([]);
   });
 
   it('holds a condition on a link only once the read says the subject has one', async () => {
-    const { authority, offers } = await placed();
+    const { offers, read } = await placed();
     expect(offers()).toEqual(['peer/plain']);
-    authority.setLinked(visit, 'peer', ready([{ type: 'volumes' }]));
+    read(ready(['volumes']));
     expect(offers()).toEqual(['peer/plain', 'peer/related']);
-    authority.setLinked(visit, 'peer', ready([{ type: 'groups' }]));
+    read(ready(['groups']));
     expect(offers(), 'the link of the condition is gone').toEqual(['peer/plain']);
   });
 
   it('retires a shown offer whose link is gone, and keeps one whose rows alone changed', async () => {
-    const { authority, placement } = await placed();
-    authority.setLinked(visit, 'peer', ready([{ type: 'volumes' }]));
+    const { authority, placement, read } = await placed();
+    read(ready(['volumes']));
     const binding = authority.eligible(placement).find(one => one.offer === 'peer/related')!;
     const demand = authority.beginDemand(placement, binding)!;
     expect(authority.linkedOf(demand)).toMatchObject({ state: 'ready' });
-    authority.setLinked(visit, 'peer', ready([{ type: 'volumes' }, { type: 'groups' }]));
+    read(ready(['volumes', 'groups']));
     expect(demand.signal.aborted).toBe(false);
-    authority.setLinked(visit, 'peer', ready([]));
+    read(ready([]));
     expect(demand.signal.aborted).toBe(true);
+  });
+
+  it('takes no answer of one load of a contributor for another, and withdraws what was read of a subject that is gone', async () => {
+    const { authority, offers, load } = await placed();
+    authority.setLinked(visit, 'peer', 'replaced', ready(['volumes']));
+    expect(offers(), 'a late reply of a load that was replaced').toEqual(['peer/plain']);
+    authority.setLinked(visit, 'peer', load, ready(['volumes']));
+    expect(offers()).toEqual(['peer/plain', 'peer/related']);
+    authority.clearLinked(visit);
+    expect(offers()).toEqual(['peer/plain']);
+  });
+
+  it('gives a point of another plugin that reads no links no offer that does', async () => {
+    const menu = { ...tabs, id: 'menu', kind: 'view', placement: 'sidebar', label: 'Menu' } as unknown as ExtensionPoint;
+    const external = source('peer', [], [related], [{ offer: 'related', target: 'owner/menu' }]);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([source('owner', [menu], [], []), external]);
+    const placement = authority.setPlacement({}, { point: 'owner/menu', owner: 'owner', placement: 'sidebar', ready: true, visible: true, subject: 'owner', connection: 'west', visit: {}, scopeKey: 'first', context: { kind: 'item' } });
+    expect(placement === null || placement === undefined ? [] : authority.eligible(placement)).toEqual([]);
   });
 });

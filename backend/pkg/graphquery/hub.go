@@ -602,6 +602,10 @@ func (c *call) noRecording() error {
 	if c.principal.Kind() == invocation.KindPlugin && c.target.Route.Connection == "" && len(c.extra) == 1 {
 		return NotRecorded(c.extra[0].Connection)
 	}
+	if c.contributes() && c.anchor != nil {
+		// The links of a subject that no history holds are made from the keys that the index holds of it.
+		return noRecordError{words: NotRecorded(c.target.Route.Connection)}
+	}
 	if c.anchor != nil || c.target.Route.Connection == "" {
 		return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request."))
 	}

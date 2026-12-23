@@ -1,6 +1,6 @@
 import { parseAppError } from '@omniviewdev/runtime';
-import { useGraphBinding, type Cancellable } from '@omniviewdev/runtime/api';
-import type { GraphLinked, GraphLinkedRequest, GraphTarget } from '@omniviewdev/runtime/models';
+import { useGraphBinding, type Cancellable, type PluginGraphClient } from '@omniviewdev/runtime/api';
+import type { GraphTarget } from '@omniviewdev/runtime/models';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { LinkedAnswer, LinkedWant } from './extensionLinked';
@@ -16,12 +16,12 @@ export type LinkedSource = {
   readonly port: () => Promise<Pick<RelationshipsPort, 'binding'>>;
   /** The person's choice of whether the probable links are listed too. */
   readonly weakLinks: RelationshipsPort['weakLinks'];
-  /** The host's read for one contributor (`PluginGraphService.Linked` with the subject). */
-  readonly read: (contributor: string, subject: GraphTarget, request: Pick<GraphLinkedRequest, 'types' | 'relationships' | 'links'>) => Cancellable<GraphLinked>;
+  /** The host's read for one contributor (`PluginGraphService.Contribution`). */
+  readonly read: (contributor: string, subject: GraphTarget, request: PluginGraphClient.ContributionRequest) => Cancellable<PluginGraphClient.ContributionAnswer>;
   readonly labelOf: (plugin: string, connection: string) => string;
 };
 
-type Read = { readonly of: unknown; readonly ask: string; readonly call: Cancellable<GraphLinked> };
+type Read = { readonly of: unknown; readonly ask: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer> };
 
 const NONE = '[]';
 const idle = () => () => undefined;
@@ -70,8 +70,8 @@ export function useLinkedContributions(
       }
     }, () => {
       if (active) {
-        for (const { contributor } of authority.linkedWants(visit)) {
-          authority.setLinked(visit, contributor, FAILED);
+        for (const { contributor, load } of authority.linkedWants(visit)) {
+          authority.setLinked(visit, contributor, load, FAILED);
         }
       }
     });
@@ -95,6 +95,10 @@ export function useLinkedContributions(
       }
 
       kept.clear();
+      // A subject that is gone, or that the page can no longer read, has no links: what was read of it is withdrawn.
+      if (visit) {
+        authority?.clearLinked(visit);
+      }
     };
   }, [authority, visit, held]);
 
@@ -103,10 +107,14 @@ export function useLinkedContributions(
       return;
     }
 
-    for (const { contributor, kinds, relationships, includeWeak } of JSON.parse(wanted) as LinkedWant[]) {
-      const request = { types: kinds, ...(relationships ? { relationships } : {}), links: weak && includeWeak ? 'all' as const : 'strong' as const };
+    // A read belongs to one load of its contributor: a load that is gone takes its demand with it, and a late reply of it is dropped.
+    const asked = new Set<string>();
+    for (const { contributor, load, asks } of JSON.parse(wanted) as LinkedWant[]) {
+      const key = `${contributor}@${load}`;
+      const request = { asks, links: weak && asks.some(one => one.weak) ? 'all' as const : 'strong' as const };
       const ask = JSON.stringify(request);
-      const before = reads.current.get(contributor);
+      asked.add(key);
+      const before = reads.current.get(key);
       if (before && before.of === data && before.ask === ask) {
         continue;
       }
@@ -115,16 +123,23 @@ export function useLinkedContributions(
       const { read, labelOf } = latest.current!;
       const call = read(contributor, binding.request.target, request);
       const current: Read = { of: data, ask, call };
-      reads.current.set(contributor, current);
+      reads.current.set(key, current);
       Promise.resolve(call).then((result) => {
-        if (reads.current.get(contributor) === current) {
-          authority.setLinked(visit, contributor, linkedAnswerOf(result, labelOf));
+        if (reads.current.get(key) === current) {
+          authority.setLinked(visit, contributor, load, linkedAnswerOf(result, labelOf));
         }
       }, (error: unknown) => {
-        if (reads.current.get(contributor) === current) {
-          authority.setLinked(visit, contributor, answerOfFailure(error));
+        if (reads.current.get(key) === current) {
+          authority.setLinked(visit, contributor, load, answerOfFailure(error));
         }
       });
+    }
+
+    for (const [key, { call }] of reads.current) {
+      if (!asked.has(key)) {
+        call.cancel();
+        reads.current.delete(key);
+      }
     }
   }, [authority, visit, binding, answered, data, wanted, weak]);
 }

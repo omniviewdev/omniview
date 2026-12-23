@@ -54,6 +54,7 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 		}
 	}
 	answer, err := c.linkedOf(ctx, &batch, &asked, &out)
+	answer.unfollowed = c.contributes() && c.link == nil
 	if err != nil || c.link == nil {
 		return answer, err
 	}
@@ -131,6 +132,7 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	}
 	// A partial list from a narrowed population cannot certify a total or a cut, even if
 	// every resource that happened to fit was admitted. Rebuild both from visible nodes only.
+	batch.settled = out.Settled
 	if narrow {
 		out.Settled, out.Truncation = "", graphhistory.Cut()
 	}
@@ -264,6 +266,8 @@ type linkedBatch struct {
 	unpinned  []unpinnedRoot
 	// listed holds, for each root that was asked of the history by its place there, the holders it listed the root with, by value, for a read that follows links.
 	listed []map[matchKey][]graphhistory.Ref
+	// settled is the instant the history read the roots at, which an answer can withhold from its caller and the hub still compares against.
+	settled graphhistory.Instant
 }
 
 type unpinnedRoot struct {
@@ -518,7 +522,7 @@ func (c *call) linkedOf(ctx context.Context, batch *linkedBatch, asked *graphhis
 			page.Coverage.Unobserved = append(page.Coverage.Unobserved, pop)
 		}
 	}
-	return Linked{Page: page, Roots: batch.answers}, nil
+	return Linked{Page: page, Roots: batch.answers, unfollowed: false}, nil
 }
 
 // linkedRootOf names the resources of the list of one root, and the edge of each.

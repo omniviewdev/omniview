@@ -511,7 +511,7 @@ export type LinkedRowV2 = {
 
 // @public
 export type LinkedV2 = {
-    readonly state: 'unavailable' | 'loading' | 'failed';
+    readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded';
 } | {
     readonly state: 'ready';
     readonly rows: readonly LinkedRowV2[];

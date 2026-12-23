@@ -608,3 +608,24 @@ func TestUnpackPluginArchiveChecksTheVerifiedDigest(t *testing.T) {
 	require.ErrorContains(t, err, "does not match the reviewed package")
 	require.NoError(t, unpackPluginArchive(archive, t.TempDir(), "", nil), "an archive that was not downloaded has no digest to check")
 }
+
+// A package that ships only the manifest of extensions v1 offers nothing to this host: that is said of it, and its page is what it was.
+func TestAPackageBuiltOnExtensionsV1IsToldToRebuild(t *testing.T) {
+	pm := newTestManager(t)
+	for id, entries := range map[string][]tarEntry{"paged": {{name: "assets/entry.js", mode: 0644, body: "page"}}, "route-less": nil} {
+		all := append([]tarEntry{
+			{name: "plugin.yaml", mode: 0644, body: strings.Replace(uiOnlyYaml, "id: flux", "id: "+id, 1)},
+			{name: "assets/extensions.v1.json", mode: 0644, body: `{"schemaVersion":1}`},
+		}, entries...)
+		_, err := pm.InstallPluginFromPath(writeTestTarball(t, all))
+		require.NoError(t, err)
+
+		row := listedPlugin(t, pm, id)
+		require.NotNil(t, row.HasPage, id)
+		require.Equal(t, id == "paged", *row.HasPage, id)
+		require.NotNil(t, row.Extension, id)
+		require.NotEmpty(t, row.Extension.Generation, id)
+		require.Empty(t, row.Extension.Manifest, id)
+		require.Equal(t, "Built on extensions v1. Rebuild it for v2.", row.Extension.Error, id)
+	}
+}

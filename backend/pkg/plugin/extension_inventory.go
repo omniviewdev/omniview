@@ -21,7 +21,10 @@ import (
 )
 
 const (
-	extensionManifestFile  = "extensions.v2.json"
+	extensionManifestFile = "extensions.v2.json"
+	// retiredManifestFile is the manifest of extensions v1, which this host does not read: a package that ships it and no other is told to rebuild.
+	retiredManifestFile    = "extensions.v1.json"
+	retiredExtensionsError = "Built on extensions v1. Rebuild it for v2."
 	extensionFeaturesFile  = "extensions.js"
 	extensionViewsFile     = "views.js"
 	extensionPageEntry     = "entry.js"
@@ -228,12 +231,20 @@ func (pm *pluginManager) addExtensionManifest(info *plugintypes.PluginInfo, s *e
 		return
 	}
 	defer assets.Close()
+	retired := false
 	if _, err = assets.Lstat(extensionManifestFile); errors.Is(err, fs.ErrNotExist) {
-		return
+		if _, err = assets.Lstat(retiredManifestFile); err != nil {
+			return
+		}
+		retired = true
 	}
 	entry, entryErr := assets.Lstat(extensionPageEntry)
 	info.HasPage = new(entryErr == nil && entry.Mode().IsRegular())
 	if s == nil {
+		return
+	}
+	if retired {
+		info.Extension = &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: retiredExtensionsError}
 		return
 	}
 	data, err := readRegularFile(assets, extensionManifestFile, extensionManifestLimit)
@@ -262,6 +273,9 @@ func addDevExtension(info *plugintypes.PluginInfo, s *extensionInstall) {
 	data, err := s.snapshot.asset(extensionManifestFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		info.Extension = &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
+		if _, retiredErr := s.snapshot.asset(retiredManifestFile); !errors.Is(retiredErr, fs.ErrNotExist) {
+			info.Extension.Error = retiredExtensionsError
+		}
 		return
 	}
 	info.Extension = s.extensionSource(data, err)

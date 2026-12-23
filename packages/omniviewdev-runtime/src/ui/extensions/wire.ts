@@ -504,8 +504,40 @@ function manifest(value: unknown, installedId: string): asserts value is Manifes
 }
 
 /** Byte readers must cap the artifact at 256 KiB before decoding with fatal UTF-8. This entry never evaluates plugin code. */
+// What the offers of one plugin read links of goes to the host as one read for a page, which the host holds to these bounds (`MaxAsks`, `MaxCountTypes`): a plugin over them is refused when it loads, and not when a page asks.
+const MAX_LINKED_KINDS = 64;
+const MAX_LINKED_ASKS = 32;
+
+function linkedBounds({ offers, bindings }: Manifest): void {
+  const kinds = new Set<string>();
+  const asks = new Set<string>();
+  const ask = (named: readonly string[], relationships: readonly string[] | undefined, weak: boolean): void => {
+    for (const kind of named) {
+      // The host's own types are named under its own name, and no plugin reads links of them.
+      if (kind.startsWith('omniview/')) fail(`linked kind "${kind}"`, 'a type of the plugin');
+      kinds.add(kind);
+    }
+
+    asks.add(JSON.stringify([[...named].sort(), relationships ? [...relationships].sort() : null, weak]));
+  };
+
+  for (const offer of offers) {
+    const linked = offer.kind === 'view' || offer.kind === 'section' ? offer.linked : undefined;
+    if (linked) ask(linked.kinds, linked.relationships, linked.includeWeak === true);
+    for (const binding of bindings.filter(one => one.offer === offer.id)) {
+      for (const test of binding.when ?? []) {
+        if (test.linked !== undefined) ask([test.linked], undefined, linked?.includeWeak === true);
+      }
+    }
+  }
+
+  if (kinds.size > MAX_LINKED_KINDS) fail('linked', `at most ${MAX_LINKED_KINDS} types over all offers and conditions`);
+  if (asks.size > MAX_LINKED_ASKS) fail('linked', `at most ${MAX_LINKED_ASKS} selections over all offers and conditions`);
+}
+
 export function decodeExtensionManifest(installedId: string, json: string): Manifest {
   const result = parseManifestJson(json);
   manifest(result, installedId);
+  linkedBounds(result);
   return result;
 }

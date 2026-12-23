@@ -190,7 +190,7 @@ func (c *call) completeLinked(ctx context.Context, request *LinkedRequest, asked
 	// The keys are read before the changes are, so that a root that changed by the time its keys were read is seen to have.
 	var changes []rootChange
 	if atNow {
-		if changes, err = c.changedSince(ctx, request, asked, batch, earlierSnapshot(asked.At, graphhistory.Instant(answer.Settled))); err != nil {
+		if changes, err = c.changedSince(ctx, request, asked, batch, earlierSnapshot(asked.At, batch.settled)); err != nil {
 			return err
 		}
 	}

@@ -637,3 +637,24 @@ describe('the cases of host bindings that both languages decide alike', () => {
     }
   });
 });
+
+describe('what the offers of a manifest read links of, together', () => {
+  const reading = (id: string, kinds: readonly string[], relationships?: readonly string[]) => ({ ...inspect, id, linked: { kinds, ...(relationships ? { relationships } : {}) } });
+  const bound = (offers: ReadonlyArray<{ readonly id: string }>) => ({ points: [tab], offers, bindings: offers.map(one => ({ offer: one.id, target: `owner/${tab.id}` })) });
+  const many = (offers: number, each: number) => Array.from({ length: offers }, (_, i) => reading(`o${i}`, Array.from({ length: each }, (_, k) => `k${i}-${k}`)));
+
+  it('is refused at load over 64 kinds, so that no offer is lost to the others when the page reads', () => {
+    expect(() => decode(bound(many(4, 16)))).not.toThrow();
+    expect(() => decode(bound(many(5, 13)))).toThrow(/at most 64 types/);
+  });
+
+  it('is refused at load over 32 selections', () => {
+    const selections = (count: number) => Array.from({ length: count }, (_, i) => reading(`o${i}`, ['groups'], [`r${i}`]));
+    expect(() => decode(bound(selections(32)))).not.toThrow();
+    expect(() => decode(bound(selections(33)))).toThrow(/at most 32 selections/);
+  });
+
+  it('names types of the plugin, never of the host', () => {
+    expect(() => decode(bound([reading('a', ['omniview/connection'])]))).toThrow(/a type of the plugin/);
+  });
+});

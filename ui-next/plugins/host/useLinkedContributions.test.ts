@@ -1,11 +1,12 @@
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
+import type { PluginGraphClient } from '@omniviewdev/runtime/api';
 import type { ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
-import type { GraphLinked } from '@omniviewdev/runtime/models';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../graph/testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { createBindingDouble, createPortDouble, link, REQUEST } from './relationships/testing';
+import { askId } from './extensionLinked';
 import { useLinkedContributions, type LinkedSource } from './useLinkedContributions';
 
 // Who reads what a page's subject is linked to: one read of the host for each contributor, over the page's one watch of its neighbourhood.
@@ -31,7 +32,8 @@ function source(id: string, points: readonly ExtensionPoint[], offers: readonly 
   return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0 };
 }
 
-const answer: GraphLinked = { roots: [{ found: true, count: { n: 0, atLeast: false }, nodes: [], edges: [] }], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, truncation: { truncated: false, causes: [] } };
+const answer: PluginGraphClient.ContributionAnswer = { asks: [], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] } };
+const asks = (...selections: ReadonlyArray<readonly [string, boolean?]>) => selections.map(([kind, weak]) => ({ id: askId([kind], undefined, weak === true), kinds: [kind], ...(weak ? { weak } : {}) }));
 const coded = (code: string) => new Error(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'Not this window.', code }));
 
 // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
@@ -43,7 +45,8 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
     source('other', [], [offer('volumes', { kinds: ['volumes'] })]),
   ]);
   const visit = {};
-  authority.setPlacement({}, { point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'north', visit, scopeKey: 'first', context: { kind: 'item' } });
+  const placement = authority.setPlacement({}, { point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'north', visit, scopeKey: 'first', context: { kind: 'item' } })!;
+  placements.set(authority, authority.eligible(placement));
   const binding = createBindingDouble(neighbourhood([node('widgets', 'alpha', 0)]));
   hub.use = binding.use as (binding: unknown) => unknown;
   const asked: Array<readonly [string, unknown, unknown]> = [];
@@ -57,21 +60,24 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
     },
     labelOf: (_plugin, connection) => connection,
   };
-  const view = renderHook(() => {
-    useLinkedContributions(authority, visit, REQUEST, linked);
-  });
+  const view = renderHook((subject: typeof REQUEST | undefined) => {
+    useLinkedContributions(authority, visit, subject, linked);
+  }, { initialProps: REQUEST });
   await act(async () => undefined);
   await act(async () => undefined);
-  return { authority, visit, binding, port, asked, view };
+  return { authority, visit, binding, port, asked, view, placement };
 }
+
+const placements = new WeakMap<ExtensionAuthority, ReturnType<ExtensionAuthority['eligible']>>();
+const bindingOf = (authority: ExtensionAuthority, offer: string) => placements.get(authority)!.find(one => one.offer === offer)!;
 
 describe('the reads of what a subject is linked to', () => {
   it('asks each contributor once, for all its offers, of the subject the page binds', async () => {
     const { asked, port } = await page();
     const subject = { pluginID: 'acme', route: { connection: 'north' }, reference: REQUEST.reference };
     expect(asked).toEqual([
-      ['other', subject, { types: ['volumes'], links: 'strong' }],
-      ['peer', subject, { types: ['certificates', 'groups'], links: 'strong' }],
+      ['other', subject, { asks: asks(['volumes']), links: 'strong' }],
+      ['peer', subject, { asks: asks(['certificates', true], ['groups']), links: 'strong' }],
     ]);
     expect(port.bound).toHaveLength(1);
   });
@@ -102,10 +108,24 @@ describe('the reads of what a subject is linked to', () => {
   it('tells the authority what each read came to', async () => {
     // oxlint-disable-next-line typescript/promise-function-async -- as above
     const { authority, visit } = await page((contributor) => Object.assign(
-      contributor === 'peer' ? Promise.resolve(answer) : Promise.reject<GraphLinked>(coded('FORBIDDEN')),
+      contributor === 'peer' ? Promise.resolve(answer) : Promise.reject<PluginGraphClient.ContributionAnswer>(coded('FORBIDDEN')),
       { cancel: () => undefined },
     ));
-    expect(authority.linkedAnswer(visit, 'peer/groups')).toMatchObject({ state: 'ready' });
-    expect(authority.linkedAnswer(visit, 'other/volumes')).toEqual({ state: 'unavailable' });
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toMatchObject({ state: 'ready' });
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'other/volumes'))).toEqual({ state: 'unavailable' });
+  });
+
+  it('cancels the reads and withdraws what was read when the page loses its subject', async () => {
+    let cancelled = 0;
+    // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+    const { authority, visit, view } = await page(() => Object.assign(Promise.resolve(answer), { cancel: () => {
+      cancelled += 1;
+    } }));
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toMatchObject({ state: 'ready' });
+    await act(async () => {
+      view.rerender(undefined);
+    });
+    expect(cancelled).toBe(2);
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toBeUndefined();
   });
 });

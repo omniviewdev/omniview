@@ -22,6 +22,13 @@ func (c *call) useLive(at Instant, err error) (bool, error) {
 	if !errors.As(err, &none) {
 		return false, err
 	}
+	// A contribution does not walk the subject's connection: nothing of it but the subject is the contributor's to be told.
+	if c.contributes() {
+		if at != "" {
+			return false, none.words
+		}
+		return true, nil
+	}
 	// Live demand belongs to one connection. An allow list covering another connection must
 	// neither grant this connection its scopes nor disappear from what would be a union read.
 	if at != "" || c.recorded || c.hub.live == nil || c.target.Route.Connection == "" || len(c.reach.Connections()) != 1 {
@@ -253,6 +260,9 @@ func (c *call) liveExplain(ctx context.Context, request *ExplainRequest) (Explan
 }
 
 func (c *call) liveLinked(ctx context.Context, query *LinkedRequest) (Linked, error) {
+	if c.contributes() {
+		return c.subjectLinked(ctx, query)
+	}
 	roots := query.Roots
 	if query.Target.Reference != nil {
 		roots = []resourcev2.ResourceReference{*query.Target.Reference}
@@ -423,4 +433,48 @@ func (c *call) liveDependents(ctx context.Context, query *DependentsRequest, dep
 		return Dependents{}, err
 	}
 	return out, nil
+}
+
+// subjectLinked is what a subject that no history holds is linked to of a contributor's resources: the keys that the index holds of the subject, joined with what the contributor reads. The call
+// was admitted to the subject before the history said that it records nothing of it.
+func (c *call) subjectLinked(ctx context.Context, query *LinkedRequest) (Linked, error) {
+	subject := *query.Target.Reference
+	key, err := resourcev2.AddressKey(subject.Address)
+	if err != nil {
+		return Linked{}, notFound()
+	}
+	var observed graphhistory.Coverage
+	var whole graphhistory.Truncation
+	page, err := c.pageOf("", observed, whole, "")
+	if err != nil {
+		return Linked{}, err
+	}
+	answer := Linked{Page: page, Roots: []LinkedRoot{{Found: true, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}}, unfollowed: false}
+	c.anchor = nil
+	c.useReach(access.Reach{})
+	c.beginLinks(ctx, query.Links, query.Relationships)
+	if c.link == nil {
+		answer.unfollowed = true
+		return answer, nil
+	}
+	if err = c.reachLinked(ctx); err != nil {
+		return Linked{}, err
+	}
+	join := c.linkedJoiner("", false)
+	named := Resource{PluginID: c.target.PluginID, Subject: resourcev2.Subject{Route: c.target.Route, Reference: &subject, Part: nil}, AddressKey: key, Handle: ""}
+	read := join.recordedKeys(&named)
+	found, err := join.endsOf(ctx, named, &read, query.Types)
+	if err != nil {
+		return Linked{}, c.words(ctx, err)
+	}
+	root := &answer.Roots[0]
+	// With no key of the subject in the index, nothing says what it is linked to.
+	found.lower = read.read == nil || c.namePending(&answer.Coverage, query.Types)
+	appendEnds(&answer.Truncation, root, &found, nil, cmp.Or(query.PerRoot, DefaultLinkedPerRoot), true)
+	root.Count.AtLeast = root.Count.AtLeast || found.lower
+	if err = c.showEnds(root, 0); err != nil {
+		return Linked{}, err
+	}
+	c.linkCoverage(&answer.Coverage, true, false)
+	return answer, ctx.Err()
 }

@@ -2,11 +2,14 @@ package graphquery
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -107,4 +110,125 @@ func TestOnlyAPersonsOwnWindowFollowsLinksForAContribution(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, got.Roots[0].Nodes, "no key link is followed for it")
+}
+
+// asked is the contributor's read of the asks about a resource of a world, as the person's own window.
+func (w *hubWorld) asked(t *testing.T, contributor, subject string, asks ...LinkedAsk) Contribution {
+	t.Helper()
+	window := invocation.ForWindow(nil, "", nil)
+	r := w.byID(subject)
+	principal, ctx := w.callerFor(OperationLinked, window, r)
+	got, err := w.hub.Contributed(ctx, principal, w.target(r), ContributionRequest{Asks: asks}, WithContribution(invocation.ForPluginUI(contributor, principal).Principal()))
+	require.NoError(t, err)
+	require.Len(t, got.Asks, len(asks))
+	return got
+}
+
+func typesOf(answer AskAnswer) []string {
+	var types []string
+	for i := range answer.Nodes {
+		types = append(types, answer.Nodes[i].Resource.Reference.Address.Type)
+	}
+	return types
+}
+
+func TestEachAskOfAContributionIsAnsweredByItself(t *testing.T) {
+	for _, awsLive := range []bool{false, true} {
+		w, _ := ingressWorld(t, awsLive)
+		w.wholly()
+
+		got := w.asked(t, "aws", ingressWeb,
+			LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}},
+			LinkedAsk{ID: "groups", Kinds: []string{"securitygroups"}},
+			LinkedAsk{ID: "none", Kinds: []string{"listeners"}, Relationships: []string{"nothing-says-this"}},
+		)
+
+		for i, kind := range []string{"certificates", "securitygroups"} {
+			assert.Equal(t, LinkedYes, got.Asks[i].Linked, "live %v %s", awsLive, kind)
+			require.NotEmpty(t, got.Asks[i].Nodes)
+			for _, typ := range typesOf(got.Asks[i]) {
+				assert.Equal(t, kind, typ, "an ask lists its own kinds only")
+			}
+			if !awsLive {
+				assert.False(t, got.Asks[i].Truncated, "all of what matches is listed")
+			}
+			assert.NotEmpty(t, got.Asks[i].Nodes[0].Resource.Handle)
+			assert.Equal(t, 1, got.Asks[i].Edges[0].Source+got.Asks[i].Edges[0].Target, "the ends are the subject and the first of the ask's own list")
+		}
+		assert.Equal(t, LinkedNo, got.Asks[2].Linked, "every index is listed, so an ask with no match is answered no")
+		assert.Empty(t, got.Asks[2].Nodes)
+	}
+}
+
+func TestAContributionIsToldNothingOfTheHostOrOfAnotherPlugin(t *testing.T) {
+	w, _ := ingressWorld(t, false)
+	w.wholly()
+
+	got := w.asked(t, "acme", ingressWeb, LinkedAsk{ID: "theirs", Kinds: []string{"certificates", "omniview/connection", "ingresses"}})
+
+	assert.NotEqual(t, LinkedYes, got.Asks[0].Linked)
+	assert.Empty(t, got.Asks[0].Nodes)
+	assert.NotContains(t, jsonOf(t, got), "omniview/")
+}
+
+func TestASubjectThatIsOnlyLiveIsLinkedToTheContributorsResources(t *testing.T) {
+	w, fixture := ingressWorld(t, true)
+	w.wholly()
+	// A certificate that the fixture links to the ingress, which no history holds.
+	var certificate string
+	for to := range linkedFrom(fixture, ingressWeb) {
+		if strings.Contains(to, "/certificates/") {
+			certificate = to
+		}
+	}
+	require.NotEmpty(t, certificate)
+
+	got := w.asked(t, "kubernetes", certificate, LinkedAsk{ID: "ingresses", Kinds: []string{"ingresses"}})
+
+	assert.False(t, got.Unrecorded)
+	assert.Equal(t, LinkedYes, got.Asks[0].Linked)
+	assert.Equal(t, []string{"ingresses"}, typesOf(got.Asks[0]))
+}
+
+// feedReads records the instants that the changes of populations are read from.
+type feedReads struct {
+	Reader
+	from []graphhistory.Instant
+}
+
+func (f *feedReads) PopulationChanges(ctx context.Context, query graphhistory.PopulationChangesQuery) (graphhistory.ChangesResult, error) {
+	f.from = append(f.from, query.From)
+	return f.Reader.PopulationChanges(ctx, query)
+}
+
+func TestAnAnswerThatWithholdsItsInstantStillComparesAgainstIt(t *testing.T) {
+	// The reach is whole when the read decides to follow links and no longer is when the history answers, as it is for a read that the links widen to members it does not read all of: the
+	// answer then withholds the instant of the snapshot. The point of the change is found by counting, whatever the number of populations.
+	withheld := 0
+	for whole := 1; whole <= 40; whole++ {
+		w, _ := ingressWorld(t, false)
+		reads := &feedReads{Reader: w.hub.reader, from: nil}
+		w.hub.reader = reads
+		calls := 0
+		w.hub.wholePopulation = func(context.Context, string, access.Location) bool { calls++; return calls <= whole }
+
+		got, err := w.contributed(t, "aws", ingressWeb, awsFixtureTypes)
+
+		require.NoError(t, err)
+		if got.Settled != "" || len(got.Roots[0].Nodes) == 0 {
+			continue
+		}
+		withheld++
+		require.NotEmpty(t, reads.from, "whole %d: a root that was replaced since the snapshot is found out by what changed since", whole)
+		assert.NotEmpty(t, reads.from[0])
+	}
+	require.NotZero(t, withheld, "no answer of this world withholds its instant, so the test proves nothing")
+}
+
+func TestAContributorThatCannotFollowLinksIsToldNothingIsKnown(t *testing.T) {
+	w, _ := ingressWorld(t, false)
+	// Without the right to read every member of its populations, a reader follows no link of a recorded resource.
+	got := w.asked(t, "aws", ingressWeb, LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
+
+	assert.Equal(t, LinkedUnknown, got.Asks[0].Linked)
 }

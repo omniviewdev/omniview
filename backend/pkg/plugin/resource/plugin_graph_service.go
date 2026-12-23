@@ -71,11 +71,8 @@ func (s *PluginGraphService) Neighbourhood(ctx context.Context, caller PluginGra
 	return result, err
 }
 
-// Linked is [GraphQueryService.Linked] of resources of one connection of the plugin, or, for a caller that names the [PluginGraphCaller.Subject] it contributes to, of that one resource.
+// Linked is [GraphQueryService.Linked] of resources of one connection of the plugin.
 func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCaller, request graphquery.LinkedRequest) (graphquery.Linked, error) {
-	if caller.Subject != nil {
-		return s.contributed(ctx, caller, request)
-	}
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.Linked{}, err
 	}
@@ -88,27 +85,47 @@ func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCalle
 	return result, err
 }
 
-// contributed is what the resource of a page is linked to, of the plugin that contributes to the page: its own resources alone, each with the handle that opens it and what joined it. The links
-// are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are none.
-func (s *PluginGraphService) contributed(ctx context.Context, caller PluginGraphCaller, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+// Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources alone, each with
+// the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
+// none.
+func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGraphCaller, request graphquery.ContributionRequest) (graphquery.Contribution, error) {
+	var result graphquery.Contribution
+	subject := caller.Subject
+	if subject == nil || subject.Reference == nil {
+		return result, graphquery.Invalid("A contribution reads from the one resource it names as its subject.")
+	}
 	// The subject is of whichever plugin the page is of, so the caller is held to its own name alone.
 	if err := s.admitPage(ctx, caller); err != nil {
-		return graphquery.Linked{}, err
+		return result, err
 	}
 	window, _ := s.queries.policy.AuthenticatedWindow(ctx)
 	if !s.queries.ownsWindow(ctx, window) {
-		return graphquery.Linked{}, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
+		return result, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
 	}
-	if caller.Subject.Reference == nil || request.Target.PluginID != "" || request.Target.Route.Connection != "" || request.Target.Reference != nil || len(request.Roots) != 0 {
-		return graphquery.Linked{}, graphquery.Invalid("A contribution reads from the one resource it names as its subject.")
-	}
-	request.Target = *caller.Subject
 	contributor := invocation.ForPluginUI(caller.Plugin, window).Principal()
-	result, err := s.queries.linked(ctx, request, graphquery.WithContribution(contributor))
-	for i := range result.Roots {
-		withoutEdgeFacts(result.Roots[i].Edges)
+	var admission graphquery.LinkedRequest
+	admission.Target = *subject
+	err := s.queries.readRoots(ctx, &admission, func(ctx context.Context, principal invocation.Principal) error {
+		var readErr error
+		result, readErr = s.queries.hub.Contributed(ctx, principal, *subject, request, graphquery.WithContribution(contributor), graphquery.WithPerson())
+		return readErr
+	})
+	if err != nil {
+		return graphquery.Contribution{}, err
 	}
-	return result, err
+	// The read takes a while, so the subject, its connection and what is recorded of it are admitted again, and the contributor is looked at again, before the answer goes out.
+	var again graphquery.LinkedRequest
+	again.Target = *subject
+	if err = s.queries.readRoots(ctx, &again, func(context.Context, invocation.Principal) error { return nil }); err == nil {
+		err = s.admitPage(ctx, caller)
+	}
+	if err != nil {
+		return graphquery.Contribution{}, err
+	}
+	for i := range result.Asks {
+		withoutEdgeFacts(result.Asks[i].Edges)
+	}
+	return result, nil
 }
 
 // History is [GraphQueryService.History] of a resource of the plugin.

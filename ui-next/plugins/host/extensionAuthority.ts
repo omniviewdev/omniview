@@ -986,7 +986,7 @@ export class ExtensionAuthority {
 
       for (const row of this.#snapshot(lease.token.point).list) {
         const { declaration } = row.binding;
-        uses.push({ contributor: pluginOf(row.binding.offer), linked: linkedOfferOf(declaration), when: row.rule.when });
+        uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), when: row.rule.when });
       }
     }
 
@@ -996,44 +996,32 @@ export class ExtensionAuthority {
   /**
    * Says what the host read of a visit's subject for one contributor. The conditions on links of the placements of that visit are held to it from now on: an offer may come into a point or leave it, and a demand whose offer left is withdrawn.
    */
-  setLinked(visit: Record<string, unknown>, contributor: string, answer: LinkedAnswer): void {
+  setLinked(visit: Record<string, unknown>, contributor: string, load: string, answer: LinkedAnswer): void {
     let held = this.#linked.get(visit);
     if (!held) {
       this.#linked.set(visit, held = new Map());
     }
 
-    if (this.#disposed || held.get(contributor) === answer) {
+    // By load: an answer of a load that was replaced is no answer to the offers of the one that replaced it.
+    const key = `${contributor}@${load}`;
+    if (this.#disposed || held.get(key) === answer) {
       return;
     }
 
-    held.set(contributor, answer);
-    const notify = new Set<() => void>(this.#linkedListeners);
-    for (const lease of [...this.#leases.values()]) {
-      if (lease.outlet.visit !== visit) {
-        continue;
-      }
+    held.set(key, answer);
+    this.#relinked(visit);
+  }
 
-      lease.version++;
-      for (const demand of [...lease.demands.values()]) {
-        if (!demand.token || demand.checking) {
-          this.#cancel(demand);
-        } else {
-          this.#check(demand.token, false);
-        }
-      }
-
-      for (const listener of this.#listeners.get(lease.token.point) ?? []) {
-        notify.add(listener);
-      }
+  /** Withdraws what was read of a visit's subject, when the page has none that it can read. */
+  clearLinked(visit: Record<string, unknown>): void {
+    if (this.#linked.delete(visit) && !this.#disposed) {
+      this.#relinked(visit);
     }
-
-    tell(notify);
-    this.#slotsChanged();
   }
 
   /** What the host read for the contributor of a binding in a visit, or nothing while it has not. */
-  linkedAnswer(visit: Record<string, unknown>, offer: string): LinkedAnswer | undefined {
-    return this.#linked.get(visit)?.get(pluginOf(offer));
+  linkedAnswer(visit: Record<string, unknown>, binding: ExtensionBinding): LinkedAnswer | undefined {
+    return this.#linked.get(visit)?.get(`${pluginOf(binding.offer)}@${binding.contributorGeneration}`);
   }
 
   /** Calls `listener` when what the host read of a visit's links changes. */
@@ -1046,7 +1034,7 @@ export class ExtensionAuthority {
 
   linkedOf(token: ExtensionDemand): LinkedAnswer | undefined {
     const demand = this.#demands.get(token);
-    return demand && this.linkedAnswer(demand.lease.outlet.visit, token.binding.offer);
+    return demand && this.linkedAnswer(demand.lease.outlet.visit, token.binding);
   }
 
   endDemand(token: ExtensionDemand): void {
@@ -1102,15 +1090,39 @@ export class ExtensionAuthority {
     this.#slotWatchers.clear();
   }
 
+  #relinked(visit: Record<string, unknown>): void {
+    const notify = new Set<() => void>(this.#linkedListeners);
+    for (const lease of [...this.#leases.values()]) {
+      if (lease.outlet.visit !== visit) {
+        continue;
+      }
+
+      lease.version++;
+      for (const demand of [...lease.demands.values()]) {
+        if (!demand.token || demand.checking) {
+          this.#cancel(demand);
+        } else {
+          this.#check(demand.token, false);
+        }
+      }
+
+      for (const listener of this.#listeners.get(lease.token.point) ?? []) {
+        notify.add(listener);
+      }
+    }
+
+    tell(notify);
+    this.#slotsChanged();
+  }
+
   /** What a binding's condition asks of its contributor's links, in one placement. */
   #holds(lease: Lease, row: Row): ((kind: string) => boolean) | undefined {
     if (!row.rule.when?.some(test => test.linked !== undefined)) {
       return undefined;
     }
 
-    const contributor = pluginOf(row.binding.offer);
-    const includeWeak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
-    return kind => holdsLink(this.#linked.get(lease.outlet.visit)?.get(contributor), contributor, kind, includeWeak);
+    const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
+    return kind => holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), kind, weak);
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {
@@ -1253,7 +1265,8 @@ export class ExtensionAuthority {
         const peer = byOffer.get(name)!;
         const { info, protocol } = owner.point;
         const { offer, edge } = peer.edge;
-        if (peer.edge.protocol.key !== protocol.key) {
+        // The decoder holds a binding to a point of its own manifest to this; one to a point of another plugin is held to it here.
+        if (peer.edge.protocol.key !== protocol.key || (linkedOfferOf(offer) && !PLACEMENTS[owner.point.info.declaration.placement].linked)) {
           continue;
         }
 

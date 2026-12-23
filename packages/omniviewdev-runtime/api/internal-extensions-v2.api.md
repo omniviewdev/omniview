@@ -38,7 +38,7 @@ type Comparison = {
     readonly field?: never;
 };
 
-// @public
+// @public (undocumented)
 export function decodeExtensionManifest(installedId: string, json: string): ExtensionManifest;
 
 // @public

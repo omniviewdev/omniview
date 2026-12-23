@@ -52,11 +52,22 @@ export function Changes(caller: $models.PluginGraphCaller, request: graphquery$0
 }
 
 /**
+ * Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources alone, each with
+ * the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
+ * none.
+ */
+export function Contribution(caller: $models.PluginGraphCaller, request: graphquery$0.ContributionRequest): $CancellablePromise<graphquery$0.Contribution> {
+    return $Call.ByID(3626104169, caller, request).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
  * Coverage is [GraphQueryService.Coverage] of a connection of the plugin.
  */
 export function Coverage(caller: $models.PluginGraphCaller, request: graphquery$0.CoverageRequest): $CancellablePromise<graphquery$0.CoverageResult> {
     return $Call.ByID(2673466669, caller, request).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -65,7 +76,7 @@ export function Coverage(caller: $models.PluginGraphCaller, request: graphquery$
  */
 export function Dependents(caller: $models.PluginGraphCaller, request: graphquery$0.DependentsRequest): $CancellablePromise<graphquery$0.Dependents> {
     return $Call.ByID(683578067, caller, request).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -83,7 +94,7 @@ export function Diff(caller: $models.PluginGraphCaller, request: graphquery$0.Di
  */
 export function Explain(caller: $models.PluginGraphCaller, request: graphquery$0.ExplainRequest): $CancellablePromise<graphquery$0.Explanation> {
     return $Call.ByID(2714570802, caller, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -92,7 +103,7 @@ export function Explain(caller: $models.PluginGraphCaller, request: graphquery$0
  */
 export function Find(caller: $models.PluginGraphCaller, request: graphquery$0.FindRequest): $CancellablePromise<graphquery$0.Matches> {
     return $Call.ByID(1375653240, caller, request).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
@@ -101,7 +112,7 @@ export function Find(caller: $models.PluginGraphCaller, request: graphquery$0.Fi
  */
 export function History(caller: $models.PluginGraphCaller, request: graphquery$0.HistoryRequest): $CancellablePromise<graphquery$0.HistoryResult> {
     return $Call.ByID(2596658405, caller, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -110,16 +121,16 @@ export function History(caller: $models.PluginGraphCaller, request: graphquery$0
  */
 export function Info(caller: $models.PluginGraphCaller, request: graphquery$0.InfoRequest): $CancellablePromise<$models.GraphQueryInfo> {
     return $Call.ByID(4087723359, caller, request).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
 /**
- * Linked is [GraphQueryService.Linked] of resources of one connection of the plugin, or, for a caller that names the [PluginGraphCaller.Subject] it contributes to, of that one resource.
+ * Linked is [GraphQueryService.Linked] of resources of one connection of the plugin.
  */
 export function Linked(caller: $models.PluginGraphCaller, request: graphquery$0.LinkedRequest): $CancellablePromise<graphquery$0.Linked> {
     return $Call.ByID(3152174622, caller, request).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
@@ -128,7 +139,7 @@ export function Linked(caller: $models.PluginGraphCaller, request: graphquery$0.
  */
 export function Neighbourhood(caller: $models.PluginGraphCaller, request: graphquery$0.NeighbourhoodRequest): $CancellablePromise<graphquery$0.Neighbourhood> {
     return $Call.ByID(2084470428, caller, request).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -137,7 +148,7 @@ export function Neighbourhood(caller: $models.PluginGraphCaller, request: graphq
  */
 export function Path(caller: $models.PluginGraphCaller, request: graphquery$0.PathRequest): $CancellablePromise<graphquery$0.Path> {
     return $Call.ByID(2536442476, caller, request).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
@@ -145,12 +156,13 @@ export function Path(caller: $models.PluginGraphCaller, request: graphquery$0.Pa
 const $$createType0 = graphquery$0.ActionRunsResult.createFrom;
 const $$createType1 = graphquery$0.CatalogResult.createFrom;
 const $$createType2 = graphquery$0.Changes.createFrom;
-const $$createType3 = graphquery$0.CoverageResult.createFrom;
-const $$createType4 = graphquery$0.Dependents.createFrom;
-const $$createType5 = graphquery$0.Explanation.createFrom;
-const $$createType6 = graphquery$0.Matches.createFrom;
-const $$createType7 = graphquery$0.HistoryResult.createFrom;
-const $$createType8 = $models.GraphQueryInfo.createFrom;
-const $$createType9 = graphquery$0.Linked.createFrom;
-const $$createType10 = graphquery$0.Neighbourhood.createFrom;
-const $$createType11 = graphquery$0.Path.createFrom;
+const $$createType3 = graphquery$0.Contribution.createFrom;
+const $$createType4 = graphquery$0.CoverageResult.createFrom;
+const $$createType5 = graphquery$0.Dependents.createFrom;
+const $$createType6 = graphquery$0.Explanation.createFrom;
+const $$createType7 = graphquery$0.Matches.createFrom;
+const $$createType8 = graphquery$0.HistoryResult.createFrom;
+const $$createType9 = $models.GraphQueryInfo.createFrom;
+const $$createType10 = graphquery$0.Linked.createFrom;
+const $$createType11 = graphquery$0.Neighbourhood.createFrom;
+const $$createType12 = graphquery$0.Path.createFrom;

@@ -303,8 +303,12 @@ func (c *call) reachLinked(ctx context.Context) error {
 		for i < len(states) && states[i].Plugin == key.Plugin && states[i].Connection == key.Connection {
 			i++
 		}
-		// The keys of the subject of a contribution are read though its connection is no part of what the contributor reads: they are what its links are made from.
-		if !c.tells(key) && (c.anchored == nil || key != c.anchored.Key) {
+		// The keys of the subject of a contribution are read though its connection is no part of what the contributor reads: they are what its links are made from, and nothing else of the
+		// connection is reached.
+		if !c.tells(key) {
+			if key == (access.Key{Plugin: c.target.PluginID, Connection: c.target.Route.Connection}) {
+				l.indexed[key] = states[first:i]
+			}
 			continue
 		}
 		l.indexed[key] = states[first:i]
@@ -323,6 +327,9 @@ func (c *call) reachLinked(ctx context.Context) error {
 	var keep func(access.Location) bool
 	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind || l.historyCaps {
 		keep = c.wholeReader(ctx)
+	}
+	if c.contributes() {
+		l.walk.Within(c.contributor)
 	}
 	reach, err := l.walk.Extend(ctx, request, c.reach, added, c.hub.gate.Enabled, l.hasLive, keep)
 	if err != nil {
