@@ -69,6 +69,8 @@ type Judgement struct {
 	// Fixes are what the action fixes of a check that fires would call. Their params hold what the subject holds,
 	// unredacted: a caller refuses what is withheld in them before it keeps or shows one.
 	Fixes []eval.FixCall
+	// Clocked says the check reads the clock: what it says of an object that did not change can change.
+	Clocked bool
 	// Sensitive says the type of the subject may hold secrets: no fix of it is bound.
 	Sensitive bool
 	// CheckVersion and Params are the version of the check and the values of its params that judged.

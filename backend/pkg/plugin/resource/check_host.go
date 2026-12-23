@@ -49,6 +49,7 @@ type CheckHost struct {
 	log         logging.Logger
 	clock       checks.Clock
 	wake        func(pluginID, connection string)
+	fixes       CheckFixes
 	// covered is told that what some connection covers changed. It may be nil.
 	covered func()
 
@@ -97,7 +98,29 @@ type CheckHostOptions struct {
 	Sinks []checks.FindingSink
 	// Signals is what the checks that bind a signal read.
 	Signals CheckSignals
+	// Fixes is told what bears on the runs of fixes. It may be nil.
+	Fixes CheckFixes
 }
+
+// CheckFixes hears what bears on the runs of fixes, by the plugin and connection that they are of. Every method only
+// records what it is told and returns, and calls nothing back: the host may hold its own lock.
+type CheckFixes interface {
+	// Changed says a finding changed.
+	Changed(pluginID, connection, findingID string)
+	// Retired says nothing of a connection is judged any more, before its engine withdraws what it found.
+	Retired(pluginID, connection string)
+	// Quarantined says a check is quarantined on a connection.
+	Quarantined(pluginID, connection, check string)
+	// Removed says a connection was removed, or with an empty connection that a plugin was uninstalled.
+	Removed(pluginID, connection string)
+}
+
+type noCheckFixes struct{}
+
+func (noCheckFixes) Changed(string, string, string)     {}
+func (noCheckFixes) Retired(string, string)             {}
+func (noCheckFixes) Quarantined(string, string, string) {}
+func (noCheckFixes) Removed(string, string)             {}
 
 // checkMinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step would
 // never let a large connection rest.
@@ -118,6 +141,10 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h := new(CheckHost)
 	h.ctrl, h.store, h.background, h.development = ctrl, options.Settings, options.Background, options.Development
 	h.log, h.clock, h.wake, h.covered = options.Log, options.Clock, options.Wake, options.Covered
+	h.fixes = options.Fixes
+	if h.fixes == nil {
+		h.fixes = noCheckFixes{}
+	}
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.shut = make(chan struct{})
 	h.connections = make(map[ingestConnectionKey]*checkConnection)
@@ -281,6 +308,7 @@ func (h *CheckHost) connectionReady(pluginID, connection string, generation *plu
 // retireLocked takes a connection out: nothing is read or served of it from here on. h.mu is held.
 func (h *CheckHost) retireLocked(c *checkConnection) {
 	delete(h.connections, c.key)
+	h.fixes.Retired(c.key.pluginID, c.key.connection)
 	h.dropSignalsLocked(c)
 	c.narrowLocked()
 	c.cancel()
@@ -379,6 +407,7 @@ func (h *CheckHost) connectionRemoved(pluginID, connection string) func() {
 		return func() {}
 	}
 	h.connectionStopped(pluginID, connection)
+	h.fixes.Removed(pluginID, connection)
 	// The erasure takes its place now, before the id can be used again: only its write is left.
 	write := h.store.EraseLater(pluginID, connection)
 	return func() {
@@ -394,6 +423,7 @@ func (h *CheckHost) pluginUninstalled(pluginID string) error {
 		return nil
 	}
 	h.pluginStopped(pluginID)
+	h.fixes.Removed(pluginID, "")
 	return h.store.ErasePlugin(pluginID)
 }
 
