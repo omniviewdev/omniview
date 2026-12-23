@@ -21,6 +21,7 @@ In the real app: browser server mode, graph store linked, the Kubernetes plugin,
 | Counts blank 3.6 s after the press on the connection, 8 readings | not measured | 0 of 31, each time |
 | Views the counts hold | 1, and up to 9 with a few namespaces chosen | 1 |
 | List requests in the first minute | 155 | 159: one for each of the 4 types that nobody lists |
+| Host and plugin CPU in the first minute, median of 3 taken in turns | 19.0% of a core | 18.8% |
 | Press to the Overview's Pods total, median of 8 taken in turns | 2.48 s | 2.52 s (each spreads over 0.3 s) |
 | Return to 300 Pods after 60 s | 0.33 s | 0.33 s |
 
