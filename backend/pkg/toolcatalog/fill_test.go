@@ -32,7 +32,7 @@ func (s *fakeSource) ResourceTypes(ctx context.Context, plugin, connection strin
 	return answer, nil
 }
 
-func (s *fakeSource) TypeActions(ctx context.Context, plugin, connection, typ string, _ resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+func (s *fakeSource) TypeActions(ctx context.Context, plugin, connection, typ string, _ resourcev2.Catalog) ([]sdkaction.Descriptor, any, error) {
 	route := plugin + "/" + connection
 	s.mu.Lock()
 	s.actionReads = append(s.actionReads, route+"/"+typ)
@@ -40,13 +40,15 @@ func (s *fakeSource) TypeActions(ctx context.Context, plugin, connection, typ st
 	s.mu.Unlock()
 	if hook != nil {
 		if err := hook(ctx, route, typ); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return answer, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return answer, s.stamp, nil
 }
 
-func (s *fakeSource) ConfirmTypes(ctx context.Context, plugin, connection string, _ resourcev2.Catalog) error {
+func (s *fakeSource) ConfirmTypes(ctx context.Context, plugin, connection string, _ resourcev2.Catalog, _ any) error {
 	route := plugin + "/" + connection
 	s.mu.Lock()
 	s.confirms = append(s.confirms, route)

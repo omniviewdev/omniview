@@ -27,10 +27,13 @@ type Source interface {
 	// fill asks ([Builder.HoldResources]), and only for a connection that is connected: neither read may start one.
 	ResourceTypes(ctx context.Context, pluginID, connectionID string) (ResourceTypes, error)
 	// TypeActions are the actions of one resource type of a connection, under the catalog that ResourceTypes read. The
-	// read writes nothing that a caller's run depends on.
-	TypeActions(ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error)
-	// ConfirmTypes says that the lists TypeActions answered under catalog, since it was read, are of it.
-	ConfirmTypes(ctx context.Context, pluginID, connectionID string, catalog resourcev2.Catalog) error
+	// read writes nothing that a caller's run depends on. listed is what the list was read under: comparable, and equal for
+	// two reads of a route that did not move between them.
+	TypeActions(
+		ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog,
+	) (list []sdkaction.Descriptor, listed any, err error)
+	// ConfirmTypes says that the lists TypeActions answered under catalog and listed, since catalog was read, are of it.
+	ConfirmTypes(ctx context.Context, pluginID, connectionID string, catalog resourcev2.Catalog, listed any) error
 }
 
 // ResourceTypes is what the host reads of the resource types of one connection.

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -59,11 +60,17 @@ func (s overTransport) Catalog(ctx context.Context, _ string, request resourcev2
 }
 
 // IndexActions and ConfirmIndex ask the plugin what the hub's do.
-func (s overTransport) IndexActions(ctx context.Context, _ string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
-	return s.plugin.GetActions(resourcev2.WithCatalogRevision(ctx, catalog.Revision), route, typ)
+func (s overTransport) IndexActions(
+	ctx context.Context, _ string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog,
+) ([]sdkaction.Descriptor, actions.Stamp, error) {
+	var under actions.Stamp
+	list, err := s.plugin.GetActions(resourcev2.WithCatalogRevision(ctx, catalog.Revision), route, typ)
+	return list, under, err
 }
 
-func (s overTransport) ConfirmIndex(ctx context.Context, _ string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+func (s overTransport) ConfirmIndex(
+	ctx context.Context, _ string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, _ actions.Stamp,
+) error {
 	current, err := s.plugin.Catalog(ctx, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err == nil && current.Revision != catalog.Revision {
 		err = resourcev2.NewError("RESET_REQUIRED", "The catalog moved.")
@@ -189,6 +196,26 @@ func TestAFillReadsACatalogOnceForManyTypes(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 
+	service, relay := relayOverHub(t, conn)
+	connections := []string{"route-a", "route-b", "route-c", "route-d"}
+	builder := toolcatalog.New(toolcatalog.Options{
+		Context: invocation.HostContext(context.Background()),
+		Source:  connectedSource{catalogSource: catalogSource{relay: relay}, plugin: "alpha", connections: connections},
+	})
+	t.Cleanup(builder.Close)
+	builder.Build(invocation.HostContext(t.Context()))
+	t.Cleanup(builder.HoldResources())
+	builder.Wait()
+
+	require.True(t, builder.Snapshot().ResourcesComplete)
+	require.EqualValues(t, 120, service.actionReads.Load())
+	t.Log("full catalogs sent:", sent.Load())
+	assert.LessOrEqual(t, sent.Load(), int32(2*len(connections)))
+}
+
+// relayOverHub is a relay over the controller and its hub, with conn's plugin as alpha.
+func relayOverHub(t *testing.T, conn *grpc.ClientConn) (*countingService, *Relay) {
+	t.Helper()
 	state := appstate.NewTestService(t)
 	authority := NewAuthority()
 	ctrl := resource.NewController(logging.NewNop(), nil, state.PluginStore, invocation.NewBoundary(authority))
@@ -209,20 +236,43 @@ func TestAFillReadsACatalogOnceForManyTypes(t *testing.T) {
 	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: service, Authority: authority, Version: "test"})
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 	require.NoError(t, relay.loadConfig())
-	connections := []string{"route-a", "route-b", "route-c", "route-d"}
+	return service, relay
+}
+
+// Builds that arrive while actions are listed leave the lists to be confirmed by a later pass: the hub's stamp of a route
+// that did not move is the same there, and the types are not listed again and again.
+func TestFrequentBuildsDoNotStopAFillOverTheHub(t *testing.T) {
+	epoch, err := resourcev2.NewCatalogBindingEpoch()
+	require.NoError(t, err)
+	provider := &generatedNativeSource{epoch: epoch, revision: "one", actions: true, typeCount: 40}
+	listener := bufconn.Listen(1 << 20)
+	server := grpc.NewServer(resourceplugin.ServerOptions()...)
+	require.NoError(t, (&resourceplugin.GRPCPlugin{Impl: provider}).GRPCServer(nil, server))
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	conn, err := grpc.NewClient("passthrough:///bufnet", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	service, relay := relayOverHub(t, conn)
 	builder := toolcatalog.New(toolcatalog.Options{
 		Context: invocation.HostContext(context.Background()),
-		Source:  connectedSource{catalogSource: catalogSource{relay: relay}, plugin: "alpha", connections: connections},
+		Source:  connectedSource{catalogSource: catalogSource{relay: relay}, plugin: "alpha", connections: []string{"route-a"}},
 	})
 	t.Cleanup(builder.Close)
+	var builds atomic.Int32
+	service.onRead = func(read int32) {
+		// The builds stop at last, so that the test ends also where no list is ever confirmed.
+		if read%20 == 0 && builds.Add(1) <= 100 {
+			builder.Request()
+		}
+	}
 	builder.Build(invocation.HostContext(t.Context()))
 	t.Cleanup(builder.HoldResources())
 	builder.Wait()
 
 	require.True(t, builder.Snapshot().ResourcesComplete)
-	require.EqualValues(t, 120, service.actionReads.Load())
-	t.Log("full catalogs sent:", sent.Load())
-	assert.LessOrEqual(t, sent.Load(), int32(2*len(connections)))
+	assert.LessOrEqual(t, service.actionReads.Load(), int32(45))
 }
 
 // refusedCatalog answers every catalog with a gRPC status, as a plugin's transport does.

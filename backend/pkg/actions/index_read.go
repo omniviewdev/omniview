@@ -22,49 +22,51 @@ type catalogReader interface {
 // The provider is asked under the revision of the caller's catalog, and the route must not have moved meanwhile. It need
 // not hold a listing to that revision, and the catalog of a connection with no binding can change with no move of the
 // route: a list is of the caller's catalog only once [Hub.ConfirmIndex] says so, which one call does for many lists.
-func (h *Hub) IndexActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+func (h *Hub) IndexActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, Stamp, error) {
 	// The type is not on the span: nothing has admitted its text.
 	ctx, end, err := h.admitListing(ctx, pluginID, route, typ)
 	defer end(&err)
+	var under Stamp
 	if err != nil {
-		return nil, err
+		return nil, under, err
 	}
 	var list []sdkaction.Descriptor
 	func() {
 		defer h.host.Finish(ctx, &err)
-		list, err = h.readIndex(ctx, pluginID, route, typ, catalog)
+		list, under, err = h.readIndex(ctx, pluginID, route, typ, catalog)
 	}()
-	return list, err
+	return list, under, err
 }
 
-func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, Stamp, error) {
+	var under Stamp
 	if err := ownIndexRead(ctx, route); err != nil {
-		return nil, err
+		return nil, under, err
 	}
 	if typ == "" {
-		return nil, resourcev2.NewError("INVALID_REQUEST", "An index read names one resource type of a connection.")
+		return nil, under, resourcev2.NewError("INVALID_REQUEST", "An index read names one resource type of a connection.")
 	}
 	if err := resourcev2.ValidateActionCatalogResponse(route, typ, nil); err != nil {
-		return nil, err
+		return nil, under, err
 	}
 	if err := resourcev2.ValidateCatalogRevision(catalog.Revision); err != nil {
-		return nil, err
+		return nil, under, err
 	}
 	if !declaresType(catalog, typ) {
-		return nil, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
+		return nil, under, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
 	}
 	source, cleanup, err := h.host.Acquire(ctx, pluginID, route)
 	if err != nil {
-		return nil, err
+		return nil, under, err
 	}
 	defer cleanup()
 	provider, advertised := source.Provider.(resourcev2.ActionCatalog)
 	if !advertised {
-		return nil, actionRegistryUnsupported()
+		return nil, under, actionRegistryUnsupported()
 	}
 	stamp, err := actionCatalogStamp(source.Context, source, route)
 	if err != nil {
-		return nil, err
+		return nil, under, err
 	}
 	// The provider is asked under the revision the caller read, and its answer is refused when the route moved meanwhile.
 	var header resourcev2.Catalog
@@ -72,20 +74,21 @@ func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.A
 	listed := Catalog{Resource: header, Authorities: nil, Stamp: stamp, Digest: [32]byte{}}
 	list, _, err := askActionDescriptors(source.Context, provider, route, typ, listed)
 	if err != nil {
-		return nil, err
+		return nil, under, err
 	}
 	// The stamp the listing began under must still hold when the list is answered.
 	if err = verifyActionCatalog(source.Context, source, route, listed); err != nil {
-		return nil, err
+		return nil, under, err
 	}
 	// As a retained discovery: nothing here proves that an action that borrows a connection could run.
-	return withoutBorrowing(cloneDescriptors(list)), nil
+	return withoutBorrowing(cloneDescriptors(list)), stamp, nil
 }
 
-// ConfirmIndex reads the catalog of a connection once and says whether the lists IndexActions answered under catalog,
-// since the caller read it, are of it: RESET_REQUIRED when the revision differs, or when the route moved while it was read.
+// ConfirmIndex reads the catalog of a connection once and says whether the lists IndexActions answered under catalog and
+// listed, since the caller read catalog, are of it: RESET_REQUIRED when the revision differs, or when the route is no longer
+// where it was at listed, the stamp that the listing answered.
 // Like the listing it writes nothing, and the host alone may make it.
-func (h *Hub) ConfirmIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+func (h *Hub) ConfirmIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, listed Stamp) error {
 	ctx, end, err := h.admitListing(ctx, pluginID, route, "")
 	defer end(&err)
 	if err != nil {
@@ -93,12 +96,14 @@ func (h *Hub) ConfirmIndex(ctx context.Context, pluginID string, route resourcev
 	}
 	func() {
 		defer h.host.Finish(ctx, &err)
-		err = h.confirmIndex(ctx, pluginID, route, catalog)
+		err = h.confirmIndex(ctx, pluginID, route, catalog, listed)
 	}()
 	return err
 }
 
-func (h *Hub) confirmIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+func (h *Hub) confirmIndex(
+	ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, listed Stamp,
+) error {
 	if err := ownIndexRead(ctx, route); err != nil {
 		return err
 	}
@@ -114,8 +119,12 @@ func (h *Hub) confirmIndex(ctx context.Context, pluginID string, route resourcev
 	if !reads {
 		return actionRegistryUnsupported()
 	}
-	stamp, err := actionCatalogStamp(source.Context, source, route)
-	if err != nil {
+	// The route must be where it was when the lists were read: a catalog that came back to the same revision says nothing of
+	// lists read while it was elsewhere.
+	var header resourcev2.Catalog
+	header.Provider, header.Revision = catalog.Provider, catalog.Revision
+	under := Catalog{Resource: header, Authorities: nil, Stamp: listed, Digest: [32]byte{}}
+	if err = verifyActionCatalog(source.Context, source, route, under); err != nil {
 		return err
 	}
 	current, err := reader.Catalog(source.Context, resourcev2.CatalogRequest{Route: route, Refresh: false})
@@ -125,10 +134,8 @@ func (h *Hub) confirmIndex(ctx context.Context, pluginID string, route resourcev
 	if current.Revision != catalog.Revision {
 		return errRegistryChanged
 	}
-	// The read takes its time: the route must not have moved under it.
-	var listed Catalog
-	listed.Stamp = stamp
-	return verifyActionCatalog(source.Context, source, route, listed)
+	// The read takes its time: the route must not have moved under it either.
+	return verifyActionCatalog(source.Context, source, route, under)
 }
 
 // ownIndexRead refuses every caller of an index read but the host's own, and every route that is not a connection's.

@@ -33,11 +33,11 @@ func (emptySource) ResourceTypes(context.Context, string, string) (toolcatalog.R
 	return toolcatalog.ResourceTypes{}, nil
 }
 
-func (emptySource) TypeActions(context.Context, string, string, string, resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
-	return nil, nil
+func (emptySource) TypeActions(context.Context, string, string, string, resourcev2.Catalog) ([]sdkaction.Descriptor, any, error) {
+	return nil, nil, nil
 }
 
-func (emptySource) ConfirmTypes(context.Context, string, string, resourcev2.Catalog) error {
+func (emptySource) ConfirmTypes(context.Context, string, string, resourcev2.Catalog, any) error {
 	return nil
 }
 

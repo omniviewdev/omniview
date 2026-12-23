@@ -54,6 +54,8 @@ type fillState struct {
 	routes map[resourceRoute]*routeState
 	// failed are the connections whose last read did not answer.
 	failed map[resourceRoute]bool
+	// carried are the lists that a pass ended before it could confirm (fill.go).
+	carried map[resourceRoute]carriedLists
 	// failures counts the reads of actions that may succeed later, so that the types they were of are read last.
 	failures uint64
 }
@@ -107,7 +109,7 @@ func (b *Builder) dropResources(hold uint64) {
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	if b.fill.hold == hold {
-		b.fill = fillState{hold: 0, routes: nil, failed: nil, failures: 0}
+		b.fill = fillState{hold: 0, routes: nil, failed: nil, carried: nil, failures: 0}
 	}
 	b.publishResources()
 }
@@ -216,10 +218,11 @@ type actionTask struct {
 
 // listing is what one read of a type's actions answered, admitted and not yet confirmed.
 type listing struct {
-	typ     string
-	actions []actionFact
-	left    omissions
-	cut     bool
+	typ, face string
+	listed    any // what the list was read under
+	actions   []actionFact
+	left      omissions
+	cut       bool
 }
 
 // readJob is one read that a worker took: of the connection's types, of a task's actions, or of the catalog that confirms
@@ -313,6 +316,10 @@ func (w *fillWork) done(job readJob, got outcome, more []actionTask) bool {
 	delete(w.busy, c.route.plugin)
 	w.over = w.over || got.over
 	c.tasks = append(c.tasks, more...)
+	// A confirm that the end of the pass kept from being applied leaves its lists to the next one.
+	if got.over {
+		c.held = append(c.held, job.confirm...)
+	}
 	switch {
 	case got.failed:
 		c.failed = true
@@ -322,7 +329,11 @@ func (w *fillWork) done(job readJob, got outcome, more []actionTask) bool {
 		} else {
 			c.failures++
 		}
-		if c.failures >= failuresInARow || c.unconfirmed >= failuresInARow {
+		// Listing stops after either, and what was listed before is still confirmed, unless the confirms are what fail.
+		if c.failures >= failuresInARow {
+			c.tasks, c.types = nil, false
+		}
+		if c.unconfirmed >= failuresInARow {
 			c.tasks, c.held, c.types = nil, nil, false
 		}
 	case got.listed != nil:
@@ -376,7 +387,9 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 					got = b.readType(ctx, stamp, route, job.task)
 				default:
 					if got = b.readTypes(ctx, stamp, route); got.kept {
-						more = b.actionTasks(stamp, route)
+						var carried carriedLists
+						more, carried = b.actionTasks(stamp, route)
+						w.resume(job.work, carried)
 					}
 				}
 				if w.done(job, got, more) {
@@ -386,6 +399,36 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 		})
 	}
 	group.Wait()
+	b.carry(stamp, w.turns)
+}
+
+// carriedLists are the lists of one connection that a pass ended before it could confirm: the header they were listed
+// under, and the last mark that was seen when they were.
+type carriedLists struct {
+	lists []listing
+	under actionTask
+	marks uint64
+}
+
+// resume gives a connection the lists that an earlier pass left to be confirmed.
+func (w *fillWork) resume(c *connectionWork, carried carriedLists) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	c.held, c.from = carried.lists, carried.under
+}
+
+// carry keeps what a pass leaves unconfirmed for the next one of its hold, but not of a connection that was lost.
+func (b *Builder) carry(stamp fillStamp, turns []*connectionWork) {
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	if b.fill.hold != stamp.hold {
+		return
+	}
+	for _, c := range turns {
+		if state := b.fill.routes[c.route]; len(c.held) > 0 && state != nil && !state.lost {
+			b.fill.carried[c.route] = carriedLists{lists: c.held, under: c.from, marks: stamp.marks}
+		}
+	}
 }
 
 // publishFill publishes what the fill holds, if that differs from what is published and the pass is not over.
@@ -424,7 +467,7 @@ func (b *Builder) fillRoutes(stamp fillStamp, all bool) ([]resourceRoute, []bool
 	defer b.publish.Unlock()
 	if b.fill.hold != stamp.hold {
 		b.fill = fillState{
-			hold: stamp.hold, routes: map[resourceRoute]*routeState{}, failed: map[resourceRoute]bool{}, failures: 0,
+			hold: stamp.hold, routes: map[resourceRoute]*routeState{}, failed: map[resourceRoute]bool{}, carried: map[resourceRoute]carriedLists{}, failures: 0,
 		}
 	}
 	if b.inventory.Unread {
@@ -540,17 +583,25 @@ func cutActions(state *routeState) bool {
 	return slices.ContainsFunc(state.types, func(t *typeState) bool { return t.cut })
 }
 
-// actionTasks are the reads of actions that route has pending: what failed last goes last.
-func (b *Builder) actionTasks(stamp fillStamp, route resourceRoute) []actionTask {
+// actionTasks are the reads of actions that route has pending, what failed last going last, and the lists carried from an
+// earlier pass, whose types are not read again. A carried list is dropped when the connection was marked or lost since, its
+// catalog moved, or its type is described otherwise; the confirm decides about the rest.
+func (b *Builder) actionTasks(stamp fillStamp, route resourceRoute) ([]actionTask, carriedLists) {
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	state := b.fill.routes[route]
+	var none carriedLists
 	if b.fill.hold != stamp.hold || state == nil {
-		return nil
+		return nil, none
+	}
+	carried := b.stillCarried(route, state)
+	listed := make(map[string]bool, len(carried.lists))
+	for i := range carried.lists {
+		listed[carried.lists[i].typ] = true
 	}
 	var pending []*typeState
 	for _, t := range state.types {
-		if t.pending {
+		if t.pending && !listed[t.id] {
 			pending = append(pending, t)
 		}
 	}
@@ -559,7 +610,28 @@ func (b *Builder) actionTasks(stamp fillStamp, route resourceRoute) []actionTask
 	for i, t := range pending {
 		tasks[i] = actionTask{typ: t.id, face: t.face, provider: state.provider, revision: state.revision}
 	}
-	return tasks
+	return tasks, carried
+}
+
+// stillCarried takes the lists carried for route that are still of what state says. publish is held.
+func (b *Builder) stillCarried(route resourceRoute, state *routeState) carriedLists {
+	var none carriedLists
+	carried, ok := b.fill.carried[route]
+	if !ok {
+		return none
+	}
+	delete(b.fill.carried, route)
+	b.mu.Lock()
+	marked := b.markOf(route) > carried.marks
+	b.mu.Unlock()
+	if marked || carried.under.provider != state.provider || carried.under.revision != state.revision {
+		return none
+	}
+	carried.lists = slices.DeleteFunc(carried.lists, func(l listing) bool {
+		at, found := slices.BinarySearchFunc(state.types, l.typ, compareTypeID)
+		return !found || !state.types[at].pending || state.types[at].face != l.face
+	})
+	return carried
 }
 
 // header is the catalog that a task's reads are under.
@@ -580,20 +652,22 @@ func (b *Builder) readType(ctx context.Context, stamp fillStamp, route resourceR
 	catalog.Types[0].Type = task.typ
 	readCtx, cancel := b.bound(ctx)
 	defer cancel()
-	list, err := b.source.TypeActions(readCtx, route.plugin, route.connection, task.typ, catalog)
+	list, listed, err := b.source.TypeActions(readCtx, route.plugin, route.connection, task.typ, catalog)
 	again := err != nil && retryable(err)
 	if again {
 		b.unanswered(stamp, route)
 	}
-	if read, pass := b.current(ctx, stamp, route); !read {
+	read, pass := b.current(ctx, stamp, route)
+	// A list answered as the pass ended is held like the others: the confirm decides.
+	if !read && (pass || err != nil) {
 		return outcome{kept: false, over: !pass, failed: again, listed: nil}
 	}
 	if err == nil {
-		out := &listing{typ: task.typ, actions: nil, left: omissions{keys: nil, more: 0}, cut: false}
+		out := &listing{typ: task.typ, face: task.face, listed: listed, actions: nil, left: omissions{keys: nil, more: 0}, cut: false}
 		var of typeState
 		of.id, of.face = task.typ, task.face
 		out.actions, out.left, out.cut = admitActions(route.plugin, &of, list, b.limits.perPlugin)
-		return outcome{kept: false, over: false, failed: false, listed: out}
+		return outcome{kept: false, over: !pass, failed: false, listed: out}
 	}
 	b.publish.Lock()
 	defer b.publish.Unlock()
@@ -617,7 +691,12 @@ func (b *Builder) confirm(ctx context.Context, stamp fillStamp, route resourceRo
 	}
 	readCtx, cancel := b.bound(ctx)
 	defer cancel()
-	err := b.source.ConfirmTypes(readCtx, route.plugin, route.connection, under.header())
+	var err error
+	if slices.ContainsFunc(held, func(l listing) bool { return l.listed != held[0].listed }) {
+		err = resourcev2.NewError(codeResetRequired, "The route moved between the lists.")
+	} else {
+		err = b.source.ConfirmTypes(readCtx, route.plugin, route.connection, under.header(), held[0].listed)
+	}
 	if err != nil {
 		b.unanswered(stamp, route)
 	}

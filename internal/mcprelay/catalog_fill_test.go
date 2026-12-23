@@ -34,6 +34,8 @@ type countingService struct {
 		typeActionReader
 	}
 	typeReads, actionReads atomic.Int32
+	// onRead is told the number of each read of actions.
+	onRead func(read int32)
 }
 
 func (s *countingService) Catalog(ctx context.Context, plugin string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -41,13 +43,19 @@ func (s *countingService) Catalog(ctx context.Context, plugin string, request re
 	return s.Controller.Catalog(ctx, plugin, request)
 }
 
-func (s *countingService) IndexActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
-	s.actionReads.Add(1)
+func (s *countingService) IndexActions(
+	ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog,
+) ([]sdkaction.Descriptor, actions.Stamp, error) {
+	if read := s.actionReads.Add(1); s.onRead != nil {
+		s.onRead(read)
+	}
 	return s.hub.IndexActions(ctx, plugin, route, typ, catalog)
 }
 
-func (s *countingService) ConfirmIndex(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
-	return s.hub.ConfirmIndex(ctx, plugin, route, catalog)
+func (s *countingService) ConfirmIndex(
+	ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, listed actions.Stamp,
+) error {
+	return s.hub.ConfirmIndex(ctx, plugin, route, catalog, listed)
 }
 
 func (s *countingService) ObserveAgentActions(ctx context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
@@ -151,14 +159,15 @@ func (*retiringService) Catalog(context.Context, string, resourcev2.CatalogReque
 	return out, nil
 }
 
-func (s *retiringService) IndexActions(_ context.Context, plugin string, route resourcev2.AccessRoute, typ string, _ resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+func (s *retiringService) IndexActions(_ context.Context, plugin string, route resourcev2.AccessRoute, typ string, _ resourcev2.Catalog) ([]sdkaction.Descriptor, actions.Stamp, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.actionReads = append(s.actionReads, plugin+"/"+route.Connection+"/"+typ)
-	return nil, nil
+	var under actions.Stamp
+	return nil, under, nil
 }
 
-func (*retiringService) ConfirmIndex(context.Context, string, resourcev2.AccessRoute, resourcev2.Catalog) error {
+func (*retiringService) ConfirmIndex(context.Context, string, resourcev2.AccessRoute, resourcev2.Catalog, actions.Stamp) error {
 	return nil
 }
 
@@ -246,17 +255,21 @@ func (s parityService) Catalog(ctx context.Context, plugin string, request resou
 	return s.laneService.Catalog(ctx, plugin, request)
 }
 
-func (s parityService) ConfirmIndex(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+func (s parityService) ConfirmIndex(
+	ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, listed actions.Stamp,
+) error {
 	s.one.Lock()
 	defer s.one.Unlock()
-	return s.index.ConfirmIndex(ctx, plugin, route, catalog)
+	return s.index.ConfirmIndex(ctx, plugin, route, catalog, listed)
 }
 
 func (s parityService) Features(context.Context, string) (resourcev2.FeatureSet, error) {
 	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureHealth, resourcev2.FeatureScopeValues}}, nil
 }
 
-func (s parityService) IndexActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+func (s parityService) IndexActions(
+	ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog,
+) ([]sdkaction.Descriptor, actions.Stamp, error) {
 	s.one.Lock()
 	defer s.one.Unlock()
 	return s.index.IndexActions(ctx, plugin, route, typ, catalog)

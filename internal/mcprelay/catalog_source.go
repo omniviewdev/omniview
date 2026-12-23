@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
@@ -120,12 +121,16 @@ func (s catalogSource) ResourceTypes(ctx context.Context, pluginID, connectionID
 
 // typeActionReader is the hub's read of the actions of a type for an index, which writes nothing that a run depends on.
 type typeActionReader interface {
-	IndexActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error)
-	ConfirmIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error
+	IndexActions(
+		ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog,
+	) ([]sdkaction.Descriptor, actions.Stamp, error)
+	ConfirmIndex(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, listed actions.Stamp) error
 }
 
 // ConfirmTypes confirms, with the hub's one read of the catalog, the lists that TypeActions answered under catalog.
-func (s catalogSource) ConfirmTypes(ctx context.Context, pluginID, connectionID string, catalog resourcev2.Catalog) error {
+func (s catalogSource) ConfirmTypes(
+	ctx context.Context, pluginID, connectionID string, catalog resourcev2.Catalog, listed any,
+) error {
 	r := s.relay
 	if !r.ready() || r.connections == nil {
 		return errNoResourceHost
@@ -134,7 +139,11 @@ func (s catalogSource) ConfirmTypes(ctx context.Context, pluginID, connectionID 
 	if !ok {
 		return resourcev2.NewError(codeUnsupported, "Actions are not indexed for this host.")
 	}
-	return classedForTheFill(reader.ConfirmIndex(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, catalog))
+	under, ok := listed.(actions.Stamp)
+	if !ok {
+		return resourcev2.NewError(codeResetRequired, "The lists were read under no route stamp.")
+	}
+	return classedForTheFill(reader.ConfirmIndex(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, catalog, under))
 }
 
 // errNoResourceHost says that the relay has no host to read resource types of yet: a later pass may.
@@ -142,17 +151,19 @@ var errNoResourceHost = resourcev2.NewError(codeUnavailable, "No resource host i
 
 // TypeActions reads the actions of one resource type with the hub's index read. A connections service without one has no
 // actions to index.
-func (s catalogSource) TypeActions(ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+func (s catalogSource) TypeActions(
+	ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog,
+) ([]sdkaction.Descriptor, any, error) {
 	r := s.relay
 	if !r.ready() {
-		return nil, errNoResourceHost
+		return nil, nil, errNoResourceHost
 	}
 	reader, ok := r.connections.(typeActionReader)
 	if !ok {
-		return nil, resourcev2.NewError(codeUnsupported, "Actions are not indexed for this host.")
+		return nil, nil, resourcev2.NewError(codeUnsupported, "Actions are not indexed for this host.")
 	}
-	list, err := reader.IndexActions(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, typ, catalog)
-	return list, classedForTheFill(err)
+	list, under, err := reader.IndexActions(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, typ, catalog)
+	return list, under, classedForTheFill(err)
 }
 
 // classedForTheFill is err, or what says that the read may succeed later where the transport timed out, ended or lost it:
