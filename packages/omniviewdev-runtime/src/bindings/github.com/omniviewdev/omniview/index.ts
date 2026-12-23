@@ -14,5 +14,6 @@ export {
     ChannelOption,
     FileDialogOptions,
     FileFilter,
+    UpdateOpenRequest,
     UpdateStatus
 } from "./models.js";
