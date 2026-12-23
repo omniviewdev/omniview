@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -52,6 +53,8 @@ type GraphLive struct {
 	policy atomic.Pointer[GraphKeyPolicy]
 	// clock is the time the walk waits on, so that a test can step it: the wait for the key custody ends by it (see [graphKeyPrepareBound]).
 	clock ingestClock
+	// leftOut holds the catalogs whose refused declarations were logged: every read of one finds them again.
+	leftOut sync.Map
 }
 
 // SetKeyPolicy gives the walk the policy that stores the values of keys of sensitive kinds, which the host gives the ingest as well. It is set once, when the host is wired, before a walk: with none, a kind is sensitive
@@ -258,7 +261,7 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 		}
 		relations, ok := provider.(resourcev2.RelationshipProvider)
 		if !features.Has(resourcev2.FeatureRelationships) || !ok {
-			return nil, resourcev2.NewError("UNSUPPORTED", "Relationships are not supported.")
+			return nil, graphquery.ReadOutsideGraph.Wrap(resourcev2.NewError("UNSUPPORTED", "Relationships are not supported."))
 		}
 		if err = walk.declare(ctx, relations, acquisitionScratch); err != nil {
 			return nil, graphquery.ReadDeclarations.Wrap(err)
@@ -338,11 +341,13 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 // compile makes what reads the edges of each type of the catalog, from the declarations the host takes of the plugin and the relations its types declare for their links, by
 // the rules the history is recorded with: a declaration is read by the end that holds it, to a type of the catalog in the same environment.
 func (w *liveWalk) compile(ctx context.Context) error {
-	w.readers, w.candidates = compileLiveReaders(w.pluginID, w.declarations, w.catalog.Types)
+	readers, candidates, refused := compileLiveReaders(w.pluginID, w.declarations, w.catalog.Types)
+	w.readers, w.candidates = readers, candidates
+	w.sayLeftOut(ctx, refused)
 	if _, reads := w.readers[w.root.Address.Type]; !reads && slices.ContainsFunc(w.catalog.Types, func(t resourcev2.ResourceType) bool {
 		return t.Type == w.root.Address.Type && len(t.Links) > 0
 	}) {
-		return resourcev2.NewError("UNSUPPORTED", "This type declares links but is not part of the graph.")
+		return graphquery.ReadOutsideGraph.Wrap(resourcev2.NewError("UNSUPPORTED", "This type declares links but is not part of the graph."))
 	}
 	// Only the neighbourhood, and a linked read that follows links, contribute keys to a join. A read of declared relationships
 	// needs neither key readers nor access to the key used for sensitive kinds.
@@ -379,11 +384,25 @@ func (w *liveWalk) compile(ctx context.Context) error {
 	return nil
 }
 
+// sayLeftOut logs, once for a catalog, the relations whose declarations the host does not take: their links are missing, and only the plugin's author can say why. It names the
+// relations and nothing of the resources.
+func (w *liveWalk) sayLeftOut(ctx context.Context, relations []resourcev2.RelationshipType) {
+	if len(relations) == 0 || w.live.ctrl.logger == nil {
+		return
+	}
+	if _, told := w.live.leftOut.LoadOrStore(w.pluginID+"\x00"+w.catalog.Revision, true); told {
+		return
+	}
+	w.live.ctrl.logger.Warnw(ctx, "the graph leaves out relationship declarations the host does not take", "pluginID", w.pluginID, "relations", relations)
+}
+
 // compileLiveReaders makes what reads the edges of each type of a catalog from the declarations of its types, and says which types selectors select the members of: what a walk
-// reads its members for is a function of the two, so that a walk is carried on over a catalog of another revision only when they make the same.
-func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.RelationshipDescriptor, catalogTypes []resourcev2.ResourceType) (map[string]graphextract.Reader, map[string]bool) {
-	declared, _ := graphextract.Admit(pluginID, declarations)
-	types, _ := graphextract.AdmitLinks(pluginID, catalogTypes)
+// reads its members for is a function of the two, so that a walk is carried on over a catalog of another revision only when they make the same. It also says the relations whose
+// declarations it does not take.
+func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.RelationshipDescriptor, catalogTypes []resourcev2.ResourceType) (map[string]graphextract.Reader, map[string]bool, []resourcev2.RelationshipType) {
+	declared, refused := graphextract.Admit(pluginID, declarations)
+	types, refusedLinks := graphextract.AdmitLinks(pluginID, catalogTypes)
+	refused = slices.Compact(slices.Sorted(slices.Values(slices.Concat(refused, refusedLinks))))
 	byType := make(map[string]resourcev2.ResourceType, len(types))
 	for _, descriptor := range types {
 		byType[descriptor.Type] = descriptor
@@ -403,7 +422,8 @@ func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.Re
 			}
 		}
 	}
-	return readersOf(kept, byType, declared)
+	readers, candidates := readersOf(kept, byType, declared)
+	return readers, candidates, refused
 }
 
 // readersOf compiles only edges between the types the read includes.
@@ -1420,7 +1440,7 @@ func (w *liveWalk) sameDeclarations(ctx context.Context, catalog resourcev2.Cata
 	}
 	// The declarations are as they were, but what the members of a type are read for comes from the catalog too: the relations a type declares for its links, the types they may
 	// point at and the environments those are in.
-	readers, candidates := compileLiveReaders(w.pluginID, w.declarations, catalog.Types)
+	readers, candidates, _ := compileLiveReaders(w.pluginID, w.declarations, catalog.Types)
 	if !reflect.DeepEqual(readers, w.readers) || !maps.Equal(candidates, w.candidates) {
 		return resourcev2.NewError("RESET_REQUIRED", "Graph link declarations changed.")
 	}

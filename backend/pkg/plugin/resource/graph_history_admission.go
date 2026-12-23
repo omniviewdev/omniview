@@ -168,6 +168,9 @@ func graphReadFailure(err error) (string, graphquery.ReadReason) {
 
 func (s *GraphHistoryAdmission) reportGraphRead(ctx context.Context, operation string, started time.Time, err error) {
 	code, reason := graphReadFailure(err)
+	if reason == graphquery.ReadOutsideGraph {
+		return
+	}
 	switch code {
 	case graphTimeoutCode, sourceReadUnavailableCode, graphConnectionCode, scopeCodeConnectionNotStarted,
 		"CERTIFICATE_ERROR", graphLimitCode, graphInternalCode, scopeCodeResetRequired, scopeCodeUnsupported:

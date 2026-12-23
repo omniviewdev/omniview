@@ -16,6 +16,17 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// Every page of a kind outside the graph reads this way, so it is no failure to log.
+func TestAReadOfAKindOutsideTheGraphIsNotLoggedAsAFailure(t *testing.T) {
+	logs, logger := recordingLogger()
+	q := &GraphHistoryAdmission{log: logger}
+
+	q.reportGraphRead(t.Context(), graphquery.OperationNeighbourhood, time.Now(),
+		graphquery.ReadReason("outside_graph").Wrap(resourcev2.NewError("UNSUPPORTED", "outside the graph")))
+
+	require.Empty(t, loggedLines(logs))
+}
+
 // Exercise the live provider, the query hub and the view worker under the read deadline.
 // The next read fails in another stage. The code alone cannot identify either cause.
 func TestGraphViewReportsTheStepThatUsedItsDeadline(t *testing.T) {

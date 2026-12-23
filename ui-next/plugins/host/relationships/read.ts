@@ -58,6 +58,8 @@ export type RelationshipsState =
   | { readonly kind: 'loading' }
   /** The object named by the page is no longer at this address. */
   | { readonly kind: 'missing' }
+  /** The hub reads no relationships for objects of this kind: nothing failed, and asking again answers the same. */
+  | { readonly kind: 'outside' }
   /** The read failed. `busy`: the person asked again and the new read has not answered. */
   | { readonly kind: 'failed'; readonly problem: Problem; readonly busy: boolean }
   | { readonly kind: 'ready'; readonly relationships: Relationships; readonly graph: RelationshipGraphData | undefined };
@@ -360,7 +362,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   } else if (state.phase === 'not-found') {
     said = { kind: 'failed', problem: { code: 'NOT_FOUND', detail: FAILED.notFound, retry: true }, busy };
   } else if (state.phase === 'failed' || state.phase === 'unavailable' || state.phase === 'denied') {
-    said = { kind: 'failed', problem: problemOf(state), busy };
+    const problem = problemOf(state);
+    said = problem.reason === 'outside_graph' ? { kind: 'outside' } : { kind: 'failed', problem, busy };
   } else if (ready !== undefined) {
     said = { kind: 'ready', relationships: ready.relationships, graph: state.phase === 'ready' && state.freshness !== 'paused' ? ready.graph : undefined };
   }

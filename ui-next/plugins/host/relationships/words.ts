@@ -202,6 +202,9 @@ const HINTS: Readonly<Record<string, string>> = {
   RESOURCE_LIMIT: 'The graph read reached a resource limit.',
 };
 
+/** A kind that the hub has no live relationships for. It does not say that there are none, nor that nothing is read of the kind: its keys may still link it. */
+export const OUTSIDE = 'Omniview has no live relationships for this kind.';
+
 export const FAILED = {
   title: 'Couldn’t read relationships',
   message: (code: string, detail: string, reason?: string): string => {

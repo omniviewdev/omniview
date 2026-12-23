@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -227,6 +228,58 @@ func TestGraphLivePopulationUsesOriginalOperationAndRejectsDeniedScope(t *testin
 	require.Empty(t, answer.Edges)
 	require.True(t, seen)
 	require.Empty(t, provider.opens, "a denied plan must not start any populations")
+}
+
+// A plugin without the relationships feature has nothing for a walk to read: a window tells that apart from a read that failed.
+func TestGraphLiveOfAPluginWithoutRelationshipsSaysTheKindIsOutsideTheGraph(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := demandOwnershipTestProvider()
+	registerMockPlugin(ctrl, "p1", plainProvider{ResourceProvider: provider, getter: provider})
+	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	record := sourceTestRecord(target.Target, "pod", "")
+
+	_, err := NewGraphLive(ctrl, nil).Neighbourhood(testInvocationContext(), graphquery.LiveRequest{
+		Operation: graphquery.OperationNeighbourhood, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &record.Reference}, Up: 1, Down: 1,
+		MaxNodes: graphquery.MaxNeighbourhoodNodes,
+	})
+
+	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
+	require.Equal(t, graphquery.ReadOutsideGraph, graphquery.ReadReasonOf(err))
+}
+
+// A declaration the host does not take is said, once for the catalog and by its relation alone, so that its author finds out why a link is missing.
+func TestGraphLiveLogsTheDeclarationsItLeavesOutOncePerCatalog(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	logs, logger := recordingLogger()
+	ctrl.logger = logger
+	provider := demandOwnershipTestProvider()
+	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
+		return []resourcev2.RelationshipDescriptor{reachField("other.holds", "native::Peer", "name")}, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	record := sourceTestRecord(target.Target, "pod-name-that-stays-out", "")
+	live := NewGraphLive(ctrl, nil)
+	request := graphquery.LiveRequest{
+		Operation: graphquery.OperationNeighbourhood, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &record.Reference}, Up: 1, Down: 1,
+		MaxNodes: graphquery.MaxNeighbourhoodNodes,
+	}
+
+	for range 2 {
+		_, err := live.Neighbourhood(testInvocationContext(), request)
+		require.NoError(t, err)
+	}
+
+	var told []string
+	for _, line := range loggedLines(logs) {
+		if strings.Contains(line, "relationship declarations") {
+			told = append(told, line)
+		}
+	}
+	require.Len(t, told, 1)
+	require.Contains(t, told[0], "other.holds")
+	require.Contains(t, told[0], "p1")
+	require.NotContains(t, told[0], "pod-name-that-stays-out")
 }
 
 // A connection whose types declare no relationships has nothing for a walk to read: it acquires no population, and says so with an answer of the resource alone.

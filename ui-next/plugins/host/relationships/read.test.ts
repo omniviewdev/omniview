@@ -92,6 +92,15 @@ describe('what the section says', () => {
     expect(activity.getSnapshot().recent[0]?.detail).toBe('3 nodes · 2 edges · Node limit');
   });
 
+  it('records a read of a kind outside the graph as done, not as failed', async () => {
+    const drawn = await read(undefined, stateOf({ phase: 'loading' }));
+    await act(async () => {
+      drawn.binding.say(undefined, stateOf({ phase: 'unavailable', error: { code: 'UNSUPPORTED', class: 'invalid', reason: 'outside_graph', message: 'This data could not be read.' } }));
+    });
+    expect(activity.getSnapshot().recent[0]).toMatchObject({ outcome: 'done', detail: 'Omniview has no live relationships for this kind.' });
+    expect(activity.getSnapshot().count).toBe(0);
+  });
+
   it('records a graph failure category, not the resource or error payload', async () => {
     const drawn = await read(undefined, stateOf({ phase: 'loading' }));
     expect(activity.getSnapshot().running[0]?.stage).toBe('Reading graph neighbourhood');
