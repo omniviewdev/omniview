@@ -104,8 +104,8 @@ func connectionOf(r *problems.Record) string {
 	return r.Source.Connection
 }
 
-// ofKind says that asked names the type of a record: its id, or one of its own names. A record that gives the id only is
-// found by the last part of the id too, singular or plural.
+// ofKind says that asked names the type of a record: its id, or one of its own names, singular or plural. A record that
+// gives the id only is found by the last part of the id too.
 func ofKind(r *problems.Record, asked string) bool {
 	typ := r.Labels["type"]
 	if strings.EqualFold(typ, asked) {
@@ -115,7 +115,7 @@ func ofKind(r *problems.Record, asked string) bool {
 	for _, name := range r.TypeNames {
 		if name != "" {
 			named = true
-			if strings.EqualFold(name, asked) {
+			if strings.EqualFold(name, asked) || pluralOf(name, asked) {
 				return true
 			}
 		}

@@ -69,7 +69,8 @@ type Record struct {
 	SourceName, TargetName string
 	// ConnectionName is the connection as a row names it, where the record is of one.
 	ConnectionName string
-	// TypeNames are the names of the subject's type as its descriptor gives them: the kind, its singular and its plural.
+	// TypeNames are the names of the subject's type as its descriptor has them: the display name, then short names. A
+	// search finds their plurals too.
 	TypeNames [3]string
 	Labels    map[string]string
 	// EvidenceDigest tells the evidence of the record apart from another, without holding any of it.
@@ -123,7 +124,8 @@ func (s Source) fits() bool {
 		len(s.Connection) <= ident.MaxConnectionIDBytes && len(s.Window) <= maxIDBytes
 }
 
-// identified says that every id of a record is within what it can be.
+// identified says that every id of a record is within what it can be. A connection id near the SDK's maximum passes and
+// still does not fit the record's budget: such a record is left out and counted too.
 func identified(r *Record) bool {
 	s := &r.Subject
 	part := s.Part == nil || len(s.Part.Kind)+len(s.Part.Name) <= maxIDBytes

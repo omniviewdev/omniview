@@ -325,9 +325,11 @@ func TestKindFindsATypeByItsNames(t *testing.T) {
 		typed("policy", "k8s:networking.k8s.io/networkpolicies"), typed("pod", "core::v1::Pod"), typed("instance", "ec2::Instance"),
 		typed("service", "k8s:/services"), typed("ingress", "k8s:networking.k8s.io/ingresses"),
 		typed("gadget", "x:y/gdgts", "Gadget", "gadget", "gadgets"),
+		// A type that gives its display name alone.
+		typed("display", "x:y/one", "Pod"), typed("displayed", "x:y/two", "NetworkPolicy"),
 	}, nil)
 	for text, want := range map[string]string{
-		"kind:networkpolicy": "policy", "kind:NetworkPolicies": "policy", "kind:pods": "pod", "kind:pod": "pod",
+		"kind:networkpolicy": "displayed policy", "kind:NetworkPolicies": "displayed policy", "kind:pods": "display pod", "kind:pod": "display pod",
 		"kind:instances": "instance", "kind:service": "service", "kind:servic": "", "kind:ingress": "ingress",
 		"kind:gadgets": "gadget", "kind:x:y/gdgts": "gadget", "kind:gdgt": "",
 	} {

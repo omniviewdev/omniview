@@ -13,7 +13,7 @@ its label, sentence, source, target and connection name, whatever its case. `"tw
 | `source:` | producer (`checks`, `connections`, `alerts`, `devtools`) or source name is the value |
 | `plugin:` | plugin has this id |
 | `connection:` | connection has this id or name |
-| `kind:` | subject has this type id, or the type is called this: its kind, singular or plural. A row that gives the id only is found by the id's last part, singular or plural |
+| `kind:` | subject has this type id, or the type is called this: its display name or a short name, singular or plural. A row that gives the id only is found by the id's last part, singular or plural |
 | `name:` | target's name holds the value |
 | `scope.<dimension>:` | scope has this value in the dimension |
 | `label.<key>:` | label of that key is the value |
