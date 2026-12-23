@@ -14,6 +14,7 @@ import (
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/logs"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/signalstest"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/signalstest/minimal"
 )
@@ -37,7 +38,14 @@ func TestTheFixtureProviderKeepsTheContract(t *testing.T) {
 		"beta":  {{at: from, missing: true}},
 	}
 	lines, events := minimal.NewLineSource(), &eventLog{}
-	p := newProvider(func(id string) []sample { return history[id] }, func(bool) io.ReadCloser { return lines.Reader() }, events)
+	p := newProvider(func(id string) []sample { return history[id] }, func(r logs.OpenRequest) io.ReadCloser {
+		// A read of rows reads a source to its end, and a session of signalstest keeps its source until it ends it:
+		// the read, which asks for a tail, is given what is held, so that it does not wait for its deadline.
+		if r.TailLines > 0 {
+			return stationLines(nil)(r)
+		}
+		return lines.Reader()
+	}, events)
 	open := func(signal string, since int64) signals.OpenRequest {
 		return signals.OpenRequest{
 			Connection: connectionID, Origin: station("alpha"), Signals: []string{signal},
@@ -65,6 +73,8 @@ func TestTheFixtureProviderKeepsTheContract(t *testing.T) {
 		Events: &signalstest.Events{Request: open(happenings, from), Source: events},
 	})
 }
+
+func rateOf(rate int) func() int { return func() int { return rate } }
 
 // sink keeps what a session sends.
 type sink struct {
@@ -98,7 +108,7 @@ func (s *sink) Report(_ context.Context, event signals.SessionEvent) error {
 
 // A session that follows nothing ends when it has sent the lines that are held, and one whose selection selects nothing streams none.
 func TestAReadOfLinesKeepsTheSelectionAndFollowOfTheRequest(t *testing.T) {
-	p := newProvider(clockHistory, stationLines(1000), &eventLog{})
+	p := newProvider(clockHistory, stationLines(rateOf(1000)), &eventLog{})
 	for name, selection := range map[string]signals.Selection{"default": signals.DefaultSelection(), "nothing": {}} {
 		to := &sink{ended: make(chan struct{})}
 		session, err := p.Open(t.Context(), signals.OpenRequest{
@@ -124,13 +134,81 @@ func TestAReadOfLinesKeepsTheSelectionAndFollowOfTheRequest(t *testing.T) {
 	}
 }
 
+// The bounds that a request puts on a source's lines, as the SDK hands them to it.
+func TestTheLinesKeepTheTailAndTheStartOfARequest(t *testing.T) {
+	p := newProvider(clockHistory, stationLines(rateOf(1000)), &eventLog{})
+	later := time.Now().Add(time.Hour).UnixMicro()
+	for name, c := range map[string]struct {
+		tail, since int64
+		want        int
+	}{"all": {want: heldLines}, "the last 60": {tail: 60, want: 60}, "from in an hour": {since: later, want: 0}} {
+		to := &sink{ended: make(chan struct{})}
+		session, err := p.Open(t.Context(), signals.OpenRequest{
+			Connection: connectionID, Origin: station("alpha"), Signals: []string{logLines}, Selection: signals.DefaultSelection(),
+			Tail: c.tail, Since: c.since,
+		}, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-to.ended
+		to.mu.Lock()
+		rows := to.rows
+		to.mu.Unlock()
+		if rows != c.want {
+			t.Errorf("%s: %d lines, want %d", name, rows, c.want)
+		}
+		if err = session.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A read that does not hold every event says so, and continues where it stopped.
+func TestALimitedReadOfEventsSaysThatMoreRemainAndGoesOn(t *testing.T) {
+	events := &eventLog{}
+	// Two happened at one instant: the continuation loses neither and repeats neither.
+	for i, message := range []string{"a", "b", "c", "d", "e"} {
+		events.Add(message, int64(at+min(i, 3)*step))
+	}
+	p := newProvider(clockHistory, stationLines(rateOf(1000)), events)
+	read := signals.RowsRead{Limit: 2, Order: signals.OrderNewestFirst}
+	messages, pages := []string{}, 0
+	for ; pages < 5; pages++ {
+		response, err := p.Query(t.Context(), signals.QueryRequest{
+			Connection: connectionID, Subjects: []signals.QuerySubject{station("alpha")}, Signals: []string{happenings},
+			Window: signals.ReadWindow{Rows: &read}, Deadline: time.Second,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame := response.Frames[0]
+		for _, field := range frame.Fields {
+			for row := range frame.Rows {
+				if field.Name == "message" {
+					messages = append(messages, string(field.Bytes(row)))
+				}
+			}
+		}
+		if more := response.NextCursor != ""; more != slices.Contains(frame.Meta.Truncated.Causes, signals.CauseRows) {
+			t.Fatalf("page %d: cursor %q, causes %v", pages, response.NextCursor, frame.Meta.Truncated.Causes)
+		}
+		if response.NextCursor == "" {
+			break
+		}
+		read.Cursor = response.NextCursor
+	}
+	if !slices.Equal(messages, []string{"d", "e", "c", "b", "a"}) || pages != 2 {
+		t.Fatalf("%v over %d continuations", messages, pages)
+	}
+}
+
 // The read that follows a drop: the newest events first, within the rows asked for, with the ids that the live stream gives them.
 func TestEventsAreReadAsRows(t *testing.T) {
 	events := &eventLog{}
 	for i, message := range []string{"a", "b", "c"} {
 		events.Add(message, int64(at+i*step))
 	}
-	p := newProvider(clockHistory, stationLines(1000), events)
+	p := newProvider(clockHistory, stationLines(rateOf(1000)), events)
 
 	response, err := p.Query(t.Context(), signals.QueryRequest{
 		Connection: connectionID, Subjects: []signals.QuerySubject{station("alpha")}, Signals: []string{happenings},
@@ -161,7 +239,7 @@ func TestEventsAreReadAsRows(t *testing.T) {
 
 func TestTheRestOfARateIsCarriedOver(t *testing.T) {
 	ticks := make(chan time.Time)
-	reader := newPaced(199, ticks)
+	reader := newPaced(199, ticks, time.Time{})
 	go func() {
 		for range 100 { // a second of ticks
 			ticks <- time.Time{}
@@ -198,7 +276,7 @@ func TestTheLineRateIsReadInTheInstalledPlugin(t *testing.T) {
 }
 
 func TestThePacedLinesComeAtTheRateAskedAndEndWhenClosed(t *testing.T) {
-	reader := newPaced(1000, nil)
+	reader := newPaced(1000, nil, time.Time{})
 	buffer := make([]byte, 4096)
 	n, err := reader.Read(buffer)
 	if err != nil || n == 0 {

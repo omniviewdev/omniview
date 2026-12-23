@@ -112,7 +112,7 @@ func TestTheSignalsFixtureIsAdmittedStartedAndDescribedThroughTheHub(t *testing.
 	require.NoError(t, os.MkdirAll(filepath.Join(directory, "bin"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(directory, "plugin.yaml"),
 		[]byte("id: "+signalsFixtureID+"\nname: Seam Signals\nversion: 1.0.0\ncapabilities:\n  - resource\n  - signals\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(directory, "line-rate"), []byte("100000\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "line-rate"), []byte("1\n"), 0o600))
 	program, err := os.ReadFile(binary)
 	require.NoError(t, err)
 	installed := filepath.Join(directory, "bin", plugintypes.BinaryName())
@@ -137,7 +137,8 @@ func TestTheSignalsFixtureIsAdmittedStartedAndDescribedThroughTheHub(t *testing.
 	require.Empty(t, catalog.Failures)
 	require.Len(t, catalog.Descriptors, 4)
 
-	// The line rate of the installed plugin is the process's: at the default, five a second, these lines would take minutes.
+	// The line rate is the installed plugin's as it stands when a source is opened: at one a second, as it was when the process started, these lines would take half an hour.
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "line-rate"), []byte("100000\n"), 0o600))
 	provider, found := providers.Provider(signalsFixtureID)
 	require.True(t, found)
 	streamer, ok := provider.(signals.Streamer)

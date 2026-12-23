@@ -24,6 +24,7 @@ import (
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/logs"
 	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -77,7 +78,7 @@ func main() {
 
 	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: pluginID})
 	plugin.RegisterCapability("resource", &resourceplugin.GRPCPlugin{Impl: controller, SettingsProvider: plugin.SettingsProvider})
-	if err = signalsplugin.RegisterPlugin(plugin, newProvider(clockHistory, stationLines(installedRate()), events)); err != nil {
+	if err = signalsplugin.RegisterPlugin(plugin, newProvider(clockHistory, stationLines(installedRate), events)); err != nil {
 		panic(err)
 	}
 	plugin.Serve()
@@ -126,22 +127,34 @@ func lineRate(root *os.Root) int {
 	return rate
 }
 
-// stationLines is the log of a station at a rate: lines that go on where follow is asked, and else the last lines that are held.
-func stationLines(rate int) func(follow bool) io.ReadCloser {
-	return func(follow bool) io.ReadCloser {
-		if follow {
-			return newPaced(rate, nil)
+// stationLines is the log of a station: lines that go on at the rate, which is asked when the stream opens, where follow is asked, and else the lines that are held, one a second up to now. Both keep the request's start, and the held ones its tail.
+func stationLines(rate func() int) func(logs.OpenRequest) io.ReadCloser {
+	return func(r logs.OpenRequest) io.ReadCloser {
+		var since time.Time
+		if r.SinceTime != nil {
+			since = *r.SinceTime
 		}
+		if r.Follow {
+			return newPaced(rate(), nil, since)
+		}
+		first := 1
+		if r.TailLines > 0 && r.TailLines < heldLines {
+			first = heldLines - int(r.TailLines) + 1
+		}
+		now := time.Now()
 		var held strings.Builder
-		for i := range heldLines {
-			held.WriteString(lineOf(i + 1))
+		for number := first; number <= heldLines; number++ {
+			if at := now.Add(-time.Duration(heldLines-number) * time.Second); !at.Before(since) {
+				held.WriteString(lineOf(number, at))
+			}
 		}
 		return io.NopCloser(strings.NewReader(held.String()))
 	}
 }
 
-func lineOf(number int) string {
-	return "line " + strconv.Itoa(number) + " of the station log\n"
+// lineOf is a line as the source writes it, with the time of the line in front.
+func lineOf(number int, at time.Time) string {
+	return at.UTC().Format(time.RFC3339Nano) + " line " + strconv.Itoa(number) + " of the station log\n"
 }
 
 // paced is a stream of numbered lines that come at a rate until it is closed. It holds no more than the lines of one batch.
@@ -152,19 +165,21 @@ type paced struct {
 	// owed is the lines that are due in thousandths: what a batch does not fill is carried to the next.
 	owed    int
 	written int
+	// since is the time that lines are wanted from.
+	since   time.Time
 	pending bytes.Buffer
 	closed  chan struct{}
 	once    sync.Once
 }
 
-// newPaced makes the stream of a rate, in lines a second, written at each of the ticks, which are one every batchEvery; nil makes them of the clock.
-func newPaced(rate int, ticks <-chan time.Time) io.ReadCloser {
+// newPaced makes the stream of a rate, in lines a second, written at each of the ticks, which are one every batchEvery; nil makes them of the clock. No line from before since is written.
+func newPaced(rate int, ticks <-chan time.Time, since time.Time) io.ReadCloser {
 	stop := func() {}
 	if ticks == nil {
 		ticker := time.NewTicker(batchEvery)
 		ticks, stop = ticker.C, ticker.Stop
 	}
-	return &paced{ticks: ticks, stop: stop, rate: rate, closed: make(chan struct{})}
+	return &paced{ticks: ticks, stop: stop, rate: rate, since: since, closed: make(chan struct{})}
 }
 
 func (p *paced) Read(into []byte) (int, error) {
@@ -180,9 +195,12 @@ func (p *paced) Read(into []byte) (int, error) {
 		case <-p.ticks:
 		}
 		p.owed += p.rate * int(batchEvery/time.Millisecond)
+		now := time.Now()
 		for ; p.owed >= int(time.Second/time.Millisecond); p.owed -= int(time.Second / time.Millisecond) {
 			p.written++
-			p.pending.WriteString(lineOf(p.written))
+			if !now.Before(p.since) {
+				p.pending.WriteString(lineOf(p.written, now))
+			}
 		}
 	}
 	return p.pending.Read(into)

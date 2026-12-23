@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
@@ -61,14 +62,14 @@ var (
 	_ signals.Streamer = (*provider)(nil)
 )
 
-// newProvider makes the provider of a history, of the lines of a station's log (which go on where follow is asked, and else end with what is held) and of an event log.
-func newProvider(history func(string) []sample, lines func(follow bool) io.ReadCloser, events *eventLog) *provider {
+// newProvider makes the provider of a history, of the lines of a station's log (which go on where follow is asked, and else end with what is held, within the bounds of the request) and of an event log.
+func newProvider(history func(string) []sample, lines func(logs.OpenRequest) io.ReadCloser, events *eventLog) *provider {
 	log, err := logs.NewService(logs.ProviderOptions{
 		Resources: map[string]logs.Resource{resourceType: {Resolve: func(context.Context, logs.ResolveRequest) (*logs.ResolveResult, error) {
 			return &logs.ResolveResult{Sources: []logs.LogSource{{ID: mainSource, Kind: lineKind, Label: mainSource, Default: true, Instance: "1"}}}, nil
 		}}},
 		Kinds: map[string]logs.Kind{lineKind: {Open: func(_ context.Context, r logs.OpenRequest) (io.ReadCloser, error) {
-			return lines(r.Follow), nil
+			return lines(r), nil
 		}}},
 	})
 	if err != nil { // the registration is a constant of this program
@@ -124,6 +125,7 @@ func (p *provider) Query(ctx context.Context, r signals.QueryRequest) (signals.Q
 	src := source(r.Connection)
 	up := p.available(ctx)
 	var frames []signals.Frame
+	var next string
 	for _, id := range r.Signals {
 		switch {
 		case id == loadNow && r.Window.Current != nil:
@@ -131,16 +133,16 @@ func (p *provider) Query(ctx context.Context, r signals.QueryRequest) (signals.Q
 		case id == loadHistory && r.Window.Range != nil:
 			frames = append(frames, p.series(ctx, r, src, up)...)
 		case id == happenings && r.Window.Rows != nil && r.Window.Rows.Order == signals.OrderNewestFirst && up:
-			frame, err := p.eventRows(r, src)
+			frame, cursor, err := p.eventRows(r, src)
 			if err != nil {
 				return signals.QueryResponse{}, err
 			}
-			frames = append(frames, frame)
+			frames, next = append(frames, frame), cursor
 		default: // not a signal of this provider, or not a read of it: unsupported, and never a value
 			frames = append(frames, signals.NoData(frameKind(id, r.Window), signals.StatusUnsupported, ""))
 		}
 	}
-	return signals.QueryResponse{Frames: frames}, nil
+	return signals.QueryResponse{Frames: frames, NextCursor: next}, nil
 }
 
 // frameKind is the kind of the frame that answers a read of the signal that this provider has no value for.
@@ -156,30 +158,51 @@ func frameKind(id string, w signals.ReadWindow) signals.Kind {
 	return signals.KindNumeric
 }
 
-// eventRows answers the newest events of the window, as many as were asked for at most, each with the id that a live session gives it.
-func (p *provider) eventRows(r signals.QueryRequest, src signals.Source) (signals.Frame, error) {
+// eventRows answers the newest events of the window, as many as were asked for at most, each with the id that a live session gives it. When more remain the frame says so, and the cursor that it answers continues after the last one.
+func (p *provider) eventRows(r signals.QueryRequest, src signals.Source) (signals.Frame, string, error) {
 	rows := r.Window.Rows
+	// The cursor is the time and the place of the last event that was answered: what follows it is older, or of the same instant and written after it.
+	lastAt, lastPlace := int64(0), -1
+	if rows.Cursor != "" {
+		at, place, found := strings.Cut(rows.Cursor, ".")
+		var atErr, placeErr error
+		lastAt, atErr = strconv.ParseInt(at, 10, 64)
+		lastPlace, placeErr = strconv.Atoi(place)
+		if !found || atErr != nil || placeErr != nil || lastPlace < 0 {
+			return signals.Frame{}, "", signals.Invalid(nil)
+		}
+	}
 	held, _ := p.events.from(0)
 	places := make([]int, 0, len(held))
 	for i, e := range held {
-		if e.at >= rows.Since && (rows.Until == 0 || e.at <= rows.Until) {
+		after := lastPlace < 0 || e.at < lastAt || (e.at == lastAt && i > lastPlace)
+		if after && e.at >= rows.Since && (rows.Until == 0 || e.at <= rows.Until) {
 			places = append(places, i)
 		}
 	}
 	slices.SortStableFunc(places, func(a, b int) int { return cmp.Compare(held[b].at, held[a].at) })
-	places = places[:min(len(places), rows.Limit)]
+	var cursor string
+	if len(places) > rows.Limit {
+		places = places[:rows.Limit]
+		last := places[len(places)-1]
+		cursor = strconv.FormatInt(held[last].at, 10) + "." + strconv.Itoa(last)
+	}
 
 	b := signals.NewEvents(signals.EventsSpec{Source: src, Rows: len(places)})
 	if len(places) > 0 {
 		subject, err := b.AddSubject(r.Subjects[0].PluginID, r.Subjects[0].Subject)
 		if err != nil {
-			return signals.Frame{}, err
+			return signals.Frame{}, "", err
 		}
 		for _, i := range places {
 			b.Event(eventOf(held[i], i, subject))
 		}
 	}
-	return b.Frame()
+	frame, err := b.Frame()
+	if err == nil && cursor != "" {
+		frame.Meta.Truncated = signals.Cut(append(frame.Meta.Truncated.Causes, signals.CauseRows)...)
+	}
+	return frame, cursor, err
 }
 
 // eventOf is an event of the log as a frame holds it. Its id is its place in the log, which a read and a live session share.
