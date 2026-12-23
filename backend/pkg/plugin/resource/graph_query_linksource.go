@@ -105,6 +105,34 @@ func (s graphLinkSource) Kinds(allowed []access.Key) []graphquery.KeyKind {
 	return kinds
 }
 
+// Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those it left out, of which the host cannot say
+// that they do not. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet.
+func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
+	connections := s.ingest.held()
+	out := make([]graphquery.KeyBearing, 0, len(connections))
+	for _, held := range connections {
+		plan, _, _ := held.decided()
+		bearing := graphquery.KeyBearing{
+			Plugin: held.key.pluginID, Connection: held.key.connection, Planned: plan.revision != "" && !held.planOutdated(), Types: nil,
+		}
+		if bearing.Planned {
+			for i := range plan.types {
+				if plan.types[i].keys.declared() {
+					bearing.Types = append(bearing.Types, plan.types[i].typ)
+				}
+			}
+			for i := range plan.keyOnly {
+				bearing.Types = append(bearing.Types, plan.keyOnly[i].typ)
+			}
+			for _, skip := range plan.skipped {
+				bearing.Types = append(bearing.Types, skip.typ)
+			}
+		}
+		out = append(out, bearing)
+	}
+	return out
+}
+
 // LiveScopes never promotes a missing recording to a live population. Only a current keys-only source can supply one.
 func (s graphLinkSource) LiveScopes(plugin, connection, typ string) ([]string, bool) {
 	held := s.ingest.connection(plugin, connection)

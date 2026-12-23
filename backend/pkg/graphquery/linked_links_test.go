@@ -211,8 +211,10 @@ func TestTheRecordedHoldersOfAReferenceTakeNoPlaceOfTheLiveOnes(t *testing.T) {
 		assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference + 1, AtLeast: true}, got.Roots[0].Count, "limit %d", limit)
 		assert.NotContains(t, got.Truncation.Causes, CauseFanOut, "what the history left out counts holders that the hub cannot check, limit %d", limit)
 	}
+	// As many are listed as the history caps at, so there may be more.
 	recorded := serialWorld(t, nil, resources[:len(resources)-1]...).windowLinked(LinkedRequest{PerRoot: MaxLinkedPerRoot}, "gadget")
-	assert.False(t, recorded.Truncation.Truncated)
+	assert.Equal(t, Count{N: graphhistory.MaxLinksPerReference, AtLeast: true}, recorded.Roots[0].Count)
+	assert.Equal(t, []Cause{CauseScan}, recorded.Truncation.Causes)
 }
 
 func TestALiveEndOfATypeThatWasNotAskedForIsNeitherListedNorCounted(t *testing.T) {
@@ -319,7 +321,10 @@ func TestAPageOfAPluginIsGivenNoLinkByAnAnchoredLinkedRead(t *testing.T) {
 	index.Begin(source, "")
 	index.Part(source, "", []graphextract.KeyMember{{Scope: "", Name: "gadget-2", Keys: holder.Keys}})
 	index.End(source, "", true, time.Unix(1, 0))
-	w.hub.links = &worldSource{Index: index, rules: rules, sensitive: nil, left: nil, recorded: map[access.Key][]string{{Plugin: "acme", Connection: "a1"}: {"gadgets"}}}
+	w.hub.links = &worldSource{
+		Index: index, rules: rules, sensitive: nil, left: nil, recorded: map[access.Key][]string{{Plugin: "acme", Connection: "a1"}: {"gadgets"}},
+		bearing: []KeyBearing{{Plugin: "acme", Connection: "a1", Planned: true, Types: []string{"gadgets"}}}, unplanned: nil,
+	}
 
 	read := func(mode LinkMode) Linked {
 		got, err := w.linkedAs(w.ui("acme"), LinkedRequest{Target: w.pod("web-0"), Types: []string{"gadgets"}, Links: mode})

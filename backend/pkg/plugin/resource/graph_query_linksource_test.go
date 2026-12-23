@@ -3,14 +3,38 @@ package resource
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 )
+
+// A count of linked resources is exact only when the host can say which types of each open connection declare keys: a connection it has made no plan of is said to be one.
+func TestTheLinkSourceSaysWhichTypesOfAConnectionDeclareKeys(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLinksRig(t)
+		source := graphLinkSource{ingest: rig.ingest}
+		rig.settings.enabled.Store(false)
+		rig.settings.inactive.Store(true)
+		rig.ingest.connectionReady("p1", "conn-1")
+		synctest.Wait()
+		assert.Equal(t, []graphquery.KeyBearing{{Plugin: "p1", Connection: "conn-1", Planned: false, Types: nil}}, source.Bearing())
+
+		rig.settings.inactive.Store(false)
+		rig.ingest.SettingsChanged()
+		synctest.Wait()
+
+		bearing := source.Bearing()
+		require.Len(t, bearing, 1)
+		assert.True(t, bearing[0].Planned)
+		assert.ElementsMatch(t, []string{"gadgets", "pods"}, bearing[0].Types)
+	})
+}
 
 // The hub joins the keys of resources that are live only by the rules the host derived from the catalogs it admitted: the set that is in force, and no other.
 func TestTheLinkSourceReadsTheRulesTheHostDerivedFromTheCatalogsItAdmitted(t *testing.T) {

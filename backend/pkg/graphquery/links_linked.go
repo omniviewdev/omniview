@@ -33,7 +33,7 @@ func (c *call) linkedJoiner(at Instant, seam bool) *joiner {
 	join := newJoiner(c, &NeighbourhoodRequest{
 		Target: c.target, At: at, Up: 1, Down: 1, Relationships: nil, Attributes: nil, Counts: false, CountBy: "", MaxNodes: MaxCount + 1, Links: c.link.mode,
 	}, seam)
-	join.values = make(map[valueKey][]farEnd)
+	join.values = make(map[valueKey]valueEnds)
 	return join
 }
 
@@ -43,14 +43,8 @@ type linkedEnd struct {
 	edge Edge
 }
 
-// linkedRootKeys is what the join of one root is given: the keys that the live walk read of it, none included, or that it read none and the index's are the ones.
-type linkedRootKeys struct {
-	walked bool
-	keys   []graphhistory.Key
-}
-
 // linkedEnds is what the join of one root found: the live ends of the types that were asked for, and whether there were more than a count holds, the cap left one out, or the count of the root
-// is a lower bound for what the join cannot say.
+// is not proved exact.
 type linkedEnds struct {
 	ends             []linkedEnd
 	more, cut, lower bool
@@ -61,7 +55,7 @@ func (j *joiner) endsOf(ctx context.Context, root Resource, of *linkedRootKeys, 
 	// Only the nodes, the root first, and the edges the join appends are read of it.
 	j.hood = new(Neighbourhood)
 	j.hood.Nodes = []Node{{Resource: root, Depth: 0, State: NodeLive, Unresolved: false, Stub: nil, Attributes: nil, Findings: nil}}
-	j.near, j.edges, j.causes, j.keys = 1, j.edges[:0], j.causes[:0], j.keys[:0]
+	j.near, j.edges, j.causes, j.keys, j.capped, j.read = 1, j.edges[:0], j.causes[:0], j.keys[:0], j.capped[:0], of.read
 	clear(j.ids)
 	clear(j.stubs)
 	clear(j.cuts)
@@ -172,45 +166,66 @@ func cutBy(truncation *Truncation, cause Cause) {
 }
 
 // completeLinked appends to the list of each found root of a recorded read the resources that keys join it to and that are live only, which no history holds, when the read is of now, and
-// says how far to trust the links of the answer. A read of another instant has no live end to join: what the history does not record is told as left out. The count of a root is exact only
-// when no live end was added to it and none could have been.
+// says how far to trust the links of the answer. A read of another instant has no live end to join: what the history does not record is told as left out. The count of a root is a lower
+// bound unless [joiner.countIsExact] proves it exact, which it never does of another instant.
 func (c *call) completeLinked(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery, batch *linkedBatch, answer *Linked) error {
 	atNow := request.At == ""
-	var changed []bool
+	join := c.linkedJoiner(request.At, true)
+	named, read, err := c.readRecordedRoots(ctx, join, asked, batch, answer)
+	if err != nil {
+		return err
+	}
+	// The keys are read before the changes are, so that a root that changed by the time its keys were read is seen to have.
+	var changes []rootChange
 	if atNow {
-		var err error
-		if changed, err = c.changedSince(ctx, request, asked, batch, graphhistory.Instant(answer.Settled)); err != nil {
+		if changes, err = c.changedSince(ctx, request, asked, batch, earlierSnapshot(asked.At, graphhistory.Instant(answer.Settled))); err != nil {
 			return err
 		}
 	}
-	join := c.linkedJoiner(request.At, true)
 	limit := cmp.Or(request.PerRoot, DefaultLinkedPerRoot)
+	untold := answer.Coverage.UnobservedTotal > len(answer.Coverage.Unobserved)
 	for i, position := range batch.positions {
 		root := &answer.Roots[position]
 		if !root.Found {
 			continue
 		}
-		named, err := c.namedOf(ctx, asked.Roots[i], "")
-		if err != nil {
-			return err
-		}
 		var found linkedEnds
-		switch {
-		case !atNow:
-			found.lower = join.couldHaveLiveEnds(&named, asked.Kinds, false)
 		// The keys of the index are what the root holds now, and the history's list is of its snapshot: a root that was replaced or removed since is joined by none.
-		case changed[i]:
+		if !atNow || changes[i] == rootReplaced {
 			found.lower = true
-		default:
-			if found, err = join.endsOf(ctx, named, &linkedRootKeys{walked: false, keys: nil}, asked.Kinds); err != nil {
+		} else {
+			if found, err = join.endsOf(ctx, named[i], &read[i], asked.Kinds); err != nil {
 				return err
 			}
-			found.lower = len(found.ends) > 0 || join.couldHaveLiveEnds(&named, asked.Kinds, true)
+			proof := rootProof{root: &named[i], types: asked.Kinds, unobserved: answer.Coverage.Unobserved, found: &found, live: false, listed: batch.listed[i]}
+			found.lower = untold || changes[i] != rootUnchanged || !join.countIsExact(&proof)
 		}
 		appendEnds(&answer.Truncation, root, &found, nil, limit, true)
 	}
 	c.linkCoverage(&answer.Coverage, atNow, true)
+	if atNow {
+		c.namePending(&answer.Coverage, asked.Kinds)
+	}
 	return ctx.Err()
+}
+
+// readRecordedRoots names each found root of a recorded read, by its place among those asked of the history, and reads the keys that the index holds of it now.
+func (c *call) readRecordedRoots(ctx context.Context, join *joiner, asked *graphhistory.LinkedQuery, batch *linkedBatch, answer *Linked) ([]Resource, []linkedRootKeys, error) {
+	named := make([]Resource, len(batch.positions))
+	read := make([]linkedRootKeys, len(batch.positions))
+	for i, position := range batch.positions {
+		if !answer.Roots[position].Found {
+			continue
+		}
+		var err error
+		if named[i], err = c.namedOf(ctx, asked.Roots[i], ""); err != nil {
+			return nil, nil, err
+		}
+		if join.atNow {
+			read[i] = join.recordedKeys(&named[i])
+		}
+	}
+	return named, read, nil
 }
 
 // rootAt is the resource that a linked read asked about at a position of its answer.
@@ -221,12 +236,27 @@ func (r *LinkedRequest) rootAt(position int) *resourcev2.ResourceReference {
 	return &r.Roots[position]
 }
 
-// changedSince says, for each root that was asked of the history, whether its name holds another object than it did at the instant the answer is settled, or none: it was removed or added
-// since, or a change of it names another incarnation than the request did. One read of the changes of their populations says it for all of them; when they are more than it holds, any of
-// them may have changed. A history that settles no instant says nothing to read from.
-func (c *call) changedSince(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery, batch *linkedBatch, settled graphhistory.Instant) ([]bool, error) {
-	changed := make([]bool, len(asked.Roots))
-	if settled == "" || len(asked.Roots) == 0 {
+// rootChange is what became of a root of a linked read since the instant the history read it: nothing, a change of the object that its name holds, or another object or none.
+type rootChange uint8
+
+const (
+	rootUnchanged rootChange = iota
+	rootModified
+	rootReplaced
+)
+
+// changedSince says, for each root that was asked of the history, what became of it since the instant it was read: it was removed or added since, a change of it names another incarnation
+// than the request did, or it changed. One read of the changes of their populations says it for all of them; when they are more than it holds, any of them may have been replaced. A history
+// that settles no instant says nothing to read from, and any of them may have changed.
+func (c *call) changedSince(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery, batch *linkedBatch, since graphhistory.Instant) ([]rootChange, error) {
+	changed := make([]rootChange, len(asked.Roots))
+	if len(asked.Roots) == 0 {
+		return changed, nil
+	}
+	if since == "" {
+		for i := range changed {
+			changed[i] = rootModified
+		}
 		return changed, nil
 	}
 	places := make(map[graphhistory.Ref][]int, len(asked.Roots))
@@ -239,19 +269,23 @@ func (c *call) changedSince(ctx context.Context, request *LinkedRequest, asked *
 		}
 	}
 	feed, err := c.hub.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{
-		Populations: populations, From: settled, To: "", Limit: graphhistory.MaxChangeEntries, Cursor: "", Allow: asked.Allow,
+		Populations: populations, From: since, To: "", Limit: graphhistory.MaxChangeEntries, Cursor: "", Allow: asked.Allow,
 	})
 	if err != nil {
 		return nil, c.words(ctx, err)
 	}
 	for _, change := range feed.Nodes {
 		for _, i := range places[change.Ref] {
-			changed[i] = changed[i] || change.Kind != graphhistory.ChangeModified || staleIncarnation(request.rootAt(batch.positions[i]), change.Incarnation)
+			if change.Kind != graphhistory.ChangeModified || staleIncarnation(request.rootAt(batch.positions[i]), change.Incarnation) {
+				changed[i] = rootReplaced
+			} else {
+				changed[i] = max(changed[i], rootModified)
+			}
 		}
 	}
 	if feed.Next != "" {
 		for i := range changed {
-			changed[i] = true
+			changed[i] = rootReplaced
 		}
 	}
 	return changed, nil
@@ -314,10 +348,13 @@ func (c *call) completeLive(ctx context.Context, walked *liveJoin, answer *Linke
 			PluginID: c.target.PluginID, Subject: resourcev2.Subject{Route: c.target.Route, Reference: &walked.roots[i], Part: nil}, AddressKey: key, Handle: "",
 		}
 		// The keys that the walk read are the root's, none included.
-		found, joinErr := join.endsOf(ctx, named, &linkedRootKeys{walked: true, keys: keys[i]}, walked.types)
+		found, joinErr := join.endsOf(ctx, named, &linkedRootKeys{walked: true, keys: keys[i], read: nil}, walked.types)
 		if joinErr != nil {
 			return joinErr
 		}
+		// A type that the walk could not read may hold what a root is linked to.
+		proof := rootProof{root: &named, types: walked.types, unobserved: nil, found: &found, live: true, listed: nil}
+		found.lower = len(answer.Coverage.Unread) > 0 || !join.countIsExact(&proof)
 		uncounted := make([]nodeID, len(rest[i]))
 		for k, address := range rest[i] {
 			uncounted[k] = nodeID{plugin: c.target.PluginID, connection: c.target.Route.Connection, key: address}
@@ -325,5 +362,6 @@ func (c *call) completeLive(ctx context.Context, walked *liveJoin, answer *Linke
 		appendEnds(&answer.Truncation, root, &found, uncounted, walked.limit, false)
 	}
 	c.linkCoverage(&answer.Coverage, true, false)
+	c.namePending(&answer.Coverage, walked.types)
 	return ctx.Err()
 }

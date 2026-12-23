@@ -209,6 +209,18 @@ func (r Reach) Observes(key Key, typ string) bool {
 	return false
 }
 
+// ObservesWhole reports whether the connection of the key reads every scope of a type that it observes.
+func (r Reach) ObservesWhole(key Key, typ string) bool {
+	for i := range r.readers {
+		if from := &r.readers[i]; from.key == key {
+			if observed := from.observed(typ); observed != nil && slices.Contains(observed.Scopes, "") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Connections lists every connection the call asked about, or expanded when it named none, in order, each with why it
 // reads nothing when it reads nothing. The list must not be changed.
 func (r Reach) Connections() []Connection { return r.connections }

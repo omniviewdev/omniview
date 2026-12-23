@@ -80,6 +80,37 @@ type worldSource struct {
 	left     map[access.Key][]KeyLeft
 	person   []access.Key
 	recorded map[access.Key][]string
+	// bearing are the connections of the world with the types of them that have a resource that holds a key, and unplanned the connections the host has not made a plan of.
+	bearing   []KeyBearing
+	unplanned map[access.Key]bool
+}
+
+func (s *worldSource) Bearing() []KeyBearing {
+	out := slices.Clone(s.bearing)
+	for i := range out {
+		out[i].Planned = !s.unplanned[access.Key{Plugin: out[i].Plugin, Connection: out[i].Connection}]
+	}
+	return out
+}
+
+// bears lists the types of each connection of a world that have a resource that holds a key; the host's own source is no connection.
+func (w *hubWorld) bears() []KeyBearing {
+	var out []KeyBearing
+	for i := range w.resources {
+		r := &w.resources[i]
+		if r.Plugin == access.HostPlugin {
+			continue
+		}
+		connection := w.connectionOf(r)
+		at := slices.IndexFunc(out, func(one KeyBearing) bool { return one.Plugin == r.Plugin && one.Connection == connection })
+		if at < 0 {
+			out, at = append(out, KeyBearing{Plugin: r.Plugin, Connection: connection, Planned: true, Types: nil}), len(out)
+		}
+		if len(r.Keys) > 0 && !slices.Contains(out[at].Types, r.Type) {
+			out[at].Types = append(out[at].Types, r.Type)
+		}
+	}
+	return out
 }
 
 func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
@@ -256,7 +287,11 @@ func newHubWorld(t testing.TB, rules []linktest.Rule, sensitive []string, resour
 	require.NoError(t, ref.SetKeyLinkRules(ctx, w.rules))
 	index := links.New(links.DefaultLimits())
 	t.Cleanup(index.Close)
-	w.src = &worldSource{Index: index, rules: w.rules, sensitive: w.sensitive, left: make(map[access.Key][]KeyLeft), recorded: make(map[access.Key][]string)}
+	w.src = &worldSource{
+		Index: index, rules: w.rules, sensitive: w.sensitive, left: make(map[access.Key][]KeyLeft), recorded: make(map[access.Key][]string),
+		bearing: nil, unplanned: make(map[access.Key]bool),
+	}
+	w.src.bearing = w.bears()
 	connections := w.record()
 	if len(w.hostTypes) > 0 {
 		policy = append(policy, access.WithHost(accesstest.Hosted(w.hostEnv, w.hostTypes...)))

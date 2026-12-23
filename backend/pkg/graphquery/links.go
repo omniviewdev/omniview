@@ -41,10 +41,23 @@ type LinkSource interface {
 	Binding(ctx context.Context, plugin, connection, typ string) (provider, authority string, ok bool)
 	// LiveScopes identifies a type followed for keys alone and the scopes of its current listing. An empty list admits no resource.
 	LiveScopes(plugin, connection, typ string) ([]string, bool)
+	// Bearing says, of each connection that is open, which of its types declare keys, whether or not the index holds any of them yet: what is not listed here as bearing can be linked by no
+	// key.
+	Bearing() []KeyBearing
 	// Indexing says what the index knows of the keys of one connection: each type that bears keys with how far it is listed, and what the host left out of the keys it read. When person is
 	// true, a person reads, and the host lists again, once and without waiting, the polled types of the connection that the index holds older than its bound; it never lists on a timer.
 	// It checks no reach of its own: the hub calls it for the connections the caller may read.
 	Indexing(plugin, connection string, person bool) LinkIndexing
+}
+
+// KeyBearing is what the host says of the types of one open connection that declare keys (see [LinkSource.Bearing]).
+type KeyBearing struct {
+	Plugin     string
+	Connection string
+	// Planned is false while the host has not made the plan of what it follows of the connection, or the catalog it made it from is out of date: which of its types bear keys is then not known.
+	Planned bool
+	// Types are the types of the plan that declare keys, and those that the plan left out.
+	Types []string
 }
 
 // LinkIndexing is what the host says of the keys of one connection (see [LinkSource.Indexing]).
@@ -121,6 +134,8 @@ type linkCall struct {
 	// historyCaps says that the history joins the recorded holders of the read, and caps them before the hub admits any of them: only then is a population that is added held to being
 	// read whole.
 	historyCaps bool
+	// bearing is what the host says of the types that declare keys, of each connection the caller may read, for a linked read.
+	bearing []KeyBearing
 	// indexed is the snapshot of the types that the index follows. A live-only type needs its own positive listing.
 	indexed map[access.Key][]links.TypeState
 	live    map[access.Key]map[string][]string
@@ -244,7 +259,7 @@ func (c *call) beginLinks(ctx context.Context, mode LinkMode, relationships []st
 		return
 	}
 	c.link = &linkCall{
-		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false, historyCaps: false,
+		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false, historyCaps: false, bearing: nil,
 		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
 	}
 }
@@ -270,6 +285,13 @@ func (c *call) reachLinked(ctx context.Context) error {
 	}
 	l.only[access.HostKey()] = struct{}{}
 	request, _ := invocation.FromContext(ctx)
+	if c.operation == OperationLinked {
+		for _, one := range l.src.Bearing() {
+			if request.PermitsConnection(ctx, one.Plugin, one.Connection) {
+				l.bearing = append(l.bearing, one)
+			}
+		}
+	}
 	var keep func(access.Location) bool
 	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind || l.historyCaps {
 		keep = c.wholeReader(ctx)

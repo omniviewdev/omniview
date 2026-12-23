@@ -104,6 +104,10 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 		return out, notFound()
 	}
 	if c.link != nil {
+		batch.listed = make([]map[matchKey][]graphhistory.Ref, len(out.Roots))
+		for i := range batch.listed {
+			batch.listed[i] = make(map[matchKey][]graphhistory.Ref)
+		}
 		withholdFanOut(&out.Truncation)
 	}
 	// A partial list from a narrowed population cannot certify a total or a cut, even if
@@ -113,7 +117,11 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	}
 	limit := cmp.Or(request.PerRoot, DefaultLinkedPerRoot)
 	for i := range out.Roots {
-		cut, admitErr := c.admitLinked(ctx, &out.Roots[i], narrow, limit)
+		var listed map[matchKey][]graphhistory.Ref
+		if c.link != nil {
+			listed = batch.listed[i]
+		}
+		cut, admitErr := c.admitLinked(ctx, asked.Roots[i], &out.Roots[i], listed, narrow, limit)
 		if admitErr != nil {
 			return out, admitErr
 		}
@@ -127,8 +135,9 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	return out, nil
 }
 
-// admitLinked keeps of the list of a root what the caller may be shown, and counts it.
-func (c *call) admitLinked(ctx context.Context, got *graphhistory.LinkedRoot, narrow bool, limit int) (bool, error) {
+// admitLinked keeps of the list of a root what the caller may be shown, and counts it. For a read that follows links, listed is given the holders that the caller reads of each value that
+// the history listed the root with.
+func (c *call) admitLinked(ctx context.Context, root graphhistory.Ref, got *graphhistory.LinkedRoot, listed map[matchKey][]graphhistory.Ref, narrow bool, limit int) (bool, error) {
 	if !got.Found {
 		return false, nil
 	}
@@ -142,6 +151,9 @@ func (c *call) admitLinked(ctx context.Context, got *graphhistory.LinkedRoot, na
 			refusedDeclared = refusedDeclared || got.Links[i].Via == nil
 			continue
 		}
+		if listed != nil && got.Links[i].Via != nil {
+			c.noteListed(listed, root, got.Nodes[i].Ref, &got.Links[i])
+		}
 		if visible < limit && visible != i {
 			got.Nodes[visible], got.Links[visible] = got.Nodes[i], got.Links[i]
 		}
@@ -154,8 +166,8 @@ func (c *call) admitLinked(ctx context.Context, got *graphhistory.LinkedRoot, na
 	case visible < len(got.Nodes):
 		got.Count.N = visible
 	}
-	listed := min(visible, limit)
-	got.Nodes, got.Links = got.Nodes[:listed], got.Links[:listed]
+	shown := min(visible, limit)
+	got.Nodes, got.Links = got.Nodes[:shown], got.Links[:shown]
 	return visible > limit, nil
 }
 
@@ -231,6 +243,8 @@ type linkedBatch struct {
 	positions []int
 	unknown   []Population
 	unpinned  []unpinnedRoot
+	// listed holds, for each root that was asked of the history by its place there, the holders it listed the root with, by value, for a read that follows links.
+	listed []map[matchKey][]graphhistory.Ref
 }
 
 type unpinnedRoot struct {
@@ -259,7 +273,7 @@ func (c *call) checkUnpinned(ctx context.Context, batch *linkedBatch, asked *gra
 // Admit each end before the scan. Only an observed and admitted root can spend scan capacity.
 func (c *call) linkedRoots(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery) (linkedBatch, error) {
 	n := max(1, len(request.Roots))
-	batch := linkedBatch{answers: make([]LinkedRoot, n), positions: make([]int, 0, n), unknown: nil, unpinned: nil}
+	batch := linkedBatch{answers: make([]LinkedRoot, n), positions: make([]int, 0, n), unknown: nil, unpinned: nil, listed: nil}
 	asked.Roots = make([]graphhistory.Ref, 0, n)
 	for i := range batch.answers {
 		batch.answers[i] = LinkedRoot{Found: false, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}
