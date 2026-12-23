@@ -884,6 +884,8 @@ func (v *sourceView) snapshotMemberTransient(member sourceMember) (int, bool) {
 	return cost, cost >= 0 && cost <= maxSourceTransientBytes
 }
 
+// sourceViewRecordSize is a bound of what a record adds to an event. It adds up what the member was measured at when it was admitted, because a snapshot asks it for every row that the
+// session holds, under the session's lock.
 func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, limit int, page bool) (int, bool) {
 	h := member.header
 	if h == nil {
@@ -919,19 +921,9 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 		}
 		output += facts
 	}
-	// Row digests have a fixed length. The canonical address key is admitted
-	// once; no body reconstruction or view-specific key is needed for sizing.
-	record := viewdata.ViewRecord{
-		Key:        "row:" + "0000000000000000000000000000000000000000000000000000000000000000",
-		AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil, ProjectedFrom: "",
-		Record: viewdata.PlainRecord{
-			Reference: h.reference, Body: nil, BodyKinds: nil, Representation: binding,
-			Coverage: h.coverage, SourceRevision: h.sourceRevision,
-		},
-	}
-	projectRecordHeader(&record, h, v.projection, page || v.session.searchSensitive)
-	size, ok := sourceViewSize(record, limit-output)
-	return size + output, ok
+	name := h.toldName(v.projection, page || v.session.searchSensitive)
+	output += h.output + (len(binding.ID)+len(binding.Revision)+len(name))*jsonByteExpansion
+	return output, output <= limit
 }
 
 func (v *sourceView) logError(stage string, err error) {
