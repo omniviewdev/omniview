@@ -37,7 +37,8 @@ type ConnectionProfile struct {
 	Connection *types.Connection `json:"connection,omitempty"`
 	Active     bool              `json:"active"`
 	// SignInAgain says that a sign-in was saved for this connection under an id it had before, and was not carried to it:
-	// the plugin's configuration of it is not what it was saved for. A person enters it again.
+	// the plugin's configuration of it is not what it was saved for. A person enters it again. A screen that asks for it
+	// shows first where the connection goes, which may not be where the old sign-in went.
 	SignInAgain bool `json:"signInAgain,omitempty"`
 }
 
@@ -708,6 +709,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		if prepareErr != nil {
 			return ConnectionProfileResult{}, prepareErr
 		}
+		next = claims.lift(next, id)
 		next.Profiles = append(next.Profiles, profile)
 		if profile.CredentialsRef != "" {
 			defer func() {

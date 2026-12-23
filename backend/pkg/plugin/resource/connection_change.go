@@ -471,6 +471,14 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		}
 		return nil, err
 	}
+	native := c.watchedNative(ctx, pluginID)
+	connections, release, err := c.followWatchedClaims(ctx, pluginID, generation, native, connections)
+	if err != nil {
+		return nil, err
+	}
+	if release != nil {
+		defer release()
+	}
 	// The plugin retires the credential sources of a connection whose configuration it changed itself, and nothing else tells
 	// the host: the references of the sources the host attached for it are revoked and its routes retired, as for a change the
 	// host made, before the new list is published or a connection is started under it. What the sources were attached under is
@@ -484,7 +492,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		}
 		c.forgetCredentialAttachments(pluginID, stale)
 	}
-	if err = c.publishListedConnections(ctx, pluginID, generation, c.watchedNative(ctx, pluginID), connections); err != nil {
+	if err = c.publishListedConnections(ctx, pluginID, generation, native, connections); err != nil {
 		return nil, err
 	}
 	c.emitConnectionSync(pluginID)

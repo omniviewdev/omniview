@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -108,8 +107,15 @@ func prepareProfileCredentials(root *appstate.ScopedRoot, previous desiredConnec
 	if err := resourcev2.ValidateConnectionOverlay(resourcev2.ConnectionOverlay{Upserts: []types.Connection{profile.Configuration.connection()}}); err != nil {
 		return desiredConnectionProfile{}, err
 	}
+	// The data is compared as the private file binds it, by what it encodes to: a number read from a plugin's list is
+	// not equal in memory to the same number read back from a file.
+	digestOfData, err := profileCredentialDataDigest(config)
+	if err != nil {
+		return desiredConnectionProfile{}, resourcev2.NewError("INVALID_REQUEST", "Connection configuration is not valid JSON.")
+	}
 	for _, prior := range previous.Profiles {
-		if prior.Configuration.ID == connection.ID && prior.Configuration.UID == connection.UID && reflect.DeepEqual(prior.Configuration.Data, config.Data) {
+		priorDigest, priorErr := profileCredentialDataDigest(prior.Configuration)
+		if priorErr == nil && prior.Configuration.ID == connection.ID && prior.Configuration.UID == connection.UID && priorDigest == digestOfData {
 			profile.CredentialsRef = prior.CredentialsRef
 			profile.credentials = prior.credentials
 			profile.carried = prior.carried

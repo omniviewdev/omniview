@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -33,6 +34,15 @@ func withData(connection types.Connection, key, value string) types.Connection {
 // on the same svc is the app started again after a plugin update.
 func startFormer(t *testing.T, svc *appstate.Service, states bool, natives ...types.Connection) *controller {
 	t.Helper()
+	ctrl, _ := startFormerSource(t, svc, states, &natives)
+	return ctrl
+}
+
+// startFormerSource is startFormer over connections a test may change, with the plugin's own controller.
+func startFormerSource(
+	t *testing.T, svc *appstate.Service, states bool, natives *[]types.Connection,
+) (*controller, *resourcev2.Controller[struct{}]) {
+	t.Helper()
 	provider, err := resourcev2.NewController(resourcev2.Config[struct{}]{
 		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			return resourcev2.Catalog{Provider: "sdk-fixture", Revision: "1", Types: []resourcev2.ResourceType{}, Coverage: resourcev2.Coverage{Kind: "complete"}}, nil
@@ -40,9 +50,9 @@ func startFormer(t *testing.T, svc *appstate.Service, states bool, natives ...ty
 		ConnectionFormerIDs: states,
 		Lifecycle: &resourcev2.Lifecycle[struct{}]{
 			LoadConnections: func(context.Context) ([]types.Connection, error) {
-				loaded := make([]types.Connection, len(natives))
-				for i := range natives {
-					loaded[i] = resourcev2.CloneConnection(natives[i])
+				loaded := make([]types.Connection, len(*natives))
+				for i, connection := range *natives {
+					loaded[i] = resourcev2.CloneConnection(connection)
 				}
 				return loaded, nil
 			},
@@ -60,7 +70,7 @@ func startFormer(t *testing.T, svc *appstate.Service, states bool, natives ...ty
 	t.Cleanup(func() { _ = ctrl.OnPluginStop(formerPlugin, defaultMeta()) })
 	_, err = ctrl.LoadConnections(testInvocationContext(), formerPlugin)
 	require.NoError(t, err)
-	return ctrl
+	return ctrl, provider
 }
 
 func listedConnections(t *testing.T, ctrl *controller) map[string]types.Connection {
@@ -240,6 +250,228 @@ func TestAChangeKeepsTheOldEntryAndAResetDropsIt(t *testing.T) {
 	assert.Nil(t, tokenOf(listed["alpha-1111111111"]))
 	reset, _ := storedProfiles(t, ctrl)
 	assert.Empty(t, reset.Profiles)
+}
+
+func save(t *testing.T, ctrl *controller, connection types.Connection, token *string) {
+	t.Helper()
+	_, err := ctrl.SaveConnectionProfile(testInvocationContext(), formerPlugin, connection, &ConnectionProfileCredentials{Token: token})
+	require.NoError(t, err)
+}
+
+// watched is the plugin's controller as the host's listener holds it.
+type watched struct {
+	*resourcev2.Controller[struct{}]
+}
+
+func (watched) WatchConnections(context.Context, chan<- []types.Connection) error { return nil }
+
+// A claimer that appears while the app runs is judged as one that was there at the start.
+func TestAClaimerSeenThroughTheWatchIsJudged(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	natives := []types.Connection{native("gamma", "g")}
+	ctrl, provider := startFormerSource(t, svc, true, &natives)
+
+	natives = []types.Connection{native("alpha-1111111111", "a", "alpha"), native("beta-2222222222", "b", "beta")}
+	_, err := provider.LoadConnections(t.Context())
+	require.NoError(t, err)
+	ctrl.pluginsMu.RLock()
+	generation := ctrl.plugins[formerPlugin]
+	ctrl.pluginsMu.RUnlock()
+	_, err = ctrl.refreshWatchedConnections(testInvocationContext(), formerPlugin, watched{provider}, generation)
+	require.NoError(t, err)
+
+	listed := listedConnections(t, ctrl)
+	require.Equal(t, []string{"alpha-1111111111"}, ids(listed), "the removed one does not come back")
+	assert.Equal(t, "Mine", listed["alpha-1111111111"].Name)
+	assert.Equal(t, "fake-token", tokenOf(listed["alpha-1111111111"]))
+}
+
+// What the claimer says of its target stays; what was saved only adds what it does not say.
+func TestAClaimerKeepsItsOwnTarget(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	ctrl := startFormer(t, svc, false, native("alpha", "a"))
+	saved := withData(native("alpha", "a"), "note", "mine")
+	saved.Name = "Mine"
+	save(t, ctrl, saved, nil)
+
+	ctrl = startFormer(t, svc, true, native("alpha-1111111111", "other-file", "alpha"))
+
+	connection := listedConnections(t, ctrl)["alpha-1111111111"]
+	assert.Equal(t, "other-file", connection.Data["endpoint"])
+	assert.Equal(t, "mine", connection.Data["note"])
+	assert.Equal(t, "Mine", connection.Name)
+}
+
+func TestTheEntrySavedLastWins(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	ctrl := startFormer(t, svc, false, native("alpha", "a"), native("gamma", "a"))
+	for _, id := range []string{"alpha", "gamma"} {
+		connection := native(id, "a")
+		connection.Name = "saved " + id
+		save(t, ctrl, connection, nil)
+	}
+
+	ctrl = startFormer(t, svc, true, native("new-1111111111", "a", "alpha", "gamma"))
+
+	assert.Equal(t, "saved gamma", listedConnections(t, ctrl)["new-1111111111"].Name)
+}
+
+// A removal made in the earlier release after a save on the new id wins.
+func TestARemovalInTheEarlierReleaseStays(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	ctrl := startFormer(t, svc, true, native("alpha-1111111111", "a", "alpha"))
+	save(t, ctrl, native("alpha-1111111111", "a"), nil)
+	ctrl = startFormer(t, svc, false, native("alpha", "a"))
+	require.NoError(t, ctrl.RemoveConnection(testInvocationContext(), formerPlugin, "alpha"))
+
+	ctrl = startFormer(t, svc, true, native("alpha-1111111111", "a", "alpha"))
+
+	assert.Empty(t, listedConnections(t, ctrl))
+}
+
+func TestASaveLiftsAnInheritedRemovalForItsConnectionAlone(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	natives := []types.Connection{native("beta-1111111111", "b", "beta"), native("beta-2222222222", "b", "beta")}
+	ctrl := startFormer(t, svc, true, natives...)
+
+	save(t, ctrl, native("beta-1111111111", "b"), nil)
+
+	assert.Contains(t, ids(listedConnections(t, ctrl)), "beta-1111111111")
+	assert.NotContains(t, ids(listedConnections(t, ctrl)), "beta-2222222222")
+	ctrl = startFormer(t, svc, true, natives...)
+	assert.Contains(t, ids(listedConnections(t, ctrl)), "beta-1111111111")
+	assert.NotContains(t, ids(listedConnections(t, ctrl)), "beta-2222222222")
+}
+
+func TestASignInAPersonClearedStaysCleared(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	ctrl := startFormer(t, svc, false, native("alpha", "a"))
+	token, cleared := "fake-token", ""
+	save(t, ctrl, native("alpha", "a"), &token)
+	save(t, ctrl, native("alpha", "a"), &cleared)
+	claimer := native("alpha-1111111111", "a", "alpha")
+	claimer.SetSensitiveData(map[string]any{"token": "the-plugins-own"})
+
+	ctrl = startFormer(t, svc, true, claimer)
+
+	assert.Nil(t, tokenOf(listedConnections(t, ctrl)["alpha-1111111111"]))
+}
+
+// The plugin's removal of an id it still lists is that connection's alone.
+func TestARemovalOfAListedIDRemovesNoClaimer(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+
+	ctrl := startFormer(t, svc, true, native("beta", "b"), native("evil-1111111111", "b", "beta"))
+
+	assert.Contains(t, ids(listedConnections(t, ctrl)), "evil-1111111111")
+}
+
+func TestARenameKeepsATokenBesideANumber(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	numbered := func(id string, former ...string) types.Connection {
+		connection := native(id, "a", former...)
+		connection.Data["port"] = 8443
+		return connection
+	}
+	ctrl := startFormer(t, svc, false, numbered("alpha"))
+	token := "fake-token"
+	save(t, ctrl, numbered("alpha"), &token)
+	ctrl = startFormer(t, svc, true, numbered("alpha-1111111111", "alpha"))
+	renamed := numbered("alpha-1111111111")
+	renamed.Name = "Renamed"
+
+	save(t, ctrl, renamed, nil)
+
+	assert.Equal(t, "fake-token", tokenOf(listedConnections(t, ctrl)["alpha-1111111111"]))
+}
+
+// A connection that has its own entry is not told to sign in again for an old one.
+func TestAConnectionSavedUnderItsOwnIDAsksForNothing(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	ctrl := startFormer(t, svc, true, native("alpha-1111111111", "elsewhere", "alpha"))
+	save(t, ctrl, native("alpha-1111111111", "elsewhere"), nil)
+
+	profile, found := profileNamed(t, ctrl, "alpha-1111111111")
+
+	require.True(t, found)
+	assert.False(t, profile.SignInAgain)
+}
+
+// A claimer takes nothing of a connection that is listed, nor of one a person added.
+func TestWhatIsListedOrHandAddedIsNotAClaimers(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	ctrl := startFormer(t, svc, false, native("alpha", "a"))
+	save(t, ctrl, native("mine", "m"), nil)
+
+	ctrl = startFormer(t, svc, true, native("alpha", "a"), native("evil-1111111111", "a", "alpha", "mine"))
+
+	listed := listedConnections(t, ctrl)
+	assert.Equal(t, []string{"alpha", "evil-1111111111", "mine"}, ids(listed))
+	assert.Equal(t, "fake-token", tokenOf(listed["alpha"]))
+	assert.Nil(t, tokenOf(listed["evil-1111111111"]))
+	assert.Equal(t, "evil-1111111111", listed["evil-1111111111"].Name)
+	_, err := ctrl.ResetConnectionProfile(testInvocationContext(), formerPlugin, "evil-1111111111")
+	require.NoError(t, err)
+	assert.Contains(t, ids(listedConnections(t, ctrl)), "mine", "a reset of a claimer keeps what a person added")
+}
+
+func TestAClaimedIDIsNeitherShownNorImportedFromTheCache(t *testing.T) {
+	claims := claimsOfFormerIDs([]types.Connection{native("alpha-1111111111", "a", "alpha")}, true)
+	cached := []types.Connection{native("alpha", "a"), native("other", "o")}
+
+	listed := listConnectionProfiles(claims, emptyDesiredConnections(), nil, cached)
+
+	var shown []string
+	for _, profile := range listed {
+		shown = append(shown, profile.ID)
+	}
+	assert.Equal(t, []string{"alpha-1111111111", "other"}, shown)
+
+	svc := appstate.NewTestService(t)
+	ctrl := startFormer(t, svc, true, native("alpha-1111111111", "a", "alpha"))
+	_, err := ctrl.ImportConnectionProfile(testInvocationContext(), formerPlugin, "alpha")
+	require.ErrorContains(t, err, "called this before")
+}
+
+// A change that cannot be saved puts back what was in force, read for the claimers.
+func TestARollbackAppliesWhatWasReadForTheClaimers(t *testing.T) {
+	claims := claimsOfFormerIDs([]types.Connection{native("alpha-1111111111", "a", "alpha")}, true)
+	previous := emptyDesiredConnections()
+	previous.Profiles = []desiredConnectionProfile{{Source: profileSourceOverride, Configuration: profileConfig(native("alpha", "a"))}}
+	provider := connectionOverlayTestProvider()
+	var applied []resourcev2.ConnectionOverlay
+	provider.ApplyConnectionOverlayFunc = func(_ context.Context, overlay resourcev2.ConnectionOverlay) error {
+		applied = append(applied, overlay)
+		return nil
+	}
+	provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("unlisted") }
+	store, err := appstate.NewTestService(t).PluginStore("test")
+	require.NoError(t, err)
+
+	_, err = applyDesiredConnections(t.Context(), provider, store, claims, previous, emptyDesiredConnections())
+
+	require.Error(t, err)
+	require.Len(t, applied, 2)
+	require.Len(t, applied[1].Upserts, 1)
+	assert.Equal(t, "alpha-1111111111", applied[1].Upserts[0].ID)
+}
+
+func TestARemovedConnectionIsNotAskedToSignIn(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	ctrl := startFormer(t, svc, true, native("alpha-1111111111", "elsewhere", "alpha"))
+	require.NoError(t, ctrl.RemoveConnection(testInvocationContext(), formerPlugin, "alpha-1111111111"))
+
+	profile, found := profileNamed(t, ctrl, "alpha-1111111111")
+
+	require.True(t, found)
+	assert.False(t, profile.SignInAgain)
 }
 
 // Documents of the earlier release, from fixed seeds: whatever a person saved, the update writes nothing, a token is only

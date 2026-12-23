@@ -50,6 +50,17 @@ func TestOnlyWhatAPluginListsItselfClaimsAFormerID(t *testing.T) {
 	native := []types.Connection{before}
 	provider := connectionOverlayTestProvider()
 	provider.NativeConnectionsFunc = func(context.Context) ([]types.Connection, error) { return native, nil }
+	// An effective connection carries what the plugin's own says it was called before, as the SDK's controller has it.
+	provider.ApplyConnectionOverlayFunc = func(ctx context.Context, overlay resource.ConnectionOverlay) error {
+		for i := range overlay.Upserts {
+			for _, own := range native {
+				if own.ID == overlay.Upserts[i].ID {
+					overlay.Upserts[i].FormerIDs = own.FormerIDs
+				}
+			}
+		}
+		return provider.applyConnectionOverlay(ctx, overlay)
+	}
 	registerMockPlugin(ctrl, "plugin", provider)
 	ctx := testInvocationContext()
 
@@ -94,9 +105,9 @@ func TestOnlyWhatAPluginListsItselfClaimsAFormerID(t *testing.T) {
 	require.NoError(t, provider.ApplyConnectionOverlay(ctx, state.overlay()))
 	_, err = ctrl.refreshWatchedConnections(ctx, "plugin", provider, generation)
 	require.NoError(t, err)
+	// What was saved under the old id is the renamed connection's from this list on.
 	require.Equal(t, map[string]ConnectionIdentity{
 		"alpha-1111111111": {ID: "alpha-1111111111", Stated: true, FormerIDs: []string{"alpha"}},
-		"alpha":            {ID: "alpha", Added: true},
 		"mine":             {ID: "mine", Added: true, Manual: true},
 	}, identities())
 
@@ -111,7 +122,6 @@ func TestOnlyWhatAPluginListsItselfClaimsAFormerID(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]ConnectionIdentity{
 		"alpha-1111111111": {ID: "alpha-1111111111", Added: true, FormerIDs: []string{"alpha"}},
-		"alpha":            {ID: "alpha", Added: true},
 		"mine":             {ID: "mine", Added: true, Manual: true},
 	}, identities())
 
@@ -119,7 +129,6 @@ func TestOnlyWhatAPluginListsItselfClaimsAFormerID(t *testing.T) {
 	generation.features.Traits = nil
 	require.Equal(t, map[string]ConnectionIdentity{
 		"alpha-1111111111": {ID: "alpha-1111111111"},
-		"alpha":            {ID: "alpha"},
 		"mine":             {ID: "mine"},
 	}, identities())
 }
