@@ -24,7 +24,7 @@ func ranked(entries []*Entry, view View, words []string, hint Hint, recent []str
 	return out, total
 }
 
-func scoreOf(e *Entry, words ...string) (score, matched int, named bool) {
+func scoreOf(e *Entry, words ...string) (int, int, bool) {
 	return scoreWords(words, strings.Join(words, " "), &e.words)
 }
 
@@ -61,19 +61,22 @@ func plain(query string) bool {
 
 // unmet are the judgements of the corpus that the rules of the ranking cannot meet as the corpus is: they are reported,
 // and the corpus is not edited for them. A query that is met after all fails, so that the list stays true.
-var unmet = map[string]struct{ top1, top3 bool }{
-	// "scale deployment": StatefulSet's scale and every read of Deployment match one word with 600, and a read goes first.
-	"q01": {top3: true},
-	"q25": {top3: true},
+func unmetJudgements() map[string]struct{ top1, top3 bool } {
+	return map[string]struct{ top1, top3 bool }{
+		// "scale deployment": StatefulSet's scale and every read of Deployment match one word with 600, and a read goes first.
+		"q01": {top3: true},
+		"q25": {top3: true},
 	// "explain the link between an ingress and a certificate": the tool's own words hold one of the five, which is no
 	// hit, and ingress is a whole kind.
-	"q34": {top1: true, top3: true},
+		"q34": {top1: true, top3: true},
+	}
 }
 
 // Every query of words gets its first result, what it must have among the first three, and what it must have at all.
 func TestRankMeetsTheCorpus(t *testing.T) {
 	corpus := loadRelevanceCorpus(t)
 	entries := corpusEntries(corpus)
+	unmet := unmetJudgements()
 	for _, query := range corpus.Queries {
 		if !plain(query.Query) {
 			continue
@@ -191,6 +194,7 @@ func TestWordsOfAQuery(t *testing.T) {
 	assert.Len(t, addWords(nil, strings.Repeat("w ", 20), false), 8)
 	assert.Equal(t, []string{strings.Repeat("\u00e9", 64)}, addWords(nil, strings.Repeat("\u00c9", 100), false))
 	assert.Empty(t, addWords(nil, "the a of", false))
+	assert.Equal(t, []string{"scale", "the rollout"}, addWords(addWords(nil, "scale", false), "the rollout", true))
 }
 
 // A hit has at least half of the words, or one that names its kind.

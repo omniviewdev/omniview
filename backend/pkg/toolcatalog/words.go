@@ -15,6 +15,16 @@ const (
 	maxQueryWordRunes = 64
 )
 
+// The levels of a match of a word in a text, as the palette of the window has them.
+const (
+	levelExact  = 100
+	levelPrefix = 88
+	levelPart   = 76
+	levelInside = 58
+	// Most texts have no more parts than this.
+	partsHint = 8
+)
+
 // entryWords are the words of an entry as a search matches them, made when the entry object is made.
 type entryWords struct {
 	title, name field
@@ -46,7 +56,7 @@ func newField(s string) field {
 	}
 	var text strings.Builder
 	text.Grow(len(s))
-	starts := make([]int32, 0, 8)
+	starts := make([]int32, 0, partsHint)
 	from := -1
 	var previous rune
 	flush := func(to int) {
@@ -73,20 +83,20 @@ func newField(s string) field {
 	return field{text: text.String(), starts: starts}
 }
 
-// level is what word is to the text: the whole of it 100, a prefix 88, the start of a part 76, inside it 58, else 0.
+// level is what word is to the text: the whole of it, a prefix, the start of a part or inside it, else 0.
 func (f field) level(word string) int {
 	at := strings.Index(f.text, word)
 	switch {
 	case at < 0:
 		return 0
 	case len(word) == len(f.text):
-		return 100
+		return levelExact
 	case at == 0:
-		return 88
+		return levelPrefix
 	}
 	for at >= 0 {
 		if _, starts := slices.BinarySearch(f.starts, int32(at)); starts { //nolint:gosec // bounded as the starts are
-			return 76
+			return levelPart
 		}
 		next := strings.Index(f.text[at+1:], word)
 		if next < 0 {
@@ -94,7 +104,7 @@ func (f field) level(word string) int {
 		}
 		at += 1 + next
 	}
-	return 58
+	return levelInside
 }
 
 func wordsOfEntry(e *Entry) entryWords {

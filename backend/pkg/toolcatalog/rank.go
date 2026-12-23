@@ -21,7 +21,19 @@ type Hint struct {
 const (
 	hintTypePercent       = 10
 	hintConnectionPercent = 5
+	percent               = 100
 )
+
+// The order of the effects of equal hits, the mildest first.
+const (
+	rankRead = iota
+	rankWrite
+	rankDestructive
+	rankOther
+)
+
+// A node of the heap of the kept hits has this many children.
+const arity = 2
 
 // ranking is what the entries are ranked for: the words of a query, the hint, the ids used lately, newest first, and how
 // many of the best hits to keep.
@@ -44,14 +56,14 @@ type hit struct {
 func effectRank(effect sdkaction.Effect) int {
 	switch effect {
 	case sdkaction.EffectRead:
-		return 0
+		return rankRead
 	case sdkaction.EffectWrite:
-		return 1
+		return rankWrite
 	case sdkaction.EffectDestructive:
-		return 2
-	default:
-		return 3
+		return rankDestructive
+	case sdkaction.EffectOpenUI:
 	}
+	return rankOther
 }
 
 // compareHits orders the better hit first: more words matched, the higher score, the milder effect, the later use, the id.
@@ -82,7 +94,7 @@ func rank(entries []*Entry, view View, q ranking) ([]hit, int) {
 			continue
 		}
 		total++
-		lift := 100
+		lift := percent
 		if q.hint.Type != "" && entry.Resource != nil && entry.Resource.Type == q.hint.Type {
 			lift += hintTypePercent
 		}
@@ -93,7 +105,7 @@ func rank(entries []*Entry, view View, q ranking) ([]hit, int) {
 		if recent < 0 {
 			recent = len(q.recent)
 		}
-		found := hit{entry: entry, connections: connections, matched: matched, score: score * lift / 100, recent: recent}
+		found := hit{entry: entry, connections: connections, matched: matched, score: score * lift / percent, recent: recent}
 		switch {
 		case len(best) < q.keep:
 			best = append(best, found)
@@ -109,7 +121,7 @@ func rank(entries []*Entry, view View, q ranking) ([]hit, int) {
 
 func up(heap []hit, at int) {
 	for at > 0 {
-		parent := (at - 1) / 2
+		parent := (at - 1) / arity
 		if compareHits(heap[at], heap[parent]) <= 0 {
 			return
 		}
@@ -121,7 +133,7 @@ func up(heap []hit, at int) {
 func down(heap []hit, at int) {
 	for {
 		worst := at
-		for child := 2*at + 1; child <= 2*at+2 && child < len(heap); child++ {
+		for child := arity*at + 1; child <= arity*at+arity && child < len(heap); child++ {
 			if compareHits(heap[child], heap[worst]) > 0 {
 				worst = child
 			}

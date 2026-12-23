@@ -12,8 +12,8 @@ import (
 const (
 	titleWeight   = 6
 	keywordWeight = 3
-	wholeAlias    = 100 * titleWeight
-	aliasPrefix   = 88 * titleWeight
+	wholeAlias    = levelExact * titleWeight
+	aliasPrefix   = levelPrefix * titleWeight
 	typoScore     = 40 * keywordWeight
 	phraseBonus   = 120
 	// A word shorter than this has no typo: one edit of it names too much.
@@ -76,7 +76,9 @@ func wordScore(word string, w *entryWords) (int, bool) {
 
 // scoreWords is the score of an entry for the words of a query, how many of them match, and whether one of them is a whole
 // kind, plural or short name. phrase is the words joined by spaces.
-func scoreWords(words []string, phrase string, w *entryWords) (score, matched int, named bool) {
+func scoreWords(words []string, phrase string, w *entryWords) (int, int, bool) {
+	var score, matched int
+	var named bool
 	for _, word := range words {
 		best, whole := wordScore(word, w)
 		if best > 0 {
