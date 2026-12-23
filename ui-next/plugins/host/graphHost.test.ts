@@ -45,7 +45,8 @@ describe('a page’s graph handle and another plugin', () => {
 
 describe('a page’s graph handle and a request that only says a plugin’s name', () => {
   it('asks what names no target or connection of another plugin, whatever its values are called', async () => {
-    const asked = vi.fn<() => Cancellable<{ readonly matches: readonly [] }>>(() => Object.assign(Promise.resolve({ matches: [] as const }), { cancel: () => undefined }));
+    const answer = Object.assign(Promise.resolve(undefined), { cancel: () => undefined });
+    const asked = vi.fn<() => Cancellable<undefined>>().mockReturnValue(answer);
     const reads = new Proxy({} as PageGraphSource['reads'], { get: () => asked });
     const graph = pageGraphsOf({ reads, authority: { resolve: vi.fn<PageGraphSource['authority']['resolve']>() } }, () => ({ ok: true }))('acme');
 
