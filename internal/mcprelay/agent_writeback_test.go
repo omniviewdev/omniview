@@ -176,7 +176,9 @@ const (
 	hiddenDSNValue   = "cG9zdGdyZXM="
 	hiddenPlainValue = "plain-value-two"
 	hiddenLabelValue = "label-value-one"
-	hiddenNumber     = "4711"
+	// A number that is looked for in whole replies needs a character that no random id holds: "4711" is a group of a UUID
+	// often enough to fail a test that says it is withheld.
+	hiddenNumber = "4711.0625"
 )
 
 const (
