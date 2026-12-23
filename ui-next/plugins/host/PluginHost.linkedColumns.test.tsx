@@ -1,4 +1,4 @@
-import { GraphQueryClient } from '@omniviewdev/runtime/api';
+import { GraphQueryClient, type Cancellable } from '@omniviewdev/runtime/api';
 import type { ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen } from '@testing-library/react';
@@ -58,25 +58,27 @@ const page: ListPageV1<Row> = {
   usePage: (): ListPageViewV1<Row> => ({
     frame: { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Widgets'], scope: [] },
     source: { state: { kind: 'ready' }, rows: ROWS, complete: true, refreshing: false, refresh: async () => undefined },
-    record: (row) => ({
-      route: { connection: 'north', authority: 'a1' },
-      record: { reference: { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name } } },
-    }) as never,
+    record: (row) => {
+      const vouched = { route: { connection: 'north', authority: 'a1' }, record: { reference: { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name } } } };
+      // The parts of a record that nothing here reads are left out.
+      const binding: unknown = vouched;
+      return binding as ReturnType<NonNullable<ListPageViewV1<Row>['record']>>;
+    },
   }),
 };
 
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: page } }) }];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
-const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
-const answered = <T,>(value: T) => Object.assign(Promise.resolve(value), { cancel: () => undefined });
+const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+const answered = <T,>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
 const RECORDED = recordedState([]);
 const graph = {
   reads: {
     info: never, neighbourhood: never, linked: never, history: never, changes: never, find: never, path: never, diff: never, explain: never, dependents: never, coverage: never, catalog: never, actionRuns: never, open: never,
   },
-  authority: { resolve: () => answered({ target: { authority: 'a1', provider: 'acme' } }) },
-  catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] }),
+  authority: { resolve: (): Cancellable<unknown> => answered({ target: { authority: 'a1', provider: 'acme' } }) },
+  catalog: (): Cancellable<unknown> => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] }),
   refreshLinks: never,
   recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined },
   offered: () => true,

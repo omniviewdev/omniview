@@ -60,7 +60,6 @@ vi.mock('@omniviewdev/runtime/api', async (original) => {
       const key = JSON.stringify(binding);
       const snapshot = useSyncExternalStore(host.subscribe, () => host.snapshots.get(key) ?? host.LOADING);
       // The request is the key's.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       useEffect(() => host.start(key, binding.request), [key]);
       return {
         data: snapshot.data, state: snapshot.state,
@@ -141,8 +140,11 @@ const names = (rows: readonly Row[]) => rows.map((row) => row.name);
 const text = (row: string, type = 'gears') => screen.getByTestId(`${row} linked:${type}`).textContent;
 const reason = (row: string) => screen.getByTestId(`${row} linked:gears`).querySelector('[role="img"]')?.getAttribute('data-ov-tip');
 
-const offeredTypes = (types: ReadonlyArray<readonly [string, boolean]>, state = 'listed') =>
-  ({ linkedTypes: { state, types: types.map(([type, probable]) => ({ pluginID: 'acme', type, weak: probable, connection: 'east' })), truncated: false } } as never);
+const offeredTypes = (types: ReadonlyArray<readonly [string, boolean]>, state = 'listed') => {
+  // The history's part of a catalog is left out: nothing here reads it.
+  const answer: unknown = { linkedTypes: { state, types: types.map(([type, probable]) => ({ pluginID: 'acme', type, weak: probable, connection: 'east' })), truncated: false } };
+  return answer as never;
+};
 
 beforeEach(() => {
   weak = false;
@@ -244,12 +246,14 @@ it('reads again when the list is refreshed', async () => {
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 
-  act(() => {
-    columns?.refresh();
+  const rows = vi.fn(async () => Promise.resolve());
+  await act(async () => {
+    await columns?.refreshing(rows)();
   });
   await settle();
 
   expect(host.refreshed).toBe(1);
+  expect(rows).toHaveBeenCalledTimes(1);
 });
 
 it('marks a lower bound, and clips a long name with the whole of it in the tip', async () => {
@@ -314,9 +318,9 @@ it.each([
 });
 
 it.each([
-  { first: 'none are listed', answer: () => Promise.resolve(offeredTypes([])) },
-  { first: 'not all are known', answer: () => Promise.resolve(offeredTypes([], 'notKnownYet')) },
-  { first: 'the read failed', answer: () => Promise.reject(new Error('down')) },
+  { first: 'none are listed', answer: async () => Promise.resolve(offeredTypes([])) },
+  { first: 'not all are known', answer: async () => Promise.resolve(offeredTypes([], 'notKnownYet')) },
+  { first: 'the read failed', answer: async () => Promise.reject(new Error('down')) },
 ])('asks again when the columns are next offered, where $first', async ({ answer }) => {
   catalog.mockImplementationOnce(answer as never);
   render(<Harness rows={rowsOf(0, 1)} />);

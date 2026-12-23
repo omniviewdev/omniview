@@ -586,13 +586,11 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(fields.columns, opened));
   // What the Columns command in the toolbar lane reads (it is drawn by the lane, which is made before the columns are known): the table's columns, the person's layout, and the keys the rows could offer, asked only when the command opens.
   const unreadable = useColumnLayoutUnreadable(columnLayout);
-  const columns = useMemo(() => (linked === undefined ? fields.columns : beforeCommands(fields.columns, linked.columns(layout))), [fields.columns, linked, layout]);
+  const columns = useMemo(() => beforeCommands(fields.columns, linked?.columns(layout) ?? []), [fields.columns, linked, layout]);
   const listed = useMemo(() => chooserColumns(columns, definition.columns, catalog), [columns, definition.columns, catalog]);
   const offered = fields.available;
-  const available = useCallback(() => [
-    ...offered().columns.map(({ id, key, group }) => ({ id, header: key, group })),
-    ...(linked?.offered().filter(({ id }) => layout?.order?.includes(id) !== true) ?? []),
-  ], [offered, linked, layout]);
+  // The chooser lists an offered column once, however many times it is declared or offered.
+  const available = useCallback(() => [...offered().columns.map(({ id, key, group }) => ({ id, header: key, group })), ...(linked?.offered() ?? [])], [offered, linked]);
   const seat = useMemo<ColumnsSeatState | undefined>(
     () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
     [columnLayout, listed, layout, onLayoutChange, available, unreadable],
@@ -606,10 +604,8 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   // The sort the person chose stays in the page's state and memory while its column is hidden, and is in force again when the column is shown: only a column that is drawn can be the one the rows are sorted by.
   const sort = sortInForce(resolveColumns(fields.columns, layout), chosenSort, definition.defaultSort);
   // The list's Refresh reads the linked columns again with the rows.
-  const refresh = useMemo(() => (linked === undefined ? source.refresh : async () => {
-    linked.refresh();
-    await source.refresh();
-  }), [linked, source.refresh]);
+  const { refresh: readRows } = source;
+  const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.

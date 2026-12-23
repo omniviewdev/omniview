@@ -26,7 +26,7 @@ export function useLinkedColumns<TRow>(
     let stop: (() => void) | undefined;
     void import('./linkedCells').then(({ followLinked }) => {
       if (live) {
-        stop = followLinked(window, pluginID, (row: TRow) => latest.current?.(row), rows[0], (columns) => {
+        stop = followLinked(window, pluginID, latest, rows[0], (columns) => {
           setHeld({ readIn, columns });
         });
       }

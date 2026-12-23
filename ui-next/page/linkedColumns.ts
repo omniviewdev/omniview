@@ -10,8 +10,8 @@ export type LinkedColumns<TRow> = {
   readonly offered: () => readonly ColumnChooserColumn[];
   /** Drawn by the list beside its table: what keeps the cells current. It draws nothing. */
   readonly follower: ReactNode;
-  /** The person asked for the list again: what the cells show is read again with it. */
-  readonly refresh: () => void;
+  /** The list's Refresh, which reads what the cells show again with the rows. */
+  readonly refreshing: (rows: () => Promise<void>) => () => Promise<void>;
 };
 
 export const LINKED_COLUMN = 'linked:';

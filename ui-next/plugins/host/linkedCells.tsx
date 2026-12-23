@@ -146,7 +146,7 @@ function linkedRows() {
 
         for (const [route, chunks] of routes) {
           chunks.forEach((chunk, index) => {
-            batches.push({ id: `${type}\n${route}\n${String(index)}`, type, route: (chunk[0] as Shown).subject.route, rows: chunk });
+            batches.push({ id: `${type}\n${route}\n${String(index)}`, type, route: chunk[0].subject.route, rows: chunk });
           });
         }
       }
@@ -269,8 +269,10 @@ type Offered = { readonly type: string; readonly pluginID: string; readonly conn
  * Makes the linked columns of a list of which `first` is a row, and tells them to `publish`: at once, and again when what they offer, or what it is called, has changed. The returned function ends it.
  */
 export function followLinked<TRow>(
-  window: WindowGraph, pluginID: string, recordOf: NonNullable<ListPageViewV1<TRow>['record']>, first: TRow, publish: (columns: LinkedColumns<TRow>) => void,
+  window: WindowGraph, pluginID: string, latest: { readonly current: ListPageViewV1<TRow>['record'] }, first: TRow, publish: (columns: LinkedColumns<TRow>) => void,
 ): () => void {
+  // A page may give a new function on every render: a cell reads the latest.
+  const recordOf = (row: TRow) => latest.current?.(row);
   const rows = linkedRows();
   const refreshes = signal();
   const listed = subjectOf(recordOf, first);
@@ -288,22 +290,22 @@ export function followLinked<TRow>(
   };
 
   // What the types are called, asked of each plugin once: a failure is asked again with the next offer.
-  function name() {
-    for (const one of offered) {
-      const key = catalogKey(one);
-      if (!names.has(key) && !naming.has(key)) {
-        naming.add(key);
-        void catalogOf(one.pluginID, one.connection).then((kinds) => {
-          names.set(key, kinds.names);
-          naming.delete(key);
-          if (live) {
-            tell();
-          }
-        }, () => {
-          naming.delete(key);
-        });
-      }
+  function nameOf(one: Offered) {
+    const key = catalogKey(one);
+    if (names.has(key) || naming.has(key)) {
+      return;
     }
+
+    naming.add(key);
+    void catalogOf(one.pluginID, one.connection).then((kinds) => {
+      names.set(key, kinds.names);
+      naming.delete(key);
+      if (live) {
+        tell();
+      }
+    }, () => {
+      naming.delete(key);
+    });
   }
 
   function ask() {
@@ -323,7 +325,7 @@ export function followLinked<TRow>(
         tell();
       }
 
-      name();
+      offered.forEach(nameOf);
     }, () => {
       asking = false;
     });
@@ -351,9 +353,10 @@ export function followLinked<TRow>(
         ask();
         return offered.map(({ type }) => ({ id: `${LINKED_COLUMN}${type}`, header: headerOf(type), group: 'Linked' }));
       },
-      refresh: () => {
+      refreshing: (readRows) => async () => {
         refreshes.tell();
         ask();
+        await readRows();
       },
     });
   }

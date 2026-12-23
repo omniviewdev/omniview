@@ -400,8 +400,9 @@ describe('ListPage: the linked columns a list is given', () => {
     columns: (layout) => (layout?.order?.filter((id) => id.startsWith('linked:')) ?? []).map((id) => ({ id, header: id, group: 'Linked', fit: 'fixed' as const, width: 100, cell: (row: Item) => `3 · of ${row.name}` })),
     offered: () => [{ id: 'linked:gears', header: 'linked:gears', group: 'Linked' }],
     follower: <output data-testid="follower" />,
-    refresh: () => {
+    refreshing: (rows) => async () => {
       refreshed += 1;
+      await rows();
     },
   };
   const linkedPage = (binding: ColumnLayoutBinding) => <ListPage definition={legacyDefinition} source={source()} columnLayout={binding} linked={linked} />;

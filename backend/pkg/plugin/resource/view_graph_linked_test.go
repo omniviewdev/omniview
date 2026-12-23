@@ -67,4 +67,3 @@ func TestALinkedBindingAsksAtMostWhatTheServiceAllows(t *testing.T) {
 		require.Error(t, err, "a list names its roots")
 	})
 }
-
