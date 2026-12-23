@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -47,8 +49,8 @@ func readStoredMetadata(dec *jsontext.Decoder, meta *config.PluginMeta) error {
 	}
 	strict, _ := jsonv2.GetOption(dec.Options(), jsonv2.RejectUnknownMembers)
 	if sdkErr := meta.UnmarshalJSON(data); sdkErr != nil {
-		// SDK v0.37 always wrote theme, even for empty branding.
-		// Rename exactly that member, never interpret it as a theme declaration.
+		// The released hosts always wrote theme, even for empty branding.
+		// Rename that member, never interpret it as a theme declaration.
 		var fields map[string]jsontext.Value
 		if err = jsonv2.Unmarshal(data, &fields); err != nil || fields["theme"].Kind() != jsontext.KindBeginObject ||
 			fields["accent"] != nil || fields["themes"] != nil || fields["roles"] != nil {
@@ -56,6 +58,9 @@ func readStoredMetadata(dec *jsontext.Decoder, meta *config.PluginMeta) error {
 		}
 		fields["accent"] = fields["theme"]
 		delete(fields, "theme")
+		if err = dropReleasedMembers(fields, strict); err != nil {
+			return err
+		}
 		data, err = jsonv2.Marshal(fields)
 		if err != nil {
 			return err
@@ -63,6 +68,7 @@ func readStoredMetadata(dec *jsontext.Decoder, meta *config.PluginMeta) error {
 		if err = meta.UnmarshalJSON(data); err != nil {
 			return err
 		}
+		meta.Capabilities = themepack.EarlierCapabilities(meta.Capabilities)
 		strict = true // Only the known host-written shape qualifies for migration.
 	}
 	if strict {
@@ -71,6 +77,31 @@ func readStoredMetadata(dec *jsontext.Decoder, meta *config.PluginMeta) error {
 		type fields config.PluginMeta
 		var shape fields
 		return jsonv2.Unmarshal(data, &shape, jsonv2.RejectUnknownMembers(true))
+	}
+	return nil
+}
+
+// dropReleasedMembers takes out of a stored metadata the members that v0.36.0 always wrote and this SDK does not have. An entry keeps its choices whatever one of them
+// holds; a recovery journal (strict) lets go of them only where they are empty, as that host wrote them.
+func dropReleasedMembers(fields map[string]jsontext.Value, strict bool) error {
+	for member, empty := range map[string][]string{
+		"dependencies": {"null", "[]"}, "components": {"null", "{}", `{"resource":null}`},
+		"schema_version": {"0"}, "sdk_protocol_version": {"0"},
+	} {
+		value, ok := fields[member]
+		if !ok {
+			continue
+		}
+		if strict {
+			value = value.Clone()
+			if err := value.Compact(); err != nil {
+				return err
+			}
+			if !slices.Contains(empty, string(value)) {
+				continue
+			}
+		}
+		delete(fields, member)
 	}
 	return nil
 }

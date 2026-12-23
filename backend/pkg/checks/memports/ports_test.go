@@ -39,7 +39,11 @@ func (r *recorder) Snapshot(typ string, subjects []checks.Subject) {
 	r.events = append(r.events, "snapshot "+typ+" "+string(rune('0'+len(subjects))))
 }
 
-func (r *recorder) Reset(typ string)  { r.events = append(r.events, "reset "+typ) }
+func (r *recorder) Reset(typ string) { r.events = append(r.events, "reset "+typ) }
+func (r *recorder) Partial(typ string, subjects []checks.Subject) {
+	r.Snapshot(typ, subjects)
+	r.events[len(r.events)-1] = "part of " + r.events[len(r.events)-1]
+}
 func (r *recorder) Schema(typ string) { r.events = append(r.events, "schema "+typ) }
 
 func conn() checks.Connection { return checks.Connection{ID: "c", Provider: "p"} }

@@ -6,7 +6,8 @@ import { LIMITS } from '../shell/core/tabs/types';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, ListSummaryV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
 import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, type ColumnsSeatState } from './ColumnsSeat';
-import { useFieldColumns } from './fieldColumns';
+import { beforeCommands, useFieldColumns } from './fieldColumns';
+import type { LinkedColumns } from './linkedColumns';
 import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
@@ -63,6 +64,8 @@ type ListShellProps<TRow> = ListMenus<TRow> & {
    * person's changes to it, and the toolbar lane keeps a seat for the Columns command in every state. Absent: the table draws the columns the definition declares, offers no way to change them, and the lane has no seat.
    */
   readonly columnLayout?: ColumnLayoutBinding | undefined;
+  /** Host-only: the columns that count what each row is linked to (`linkedColumns.ts`). Absent: the list offers none. */
+  readonly linked?: LinkedColumns<TRow> | undefined;
   /** The figures the hook says the rows add up to (`ListPageViewV1.summary`): drawn under the page header once the source has rows to sum up (`summaryCoverage.ts`). */
   readonly summary?: ListSummaryV1 | undefined;
   /** Host-only adapter for actions on selected rows and their optional row menu counterparts. */
@@ -569,7 +572,7 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     readonly firstPage?: boolean;
   };
 
-function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, refreshAvailability = 'allowed', staleReply = false, firstPage = false, verifyFilter, withMenus, columnLayout, ...given }: ListLayoutProps<TRow>) {
+function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, refreshAvailability = 'allowed', staleReply = false, firstPage = false, verifyFilter, withMenus, columnLayout, linked, ...given }: ListLayoutProps<TRow>) {
   // A skeleton that has begun to show stays for its fade, so rows that come just after it do not make it blink: until then the list is one that loads, for the table, its scroll and what may be done to its rows.
   // It has begun when a frame was painted with it, one after the delay: rows that come with the end of the delay were waited for long enough, and are drawn at once.
   const skeleton = usePendingVisible(given.state.kind === 'loading', { delayMs: PENDING_DELAY_MS + FRAME_MS, minVisibleMs: PENDING_FADE_MS - FRAME_MS });
@@ -583,9 +586,11 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(fields.columns, opened));
   // What the Columns command in the toolbar lane reads (it is drawn by the lane, which is made before the columns are known): the table's columns, the person's layout, and the keys the rows could offer, asked only when the command opens.
   const unreadable = useColumnLayoutUnreadable(columnLayout);
-  const listed = useMemo(() => chooserColumns(fields.columns, definition.columns, catalog), [fields.columns, definition.columns, catalog]);
+  const columns = useMemo(() => beforeCommands(fields.columns, linked?.columns(layout) ?? []), [fields.columns, linked, layout]);
+  const listed = useMemo(() => chooserColumns(columns, definition.columns, catalog), [columns, definition.columns, catalog]);
   const offered = fields.available;
-  const available = useCallback(() => offered().columns.map(({ id, key, group }) => ({ id, header: key, group })), [offered]);
+  // The chooser lists an offered column once, however many times it is declared or offered.
+  const available = useCallback(() => [...offered().columns.map(({ id, key, group }) => ({ id, header: key, group })), ...(linked?.offered() ?? [])], [offered, linked]);
   const seat = useMemo<ColumnsSeatState | undefined>(
     () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
     [columnLayout, listed, layout, onLayoutChange, available, unreadable],
@@ -598,8 +603,11 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   // The sort the person chose stays in the page's state and memory while its column is hidden, and is in force again when the column is shown: only a column that is drawn can be the one the rows are sorted by.
   const sort = sortInForce(resolveColumns(fields.columns, layout), chosenSort, definition.defaultSort);
+  // The list's Refresh reads the linked columns again with the rows.
+  const { refresh: readRows } = source;
+  const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);
   const feedback = useRefreshFeedback({
-    title: definition.title, refresh: source.refresh,
+    title: definition.title, refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
     failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended' || asks,
     scope: refreshAvailability === 'denied' ? null : scope,
@@ -661,7 +669,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
       operation={operation}
       sort={sort}
       onSortChange={sortBy}
-      columns={fields.columns}
+      columns={columns}
       layout={layout}
       onLayoutChange={onLayoutChange}
       columnsSlot={columnLayout === undefined ? undefined : COLUMNS_SLOT}
@@ -671,6 +679,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
     <ColumnsSeatContext.Provider value={seat}>
       <div className={styles.page} ref={page} onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
         {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter)}
+        {linked?.follower}
         {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
         <span className={styles.live} role="status">
           {showFeedback && feedback.announcement !== '' ? feedback.announcement : staleSaid}

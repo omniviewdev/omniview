@@ -23,6 +23,9 @@ import { ResourceVisualSettings } from './ResourceVisualSettings';
 import { createPluginSlotResolver } from '../plugins/pluginSlots';
 import { pluginViews } from '../plugins/hostPluginViews';
 import type { PluginViews } from '../plugins/pluginViews';
+import { hostUpdateClient } from '../../updates/hostUpdateClient';
+import type { UpdateClient } from '../../updates/types';
+import { UpdatesSettings } from '../../updates/UpdatesSettings';
 import { createSlotRegistry, type RowRules, type SlotRegistry } from './slots';
 import { ThemePicker } from './ThemePicker';
 
@@ -79,7 +82,7 @@ function useMaterialRules(fieldId: string): RowRules {
 }
 
 /** The host's slots, with the views of plugins as `views` loads them and the policy for agents of `agents` (the window's own unless a test gives its own). */
-export function createHostSlots(views: PluginViews = pluginViews, agents: AgentAccessClient = hostAgentAccess): SlotRegistry {
+export function createHostSlots(views: PluginViews = pluginViews, agents: AgentAccessClient = hostAgentAccess, updates: UpdateClient = hostUpdateClient): SlotRegistry {
   const slots = createSlotRegistry();
   slots.registerPage({ id: 'host:agent-access', position: 'replace', render: ({ level }) => <AgentAccessSettings level={level} client={agents} /> });
   slots.registerPage({
@@ -133,6 +136,7 @@ export function createHostSlots(views: PluginViews = pluginViews, agents: AgentA
   });
   slots.registerPolicy({ id: 'host:privacy-level', fields: [LEVEL_FIELD], useRules: () => usePrivacyRules() });
   slots.registerResolver(createPluginSlotResolver(views));
+  slots.registerGroup({ id: 'general/updates', render: () => <UpdatesSettings client={updates} /> });
   slots.registerGroup({ id: 'appearance/theme', render: () => <ThemeActions /> });
   slots.registerGroup({
     id: 'appearance/opacity',

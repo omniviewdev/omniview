@@ -2390,6 +2390,42 @@ export class LocalPluginPreview {
 }
 
 /**
+ * PluginAutoUpdate is an update the start-up sync installed.
+ */
+export class PluginAutoUpdate {
+    "pluginID": string;
+    "name": string;
+    "fromVersion": string;
+    "version": string;
+
+    /** Creates a new PluginAutoUpdate instance. */
+    constructor($$source: Partial<PluginAutoUpdate> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("fromVersion" in $$source)) {
+            this["fromVersion"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginAutoUpdate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginAutoUpdate {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginAutoUpdate($$parsedSource as Partial<PluginAutoUpdate>);
+    }
+}
+
+/**
  * PluginErrorPayload is sent with EventCrash, EventCrashRecoveryFailed and
  * EventRecovered (which leaves Error empty).
  */
@@ -2494,6 +2530,118 @@ export class PluginReleaseState {
 }
 
 /**
+ * PluginUpdate is a newer release of an installed plugin.
+ */
+export class PluginUpdate {
+    "pluginID": string;
+    "name": string;
+    "installedVersion": string;
+    "version": string;
+
+    /** Creates a new PluginUpdate instance. */
+    constructor($$source: Partial<PluginUpdate> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("installedVersion" in $$source)) {
+            this["installedVersion"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdate {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginUpdate($$parsedSource as Partial<PluginUpdate>);
+    }
+}
+
+/**
+ * PluginUpdateFailure is a plugin whose update could not be checked or installed.
+ */
+export class PluginUpdateFailure {
+    "pluginID": string;
+    "name": string;
+    "message": string;
+
+    /** Creates a new PluginUpdateFailure instance. */
+    constructor($$source: Partial<PluginUpdateFailure> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdateFailure instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdateFailure {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginUpdateFailure($$parsedSource as Partial<PluginUpdateFailure>);
+    }
+}
+
+/**
+ * PluginUpdates is what there is to say about updates of the installed plugins. Its slices are never nil.
+ */
+export class PluginUpdates {
+    "available": PluginUpdate[];
+    "applied": PluginAutoUpdate[];
+    "failed": PluginUpdateFailure[];
+
+    /** Creates a new PluginUpdates instance. */
+    constructor($$source: Partial<PluginUpdates> = {}) {
+        if (!("available" in $$source)) {
+            this["available"] = [];
+        }
+        if (!("applied" in $$source)) {
+            this["applied"] = [];
+        }
+        if (!("failed" in $$source)) {
+            this["failed"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdates instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdates {
+        const $$createField0_0 = $$createType31;
+        const $$createField1_0 = $$createType33;
+        const $$createField2_0 = $$createType35;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("available" in $$parsedSource) {
+            $$parsedSource["available"] = $$createField0_0($$parsedSource["available"]);
+        }
+        if ("applied" in $$parsedSource) {
+            $$parsedSource["applied"] = $$createField1_0($$parsedSource["applied"]);
+        }
+        if ("failed" in $$parsedSource) {
+            $$parsedSource["failed"] = $$createField2_0($$parsedSource["failed"]);
+        }
+        return new PluginUpdates($$parsedSource as Partial<PluginUpdates>);
+    }
+}
+
+/**
  * Registry describes a configured source without returning its token.
  * ID survives restarts; Source fences requests to one client and trust policy.
  */
@@ -2562,7 +2710,7 @@ export class RegistryList {
      * Creates a new RegistryList instance from a string or object.
      */
     static createFrom($$source: any = {}): RegistryList {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("registries" in $$parsedSource) {
             $$parsedSource["registries"] = $$createField0_0($$parsedSource["registries"]);
@@ -2655,7 +2803,7 @@ export class RegistryReleaseHistory {
      * Creates a new RegistryReleaseHistory instance from a string or object.
      */
     static createFrom($$source: any = {}): RegistryReleaseHistory {
-        const $$createField0_0 = $$createType33;
+        const $$createField0_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("versions" in $$parsedSource) {
             $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
@@ -2934,8 +3082,8 @@ export class ThemeFamiliesSnapshot {
      * Creates a new ThemeFamiliesSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamiliesSnapshot {
-        const $$createField1_0 = $$createType35;
-        const $$createField2_0 = $$createType37;
+        const $$createField1_0 = $$createType41;
+        const $$createField2_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("owners" in $$parsedSource) {
             $$parsedSource["owners"] = $$createField1_0($$parsedSource["owners"]);
@@ -2988,9 +3136,9 @@ export class ThemeFamilyOwner {
      * Creates a new ThemeFamilyOwner instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamilyOwner {
-        const $$createField4_0 = $$createType38;
+        const $$createField4_0 = $$createType44;
         const $$createField5_0 = $$createType1;
-        const $$createField6_0 = $$createType40;
+        const $$createField6_0 = $$createType46;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("families" in $$parsedSource) {
             $$parsedSource["families"] = $$createField4_0($$parsedSource["families"]);
@@ -3082,7 +3230,7 @@ export class ThemeVariantRefusal {
      * Creates a new ThemeVariantRefusal instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeVariantRefusal {
-        const $$createField1_0 = $$createType42;
+        const $$createField1_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issues" in $$parsedSource) {
             $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
@@ -3170,7 +3318,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType44;
+        const $$createField2_0 = $$createType50;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -3299,18 +3447,24 @@ const $$createType26 = CredentialFieldGroup.createFrom;
 const $$createType27 = $Create.Array($$createType26);
 const $$createType28 = registry$0.PluginChannel.createFrom;
 const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = Registry.createFrom;
+const $$createType30 = PluginUpdate.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = registry$1.VersionInfo.createFrom;
+const $$createType32 = PluginAutoUpdate.createFrom;
 const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = ThemeFamilyOwner.createFrom;
+const $$createType34 = PluginUpdateFailure.createFrom;
 const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = ThemeLastSelected.createFrom;
-const $$createType37 = $Create.Nullable($$createType36);
-const $$createType38 = $Create.Array($Create.Any);
-const $$createType39 = AcceptedThemeFamily.createFrom;
-const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = ThemeVariantIssue.createFrom;
-const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = types$0.Incompatibility.createFrom;
-const $$createType44 = $Create.Nullable($$createType43);
+const $$createType36 = Registry.createFrom;
+const $$createType37 = $Create.Array($$createType36);
+const $$createType38 = registry$1.VersionInfo.createFrom;
+const $$createType39 = $Create.Array($$createType38);
+const $$createType40 = ThemeFamilyOwner.createFrom;
+const $$createType41 = $Create.Array($$createType40);
+const $$createType42 = ThemeLastSelected.createFrom;
+const $$createType43 = $Create.Nullable($$createType42);
+const $$createType44 = $Create.Array($Create.Any);
+const $$createType45 = AcceptedThemeFamily.createFrom;
+const $$createType46 = $Create.Array($$createType45);
+const $$createType47 = ThemeVariantIssue.createFrom;
+const $$createType48 = $Create.Array($$createType47);
+const $$createType49 = types$0.Incompatibility.createFrom;
+const $$createType50 = $Create.Nullable($$createType49);

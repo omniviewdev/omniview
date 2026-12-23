@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
+	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
@@ -97,10 +99,16 @@ func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string,
 		return nil // Automatic updates require a comparable installed version.
 	}
 	client, origin, err := pm.registryClientForPlugin(ctx, plugin.id)
+	if errors.Is(err, registry.ErrRegistryChanged) {
+		return nil // The registry it came from is no longer configured: no update source.
+	}
 	if err != nil {
 		return err
 	}
 	channels, err := client.ListChannels(ctx, plugin.id)
+	if regclient.IsNotFound(err) {
+		return nil // The registry publishes nothing for this plugin.
+	}
 	if err != nil || !slices.ContainsFunc(channels, func(channel regclient.PluginChannel) bool {
 		return channel.Channel == host && channel.Status == "active"
 	}) {
@@ -140,7 +148,28 @@ func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin h
 		return nil
 	}
 	_, err := pm.installPluginVersionLocked(plugin.id, version.Version, "", &selection, true)
+
+	pm.recordHostChannelInstall(plugin, version.Version, err)
 	return err
+}
+
+// recordHostChannelInstall keeps what an install of the start-up pass did.
+// Failed lookups are not kept: ListPluginUpdates asks the registry again.
+func (pm *pluginManager) recordHostChannelInstall(plugin hostChannelCandidate, version string, err error) {
+	pm.recordsMu.RLock()
+	name, applied := plugin.id, false
+	if record := pm.records[plugin.id]; record != nil {
+		name = cmp.Or(record.Metadata.Name, plugin.id)
+		// An install can commit and still report unfinished cleanup.
+		applied = record.Metadata.Version == version
+	}
+	pm.recordsMu.RUnlock()
+	switch {
+	case applied:
+		pm.syncResults.recordApplied(PluginAutoUpdate{PluginID: plugin.id, Name: name, FromVersion: plugin.version, Version: version})
+	case err != nil && !errors.Is(err, context.Canceled):
+		pm.syncResults.recordFailed(PluginUpdateFailure{PluginID: plugin.id, Name: name, Message: pluginUpdateMessage(err)})
+	}
 }
 
 // Automatic updates have no per-release review. Bind the execution boundary
@@ -158,6 +187,15 @@ func (plugin hostChannelCandidate) selection(current *plugintypes.PluginRecord, 
 	}, true
 }
 
+// Nothing is downloaded unless the person turned automatic updates on.
+func (pm *pluginManager) installsUpdatesAutomatically() bool {
+	if pm.settingsProvider == nil {
+		return false
+	}
+	mode, err := pm.settingsProvider.GetString("general.update_mode")
+	return err == nil && mode == coresettings.UpdateModeAutomatic
+}
+
 // Run once in the background after each successful startup. The old profile
 // marker cannot say which plugins were installed or which builds exist today.
 func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
@@ -165,7 +203,7 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 		return
 	}
 	host := pm.registryClient.HostReleaseChannel()
-	if !releasechannel.IsFeature(host) {
+	if !releasechannel.IsFeature(host) || !pm.installsUpdatesAutomatically() {
 		return
 	}
 	pm.recordsMu.RLock()
@@ -187,10 +225,13 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 	defer cancel()
 	for _, plugin := range candidates {
 		if ctx.Err() != nil {
-			return
+			break
 		}
 		if err := pm.syncHostChannelPlugin(ctx, host, plugin); err != nil {
 			telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "failed to sync plugin release channel", registryReadError(err), "pluginID", plugin.id)
 		}
+	}
+	if pm.syncResults.takeChanged() {
+		pm.emitter.Emit(EventUpdatesChanged)
 	}
 }

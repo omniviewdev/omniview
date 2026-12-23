@@ -49,6 +49,31 @@ type queuedSourceViewEvent struct {
 	provenance *sourceMemberProvenance
 }
 
+// deliveryCopies is how many copies of its bytes an event is charged on its way to its window: the encoded records, the copy that the bridge makes, and the room that both grow in.
+const deliveryCopies = 4
+
+// viewCharge is what an event takes of its window's scratch before it is encoded. The worker decodes one record at a time, so the event is charged for the largest of its records alone, and for the
+// bytes of them all.
+type viewCharge struct {
+	decode int
+	bytes  int
+}
+
+// with is the charge of the event with one more record.
+func (c viewCharge) with(decode, bytes int) viewCharge {
+	return viewCharge{decode: max(c.decode, decode), bytes: c.bytes + bytes}
+}
+
+func (c viewCharge) total() int { return c.decode + deliveryCopies*c.bytes }
+
+// settle gives back what an encoded event was charged and does not hold: its records are decoded, and its bytes are known.
+func (item *queuedSourceViewEvent) settle(ledger *sourceWindowScratch) {
+	if held := deliveryCopies * item.bytes; held < item.transient {
+		ledger.release(item.transient - held)
+		item.transient = held
+	}
+}
+
 type sourceSnapshotChunk struct {
 	end       int
 	bytes     int
@@ -1155,8 +1180,7 @@ func (v *sourceView) syncLocked(reason string) {
 	}
 	base := newViewEvent(v.id, v.generation, "18446744073709551615", sourceEventSnapshot)
 	baseBytes, ok := sourceViewSize(base, sourceViewQueueBytes)
-	chunkBytes := baseBytes
-	chunkTransient := 0
+	chunk := viewCharge{decode: 0, bytes: baseBytes}
 	chunkTransientLimit := limit - v.snapshotArrayBytes
 	chunkStart := 0
 	for member := range rows {
@@ -1177,19 +1201,17 @@ func (v *sourceView) syncLocked(reason string) {
 			v.failSnapshotLocked(failure)
 			return
 		}
-		if len(v.snapshot) > chunkStart && (len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > viewdata.BatchBytes-chunkBytes || cost > chunkTransientLimit-chunkTransient) {
-			v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
+		if len(v.snapshot) > chunkStart && (len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > viewdata.BatchBytes-chunk.bytes || chunk.with(cost, size+1).total() > chunkTransientLimit) {
+			v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunk.bytes, transient: chunk.total()})
 			chunkStart = len(v.snapshot)
-			chunkBytes = baseBytes
-			chunkTransient = 0
+			chunk = viewCharge{decode: 0, bytes: baseBytes}
 		}
 		member.retain()
 		v.snapshot = append(v.snapshot, member)
-		chunkBytes += size + 1
-		chunkTransient += cost
+		chunk = chunk.with(cost, size+1)
 	}
 	if len(v.snapshot) > chunkStart {
-		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
+		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunk.bytes, transient: chunk.total()})
 	}
 	route := v.snapshotTarget.Route
 	status := &sourceViewSnapshotStatus{HostSourceStatus: v.statusNowLocked(), state: nil, bytes: 0, provenance: nil, route: &route, syncFailed: false, syncDeferred: false}
@@ -1280,15 +1302,17 @@ func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMemb
 		return 0, 0, false
 	}
 	binding := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
-	scratch := v.transientLedger.limit() / viewChangeEvents
+	share := v.transientLedger.limit() / viewChangeEvents
+	charge := viewCharge{decode: 0, bytes: size}
 	for held, member := range members {
-		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1)
-		if scratch -= member.transient; !fits || held > 0 && scratch < 0 {
-			return size, held, true
+		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-charge.bytes-1)
+		next := charge.with(member.transient, record+1)
+		if !fits || held > 0 && next.total() > share {
+			return charge.bytes, held, true
 		}
-		size += record + 1
+		charge = next
 	}
-	return size, len(members), true
+	return charge.bytes, len(members), true
 }
 
 func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []resourcev2.ResourceReference, input int) (int, bool) {
@@ -1322,10 +1346,12 @@ func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []reso
 			return 0, false
 		}
 	}
+	decode := 0 // The worker decodes one record at a time.
 	for _, member := range members {
-		if !add(member.transient, 1) {
-			return 0, false
-		}
+		decode = max(decode, member.transient)
+	}
+	if !add(decode, 1) {
+		return 0, false
 	}
 	for _, ref := range refs {
 		member, err := sourceMemberTransientEstimate(resourcev2.SourceObservation{Record: resourcev2.SourceRecord{Reference: ref}}, maxSourceTransientBytes)
@@ -1617,6 +1643,8 @@ func (v *sourceView) emitLoop() {
 				event, err := item.materialize(v.ctrl, v.owner, targetID)
 				if err != nil {
 					v.logError("materialize", err)
+				} else {
+					item.settle(v.transientLedger)
 				}
 				v.mu.Lock()
 				// Resets are controls for the next generation, not payloads

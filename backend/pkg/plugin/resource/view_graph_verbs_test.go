@@ -271,12 +271,13 @@ func TestAnAnswerIsToldWithoutTheCursorOfItsNextPageAndComparedWithoutItOrItsIns
 }
 
 // A read the arm does not serve has no row. The runs of an action, a statement and the catalog are not served: a view carries no detail of an action run, and the others have no consumer
-// of a view yet.
+// of a view yet. `linked` is served to the window for the columns of a list, and to no page of a plugin.
 func TestTheGraphArmServesNoReadThatHasNoRow(t *testing.T) {
-	for _, read := range []string{"actionRuns", "statement", "catalog", "linked", "nonsense"} {
+	for _, read := range []string{"actionRuns", "statement", "catalog", "nonsense"} {
 		_, ok := graphVerbOf(read)
 		assert.False(t, ok, read)
 	}
+	assert.False(t, graphPageVerb("linked"), "a page reads what is linked through `ctx.graph`, narrowed to its plugin")
 }
 
 // A target of the wrong kind for the read is refused before the host is asked anything of it, as the service that reads the graph refuses it.

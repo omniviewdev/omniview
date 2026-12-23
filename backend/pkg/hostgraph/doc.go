@@ -59,10 +59,12 @@
 //
 // The connection writer ([NewConnectionWriter]) is the first. The writers that follow copy it, each in its own file and with its own source of members:
 //
-//   - omniview/credential: the credentials the host holds, named <plugin>/<credential id>, [Sensitive]: names, types and relationships only, never a value a credential
-//     is made of;
-//   - omniview/issuer: what issues a credential, named <plugin>/<issuer>, [Sensitive];
+//   - omniview/credential ([NewCredentialWriter]): the credentials the host holds, each named by its identifier in one population, [Sensitive]: identity and
+//     relationships only, never a label or a value a credential is made of. One that a plugin issues is issued_by its issuer and uses its inputs;
+//   - omniview/issuer ([NewIssuerWriter]): what issues a credential, named <plugin>/<issuer>, [Sensitive], one population for each plugin;
 //   - omniview/finding: the problems that checks find, one node for each, whose transitions are its versions.
+//
+// An edge of a writer whose target names no environment is to the host's own.
 //
 // To add one, give it a name under [Prefix], say its sensitivity, write the function that lists its members, hand it to [New] with the others and call [Host.Wake] or
 // [Host.WakeTopic] from every place that changes what it lists. A writer reads from the host's own state and never from a plugin; a member never holds a credential, a

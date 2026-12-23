@@ -6,6 +6,8 @@ import type { AccessRoute, Catalog, ResourceType } from '../../resource/v2/domai
 
 /** The host's signal that the presentation hints of a connection's types changed. It carries no hint. */
 const PRESENTATION_EVENT = 'resource/catalog/presentation';
+/** The host's signal that a connection's catalog has another revision: a type came or went. */
+const REVISION_EVENT = 'resource/catalog/revision';
 
 interface PresentationChange {
   /** Empty in what a page of a browser is told, which names nothing: every catalog may have changed. */
@@ -103,9 +105,12 @@ function follow(client: QueryClient): Delivery {
   const delivery: Delivery = { generation: 0, connected: true };
   following.set(client, delivery);
   const report = (error: unknown) => console.error('Failed to apply a resource presentation change', error);
-  Events.On(PRESENTATION_EVENT, (event) => {
-    void apply(client, event.data as PresentationChange).catch(report);
-  });
+  // Another revision of a connection's catalog is such a change of all of it: a read on its way, the first one too, is stopped and never joined.
+  for (const signal of [PRESENTATION_EVENT, REVISION_EVENT]) {
+    Events.On(signal, (event) => {
+      void apply(client, event.data as PresentationChange).catch(report);
+    });
+  }
   observeEventsLink((link) => {
     if (link === 'down' && delivery.connected) {
       delivery.connected = false;

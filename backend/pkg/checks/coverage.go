@@ -200,6 +200,20 @@ func (s *Store) Relist(connection, typ string) {
 	})
 }
 
+// Unlisted is told when a type of a connection was listed only in part: the live findings on the subjects that listed
+// does not name are not confirmed. One that is stale already keeps the reason it has.
+func (s *Store) Unlisted(connection, typ string, listed func(key string) bool) {
+	now := s.clock.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.partition(connection)
+	p.each(func(f *Finding) {
+		if f.Type == typ && f.State.Live() && !f.IsStale() && !listed(f.Key) {
+			s.markStale(p, f, CauseRelist, "", now)
+		}
+	})
+}
+
 // Settle is told when the full pass that follows a relist of a type has ended. What the pass reached is confirmed or
 // resolved. What it did not reach stays stale.
 func (s *Store) Settle(connection, typ string) {

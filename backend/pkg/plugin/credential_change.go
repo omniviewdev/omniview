@@ -36,6 +36,12 @@ func (c *CredentialRecords) onChange(hook func()) {
 			case <-quit:
 				return
 			case <-wake:
+				// Both may be ready, and a select picks either: nothing runs after the end.
+				select {
+				case <-quit:
+					return
+				default:
+				}
 				c.runChangeHook(hook)
 			}
 		}
@@ -61,10 +67,11 @@ func (c *CredentialRecords) noteChange() {
 	}
 }
 
-// noteWrite notes a write of the record under the id that the store made, or may have made. A write that the store refused
-// whole is no change, and neither is one of the lease journal, which holds no credential.
+// noteWrite notes a write of the record under the id that the store made, or may have made (ErrIO does not say). A write
+// that the store refused whole is no change, and neither is one of the lease journal, which holds no credential.
 func (c *CredentialRecords) noteWrite(id string, err error) {
-	if (err == nil || errors.Is(err, credentialstore.ErrCommitIncomplete)) && !strings.HasPrefix(id, journalIDPrefix) {
+	may := err == nil || errors.Is(err, credentialstore.ErrCommitIncomplete) || errors.Is(err, credentialstore.ErrIO)
+	if may && !strings.HasPrefix(id, journalIDPrefix) {
 		c.noteChange()
 	}
 }

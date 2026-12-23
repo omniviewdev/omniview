@@ -319,6 +319,15 @@ func TestWhatWasNotCheckedIsSaidAndNeverReadsAsHealthy(t *testing.T) {
 		r.changed()
 		require.Contains(t, r.rows()["types:denied"].Title, "1 type (")
 
+		// A type that was listed in part was checked for what it listed.
+		r.host.set(func() {
+			r.host.coverage = resource.CheckConnectionCoverage{
+				Types: []resource.CheckTypeCoverage{{Type: "a", Reason: resource.CheckCoverageIncomplete}},
+			}
+		})
+		r.changed()
+		require.Equal(t, "Only partly checked: 1 type.", r.rows()["types:incomplete"].Title)
+
 		r.host.set(func() { r.host.damaged, r.host.coverage = true, resource.CheckConnectionCoverage{Off: true} })
 		r.changed()
 		require.Equal(t, []string{"settings"}, keys(r.rows()))

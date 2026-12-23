@@ -1193,6 +1193,8 @@ func main() {
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
+	// The graph history records the credentials and their issuers, with no label and nothing they are made of.
+	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.uninstalls)
 	// A token that a person binds to a datasource is used at the next read.
@@ -1337,6 +1339,7 @@ func main() {
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService))
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
+	updateService.focusMain = raiseMainWindow
 
 	// Create the bootstrap service that wraps startup/shutdown logic
 	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
@@ -1803,10 +1806,7 @@ func main() {
 			}
 		},
 		CheckForUpdates: func() {
-			if _, openErr := windowService.OpenSettings("/settings?section=core&category=updates"); openErr != nil {
-				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open update settings", openErr)
-			}
-			if checkErr := updateService.Check(); checkErr != nil {
+			if checkErr := checkForUpdatesFromMenu(updateService, windowService.OpenSettings); checkErr != nil {
 				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
 			}
 		},

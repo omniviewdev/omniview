@@ -1146,6 +1146,7 @@ func (o *OwnerRecords) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	err = o.deleteIn(ctx, store, id)
+	o.records.noteWrite(id, err)
 	if o.kind == credentialstore.KindCredential && o.records.deleted != nil && (err == nil || errors.Is(err, credentialstore.ErrCommitIncomplete)) {
 		o.records.deleted(id)
 	}
@@ -1166,9 +1167,7 @@ func (o *OwnerRecords) deleteIn(ctx context.Context, store recordStore, id strin
 	if !owned {
 		return credentialstore.ErrNotFound
 	}
-	err = store.Delete(ctx, id)
-	o.records.noteWrite(id, err)
-	return err
+	return store.Delete(ctx, id)
 }
 
 // deleteDamaged removes the record under the id, which failed authentication, if the store lists it as damaged among the view's.
@@ -1180,7 +1179,5 @@ func (o *OwnerRecords) deleteDamaged(ctx context.Context, store recordStore, id 
 	if !damaged {
 		return credentialstore.ErrNotFound
 	}
-	err = store.Delete(ctx, id)
-	o.records.noteWrite(id, err)
-	return err
+	return store.Delete(ctx, id)
 }

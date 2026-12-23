@@ -167,6 +167,10 @@ func (*ConnectionWriter) Sensitivity() Sensitivity { return Recorded }
 // Lists says what the host sees of the connections of the plugins the topic names, and of the other plugins what the bounds change: the connections that fall outside them are
 // ended, and the ones that come inside are listed. What ends comes first.
 func (w *ConnectionWriter) Lists(_ context.Context, topic string) ([]Listing, error) {
+	// A topic with a "/" is another writer's, no plugin's: the source is not asked, so that nothing follows of it.
+	if strings.Contains(topic, "/") {
+		return nil, nil
+	}
 	// The source reaches into the host, so it is asked before the lock of the writer is taken, and never under it.
 	named := w.source(topic, MaxPerPlugin)
 	installed, known := w.installed()

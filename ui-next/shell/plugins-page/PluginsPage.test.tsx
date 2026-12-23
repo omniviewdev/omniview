@@ -321,6 +321,30 @@ describe('the page', () => {
   });
 });
 
+describe('a route that names a plugin', () => {
+  it('selects it in Installed on its Overview, again for another while the tab is open, and ignores an unknown id', async () => {
+    const { tabs, tabId, user } = await mount(four, { seeded: true });
+    const open = async (plugin: string) => {
+      await act(async () => {
+        tabs.replace(tabId, { ...PLUGINS_ROUTE, params: { plugin } });
+        await settle();
+      });
+    };
+
+    await open('delta');
+    expect(detail()).toHaveAccessibleName('Delta');
+    await user.click(screen.getByRole('tab', { name: 'Status' }));
+    await open('delta');
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    await open('beta');
+    expect(detail()).toHaveAccessibleName('Beta');
+    await open('nothing');
+    expect(detail()).toHaveAccessibleName('Beta');
+    expect(tabs.selectors.location(tabs.getSnapshot(), tabId)?.route).toMatchObject(PLUGINS_ROUTE);
+    expect(tabs.selectors.location(tabs.getSnapshot(), tabId)?.route).not.toHaveProperty('params.plugin');
+  });
+});
+
 describe('registry', () => {
   it('opens theme discovery from Appearance using only declared capabilities, and can return to the whole catalog', async () => {
     const groups = [

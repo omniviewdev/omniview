@@ -29,6 +29,7 @@ type routeHints struct {
 	catalog    resourcev2.Catalog            // zero before the first read and once the route retires
 	verdicts   map[string]hintVerdict
 	holders    map[string]application.Window // the windows served, by their owner
+	served     string                        // the revision of the catalog they were first served, or last told of
 	vetting    map[string]*hintFlight        // the schema reads under way beside list opens, by type
 	ctx        context.Context               //nolint:containedctx // It ends the reads made for this catalog.
 	end        context.CancelFunc
@@ -503,7 +504,7 @@ func (c *controller) forgetPresentations(pluginID, connection string) {
 		if record != nil {
 			record.end()
 			record.order, record.retired, record.catalog = c.hintOrder.Add(1), true, resourcev2.Catalog{} //nolint:exhaustruct // Nothing of the catalog is kept.
-			record.verdicts, record.holders, record.vetting = nil, nil, nil
+			record.verdicts, record.holders, record.vetting, record.served = nil, nil, nil, ""
 			if c.catalogReads == 0 {
 				delete(c.hintRoutes, at)
 			}

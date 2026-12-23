@@ -19,6 +19,7 @@ export {
 export {
     AuthorityEvidence,
     CatalogPresentationChange,
+    CatalogRevisionChange,
     ConnectionProfile,
     ConnectionProfileCredentials,
     ConnectionProfileResult,

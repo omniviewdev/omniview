@@ -226,6 +226,10 @@ func (c *controller) admitMetadata(pluginID string, state *pluginState, event re
 	// Event subscribers and native callers must never own the mirror's maps.
 	published := cloneMetadata(owned)
 	c.emitMetadata(published)
+	if !event.Removed {
+		// A plugin publishes facts of a connection when its catalog changes too.
+		go c.recheckCatalog(state.ctx, pluginID, snapshot.ConnectionID)
+	}
 	if stream {
 		return HostConnectionMetadata{}, nil
 	}

@@ -16,6 +16,8 @@ import { ConnectionNames } from './connectionName';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
 import type { ChromeBar, ChromeBindings } from '../../shell/chrome/types';
+import type { UpdatesSnapshot } from '../../shell/updates/store';
+import { NO_PLUGIN_UPDATES, parseStatus } from '../../shell/updates/types';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
 import { createSlotSwitch } from './slotSwitch';
 import type { PluginEntry } from './pluginStore';
@@ -178,6 +180,7 @@ type Setup = {
   readonly terminalAccessibleView?: HostPaletteDeps['terminalAccessibleView'];
   /** Opens Settings: the window's own, or the sheet. Present, the palette offers the Settings command. */
   readonly openSettings?: HostPaletteDeps['openSettings'];
+  readonly updates?: HostPaletteDeps['updates'];
   readonly openReport?: HostPaletteDeps['openReport'];
   /** Starts a session in the Terminal tool. Present, the palette offers the New terminal command. */
   readonly newTerminal?: () => void;
@@ -233,7 +236,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
   return {
     palette,
     store: palette.store,
@@ -3101,5 +3104,32 @@ describe('the Terminal\'s pane commands', () => {
     expect(w.store.activate(rowTitled(w, FOCUS_NEXT).id)).toMatchObject({ status: 'ran', outcome: 'done' });
     await vi.advanceTimersByTimeAsync(0);
     expect(panel.getSnapshot().panes.terminal?.active).toBe('p3');
+  });
+});
+
+describe('the update commands', () => {
+  const at = (state: string, main = true) => {
+    const request = vi.fn();
+    const snapshot: UpdatesSnapshot = {
+      main, status: parseStatus({ state }), progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, restart: { phase: 'none', work: [] }, error: '', open: false,
+    };
+    const w = build({ updates: { request, getSnapshot: () => snapshot } });
+    w.store.open({ kind: 'commands' });
+    return { w, request, titles: () => w.store.getSnapshot().rows.map((row) => row.title.text) };
+  };
+
+  it('offers a check, and the restart only when an update is ready', () => {
+    expect(at('idle').titles()).toContain('Check for updates');
+    expect(at('idle').titles()).not.toContain('Restart to update');
+    expect(at('ready').titles()).toContain('Restart to update');
+    expect(at('ready', false).titles()).not.toContain('Restart to update');
+  });
+
+  it('asks after the palette has gone', async () => {
+    const { w, request } = at('ready');
+    await w.palette.run({ id: 'host.updates.restart' });
+    await vi.waitFor(() => {
+      expect(request).toHaveBeenCalledExactlyOnceWith({ restart: true });
+    });
   });
 });

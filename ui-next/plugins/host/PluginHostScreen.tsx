@@ -27,6 +27,7 @@ import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
 import type { GraphSource } from './graphHost';
 import { refreshLinks } from './graphLinksClient';
@@ -43,6 +44,7 @@ import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
+import { ServesGate } from './ServesGate';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -336,6 +338,7 @@ export function PluginHostScreen() {
 
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
+      <ServesGate authority={authority} />
       <ExtensionSettingsContext.Provider value={extensionSettings}>
         <ColumnLayoutsContext.Provider value={layouts}>
           <ActivityProvider>
@@ -373,6 +376,7 @@ export function PluginHostScreen() {
                   crashNotices={crashNoticeHost}
                   agentAccess={hostAgentAccess}
                   rail={rail}
+                  updates={hostUpdateClient}
                 />
               </PluginRoleProvider>
             )}

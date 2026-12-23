@@ -29,7 +29,7 @@ const testOf = (test: Condition, rules: OutletTests | undefined): string => {
 };
 
 /** Whether a condition asks of a resource or a connection what the window has no answer for yet: an offer with one is drawn nowhere. */
-export const unanswered = (when: ExtensionEdge['when']): boolean => !!when?.some((test) => test.field === undefined && test.linked === undefined);
+export const unanswered = (when: ExtensionEdge['when']): boolean => !!when?.some((test) => test.label !== undefined);
 
 /** What decides whether an offer applies, as a person reads it (`kind equals Thing and manager equals tools`); empty for an offer that applies wherever its point is placed. */
 export const whenOf = (when: ExtensionEdge['when'], rules?: OutletTests): string => line((when ?? []).map((test) => testOf(test, rules)).join(' and '), 256);
