@@ -21,9 +21,12 @@ func BundleFS(root *os.Root) fs.FS { return bundleFS{root: root} }
 
 type bundleFS struct{ root *os.Root }
 
+// A backslash separates directories on some systems, so no name in a bundle holds one.
+func bundleName(name string) bool { return fs.ValidPath(name) && !strings.Contains(name, `\`) }
+
 // Stat implements fs.StatFS, so a look at a file opens nothing.
 func (b bundleFS) Stat(name string) (fs.FileInfo, error) {
-	if !fs.ValidPath(name) {
+	if !bundleName(name) {
 		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrInvalid}
 	}
 	return b.root.Stat(name)
@@ -31,7 +34,7 @@ func (b bundleFS) Stat(name string) (fs.FileInfo, error) {
 
 // Open implements fs.FS.
 func (b bundleFS) Open(name string) (fs.File, error) {
-	if !fs.ValidPath(name) {
+	if !bundleName(name) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
 	}
 	file, err := b.root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)

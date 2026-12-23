@@ -120,7 +120,6 @@ func (v *visualPacks) load(id string) {
 		v.engine.SetPluginPacks(context.Background(), id, nil, nil)
 		return
 	}
-	var packs []visuals.Pack
 	var failures []derived.PackFailure
 	if len(files) > visuals.MaxPluginPacks {
 		message := fmt.Sprintf("A plugin ships at most %d visual packs; this one is not loaded.", visuals.MaxPluginPacks)
@@ -139,16 +138,11 @@ func (v *visualPacks) load(id string) {
 		return
 	}
 	defer root.Close()
-	bundle := derived.BundleFS(root)
-	for _, file := range files {
-		pack, parseErr := visuals.ParsePack(id, bundle, file)
-		if parseErr != nil {
-			failures = append(failures, derived.PackFailure{File: file, Message: parseErr.Error()})
-			v.warn(id, file, parseErr)
-			continue
-		}
-		packs = append(packs, pack)
-	}
+	// One load holds what an install's archive may hold.
+	packs := derived.ParsePacks(id, derived.BundleFS(root), files, derived.MaxDataPackArchiveBytes, func(file string, err error) {
+		failures = append(failures, derived.PackFailure{File: file, Message: err.Error()})
+		v.warn(id, file, err)
+	})
 	v.engine.SetPluginPacks(context.Background(), id, packs, failures)
 }
 

@@ -78,6 +78,27 @@ func TestPackOnlyPluginLoadsItsPacksWhileItRuns(t *testing.T) {
 	require.Eventually(t, func() bool { return len(packs()) == 0 }, 5*time.Second, 5*time.Millisecond)
 }
 
+// A plugin's folder is read through the bounded opener, not through the root's own file system, which takes a
+// backslash for part of a name here.
+func TestVisualPacksLoadThroughTheBundleOpener(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("a backslash is a separator here")
+	}
+	dir := t.TempDir()
+	writeBundleFile(t, dir, `visuals/a\b.json`, `{"schema":"`+visuals.PackSchema+`","id":"icons/brand"}`)
+	engine := derived.NewEngine(derived.Options{})
+	packs := &visualPacks{engine: engine, logger: nil, read: func(string) (string, []string, bool) {
+		return dir, []string{`visuals/a\b.json`}, true
+	}}
+
+	packs.load("icons")
+
+	held := engine.Catalog().Packs
+	require.Len(t, held, 1)
+	require.False(t, held[0].Enabled)
+	require.Len(t, held[0].Issues, 1)
+}
+
 // A development plugin's packs are read from its source, so a reload shows a
 // pack's edits; packs past the per-plugin bound are reported, not dropped.
 func TestDevelopmentPacksReloadFromSourceAndExtraPacksAreReported(t *testing.T) {
