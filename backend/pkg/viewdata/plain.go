@@ -27,6 +27,8 @@ const (
 // maxExactInteger is the largest whole number up to which a JavaScript number holds every whole number.
 const maxExactInteger = 1<<53 - 1
 
+const doubleBits = 64
+
 // PlainRecord is a record of a resource as a window is told it. It is a [resourcev2.Record] whose body is the JSON that the body is, and not the tagged tree of a [resourcev2.Value],
 // which names the kind of each value and is more than twice as long.
 //
@@ -84,7 +86,7 @@ func appendPlain(body, kinds []byte, value resourcev2.Value, depth int) ([]byte,
 		if math.Trunc(value.Double) == value.Double {
 			kinds = appendText(kinds, valueDouble)
 		}
-		return strconv.AppendFloat(body, value.Double, 'g', -1, 64), kinds, nil
+		return strconv.AppendFloat(body, value.Double, 'g', -1, doubleBits), kinds, nil
 	case valueList:
 		return appendMembers(body, kinds, "[]", len(value.List), depth, func(i int) (string, resourcev2.Value) {
 			return strconv.Itoa(i), value.List[i]

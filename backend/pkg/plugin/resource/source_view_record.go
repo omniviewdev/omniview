@@ -24,9 +24,9 @@ func (h *sourceMemberHeader) toldName(projection viewdata.Projection, sensitive 
 // of a fixed length.
 func (h *sourceMemberHeader) headerOutput() (int, bool) {
 	record := viewdata.ViewRecord{
-		Key: "row:" + strings.Repeat("0", sha256.Size*2), AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil, ProjectedFrom: h.coverage.Kind + readerProjectionReason,
+		Key: "row:" + strings.Repeat("00", sha256.Size), AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil, ProjectedFrom: h.coverage.Kind + readerProjectionReason,
 		Record: viewdata.PlainRecord{
-			Reference: h.reference, Body: nil, BodyKinds: nil, Representation: resourcev2.Representation{}, Coverage: h.coverage, SourceRevision: h.sourceRevision,
+			Reference: h.reference, Body: nil, BodyKinds: nil, Representation: resourcev2.Representation{ID: "", Revision: ""}, Coverage: h.coverage, SourceRevision: h.sourceRevision,
 		},
 	}
 	return sourceViewSize(record, maxSourceTransientBytes)

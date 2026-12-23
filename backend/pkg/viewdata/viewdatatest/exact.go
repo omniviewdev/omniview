@@ -43,50 +43,51 @@ func exact(plain, kinds any) resourcev2.Value {
 		return named(fmt.Sprint(plain), kind)
 	}
 	members, _ := kinds.(map[string]any)
+	var value resourcev2.Value
 	switch plain := plain.(type) {
 	case nil:
-		return resourcev2.Value{Kind: "null"}
+		value.Kind = "null"
 	case bool:
-		return resourcev2.Value{Kind: "bool", Bool: plain}
+		value.Kind, value.Bool = "bool", plain
 	case string:
-		return resourcev2.Value{Kind: "string", String: plain}
+		value.Kind, value.String = "string", plain
 	case json.Number:
 		if _, err := plain.Int64(); err == nil {
 			return named(plain.String(), "int64")
 		}
 		return named(plain.String(), "double")
 	case []any:
-		list := make([]resourcev2.Value, len(plain))
+		value.Kind, value.List = "list", make([]resourcev2.Value, len(plain))
 		for i, item := range plain {
-			list[i] = exact(item, members[strconv.Itoa(i)])
+			value.List[i] = exact(item, members[strconv.Itoa(i)])
 		}
-		return resourcev2.Value{Kind: "list", List: list}
 	case map[string]any:
-		object := make(map[string]resourcev2.Value, len(plain))
+		value.Kind, value.Map = "map", make(map[string]resourcev2.Value, len(plain))
 		for name, item := range plain {
-			object[name] = exact(item, members[name])
+			value.Map[name] = exact(item, members[name])
 		}
-		return resourcev2.Value{Kind: "map", Map: object}
 	default:
 		panic(fmt.Sprintf("no JSON value: %T", plain))
 	}
+	return value
 }
 
 func named(text, kind string) resourcev2.Value {
+	var value resourcev2.Value
+	value.Kind = kind
 	switch kind {
 	case "int64":
-		return resourcev2.Value{Kind: kind, Int: text}
+		value.Int = text
 	case "uint64":
-		return resourcev2.Value{Kind: kind, Uint: text}
+		value.Uint = text
 	case "timestamp":
-		return resourcev2.Value{Kind: kind, Timestamp: text}
+		value.Timestamp = text
 	case "double":
-		number, err := strconv.ParseFloat(text, 64)
-		if err != nil {
+		if _, err := fmt.Sscan(text, &value.Double); err != nil {
 			panic(err)
 		}
-		return resourcev2.Value{Kind: kind, Double: number}
 	default:
 		panic("no kind that a body is told with: " + kind)
 	}
+	return value
 }

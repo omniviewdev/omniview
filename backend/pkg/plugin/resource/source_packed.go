@@ -345,8 +345,8 @@ func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, dep
 			if entryErr != nil {
 				return 0, false
 			}
-			// The kinds can name the member too.
-			data, extra = entry, 2*(jsonByteExpansion*len(key)+len(`"":,`))
+			name := jsonByteExpansion*len(key) + len(`"":,`)
+			data, extra = entry, name+name // The kinds can name the member too.
 			if mask != nil {
 				next, selected = mask[string(key)]
 			}
