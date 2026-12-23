@@ -11,7 +11,7 @@ import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './d
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
-import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type MenuActs } from './extensionMenu';
+import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionMenuNavigationContext, menuDestination } from './extensionMenuNavigation';
 import { contributorName } from './notices';
 import type { PluginEntry } from './pluginStore';
@@ -63,7 +63,7 @@ function tabFaces(owner: readonly TabsItem[], point: DetailPoint | undefined): r
  * cannot be reached) through one placement of the page and is not computed in a render. One opening at a time: a menu opened again ends the one before, unless a command it chose is running, which holds it until it ends; a scope that ends and a page that goes end every one, and the owner's facts, when they change, are placed again in the ones that live.
  * A window with no notices has nowhere to tell information and extends nothing. `about` is the page's own title (a detail or overview page's heading, a list's title): what a command chosen in this menu says it was chosen for.
  */
-export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[], about: string, menuScope?: string): PageHeaderProps['extendMenu'] {
+export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[], about: string, menuScope?: string, object?: LinkedObject): PageHeaderProps['extendMenu'] {
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
   const actions = useActionHost();
@@ -81,6 +81,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 
     return {
       ...sidebar,
+      linked: object,
       destination: binding => {
         const { declaration } = binding;
         const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), 'detail-tab') : undefined;
@@ -100,7 +101,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
         }
       },
     };
-  }, [scope, navigation, notices, entries, actions]);
+  }, [scope, navigation, notices, entries, actions, object]);
   // Destinations on the strip and backend catalogs can change independently of this point.
   const requests = useMemo(() => scope && outlet && acts
     ? [{ ...outlet, accept: menuScreen(acts), watch: (rescan: () => void) => {
@@ -135,7 +136,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     }
 
     openings.clear();
-  }, [openings, scope, menuScope, actions]);
+  }, [openings, scope, menuScope, actions, object?.reference]);
   useLayoutEffect(() => {
     for (const open of openings) {
       if (!open.menu.live()) {
@@ -153,7 +154,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 /** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. `about` is the page's heading, which the header's commands say they were chosen for. */
 export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string, graphOf: Graphs['page'], linked?: LinkedPage) {
   const owner = useOwnerScope(host);
-  const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about);
+  const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.menu);
   const { entry, route, tabs, tabId, source } = host;
   return {
     extendMenu,

@@ -19,7 +19,7 @@ export const PLACEMENTS = Object.freeze({
   'context-menu': Object.freeze({
     placement: 'context-menu',
     kind: 'menu',
-    actions: Object.freeze(['info', 'openView', 'command', 'action'] as const),
+    actions: Object.freeze(['info', 'openView', 'openLinked', 'command', 'action'] as const),
     linked: false,
     scoped: true,
     caps: Object.freeze({ surface: 12, contributor: 3, edgeWindow: 32 } as const),
@@ -130,7 +130,7 @@ export type PlacementKind = (typeof PLACEMENTS)[Placement]['kind'];
 export type PlacementOf<K extends PlacementKind> = { [P in Placement]: (typeof PLACEMENTS)[P]['kind'] extends K ? P : never }[Placement];
 
 /** The kinds an offer's action can have. A placement lists the ones its offers may carry. */
-export type ActionKind = 'info' | 'openView' | 'command' | 'action';
+export type ActionKind = 'info' | 'openView' | 'openLinked' | 'command' | 'action';
 
 /** Whether an offer at `placement` may carry an action of this kind: the `actions` of its entry. */
 export function placementTakes(placement: Placement, action: ActionKind): boolean {
@@ -157,7 +157,7 @@ export const OWNER_KINDS = Object.freeze(['section', 'menu', 'view'] as const);
 export const HOST_OWNER = 'host';
 
 /** The generation of the host's own source: names this build of the catalogue, and is fixed for as long as the window runs. */
-export const HOST_GENERATION = '236648ae1145c1fd';
+export const HOST_GENERATION = '63c88f851a8f25c9';
 
 /** The owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one. */
 export const RESERVED_OWNERS = Object.freeze(['host', 'visuals', 'navigation'] as const);

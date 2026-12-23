@@ -1,5 +1,5 @@
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
-import { buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
+import { type MenuSubmenu, buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
 
 const MENU = 'data-ov-menu';
 const MODE = 'data-ov-menu-mode';
@@ -656,6 +656,7 @@ export function createMenuController(rootId: string): MenuController {
       label: row.entry.label,
     };
     setLevels(open, [...open.view.levels.slice(0, depth), next]);
+    (row.entry as Partial<MenuSubmenu>).onOpen?.();
   }
 
   function focusRow(open: Session, level: MenuLevel, index: number, reveal: boolean) {

@@ -8,7 +8,7 @@ On `main` (#805, then the EX track, #844 to #869: [`status/EX.md`](../status/EX.
 |---|---|---|---|
 | A card in an Overview | A `section` point in an Overview | A scalar feature: `{ label, value }` | A visible, eligible card asks once for its pair. |
 | A tab on a detail page | A `view` point on the page's tab strip (`detail-tab`) | A Body, drawn with the kit | Mounts the Body inside the page. An offer that declares `linked` is given its own resources that the page's resource is linked to. |
-| A menu item in a page header (detail, overview, list), a list row, a custom page's menu or a terminal session's menu | A `menu` point | An item: information, `openView` or a command | Shows information, opens a contributed view, or runs the contributor's code: the host asks first only when the offer declares `confirm`, and otherwise runs the command as chosen. |
+| A menu item in a page header (detail, overview, list), a list row, a custom page's menu or a terminal session's menu | A `menu` point | An item: information, `openView`, `openLinked` or a command | Shows information, opens a contributed view or a linked resource, or runs the contributor's code: the host asks first only when the offer declares `confirm`, and otherwise runs the command as chosen. |
 | A view in the owner's sidebar tree | A `view` point on the owner's sidebar (`sidebar`) | A Body | Pushes one owner-hosted location in the same tab; Back returns to where the person was. |
 
 A **point** is a place an owner publishes. An **outlet** places it in a live view, with the **facts** the owner publishes for it. A contributor's **offer** is one piece of content; a **binding** targets one point with it. A **protocol** fixes the kind, the facts and the result, and its major version is its meaning.
@@ -146,7 +146,7 @@ export { Detail as detail };
 | `kind` | `placement` | An offer supplies | Notes |
 |---|---|---|---|
 | `section` | `overview-section` | A feature returning `{ label, value }` | |
-| `menu` | `context-menu` | An action: `info`, `openView` or `command` | |
+| `menu` | `context-menu` | An action: `info`, `openView`, `openLinked` or `command` | |
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view or an `overview-section` offer may declare `linked`. |
 | `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
 
@@ -193,7 +193,7 @@ A list says where each row's own page is with `rowDetail`: build the row's link 
 |---|---|---|
 | `defineOffer(protocol, { label, requests, targets })` | A `section` protocol | A scalar offer. |
 | `defineViewOffer(protocol, { label, requests, targets, linked? })` | A `view` protocol; `linked` only at a `detail-tab` point | A view offer. |
-| `defineMenuOffer(protocol, { label, requests, targets, action })` | A `menu` protocol | A menu offer; `action` is one of `info`, `openView` and `command`. |
+| `defineMenuOffer(protocol, { label, requests, targets, action })` | A `menu` protocol | A menu offer; `action` is one of `info`, `openView`, `openLinked` and `command`. |
 | `definePlugin({ id, offers })` | Offers keyed by **local offer ID** | The default export of `ui/src/extension.ts`. |
 
 Every builder returns data, preserving literal types. Inference is frozen with `NoInfer`: a typo cannot widen `requests`, and a `when` can test only a requested field. `targets` is a nonempty tuple. At one point the eligible offers come after the owner's own entries, ordered by ascending qualified offer ID (`<plugin>/<offer>`, ASCII byte order), never by label, install order or time, except that at a place the person may arrange (the detail tab) the offers they ordered come first and the offers they hid are not shown, and take no place of a cap. An offer for an owner that is not installed waits (state `Waiting`); it is not a request to install it.
@@ -228,6 +228,10 @@ const purge = defineMenuOffer(menu.protocol, { /* label, requests, targets */
 | Before it starts | From the choice to the moment your code is given the facts, the choice must still stand: your plugin neither withdrawn nor replaced, the offer on, the facts as asked, the page, tab and connection on screen. Otherwise nothing runs and nothing is said. |
 | After it starts | None of that matters. Switching tabs, leaving the page, closing the menu or a change of the facts (your command may flip the fact that gates its own offer) leave it running, and the result is told wherever the person is. **Four things stop it**: your plugin's load ending, the offer being turned off, the window losing its connection to the host, and the 60 s deadline. The first three are silent (`signal` aborts, `openPage` and `copyText` throw, nothing is told). |
 | Your backend | Only through the bound runtime copy ([Reading your own plugin's data](#reading-your-own-plugins-data)). It is fenced per **load**, not per run: after the deadline, a turned-off offer or a lost connection a call your code still makes is refused only once your load is withdrawn. A command that wants to stop must watch `signal`. Cancellation is not a rollback. |
+
+### Opening what is linked
+
+A menu offer with `action: { kind: 'openLinked' }` has no export: the host draws it. Its binding names the types to open in `when: [{ linked: 'certificates' }]`, which are types of your plugin, and each must be linked. In the menu of a resource's page and of its row in a list, your plugin has one row, **Open linked**, with a submenu: the links are read when it opens, and it lists up to five linked resources of yours as `Open <name>`, then how many more, which leads to the resource's Relationships; or it says that nothing is linked, or that the links could not be read. The offer's `label` is not drawn, and the offer takes one of your places in the menu even when nothing turns out to be linked. The links are read when the submenu opens, for the resource the row is then, and are not read again when an entry is chosen: it opens that resource. Your code is told nothing: not that the menu opened, not the resource, not the choice. It is not offered where the host does not know which resource a menu is of.
 
 ### A command on an item
 

@@ -475,6 +475,7 @@ describe('a feature at each placement of the catalogue', () => {
     openView: { kind: 'menu', id: 'offer', action: { kind: 'openView', point: 'owner/views', offer: 'panel' } },
     command: { kind: 'menu', id: 'offer', action: { kind: 'command' } },
     action: { kind: 'menu', id: 'offer', action: { kind: 'action', id: 'cache/restart' } },
+    openLinked: { kind: 'menu', id: 'offer', action: { kind: 'openLinked' } },
   } satisfies Record<ActionKind, unknown>;
   const offers = { ...shapes, card: { kind: 'section', id: 'offer' }, view: { kind: 'view', id: 'offer' } };
 

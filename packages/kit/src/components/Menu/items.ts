@@ -30,6 +30,8 @@ export type MenuEntry = {
   readonly count?: number | undefined;
   /** Unavailable items never activate. Arrow and page keys skip them; typeahead can focus them. A reason is also shown as a tip. */
   readonly disabled?: boolean | string | undefined;
+  /** A tip for an item whose label cannot say all of it; a disabled item's reason takes its place. */
+  readonly tip?: string | undefined;
   readonly destructive?: boolean | undefined;
   /** The pointer rests on the item (a mouse or a pen) or the focus is on it (`on`), or no longer (`off`), for work to begin before it is chosen. An item that goes away says `off` for what it said `on` to. */
   readonly onIntent?: ((phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
@@ -64,6 +66,8 @@ export type MenuRadioGroup = {
 export type MenuSubmenu = MenuEntry & {
   readonly kind: 'submenu';
   readonly items: readonly MenuItem[];
+  /** Its submenu opens, for items that are only worth making then. A menu from a source publishes them as they come. */
+  readonly onOpen?: (() => void) | undefined;
 };
 
 export type MenuGroup = {

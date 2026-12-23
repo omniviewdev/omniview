@@ -17,7 +17,7 @@
     {
       "placement": "context-menu",
       "kind": "menu",
-      "actions": ["info", "openView", "command", "action"],
+      "actions": ["info", "openView", "openLinked", "command", "action"],
       "linked": false,
       "scoped": true,
       "caps": { "surface": 12, "contributor": 3, "edgeWindow": 32 },

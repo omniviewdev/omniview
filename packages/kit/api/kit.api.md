@@ -3278,6 +3278,7 @@ export type MenuEntry = {
     readonly metadata?: string | MenuMetadata | undefined;
     readonly count?: number | undefined;
     readonly disabled?: boolean | string | undefined;
+    readonly tip?: string | undefined;
     readonly destructive?: boolean | undefined;
     readonly onIntent?: ((phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
     readonly hints?: readonly MenuKeyHint[] | undefined;
@@ -3355,6 +3356,7 @@ export type MenuSource = {
 export type MenuSubmenu = MenuEntry & {
     readonly kind: 'submenu';
     readonly items: readonly MenuItem[];
+    readonly onOpen?: (() => void) | undefined;
 };
 
 // @public

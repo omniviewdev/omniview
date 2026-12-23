@@ -1217,3 +1217,30 @@ describe('an item that names a brand', () => {
     expect(item('Three').querySelector('[data-ov-menu-icon] svg')?.getAttribute('data-ov-glyph')).toBe('box');
   });
 });
+
+describe('a submenu that is filled when it opens', () => {
+  it('tells its item when it opens, not when the menu does, and once for each opening', () => {
+    const onOpen = vi.fn();
+    const entries: readonly MenuItem[] = [{ kind: 'submenu', id: 'linked', label: 'Open linked', onOpen, items: [{ kind: 'action', id: 'reading', label: 'Reading…', disabled: true, onSelect: () => undefined }] }];
+    render(<MenuHost menus={{ root: entries }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('Open linked'));
+    expect(onOpen).not.toHaveBeenCalled();
+
+    key('ArrowRight');
+    expect(onOpen).toHaveBeenCalledOnce();
+    key('ArrowRight');
+    expect(onOpen).toHaveBeenCalledOnce();
+
+    key('Escape');
+    key('ArrowRight');
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives an item that can be chosen its tip', () => {
+    render(<MenuHost menus={{ root: [{ ...action('one', 'arn:aws…abc'), tip: 'arn:aws:whole:name:abc' }] }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+    expect(item('arn:aws…abc').getAttribute('data-ov-tip')).toBe('arn:aws:whole:name:abc');
+    expect(item('arn:aws…abc').getAttribute('aria-description')).toBe('arn:aws:whole:name:abc');
+  });
+});

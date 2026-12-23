@@ -38,7 +38,7 @@ const catalogue = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-
 };
 
 /** Every kind of action: a kind added to the vocabulary is a key here before this file compiles. */
-const ACTIONS = Object.keys({ info: 1, openView: 1, command: 1, action: 1 } satisfies Record<ActionKind, 1>) as ActionKind[];
+const ACTIONS = Object.keys({ info: 1, openView: 1, openLinked: 1, command: 1, action: 1 } satisfies Record<ActionKind, 1>) as ActionKind[];
 
 describe('the placement catalogue', () => {
   it('has the generated files it would write: a placement added or a cap changed in the JSON without running scripts/gen-placements.mjs is refused', () => {
@@ -320,9 +320,9 @@ describe('the generator', () => {
   });
 
   it.each([
-    ['an action that is not one of the four', { actions: ['run'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, command, action'],
-    ['an action twice', { kind: 'menu', actions: ['info', 'info'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, command, action'],
-    ['actions that are no list', { kind: 'menu', actions: 'info' }, 'actions', 'a list of distinct action kinds, each one of info, openView, command, action'],
+    ['an action that is not one of the five', { actions: ['run'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, openLinked, command, action'],
+    ['an action twice', { kind: 'menu', actions: ['info', 'info'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, openLinked, command, action'],
+    ['actions that are no list', { kind: 'menu', actions: 'info' }, 'actions', 'a list of distinct action kinds, each one of info, openView, openLinked, command, action'],
     ['an action on an offer that has none', { kind: 'view', actions: ['info'] }, 'actions', 'an empty list: an offer of kind view has no action'],
     ['a linked that is no boolean', { linked: 'yes' }, 'linked', 'true or false'],
     ['a scope key that is no boolean', { scoped: 0 }, 'scoped', 'true or false'],
