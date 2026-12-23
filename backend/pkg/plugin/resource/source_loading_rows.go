@@ -55,7 +55,7 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 	if v.streamed == 0 {
 		v.generation, v.sequence = uuid.NewString(), 0
 	}
-	event := newViewEvent(v.id, v.generation, strconv.FormatUint(v.sequence+1, 10), "snapshot")
+	event := newViewEvent(v.id, v.generation, strconv.FormatUint(v.sequence+1, 10), sourceEventSnapshot)
 	if v.streamed == 0 {
 		status := v.statusNowLocked()
 		status.Count = resourcev2.Count{Kind: sourceCountUnknown, Value: nil}
@@ -65,7 +65,7 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 	if !ok {
 		return item, 0
 	}
-	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
+	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	next, transient := v.streamed, 0
 	var members []sourceMember
 	for ; next < len(s.stagedOrder) && len(members) < sourceViewChunkRecords; next++ {
@@ -75,7 +75,7 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 			continue
 		}
 		cost, valid := v.snapshotMemberTransient(member)
-		row, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1)
+		row, fits := v.sourceViewRecordSize(member, binding.Representation, viewdata.BatchBytes-size-1)
 		if !valid || !fits {
 			break
 		}
@@ -93,7 +93,7 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 	v.sequence++
 	v.rowsReady = len(s.stagedOrder)-next >= sourceViewChunkRecords
 	item.event, item.members, item.transient, item.bytes = event, members, transient, size
-	item.target, item.binding, item.generation = s.target, binding, s.pluginGeneration.generationID
+	item.target, item.binding, item.generation = s.target, binding.Representation, s.pluginGeneration.generationID
 	item.sensitive = s.searchSensitive
 	return item, v.deliveryRevision
 }

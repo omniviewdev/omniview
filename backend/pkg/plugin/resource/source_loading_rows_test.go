@@ -115,19 +115,6 @@ func (w *heldWindows) WindowOf(owner string) (application.Window, error) {
 	return w.inner.WindowOf(owner)
 }
 
-// Return a switch that withdraws either the collection or only the second row.
-func (r *loadingRig) revocation(owner *invocation.Scope, deny string) func() {
-	var refused atomic.Bool
-	r.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, op string, target invocation.Target) error {
-		if p.Owner() == owner.Principal().Owner() && op == viewdata.OperationOpen && refused.Load() &&
-			(deny == "collection" && target.Object == "" || deny == "object" && target.Object == "r2") {
-			return errReaderRefused
-		}
-		return nil
-	}))
-	return func() { refused.Store(true) }
-}
-
 // Retire just the live controller binding. The session's own stamp has not moved yet.
 func (r *loadingRig) retireBinding(change string) {
 	c := r.ctrl
@@ -212,9 +199,10 @@ func TestLoadingRowsNeverCrossAudiences(t *testing.T) {
 	})
 }
 
-// windowHolds is what a window holds of a view after its events: a snapshot's rows from its first chunk on, and whether the snapshot ended.
-func windowHolds(t *testing.T, events []viewdata.Event) (rows []string, ended bool) {
+// windowHolds is what a window holds of a view after its events: the rows of its snapshot from the first chunk on, and whether the snapshot ended.
+func windowHolds(t *testing.T, events []viewdata.Event) ([]string, bool) {
 	t.Helper()
+	ended := false
 	held := map[string]bool{}
 	generation, sequence := "", 0
 	for _, event := range events {

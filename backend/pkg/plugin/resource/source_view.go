@@ -24,6 +24,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// sourceEventSnapshot is the kind of the events that carry the rows of a snapshot.
+const sourceEventSnapshot = "snapshot"
+
 // sourceResetClosed is the reason of the reset that tells a window that a view was closed.
 const sourceResetClosed = "closed"
 
@@ -379,7 +382,7 @@ func (v *sourceView) withState(event *viewdata.Event) int {
 		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
 		state.AsOf = time.Time{}
 	}
-	if event.Kind == "snapshot" {
+	if event.Kind == sourceEventSnapshot {
 		state.Coverage = viewdata.CoveragePartial // Rows of a session that is still read (loadingRows).
 	}
 	event.State = &state
@@ -774,7 +777,7 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 			event.MemberRevisions[i] = member.header.memberRevision
 		}
 	}
-	if event.Kind == "snapshot" {
+	if event.Kind == sourceEventSnapshot {
 		event.Records = records
 	} else {
 		event.Upserts = records
@@ -1150,7 +1153,7 @@ func (v *sourceView) syncLocked(reason string) {
 	if len(v.session.members) > 0 {
 		v.snapshotBinding = v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	}
-	base := newViewEvent(v.id, v.generation, "18446744073709551615", "snapshot")
+	base := newViewEvent(v.id, v.generation, "18446744073709551615", sourceEventSnapshot)
 	baseBytes, ok := sourceViewSize(base, sourceViewQueueBytes)
 	chunkBytes := baseBytes
 	chunkTransient := 0
@@ -1545,7 +1548,7 @@ func (v *sourceView) emitLoop() {
 						v.waitChunkLocked(chunk.transient)
 						continue
 					}
-					item.event.Kind = "snapshot"
+					item.event.Kind = sourceEventSnapshot
 					awaitEnd = len(v.snapshotChunks) == 1
 					item.transient, item.bytes = chunk.transient, chunk.bytes
 					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
