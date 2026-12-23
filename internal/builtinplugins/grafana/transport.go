@@ -1,6 +1,7 @@
 package grafana
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -23,6 +24,7 @@ var (
 	errFailed      = errors.New("grafana: the metrics server did not answer the request")
 	errCredential  = errors.New("grafana: the credential of the datasource cannot be read")
 	errStopped     = errors.New("grafana: the datasource was changed or the plugin stopped")
+	errRedirect    = errors.New("grafana: redirects are not followed")
 )
 
 // status is what a frame says of a request that failed.
@@ -45,7 +47,7 @@ func newGeneration(lifetime context.Context, roundTripper http.RoundTripper) *ge
 	ctx, cancel := context.WithCancel(lifetime)
 	// A redirect would take the credential to another place than the one that the person saved.
 	client := &http.Client{Transport: roundTripper, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return errors.New("grafana: redirects are not followed")
+		return errRedirect
 	}}
 	return &generation{client: client, ctx: ctx, retire: func() { cancel(); client.CloseIdleConnections() }}
 }
@@ -77,14 +79,41 @@ func (c call) address(path string) (*url.URL, error) {
 	return u, nil
 }
 
+// authorize puts the credential of the datasource on the request, read for it, and returns the token and what gives the
+// lease back. A request of a datasource with no slot carries none.
+func (c call) authorize(ctx context.Context, request *http.Request) (string, func(), error) {
+	if c.lease == nil {
+		return "", func() {}, nil
+	}
+	lease, release, err := c.lease(ctx)
+	if err != nil {
+		return "", nil, errCredential
+	}
+	secret, err := credential.ReadBearer(lease.Material)
+	if err != nil {
+		release()
+		return "", nil, errCredential
+	}
+	token := string(secret)
+	if username := c.target.value(settingUsername); username != "" {
+		request.SetBasicAuth(username, token)
+	} else {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	return token, release, nil
+}
+
 // send makes one request, with the credential of the datasource read for it, and returns the body of a successful
-// answer. A form is sent in the body of a POST. No error holds the address, the body or the credential.
-func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, string, error) {
+// answer. A form is sent in the body of a POST. An answer that writes the token back is refused. No error holds the
+// address, the body or the credential, and errUnreachable is one of a server that gave no answer while the caller still
+// waited.
+func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, error) {
+	caller := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(c.generation.ctx, cancel)()
 	if c.generation.done() {
-		return nil, "", errStopped
+		return nil, errStopped
 	}
 	method, body := http.MethodGet, io.Reader(nil)
 	if form != nil {
@@ -92,48 +121,39 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, st
 	}
 	request, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
-		return nil, "", errFailed
+		return nil, errFailed
 	}
 	request.Header.Set("Accept", "application/json")
 	if form != nil {
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	token := ""
-	if c.lease != nil {
-		lease, release, leaseErr := c.lease(ctx)
-		if leaseErr != nil {
-			return nil, "", errCredential
-		}
-		defer release()
-		secret, readErr := credential.ReadBearer(lease.Material)
-		if readErr != nil {
-			return nil, "", errCredential
-		}
-		token = string(secret)
-		if username := c.target.value(settingUsername); username != "" {
-			request.SetBasicAuth(username, token)
-		} else {
-			request.Header.Set("Authorization", "Bearer "+token)
-		}
-	}
-	response, err := c.generation.client.Do(request)
+	token, release, err := c.authorize(ctx, request)
 	if err != nil {
-		return nil, "", errUnreachable
+		return nil, err
+	}
+	defer release()
+	response, err := c.generation.client.Do(request)
+	switch {
+	// A redirect is an answer of a server that was reached.
+	case err != nil && !errors.Is(err, errRedirect) && caller.Err() == nil && !c.generation.done():
+		return nil, errUnreachable
+	case err != nil:
+		return nil, errFailed
 	}
 	defer response.Body.Close()
 	switch {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
-		return nil, "", errDenied
+		return nil, errDenied
 	case response.StatusCode < 200 || response.StatusCode >= 300:
-		return nil, "", errFailed
+		return nil, errFailed
 	}
 	// One byte more than a response may be, so that a longer one is refused by what reads it.
 	data, err := io.ReadAll(io.LimitReader(response.Body, signals.MaxResponseBytes+1))
-	if err != nil || len(data) > signals.MaxResponseBytes {
-		return nil, "", errFailed
+	if err != nil || len(data) > signals.MaxResponseBytes || (token != "" && bytes.Contains(data, []byte(token))) {
+		return nil, errFailed
 	}
 	if c.generation.done() {
-		return nil, "", errStopped
+		return nil, errStopped
 	}
-	return data, token, nil
+	return data, nil
 }

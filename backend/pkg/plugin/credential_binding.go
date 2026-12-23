@@ -351,6 +351,10 @@ func (pm *pluginManager) changeBinding(
 		case !wrote.changed:
 			return pm.unchangedBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		}
+		// A built-in is not started again for a change: what was read with the token before is dropped instead.
+		if pm.builtinBindingChanged != nil && pm.takesBuiltinCredentials(pluginID) {
+			defer pm.builtinBindingChanged(pluginID)
+		}
 		outcome, applyErr := pm.applyBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		if !errors.Is(applyErr, errBindingsMoved) {
 			return outcome, applyErr

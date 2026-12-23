@@ -42,6 +42,7 @@ const (
 var (
 	errSettings = errors.New("grafana: the settings of the datasource are not allowed")
 	errUnknown  = errors.New("grafana: there is no datasource of that id")
+	errSplit    = errors.New("grafana: the read does not fit one response")
 
 	datasourceUID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 	labelName     = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
@@ -212,11 +213,16 @@ func (p *Provider) replaceLocked(next []datasource, changed string) error {
 	}
 	p.datasources = next
 	p.epoch++
-	if old := p.clients[changed]; old != nil {
-		old.retire()
-		delete(p.clients, changed)
-	}
+	p.retireLocked(changed)
 	return nil
+}
+
+// retireLocked retires the client of a datasource, which cancels what it has in flight.
+func (p *Provider) retireLocked(id string) {
+	if old := p.clients[id]; old != nil {
+		old.retire()
+		delete(p.clients, id)
+	}
 }
 
 func (p *Provider) save(ctx context.Context, in signals.Datasource) (signals.Datasource, error) {
@@ -224,16 +230,21 @@ func (p *Provider) save(ctx context.Context, in signals.Datasource) (signals.Dat
 	if err := saved.check(); err != nil {
 		return signals.Datasource{}, signals.Invalid(err)
 	}
+	p.changing.Lock()
+	defer p.changing.Unlock()
+	// A token was bound for where it went until now. It goes nowhere else before a person binds it again. It is
+	// forgotten before the change is written, so that a failure between the two leaves no token rather than a moved one.
+	err := p.forgetBefore(ctx, saved.ID, saved.elsewhere)
+	if err != nil {
+		return signals.Datasource{}, err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.loadLocked(); err != nil {
+	if err = p.loadLocked(); err != nil {
 		return signals.Datasource{}, err
 	}
 	next := slices.Clone(p.datasources)
 	if at := p.indexLocked(saved.ID); at >= 0 {
-		if err := p.forgetMoved(ctx, next[at], saved); err != nil {
-			return signals.Datasource{}, err
-		}
 		next[at] = saved
 	} else {
 		if len(next) >= signals.MaxDatasources {
@@ -241,19 +252,34 @@ func (p *Provider) save(ctx context.Context, in signals.Datasource) (signals.Dat
 		}
 		next = append(next, saved)
 	}
-	if err := p.replaceLocked(next, saved.ID); err != nil {
+	if err = p.replaceLocked(next, saved.ID); err != nil {
 		return signals.Datasource{}, err
 	}
 	return saved.signals(), nil
 }
 
-// forgetMoved forgets the token of a datasource that is saved to go elsewhere than until now: it was bound for there, and
-// goes nowhere else before a person binds it again.
-func (p *Provider) forgetMoved(ctx context.Context, was, saved datasource) error {
-	if !saved.elsewhere(was) {
-		return nil
+// forgetBefore has the host forget the token of the saved datasource of the id, where forgets says so of it. The host
+// may wait for a person's keychain meanwhile: only the datasource is held back, which answers nothing until the change
+// is made, and nothing else waits. changing is held.
+func (p *Provider) forgetBefore(ctx context.Context, id string, forgets func(datasource) bool) error {
+	p.mu.Lock()
+	err := p.loadLocked()
+	at := -1
+	if err == nil {
+		at = p.indexLocked(id)
 	}
-	if err := p.port.Forget(ctx, saved.ID); err != nil {
+	if at < 0 || !forgets(p.datasources[at]) {
+		p.mu.Unlock()
+		return err
+	}
+	p.moving = id
+	p.retireLocked(id)
+	p.mu.Unlock()
+	err = p.port.Forget(ctx, id)
+	p.mu.Lock()
+	p.moving = ""
+	p.mu.Unlock()
+	if err != nil {
 		return signals.Unavailable(err)
 	}
 	return nil
@@ -261,6 +287,11 @@ func (p *Provider) forgetMoved(ctx context.Context, was, saved datasource) error
 
 // remove removes a datasource, after the host forgot what was bound to it.
 func (p *Provider) remove(ctx context.Context, id string) error {
+	p.changing.Lock()
+	defer p.changing.Unlock()
+	if err := p.forgetBefore(ctx, id, func(datasource) bool { return true }); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.loadLocked(); err != nil {
@@ -269,9 +300,6 @@ func (p *Provider) remove(ctx context.Context, id string) error {
 	at := p.indexLocked(id)
 	if at < 0 {
 		return nil
-	}
-	if err := p.port.Forget(ctx, id); err != nil {
-		return signals.Unavailable(err)
 	}
 	return p.replaceLocked(slices.Delete(slices.Clone(p.datasources), at, at+1), id)
 }
@@ -292,11 +320,16 @@ func (p *Provider) list() ([]signals.Datasource, error) {
 // Configure does one operation on the datasources. The SDK's server has held a save and a test to the form.
 func (p *Provider) Configure(ctx context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
 	var out signals.ConfigureResponse
-	done, err := p.begin()
-	if err != nil {
-		return out, err
+	var err error
+	// A save or a delete may wait for a person, which Close does not: it is not counted with what Close waits for, and
+	// writes nothing once the provider is closed.
+	if request.Save == nil && request.Delete == nil {
+		done, beginErr := p.begin()
+		if beginErr != nil {
+			return out, beginErr
+		}
+		defer done()
 	}
-	defer done()
 	switch {
 	case request.Settings != nil:
 		settings := form()
@@ -345,16 +378,15 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 		target = call{generation: once, target: unsaved, lease: nil}
 	}
 	var err error
-	if target.target.kind() == kindGrafana {
+	// A Grafana's health needs no login, so it is all that is asked of one that is not saved: no token is sent, and
+	// none is tested. A saved datasource answers a query, through the datasource that it names.
+	if !in.ByID() && target.target.kind() == kindGrafana {
 		var u *url.URL
 		if u, err = target.address("/api/health"); err == nil {
-			_, _, err = target.send(ctx, u, nil)
+			_, err = target.send(ctx, u, nil)
 		}
 	} else {
-		var u *url.URL
-		if u, err = target.api("/api/v1/query"); err == nil {
-			_, _, err = target.send(ctx, u, url.Values{"query": {"vector(1)"}})
-		}
+		err = target.probe(ctx)
 	}
 	if err == nil {
 		return &signals.TestResult{OK: true, Issues: nil}, nil
@@ -369,8 +401,27 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 	return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: code}}}, nil
 }
 
+// probe asks the datasource for the one value that every Prometheus has.
+func (c call) probe(ctx context.Context) error {
+	u, err := c.api("/api/v1/query")
+	if err != nil {
+		return err
+	}
+	body, err := c.send(ctx, u, url.Values{"query": {"vector(1)"}})
+	if err != nil {
+		return err
+	}
+	var answer struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(body, &answer) != nil || answer.Status != "success" {
+		return errFailed
+	}
+	return nil
+}
+
 func seconds(micros int64) string {
-	return strconv.FormatFloat(float64(micros)/float64(time.Second/time.Microsecond), 'f', 3, 64)
+	return strconv.FormatFloat(float64(micros)/float64(time.Second/time.Microsecond), 'f', 6, 64)
 }
 
 // discover reads the values of one label of one metric, with exact matchers alone.
@@ -398,7 +449,7 @@ func (p *Provider) discover(ctx context.Context, request signals.DiscoverRequest
 		"start": {seconds(request.From)}, "end": {seconds(request.To)}, "limit": {strconv.Itoa(request.Limit + 1)},
 		"match[]": {"{" + strings.Join(matchers, ",") + "}"},
 	}.Encode()
-	body, token, err := target.send(ctx, u, nil)
+	body, err := target.send(ctx, u, nil)
 	if err != nil {
 		return nil, signals.Unavailable(err)
 	}
@@ -411,8 +462,7 @@ func (p *Provider) discover(ctx context.Context, request signals.DiscoverRequest
 	}
 	out := &signals.DiscoverResult{Values: make([]string, 0, min(len(answer.Data), request.Limit)), Truncated: len(answer.Data) > request.Limit}
 	for _, value := range answer.Data[:min(len(answer.Data), request.Limit)] {
-		// A server that writes the token back is not given to show it.
-		if len(value) > signals.MaxLabelValueBytes || (token != "" && strings.Contains(value, token)) {
+		if len(value) > signals.MaxLabelValueBytes {
 			return nil, signals.Unavailable(errFailed)
 		}
 		out.Values = append(out.Values, value)

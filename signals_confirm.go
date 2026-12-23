@@ -499,8 +499,8 @@ const (
 	// and the head and tail what it shows of a longer one.
 	maxConnectionNameBytes             = 40
 	connectionNameHead, connectionTail = 12, 20
-	// An authority or an incarnation that is an id, of more than shortOpaqueBytes and up to idBytes, is shown by its
-	// first and last idEnd bytes. A longer one may be what tells two clusters apart anywhere in it, and is shown whole.
+	// An incarnation that is an id, of more than shortOpaqueBytes and up to idBytes, is shown by its first and last
+	// idEnd bytes. A longer one is shown whole.
 	shortOpaqueBytes, idBytes, idEnd = 24, 40, 8
 )
 
@@ -519,10 +519,10 @@ func writeConnection(out *questionLines, label string, c *hubsignals.NamedConnec
 	out.addf("  its id %s", quoted(c.Connection))
 }
 
-// writeOpaque writes the start and the end of a part of a subject that no person reads through, an authority or an
-// incarnation that is an id, with its length, and says whether it did.
+// writeOpaque writes the start and the end of the part of a subject that no person reads through, an incarnation that
+// is an id, with its length, and says whether it did.
 func writeOpaque(out *questionLines, detail hubsignals.QuestionDetail) bool {
-	if detail.Kind != hubsignals.DetailSubject || (detail.Name != "authority" && detail.Name != "incarnation") {
+	if detail.Kind != hubsignals.DetailSubject || detail.Name != "incarnation" {
 		return false
 	}
 	text := detail.Value.Text
@@ -653,12 +653,22 @@ func writeCredential(out *questionLines, q *hubsignals.ConfigQuestion) {
 		}
 	}
 	if q.CredentialSlot == "" {
+		// A test of values that are not saved says nothing of a token, which a passed test would be read to.
+		if q.Operation == hubsignals.ConfigTest && q.DatasourceID == "" {
+			out.addf("Credential: none%s. No credential is sent. None is tested.", was)
+			return
+		}
 		out.addf("Credential: none%s. No credential is sent.", was)
 		return
 	}
 	out.addf("Credential slot: %s%s", quoted(q.CredentialSlot), was)
 	if len(q.Origins) == 0 {
-		out.addf("The slot is pinned to no address.")
+		// A preview of another plugin's subject has no line to spare.
+		if q.Receiver != nil {
+			out.addf("The slot is pinned to no address.")
+		} else {
+			out.addf("The slot is pinned to no address: it goes where the settings say.")
+		}
 		return
 	}
 	out.addf("The plugin says it sends it only to:")

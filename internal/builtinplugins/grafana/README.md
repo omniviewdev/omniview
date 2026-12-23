@@ -23,5 +23,9 @@ The credential slot `token` takes a bearer credential, bound per datasource. The
 - Saving a datasource with another address, kind, UID or username forgets the bound token, which a person binds again.
 - A test of values that are not saved sends no token.
 - Errors hold no address, response body or token.
+- An answer that writes the token back is refused.
+- A server's `warnings` and `isPartial` are not read: a partial answer is not marked as one.
+
+**Residual risk:** with `allow_insecure_http` the token crosses the network in the clear, and an HTTP proxy of the environment sees it.
 
 The `connections.json` of earlier builds is not read.

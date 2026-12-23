@@ -115,6 +115,22 @@ func TestABuiltinSlotBindsAfterTheGrant(t *testing.T) {
 	requireSecret(t, f.port(), "one", "t-one")
 }
 
+func TestABuiltinsBindingChangeIsTold(t *testing.T) {
+	f := newBuiltinFixture(t)
+	id := f.token("t-one")
+	var told []string
+	OnBuiltinBindingChange(f.pm, func(pluginID string) { told = append(told, pluginID) })
+
+	_, err := f.pm.SetCredentialBinding(t.Context(), builtinID, "one", builtinSlot, id, BindingApplyAtNextStart)
+	require.NoError(t, err)
+	_, err = f.pm.SetCredentialBinding(t.Context(), builtinID, "one", builtinSlot, id, BindingApplyAtNextStart)
+	require.NoError(t, err)
+	_, err = f.pm.ClearCredentialBinding(t.Context(), builtinID, "one", builtinSlot, BindingApplyAtNextStart)
+	require.NoError(t, err)
+
+	require.Equal(t, []string{builtinID, builtinID}, told, "a binding as it was is no change")
+}
+
 func TestNoGrantNoSecret(t *testing.T) {
 	f := newBuiltinFixture(t)
 	id := f.token("t-one")

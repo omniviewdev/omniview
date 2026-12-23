@@ -103,7 +103,10 @@ func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 
 	unpinned := saveQuestion()
 	unpinned.Origins = nil
-	assert.Contains(t, text(t, unpinned), "pinned to no address")
+	assert.Contains(t, strings.ReplaceAll(text(t, unpinned), "\n"+continuation, ""), "pinned to no address: it goes where the settings say.")
+	untested := saveQuestion()
+	untested.Operation, untested.DatasourceID, untested.CredentialSlot, untested.Replaces = hubsignals.ConfigTest, "", "", nil
+	assert.Contains(t, strings.ReplaceAll(text(t, untested), "\n"+continuation, ""), "No credential is sent. None is tested.")
 	none := saveQuestion()
 	none.CredentialSlot, none.Origins = "", nil
 	assert.Contains(t, text(t, none), "Credential: none")

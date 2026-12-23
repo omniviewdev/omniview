@@ -28,11 +28,15 @@ type Provider struct {
 	mu          sync.Mutex
 	datasources []datasource
 	clients     map[string]*generation
+	// moving is the datasource whose token is being forgotten, which answers nothing meanwhile.
+	moving string
 	// epoch counts the changes of the datasources.
 	epoch  uint64
 	loaded bool
 	closed bool
 
+	// changing orders the saves and deletes. It is taken before mu, and held while the host forgets a token.
+	changing sync.Mutex
 	active   sync.WaitGroup
 	lifetime context.Context //nolint:containedctx // The life of the provider, which Close ends.
 	cancel   context.CancelFunc
@@ -53,7 +57,7 @@ func NewProvider(openState func() (*os.Root, error), port plugintypes.Credential
 	}
 	return &Provider{
 		openState: openState, port: port, roundTripper: roundTripper, mu: sync.Mutex{}, datasources: nil,
-		clients: map[string]*generation{}, epoch: 0, loaded: false, closed: false, active: sync.WaitGroup{},
+		clients: map[string]*generation{}, moving: "", epoch: 0, loaded: false, closed: false, changing: sync.Mutex{}, active: sync.WaitGroup{},
 		lifetime: lifetime, cancel: cancel,
 	}
 }
@@ -92,6 +96,9 @@ func (p *Provider) call(id string) (call, error) {
 	at := p.indexLocked(id)
 	if at < 0 {
 		return call{}, signals.NotFound(errUnknown)
+	}
+	if id == p.moving {
+		return call{}, signals.Unavailable(errStopped)
 	}
 	target := p.datasources[at]
 	// What the state file holds is held to the same rules as what is saved.
@@ -145,37 +152,81 @@ func (p *Provider) Query(ctx context.Context, request signals.QueryRequest) (sig
 	if err != nil {
 		return out, err
 	}
-	points, size := 0, 0
+	read := reading{divisible: len(request.Subjects)*len(request.Signals) > 1, points: 0, size: 0, gaps: nil}
+	answered := false
 	for _, signal := range request.Signals {
 		at := slices.IndexFunc(request.Recipes, func(r signals.Recipe) bool { return r.ID == signal })
 		if at < 0 {
-			return out, signals.Unsupported(errUnknown)
+			return signals.QueryResponse{}, signals.Unsupported(errUnknown)
 		}
-		frames := evaluate(ctx, target, source(request.Connection, target.target.ID), request.Recipes[at], request.Subjects, request.Window)
-		// Each answer is under the caps of a response, and all of them together are too.
-		for i := range frames {
-			if frames[i].Meta.Kind == signals.KindSeries {
-				points += frames[i].Rows
-			}
-			size += frames[i].Size()
+		frames, failure := evaluate(ctx, target, source(request.Connection, target.target.ID), request.Recipes[at], request.Subjects, request.Window)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return signals.QueryResponse{}, ctx.Err()
 		}
-		if points > signals.MaxPoints || size > signals.MaxResponseBytes {
-			frames = []signals.Frame{signals.NoData(frames[0].Meta.Kind, signals.StatusFailed, "")}
+		answered = answered || !errors.Is(failure, errUnreachable)
+		if !read.add(frames) {
+			return signals.QueryResponse{}, signals.TooLarge(errSplit)
 		}
 		out.Frames = append(out.Frames, frames...)
+	}
+	switch {
+	// Nothing was answered: an answer of frames would be kept and shown again, and there is none to keep.
+	case !answered:
+		return signals.QueryResponse{}, signals.Unavailable(errUnreachable)
+	case !read.fits(request):
+		return signals.QueryResponse{}, signals.TooLarge(errSplit)
 	}
 	return out, nil
 }
 
-// evaluate reads one recipe for the subjects. A failure is a status of the frames that answer, never a value.
+// reading counts what the frames of a response hold. A response that cannot hold every pair whole, or cannot say which
+// signal a gap is of, is asked for in parts, where it is of more than one pair.
+type reading struct {
+	divisible    bool
+	points, size int
+	gaps         []signals.Status
+}
+
+// add counts the frames of one signal, and says false for those that were cut and can be asked for in parts.
+func (r *reading) add(frames []signals.Frame) bool {
+	for i := range frames {
+		frame := &frames[i]
+		// What did not fit a response is left out by the decoder, and reads as missing.
+		if r.divisible && (slices.Contains(frame.Meta.Truncated.Causes, signals.CauseRows) ||
+			slices.Contains(frame.Meta.Truncated.Causes, signals.CauseBytes)) {
+			return false
+		}
+		switch {
+		case frame.Meta.Status != signals.StatusOK:
+			r.gaps = append(r.gaps, frame.Meta.Status)
+		case frame.Meta.Kind == signals.KindSeries:
+			r.points += frame.Rows
+		}
+		r.size += frame.Size()
+	}
+	return true
+}
+
+// fits says whether the response holds what was counted and says each gap of its signal. A frame of no data names no
+// signal: the host gives the first one's status to every pair that has no answer.
+func (r *reading) fits(request signals.QueryRequest) bool {
+	if r.points > signals.MaxPoints || r.size > signals.MaxResponseBytes {
+		return false
+	}
+	slices.Sort(r.gaps)
+	return request.Window.Range == nil || len(request.Signals) == 1 || len(slices.Compact(r.gaps)) <= 1
+}
+
+// evaluate reads one recipe for the subjects. A failure is a status of the frames that answer, never a value; what
+// failed of the request is returned too.
 func evaluate(
 	ctx context.Context, target call, from signals.Source, wanted signals.Recipe, subjects []signals.QuerySubject, window signals.ReadWindow,
-) []signals.Frame {
+) ([]signals.Frame, error) {
 	switch {
 	case window.Rows != nil:
-		return []signals.Frame{signals.NoData(signals.KindLogs, signals.StatusUnsupported, "")}
+		return []signals.Frame{signals.NoData(signals.KindLogs, signals.StatusUnsupported, "")}, nil
 	case window.Range != nil && window.Range.Step <= 0:
-		return []signals.Frame{signals.NoData(signals.KindSeries, signals.StatusUnsupported, "")}
+		return []signals.Frame{signals.NoData(signals.KindSeries, signals.StatusUnsupported, "")}, nil
 	}
 	compiled, err := recipe.Compile(wanted, subjects)
 	if err != nil {
@@ -183,7 +234,7 @@ func evaluate(
 		if refused := (*recipe.Error)(nil); errors.As(err, &refused) {
 			why = refused.Status
 		}
-		return unanswered(from, wanted, subjects, window, why)
+		return unanswered(from, wanted, subjects, window, why), err
 	}
 	var body []byte
 	if compiled.Query != "" {
@@ -198,17 +249,17 @@ func evaluate(
 		}
 		u, apiErr := target.api(path)
 		if apiErr != nil {
-			return unanswered(from, wanted, subjects, window, signals.StatusFailed)
+			return unanswered(from, wanted, subjects, window, signals.StatusFailed), apiErr
 		}
-		if body, _, err = target.send(ctx, u, form); err != nil {
-			return unanswered(from, wanted, subjects, window, status(err))
+		if body, err = target.send(ctx, u, form); err != nil {
+			return unanswered(from, wanted, subjects, window, status(err)), err
 		}
 	}
 	frames, err := compiled.Decode(body, from, window)
 	if err != nil {
-		return unanswered(from, wanted, subjects, window, signals.StatusFailed)
+		return unanswered(from, wanted, subjects, window, signals.StatusFailed), err
 	}
-	return frames
+	return frames, nil
 }
 
 // unanswered are the frames of a read that gave nothing: a row of the status for each subject of a current read, and one
@@ -242,8 +293,7 @@ func (p *Provider) preview(ctx context.Context, connection string, request signa
 	if err != nil {
 		return nil, err
 	}
-	return &signals.QueryResponse{
-		Frames:     evaluate(ctx, target, source(connection, request.Datasource), request.Recipe, []signals.QuerySubject{request.Subject}, request.Window),
-		NextCursor: "",
-	}, nil
+	// A preview shows what became of the request in its frames.
+	frames, _ := evaluate(ctx, target, source(connection, request.Datasource), request.Recipe, []signals.QuerySubject{request.Subject}, request.Window)
+	return &signals.QueryResponse{Frames: frames, NextCursor: ""}, nil
 }

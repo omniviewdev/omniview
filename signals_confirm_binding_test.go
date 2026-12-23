@@ -128,7 +128,7 @@ func unwrapped(t *testing.T, q hubsignals.ConfigQuestion) string {
 func TestAPreviewOfAnotherPluginShortensWithoutHidingWhichOneIsMeant(t *testing.T) {
 	got := unwrapped(t, podPreview(eksCluster, eksCluster, "team metrics"))
 	assert.Equal(t, 1, strings.Count(got, eksCluster), "a name that is the id is said once")
-	assert.Contains(t, got, `"authority": "0b6f7c0a..3c2e8b11" (cut, 36 bytes)`)
+	assert.Contains(t, got, `"authority": "0b6f7c0a-5a53-4f0d-9d55-1f0a3c2e8b11"`)
 	assert.Contains(t, got, `"incarnation": "9a0c2b7e..6d1c0b99" (cut, 36 bytes)`)
 	assert.Contains(t, got, `https://metrics.internal.example.com:443`)
 	assert.Contains(t, got, `Parameter "cluster": "production-east"`)

@@ -2,6 +2,7 @@ package grafana
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -36,20 +38,33 @@ type keys struct {
 	leases    []string
 	forgotten []string
 	forgetErr error
+	// waits, when it is not nil, keeps a Forget until it is closed, as a keychain's dialog does.
+	waits chan struct{}
+	// held counts the leases that are not given back.
+	held int
 }
 
 func (k *keys) Lease(_ context.Context, datasource, slot string) (credential.Lease, func(), error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.leases = append(k.leases, datasource+"/"+slot)
-	return credential.Lease{Type: credential.TypeBearer, Material: credential.Bearer([]byte(secret))}, func() {}, nil
+	k.held++
+	return credential.Lease{Type: credential.TypeBearer, Material: credential.Bearer([]byte(secret))}, func() {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		k.held--
+	}, nil
 }
 
 func (k *keys) Forget(_ context.Context, datasource string) error {
 	k.mu.Lock()
-	defer k.mu.Unlock()
 	k.forgotten = append(k.forgotten, datasource)
-	return k.forgetErr
+	waits, err := k.waits, k.forgetErr
+	k.mu.Unlock()
+	if waits != nil {
+		<-waits
+	}
+	return err
 }
 
 // prometheus answers the requests for fakeURL in memory, and sends every other one over the network.
@@ -63,6 +78,18 @@ type prometheus struct {
 	hold chan struct{}
 	// arrived is told of each request that is held.
 	arrived chan struct{}
+	// deaf keeps a held request although its context ended.
+	deaf bool
+	// refuses is the HTTP status of a request for a path and query, and zero for one that is answered.
+	refuses func(path, query string) int
+	// says, when it is not empty, is the body of every answer.
+	says string
+	// down is a server that is not reached.
+	down bool
+	// authorizations are the headers of the requests that carried one.
+	authorizations []string
+	// during runs while a request is answered.
+	during func()
 }
 
 func (p *prometheus) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -70,14 +97,24 @@ func (p *prometheus) RoundTrip(request *http.Request) (*http.Response, error) {
 		return http.DefaultTransport.RoundTrip(request)
 	}
 	p.mu.Lock()
-	if request.Header.Get("Authorization") != "" {
+	if authorization := request.Header.Get("Authorization"); authorization != "" {
 		p.tokens++
+		p.authorizations = append(p.authorizations, authorization)
 	}
-	hold, arrived := p.hold, p.arrived
+	hold, arrived, deaf, down, during := p.hold, p.arrived, p.deaf, p.down, p.during
 	p.mu.Unlock()
+	if down {
+		return nil, errors.New("no route")
+	}
+	if during != nil {
+		during()
+	}
 	if hold != nil {
 		if arrived != nil {
 			arrived <- struct{}{}
+		}
+		if deaf {
+			<-hold
 		}
 		select {
 		case <-hold:
@@ -101,6 +138,17 @@ func (p *prometheus) RoundTrip(request *http.Request) (*http.Response, error) {
 func (p *prometheus) answer(w http.ResponseWriter, path, body string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.refuses != nil {
+		query, _ := unescape(strings.TrimPrefix(body, "query="))
+		if code := p.refuses(path, query); code != 0 {
+			w.WriteHeader(code)
+			return
+		}
+	}
+	if p.says != "" {
+		_, _ = io.WriteString(w, p.says)
+		return
+	}
 	if strings.Contains(path, "/label/") {
 		_, _ = io.WriteString(w, `{"status":"success","data":["api"]}`)
 		return
@@ -194,8 +242,12 @@ func cpu() signals.Recipe {
 }
 
 func (r *rig) query(ctx context.Context) (signals.QueryResponse, error) {
+	return r.queryOf(ctx, "ds-1")
+}
+
+func (r *rig) queryOf(ctx context.Context, datasource string) (signals.QueryResponse, error) {
 	return r.provider.Query(ctx, signals.QueryRequest{
-		Connection: ConnectionID, Datasource: "ds-1", Subjects: []signals.QuerySubject{thing("a")}, Signals: []string{"cpu.usage"},
+		Connection: ConnectionID, Datasource: datasource, Subjects: []signals.QuerySubject{thing("a")}, Signals: []string{"cpu.usage"},
 		Recipes: []signals.Recipe{cpu()}, Window: signals.ReadWindow{Current: &signals.CurrentRead{At: at}}, Deadline: 5 * time.Second,
 	})
 }
@@ -398,6 +450,249 @@ func TestAnUnboundDatasourceIsDeniedAndSendsNothing(t *testing.T) {
 
 	assert.Equal(t, signals.StatusDenied, statusOf(r.read(t)))
 	assert.Empty(t, r.server.queries)
+}
+
+// A keychain's dialog may keep a token from being forgotten for as long as a person likes: the datasource that is
+// changed answers nothing meanwhile, and nothing else waits.
+func TestForgettingATokenHoldsNothingElseBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.save(t, datasourceAt("ds-1", fakeURL))
+		r.save(t, datasourceAt("ds-2", fakeURL))
+		r.keys.waits = make(chan struct{})
+		saved := make(chan error, 1)
+		go func() {
+			moved := datasourceAt("ds-1", "http://metrics.test/elsewhere")
+			_, err := r.provider.Configure(context.Background(), signals.ConfigureRequest{Connection: ConnectionID, Save: &moved})
+			saved <- err
+		}()
+		synctest.Wait()
+
+		var other, changed error
+		var closed bool
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, other = r.queryOf(context.Background(), "ds-2")
+			_, changed = r.queryOf(context.Background(), "ds-1")
+			assert.NoError(t, r.provider.Close())
+			closed = true
+		}()
+		synctest.Wait()
+		assert.True(t, closed, "nothing waits for the keychain")
+		close(r.keys.waits)
+		<-done
+
+		require.NoError(t, other)
+		assert.Equal(t, signals.FailUnavailable, signals.ProviderErrorKindOf(changed), "a token that is moving is not sent")
+		assert.Error(t, <-saved, "nothing is written once the provider is closed")
+	})
+}
+
+// cores is a recipe of another signal over the same subjects.
+func cores() signals.Recipe {
+	out := cpu()
+	out.ID, out.Expression = "memory.used", `sum by (thing) (mem{thing=~"{{thing}}"})`
+	return out
+}
+
+func ranged(subjects []signals.QuerySubject, points int, recipes ...signals.Recipe) signals.QueryRequest {
+	request := signals.QueryRequest{
+		Connection: ConnectionID, Datasource: "ds-1", Subjects: subjects, Recipes: recipes, Deadline: 5 * time.Second,
+		Window: signals.ReadWindow{Range: &signals.Window{From: at - int64(points-1)*1_000_000, To: at, Step: 1_000_000}},
+	}
+	for _, r := range recipes {
+		request.Signals = append(request.Signals, r.ID)
+	}
+	return request
+}
+
+func labelled(thing string, value float64) signalstest.EvaluatedSeries {
+	return signalstest.EvaluatedSeries{Labels: []signals.Label{{Key: "thing", Value: thing}}, Value: value, At: at}
+}
+
+// The host gives a frame of no data to every pair that has no answer, so signals that ended differently are asked apart.
+func TestSignalsThatEndDifferentlyAreAskedApart(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL))
+	r.server.series = []signalstest.EvaluatedSeries{labelled("a", 1)}
+	r.server.refuses = func(_, query string) int {
+		if strings.Contains(query, "mem{") {
+			return http.StatusServiceUnavailable
+		}
+		return 0
+	}
+	subjects := []signals.QuerySubject{thing("a"), thing("b")}
+
+	_, err := r.provider.Query(t.Context(), ranged(subjects, 3, cpu(), cores()))
+	require.Equal(t, signals.FailTooLarge, signals.ProviderErrorKindOf(err))
+
+	response, err := r.provider.Query(t.Context(), ranged(subjects, 3, cores()))
+	require.NoError(t, err)
+	require.Len(t, response.Frames, 1)
+	assert.Equal(t, signals.StatusFailed, response.Frames[0].Meta.Status)
+}
+
+func TestPointsThatDoNotFitAreAskedForInParts(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL))
+	r.server.series = []signalstest.EvaluatedSeries{labelled("a", 1), labelled("b", 2)}
+	most := signals.MaxPoints*2/3 + 1
+	for name, request := range map[string]signals.QueryRequest{
+		"one signal of two subjects": ranged([]signals.QuerySubject{thing("a"), thing("b")}, most, cpu()),
+		"two signals of one subject": ranged([]signals.QuerySubject{thing("a")}, most, cpu(), cores()),
+	} {
+		_, err := r.provider.Query(t.Context(), request)
+		assert.Equal(t, signals.FailTooLarge, signals.ProviderErrorKindOf(err), name)
+	}
+
+	response, err := r.provider.Query(t.Context(), ranged([]signals.QuerySubject{thing("a")}, most, cpu()))
+	require.NoError(t, err)
+	require.Len(t, response.Frames, 1)
+	assert.Equal(t, most, response.Frames[0].Rows)
+}
+
+func TestWhatIsNotAnsweredIsNotFramed(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL))
+	r.server.down = true
+
+	_, err := r.queryOf(t.Context(), "ds-1")
+	require.Equal(t, signals.FailUnavailable, signals.ProviderErrorKindOf(err))
+
+	r.server.down = false
+	ctx, cancel := context.WithCancel(t.Context())
+	r.server.during = cancel
+	_, err = r.queryOf(ctx, "ds-1")
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestWhatAServerAnswersBecomesAStatus(t *testing.T) {
+	for name, c := range map[string]struct {
+		code   int
+		says   string
+		status signals.Status
+	}{
+		"unauthorized":       {code: http.StatusUnauthorized, status: signals.StatusDenied},
+		"forbidden":          {code: http.StatusForbidden, status: signals.StatusDenied},
+		"a server's failure": {code: http.StatusBadGateway, status: signals.StatusFailed},
+		"the token written back": {says: `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"a","seen":"` +
+			secret + `"},"value":[1700000000,"1"]}]}}`, status: signals.StatusFailed},
+		"more than a response may be": {says: strings.Repeat(" ", signals.MaxResponseBytes+1), status: signals.StatusFailed},
+	} {
+		r := newRig(t)
+		r.save(t, datasourceAt("ds-1", fakeURL))
+		r.server.says = c.says
+		r.server.refuses = func(string, string) int { return c.code }
+
+		assert.Equal(t, c.status, statusOf(r.read(t)), name)
+		assert.Zero(t, r.keys.held, "the lease is given back: %s", name)
+	}
+}
+
+func TestARecipeThatCannotBeCompiledIsAStatus(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL))
+	broken := cpu()
+	broken.Expression = `up{thing="{{thing}}"}`
+
+	response, err := r.provider.Query(t.Context(), signals.QueryRequest{
+		Connection: ConnectionID, Datasource: "ds-1", Subjects: []signals.QuerySubject{thing("a")}, Signals: []string{broken.ID},
+		Recipes: []signals.Recipe{broken}, Window: signals.ReadWindow{Current: &signals.CurrentRead{At: at}}, Deadline: time.Second,
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, signals.StatusInvalidMapping, statusOf(response.Frames))
+	assert.Empty(t, r.server.queries)
+}
+
+func TestAUsernameIsSentAsBasicAuthentication(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL, settingUsername, "7"))
+
+	r.read(t)
+
+	require.Len(t, r.server.authorizations, 1)
+	assert.Equal(t, "Basic "+base64.StdEncoding.EncodeToString([]byte("7:"+secret)), r.server.authorizations[0])
+}
+
+func TestASavedDatasourceThatTheRulesRefuseIsNotAsked(t *testing.T) {
+	r := newRig(t)
+	require.NoError(t, os.WriteFile(r.dir+"/"+stateFile,
+		[]byte(`[{"id":"ds-1","name":"n","slot":"token","settings":{"url":"http://metrics.test","kind":"prometheus"}}]`), 0o600))
+
+	_, err := r.queryOf(t.Context(), "ds-1")
+
+	assert.Equal(t, signals.FailInvalid, signals.ProviderErrorKindOf(err))
+	assert.Empty(t, r.keys.leases)
+}
+
+func TestATestOfASavedDatasourceSendsItsTokenToAQuery(t *testing.T) {
+	grafana := datasourceAt("ds-1", fakeURL, settingKind, kindGrafana, settingUID, "p1")
+	for name, c := range map[string]struct {
+		datasource signals.Datasource
+		refuses    func(string, string) int
+		says       string
+		code       signals.SettingIssueCode
+	}{
+		"a refused token": {grafana, func(path, _ string) int {
+			if path == "/api/health" {
+				return 0
+			}
+			return http.StatusUnauthorized
+		}, "", signals.IssueUnauthorized},
+		"a wrong uid": {grafana, func(path, _ string) int {
+			if strings.HasPrefix(path, "/api/datasources/proxy/uid/p1/") {
+				return http.StatusNotFound
+			}
+			return 0
+		}, "", signals.IssueFailed},
+		"a page that is no answer": {datasourceAt("ds-1", fakeURL), nil, "<html>welcome</html>", signals.IssueFailed},
+		"an answer of an error":    {datasourceAt("ds-1", fakeURL), nil, `{"status":"error"}`, signals.IssueFailed},
+	} {
+		r := newRig(t)
+		r.save(t, c.datasource)
+		r.server.refuses, r.server.says = c.refuses, c.says
+
+		response, err := r.do(t, signals.ConfigureRequest{Test: &signals.Datasource{ID: "ds-1"}})
+
+		require.NoError(t, err, name)
+		require.False(t, response.Test.OK, name)
+		assert.Equal(t, c.code, response.Test.Issues[0].Code, name)
+	}
+}
+
+func TestCloseWaitsForWhatIsBeingRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.save(t, datasourceAt("ds-1", fakeURL))
+		hold := make(chan struct{})
+		r.server.hold, r.server.deaf = hold, true
+		go func() { _, _ = r.queryOf(context.Background(), "ds-1") }()
+		synctest.Wait()
+
+		closed := false
+		go func() {
+			assert.NoError(t, r.provider.Close())
+			closed = true
+		}()
+		synctest.Wait()
+		require.False(t, closed)
+		close(hold)
+		synctest.Wait()
+		require.True(t, closed)
+	})
+}
+
+// A request whose datasource is saved again while it is answered does not answer with what was read before.
+func TestAnAnswerOfARetiredClientIsNotGiven(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL))
+	r.server.series = []signalstest.EvaluatedSeries{labelled("a", 1)}
+	var once sync.Once
+	r.server.during = func() { once.Do(func() { r.save(t, datasourceAt("ds-1", fakeURL)) }) }
+
+	assert.Equal(t, signals.StatusFailed, statusOf(r.read(t)))
 }
 
 type refusing struct{ *keys }

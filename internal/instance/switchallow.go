@@ -58,8 +58,8 @@ func seedFiles() []string {
 // else of that directory is carried.
 func seedNestedFiles() []string {
 	return []string{
-		// The built-in Grafana provider's connections, secrets included.
-		"builtin/grafana/connections.json",
+		// The built-in Grafana provider's datasources, which hold no secret: their tokens are credentials.
+		"builtin/grafana/datasources.json",
 		// The metric definitions, bindings and source defaults the user made. A metric
 		// provider keeps its own connections and their secrets elsewhere.
 		"metrics/configuration.json",
