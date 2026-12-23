@@ -217,7 +217,7 @@ func missingRecorder() error {
 }
 
 // beginRecording commits activity for an admitted write action.
-func (h *Hub) beginRecording(ctx context.Context, pluginID string, a *preparedAction, presentation *sdkactivity.Presentation, parentID string, pending *actionReservation) (Recording, error) {
+func (h *Hub) beginRecording(ctx context.Context, pluginID string, a *preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, pending *actionReservation) (Recording, error) {
 	recording := agentRecording(ctx)
 	if recording == nil && h.recorder == nil {
 		return nil, missingRecorder()
@@ -542,7 +542,7 @@ func (h *Hub) PrepareActivityAction(ctx context.Context, pluginID string, input 
 	return launch.cancel, launch.start, err
 }
 
-func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), staged bool) (activityLaunch, error) {
+func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), staged bool) (activityLaunch, error) {
 	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action.Prepare", pluginID, input)
 	if err != nil {
 		return activityLaunch{}, err
@@ -563,7 +563,7 @@ func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input res
 	return launch, err
 }
 
-func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), staged bool, target invocation.Target) (activityLaunch, error) {
+func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), staged bool, target invocation.Target) (activityLaunch, error) {
 	var launch activityLaunch
 	request, admitted := invocation.FromContext(ctx)
 	if admitted && !trackedKind(request.Principal().Kind()) ||
@@ -645,7 +645,7 @@ func tellNeverStarted(ctx context.Context, recording Recording, observer func(Ac
 	observer(predispatchSnapshot(err, request.ID()))
 }
 
-func (h *Hub) startTrackedStream(pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), publication streamPublication, target invocation.Target) (activityLaunch, error) {
+func (h *Hub) startTrackedStream(pluginID string, action preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), publication streamPublication, target invocation.Target) (activityLaunch, error) {
 	streamCtx, diagnostic := h.startActionDiagnostic(action.Context, "resource.StreamAction.Admission", target)
 	var err error
 	defer func() { diagnostic.finish(streamCtx, "admission", err) }()

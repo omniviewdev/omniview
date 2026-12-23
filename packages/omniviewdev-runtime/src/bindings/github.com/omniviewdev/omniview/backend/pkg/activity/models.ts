@@ -55,7 +55,7 @@ export class Record {
     "observedAt"?: string;
     "finishedAt"?: string;
     "parentId"?: string;
-    "presentation": activity$0.Presentation;
+    "presentation": resourcev2$0.ActivityPresentation;
     "task"?: activity$0.Task | null;
     "alert"?: activity$0.Alert | null;
     "action"?: activity$0.ActionPin | null;
@@ -96,7 +96,7 @@ export class Record {
             this["updatedAt"] = "";
         }
         if (!("presentation" in $$source)) {
-            this["presentation"] = (new activity$0.Presentation());
+            this["presentation"] = (new resourcev2$0.ActivityPresentation());
         }
         if (!("visibility" in $$source)) {
             this["visibility"] = (new activity$0.Visibility());

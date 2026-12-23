@@ -91,8 +91,8 @@ func TestReporterRejectsCancellationAndTypedTaskData(t *testing.T) {
 	}
 }
 
-func actionIntentPresentation(input resourcev2.Value) sdk.Presentation {
-	return sdk.Presentation{Title: "Review work", Actions: []resourcev2.ActivityAction{{
+func actionIntentPresentation(input resourcev2.Value) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{Title: "Review work", Actions: []resourcev2.ActivityAction{{
 		ID: "review", Kind: "resource-action", Label: "Review",
 		Intent: &resourcev2.ResourceActionIntent{PluginID: "alpha", Request: resourcev2.ActionRequest{
 			Action: "review", Input: input, Route: resourcev2.AccessRoute{Connection: "test-connection"},

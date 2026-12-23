@@ -39,8 +39,8 @@ func activityObserverService(t *testing.T) *hostactivity.Service {
 	return service
 }
 
-func navigationPresentation(pluginID string) sdkactivity.Presentation {
-	return sdkactivity.Presentation{
+func navigationPresentation(pluginID string) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{
 		Title: "Work",
 		Actions: []resourcev2.ActivityAction{{
 			ID: "view", Kind: "navigate-resource", Label: "View resource",

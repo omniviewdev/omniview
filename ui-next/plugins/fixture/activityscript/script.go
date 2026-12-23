@@ -512,8 +512,8 @@ func (r *Runner) fire(ctx context.Context, c command) error {
 	return err
 }
 
-func presentation(title, message string, progress *resourcev2.ActivityProgress) activity.Presentation {
-	return activity.Presentation{Title: title, Message: message, Details: "", Progress: progress, Metrics: nil, Actions: nil}
+func presentation(title, message string, progress *resourcev2.ActivityProgress) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{Title: title, Message: message, Details: "", Progress: progress, Metrics: nil, Actions: nil}
 }
 
 // progress is "current of total items": the host wants the numbers as decimal text, and the current not past the total.

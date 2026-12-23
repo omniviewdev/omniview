@@ -881,7 +881,7 @@ func TestTrackedActionCannotInjectBatchParent(t *testing.T) {
 	f := newBulkTestFixture(t, 1, false, nil)
 	_, err := f.hub.StartResourceAction(f.ctx, sdkactivity.StartResourceActionRequest{
 		PluginID: pipelineGuardPlugin, Request: f.input.Requests[0],
-		Presentation: sdkactivity.Presentation{Title: "Restart", Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
+		Presentation: resourcev2.ActivityPresentation{Title: "Restart", Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
 		ParentID:     "caller-supplied-parent",
 	})
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))

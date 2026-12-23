@@ -152,7 +152,7 @@ func (f actionBaselineWailsFixture) requireTracked(ctx context.Context, t *testi
 	_, err = f.activity.Attach(f.owner, sub.ID)
 	require.NoError(t, err)
 	input := sdkactivity.StartResourceActionRequest{
-		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkactivity.Presentation{Title: request.ExpectedDescriptor.Label},
+		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkresource.ActivityPresentation{Title: request.ExpectedDescriptor.Label},
 		TargetID: resolved.TargetID, Representation: resolved.Representation,
 	}
 	encoded := encodeActionBaselineWails(t, input)

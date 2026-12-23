@@ -434,7 +434,7 @@ func reviewDryRun(ctx context.Context, plan ApplyPlan, write applyWrite, draft r
 func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, request resourcev2.MutationRequest) (Recording, error) {
 	caller, _ := invocation.FromContext(plan.Context)
 	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
-	var presentation *sdkactivity.Presentation
+	var presentation *resourcev2.ActivityPresentation
 	if applyPageOf(plan.Context, caller.Target()) != "" {
 		run := applyRunRequest(request)
 		presentation = new(actionRecordPresentation(&run))

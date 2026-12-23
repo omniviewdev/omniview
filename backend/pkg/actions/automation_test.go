@@ -223,7 +223,7 @@ type automationEntry struct {
 func automationEntries() []automationEntry {
 	tracked := func(ctx context.Context, rig *automationRig) error {
 		_, err := rig.hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-			PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: sdkactivity.Presentation{Title: "Run action"},
+			PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 		})
 		return err
 	}
@@ -700,7 +700,7 @@ func TestAutomationRunsOfOneGrantAreBoundOnTheTrackedAndStagedLanesToo(t *testin
 		scope := func() context.Context { return invocation.ForAutomation(handle).Context(t.Context()) }
 		tracked := func() error {
 			_, err := rig.hub.StartResourceAction(scope(), sdkactivity.StartResourceActionRequest{
-				PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: sdkactivity.Presentation{Title: "Run action"},
+				PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 			})
 			return err
 		}

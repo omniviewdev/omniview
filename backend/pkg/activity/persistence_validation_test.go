@@ -17,7 +17,7 @@ func persistedValidationFixture() diskState {
 		id: {Owner: "native:alpha", Actor: nil, NativeAction: nil, Record: sdk.Record{
 			ID: id, Revision: 1, Kind: "task", Severity: "info",
 			CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:01Z",
-			Presentation: sdk.Presentation{Title: "Work"},
+			Presentation: resourcev2.ActivityPresentation{Title: "Work"},
 			Task:         &sdk.Task{State: "running", Cancellation: "unsupported"},
 		}},
 	}}

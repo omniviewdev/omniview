@@ -616,8 +616,8 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 	}
 }
 
-func (t batchTally) presentation(title string) sdkactivity.Presentation {
-	return sdkactivity.Presentation{
+func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{
 		Title: title, Message: fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.",
 			t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped),
 		Details: "", Progress: nil, Metrics: nil, Actions: nil,

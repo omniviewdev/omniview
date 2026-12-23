@@ -140,7 +140,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 		Type:     sdkaction.EventError,
 		Data:     &resourcev2.Value{Kind: "string", String: "private-result"},
 		Error:    &apperror.AppError{Detail: "private-provider-error"},
-		Activity: &sdkactivity.Presentation{Title: "private-provider-title", Message: "forged actor"},
+		Activity: &resourcev2.ActivityPresentation{Title: "private-provider-title", Message: "forged actor"},
 	}})
 	require.NoError(t, run.Finish(sdkaction.OutcomeUnknown))
 	loaded, err := hostactivity.NewService(root, nil)

@@ -22,7 +22,8 @@ func uiOwned(owner string) bool {
 	return owner == "ui" || strings.HasPrefix(owner, "ui:")
 }
 
-func validatePresentation(p sdk.Presentation, owner string, legacyReplay bool) error {
+//nolint:gocognit // One refusal per rule over a presentation's actions, read in order.
+func validatePresentation(p resourcev2.ActivityPresentation, owner string, legacyReplay bool) error {
 	if err := resourcev2.ValidateActivityPresentation(p); err != nil {
 		return err
 	}
@@ -102,7 +103,7 @@ func validateSourceResource(source *sdk.Source, pluginID string) error {
 	if err := validateNavigationIncarnation(source.Resource); err != nil {
 		return err
 	}
-	presentation := sdk.Presentation{
+	presentation := resourcev2.ActivityPresentation{
 		Title:    "Source",
 		Message:  "",
 		Details:  "",

@@ -807,7 +807,7 @@ type pendingGateRecorder struct {
 	gate     <-chan struct{}
 }
 
-func (r pendingGateRecorder) Begin(ctx context.Context, plugin string, input resource.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error) {
+func (r pendingGateRecorder) Begin(ctx context.Context, plugin string, input resource.ActionRequest, presentation *resource.ActivityPresentation, parentID string) (Recording, error) {
 	record, err := r.Recorder.Begin(ctx, plugin, input, presentation, parentID)
 	if err != nil {
 		return nil, err

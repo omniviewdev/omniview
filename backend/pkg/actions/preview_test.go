@@ -161,6 +161,22 @@ func TestPreviewAdmitsTheExactTargetWithoutStartingARun(t *testing.T) {
 	}
 }
 
+// A plugin may name the revision it computed a preview against. No run is held to one yet, and the window refuses a
+// preview with a member it does not know.
+func TestPreviewLeavesThePluginsRevisionBehind(t *testing.T) {
+	ctx := previewWindow(t)
+	r := newPreviewRig(t, automationAuthorizer())
+	r.discover(ctx, t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Changes: []sdkaction.Change{}, Warnings: []string{}, Blockers: []string{}, Revision: "fixture-revision"}, nil
+	}
+	got, _, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
+	require.NoError(t, err)
+	encoded, err := encodeActionDescriptors(got)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"changes":[],"warnings":[],"blockers":[]}`, encoded)
+}
+
 func TestPreviewEvidencePinsTheRunBeforeConsent(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

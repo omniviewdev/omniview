@@ -174,7 +174,7 @@ func TestRunOriginUnchangedJournalByLane(t *testing.T) {
 					_, err = hub.Action(ctx, plugin, request)
 				case "tracked", "tracked stream":
 					_, err = hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-						PluginID: plugin, Request: request, Presentation: sdkactivity.Presentation{Title: "Repair"},
+						PluginID: plugin, Request: request, Presentation: resourcev2.ActivityPresentation{Title: "Repair"},
 					})
 				case "staged", "staged stream":
 					var start func()
@@ -471,7 +471,7 @@ func TestRunHistoryNativeBindsAndFinishesOnce(t *testing.T) {
 			} else {
 				event := ActionEventDTO{Type: tc.event}
 				if tc.outcome == sdkaction.OutcomeSucceeded {
-					event.Activity = &sdkactivity.Presentation{} // Force the activity fallback.
+					event.Activity = &resourcev2.ActivityPresentation{} // Force the activity fallback.
 				}
 				recording.Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: event})
 			}
@@ -514,7 +514,7 @@ func TestRunHistoryBatchLinksOnlyChildrenAndPreservesSkipped(t *testing.T) {
 	}
 	require.Empty(t, history.starts)
 
-	skipBatchRecording(children[0], sdkactivity.Presentation{})
+	skipBatchRecording(children[0], resourcev2.ActivityPresentation{})
 	children[0].Observe(ActionSnapshot{Sequence: 2, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})
 	children[1].Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: cancelledActionEvent()})
 	denyRecording(parent, nil)
