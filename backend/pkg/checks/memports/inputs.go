@@ -24,6 +24,8 @@ type Object struct {
 	Key string
 	// Durable says the key is durable.
 	Durable bool
+	// Scope is the scope of the object's address, or nil for none.
+	Scope []resourcev2.ScopeEntry
 	// Facts are the facts of the object by name.
 	Facts map[string]resourcev2.FactValue
 	// Body is the body of the object, or nil for none.
@@ -378,7 +380,7 @@ func (*Inputs) subject(pop *population, held *stored, copied *Object) checks.Sub
 		Durable:    copied.Durable,
 		Reference: resourcev2.ResourceReference{
 			Address: resourcev2.ResourceAddress{
-				Provider: pop.connection.Provider, Authority: "", Type: pop.typ, Scope: nil, ID: copied.Key,
+				Provider: pop.connection.Provider, Authority: "", Type: pop.typ, Scope: slices.Clone(copied.Scope), ID: copied.Key,
 			},
 			Incarnation: nil,
 		},

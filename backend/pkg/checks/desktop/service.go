@@ -10,7 +10,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
@@ -33,11 +35,24 @@ type Host interface {
 	CheckSettings(pluginID, connection string, infos []checks.CheckInfo) []checks.CheckSettings
 }
 
+// Settings is what the service reads of the check settings. [settings.Store] implements it.
+type Settings interface {
+	For(pluginID, connection string) settings.Document
+	Damaged(pluginID, connection string) bool
+}
+
+// Packs is what the service reads of the loading of check packs. The plugin manager implements it.
+type Packs interface {
+	CheckPackReport(pluginID string) plugin.CheckPackReport
+}
+
 // Config is what the service stands on. Every member is required.
 type Config struct {
-	Engine  Engine
-	Host    Host
-	Windows Windows
+	Engine   Engine
+	Host     Host
+	Settings Settings
+	Packs    Packs
+	Windows  Windows
 	// Events tells the windows that findings changed. The service stops it when it shuts down.
 	Events *Events
 }
@@ -47,8 +62,9 @@ type Service struct{ config Config }
 
 // New returns the service over the ports of config.
 func New(config Config) (*Service, error) {
-	if config.Engine == nil || config.Host == nil || config.Windows == nil || config.Events == nil {
-		return nil, errors.New("checks: the window service needs an engine, its host, windows and what sends an event")
+	if config.Engine == nil || config.Host == nil || config.Settings == nil || config.Packs == nil || config.Windows == nil ||
+		config.Events == nil {
+		return nil, errors.New("checks: the window service needs an engine, its host, settings, packs, windows and what sends an event")
 	}
 	return &Service{config: config}, nil
 }
@@ -127,6 +143,7 @@ func (s *Service) Explain(ctx context.Context, request string) (*Explanation, er
 	for _, loaded := range s.config.Engine.Checks() {
 		if loaded.Owner == finding.Plugin && loaded.Data.ID == finding.Check {
 			explanation.Check = &s.checksOf(in.Plugin, in.Connection, of.Provider, []checks.LoadedCheck{loaded})[0]
+			explanation.Check.Docs = s.config.Packs.CheckPackReport(finding.Plugin).Docs[finding.Check]
 			break
 		}
 	}
@@ -177,7 +194,17 @@ func (s *Service) ListChecks(ctx context.Context, request string) (*ChecksAnswer
 			provider = one.Provider
 		}
 	}
-	answer := &ChecksAnswer{Checks: s.checksOf(in.Plugin, in.Connection, provider, loaded)}
+	report := s.config.Packs.CheckPackReport(in.Plugin)
+	answer := &ChecksAnswer{
+		Checks: s.checksOf(in.Plugin, in.Connection, provider, loaded), Unreadable: s.config.Settings.Damaged(in.Plugin, in.Connection),
+		NotLoaded: make([]NotLoaded, len(report.Refusals)),
+	}
+	for i, refused := range report.Refusals {
+		answer.NotLoaded[i] = NotLoaded{Check: refused.Check, Field: refused.Field, Message: refused.Message}
+	}
+	for i := range answer.Checks {
+		answer.Checks[i].Docs = report.Docs[answer.Checks[i].ID]
+	}
 	if browserPage(ctx) {
 		for i := range answer.Checks {
 			answer.Checks[i].Params = nil

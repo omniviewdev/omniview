@@ -79,6 +79,7 @@ type rig struct {
 	host    *host
 	service *desktop.Service
 	events  *desktop.Events
+	kept    *kept
 
 	mu   sync.Mutex
 	sent []string
@@ -88,7 +89,7 @@ func newRig(t *testing.T, refuse error) *rig {
 	t.Helper()
 	r := &rig{
 		engine: nil, inputs: memports.NewInputs(), host: new(host), service: nil, events: nil,
-		mu: sync.Mutex{}, sent: nil,
+		mu: sync.Mutex{}, sent: nil, kept: new(kept),
 	}
 	r.engine = checks.New(t.Context(), checks.Ports{
 		Inputs: r.inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
@@ -100,7 +101,7 @@ func newRig(t *testing.T, refuse error) *rig {
 		r.sent = append(r.sent, name+" "+payload)
 	})
 	service, err := desktop.New(desktop.Config{
-		Engine: r.engine, Host: r.host, Windows: windows{refuse: refuse}, Events: r.events,
+		Engine: r.engine, Host: r.host, Windows: windows{refuse: refuse}, Events: r.events, Settings: r.kept, Packs: r.kept,
 	})
 	require.NoError(t, err)
 	r.service = service
