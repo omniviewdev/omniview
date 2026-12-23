@@ -1,4 +1,4 @@
-import { Button, LoadingRegion, Notice, Text } from '@omniviewdev/kit';
+import { Button, compactAge, LoadingRegion, Notice, Text, useAge } from '@omniviewdev/kit';
 import type { ContributionV1, DetailPageDefinition, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { detailStateOf, typeVisualKey, useBinding, type ReadTarget, type ResourceAddress, type ResourceType } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState } from 'react';
@@ -15,8 +15,8 @@ import { SelectionCleared } from '../pageSelection';
 import { createRefreshes } from '../relationships/refreshes';
 import { RelationshipsSlot } from '../relationships/RelationshipsSlot';
 import { useRouteGeneration } from '../useRouteGeneration';
-import { readWhole } from './cells';
-import { claimsDetail } from './claims';
+import { cellAt, hasStatus, readWhole, statusCell, valueAt } from './cells';
+import { claimsDetail, listOf } from './claims';
 import { editRefusal } from './editDraft';
 import { useObjectEditor } from './editor';
 import { overviewSections } from './overview';
@@ -40,6 +40,7 @@ const NOT_EDITABLE = 'It cannot be edited here.';
 const UNJUDGED = 'Reading the schema of this type before its values are shown.';
 const UNKNOWN = 'The host cannot say which values of this type are write-only, so they are not shown.';
 const HIDDEN = { kind: 'string', value: WITHHELD } as const;
+const NOTHING = { kind: 'null' } as const;
 
 type ObjectPageProps = {
   readonly plugin: string;
@@ -71,6 +72,12 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   const unsaid = unjudged ? (unread ? UNKNOWN : UNJUDGED) : undefined;
   const shown = withheld !== undefined || record !== undefined;
   useReportSettled(shown || (state.phase !== 'idle' && state.phase !== 'loading'));
+
+  // The header and its line are made from the record without its write-only values: none of them, and no stand-in for one, is said there.
+  const said = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, NOTHING).body), [whole, places]);
+  const status = said === undefined || !hasStatus(type.presentation) ? undefined : statusCell(said, type.presentation);
+  const created = said === undefined || type.presentation?.createdField === undefined ? undefined : cellAt(valueAt(said, type.presentation.createdField), 'age');
+  const age = useAge(created?.kind === 'age' ? created.at : undefined, compactAge);
 
   const title = clipText(type.displayName || type.type, CELL_LIMITS.word);
   const named = record?.displayName;
@@ -105,8 +112,17 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
     () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, record?.displayName, body, type.presentation),
     [target, type, object, record, body],
   );
+  const facts = [
+    { text: title },
+    // The line holds four facts, and the age is kept.
+    ...object.scope.filter(({ value }) => value !== '').slice(0, 2).map(({ value }) => ({ text: clipText(value, CELL_LIMITS.text) })),
+    ...(age === '' ? [] : [{ text: age }]),
+  ];
+  const chip: DetailView['state'] = status?.kind === 'status' ? { label: status.label, role: status.role } : undefined;
   const view: DetailView | undefined = shown
     ? {
+      facts,
+      ...(chip === undefined ? {} : { state: chip }),
       ...(editable === undefined ? {} : {
         commands: {
           secondary: [{
@@ -149,11 +165,15 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   );
 
   const pluginName = contribution.plugin.name;
-  const face = useMemo(() => ({
-    tab: { title: `${name} · ${title}`, icon: 'box' as const, visual },
-    path: [pluginName, ...(connectionName === undefined ? [] : [connectionName]), title, name],
-    scope: [{ label: 'Connection', role: 'connection' as const, icon: 'server' as const, text: connectionName ?? 'Choose connection' }],
-  }), [name, title, visual, pluginName, connectionName]);
+  const face = useMemo(() => {
+    const listed = listOf(contribution.pages, target.provider, type);
+    return {
+      tab: { title: `${name} · ${title}`, icon: 'box' as const, visual },
+      path: [pluginName, ...(connectionName === undefined ? [] : [connectionName]), title, name],
+      scope: [{ label: 'Connection', role: 'connection' as const, icon: 'server' as const, text: connectionName ?? 'Choose connection' }],
+      ...(listed === undefined ? {} : { list: { plugin, contribution: listed.page, params: { ...listed.params, connection } } }),
+    };
+  }, [name, title, visual, pluginName, connectionName, contribution, target, type, plugin, connection]);
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     const about = detailAbout(() => record) ?? listAbout(target);

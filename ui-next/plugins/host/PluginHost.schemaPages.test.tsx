@@ -7,15 +7,19 @@ import { MenuHost } from '@omniviewdev/kit';
 import type * as Kit from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { neighbourhood, node } from '../../graph/testing';
 import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
+import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme, answering, widgetPage, WIDGETS } from '../testing';
+import type { ConnectionsApi } from './connections/api';
 import type { HistorySource } from './historyHost';
+import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { createSourceDouble, link } from './relationships/testing';
-import type { HostRoute } from './route';
+import { NO_ROUTE, type HostRoute, type PageLink } from './route';
 
 // The host's schema pages, through the window: a type of the plugin's catalog that no page of the plugin claims is listed, and one of its objects shown and edited, by the host from the catalog alone. Only the lowest transport is replaced (`@wailsio/runtime`'s
 // `Call` and `Events.On`), so the catalog, the binding views and what they are asked for are the runtime's own, and what the host opens and runs is read from the wire. The graph the Relationships section reads is a double, and the code editor is a stand-in
@@ -49,17 +53,26 @@ const wire = await vi.hoisted(async () => {
   }
 
   const writeOnly: Record<string, unknown> = {};
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[] };
+  // What the host says of the connection, and what it answers when it is asked to start it.
+  // `after` is run when the catalog has answered.
+  const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], ...started };
 });
+
+const afterwards = <T,>(given: T): T => {
+  wire.after?.();
+  return given;
+};
 
 const answer = (method: string, args: readonly unknown[]): unknown => {
   switch (method) {
-    case 'CheckConnection': case 'StartConnection': return { status: 'CONNECTED', connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
-    case 'Catalog': return {
+    case 'CheckConnection': return { status: wire.checked, connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
+    case 'StartConnection': return { ...wire.start(), connection: { id: args[1], name: String(args[1]) }, details: '' };
+    case 'Catalog': return afterwards({
       catalog: { provider: 'acme', revision: '1', types: wire.types, coverage: { kind: 'complete', paths: [] } },
       // The host knows of every type that it has no write-only value, unless a test says otherwise; `null` is a type it cannot yet say it of.
       writeOnly: Object.fromEntries((wire.types as ReadonlyArray<{ readonly type: string }>).flatMap(({ type }) => (wire.writeOnly[type] === null ? [] : [[type, wire.writeOnly[type] ?? {}]]))),
-    };
+    });
     case 'ResolveTarget': {
       if (wire.unresolved) {
         throw new Error('The backend said no.');
@@ -193,9 +206,9 @@ const pluginIs = async (phase: 'loading' | 'ready') => act(async () => {
 });
 const noShells: readonly never[] = [];
 
-const at = (type: string, page = 'omniview.schema'): HostRoute => ({ plugin: 'acme', page, connection: 'north', params: { type } });
+const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acme', page, connection: 'north', params: { type } });
 /** The route of the host's page of the object `id` of `type`, in the bay `east`. */
-const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): HostRoute => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
+const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
 function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), history?: PluginHostProps['history']) {
   // The window mounts one host of menus, which the menu of a tree's row is drawn in.
@@ -264,12 +277,16 @@ beforeEach(() => {
   wire.types = [...TYPES];
   wire.writeOnly = {};
   wire.unresolved = false;
+  wire.after = undefined;
+  wire.checked = 'CONNECTED';
+  wire.start = () => ({ status: 'CONNECTED', error: '' });
   held = entries;
   hub.use = undefined;
   window.innerWidth = 1440;
 });
 afterEach(() => {
   cleanup();
+  resetConnectionReadinessForTests();
   window.innerWidth = width;
   window.location.hash = '';
 });
@@ -366,7 +383,7 @@ describe('the schema list of a type no page claims', () => {
     expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', 'Ctor']);
   });
 
-  it('takes a withdrawn hint away at once, and gains no column until the next visit', async () => {
+  it('takes a withdrawn hint away, and draws what the catalog has of the type now', async () => {
     show(at('sprockets'));
     await rows([record('sprockets', 'alpha', map({ phase: text('Spinning') }))]);
     const region = await table('Sprocket');
@@ -381,7 +398,7 @@ describe('the schema list of a type no page claims', () => {
       expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).not.toContain('Phase');
     }, LONG);
     // The new type says no creation time either, so the age goes with it.
-    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(['Name', 'bay', 'Size']);
+    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(['Name', 'bay', 'Size', 'Late']);
   });
 
   it.each([
@@ -1287,8 +1304,186 @@ describe('the status of a type that reads it from conditions', () => {
   });
 });
 
+/** The window as an earlier run left it: these schema pages in tabs, the tab `active` on screen. */
+const restored = (tabs: Readonly<Record<string, PageLink>>, active: string) => {
+  const saved = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: { version: 1, active, tabs: Object.entries(tabs).map(([id, { plugin, page, params, connection }]) => ({ id, route: { plugin, contribution: page, params: { ...params, connection } }, key: `${plugin}:${String(page)}:${id}`, pinned: false, preview: false })) },
+    rail: null,
+    panel: { version: 1 },
+  });
+  return openSession({ read: async () => saved, write: async () => undefined, keep: async () => undefined }, saved);
+};
+
+const reopen = (tabs: Readonly<Record<string, PageLink>>, active: string) => render(
+  <MenuHost>
+    <QueryClientProvider client={new QueryClient()}>
+      <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} session={restored(tabs, active)} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+        terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+    </QueryClientProvider>
+  </MenuHost>,
+);
+
+const starts = () => wire.calls.filter((call) => call.method === 'StartConnection').length;
+/** Whatever a page would ask on its own has been asked. */
+const settled = async () => act(async () => {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+});
+
+describe('a schema page of a connection that is not started', () => {
+  beforeEach(() => {
+    wire.checked = 'DISCONNECTED';
+  });
+
+  it.each([
+    ['the list', at('pumps')],
+    ['the page of an object', objectAt('pumps')],
+  ])('starts it once when %s is restored on screen', async (_, route) => {
+    reopen({ one: route }, 'one');
+
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    expect(starts()).toBe(1);
+  });
+
+  it('says why it was refused, asks no more by itself, and Retry starts it', async () => {
+    wire.start = () => ({ status: 'UNAUTHORIZED', error: 'The sign in of north has expired.' });
+    const user = userEvent.setup();
+    reopen({ one: at('pumps') }, 'one');
+
+    expect(await screen.findByText(/The sign in of north has expired\./, undefined, LONG)).toBeVisible();
+    await settled();
+    expect(starts()).toBe(1);
+
+    wire.start = () => ({ status: 'CONNECTED', error: '' });
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    expect(starts()).toBe(2);
+  });
+
+  it('is not started for a tab until it is shown', async () => {
+    const user = userEvent.setup();
+    reopen({ shown: at('pumps'), unshown: { ...at('cogs'), connection: 'south' } }, 'shown');
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    await settled();
+    const started = () => wire.calls.filter((call) => call.method === 'StartConnection').map((call) => call.args[1]);
+    expect(started()).toEqual(['north']);
+
+    await user.click(screen.getAllByRole('tab', { name: /Cog|cogs/ })[0]);
+    await waitFor(() => {
+      expect(started()).toEqual(['north', 'south']);
+    }, LONG);
+  });
+
+  it('is not started again when it stops while the page is up', async () => {
+    wire.checked = 'CONNECTED';
+    reopen({ one: at('pumps') }, 'one');
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+
+    wire.checked = 'DISCONNECTED';
+    await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
+    await settled();
+
+    expect(starts()).toBe(0);
+  });
+});
+
+describe('Home after a schema page', () => {
+  it('lists the connection the page was read in among the recent ones', async () => {
+    const connections: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => Promise.resolve({ acme: ['north', 'south'].map((id) => ({ connection: { id, name: id }, readiness: 'CONNECTED' as const })) }),
+      start: async () => Promise.resolve({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: () => () => undefined,
+    };
+    const client = new QueryClient();
+    const shown = (link: PageLink) => (
+      <MenuHost>
+        <QueryClientProvider client={client}>
+          <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} connections={connections}
+            terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+        </QueryClientProvider>
+      </MenuHost>
+    );
+    const view = render(shown({ ...at('cogs'), connection: 'south' }));
+    await rows([record('cogs', 'beta', map({}))]);
+
+    view.rerender(shown({ plugin: 'host', page: 'home', connection: undefined, params: {} }));
+
+    const recent = await screen.findByRole('region', { name: 'Recent' }, LONG);
+    expect(recent).toHaveTextContent('south');
+    expect(recent).not.toHaveTextContent('north');
+  });
+});
+
+const header = () => document.querySelector<HTMLElement>('[data-detail-part="header"]')!;
+
+describe('the header of the schema page of one object', () => {
+  const WITH_AGE: TypePresentation = { createdField: ['made'], statusField: ['phase'], statusRoles: { Spinning: 'running' } };
+  const made: Value = { kind: 'timestamp', value: new Date(Date.now() - 3 * 86_400_000).toISOString() };
+
+  beforeEach(() => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: WITH_AGE })];
+  });
+
+  it('says the status with the tone the type declares, and a line of its type, scope and age', async () => {
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('Spinning'), made })));
+
+    await waitFor(() => {
+      expect(header()).toHaveTextContent('Spinning');
+    }, LONG);
+    expect(header().querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'running');
+    expect(header()).toHaveTextContent('Pump');
+    expect(header()).toHaveTextContent('east');
+    expect(header()).toHaveTextContent('3d');
+  });
+
+  it('keeps an unknown status unknown', async () => {
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('Unknown'), made })));
+
+    await waitFor(() => {
+      expect(header()).toHaveTextContent('Unknown');
+    }, LONG);
+    expect(header().querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'info');
+  });
+
+  it('holds no write-only value, and no stand-in for one', async () => {
+    wire.writeOnly = { pumps: { paths: [[{ Kind: 'field', Name: 'phase' }], [{ Kind: 'field', Name: 'made' }]] } };
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('hush-phase'), made })));
+
+    await waitFor(() => {
+      expect(header()).toHaveTextContent('east');
+    }, LONG);
+    expect(header()).not.toHaveTextContent(/hush|3d|Withheld/i);
+    expect(header().querySelector('[data-ov-role]')).toBeNull();
+  });
+
+  it('leads back to the list of the type from the path, as the page of a plugin does', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('Spinning'), made })));
+
+    const path = screen.getByRole('navigation', { name: 'Current resource' });
+    await user.click(await within(path).findByRole('button', { name: 'Pump' }, LONG));
+
+    expect(await table('Pump')).toBeInTheDocument();
+  });
+});
+
 describe('the first visit of a list whose schema is not read yet', () => {
-  it('takes the columns of the first verdict, with its rows still drawn, and no column after that', async () => {
+  it('takes the columns of the first verdict, with its rows still drawn, and the columns that come later', async () => {
     wire.writeOnly = { sprockets: null };
     wire.types = [typed('sprockets', 'Sprocket')];
     show(at('sprockets'));
@@ -1310,9 +1505,58 @@ describe('the first visit of a list whose schema is not read yet', () => {
     wire.types = [typed('sprockets', 'Sprocket', { ...hints, columns: [...hints.columns!, { id: 'late', title: 'Late', path: ['late'], cell: 'text', priority: 0 }] })];
     await changed('sprockets');
     await waitFor(() => {
-      expect(wire.calls.filter((call) => call.method === 'Catalog')).toHaveLength(3);
+      expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toContain('Late');
     }, LONG);
-    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).not.toContain('Late');
+  });
+
+  it('adds the columns that a plugin publishes a moment after the first visit, to the list that is up, in its sort', async () => {
+    wire.types = [typed('sprockets', 'Sprocket', { columns: [hints.columns![0]] })];
+    const { user } = show(at('sprockets'));
+    const sized = (id: string, size: string) => record('sprockets', id, map({ config: map({ size: { kind: 'int64', value: size } }), phase: text('Spinning') }));
+    await rows([sized('alpha', '2'), sized('beta', '10')]);
+    const region = await table('Sprocket');
+    await user.click(within(region).getByRole('button', { name: 'Size' }));
+    const order = () => within(screen.getByRole('region', { name: 'Sprocket' })).getAllByRole('row').slice(1).map((row) => (/alpha|beta/.exec(row.textContent ?? '') ?? [''])[0]);
+    const before = order();
+
+    // The plugin's catalog has the type's hints now, under its next revision.
+    wire.types = [typed('sprockets', 'Sprocket', { ...hints, statusField: ['made'] })];
+    await changed('sprockets');
+
+    await waitFor(() => {
+      expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(expect.arrayContaining(['Status', 'Size', '<b>Owner</b>']));
+    }, LONG);
+    const drawn = screen.getByRole('region', { name: 'Sprocket' });
+    // It is the same list, so what the person did with it (its widths, its selection, where it is scrolled to) stays with it.
+    expect(drawn).toBe(region);
+    expect(order()).toEqual(before);
+    expect(within(drawn).getByRole('columnheader', { name: /Size/ })).toHaveAttribute('aria-sort', 'ascending');
+  });
+});
+
+describe('a type the catalog did not hold', () => {
+  const catalogs = () => wire.calls.filter((call) => call.method === 'Catalog').length;
+
+  it('is read from the catalog again, and opens', async () => {
+    wire.types = TYPES.filter(({ type }) => type !== 'cogs');
+    const before = catalogs();
+    wire.after = () => {
+      wire.types = [...TYPES];
+    };
+
+    show(at('cogs'));
+
+    await rows([record('cogs', 'beta', map({}))]);
+    expect(await table('Cog')).toBeInTheDocument();
+    expect(catalogs() - before).toBe(2);
+  });
+
+  it('is read again once, and then is not available', async () => {
+    show(at('nothing'));
+
+    await screen.findByText('This list is not available.', undefined, LONG);
+    await settled();
+    expect(catalogs()).toBe(2);
   });
 });
 
