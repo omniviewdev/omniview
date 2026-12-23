@@ -13,7 +13,6 @@ import type { OpDomain } from './registry';
 export const SERVICE_DOMAINS: Readonly<Record<string, OpDomain>> = Object.freeze({
   _resource_servicewrapper: 'resource',
   _resource_observedresourcesearch: 'resource',
-  _resource_extensionreadservice: 'resource',
   _resource_estateinventorybinding: 'resource',
   _derived_resourcevisuals: 'resource',
   _viewdata_service: 'resource',
