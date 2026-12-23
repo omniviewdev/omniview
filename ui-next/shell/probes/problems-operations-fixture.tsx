@@ -36,7 +36,9 @@ import { badgesOf } from '../../plugins/host/panelTools';
 import type { ToolInput } from '../core/panel';
 import { createActivityFeed, HOST_SOURCE, type ActivityProgress, type ActivityRecordLike, type SourceResolver, type TaskState } from '../panel/activity';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
-import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
+import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
+import { ProblemsBody } from '../panel/problems/ProblemsBody';
+import { createProblems } from '../panel/problems/testing';
 import type { OpenSubject, Subject } from '../panel/subject';
 import { staticPanel } from '../panel/testing';
 import { STATIC_RAIL, StaticShell } from '../testing';
@@ -451,7 +453,7 @@ const api = {
       const all = conditions(count, { prefix: 'bulk' });
       const say = (list: readonly Condition[]): void => {
         bulk = [...list];
-        problems.set('bulk', bulk);
+        problemsModel.say('bulk', bulk);
       };
 
       if (CONTROL === 'per-record') {
@@ -479,7 +481,7 @@ const api = {
   /** A few rows that are on screen before anything arrives, so that the table is drawn already. */
   seed: (kind: Kind, count: number): void => {
     if (kind === 'problems') {
-      problems.set('seed', conditions(count, { prefix: 'seed' }));
+      problemsModel.say('seed', conditions(count, { prefix: 'seed' }));
       return;
     }
 
@@ -492,7 +494,7 @@ const api = {
   /** The words of one condition of the bulk list: the producer says all of them again, as new objects, and this one's label is another. */
   change: (key: string, label: string): void => {
     bulk = conditions(bulk.length, { prefix: 'bulk' }).map((condition) => (condition.key === key ? { ...condition, label } : condition));
-    problems.set('bulk', bulk);
+    problemsModel.say('bulk', bulk);
   },
   /** A failure that nobody has read, which the Operations tab draws a dot for. */
   fail: (id: string): void => {
@@ -500,13 +502,13 @@ const api = {
   },
   /** Long words in every cell that draws words, and one task of every state, with the conditions and tasks of the layout scenes. */
   layout: (): void => {
-    problems.set('layout', layoutConditions());
+    problemsModel.say('layout', layoutConditions());
     control.push([...control.feed.getSnapshot(), ...layoutRecords()]);
   },
   clear: (): void => {
     bulk = [];
     for (const producer of ['bulk', 'seed', 'layout']) {
-      problems.set(producer, []);
+      problemsModel.say(producer, []);
     }
 
     control.push([]);

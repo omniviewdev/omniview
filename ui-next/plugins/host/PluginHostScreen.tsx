@@ -11,6 +11,7 @@ import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
+import { productionProblemsApi } from './problems/api';
 import { openExternal } from './openExternal';
 import { appToastDuration } from './notices';
 import { readRestoreSession } from './restoreSession';
@@ -43,7 +44,6 @@ import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
-import { devPlugins } from '../../shell/dev-plugins-page';
 import { ServesGate } from './ServesGate';
 
 /**
@@ -366,6 +366,7 @@ export function PluginHostScreen() {
                   toastDuration={toastDuration}
                   scopes={loaded.scopes}
                   connections={productionApi}
+                  problemsService={productionProblemsApi}
                   resourceSearch={observedResourceTransport}
                   terminals={loaded.terminals}
                   activity={activity.feed}
@@ -375,7 +376,6 @@ export function PluginHostScreen() {
                   crashNotices={crashNoticeHost}
                   agentAccess={hostAgentAccess}
                   rail={rail}
-                  devtools={devPlugins}
                   updates={hostUpdateClient}
                 />
               </PluginRoleProvider>

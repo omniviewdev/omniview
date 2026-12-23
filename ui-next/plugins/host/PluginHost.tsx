@@ -2,7 +2,7 @@ import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omnivie
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import { useRecordingActivity } from '../../graph/recordingActivity';
-import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
@@ -72,7 +72,9 @@ import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
-import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Problems } from '../../shell/panel/problems';
+import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
+import type { ProblemsApi } from './problems/api';
+import { createHostProblems, type HostProblems } from './problems/store';
 import type { OpenSubject } from '../../shell/panel/subject';
 import { openThemeRegistry, PLUGINS_ROUTE, pluginsPage } from '../../shell/plugins-page';
 import { hostModalOpen } from '../../shell/consent/ConsentPrompt';
@@ -183,7 +185,8 @@ import { useScope, useScopeControls, useScopeFollow } from './scopeHooks';
 import type { HostScopes, ScopeSelectionStore } from './scopes';
 import { forgetDropped, type WindowScopes } from './windowScopes';
 import { extensionsPage } from './extensions-page';
-import { devPluginsPage, type DevPluginsStore } from '../../shell/dev-plugins-page';
+import { devPluginsPage } from '../../shell/dev-plugins-page';
+import type { LinkedResource } from '@omniviewdev/kit';
 import { graphPage } from '../../graph';
 import { SlotOverlay } from './SlotOverlay';
 import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
@@ -295,11 +298,8 @@ export type PluginHostProps = {
    * answer before it draws the rail (`status`), so no entry is drawn and then moved. Absent: no order but the plugins' own, and a rail that cannot be arranged (a test of another part).
    */
   readonly rail?: RailControls | undefined;
-  /**
-   * The window's one store of the plugins a developer linked from a checkout (`shell/dev-plugins-page`): what the Dev plugins page draws and the Problems tool reads, so that the window has one listener for the host's development service. Absent: the window
-   * has none, and no linked plugin is ever a problem (a test of another part).
-   */
-  readonly devtools?: Pick<DevPluginsStore, 'getSnapshot' | 'subscribe'> | undefined;
+  /** The host's list of problems (`problems/api.ts`), which the Problems tool reads. Absent: the window reads none. */
+  readonly problemsService?: ProblemsApi | undefined;
 };
 
 type Host = {
@@ -366,7 +366,7 @@ type Host = {
   readonly deletes: ResourceDeletes;
   readonly actions: WindowActionHost;
   /** The Problems and Operations tools of the bottom panel: their models, fed by what the window already holds (`panelTools.ts`), the badges their tabs carry, and the answer to "what is this plugin or connection called". */
-  readonly problems: Problems;
+  readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
   readonly toolBadges: ToolBadges;
@@ -684,7 +684,9 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, graph: GraphSource | undefined, pageGraph: PageGraphSource, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined, updates: Updates | undefined): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, graph: GraphSource | undefined, pageGraph: PageGraphSource, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined, updates: Updates | undefined, problemsService: ProblemsApi | undefined): Host {
+  // Where a choice of a row of the panel, or of a sidebar's own, goes.
+  const opening = () => ({ tabs: navigation.tabs, resourceRoute: (resource: LinkedResource) => resourceRoute(plugins, resource), contributions, connections, notices: notices.store, resolve, platform: platformOf(navigator) });
   const frames = new PageFrames();
   const nodes = new Published<readonly SidebarNodeV1[] | null>();
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
@@ -799,7 +801,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
   const resolve = resolverOf(plugins, connections?.store);
-  const problems = createProblems();
+  // A window with no problems service (a test, a part that reports nothing) reads no list.
+  const problems = createHostProblems(problemsService, (plugin) => resolve.plugin(plugin).name);
   const operations = createOperations({ feed, resolve, retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
   } });
@@ -889,9 +892,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     feed,
     resolve,
     openers: {
-      problems: subjectOpener({ tabs: navigation.tabs, contributions, connections, notices: notices.store, resolve, platform: platformOf(navigator) }, 'problems'),
-      operations: subjectOpener({ tabs: navigation.tabs, contributions, connections, notices: notices.store, resolve, platform: platformOf(navigator) }, 'operations'),
-      sidebar: subjectOpener({ tabs: navigation.tabs, contributions, connections, notices: notices.store, resolve, platform: platformOf(navigator) }, 'sidebar'),
+      problems: subjectOpener(opening(), 'problems'),
+      operations: subjectOpener(opening(), 'operations'),
+      sidebar: subjectOpener(opening(), 'sidebar'),
     },
   };
 }
@@ -2242,6 +2245,9 @@ function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
   return null;
 }
 
+/** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
+const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
+
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
  * number of hooks, and a hook that threw is asked again at the next visit (`visit`, compared by identity).
@@ -2416,7 +2422,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, agentAccess, rail: arrangement, devtools, updates: updateClient }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, agentAccess, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2426,7 +2432,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const [updates] = useState(() => (updateClient === undefined ? undefined : createUpdates(updateClient, { modalOpen: hostModalOpen })));
   // Only the main window of the app owns the update dialog and its notices; a browser has one window.
   const isMainWindow = useCallback(async () => windows === undefined || (await windows.name()) === MAIN_WINDOW, [windows]);
-  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, graph, pageGraph, resourceSearch, themePreview, keymapBindings, openReportWindow, toastDuration, updates));
+  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, graph, pageGraph, resourceSearch, themePreview, keymapBindings, openReportWindow, toastDuration, updates, problemsService));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
@@ -2937,8 +2943,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // What the two tools list is read from the producers the window already holds, and kept true by their events for as long as the window is on screen (`panelTools.ts`).
   useEffect(() => attachPanelTools({
     plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations,
-    resolve: host.resolve, extensions: authority ?? undefined, devtools, actions: host.actions, problemActionOwners: host.problemActionOwners,
-  }), [plugins, host, authority, devtools]);
+    resolve: host.resolve, extensions: authority ?? undefined, actions: host.actions, problemActionOwners: host.problemActionOwners,
+  }), [plugins, host, authority]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open || updates?.getSnapshot().open === true, say: host.notices.announcer.polite.announce }), [host, updates]);
   useSlotsChord(host.slots, slotGuards);
@@ -2994,7 +3000,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         if (toolId === PROBLEMS_TOOL_ID) {
           return (
             <PlacementBoundary placement="problems tool" fallback={(retry) => <ErrorBody title="Couldn't show Problems" onRetry={retry} />}>
-              <ProblemsBody problems={host.problems} open={host.openers.problems} />
+              <Suspense fallback={null}>
+                <ProblemsTool problems={host.problems} open={host.openers.problems} />
+              </Suspense>
             </PlacementBoundary>
           );
         }

@@ -5,7 +5,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { Profiler, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OpenSubject } from '../subject';
-import { createProblems } from './model';
+import { createProblems, type FakeProblems } from './testing';
 import { ProblemsBody } from './ProblemsBody';
 import { PROBLEMS_EMPTY_ICON } from './tool';
 import type { Condition, Problems } from './types';
@@ -65,7 +65,7 @@ const WARNING = condition('w', {
 const INFO = condition('i', { severity: 'info', label: 'Update available', title: 'Alpha Cloud: A newer version is available.', target: undefined, subject: undefined });
 
 type Mounted = {
-  readonly problems: Problems;
+  readonly problems: FakeProblems;
   readonly open: OpenSubject;
   /** The phase of each commit of the body since the list was last emptied (`commits.length = 0`): `update` is a commit that the model's change asked for, `nested-update` one that a layout effect asked for. */
   readonly commits: string[];
@@ -75,9 +75,9 @@ type Mounted = {
   readonly give: (next: OpenSubject) => void;
 };
 
-function mount(initial: readonly Condition[] = [], open: OpenSubject = vi.fn(), problems: Problems = createProblems()): Mounted {
+function mount(initial: readonly Condition[] = [], open: OpenSubject = vi.fn(), problems: FakeProblems = createProblems()): Mounted {
   if (initial.length > 0) {
-    problems.set('p', initial);
+    problems.say('p', initial);
   }
 
   const commits: string[] = [];
@@ -164,18 +164,18 @@ describe('problem fixes', () => {
     const diagnose = vi.fn();
     const open = vi.fn();
     const fixes = [{ label: 'Restart device', run: restart }, { label: 'Diagnose device', run: diagnose }];
-    problems.set('test', [{ ...ERROR, fixes }]);
+    problems.say('test', [{ ...ERROR, fixes }]);
     render(<MenuHost><ProblemsBody problems={problems} open={open} /></MenuHost>);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Fix Did not start' }));
     const menu = within(await screen.findByRole('menu', { name: 'Fix Did not start' }));
 
     act(() => {
-      problems.set('unrelated', [INFO]);
+      problems.say('unrelated', [INFO]);
     });
     expect(menu.getByRole('menuitem', { name: 'Diagnose device' })).toBeInTheDocument();
     act(() => {
-      problems.set('test', [{ ...ERROR, title: 'The problem was described differently.', fixes: fixes.map((fix) => ({ ...fix })) }]);
+      problems.say('test', [{ ...ERROR, title: 'The problem was described differently.', fixes: fixes.map((fix) => ({ ...fix })) }]);
     });
     await user.click(menu.getByRole('menuitem', { name: 'Diagnose device' }));
     expect(diagnose).toHaveBeenCalledOnce();
@@ -187,7 +187,7 @@ describe('problem fixes', () => {
     const problems = createProblems();
     const restart = vi.fn();
     const first = { label: 'Restart device', run: restart };
-    problems.set('test', [{ ...ERROR, fixes: [first, { label: 'Diagnose device', run: vi.fn() }] }]);
+    problems.say('test', [{ ...ERROR, fixes: [first, { label: 'Diagnose device', run: vi.fn() }] }]);
     render(<MenuHost><ProblemsBody problems={problems} open={vi.fn()} /></MenuHost>);
     const trigger = screen.getByRole('button', { name: 'Fix Did not start' });
     act(() => {
@@ -198,7 +198,7 @@ describe('problem fixes', () => {
     expect(menu.getByRole('menuitem', { name: 'Diagnose device' })).toBeInTheDocument();
 
     act(() => {
-      problems.set('test', [{ ...ERROR, fixes: [first] }]);
+      problems.say('test', [{ ...ERROR, fixes: [first] }]);
     });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restart device' })).toBeInTheDocument();
@@ -218,21 +218,24 @@ describe('problem fixes', () => {
 });
 
 describe('with no condition', () => {
+  /** The panel's empty state, under the search field, which stays. */
+  const empty = (): HTMLElement => screen.getByText('No problems').closest<HTMLElement>('[role="status"]')!;
+
   it('says that there is no problem and that plugins and connections are healthy, as the panel\'s polite status', () => {
     mount();
-    const status = screen.getByRole('status');
-    expect(within(status).getByText('No problems')).toBeInTheDocument();
+    const status = empty();
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
     expect(within(status).getByText('Plugins and connections are healthy.')).toBeInTheDocument();
   });
 
   it('draws the glyph the tool names for it', () => {
-    const { view } = mount();
-    expect(view.container.querySelector('[data-ov-glyph]')).toHaveAttribute('data-ov-glyph', PROBLEMS_EMPTY_ICON);
+    mount();
+    expect(empty().querySelector('[data-ov-glyph]')).toHaveAttribute('data-ov-glyph', PROBLEMS_EMPTY_ICON);
   });
 
   it('draws only the empty state: no table, no scroll region and no footer', () => {
     const { view } = mount();
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(empty()).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Problems' })).not.toBeInTheDocument();
     expect(footer(view.container)).toBeUndefined();
@@ -241,12 +244,12 @@ describe('with no condition', () => {
   it('gives way to the table as soon as a condition is true, and comes back as soon as the last one stops being true', () => {
     const { problems } = mount();
     act(() => {
-      problems.set('p', [ERROR]);
+      problems.say('p', [ERROR]);
     });
     expect(rows()).toHaveLength(1);
     expect(screen.queryByText('No problems')).not.toBeInTheDocument();
     act(() => {
-      problems.set('p', []);
+      problems.say('p', []);
     });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText('No problems')).toBeInTheDocument();
@@ -322,7 +325,7 @@ describe('the rows', () => {
     const { view, problems } = mount([INFO, ERROR, WARNING]);
     expect(footer(view.container)).toBe('3 problems');
     act(() => {
-      problems.set('p', [ERROR]);
+      problems.say('p', [ERROR]);
     });
     expect(footer(view.container)).toBe('1 problem');
   });
@@ -331,21 +334,153 @@ describe('the rows', () => {
     const { problems } = mount([WARNING, INFO]);
     expect(rows().map((row) => statusOf(cellsOf(row)[0]).word)).toEqual(['Needs sign-in', 'Update available']);
     act(() => {
-      problems.set('p', [WARNING, INFO, ERROR]);
+      problems.say('p', [WARNING, INFO, ERROR]);
     });
     expect(rows().map((row) => statusOf(cellsOf(row)[0]).word)).toEqual(['Did not start', 'Needs sign-in', 'Update available']);
     act(() => {
-      problems.set('p', [ERROR, INFO]);
+      problems.say('p', [ERROR, INFO]);
     });
     expect(rows().map((row) => statusOf(cellsOf(row)[0]).word)).toEqual(['Did not start', 'Update available']);
   });
 
-  it('has no filter, no toolbar and no inspector yet, and no control that stands in for them: its only buttons are the rows\'', () => {
+  it('has its search and no toolbar or inspector yet: its only buttons are the rows\'', () => {
     mount([INFO, ERROR, WARNING]);
     expect(screen.getAllByRole('button')).toHaveLength(3);
-    for (const role of ['toolbar', 'searchbox', 'combobox', 'radiogroup', 'dialog', 'tablist']) {
+    expect(screen.getByRole('searchbox', { name: 'Search problems' })).toBeInTheDocument();
+    for (const role of ['toolbar', 'combobox', 'radiogroup', 'dialog', 'tablist']) {
       expect(screen.queryByRole(role), role).not.toBeInTheDocument();
     }
+  });
+});
+
+describe('searching the list', () => {
+  it('sends the text as it is typed and draws why the host would not run it', async () => {
+    const { problems, user } = mount([ERROR]);
+    await user.type(screen.getByRole('searchbox'), 'kind:x');
+    expect(problems.searched.at(-1)).toBe('kind:x');
+    act(() => {
+      problems.answer({ refusal: 'Unknown key "kind".' });
+    });
+    expect(screen.getByText('Unknown key "kind".')).toHaveAttribute('role', 'status');
+  });
+
+  it('adds a facet of what matches to the search when its chip is pressed', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.answer({ severities: [{ value: 'error', count: 1 }] });
+    });
+    const chip = screen.getByRole('button', { name: 'error 1' });
+    expect(chip).toHaveAttribute('aria-pressed', 'false');
+    await user.click(chip);
+    // What is not listed while nothing is searched is not listed by narrowing either: the chip's count stays true.
+    expect(problems.searched.at(-1)).toBe('-is:snoozed -is:suppressed severity:error');
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await user.click(chip);
+    expect(problems.searched.at(-1)).toBe('');
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+  });
+
+  it('takes a chip\'s term out of a search that a person typed, and quotes a value with a space', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.answer({ query: 'north', answered: 'north', categories: [{ value: 'Disk space', count: 1 }] });
+    });
+    await user.click(screen.getByRole('button', { name: 'Disk space 1' }));
+    expect(problems.searched.at(-1)).toBe('north category:"Disk space"');
+    await user.click(screen.getByRole('button', { name: 'Disk space 1' }));
+    expect(problems.searched.at(-1)).toBe('north');
+  });
+
+  it('draws nothing before the first answer', () => {
+    const { problems } = mount();
+    act(() => {
+      problems.answer({ loaded: false });
+    });
+    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps the field, and says nothing of emptiness, until the host answered the search that is shown', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.say('p', []);
+      problems.answer({ query: 'zz', answered: 'zz' });
+    });
+    expect(screen.getByText('No problem matches')).toBeInTheDocument();
+    const field = screen.getByRole('searchbox');
+    await user.click(field);
+
+    act(() => {
+      problems.answer({ query: '', answered: 'zz' });
+    });
+    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problem matches')).not.toBeInTheDocument();
+    expect(field).toHaveFocus();
+
+    act(() => {
+      problems.answer({ answered: '' });
+    });
+    expect(screen.getByText('No problems')).toBeInTheDocument();
+    expect(field).toHaveFocus();
+  });
+
+  it('counts in the footer what was evaluated, and in the group all that was not', () => {
+    const { problems } = mount([ERROR]);
+    act(() => {
+      problems.answer({ unsure: [INFO], unsureTotal: 40, total: 641 });
+    });
+    expect(footer(document.body)).toBe('1 of 601 problems');
+    expect(screen.getByText('Couldn\'t evaluate (40)')).toBeInTheDocument();
+  });
+
+  it('says that the last read failed while the old rows are shown, and reads again when asked', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.answer({ failed: true });
+    });
+    expect(screen.getByText('Couldn\'t read the list of problems')).toBeInTheDocument();
+    expect(rows()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(problems.retried()).toBe(1);
+  });
+
+  it('offers to read again a list that was never read', async () => {
+    const { problems, user } = mount();
+    act(() => {
+      problems.answer({ failed: true, loaded: false });
+    });
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(problems.retried()).toBe(1);
+  });
+
+  it('says how many problems the host left out', () => {
+    const { problems } = mount([ERROR]);
+    act(() => {
+      problems.answer({ leftOut: 12 });
+    });
+    expect(screen.getByText('12 more problems are not listed: the list is full.')).toBeInTheDocument();
+  });
+
+  it('never says there is no problem of a list it could not read', () => {
+    const { problems } = mount();
+    act(() => {
+      problems.answer({ failed: true });
+    });
+    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.getByText('Couldn\'t read the list of problems')).toBeInTheDocument();
+  });
+
+  it('lists what could not be evaluated apart, each with the way to its page', () => {
+    const { problems, open } = mount([ERROR]);
+    act(() => {
+      problems.answer({ unsure: [INFO], unsureTotal: 1, total: 2 });
+    });
+    expect(screen.getByText('Couldn\'t evaluate (1)')).toBeInTheDocument();
+    expect(footer(document.body)).toBe('1 problem');
+    fireEvent.click(screen.getByText('Couldn\'t evaluate (1)'));
+    const list = screen.getByRole('list', { name: 'Couldn\'t evaluate' });
+    expect(within(list).getByText(INFO.title)).toBeInTheDocument();
+    expect(open).not.toHaveBeenCalled();
   });
 });
 
@@ -371,7 +506,8 @@ describe('opening a problem', () => {
 
   it('is a button that a keyboard reaches with Tab and presses with Enter and with Space', async () => {
     const { open, user } = mount([ERROR]);
-    // The table's own scroll region is the first stop; rows are not stops, so the row's action is the button.
+    // The search field and the table's own scroll region are the first stops; rows are not stops, so the row's action is the button.
+    await user.tab();
     await user.tab();
     await user.tab();
     const button = screen.getByRole('button', { name: 'Open Alpha Cloud' });
@@ -428,7 +564,7 @@ describe('what a change costs', () => {
     const { problems } = mount([alpha, beta, gamma]);
     const cells = watchCells();
     act(() => {
-      problems.set('p', [again(alpha), { ...again(beta), title: 'Alpha Cloud: the sentence changed.' }, again(gamma)]);
+      problems.say('p', [again(alpha), { ...again(beta), title: 'Alpha Cloud: the sentence changed.' }, again(gamma)]);
     });
     expect([...cells.keys()]).toEqual(['b']);
     expect(cells.get('b')).toBe(held.columns.length);
@@ -441,7 +577,7 @@ describe('what a change costs', () => {
     const cells = watchCells();
     commits.length = 0;
     act(() => {
-      problems.set('p', [alpha, beta, gamma].map(again));
+      problems.say('p', [alpha, beta, gamma].map(again));
     });
     expect([...cells]).toEqual([]);
     expect(commits).toEqual([]);
@@ -451,7 +587,7 @@ describe('what a change costs', () => {
     const { problems } = mount([alpha, beta, gamma]);
     const cells = watchCells();
     act(() => {
-      problems.set('p', [alpha, beta].map(again));
+      problems.say('p', [alpha, beta].map(again));
     });
     expect([...cells]).toEqual([]);
     expect(rows()).toHaveLength(2);
@@ -470,11 +606,11 @@ describe('what a change costs', () => {
     const columns = held.columns;
     expect(columns.length).toBeGreaterThan(0);
     act(() => {
-      problems.set('p', [alpha, gamma]);
+      problems.say('p', [alpha, gamma]);
     });
     give(vi.fn());
     act(() => {
-      problems.set('p', [alpha, beta, gamma]);
+      problems.say('p', [alpha, beta, gamma]);
     });
     expect(held.columns).toBe(columns);
   });
@@ -483,7 +619,7 @@ describe('what a change costs', () => {
     const { problems, commits } = mount([alpha]);
     commits.length = 0;
     act(() => {
-      problems.set('p', [alpha, ...Array.from({ length: 200 }, (_, index) => condition(`n-${String(index).padStart(3, '0')}`, { label: `Word ${String(index)}`, severity: 'info' }))]);
+      problems.say('p', [alpha, ...Array.from({ length: 200 }, (_, index) => condition(`n-${String(index).padStart(3, '0')}`, { label: `Word ${String(index)}`, severity: 'info' }))]);
     });
     expect(commits).toEqual(['update']);
     expect(footer(screen.getByRole('region', { name: 'Problems' }).closest('[data-ov-state]')!)).toBe('201 problems');
@@ -495,7 +631,7 @@ describe('what a change costs', () => {
       const { problems, commits } = mount();
       commits.length = 0;
       act(() => {
-        problems.set('p', Array.from({ length: count }, (_, index) => condition(`n-${String(index).padStart(3, '0')}`, { label: `Word ${String(index)}`, severity: 'info' })));
+        problems.say('p', Array.from({ length: count }, (_, index) => condition(`n-${String(index).padStart(3, '0')}`, { label: `Word ${String(index)}`, severity: 'info' })));
       });
       const result = { commits: [...commits], rows: rows().length };
       cleanup();
@@ -513,7 +649,7 @@ describe('what a change costs', () => {
     const inner = createProblems();
     let subscribed = 0;
     let live = 0;
-    const problems: Problems = {
+    const problems: FakeProblems = {
       ...inner,
       subscribe: (listener) => {
         subscribed += 1;
@@ -527,10 +663,10 @@ describe('what a change costs', () => {
     };
     const { view } = mount([alpha], vi.fn(), problems);
     act(() => {
-      problems.set('p', [alpha, beta]);
+      problems.say('p', [alpha, beta]);
     });
     act(() => {
-      problems.set('p', [alpha, beta, gamma]);
+      problems.say('p', [alpha, beta, gamma]);
     });
     expect([subscribed, live]).toEqual([1, 1]);
     view.unmount();
