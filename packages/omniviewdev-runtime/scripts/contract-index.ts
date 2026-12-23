@@ -86,6 +86,7 @@ interface SharedModule {
 /**
  * The modules the host shares with a plugin's new-UI bundle, in the order of `SHARED_SPECIFIERS_V1`. This is the one
  * place they are written: the window's list, the build's list and the surfaces' rows are made from it.
+ * A new path for `views` or `features` is not a new revision: it needs `extensions.v3.json` (docs/contract/extensions.md).
  */
 const sharedModules: readonly SharedModule[] = [
   { specifier: 'react', surface: 'host/react@19', views: true, features: false },
