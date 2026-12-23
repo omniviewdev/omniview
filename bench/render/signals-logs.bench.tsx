@@ -9,19 +9,13 @@ import { openSignalLogs } from '../../packages/omniviewdev-runtime/src/signals/l
 
 import { screenBench } from './harness/bench';
 import { emit, handle } from './harness/backend';
-import { waitFor } from './harness/dom';
+import { readLines, waitFor } from './harness/dom';
 
 const PAYLOADS = 100;
 const LINES = 100;
 const text = (line: number) => `line ${String(line)} of the source, long enough to be a line of a log`;
 
-async function readAll(session: LogSession): Promise<void> {
-  let read = 0;
-  await waitFor(() => {
-    read += session.read(1000).lines.length;
-    return read === PAYLOADS * LINES;
-  }, { label: 'every line read' });
-}
+const readAll = (session: LogSession) => readLines(session, PAYLOADS * LINES);
 
 describe('log stores on the same lines', () => {
   let opened = '';

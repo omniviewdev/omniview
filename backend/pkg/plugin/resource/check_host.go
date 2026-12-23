@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
@@ -84,6 +85,10 @@ type CheckHostOptions struct {
 	Sinks []checks.FindingSink
 }
 
+// checkMinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step would
+// never let a large connection rest.
+const checkMinClockStep = time.Minute
+
 // NewCheckHost builds the checks over the connections of ctrl and has ctrl tell it of them.
 func NewCheckHost(ctrl Controller, options CheckHostOptions) (*CheckHost, error) {
 	implementation, ok := ctrl.(*controller)
@@ -110,7 +115,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h.engine = checks.New(invocation.HostContext(h.ctx), checks.Ports{
 		Inputs: h.feed, Settings: policy, Redactor: policy, Clock: options.Clock,
 		Sink: &checkSinks{host: h, others: slices.Clone(options.Sinks)}, Bindings: nil,
-	}, checks.Options{Workers: 0, Turn: 0, PluginFindings: 0, MinClockStep: 0})
+	}, checks.Options{Workers: 0, Turn: 0, PluginFindings: 0, MinClockStep: checkMinClockStep})
 	// The host watches the settings itself, from the start: the engine only once it watches a connection, which one that
 	// is off is not.
 	h.stopWatch = h.store.Watch(h.settingsOf)

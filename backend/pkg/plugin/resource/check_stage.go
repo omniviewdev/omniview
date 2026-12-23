@@ -20,6 +20,8 @@ var errCheckNotWhole = errors.New("a member cannot be told")
 type checkRow struct {
 	receipt string
 	subject checks.Subject
+	// held is the member whose body the subject reads, retained while the row stands. It is zero for a row without one.
+	held sourceMember
 }
 
 // checkPass is what one read of the interest stages. It is published outside the read, so that no session is held over
@@ -71,6 +73,7 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 	}
 	if !delta || errors.Is(err, errSourceReadResetRequired) {
 		pass.whole, pass.removed = true, nil
+		f.discard(pass)
 		clear(pass.rows)
 		err = snapshot.rangeMembers(ctx, func(member sourceReadMember) error {
 			if member.member.header == nil && !member.stale {
@@ -159,24 +162,44 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 		return row, false, false
 	}
 	before, known := held[h.key]
-	if known && before.receipt == h.memberRevision {
+	var body func(context.Context) (resourcev2.Value, error)
+	// While the schema of a newer catalog is read, no member is read by the one before it.
+	if !f.rereading {
+		body = f.schema.reader(m, f.admissions)
+	}
+	// A row stands as it is while the member does, and has a body where one can be read now.
+	if known && before.receipt == h.memberRevision && (f.rereading || (before.subject.Body != nil) == (body != nil)) {
 		return before, true, true
 	}
 	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m)), f.spec.history)
+	version := uint64(0)
 	if known {
 		if prior, ok := before.subject.Facts.(derived.CheckFacts); ok && sameCheckFacts(prior, facts) {
-			before.receipt = h.memberRevision
-			return before, true, true
+			if body == nil && before.subject.Body == nil {
+				before.receipt = h.memberRevision
+				return before, true, true
+			}
+			// The body changed, or came or went, and the facts did not.
+			version = before.subject.Version
 		}
 	}
 	key, durable, err := checkKey(f.conn.key.pluginID, f.spec.environment, h)
 	if err != nil {
 		return row, false, false
 	}
-	return checkRow{receipt: h.memberRevision, subject: checks.Subject{
+	if version == 0 {
+		version = f.conn.host.versions.Add(1)
+	}
+	row.receipt = h.memberRevision
+	row.subject = checks.Subject{
 		Connection: f.connection.ID, Provider: f.connection.Provider, Type: f.typ, Key: key, Durable: durable,
-		Reference: h.reference, Version: f.conn.host.versions.Add(1), Facts: facts, Sensitive: f.spec.sensitive(), Body: nil, BodyRevision: "",
-	}}, true, true
+		Reference: h.reference, Version: version, Facts: facts, Sensitive: f.spec.sensitive(), Body: body, BodyRevision: "",
+	}
+	if body != nil {
+		m.retain()
+		row.held, row.subject.BodyRevision = m, h.memberRevision
+	}
+	return row, true, true
 }
 
 // checkFacts reads a label whose value its type withholds as withheld, so that no check can match or quote it.
@@ -223,28 +246,41 @@ func sameCheckFacts(before, after derived.CheckFacts) bool {
 func (f *checkFollower) publish(pass checkPass) {
 	switch {
 	case pass.waiting:
+		f.discard(pass)
 		f.setReason(CheckCoverageWaiting)
 		return
 	case !pass.complete:
+		f.discard(pass)
 		f.lost(pass.reason)
 		return
 	}
 	// What was found under keys of another authority is withdrawn before this listing could read it as gone.
-	if f.rebound(pass) {
-		f.conn.host.engine.WithdrawType(f.connection.ID, f.typ)
+	rebound := f.rebound()
+	if rebound && !f.conn.host.engine.WithdrawType(f.connection.ID, f.typ, f.stands) {
+		f.discard(pass)
+		return
 	}
+	f.keepAuthority(pass, rebound)
 	first := f.rows == nil
 	changed, replaced, gone := f.difference(pass)
 	// Asked before the publication, which judges the new versions: afterwards nothing says what had a badge.
 	badged := f.badged(replaced)
-	removed := f.record(pass, gone)
+	removed, dropped := f.record(pass, gone)
 	if first {
 		f.writer.snapshot(changed)
 	} else {
 		f.writer.remove(removed)
 		f.writer.upsert(changed)
 	}
+	// Only now: the engine is done with what it was lent.
+	for _, member := range dropped {
+		member.release()
+	}
 	f.mu.Lock()
+	// The bodies are covered once the type has been staged with them.
+	if f.adopted {
+		f.adopted, f.bodyReason = false, ""
+	}
 	f.attempt, f.reason = pass.attempt, ""
 	f.mu.Unlock()
 	if f.conn.settled(f.typ) || badged {
@@ -252,9 +288,8 @@ func (f *checkFollower) publish(pass checkPass) {
 	}
 }
 
-// rebound says the type was published under keys of another authority than the one the follower reads from, and keeps
-// the authority of the keys that hold it.
-func (f *checkFollower) rebound(pass checkPass) bool {
+// rebound says the type was published under keys of another authority than the one the follower reads from.
+func (f *checkFollower) rebound() bool {
 	authority := f.interest.target.Authority
 	h := f.conn.host
 	h.mu.Lock()
@@ -263,17 +298,26 @@ func (f *checkFollower) rebound(pass checkPass) bool {
 		return false
 	}
 	before, held := f.conn.authorities[f.typ]
-	rebound := held && before != authority
+	return held && before != authority
+}
+
+// keepAuthority keeps the authority of the keys that hold it, once nothing found under another is left.
+func (f *checkFollower) keepAuthority(pass checkPass, rebound bool) {
+	h := f.conn.host
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !f.stands() {
+		return
+	}
 	if rebound {
 		delete(f.conn.authorities, f.typ)
 	}
 	for _, row := range pass.rows {
 		if !row.subject.Durable {
-			f.conn.authorities[f.typ] = authority
+			f.conn.authorities[f.typ] = f.interest.target.Authority
 			break
 		}
 	}
-	return rebound
 }
 
 // difference is what a pass changes of what is published: the subjects to publish, the rows that no longer stand, and
@@ -283,10 +327,11 @@ func (f *checkFollower) difference(pass checkPass) ([]checks.Subject, []checkRow
 	var replaced []checkRow
 	for address, row := range pass.rows {
 		before, known := f.rows[address]
-		if known && before.subject.Version == row.subject.Version {
+		if known && before.subject.Version == row.subject.Version && before.subject.BodyRevision == row.subject.BodyRevision {
 			continue
 		}
-		if known {
+		// A badge is held on the facts version: a change of the body alone moves none.
+		if known && before.subject.Version != row.subject.Version {
 			replaced = append(replaced, before)
 		}
 		changed = append(changed, row.subject)
@@ -307,9 +352,11 @@ func (f *checkFollower) difference(pass checkPass) ([]checks.Subject, []checkRow
 	return changed, replaced, gone
 }
 
-// record makes the rows those of a pass, and answers the subject keys that no address holds any more. Only the
-// follower's goroutine writes rows and keys: it reads them without mu, and a badge reads rows under it.
-func (f *checkFollower) record(pass checkPass, gone []string) []string {
+// record makes the rows those of a pass, and answers the subject keys that no address holds any more and the members
+// that no row holds any more. Only the follower's goroutine writes rows and keys: it reads them without mu, and a
+// badge reads rows under it.
+func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourceMember) {
+	var dropped []sourceMember
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.rows == nil {
@@ -325,6 +372,7 @@ func (f *checkFollower) record(pass checkPass, gone []string) []string {
 		if before, known := f.rows[address]; known {
 			delete(f.rows, address)
 			release(before.subject.Key)
+			dropped = append(dropped, before.held)
 		}
 	}
 	for address, row := range pass.rows {
@@ -334,6 +382,9 @@ func (f *checkFollower) record(pass checkPass, gone []string) []string {
 				release(before.subject.Key)
 			}
 			f.keys[row.subject.Key]++
+		}
+		if known && before.held.ref != row.held.ref {
+			dropped = append(dropped, before.held)
 		}
 		f.rows[address] = row
 	}
@@ -345,7 +396,7 @@ func (f *checkFollower) record(pass checkPass, gone []string) []string {
 			removed = append(removed, key)
 		}
 	}
-	return removed
+	return removed, dropped
 }
 
 // settled takes the transitions that reached the sink while the type was being published, when its badge was hidden.

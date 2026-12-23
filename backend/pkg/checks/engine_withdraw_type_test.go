@@ -13,7 +13,11 @@ func TestWithdrawTypeForgetsWhatWasFoundAndJudgesWhatIsFedNext(t *testing.T) {
 		r.inputs.Replace(connA(), widgetType, object("w1", "failed"))
 		r.observe(t, connA())
 
-		r.engine.WithdrawType("conn-a", widgetType)
+		// A caller that no longer stands takes nothing back.
+		r.engine.WithdrawType("conn-a", widgetType, func() bool { return false })
+		wantLive(t, r, "conn-a", "demo/widget.failed|w1")
+
+		r.engine.WithdrawType("conn-a", widgetType, nil)
 
 		wantLive(t, r, "conn-a")
 		for range r.engine.Findings(checks.Query{State: checks.StateResolved}).All() {

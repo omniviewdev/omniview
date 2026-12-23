@@ -537,7 +537,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			if rules.openAPI {
 				b.unvalidated(keyword)
 			}
-		case "x-kubernetes-list-type":
+		case listTypeKeyword:
 			if word, ok := value.(kindWord); ok && (word == listTypeSet || word == listTypeMap) {
 				b.unvalidated(keyword)
 			}
@@ -606,7 +606,7 @@ func (b *nodeBuilder) annotations(m map[string]any) {
 	if keys, ok := m["x-kubernetes-list-map-keys"].(keyList); ok {
 		b.node.ListKeys = keys
 	}
-	if word, ok := m["x-kubernetes-list-type"].(kindWord); ok {
+	if word, ok := m[listTypeKeyword].(kindWord); ok {
 		b.node.ListKind = listKind(word)
 	}
 	if word, ok := m["x-kubernetes-map-type"].(kindWord); ok {

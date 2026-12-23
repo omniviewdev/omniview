@@ -13,6 +13,28 @@ import (
 // Withheld is the text that stands in a copy of a value for what was at a marked place.
 const Withheld = "[withheld]"
 
+// listTypeKeyword says how the items of a list are told apart.
+const listTypeKeyword = "x-kubernetes-list-type"
+
+// OnlyNarrows says that every constraint admission left unenforced can only narrow which values the schema takes. The
+// keywords listed here name, type and place nothing, so the sensitive places of a value stand where they are read from
+// whether or not they hold. Every other keyword that is not enforced leaves the places unsure.
+func OnlyNarrows(unvalidated []Constraint) bool {
+	for i := range unvalidated {
+		switch unvalidated[i].Keyword {
+		// Items that must differ from each other, as a set or by their keys: each is still of the items schema.
+		case listTypeKeyword:
+		// Which members may be set together: each is still of its own schema.
+		case "x-kubernetes-unions":
+		// Rules that refuse a value: none names, types or places a member.
+		case "x-kubernetes-validations":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // kindString is the kind of the Value that holds a text.
 const kindString = "string"
 

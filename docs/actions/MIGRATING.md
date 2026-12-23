@@ -427,7 +427,7 @@ This changes the plugin SDK and the host's mocks. It is in Plugin SDK v0.57.0, w
 
 ## `Mutate` updates keep write-only values
 
-An update through `Mutate` of a type whose schema marks a write-only place is checked as the host's apply is: it never removes, replaces or moves a stored write-only value. A plugin whose type marks one must answer `Get` with the whole object and its revision, or its updates are refused. A value that `Get` leaves out cannot be protected. See [the views notes](../views/MIGRATING.md).
+An update through `Mutate` of a type whose schema marks a write-only place is checked as the host's apply is: it never removes or moves a stored write-only value, and replaces one only where a field patch sets a new value at its own place. A plugin whose type marks one must answer `Get` with the whole object and its revision, or its updates are refused. A value that `Get` leaves out cannot be protected. See [the views notes](../views/MIGRATING.md).
 
 ## `activity.Presentation` is gone
 

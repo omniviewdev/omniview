@@ -27,3 +27,10 @@ Every check names a fixture for each of `fires`, `clears` and `unknown` under `t
 An installed plugin's checks may use its subject's facts alone. The host's reader refuses a whole pack file when any check in it declares `needs` or `clock`, so the other checks of the file are not loaded either. The SDK's sample pack uses both: keep such checks out of the pack you ship.
 
 The engine also refuses a check that declares a binding (`bind`), until it can compute that kind. That refuses the one check, not its pack. `checktest` runs one with the values its fixture gives.
+
+## Metric bindings
+
+These rules hold once the host computes `metric` bindings.
+
+- The host reads a window at whole steps that are multiples of the signal's `MinInterval`, ending at the newest step that is over. A grid may overrun the window by under one step: `avg` over `6m` of a signal that is read every 5 minutes reads 10 minutes.
+- A window shorter than the signal's `MinInterval` is `unsupported`.

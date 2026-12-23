@@ -26,6 +26,8 @@ const (
 	CheckCoverageIncomplete CheckCoverageReason = "incomplete"
 	// CheckCoverageNoBody says a check reads bodies, which are not read.
 	CheckCoverageNoBody CheckCoverageReason = "no-body"
+	// CheckCoverageWithheld says the type withholds label values, which its bodies would tell: they are not read.
+	CheckCoverageWithheld CheckCoverageReason = "withheld-labels"
 )
 
 // CheckTypeCoverage is a type that checks read and that is not fully read.
@@ -105,7 +107,7 @@ func nameWanted(types map[string]CheckCoverageReason, catalog *resourcev2.Catalo
 	for i := range targets {
 		patterns[i] = targets[i].Type
 	}
-	for typ := range checkTable(*catalog, patterns) {
+	for typ := range checkTable(*catalog, patterns, nil) {
 		if _, computed := types[typ]; !computed {
 			types[typ] = CheckCoverageWaiting
 		}
@@ -161,10 +163,14 @@ func (h *CheckHost) followed(types map[string]CheckCoverageReason, followers map
 	for typ, f := range followers {
 		f.mu.Lock()
 		reason := f.reason
-		f.mu.Unlock()
-		if reason == "" && h.feed.wantsBody(f.connection, typ) {
+		if reason == "" {
+			reason = f.bodyReason
+		}
+		// A type of which every body that was asked for failed admission has none.
+		if reason == "" && f.admissions != nil && f.admissions.read.Load() == 0 && f.admissions.refused.Load() != 0 {
 			reason = CheckCoverageNoBody
 		}
+		f.mu.Unlock()
 		types[typ] = reason
 	}
 }

@@ -489,7 +489,7 @@ func TestThePortHearsOfAWithdrawnTypeOnceItsReadsAreGone(t *testing.T) {
 		r.put(connA(), "a")
 		port.Changes()
 
-		r.engine.WithdrawType(connA().ID, widgetType)
+		r.engine.WithdrawType(connA().ID, widgetType, nil)
 
 		wantReadsOf(t, r)
 		if got := port.Changes(); !slices.Equal(got, []string{connA().ID}) {
@@ -557,7 +557,7 @@ func TestAScanThatListedAWithdrawnTypeBeforeJudgesNothingOfIt(t *testing.T) {
 		<-held.listed
 		r.engine.Rejudge(connA().ID, []string{failed.ID})
 		r.inputs.Reset(connA(), widgetType)
-		r.engine.WithdrawType(connA().ID, widgetType)
+		r.engine.WithdrawType(connA().ID, widgetType, nil)
 		r.inputs.Replace(connA(), widgetType, object("a", "ok"))
 		close(held.proceed)
 		r.settle()

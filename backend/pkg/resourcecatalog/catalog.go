@@ -727,6 +727,11 @@ func (e *Entry) descriptor() resourcev2.ResourceType {
 	defer c.mu.Unlock()
 	return e.snapshot.descriptors[e.Type]
 }
+
+// Permanent says resolving a schema of the same revision again would fail the same way: what was refused is the binding
+// or its document. Anything else, room that the catalogue or a plugin lacks at the moment among it, can be asked again.
+func Permanent(err error) bool { return err != nil && isDeterministic(err) }
+
 func isDeterministic(err error) bool {
 	var capacity *capacityError
 	if errors.As(err, &capacity) {
