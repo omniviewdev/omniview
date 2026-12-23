@@ -264,7 +264,7 @@ func (s *CredentialService) CreateIssuedCredential(ctx context.Context, request 
 	if err = issued.Check(ctx, recipe); err != nil {
 		return CredentialInfo{}, s.failure(err)
 	}
-	if err = s.grantedInputs(ctx, request.IssuerPlugin, request.Inputs); err != nil {
+	if err = s.grantedInputs(ctx, recipe, request.Inputs); err != nil {
 		return CredentialInfo{}, s.failure(err)
 	}
 	id, err := issued.Create(ctx, recipe)

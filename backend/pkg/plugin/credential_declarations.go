@@ -49,6 +49,20 @@ func (pm *pluginManager) CredentialDeclarations(pluginID string) CredentialDecla
 	return answer
 }
 
+// issuerDeclaration is what a running plugin declares of one of its issuers.
+func (pm *pluginManager) issuerDeclaration(pluginID, issuer string) (credential.IssuerDeclaration, bool) {
+	b := &pm.credentialBinds
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, declared := range b.processes[pluginID].declarations.Issuers {
+		if declared.ID == issuer {
+			return declared, true
+		}
+	}
+	var none credential.IssuerDeclaration
+	return none, false
+}
+
 // CredentialIssuers says what the plugins that run declare of issuers, by plugin and issuer: what each makes, and whether this host
 // serves it (unservedReason). It is what the plugins' binds pinned, so that a plugin that is not running, whose declarations are not
 // known, has none listed. The answer is never nil.

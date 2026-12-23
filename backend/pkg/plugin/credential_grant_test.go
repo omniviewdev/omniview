@@ -317,6 +317,7 @@ func TestTheCredentialsAnIssuerReadsAreAllowedByAPersonBeforeARecipeIsMadeOfThem
 	requireRefusal(t, err, "CREDENTIAL_GRANT_DENIED", apperror.TypeResourceForbidden)
 	require.Equal(t, []GrantRequest{{
 		Purpose: GrantToIssue, Plugin: issuerTwo, PluginName: issuerTwo, Credential: backup, Label: "a credential", Type: tokenOf(issuerTwo),
+		Recipe: &GrantRecipe{Plugin: issuerTwo, PluginName: issuerTwo, Issuer: "chained", Candidate: "ttl60s"},
 	}}, approver.questions(), "the first of the inputs that is not allowed ends it, in the order of their names")
 	require.Equal(t, before, recipesBefore(), "no recipe is written")
 	require.Empty(t, f.client.asked(), "and the issuer is not asked for a lease")
