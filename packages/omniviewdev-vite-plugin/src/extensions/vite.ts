@@ -104,12 +104,15 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
         return cache;
       }
 
+      // The host's managed build owns where the output goes, of every project: applied here, after the config of the project's own plugins, so none of them takes the build elsewhere. The dev server's build of the page writes to a directory of its own.
+      if (!user.plugins?.some(plugin => plugin && 'name' in plugin && plugin.name === devPageBuildMarker)) {
+        configureWorkspaceOutput(user);
+      }
+
       const root = path.resolve(user.root ?? process.cwd());
       if (!existsSync(path.join(root, 'src/extension.ts'))) {
         return cache;
       }
-
-      configureWorkspaceOutput(user);
 
       const build = user.build ??= {}, rollup = build.rollupOptions ??= {};
       const page = path.resolve(root, entryPath);

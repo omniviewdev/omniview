@@ -54,10 +54,10 @@ function project(entry: string | undefined, files: Record<string, string> = {}):
   return root;
 }
 
-async function bundle(root: string, options?: OmniviewBundleV1Options, before: Plugin[] = [], lines: string[] = []) {
+async function bundle(root: string, options?: OmniviewBundleV1Options, before: Plugin[] = [], lines: string[] = [], after: Plugin[] = []) {
   const logger = createLogger('silent');
   logger.info = (message) => void lines.push(message);
-  await build({ root, configFile: false, publicDir: false, customLogger: logger, plugins: [...before, omniviewBundleV1(options)], build: { minify: false, reportCompressedSize: false } });
+  await build({ root, configFile: false, publicDir: false, customLogger: logger, plugins: [...before, omniviewBundleV1(options), ...after], build: { minify: false, reportCompressedSize: false } });
   return path.join(root, 'dist/assets');
 }
 
@@ -194,6 +194,65 @@ test('another plugin id builds the page and no extensions.v1.json, and says so o
   assert.deepEqual(readdirSync(assets), ['entry.js']);
   assert.equal(existsSync(path.join(assets, 'extensions.v1.json')), false);
   assert.deepEqual(lines.filter((line) => line.includes('other')), ['[omniview] no extensions.v1.json: the descriptor declares plugin "acme" and this build is for "other"']);
+});
+
+/** Runs `run` with the output directory that the host's managed build owns. */
+async function ownedOutput(output: string, run: () => Promise<void>) {
+  const before = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY;
+  process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = output;
+  try {
+    await run();
+  } finally {
+    if (before === undefined) delete process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY;
+    else process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = before;
+  }
+}
+
+test('a project with a page only builds into the output directory the host owns', async () => {
+  const root = project(page);
+  const output = path.join(root, '../owned output');
+  await ownedOutput(output, async () => {
+    await bundle(root);
+  });
+  assert.deepEqual(readdirSync(path.join(output, 'assets')), ['entry.js']);
+  assert.ok(existsSync(path.join(output, 'ui-facts.json')), 'the facts follow the build');
+  assert.ok(!existsSync(path.join(root, 'dist')));
+});
+
+test('a project with a page only that names another output directory is refused under an owned one', async () => {
+  const root = project(page);
+  await ownedOutput(path.join(root, '../owned'), async () => {
+    await assert.rejects(build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [omniviewBundleV1()], build: { outDir: 'elsewhere' } }), /conflicts with controlled workspace output/);
+  });
+});
+
+/** A later plugin of the project's that names an output directory in its own `config`. */
+const names = (outDir: string): Plugin => ({ name: 'later', config: () => ({ build: { outDir } }) });
+
+test('a later plugin of the project does not take the build out of the owned directory', async () => {
+  const root = project(page);
+  const output = path.join(root, '../owned output');
+  await ownedOutput(output, async () => {
+    await bundle(root, undefined, [], [], [names('dist')]);
+  });
+  assert.deepEqual(readdirSync(path.join(output, 'assets')), ['entry.js']);
+  assert.ok(!existsSync(path.join(root, 'dist')));
+});
+
+test('a later plugin that names another output directory is refused under an owned one', async () => {
+  const root = project(page);
+  await ownedOutput(path.join(root, '../owned'), async () => {
+    await assert.rejects(bundle(root, undefined, [], [], [names('elsewhere')]), /conflicts with controlled workspace output/);
+  });
+});
+
+test('the page build of a dev server keeps its own directory', async () => {
+  const root = project(page);
+  const own = path.join(root, '../dev page');
+  await ownedOutput(path.join(root, '../owned'), async () => {
+    await build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [omniviewBundleV1(), { name: 'omniview-dev-page-build' }], build: { outDir: own, minify: false } });
+  });
+  assert.deepEqual(readdirSync(path.join(own, 'assets')), ['entry.js']);
 });
 
 test('the dev server serves a page built by the helper', async () => {
