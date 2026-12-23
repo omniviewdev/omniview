@@ -6,7 +6,7 @@ import type { AccessRoute, Value } from '../resource/v2/domain';
 import { CollectionRootSource } from '../resource/v2/extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ViewDataRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { CountsAnswer } from './binding';
+import type { BindingProjection, CountsAnswer } from './binding';
 import { visualStore } from '../visuals/host';
 import * as ViewData from './client';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
@@ -507,6 +507,7 @@ export function openView(spec: ViewOpen, signal?: AbortSignal): Promise<SourceVi
 async function startView({ request: asked, pluginID, resourceType, connection, readAction }: ViewOpen, initial: SyncSpan, signal?: AbortSignal): Promise<SourceViewClient> {
   // Reconnects preserve a resolved target's pin. Only the host's admitted replacement of this view can renew it.
   let request = asked;
+  const fields = asked.projection === undefined ? undefined : (JSON.parse(asked.projection) as BindingProjection).fields;
   let opened: ViewDataOpened;
   try {
     opened = await openViewOf(request, initial, signal);
@@ -719,7 +720,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     if (!wire.projectedFrom) return { ...wire, ...common };
     // Action evidence is the resource record, not its host envelope. Keep the acquisition kind with its paths and reason.
     const { record, projectedFrom, ...row } = wire;
-    return { ...row, ...common, record: { ...record, coverage: { ...record.coverage, projectedFrom } } };
+    return { ...row, ...common, record: { ...record, coverage: { ...record.coverage, projectedFrom, ...(fields && { fields }) } } };
   }
 
   function shareRecord(record: HostRecord, held: HostRecord | undefined, revision: string | undefined): HostRecord {

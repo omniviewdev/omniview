@@ -173,6 +173,8 @@ export interface Coverage {
   reason?: string;
   /** Acquisition coverage kind before the view cut the body. Paths and reason always describe acquisition. */
   projectedFrom?: string;
+  /** The fields that the reader named of a body that the view cut, as JSON pointers. One that the body does not have is one that the object does not have, as far as the paths let the acquisition say. */
+  fields?: readonly string[];
 }
 export interface Count { kind: string; value?: string }
 export interface Record {

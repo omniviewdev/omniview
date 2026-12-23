@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -35,7 +36,7 @@ func requirePackedSourceBody(t *testing.T, body []byte) resourcev2.Value {
 	t.Helper()
 	want, err := checkedPackedSourceBody(body)
 	require.NoError(t, err)
-	got, err := decodeSourceBody(sourceMember{body: body})
+	got, err := decodeSourceBody(sourceMember{body: body}, nil)
 	require.NoError(t, err)
 	require.Equal(t, want, got)
 	return got
@@ -165,7 +166,7 @@ func TestSourcePackedDecodeRejectsMalformedSDKValues(t *testing.T) {
 			body, bodyErr := new(controller).ingestBody(sourceMember{body: tc.wire})
 			require.Equal(t, tc.code, resourcev2.ErrorCode(bodyErr))
 			require.Nil(t, body)
-			got, err := decodeSourceBody(sourceMember{body: tc.wire})
+			got, err := decodeSourceBody(sourceMember{body: tc.wire}, nil)
 			require.Equal(t, tc.code, resourcev2.ErrorCode(err))
 			require.Zero(t, got)
 		})
@@ -186,7 +187,7 @@ func TestSourcePackedDecodeBounds(t *testing.T) {
 		body, bodyErr := new(controller).ingestBody(sourceMember{body: overLimit})
 		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(bodyErr))
 		require.Nil(t, body)
-		got, err := decodeSourceBody(sourceMember{body: overLimit})
+		got, err := decodeSourceBody(sourceMember{body: overLimit}, nil)
 		require.Equal(t, resourcev2.ErrorCode(checkedErr), resourcev2.ErrorCode(err))
 		require.Zero(t, got)
 	})
@@ -201,7 +202,7 @@ func TestSourcePackedDecodeBounds(t *testing.T) {
 		// nodes and fourteen fields after reserving its root, including key and timestamp.
 		const nodes, fields = 5, 14
 		atLimit := packedSourceDecoder{nodes: nodes, fields: fields}
-		got, err := atLimit.value(wire, 0)
+		got, err := atLimit.value(wire, 0, nil)
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 		for _, budget := range []packedSourceDecoder{{nodes: nodes - 1, fields: fields}, {nodes: nodes, fields: fields - 1}} {
@@ -209,9 +210,57 @@ func TestSourcePackedDecodeBounds(t *testing.T) {
 			body, bodyErr := graph.appendGraphJSON(nil, wire, 0)
 			require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(bodyErr))
 			require.Nil(t, body)
-			partial, budgetErr := budget.value(wire, 0)
+			partial, budgetErr := budget.value(wire, 0, nil)
 			require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(budgetErr))
 			require.Zero(t, partial)
 		}
 	})
+}
+
+// What a reader's pointers take of a body. `*` stands for each element of a list, and the list and the maps on the way to a named field stay when the field is missing, so that a reader can
+// tell an object without a status from one whose status has no count.
+func TestSourceBodyIsCutToWhatTheReaderNames(t *testing.T) {
+	word := func(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
+	members := func(m map[string]resourcev2.Value) resourcev2.Value {
+		return resourcev2.Value{Kind: "map", Map: m}
+	}
+	list := func(elements ...resourcev2.Value) resourcev2.Value {
+		return resourcev2.Value{Kind: "list", List: elements}
+	}
+	_, body := packSourceTestValue(t, members(map[string]resourcev2.Value{
+		"name": word("web"),
+		"spec": members(map[string]resourcev2.Value{
+			"containers": list(members(map[string]resourcev2.Value{"name": word("api"), "image": word("a")}), members(map[string]resourcev2.Value{"image": word("b")}), members(map[string]resourcev2.Value{"name": word("log"), "image": word("c")})),
+			"args":       list(word("x"), word("y")),
+			"*":          members(map[string]resourcev2.Value{"star": word("s"), "other": word("o")}),
+		}),
+		"status": members(map[string]resourcev2.Value{"phase": word("Running")}),
+	}))
+	for _, tc := range []struct {
+		fields []string
+		want   string
+	}{
+		{[]string{"/spec/containers/*/name"}, `{"spec":{"containers":[{"name":"api"},{},{"name":"log"}]}}`},
+		{[]string{"/spec/containers/1/image"}, `{"spec":{"containers":[null,{"image":"b"}]}}`},
+		{[]string{"/spec/containers/*/name", "/spec/containers/0/image"}, `{"spec":{"containers":[{"image":"a","name":"api"},{},{"name":"log"}]}}`},
+		{[]string{"/spec/containers/0/image", "/spec/containers/*"}, `{"spec":{"containers":[{"image":"a","name":"api"},{"image":"b"},{"image":"c","name":"log"}]}}`},
+		{[]string{"/spec/containers/9"}, `{"spec":{"containers":[]}}`},
+		{[]string{"/spec/args/*"}, `{"spec":{"args":["x","y"]}}`},
+		{[]string{"/spec/args/*/below"}, `{"spec":{"args":[]}}`},
+		{[]string{"/spec/*/star"}, `{"spec":{"*":{"star":"s"}}}`},
+		{[]string{"/status/ready", "/gone/count", "/name/below"}, `{"status":{}}`},
+		{[]string{"/status", "/status/phase"}, `{"status":{"phase":"Running"}}`},
+	} {
+		cut, err := decodeSourceBody(sourceMember{body: body}, sourceFields(viewdata.Projection{Fields: tc.fields}))
+		require.NoError(t, err)
+		plain, err := viewdata.NewPlainRecord(resourcev2.Record{Body: cut})
+		require.NoError(t, err)
+		require.Equal(t, tc.want, string(plain.Body), tc.fields)
+	}
+	_, scalar := packSourceTestValue(t, word("whole"))
+	for _, projection := range []viewdata.Projection{{NoBody: true}, {Fields: []string{"/name"}}} {
+		cut, err := decodeSourceBody(sourceMember{body: scalar}, sourceFields(projection))
+		require.NoError(t, err)
+		require.Equal(t, members(map[string]resourcev2.Value{}), cut, "a body that has no members gives a reader of members none of it")
+	}
 }

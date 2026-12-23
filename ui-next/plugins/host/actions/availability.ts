@@ -1,4 +1,5 @@
 import { exactAt, type ActionAvailability, type ActionScalar, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
+import { isWithin, pointerOf } from '../pointer';
 import type { ActionTargetV1 } from './types';
 
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';
@@ -118,7 +119,7 @@ function conditionReason(availability: ActionAvailability, target: ActionTargetV
     return EVIDENCE_UNAVAILABLE;
   }
 
-  const { kind, paths, projectedFrom } = record.coverage;
+  const { kind, paths, projectedFrom, fields = [] } = record.coverage;
   const acquisition = projectedFrom ?? kind;
   if (acquisition !== 'complete' && paths.length === 0) {
     return EVIDENCE_UNAVAILABLE;
@@ -127,16 +128,16 @@ function conditionReason(availability: ActionAvailability, target: ActionTargetV
   let incomplete = false;
   for (const condition of availability.when ?? []) {
     const value = exactAt(record, condition.field);
-    // The host retains only selected fields. A missing field may have been cut, but an explicit null was delivered.
-    if (projectedFrom && value === undefined) {
+    const pointer = pointerOf(condition.field);
+    // A field that is not in a cut record is one that the object lacks only if the reader named it. Otherwise it may have been cut.
+    if (projectedFrom && value === undefined && !fields.some((field) => isWithin(pointer, field))) {
       incomplete = true;
       continue;
     }
 
     if (acquisition !== 'complete') {
       // Coverage paths name limited subtrees, not the fields that were acquired.
-      const pointer = '/' + condition.field.map((key) => key.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
-      if (paths.some((path) => path === pointer || pointer.startsWith(path + '/') ||
+      if (paths.some((path) => isWithin(pointer, path) ||
           (value === undefined && path.startsWith(pointer + '/')))) {
         incomplete = true;
         continue;

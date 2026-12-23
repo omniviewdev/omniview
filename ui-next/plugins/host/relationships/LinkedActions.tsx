@@ -1,11 +1,12 @@
 import { useMenu, type MenuItem, type MenuSource } from '@omniviewdev/kit';
-import { addressKey, parseAppError, useBinding, useConnectionReadiness, type DataState, type FieldPath, type HostRecord, type ResourceAddress } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, parseAppError, useBinding, useConnectionReadiness, type DataState, type ResourceAddress } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useActionHost } from '../actions/context';
 import type { ActionHost } from '../actions/host';
 import { joinRowMenu, projectRowMenu } from '../actions/project/rowMenu';
 import { triggerAction } from '../actions/run';
 import type { ActionItemV1 } from '../actions/types';
+import { pointerOf } from '../pointer';
 import type { Group, Row } from './model';
 import type { LinkedKind, RelationshipsPort } from './port';
 import { ACTIONS } from './words';
@@ -171,58 +172,12 @@ function unread({ phase, error }: DataState): string | undefined {
 /** The most fields a projection names (the host's `MaxProjectionFields`). */
 const MOST_FIELDS = 64;
 
-const pointerOf = (field: FieldPath): string => field.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
-
-/** The fields the conditions of the actions name, by their pointers, as many as one read takes. */
-function conditionFields(items: readonly ActionItemV1[]): ReadonlyMap<string, FieldPath> {
-  const fields = new Map<string, FieldPath>();
-  for (const { descriptor } of items) {
-    for (const { field } of descriptor.availability?.when ?? []) {
-      const pointer = pointerOf(field);
-      if (fields.has(pointer) || fields.size < MOST_FIELDS) {
-        fields.set(pointer, field);
-      }
-    }
-  }
-
-  return fields;
-}
-
-const isMap = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** `body` with a null at `field`, when the object left the field out. A parent that is no map is left as it is. */
-function withNull(body: Readonly<Record<string, unknown>>, [name, ...rest]: FieldPath): Readonly<Record<string, unknown>> {
-  const held = Object.hasOwn(body, name) ? body[name] : undefined;
-  if (rest.length === 0) {
-    return held === undefined ? { ...body, [name]: null } : body;
-  }
-
-  if (held !== undefined && !isMap(held)) {
-    return body;
-  }
-
-  const next = withNull(held ?? {}, rest);
-  return next === held ? body : { ...body, [name]: next };
-}
-
-/**
- * The record as the conditions are judged on it. The host leaves out of a cut record a field that the object does not have; of one cut from a complete record, that is all a missing field that was asked for can be.
- */
-function withAbsent(record: HostRecord['record'], fields: ReadonlyMap<string, FieldPath>): HostRecord['record'] {
-  if (record.coverage.projectedFrom !== 'complete' || !isMap(record.body)) {
-    return record;
-  }
-
-  let body: Readonly<Record<string, unknown>> = record.body;
-  for (const field of fields.values()) {
-    body = withNull(body, field);
-  }
-
-  return body === record.body ? record : { ...record, body: body as HostRecord['record']['body'] };
-}
+/** The fields the conditions of the actions name, as pointers, as many as one read takes. */
+const conditionFields = (items: readonly ActionItemV1[]): ReadonlySet<string> =>
+  new Set([...new Set(items.flatMap(({ descriptor }) => (descriptor.availability?.when ?? []).map(({ field }) => pointerOf(field))))].slice(0, MOST_FIELDS));
 
 const NO_ITEMS: readonly ActionItemV1[] = [];
-const NO_FIELDS: ReadonlyMap<string, FieldPath> = new Map();
+const NO_FIELDS: ReadonlySet<string> = new Set();
 
 function Reader({ port, host, standing, opening, drop }: ReaderProps) {
   const { id, row, update, hold } = opening;
@@ -276,7 +231,7 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
   const { data, state } = useBinding(
     // A kind that is not sensitive is held to that by the host as well, which asks its own catalog at every open.
     declared.length === 0 || address === undefined ? undefined : { source: 'object', plugin, subject: { route: { connection }, reference: { address } }, ...(sensitive ? {} : { require: 'pointNotSensitive' }) },
-    { noBody: true, ...(fields.size === 0 ? {} : { fields: [...fields.keys()].sort() }) },
+    { noBody: true, ...(fields.size === 0 ? {} : { fields: [...fields].sort() }) },
   );
   const record = data?.record;
 
@@ -339,7 +294,7 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
       return;
     }
 
-    const target = { pluginID: plugin, route: { connection }, reference: answer.record.reference, record: withAbsent(answer.record, fields) };
+    const target = { pluginID: plugin, route: { connection }, reference: answer.record.reference, record: answer.record };
     let items = store.items(target);
     // The ask itself tells the store's readers, this one among them.
     if (hold.askOnce(() => store.requestAccess(target))) {

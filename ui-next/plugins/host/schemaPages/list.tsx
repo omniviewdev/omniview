@@ -8,6 +8,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
+import { pointerOf } from '../pointer';
 import { cellAt, hasStatus, readWhole, statusCell } from './cells';
 import { listedByHost } from './claims';
 import { CatalogRead, SchemaState, useSchemaType } from './type';
@@ -140,7 +141,7 @@ function projectionOf({ hints, status, created }: Visit): BindingProjection {
   let bytes = 0;
   const identifying = [status?.statusField, status?.conditionsField?.path, created].filter((path) => path !== undefined);
   for (const path of [...identifying, ...hints.map((hint) => hint.path)]) {
-    const pointer = path.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
+    const pointer = pointerOf(path);
     const size = JSON.stringify(pointer).length;
     // The host refuses a pointer that holds a control character.
     if (!fields.has(pointer) && fitsUtf8(pointer, POINTER_BYTES) && !/[\u0000-\u001f\u007f]/.test(pointer) && bytes + size <= PROJECTION_BYTES) {

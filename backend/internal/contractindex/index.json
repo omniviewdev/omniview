@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 34,
+      "revision": 35,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:377e8f0b51ca9e1b817445661af52f47c35832d6cfcdb62d8cc9f0bdae78a208",
+      "digest": "sha256:24672d19385ac019b61b6505ff15356e208f01f00f708576477092ba6e5a4e91",
       "items": [
         {
           "key": "export:AccessRoute",

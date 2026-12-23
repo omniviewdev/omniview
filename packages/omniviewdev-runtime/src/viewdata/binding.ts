@@ -189,7 +189,7 @@ export interface GraphFeed<Read extends GraphFeedRead = GraphFeedRead> {
 }
 
 /**
- * What a reader takes of each record that its binding delivers: the fields of the body that it draws, as JSON pointers, the facts it draws and whether it draws the display name. It belongs to the reader, and never
+ * What a reader takes of each record that its binding delivers: the fields of the body that it draws, as JSON pointers in which a `*` stands for each element of a list, the facts it draws and whether it draws the display name. It belongs to the reader, and never
  * changes which upstream the binding shares. A reader that names nothing takes whole records. A reader that says `noBody` takes of a body only the `fields` it names, and each record has an empty body when it names none.
  */
 export interface BindingProjection {

@@ -6,6 +6,7 @@ import { clipText } from '../../../page/sectionClip';
 import { SECTION_LIMITS } from '../../../page/sectionLimits';
 import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
+import { pointerOf } from '../pointer';
 import { treeFields } from './overview';
 import styles from './trees.module.css';
 
@@ -40,7 +41,7 @@ export function ObjectSections({ body, presentation }: { readonly body: Value; r
   }, [body, presentation]);
   // A tree knows its field alone: the path a person copies is that of the object.
   const copy = (field: string, { kind, text }: ObjectCopy): void => {
-    void copyToClipboard(kind === 'path' ? `/${field.replaceAll('~', '~0').replaceAll('/', '~1')}${text}` : text).then((copied) => {
+    void copyToClipboard(kind === 'path' ? `${pointerOf([field])}${text}` : text).then((copied) => {
       say?.(copied ? 'Copied to the clipboard.' : 'Couldn\'t copy. The clipboard isn\'t available here.');
     });
   };

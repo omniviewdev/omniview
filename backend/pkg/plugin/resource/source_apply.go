@@ -614,7 +614,7 @@ func (m sourceMember) retainedHeaderBytes() int {
 }
 
 func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation, error) {
-	record, err := materializeSourceRecord(member)
+	record, err := materializeSourceRecord(member, nil)
 	if err != nil {
 		return resourcev2.SourceObservation{}, err
 	}
@@ -624,8 +624,8 @@ func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation,
 	}, nil
 }
 
-func materializeSourceRecord(member sourceMember) (resourcev2.SourceRecord, error) {
-	body, err := decodeSourceBody(member)
+func materializeSourceRecord(member sourceMember, mask sourceFieldMask) (resourcev2.SourceRecord, error) {
+	body, err := decodeSourceBody(member, mask)
 	if err != nil {
 		return resourcev2.SourceRecord{}, err
 	}

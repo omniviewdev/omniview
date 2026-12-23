@@ -652,9 +652,12 @@ func (item queuedSourceViewEvent) release(ledger *sourceWindowScratch) {
 	ledger.release(item.transient)
 }
 
-// Compile the reader's RFC 6901 pointers once. A nil subtree selects the
+// A sourceFieldMask is the pointers of a reader, compiled once. A nil subtree selects the
 // entire value, including when another pointer names one of its children.
 type sourceFieldMask map[string]sourceFieldMask
+
+// anyElement names every element of a list in a pointer of a projection. In a map it is the name of a member, like any other.
+const anyElement = "*"
 
 // sourceFields is the mask of what a projection takes of a body: nil takes all of it, and a mask that selects no member takes none.
 func sourceFields(projection viewdata.Projection) sourceFieldMask {
@@ -682,42 +685,35 @@ func sourceFields(projection viewdata.Projection) sourceFieldMask {
 			node, path = child, rest
 		}
 	}
+	root.spread()
 	return root
 }
 
-// Decoding gives each delivery its own mutable tree. Prune it in place;
-// keep array indexes stable without exposing unrequested elements.
-func (mask sourceFieldMask) keep(value *resourcev2.Value) bool {
-	if mask == nil {
-		return true
-	}
-	switch value.Kind {
-	case packedSourceMapKind:
-		for name, child := range value.Map {
-			fields, ok := mask[name]
-			if !ok || !fields.keep(&child) {
-				delete(value.Map, name)
-			} else if child.Kind == packedSourceListKind {
-				value.Map[name] = child
-			}
+// spread gives the element that a pointer names by its index what other pointers name of every element.
+func (mask sourceFieldMask) spread() {
+	every, named := mask[anyElement]
+	for name, child := range mask {
+		if _, err := strconv.Atoi(name); named && err == nil {
+			child = child.and(every)
+			mask[name] = child
 		}
-		return len(value.Map) != 0
-	case packedSourceListKind:
-		var null resourcev2.Value
-		null.Kind = packedSourceNullKind
-		end := 0
-		for i := range value.List {
-			if fields, ok := mask[strconv.Itoa(i)]; ok && fields.keep(&value.List[i]) {
-				end = i + 1
-			} else {
-				value.List[i] = null
-			}
-		}
-		value.List = value.List[:end]
-		return end != 0
-	default:
-		return false
+		child.spread()
 	}
+}
+
+// and takes what either mask takes.
+func (mask sourceFieldMask) and(other sourceFieldMask) sourceFieldMask {
+	if mask == nil || other == nil {
+		return nil
+	}
+	both := maps.Clone(mask)
+	for name, child := range other {
+		if held, exists := both[name]; exists {
+			child = held.and(child)
+		}
+		both[name] = child
+	}
+	return both
 }
 
 // Count the encoder's output without retaining a second copy of the value.
@@ -754,15 +750,9 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 		event.MemberRevisions = make([]string, len(item.members))
 	}
 	for i, member := range item.members {
-		record, err := materializeSourceRecord(member)
+		record, err := materializeSourceRecord(member, item.fields)
 		if err != nil {
 			return event, err
-		}
-		if !item.fields.keep(&record.Body) && item.projection.NoBody {
-			// Nothing of the body is named, or it is no map or list, which has no member for the mask to take out.
-			var empty resourcev2.Value
-			empty.Kind, empty.Map = packedSourceMapKind, map[string]resourcev2.Value{}
-			record.Body = empty
 		}
 		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,

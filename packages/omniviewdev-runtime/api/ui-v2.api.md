@@ -626,6 +626,7 @@ export interface CountsBinding {
 
 // @public (undocumented)
 export interface Coverage {
+    fields?: readonly string[];
     // (undocumented)
     kind: string;
     // (undocumented)

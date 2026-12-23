@@ -1,7 +1,8 @@
 import type { FormFieldType, FormScalar, SchemaFormField, SchemaFormItem, SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
 import type { FieldPath, Value } from '@omniviewdev/runtime/ui/v2';
+import { pointerOf } from '../pointer';
 import { own } from './cells';
-import { at, member, pointerOf, readingOf, same } from './editDraft';
+import { at, member, readingOf, same } from './editDraft';
 
 // What the editor reads of the schema the host renders (`#/definitions/n<N>`, with `allOf` where a reference has words of its own): the field model of the form, and whether an edit changes what the schema or the type says the server owns. A
 // plugin wrote the schema, so every walk is bounded, and only own members are read. A mark of read-only or write-only counts wherever it stands, in any branch of a union too; a branch decides no shape of the form.

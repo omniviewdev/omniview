@@ -33,7 +33,8 @@ const (
 // ([Projection.TakesDisplayName]) and the facts that it names. A reader that says it takes no body is told only the fields that it names of one, and an empty body when it names none:
 // the identity of the record, and what else it names.
 type Projection struct {
-	// Fields are the parts of the record's body that the reader draws, each an RFC 6901 pointer into the body.
+	// Fields are the parts of the record's body that the reader draws, each an RFC 6901 pointer into the body, where a `*` stands for each element of a list. The maps and the lists on the way to a
+	// named part are told, empty when they hold none of it.
 	Fields []string `json:"fields,omitempty"`
 	// NoBody says that the reader draws nothing of the record's body but its Fields, and so nothing when it names none: no pointer stands for no part of a body.
 	NoBody bool `json:"noBody,omitempty"`

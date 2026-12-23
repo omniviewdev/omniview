@@ -14,7 +14,7 @@ vi.mock('../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
 import { openSourceView } from '../resource/v2/sourceView';
 import { resourcesOpenRequest } from './open';
-import type { SourceViewClient } from './store';
+import { openView, type SourceViewClient } from './store';
 import type { OpenRequest } from './client';
 import { parseAppError } from '../errors/parseAppError';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
@@ -514,6 +514,15 @@ describe('source views', () => {
       });
       event('one', '3', 'changes', { upserts: [{ ...row, projectedFrom: 'complete', record: { ...row.record, coverage: { kind: 'partial', paths: [] } } }] });
       expect(view.getSnapshot().records.get('a')?.record.coverage).toEqual({ kind: 'partial', paths: [], projectedFrom: 'complete' });
+      view.close();
+    });
+
+    it('says in a record that the view cut which fields its reader named, so that a missing one is one the object lacks', async () => {
+      const view = await openView({ request: { binding: '{}', projection: JSON.stringify({ fields: ['/spec/paused'], displayName: true }) }, pluginID: 'plugin', resourceType: 'pods' });
+      event('one', '1', 'snapshot', { records: [{ ...wire('a'), projectedFrom: 'complete' }, wire('b')] });
+      event('one', '2', 'snapshotEnd', { status });
+      expect(view.getSnapshot().records.get('a')?.record.coverage).toMatchObject({ projectedFrom: 'complete', fields: ['/spec/paused'] });
+      expect(view.getSnapshot().records.get('b')?.record.coverage).toBeUndefined();
       view.close();
     });
 

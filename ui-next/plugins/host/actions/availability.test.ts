@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tellBody } from '@omniviewdev/runtime/ui/testing';
-import type { ActionAvailability, ActionCondition, ResourceRecord, Value } from '@omniviewdev/runtime/ui/v2';
+import type { ActionAvailability, ActionCondition, Coverage, ResourceRecord, Value } from '@omniviewdev/runtime/ui/v2';
 import { actionDisabledReason } from './availability';
 import type { ActionTargetV1 } from './types';
 
@@ -76,6 +76,18 @@ describe('action availability evidence', () => {
     expect(actionDisabledReason(availability(running, { field: ['status', 'stopped'], op: 'absent' }), projected)).toBeUndefined();
     expect(actionDisabledReason(availability({ ...running, op: 'notEquals' }), projected)).toBe(attributed);
     expect(actionDisabledReason(availability(running, { field: ['status', 'missing'], op: 'absent' }), projected)).toMatch(/unavailable/i);
+  });
+
+  it('judges a field that the reader named, or one inside it, as absent when a cut record lacks it', () => {
+    const rule = (...field: string[]): ActionCondition => ({ field, op: 'absent' });
+    const judge = (condition: ActionCondition, coverage: Partial<Coverage> = {}) => reason(condition, { spec: { kind: 'map', value: {} } }, { kind: 'partial', paths: [], projectedFrom: 'complete', fields: ['/spec/paused', '/a~1b'], ...coverage });
+    expect(judge(rule('spec', 'paused'))).toBeUndefined();
+    expect(judge(rule('spec', 'paused', 'since'))).toBeUndefined();
+    expect(judge(rule('a/b'))).toBeUndefined();
+    expect(judge({ ...rule('spec', 'paused'), op: 'present' })).toBe(attributed);
+    expect(judge(rule('spec', 'pausedAt'))).toMatch(/unavailable/i);
+    expect(judge(rule('spec'))).toBe(attributed);
+    expect(judge(rule('spec', 'paused'), { projectedFrom: 'partial', paths: ['/spec'] }), 'what the source could not read is unknown').toMatch(/unavailable/i);
   });
 
   it('does not mistake incomplete acquisition for a reader-only cut, even with the field present', () => {

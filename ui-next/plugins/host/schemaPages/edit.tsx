@@ -3,7 +3,8 @@ import { exactBody, jsonToValue, type HostRecord, type ResourceType, type Value 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyResource, previewAction, type ActionPreview, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
-import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, pointerOf, rebase, shownPath, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
+import { pointerOf } from '../pointer';
+import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, rebase, shownPath, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
 import styles from './edit.module.css';
 import { Review } from './review';
 import { useVouchedSchema } from './schema';

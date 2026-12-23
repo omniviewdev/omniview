@@ -1,6 +1,7 @@
 import type { SchemaFormField, SchemaFormItem, SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
+import { pointerOf } from '../pointer';
 import { pluginSays } from './availability';
-import { EXPECTED_SOURCE_REVISION, pointerOf } from './parameters';
+import { EXPECTED_SOURCE_REVISION } from './parameters';
 
 // A plugin's field map, read against the form that is drawn. The keys and the sentences are the plugin's: a key is only ever looked up, never shown, and a sentence
 // is shown quoted under the plugin's name, at the field it names. A write-only field shows the kit's fixed sentence in its place (`SchemaForm`'s own rule).
