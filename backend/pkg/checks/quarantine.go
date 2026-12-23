@@ -67,12 +67,17 @@ func (e *Engine) breached(c *connState, run *checkRun, n uint64) {
 // quarantine stops checks on a connection. Their live findings are marked stale and the sink is told, once for each. It waits
 // for the turns that are recording what they found, so that none of them lifts the mark afterwards.
 func (e *Engine) quarantine(c *connState, cause QuarantineCause, runs ...*checkRun) {
+	stopped := false
 	c.turns.Lock()
-	defer c.turns.Unlock()
 	for _, run := range runs {
 		if run.quarantined.CompareAndSwap(false, true) {
 			e.store.Quarantine(c.conn.ID, run.fc.ID, cause)
+			stopped = true
 		}
+	}
+	c.turns.Unlock()
+	if stopped {
+		e.changed(c.conn.ID)
 	}
 }
 
@@ -108,4 +113,5 @@ func (e *Engine) Reenable(checkID, connection string) {
 	}
 	e.store.Release(connection, checkID)
 	e.scanRuns(c, run)
+	e.changed(connection)
 }

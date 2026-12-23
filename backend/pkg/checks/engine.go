@@ -112,7 +112,11 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	e := new(Engine)
 	e.ports = ports
 	e.ctx, e.cancel = context.WithCancel(ctx)
-	e.lib = newLibrary()
+	var kinds []check.Kind
+	if ports.Bindings != nil {
+		kinds = ports.Bindings.Kinds()
+	}
+	e.lib = newLibrary(kinds...)
 	budget := options.PluginFindings
 	if budget <= 0 {
 		budget = MaxPluginFindings
@@ -127,7 +131,7 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	if e.turn <= 0 {
 		e.turn = DefaultTurn
 	}
-	e.sched = newScheduler(workers, ports.Redactor)
+	e.sched = newScheduler(workers, ports.Redactor, ports.Bindings)
 	e.seeds = newSeeds()
 	e.conns = make(map[string]*connState)
 	e.envUses = make(map[string]int)
@@ -252,13 +256,19 @@ func (e *Engine) WithdrawType(connection, typ string) {
 	if c == nil {
 		return
 	}
+	held := false
+	// Deferred before the unlock of the turns, so that the port hears of it once nothing more is asked of the type.
+	defer func() {
+		if held {
+			e.changed(connection)
+		}
+	}()
 	// The turns that are recording what they found end first.
 	c.turns.Lock()
 	defer c.turns.Unlock()
 	if ts := c.typeState(typ, false); ts != nil {
-		c.mu.Lock()
-		delete(c.types, typ)
-		c.mu.Unlock()
+		held = true
+		c.detach(ts)
 		ts.mu.Lock()
 		e.dropEnvs(ts.env)
 		ts.env = eval.Env{Facts: nil, Body: nil}
@@ -302,6 +312,7 @@ func (e *Engine) forget(c *connState) {
 	e.rebuildCadences(now)
 	e.armLocked()
 	e.mu.Unlock()
+	e.changed(c.conn.ID)
 }
 
 // Evaluate judges one subject now, with every check that runs on its connection and targets its type, and records what it
@@ -529,6 +540,7 @@ func (f *feed) Reset(typ string) {
 		return
 	}
 	ts := f.c.typeState(typ, true)
+	defer f.e.announce(f.c, ts)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.relisting = true
@@ -549,6 +561,7 @@ func (f *feed) Schema(typ string) {
 	ts.mu.Lock()
 	changed := f.e.readSchema(f.e.ctx, f.c, ts)
 	ts.mu.Unlock()
+	f.e.announce(f.c, ts)
 	if changed.facts || changed.body {
 		f.e.scanSchema(f.c, typ, changed)
 	}
@@ -583,14 +596,14 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 func (p *pass) prepare(runs []*checkRun) {
 	ts := p.ts
 	// A run is retired, and its findings and coverage withdrawn, only while no turn is under way.
-	p.c.turns.RLock()
-	defer p.c.turns.RUnlock()
-	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	if !ts.envRead {
-		p.e.readSchema(p.e.ctx, p.c, ts)
-	}
-	p.refuse(runs, p.e.programs(ts, runs, nil))
+	p.standing(func() {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		if !ts.envRead {
+			p.e.readSchema(p.e.ctx, p.c, ts)
+		}
+		p.refuse(runs, p.e.programs(ts, runs, nil))
+	})
 }
 
 // refuse tells the store which of the runs the facts of the type refuse. c.turns and ts.mu are held.
@@ -697,7 +710,10 @@ func (e *Engine) readSchema(ctx context.Context, c *connState, ts *typeState) sc
 	factsChanged := !read || oldFacts != newFacts
 	bodyChanged := !read || oldBody != newBody || (ts.envErr == nil) != (err == nil)
 	ts.env, ts.envErr, ts.envRead = env, err, true
+	ts.declared.Store(env.Facts)
 	if factsChanged {
+		// What the facts refuse is not what it was, or was not known of a type the port has heard of already.
+		ts.told.Store(false)
 		e.useEnv(newFacts)
 		e.dropEnv(oldFacts)
 	}
@@ -859,6 +875,9 @@ func (e *Engine) reconcile(c *connState) error {
 	e.rebuildCadences(now)
 	e.armLocked()
 	e.mu.Unlock()
+	if len(pl.retired) > 0 || len(pl.scan) > 0 {
+		e.changed(c.conn.ID)
+	}
 	return err
 }
 
@@ -951,7 +970,7 @@ func (e *Engine) runOf(c *connState, ck *eval.Check, held *checkRun) *checkRun {
 		return nil
 	}
 	params, err := ck.BindParams(settings.Params)
-	if err != nil {
+	if err != nil || tooLong(ck, params) {
 		return keep()
 	}
 	run := newCheckRun(ck, settings.Params, params, findingCheck(ck, settings.Severity))
@@ -959,6 +978,12 @@ func (e *Engine) runOf(c *connState, ck *eval.Check, held *checkRun) *checkRun {
 		return held
 	}
 	return run
+}
+
+// tooLong reports whether the params give a binding a window that looks back further than it may. The evaluation of every
+// object would then be over budget, which counts against the check, so the engine does not take such params.
+func tooLong(ck *eval.Check, params eval.Params) bool {
+	return slices.ContainsFunc(ck.Reads(params), func(read eval.Read) bool { return read.Reason == check.ReasonOverBudget })
 }
 
 // findingCheck is what a finding of a check records of it on a connection: the declared severity, or the one a person gave.
@@ -1097,9 +1122,7 @@ func (e *Engine) dropTypes(c *connState) {
 		if len(c.runsFor(ts.typ)) > 0 {
 			continue
 		}
-		c.mu.Lock()
-		delete(c.types, ts.typ)
-		c.mu.Unlock()
+		c.detach(ts)
 		ts.mu.Lock()
 		e.dropEnvs(ts.env)
 		ts.env = eval.Env{Facts: nil, Body: nil}
@@ -1107,13 +1130,20 @@ func (e *Engine) dropTypes(c *connState) {
 	}
 }
 
-// scanRuns judges the objects of every type a run targets again with that run.
-func (e *Engine) scanRuns(c *connState, run *checkRun) {
-	c.rejudge(run)
+// scanRuns judges the objects of every type that the runs target again with them.
+func (e *Engine) scanRuns(c *connState, runs ...*checkRun) {
+	if len(runs) == 0 {
+		return
+	}
+	c.rejudge(runs...)
 	for _, ts := range c.typeStates() {
-		if run.c.Matches(c.conn.Provider, ts.typ) {
-			e.requestScan(c, ts.typ, run.fc.ID)
+		var ids []string
+		for _, run := range runs {
+			if run.c.Matches(c.conn.Provider, ts.typ) {
+				ids = append(ids, run.fc.ID)
+			}
 		}
+		e.requestScan(c, ts.typ, ids...)
 	}
 }
 
@@ -1195,7 +1225,8 @@ func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*che
 		var runs []*checkRun
 		join := make(map[*checkRun]bool)
 		for _, id := range slices.Sorted(maps.Keys(ts.pending)) {
-			if run := c.runs[id]; run != nil && !run.retired.Load() {
+			// The check may have been loaded again, for another type, since it was asked to wait.
+			if run := c.runs[id]; run != nil && !run.retired.Load() && run.c.Matches(c.conn.Provider, ts.typ) {
 				runs = append(runs, run)
 				join[run] = ts.pending[id]
 			}
@@ -1219,11 +1250,13 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*c
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(ts.table))
 	ts.mu.Unlock()
-	for _, run := range runs {
-		if !run.retired.Load() && !join[run] {
-			e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+	p.standing(func() {
+		for _, run := range runs {
+			if !run.retired.Load() && !join[run] {
+				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+			}
 		}
-	}
+	})
 	p.prepare(runs)
 	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, func(batch []Subject) bool { return p.run(e.ctx, batch) == nil })
 	if err != nil || e.ctx.Err() != nil || c.closing.Load() {
