@@ -85,7 +85,8 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 	// What the subject's plugin only defines, or published with a recipe that nothing can evaluate.
 	unserved := make(map[string]candidate)
 	var order []string
-	for _, key := range r.routes[owner].sources {
+	route := r.routes[owner]
+	for _, key := range route.sources {
 		d := r.catalogs[key]
 		if d.failure != "" {
 			out.Failures = append(out.Failures, CatalogFailure{Provider: key, Class: d.failure, Message: d.failure.row().Sentence})
@@ -94,16 +95,16 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 			desc := &d.catalog.Descriptors[i]
 			direct := desc.Recipe == nil && !desc.RecipeDropped
 			// A recipe of another plugin than the subject's is nothing that the hub reads.
-			if !desc.Applies.Covers(subject.Subject) || (!direct && key != owner) {
+			if !desc.Applies.Covers(subject.Subject) || (!direct && key != owner) || (direct && !route.serves(key, desc.Source.DatasourceUID)) {
 				continue
 			}
 			if _, seen := claims[desc.ID]; !seen {
 				claims[desc.ID], order = nil, append(order, desc.ID)
 			}
 			if direct {
-				claims[desc.ID] = append(claims[desc.ID], candidate{provider: d, desc: desc, failed: d.failure, foreign: false})
+				claims[desc.ID] = append(claims[desc.ID], candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil})
 			} else if _, seen := unserved[desc.ID]; !seen {
-				unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false}
+				unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil}
 			}
 		}
 	}
@@ -146,7 +147,6 @@ func (r *reader) choicesFor(
 				continue
 			}
 			claim := published.claim()
-			claim.Inputs = nil
 			if claim.Status == signals.StatusOK {
 				claim.Status, claim.Message = ClassUnsupported.Status(), ClassUnsupported.row().Sentence
 				if r.needsSource(owner, subject, id) {
@@ -171,6 +171,8 @@ type candidate struct {
 	// foreign says that another plugin than the subject's evaluates the claim, whose word that its source is native
 	// counts for nothing in a choice.
 	foreign bool
+	// inputs are the names of the values that a person supplies for the claim's recipe.
+	inputs []string
 }
 
 func (c candidate) claim() Claim {
@@ -178,7 +180,7 @@ func (c candidate) claim() Claim {
 	desc.Recipe = nil
 	desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
 	desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
-	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: inputsOf(c.desc.Recipe)}
+	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: slices.Clone(c.inputs)}
 	if failure := c.failed; failure != "" {
 		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
 	}
@@ -211,6 +213,8 @@ type routes struct {
 	err     error
 	// chosen is what the read chose where recipes of the route's owner could serve, so that it is derived once.
 	chosen map[derivation]selection
+	// bound are the bindings of the owner's connection as the read took them, once.
+	bound []Binding
 }
 
 // A reader stays registered through projection and the last permission check, including on a cache hit.
@@ -407,7 +411,17 @@ func (h *Hub) startDiscovery(r *reader) error {
 // A refused additional source is invisible, including to the key limit. Its existence, failure and
 // descriptors never enter this reader's result. Only the provider returned by reach may serve the key.
 func (h *Hub) resolve(r *reader, owner access.Key, route routes) error {
-	for _, key := range h.sources(owner) {
+	var keys []access.Key
+	// The saved bindings are taken once, and say both who is asked and, for the read, what narrows them.
+	if h.bindings != nil {
+		route.bound = h.bindings.Bindings(owner)
+		for _, binding := range route.bound {
+			keys = append(keys, binding.Provider)
+		}
+	} else {
+		keys = h.sources(owner)
+	}
+	for _, key := range keys {
 		if slices.Contains(route.sources, key) {
 			continue
 		}

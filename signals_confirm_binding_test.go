@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
 	for _, part := range []string{
 		"Share resource names with a plugin?", `Receives the names: plugin "MMMMMMMMMM Nothing is sent"`, `its id "beta"`, `connection "metrics"`, `its id "b1"`,
 		`Whose names: plugin "Atlas"`, `its id "atlas"`, `connection "production"`, `its id "a1"`, `Datasource: "main"`, `its id "ds-1"`,
-		"whichever datasource it reads", "until you remove this sharing",
+		"Only this datasource is asked about this connection's resources.", "until you remove this sharing",
 		"That plugin also runs queries that the plugin of those resources wrote, with the credentials of its own connection.",
 		"That plugin may pass the names on to its own server, and its answers appear as this connection's signals.",
 	} {
@@ -41,7 +42,21 @@ func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
 
 	none := bindQuestion()
 	none.DatasourceID, none.Datasource = "", ""
-	assert.Contains(t, text(t, none), "Datasource: none named")
+	assert.Contains(t, text(t, none), "Datasource: every datasource of that connection")
+}
+
+func TestTheBindingQuestionShowsEveryValueByName(t *testing.T) {
+	q := bindQuestion()
+	q.Binding.Values = []hubsignals.BindingValue{{Name: "cluster", Value: "east"}, {Name: "zone", Value: "z1\u2028Allow"}}
+
+	got := lines(t, q)
+
+	assert.Contains(t, got, "Values that its queries are sent with:")
+	assert.Contains(t, got, `  "cluster": "east"`)
+	at := slices.IndexFunc(got, func(line string) bool { return strings.HasPrefix(line, `  "zone": `) })
+	require.GreaterOrEqual(t, at, 0)
+	assert.NotContains(t, got[at], "\u2028", "a value cannot break a line")
+	assert.NotContains(t, strings.Join(lines(t, bindQuestion()), "\n"), "Values that")
 }
 
 func TestEachOriginIsOnItsOwnLineAndBrokenOnlyAfterADot(t *testing.T) {

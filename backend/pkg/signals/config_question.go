@@ -36,6 +36,8 @@ type NamedConnection struct {
 type BindingQuestion struct {
 	// About is the connection whose resources are named, and Told the plugin's connection that is told of them.
 	About, Told NamedConnection
+	// Values are what would fill the inputs of the recipes that the provider evaluates for About.
+	Values []BindingValue
 }
 
 // MaxQuestionTextBytes is the most of one text of a request that a question holds.

@@ -106,7 +106,8 @@ func (r *reader) evaluations(route routes, published []*signals.Descriptor, subj
 		for _, key := range route.sources {
 			d := r.catalogs[key]
 			for i := range d.catalog.Evaluators {
-				if evaluator := &d.catalog.Evaluators[i]; evaluator.Name == desc.Recipe.Evaluator {
+				evaluator := &d.catalog.Evaluators[i]
+				if evaluator.Name == desc.Recipe.Evaluator && route.serves(key, evaluator.Source.DatasourceUID) {
 					possible = append(possible, evaluation{key, d, desc, evaluator})
 				}
 			}
@@ -139,8 +140,10 @@ func (r *reader) recipeClaims(owner access.Key, subject signals.QuerySubject, si
 		derived.Source = e.evaluator.Source
 		derived.RangeReuse = e.desc.RangeReuse && e.evaluator.RangeReuse
 		derived.RangeToCurrent = e.desc.RangeToCurrent && e.evaluator.RangeToCurrent
+		derived.Recipe = filled(e.desc.Recipe, r.routes[owner].values(e.key, derived.Source.DatasourceUID))
 		claims[i] = candidate{
 			provider: e.provider, desc: derived, failed: cmp.Or(own.failure, e.provider.failure), foreign: e.key.Plugin != owner.Plugin,
+			inputs: inputsOf(e.desc.Recipe),
 		}
 	}
 	return claims
@@ -195,6 +198,59 @@ func alternatives(options []candidate, selected int) ([]Claim, bool) {
 		}
 	}
 	return out, kept < len(others)
+}
+
+// serves says whether a provider of the route may answer from the datasource. A binding that names one narrows its
+// provider to it, and a binding that names none is of all of them. No binding narrows the subject's own plugin.
+func (r routes) serves(key access.Key, datasource string) bool {
+	narrowed := false
+	for _, binding := range r.bound {
+		if binding.Provider != key {
+			continue
+		}
+		if binding.Datasource == "" || binding.Datasource == datasource {
+			return true
+		}
+		narrowed = true
+	}
+	return !narrowed
+}
+
+// values are what the person gave for a datasource of a provider: with the binding that names it, and otherwise with the
+// one of all of them. They are in the order of their names.
+func (r routes) values(key access.Key, datasource string) []BindingValue {
+	var every []BindingValue
+	for _, binding := range r.bound {
+		switch {
+		case binding.Provider != key:
+		case binding.Datasource == datasource:
+			return binding.Values
+		case binding.Datasource == "":
+			every = binding.Values
+		}
+	}
+	return every
+}
+
+// filled is the recipe with its inputs, the params with no value, given the values of their names. Nothing else of a
+// recipe is read.
+func filled(recipe *signals.Recipe, values []BindingValue) *signals.Recipe {
+	if len(values) == 0 {
+		return recipe
+	}
+	out := cloneRecipe(*recipe)
+	for i, param := range out.Params {
+		if param.Value != "" {
+			continue
+		}
+		at, found := slices.BinarySearchFunc(values, param.Name, func(value BindingValue, name string) int {
+			return cmp.Compare(value.Name, name)
+		})
+		if found {
+			out.Params[i].Value = values[at].Value
+		}
+	}
+	return &out
 }
 
 // needsSource says whether the signal is one that the subject's plugin only defines.

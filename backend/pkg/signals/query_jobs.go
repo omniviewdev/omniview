@@ -283,6 +283,7 @@ func (j *job) fill(rows []*bundle, seed *demand) {
 		pairs = min(pairs, seed.maxBatch)
 	}
 	ids := rows[0].oldestSignals(seed, min(pairs, signals.MaxSignals))
+	ids = rows[0].recipesThatFit(ids)
 	left, headers := signals.MaxResponseBytes, 0
 	cost := seed.subjectBytes(points)
 	for i, id := range ids {
@@ -343,6 +344,23 @@ func (p *demand) subjectBytes(points int) int {
 		return frame.Size() + numericRowBytes
 	}
 	return frame.Size() + points*valueBytes + max(gridBytes, points*timeBytes)
+}
+
+// recipesThatFit cuts the signals to those whose recipes one query holds. The others keep their place in line, and a
+// single recipe always fits, so that the size never fails a read.
+func (b *bundle) recipesThatFit(ids []string) []string {
+	count, size := 0, 0
+	for i, id := range ids {
+		recipe := b.signals[id].desc.Recipe
+		if recipe == nil {
+			continue
+		}
+		count, size = count+1, size+recipe.Size()
+		if i != 0 && (count > signals.MaxRecipes || size > signals.MaxRecipesBytes) {
+			return ids[:i]
+		}
+	}
+	return ids
 }
 
 func (b *bundle) matches(other *bundle) bool {

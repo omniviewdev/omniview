@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/promql/recipe"
 )
 
 // The saved routes are what a person chose about the signals of a connection: which other plugins are told of its resources (bindings), and which source serves a
@@ -29,6 +30,9 @@ const (
 	MaxPreferences = 1024
 	// MaxSavedBytes is the most bytes of a saved document, which is checked before it is decoded.
 	MaxSavedBytes = 256 << 10
+	// MaxBindingValues is the most values of one binding, and MaxBindingValueBytes the most bytes of one.
+	MaxBindingValues     = 16
+	MaxBindingValueBytes = 1 << 10
 )
 
 // The documents of the saved routes, by the names that they are stored under.
@@ -46,6 +50,14 @@ type Binding struct {
 	Subject, Provider access.Key
 	// Datasource is the datasource of the provider's connection that the person named, and empty for none. The provider is told of the resources whichever it reads.
 	Datasource string
+	// Values are what the person gave for the inputs of recipes, by name.
+	Values []BindingValue
+}
+
+// BindingValue is the value of an input of a recipe.
+type BindingValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // Preference is the source that serves a signal of the subject's connection when more than one claims it. A preference with no source is none.
@@ -134,6 +146,8 @@ type documentBinding struct {
 	About      documentKey `json:"about"`
 	Datasource string      `json:"datasource"`
 	Told       documentKey `json:"told"`
+	// Values is left out when there are none, so that a document of before them reads as it was written.
+	Values []BindingValue `json:"values,omitempty"`
 }
 
 type documentPreference struct {
@@ -214,8 +228,8 @@ func (s *Saved) loadRoutes() (routeSet, error) {
 		return set, errSavedUnreadable
 	}
 	for _, b := range in.Bindings {
-		binding := Binding{Subject: access.Key(b.About), Provider: access.Key(b.Told), Datasource: b.Datasource}
-		if !binding.valid() || slices.Contains(set.bindings, binding) || boundTo(set.bindings, binding.Subject) == MaxBindingsPerConnection {
+		binding := Binding{Subject: access.Key(b.About), Provider: access.Key(b.Told), Datasource: b.Datasource, Values: b.Values}
+		if !binding.valid() || slices.ContainsFunc(set.bindings, binding.sameRoute) || boundTo(set.bindings, binding.Subject) == MaxBindingsPerConnection {
 			return routeSet{bindings: nil, preferences: nil}, errSavedUnreadable
 		}
 		set.bindings = append(set.bindings, binding)
@@ -252,7 +266,9 @@ func (s *Saved) saveErased(erased []erasure) error {
 func (s *Saved) save(set routeSet) error {
 	out := routesJSON{Version: savedVersion, Bindings: nil, Preferences: nil}
 	for _, b := range set.bindings {
-		out.Bindings = append(out.Bindings, documentBinding{About: documentKey(b.Subject), Datasource: b.Datasource, Told: documentKey(b.Provider)})
+		out.Bindings = append(out.Bindings, documentBinding{
+			About: documentKey(b.Subject), Datasource: b.Datasource, Told: documentKey(b.Provider), Values: b.Values,
+		})
 	}
 	for _, p := range set.preferences {
 		out.Preferences = append(out.Preferences, documentPreference{
@@ -287,9 +303,31 @@ func savedKey(key access.Key) bool {
 	return savedID(key.Plugin, signals.MaxIDBytes) && savedID(key.Connection, signals.MaxIDBytes)
 }
 
+// valid holds a binding to its shape. Its values are in the order of their names, each once, so that one binding is
+// written one way.
 func (b Binding) valid() bool {
+	if len(b.Values) > MaxBindingValues {
+		return false
+	}
+	for i, value := range b.Values {
+		// A value that begins as a word of a recipe about the subject would be read as one.
+		if !savedID(value.Name, signals.MaxNameBytes) || !savedID(value.Value, MaxBindingValueBytes) || recipe.ReservedInput(value.Value) ||
+			(i > 0 && b.Values[i-1].Name >= value.Name) {
+			return false
+		}
+	}
 	return savedKey(b.Subject) && savedKey(b.Provider) && b.Subject != b.Provider &&
 		(b.Datasource == "" || savedID(b.Datasource, signals.MaxDatasourceIDBytes))
+}
+
+// sameRoute says whether the two bind one datasource of one connection to one other, whatever their values.
+func (b Binding) sameRoute(other Binding) bool {
+	return b.Subject == other.Subject && b.Provider == other.Provider && b.Datasource == other.Datasource
+}
+
+// same says whether the two are the binding that a person allowed.
+func (b Binding) same(other Binding) bool {
+	return b.sameRoute(other) && slices.Equal(b.Values, other.Values)
 }
 
 func (p Preference) valid() bool {
@@ -331,6 +369,7 @@ func (s *Saved) Bindings(subject access.Key) []Binding {
 	var out []Binding
 	for _, b := range s.set.bindings {
 		if b.Subject == subject {
+			b.Values = slices.Clone(b.Values)
 			out = append(out, b)
 		}
 	}
@@ -506,8 +545,12 @@ func (s *Saved) commit(fence uint64, keys []access.Key, change func(routeSet) (r
 
 // holds reports whether the binding is saved, and otherwise whether there is room for it.
 func (s routeSet) holds(binding Binding) (bool, error) {
-	if slices.Contains(s.bindings, binding) {
+	if slices.ContainsFunc(s.bindings, binding.same) {
 		return true, nil
+	}
+	// One with other values takes the place of the one that is there.
+	if slices.ContainsFunc(s.bindings, binding.sameRoute) {
+		return false, nil
 	}
 	if len(s.bindings) >= MaxBindings || boundTo(s.bindings, binding.Subject) >= MaxBindingsPerConnection {
 		return false, NewError(ClassTooLarge)
@@ -527,7 +570,11 @@ func (s *Saved) add(fence uint64, binding Binding, still func() error) error {
 			return set, false, err
 		}
 		next := set.clone()
-		next.bindings = append(next.bindings, binding)
+		if at := slices.IndexFunc(next.bindings, binding.sameRoute); at >= 0 {
+			next.bindings[at] = binding
+		} else {
+			next.bindings = append(next.bindings, binding)
+		}
 		return next, true, nil
 	})
 }
@@ -539,7 +586,7 @@ func (s *Saved) remove(binding Binding) (bool, error) {
 	if s.damaged {
 		return false, NewError(ClassFailed)
 	}
-	at := slices.Index(s.set.bindings, binding)
+	at := slices.IndexFunc(s.set.bindings, binding.sameRoute)
 	if at < 0 {
 		return false, nil
 	}
@@ -654,6 +701,10 @@ func (h *Hub) AddBinding(ctx context.Context, caller invocation.Principal, call 
 
 func (h *Hub) addBinding(ctx context.Context, caller invocation.Principal, call BindCall) error {
 	binding := call.Binding
+	// The hub's own copy, in the one order in which values are kept, shown and compared.
+	binding.Values = slices.Clone(binding.Values)
+	slices.SortFunc(binding.Values, func(a, b BindingValue) int { return strings.Compare(a.Name, b.Name) })
+	call.Binding = binding
 	// Taken before the caller is admitted: what is erased from here on is not saved.
 	var fence uint64
 	if h.saved != nil {
@@ -722,7 +773,7 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 	if err != nil {
 		return target, question, err
 	}
-	question.Binding = &BindingQuestion{About: about, Told: told}
+	question.Binding = &BindingQuestion{About: about, Told: told, Values: slices.Clone(binding.Values)}
 	provider, found := h.providers.Provider(binding.Provider.Plugin)
 	if !found || provider == nil {
 		return target, question, NewError(ClassUnavailable)

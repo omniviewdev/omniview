@@ -349,14 +349,15 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 	var first [1]candidate
 	options := first[:0]
 	var failure Class
-	for _, key := range r.routes[owner].sources {
+	route := r.routes[owner]
+	for _, key := range route.sources {
 		d := r.catalogs[key]
 		if key == owner {
 			failure = d.failure
 		}
 		for _, desc := range d.bySignal[signal] {
-			if desc.Applies.Covers(subject.Subject) {
-				options = append(options, candidate{provider: d, desc: desc, failed: d.failure, foreign: false})
+			if desc.Applies.Covers(subject.Subject) && route.serves(key, desc.Source.DatasourceUID) {
+				options = append(options, candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil})
 			}
 		}
 	}

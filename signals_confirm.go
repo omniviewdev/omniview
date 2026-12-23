@@ -229,13 +229,19 @@ func writeBinding(out *questionLines, q *hubsignals.ConfigQuestion) {
 	}
 	side("Receives the names", q.Binding.Told)
 	if q.DatasourceID == "" {
-		out.addf("  Datasource: none named")
+		out.addf("  Datasource: every datasource of that connection")
 	} else {
 		out.addf("  Datasource: %s", quoted(q.Datasource))
 		out.addf("  its id %s", quoted(q.DatasourceID))
+		out.addf("  Only this datasource is asked about this connection's resources.")
 	}
-	out.addf("  The plugin is told whichever datasource it reads.")
 	side("Whose names", q.Binding.About)
+	if len(q.Binding.Values) != 0 {
+		out.addf("Values that its queries are sent with:")
+		for _, value := range q.Binding.Values {
+			out.addf("  %s: %s", quoted(value.Name), quoted(value.Value))
+		}
+	}
 }
 
 // writeRemoval says which datasource is removed, and nothing that could keep it from being asked: a removal sends nothing.

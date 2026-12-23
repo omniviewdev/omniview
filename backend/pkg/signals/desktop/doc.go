@@ -265,6 +265,8 @@
 //
 //	ListBindings, ListPreferences    none
 //	AddBinding, RemoveBinding        "provider": {"pluginId": "…", "connection": "…"}, "datasource": "" or an id of the provider's list
+//	AddBinding                       "values": [{"name": "…", "value": "…"}], at most 16, for the inputs of the recipes that the
+//	                                 provider evaluates. Other values of a saved binding ask the person again and take their place.
 //	SetPreference                    "signal": "…", "source": {"pluginId": "…", "connection": "…"} or null to remove the choice, "datasource": "…"
 //
 // AddBinding alone asks the person. A window needs its rules' permission for every connection that it names, except that RemoveBinding needs the "about" connection's

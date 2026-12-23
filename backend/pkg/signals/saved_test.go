@@ -30,6 +30,9 @@ func told() access.Key { return access.Key{Plugin: beta, Connection: "b1"} }
 
 func bound() hub.Binding { return hub.Binding{Subject: about(), Provider: told(), Datasource: "ds-1"} }
 
+// wide is a binding of every datasource of the provider, which the claims of a fake that names none are of.
+func wide() hub.Binding { return hub.Binding{Subject: about(), Provider: told(), Datasource: ""} }
+
 // documents is the store of a test: what was saved, and how often.
 type documents struct {
 	mu     sync.Mutex
@@ -281,7 +284,7 @@ func TestABoundProviderIsAskedAndAnUnboundOneNever(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, r.other.Calls(), "an unbound provider is told nothing")
 
-		require.NoError(t, r.bind(t, bound()))
+		require.NoError(t, r.bind(t, wide()))
 		assert.Equal(t, []string{hubtest.Alpha, beta}, r.catalogued(t))
 		_, err = r.hub.Query(t.Context(), window(), ofThing("memory"))
 		require.NoError(t, err)
@@ -376,7 +379,7 @@ func preferred() hub.Preference {
 func TestAPreferenceForAnAbsentSourceFallsBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRouted(t, newDocuments())
-		require.NoError(t, r.bind(t, bound()))
+		require.NoError(t, r.bind(t, wide()))
 		assert.Equal(t, hubtest.Alpha, r.selected(t, "cpu"))
 		require.NoError(t, r.hub.SetPreference(t.Context(), window(), preferred()))
 		assert.Equal(t, beta, r.selected(t, "cpu"))
@@ -386,7 +389,7 @@ func TestAPreferenceForAnAbsentSourceFallsBack(t *testing.T) {
 		require.NoError(t, r.hub.SetPreference(t.Context(), window(), absent))
 		assert.Equal(t, hubtest.Alpha, r.selected(t, "cpu"))
 		require.NoError(t, r.hub.SetPreference(t.Context(), window(), preferred()))
-		require.NoError(t, r.hub.RemoveBinding(t.Context(), window(), bound()))
+		require.NoError(t, r.hub.RemoveBinding(t.Context(), window(), wide()))
 		assert.Equal(t, hubtest.Alpha, r.selected(t, "cpu"))
 		require.Len(t, r.person.got, 1, "a preference adds no reach and is not asked")
 
@@ -560,10 +563,10 @@ func TestSavedRoutesSurviveARestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newDocuments()
 		first := newRouted(t, store)
-		require.NoError(t, first.bind(t, bound()))
+		require.NoError(t, first.bind(t, wide()))
 		require.NoError(t, first.hub.SetPreference(t.Context(), window(), preferred()))
 		second := newRouted(t, store)
-		assert.Equal(t, []hub.Binding{bound()}, second.saved.Bindings(about()))
+		assert.Equal(t, []hub.Binding{wide()}, second.saved.Bindings(about()))
 		assert.Equal(t, beta, second.selected(t, "cpu"))
 		assert.Empty(t, second.person.got)
 	})

@@ -114,7 +114,7 @@ func TestAWindowSavesListsAndRemovesRoutes(t *testing.T) {
 	require.Len(t, w.person.asked, 1, "only the binding is asked")
 	assert.Equal(t, "The beta", w.person.asked[0].Binding.Told.PluginName)
 	assert.Equal(t, "the a", w.person.asked[0].Binding.About.ConnectionName)
-	assert.JSONEq(t, `{"bindings":[{"provider":{"pluginId":"beta","connection":"b"},"datasource":"ds-1"}]}`, listed(ctx, t, w, "ListBindings"))
+	assert.JSONEq(t, `{"bindings":[{"provider":{"pluginId":"beta","connection":"b"},"datasource":"ds-1","values":[]}]}`, listed(ctx, t, w, "ListBindings"))
 	assert.JSONEq(t, `{"preferences":[{"signal":"cpu","source":{"pluginId":"beta","connection":"b"},"datasource":""}]}`, listed(ctx, t, w, "ListPreferences"))
 
 	again := newRoutesWindow(t, documents)
@@ -126,6 +126,33 @@ func TestAWindowSavesListsAndRemovesRoutes(t *testing.T) {
 	require.NoError(t, w.service.SetPreference(ctx, `{`+aboutAlpha+`,"signal":"cpu","source":null}`))
 	assert.JSONEq(t, `{"bindings":[]}`, listed(ctx, t, w, "ListBindings"))
 	assert.JSONEq(t, `{"preferences":[]}`, listed(ctx, t, w, "ListPreferences"))
+}
+
+func TestAWindowGivesAndListsTheValuesOfABinding(t *testing.T) {
+	w := newRoutesWindow(t, settingsDocuments{})
+	ctx, _ := w.windows.window(t)
+	add := func(values string) error {
+		return w.service.AddBinding(ctx, `{`+aboutAlpha+`,`+toldBeta+`,"datasource":"ds-1","values":`+values+`}`)
+	}
+
+	require.NoError(t, add(`[{"name":"cluster","value":"east"}]`))
+
+	require.Len(t, w.person.asked, 1)
+	assert.Equal(t, []hub.BindingValue{{Name: "cluster", Value: "east"}}, w.person.asked[0].Binding.Values)
+	assert.JSONEq(t,
+		`{"bindings":[{"provider":{"pluginId":"beta","connection":"b"},"datasource":"ds-1","values":[{"name":"cluster","value":"east"}]}]}`,
+		listed(ctx, t, w, "ListBindings"))
+	for values, code := range map[string]string{
+		`[{"name":"cluster","value":"` + strings.Repeat("v", hub.MaxBindingValueBytes+1) + `"}]`:              "RESOURCE_LIMIT",
+		`[` + strings.Repeat(`{"name":"a","value":"b"},`, hub.MaxBindingValues) + `{"name":"z","value":"b"}]`: "INVALID_REQUEST",
+		`[{"name":"a","Value":"b"}]`: "INVALID_REQUEST",
+	} {
+		err := add(values)
+		require.Error(t, err)
+		got, detail := problem(t, err)
+		assert.Equal(t, code, got, detail)
+	}
+	require.Len(t, w.person.asked, 1)
 }
 
 func TestOnlyAnAuthenticatedWindowReachesRoutes(t *testing.T) {
