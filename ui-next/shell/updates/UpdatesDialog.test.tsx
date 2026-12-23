@@ -4,12 +4,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../palette/testing';
 import { createUpdates } from './store';
 import { available, fakeHost, gadgetUpdate, wireStatus, type FakeHost } from './testing';
+import type { PluginUpdate } from './types';
 import { UpdatesDialog } from './UpdatesDialog';
 
 beforeAll(installDialog);
 afterEach(cleanup);
 
-const onReview = vi.fn<(id: string) => void>();
+const onReview = vi.fn<(update: PluginUpdate) => void>();
 
 async function mount(host: FakeHost) {
   const updates = createUpdates(host.client);
@@ -214,6 +215,17 @@ describe('the Software update dialog', () => {
     expect(section).toHaveTextContent('Updated automatically');
     expect(section).toHaveTextContent('The signature did not match.');
     await user.click(within(section).getByRole('button', { name: /Review update/ }));
-    expect(onReview).toHaveBeenCalledExactlyOnceWith('gadget');
+    expect(onReview).toHaveBeenCalledExactlyOnceWith(gadgetUpdate);
+  });
+
+  it('says what stands in the way of a release, with nothing to press', async () => {
+    const host = fakeHost();
+    host.held.plugins.blocked = [{ pluginID: 'cog', name: 'Cog', version: '2.0.0', message: '2.0.0 has no build for this computer.' }];
+    const { updates } = await mount(host);
+    await updates.check();
+    const section = await screen.findByRole('region', { name: 'Plugins' });
+    expect(section).toHaveTextContent('Cog: 2.0.0 has no build for this computer.');
+    expect(within(section).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
 });

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore, type Component
 import { copyToClipboard } from '../panel/logs/clipboard';
 import { packageSize } from '../plugins-page/ReleasePanels';
 import { BUSY_STATES, type Updates, type UpdatesSnapshot } from './store';
-import type { PluginUpdates, UpdateStatus } from './types';
+import type { PluginUpdate, PluginUpdates, UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
 import { bytesOf, channelName, checkedLine, percentOf, publishedDay, stateSentence } from './words';
 
@@ -211,9 +211,9 @@ function AppUpdate({ updates, snapshot, disabled }: { readonly updates: Updates;
   );
 }
 
-function Plugins({ plugins, onReview }: { readonly plugins: PluginUpdates; readonly onReview: (pluginID: string) => void }) {
-  const { available, applied, failed } = plugins;
-  if (available.length + applied.length + failed.length === 0) {
+function Plugins({ plugins, onReview }: { readonly plugins: PluginUpdates; readonly onReview: (update: PluginUpdate) => void }) {
+  const { available, applied, failed, blocked } = plugins;
+  if (available.length + applied.length + failed.length + blocked.length === 0) {
     return null;
   }
 
@@ -226,7 +226,7 @@ function Plugins({ plugins, onReview }: { readonly plugins: PluginUpdates; reado
             <li key={item.pluginID}>
               <Text>{`${item.name}  ${item.installedVersion} → ${item.version}`}</Text>
               <Button size="row" description={item.name} onClick={() => {
-                onReview(item.pluginID);
+                onReview(item);
               }}>Review update</Button>
             </li>
           ))}
@@ -241,11 +241,17 @@ function Plugins({ plugins, onReview }: { readonly plugins: PluginUpdates; reado
         </>
       )}
       {failed.map((item) => <Notice key={item.pluginID} tone="error" title={`${item.name} was not updated.`}>{item.message}</Notice>)}
+      {blocked.length === 0 ? null : (
+        <ul className={styles.rows}>
+          {/* A plugin can have two: a release it cannot install, and a withdrawn installed version. */}
+          {blocked.map((item) => <li key={`${item.pluginID}:${item.message}`}><Text tone="muted">{`${item.name}: ${item.message}`}</Text></li>)}
+        </ul>
+      )}
     </section>
   );
 }
 
-export function UpdatesDialog({ updates, onReview }: { readonly updates: Updates; readonly onReview: (pluginID: string) => void }) {
+export function UpdatesDialog({ updates, onReview }: { readonly updates: Updates; readonly onReview: (update: PluginUpdate) => void }) {
   const snapshot = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
   const { restart, plugins } = snapshot;
   const restarting = restart.phase === 'restarting';

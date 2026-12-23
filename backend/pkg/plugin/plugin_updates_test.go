@@ -23,7 +23,7 @@ import (
 // updatesRegistry serves the version list of each plugin; a missing plugin fails.
 func updatesRegistry(t *testing.T, plugins map[string][]regclient.PluginVersion) *httptest.Server {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/v1/plugins/"), "/versions")
 		versions, known := plugins[id]
 		if !ok || !known {
@@ -108,7 +108,7 @@ func TestListPluginUpdatesReportsSyncResults(t *testing.T) {
 	data, checksum, signature, key := signedArtifact(t, extensionPackage(t, "good", ""))
 	var offline atomic.Bool
 	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		reply := func(body any) {
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
 		}
@@ -157,7 +157,7 @@ func TestListPluginUpdatesReportsSyncResults(t *testing.T) {
 	require.Equal(t, []PluginAutoUpdate{{PluginID: "good", Name: "good", FromVersion: "1.0.0", Version: next}}, updates.Applied)
 	require.Len(t, updates.Failed, 1, "only the install failure outlives the sync")
 	require.Equal(t, "broken", updates.Failed[0].PluginID)
-	require.Equal(t, []PluginUpdate{{PluginID: "broken", Name: "broken", InstalledVersion: "1.0.0", Version: next}}, updates.Available)
+	require.Equal(t, []PluginUpdate{{PluginID: "broken", Name: "broken", InstalledVersion: "1.0.0", Version: next, Channel: "feature-abc"}}, updates.Available)
 
 	pm.forgetPluginSyncFailure("broken")
 	require.Empty(t, pm.ListPluginUpdates(t.Context()).Failed)

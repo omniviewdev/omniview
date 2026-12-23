@@ -9,15 +9,17 @@ export function wireStatus(over: Readonly<Record<string, unknown>> = {}): Record
 
 export const available = (over: Readonly<Record<string, unknown>> = {}) => wireStatus({ state: 'available', availableVersion: '1.1.0', ...over });
 
-export const gadgetUpdate = { pluginID: 'gadget', name: 'Gadget', installedVersion: '1.0.0', version: '1.2.0' };
+export const gadgetUpdate = { pluginID: 'gadget', name: 'Gadget', installedVersion: '1.0.0', version: '1.2.0', channel: 'stable' };
 
 export type FakeHost = ReturnType<typeof fakeHost>;
 
 export function fakeHost(initial: Record<string, unknown> = wireStatus()) {
   const listeners = new Map<string, Set<(data: unknown) => void>>();
+  // As the wire gives it: a list may be left out.
+  const plugins: { available?: unknown[]; applied?: unknown[]; failed?: unknown[]; blocked?: unknown[] } = {};
   const held = {
     status: initial,
-    plugins: { available: [] as unknown[], applied: [] as unknown[], failed: [] as unknown[] },
+    plugins,
     work: [] as unknown[],
   };
   const client = {

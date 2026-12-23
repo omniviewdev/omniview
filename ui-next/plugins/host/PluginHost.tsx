@@ -80,6 +80,7 @@ import { UpdatesContext } from '../../shell/updates/context';
 import { createUpdates, type Updates } from '../../shell/updates/store';
 import type { UpdateClient } from '../../shell/updates/types';
 import { UpdatesHost } from '../../shell/updates/UpdatesHost';
+import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { credentialsPage } from '../../shell/credentials-page';
@@ -3033,8 +3034,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
   const updatesShell = useMemo(() => (updates === undefined ? undefined : { updates, leave: host.settings.close }), [updates, host]);
   // An update is reviewed where every release change is confirmed: the Plugins page.
-  const reviewPlugin = useCallback((id: string) => {
-    userTabs.open({ route: { ...PLUGINS_ROUTE, params: { plugin: id } } }, { how: 'smart', source: 'notification' });
+  const reviewPlugin = useCallback(({ pluginID, version, channel }: PluginUpdate) => {
+    userTabs.open({ route: { ...PLUGINS_ROUTE, params: { plugin: pluginID, version, channel } } }, { how: 'smart', source: 'notification' });
   }, [userTabs]);
   return (
     <UpdatesContext value={updatesShell}>

@@ -1,7 +1,7 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
-import { channelOf, isPortableTheme, registryInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
+import { availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
 import styles from './Detail.module.css';
@@ -10,7 +10,7 @@ import { ExtensionsCard } from './ExtensionsCard';
 import { Development, type DevelopmentClient } from './Development';
 import { Header, RegistryHeader } from './Header';
 import { useRow } from './hooks';
-import { useRecommendation, useReleaseHistory } from './registry';
+import { useOfferedRelease, useRecommendation, useReleaseHistory, type OfferedRelease } from './registry';
 import { ChannelVersions, Changelog, InstalledReadme, MoreReleases, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
 import { StatusLane } from './StatusLane';
 import { ThemeRegistryGallery } from './ThemeRegistryGallery';
@@ -42,6 +42,8 @@ export type DetailProps = {
   /** The person asked to uninstall (or unlink) the plugin: the page confirms, and then calls the model. */
   readonly onUninstall: (id: string) => void;
   readonly published?: Published | undefined;
+  /** An update to offer even when the page's own releases do not lead to it. */
+  readonly offered?: OfferedRelease | undefined;
   readonly themePreview?: ((release: Release) => ReactNode) | undefined;
   readonly working?: string | undefined;
   readonly releaseBusy?: boolean | undefined;
@@ -56,7 +58,7 @@ export type DetailProps = {
 
 type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | undefined };
 
-function DetailPane({ id, source, row, model, onUninstall, published, themePreview, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
+function DetailPane({ id, source, row, model, onUninstall, published, offered, themePreview, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
   const [choosing, setChoosing] = useState(false);
@@ -81,11 +83,12 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
   const sections = useMemo(() => reviewCount > 0 ? SECTIONS.map((section) => section.id === 'reviews' ? { ...section, count: reviewCount } : section) : SECTIONS, [reviewCount]);
   const installedChannel = installedPackage?.releaseChannel ?? '';
   const canLookUp = published !== undefined && installedPackage !== undefined;
-  const canReadRegistry = browse ? entry !== undefined : canLookUp && (entry !== undefined || lookup || installedChannel !== '');
+  const canReadRegistry = browse ? entry !== undefined : canLookUp && (entry !== undefined || lookup || installedChannel !== '' || offered !== undefined);
   const registry = canReadRegistry ? published?.client : undefined;
   const recommendation = useRecommendation(registry, id, installedChannel);
   const readingHistory = choosing || tab === 'versions' || tab === 'changelog';
   const history = useReleaseHistory(readingHistory ? registry : undefined, id, installedChannel);
+  const offeredRead = useOfferedRelease(registry, id, offered);
   const plugin = browse ? entry : local;
   if (plugin === undefined) {
     return null;
@@ -93,7 +96,10 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
 
   const versionList = history.data?.versions ?? NO_RELEASES;
   const recommended = recommendedRelease(recommendation.data);
-  const update = recommended !== undefined && installedPackage !== undefined && releaseVerb(installedPackage, recommended) === 'Update' ? recommended : undefined;
+  const updates = (release: Release | null | undefined): release is Release =>
+    release !== null && release !== undefined && installedPackage !== undefined && releaseVerb(installedPackage, release) === 'Update';
+  const reviewed = offeredRead.data;
+  const update = updates(recommended) ? recommended : updates(reviewed) && availableRelease(reviewed) ? reviewed : undefined;
   const currentRelease = browse ? (recommended ?? recommendation.data?.versions[0]) : undefined;
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
   const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row, registrySource);

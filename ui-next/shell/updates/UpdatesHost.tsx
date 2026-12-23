@@ -4,6 +4,7 @@ import { useHostBarItem, type HostBarSpec } from '../../plugins/host/placements/
 import { watchUpdateNotices } from './notices';
 import type { Updates } from './store';
 import { UpdatesDialog } from './UpdatesDialog';
+import type { PluginUpdate } from './types';
 import { percentOf } from './words';
 
 /** The status bar's item: absent unless there is an app update to tell of. */
@@ -32,7 +33,7 @@ export type UpdatesHostProps = {
   /** Whether this window owns the dialog and the notices. Stable for the life of the window. */
   readonly isMain: () => Promise<boolean> | boolean;
   readonly notices: NoticesStore;
-  readonly onReview: (pluginID: string) => void;
+  readonly onReview: (update: PluginUpdate) => void;
 };
 
 /** How long after a failed answer the window is asked again who it is. */
@@ -70,9 +71,9 @@ export function UpdatesHost({ updates, isMain, notices, onReview }: UpdatesHostP
     };
   }, [updates, isMain, notices]);
   const { open } = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
-  return open ? <UpdatesDialog updates={updates} onReview={(id) => {
+  return open ? <UpdatesDialog updates={updates} onReview={(update) => {
     updates.close();
     // One task later the dialog is gone and the focus is back where it was: opened now, the page would be under the modal.
-    setTimeout(onReview, 0, id);
+    setTimeout(onReview, 0, update);
   }} /> : null;
 }

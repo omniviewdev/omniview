@@ -44,7 +44,7 @@ describe('the updates of the window', () => {
     await user.click(await within(dialog).findByRole('button', { name: /Review update/ }));
 
     await waitFor(() => {
-      expect(routes).toContainEqual(expect.objectContaining({ plugin: 'host', contribution: 'plugins', params: { plugin: 'gadget' } }));
+      expect(routes).toContainEqual(expect.objectContaining({ plugin: 'host', contribution: 'plugins', params: { plugin: 'gadget', version: '1.2.0', channel: 'stable' } }));
     });
     expect(screen.queryByRole('dialog', { name: 'Software update' })).toBeNull();
   });

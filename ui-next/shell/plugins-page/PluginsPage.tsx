@@ -19,6 +19,7 @@ import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPick, LocalPluginPreview } from './core/types';
 import { ConfirmUninstall } from './ConfirmUninstall';
 import { Detail, type ReleaseFailure } from './Detail';
+import type { OfferedRelease } from './registry';
 import type { DevelopmentClient } from './Development';
 import { reportFailure } from './failureReport';
 import { useList, useRow } from './hooks';
@@ -191,14 +192,20 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const [unfilteredSource, setSource] = useState<Source>('installed');
   const source = themesOnly ? 'registry' : unfilteredSource;
   // A route may name an installed plugin (a review of its update): it is chosen in Installed, on its Overview, once the list is read. An id the list does not hold leaves the choice as it was.
-  const named = route?.kind === undefined ? route?.params.plugin : undefined;
+  const params = route?.kind === undefined ? route?.params : undefined;
+  const named = params?.plugin;
   const wanted = typeof named === 'string' ? named : undefined;
   const found = wanted !== undefined && status !== 'loading' && model.row(wanted) !== undefined ? wanted : undefined;
   // Each time a route names a plugin, its pane is made again (the count is its key), which puts it on its Overview.
   const [revealed, setRevealed] = useState<{ readonly id: string | undefined; readonly count: number }>({ id: undefined, count: 0 });
+  // The release a review asked for. It outlives the route, which is used up.
+  const [offered, setOffered] = useState<(OfferedRelease & { readonly id: string }) | undefined>(undefined);
   if (found !== revealed.id) {
     setRevealed({ id: found, count: revealed.count + (found === undefined ? 0 : 1) });
     if (found !== undefined) {
+      const version = params?.version;
+      const channel = params?.channel;
+      setOffered(typeof version === 'string' && typeof channel === 'string' ? { id: found, version, channel: channel || 'stable' } : undefined);
       setSource('installed');
     }
   }
@@ -410,6 +417,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         model={model}
         id={id}
         source={source}
+        offered={source === 'installed' && offered?.id === id ? offered : undefined}
         development={deps.development}
         events={deps.events}
         readInstalledReadme={deps.readInstalledReadme}
