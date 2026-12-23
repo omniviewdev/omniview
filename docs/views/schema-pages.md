@@ -16,9 +16,11 @@ The host can draw a list and a page for any type in your catalog, with no screen
 | --- | --- |
 | Values on the page of one object | a query dimension with `SelectsID`, point reads, and a history that is not `sensitive` |
 | Columns, age, status and conditions | the members of `Presentation` below, and a schema the host can read |
-| Editing | a `mutationUpdate` capability |
-| A preview by your server | `DryRun` on the capability |
-| Sending only the changed fields | `Patch` on the capability |
+| Editing | all of those under "Editing" below |
+| A preview by your server | `DryRun` on the capability, the `mutationDryRun` feature and a provider that implements `DryRunMutator` |
+| Sending changed fields instead of the whole object | `Patch` on the capability, the `mutationPatch` feature and a provider that implements `PatchMutator` |
+
+The SDK refuses a catalog that declares `DryRun` or `Patch` without both the feature and the method.
 
 ## The block
 
@@ -38,6 +40,8 @@ Columns can change while a list is open: the host adds them when it learns of th
 ### Paths
 
 A path is 1 to 16 plain keys, from the root of the record's body. Each key is literal: `a.b` is one key with a dot in it. A key may not hold `*`, `?`, `[` or `]`, be only digits, or be `__proto__`, `constructor` or `prototype`.
+
+A list asks for less than the SDK allows. A path whose encoded pointer is over 512 bytes, or that does not fit in the 15 KiB a list's pointers may take together, is not read, and its cells show dashes.
 
 ### Status from a condition
 
@@ -73,22 +77,23 @@ A host that does not announce `typePresentation` is sent no block. `StatusCondit
 
 The whole catalog travels in one frame: at most 32 MiB, 262,144 messages and 1,048,576 fields. A catalog over a bound is refused whole. The SDK does not shorten it for you. A plugin with many types must leave blocks out itself.
 
-The Kubernetes plugin fills the space in this order, and stops at the first type that does not fit:
+The Kubernetes plugin fills the space in three passes. Each pass stops at the first type that does not fit.
 
 1. The read-only paths of every type that can be edited.
 2. The grouping word of every custom resource that can be listed.
-3. The whole block of each type: built-in types first, then custom resources by name.
+3. The whole block of each type: built-in types first, then custom resources by name. This pass runs only if the first two fitted every type.
 
-So the columns and status of the last custom resources are left out first. In the same plugin, a type with no room for its read-only paths is offered no update.
+So when the third pass runs out of room, the last custom resources lose their columns and status first. In the same plugin, a type with no room for its read-only paths is offered no update.
 
 ## What the host will not draw
 
 The host judges every member that names a value (columns, `CreatedField`, `StatusField`, `StatusConditions`, `ConditionsField`) against the schema of the type:
 
-- The path must be declared by the schema and end at a single value. A conditions path must be a list of objects.
-- A field marked secret (`writeOnly`, `x-sensitive`, or a `password`, `binary` or `byte` format) is dropped.
-- A type with a `sensitive` history gets none.
 - With no schema, none of them is drawn.
+- A type with a `sensitive` history gets none.
+- **One secret mark anywhere in the schema takes away all of them**, for every field of the type: `writeOnly`, `x-sensitive`, or a `password`, `binary` or `byte` format. So does a schema construct the host does not model, such as `if`, `not`, `contains`, `propertyNames`, `unevaluatedProperties` or `$dynamicRef`.
+- A path that looks like a secret's by its names, or that names the payload at the root of the body, is refused on its own.
+- Otherwise the path must be declared by the schema and end at a single value. A conditions path must be a list of objects.
 
 `ReadOnlyPaths`, `StatusRoles`, `Group` and `List` are used as sent.
 
@@ -98,11 +103,21 @@ No list waits for a schema. Opening a list may start one schema read beside it, 
 
 The host's page offers Edit, as a form or as YAML. Review shows the change list. Continue asks the person in the consent window, and the write is `omniview/resource.apply.v1`.
 
+A `mutationUpdate` capability is not enough. All of these must hold:
+
+- Your provider implements `Getter`, for the point read, and `Mutator`.
+- The type is read by ID and its history is not `sensitive`.
+- The type has a default representation (or only one), and the record was read in it, complete.
+- The record has a source revision and an incarnation.
+- The host can list where the write-only values of the type are. An object that holds one also needs `Patch`.
+
+Where one does not hold, the page offers no Edit and says why.
+
 - A field your schema marks `readOnly` is refused by the page. A path in `ReadOnlyPaths` is refused by the page and by the host.
 - Without `DryRun`, the review says the server has not checked the change.
-- Without `Patch`, the host sends the whole object.
+- Without `Patch`, the host sends the whole object. With it, the host sends the changed fields, but an edit that a patch cannot carry is still sent as the whole object.
 
-Your own editor page can use the same write: `runAction` with `omniview/resource.apply.v1` and `{"object": …, "expectedRevision": …}`.
+Your own editor page can use the same write: `runAction` with `omniview/resource.apply.v1` and `{"object": …, "expectedRevision": …}`. It runs only for the resource the page on screen shows, in the page's connection, with the incarnation the page read. A browser document and the stable build cannot apply. See [the conditions](MIGRATING.md#a-page-can-apply-an-edit-to-the-record-it-shows).
 
 ## Write-only values
 

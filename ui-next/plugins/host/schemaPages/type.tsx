@@ -62,9 +62,9 @@ export function useSchemaType(plugin: string, connection: string | undefined, na
 function useOpenedConnection(plugin: string, connection: string | undefined) {
   const readiness = useConnectionReadiness({ pluginID: plugin, connectionID: connection ?? '', enabled: connection !== undefined });
   const { phase, connect } = readiness;
-  // The connection this showing of the page has its answer for: it was found started, or the start it asked for is done.
+  // The connection this showing of the page has its answer for: it was found started or refused, or the start it asked for is done.
   const [answered, setAnswered] = useState<string>();
-  if (connection !== undefined && phase === 'connected' && answered !== connection) {
+  if (connection !== undefined && (phase === 'connected' || phase === 'unauthorized' || phase === 'forbidden' || phase === 'not-found') && answered !== connection) {
     setAnswered(connection);
   }
 

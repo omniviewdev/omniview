@@ -1444,6 +1444,10 @@ describe('a schema page of a connection that is not started', () => {
     await settled();
 
     expect(starts()).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(starts()).toBe(1);
+    }, LONG);
   });
 
   it('is not started again when it stops while the page is up', async () => {

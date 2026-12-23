@@ -188,8 +188,8 @@ The V5 rows of section 12.3 of the plan, and the two V5 adds. None has a figure 
 | Schema list of 1,000 objects, first paint, schema cached, p95 | 150 ms | **Not recorded** | No leaf or probe of the page. |
 | Schema detail page, first paint, schema not cached, p95 | 600 ms | **Not recorded** | No leaf or probe of the page. |
 | `resourcecatalog.Navigate` per tier, p95, with annotations, before and after | 5 ms | **Not recorded** | `BenchmarkNavigatePodSpec` times one tier and gives a mean, not a p95. |
-| `ObjectTree` with 10,000 nodes: scrolling, and expand | 60 fps; under 16 ms | **Not recorded** | A browser probe, `packages/kit/probes/tree-probe.mjs`. |
-| `SchemaForm` with 500 fields, first render | 50 ms | **Not recorded** | A browser probe, `packages/kit/probes/form-probe.mjs`. |
+| `ObjectTree` with 10,000 nodes: scrolling, and expand | 60 fps; under 16 ms | **Not recorded** | No probe of `ObjectTree` exists. |
+| `SchemaForm` with 500 fields, first render | 50 ms | **Not recorded** | No probe of `SchemaForm` exists. |
 | Dry-run review, without the plugin's own call: time to draw the diff | 100 ms | **Not recorded** | `BenchmarkApplyLocalDiff` times the host's diff, not the drawing. |
 | Apply, added cost over a plain update for a 50 KiB object: time, bytes, allocations | none set | **Not recorded** | `BenchmarkApplyLocalDiff` times the diff alone. |
 | Memory the Kubernetes plugin keeps for its wider watch of 500 definitions | none set | **Not recorded** | No leaf in the host; the plugin owns the watch. |

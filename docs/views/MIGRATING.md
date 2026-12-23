@@ -27,7 +27,7 @@ Why: the host needs to know which types a plugin already draws a page for (decis
 
 ## Apply uses a plugin's dry run and field patch
 
-Nothing was removed. For a plugin that declares neither, `omniview/resource.apply.v1` sends the same whole-object update as before, and its preview now says "This plugin cannot preview a write." before "The server has not checked this change.". For a plugin that declares a patch, the host sends the fields that differ with what was read at each, never the whole object; the input of the action does not change. For one that declares a dry run, the preview and the question also list where the server would store something other than the edit, and a refused dry run ends a run before the question.
+Nothing was removed. For a plugin that declares neither, `omniview/resource.apply.v1` sends the same whole-object update as before, and its preview now says "This plugin cannot preview a write." before "The server has not checked this change.". For a plugin that declares a patch, the host sends the fields that differ with what was read at each; an edit that a patch cannot carry is still sent as the whole object, and the question says so. The input of the action does not change. For one that declares a dry run, the preview and the question also list where the server would store something other than the edit, and a refused dry run ends a run before the question.
 
 For every plugin: the question lists every change, where it listed the first 16 and counted the rest; an apply with more than 256 changes, or one at a path that cannot be shown, is now refused; and an edit of a `readOnlyPaths` place is refused. See [the apply entry](../actions/README.md).
 
@@ -471,7 +471,7 @@ Changed:
 
 - The sidebar's Custom resources group lists the catalog types grouped as custom resources and opens the host's list of each.
 - A link to a custom resource opens the host's page of the object.
-- A tab saved on the old page opens the Overview. These opens are no longer added to the plugin's Recent list.
+- A tab saved on the old page opens the plugin's Overview, which still records the connection in Recent. A schema page opened directly does not record it.
 
 See [the guide to schema pages](schema-pages.md) for what a type declares.
 
