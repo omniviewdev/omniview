@@ -170,8 +170,8 @@ type LinkedEvidence struct {
 
 // LinkedResource is one resource that a key links to the target. Every string but the direction is a plugin's: it is drawn as data and never as the host's words.
 type LinkedResource struct {
-	// Direction is "from", "to" or "same", seen from the target.
-	Direction    string `json:"direction"`
+	// Direction is "from", "to" or "same", seen from the target. A hidden resource has none: the graph gives no direction of a link to what it does not show.
+	Direction    string `json:"direction,omitempty"`
 	Relationship string `json:"relationship"`
 	Plugin       string `json:"plugin"`
 	Type         string `json:"type"`
@@ -187,7 +187,7 @@ func LinksNotChecked() LinkedEvidence {
 }
 
 // Consistent says whether the evidence can be true of one target. The consent window refuses a question that holds one that cannot, so the host must never send one: it has a reason and nothing else, or it lists, leaves out or did not read
-// something; it lists no more than the bound; each listed resource has its direction, relationship, plugin and type within their bounds; it has a name, or it is hidden and has no name and no connection.
+// something; it lists no more than the bound; each listed resource has its relationship, plugin and type within their bounds; and it has a direction and a name, or it is hidden and has no direction, name or connection.
 func (e LinkedEvidence) Consistent() bool {
 	if e.Reason != "" {
 		return e.Reason == LinksNotCheckedReason && len(e.Items) == 0 && e.Omitted == 0 && !e.Partial
@@ -197,9 +197,15 @@ func (e LinkedEvidence) Consistent() bool {
 	}
 	within := func(text string, limit int) bool { return text != "" && len(text) <= limit }
 	for _, one := range e.Items {
-		if (one.Direction != "from" && one.Direction != "to" && one.Direction != "same") ||
-			!within(one.Relationship, maxLinkedRelationship) || !within(one.Plugin, maxLinkedWord) || !within(one.Type, maxLinkedWord) ||
-			len(one.Connection) > maxLinkedWord || len(one.Name) > maxLinkedName || (one.Hidden && (one.Name != "" || one.Connection != "")) || (!one.Hidden && one.Name == "") {
+		if !within(one.Relationship, maxLinkedRelationship) || !within(one.Plugin, maxLinkedWord) || !within(one.Type, maxLinkedWord) ||
+			len(one.Connection) > maxLinkedWord || len(one.Name) > maxLinkedName {
+			return false
+		}
+		if one.Hidden {
+			if one.Direction != "" || one.Name != "" || one.Connection != "" {
+				return false
+			}
+		} else if (one.Direction != "from" && one.Direction != "to" && one.Direction != "same") || one.Name == "" {
 			return false
 		}
 	}

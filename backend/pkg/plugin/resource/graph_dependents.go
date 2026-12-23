@@ -107,8 +107,8 @@ func linkedOf(plugin string, answer *graphquery.Neighbourhood) *access.LinkedEvi
 		item := access.LinkedResource{Direction: direction, Relationship: edge.Type, Plugin: "", Type: "", Connection: "", Name: "", Hidden: false}
 		switch {
 		case node.Stub != nil:
-			// What a stub stands for is out of reach: nothing of the node but the stub is read.
-			item.Plugin, item.Type, item.Hidden = node.Stub.Plugin, node.Stub.Type, true
+			// What a stub stands for is out of reach: nothing of the node but the stub is read. The walk gives its edge no direction, so none is told.
+			item.Direction, item.Plugin, item.Type, item.Hidden = "", node.Stub.Plugin, node.Stub.Type, true
 		case node.Resource.Reference != nil:
 			item.Plugin, item.Type, item.Name = node.Resource.PluginID, node.Resource.Reference.Address.Type, node.Resource.Reference.Address.ID
 			item.Connection = node.Resource.Route.Connection
@@ -127,7 +127,8 @@ func linkedOf(plugin string, answer *graphquery.Neighbourhood) *access.LinkedEvi
 	if omitted > 0 {
 		items = items[:access.MaxLinkedEvidence]
 	}
-	partial := linksReadInPart(answer)
+	// The walk tells the hidden resources of one type and rule as one, so with one of them how many are linked is not known.
+	partial := linksReadInPart(answer) || slices.ContainsFunc(slices.Collect(maps.Values(found)), func(one access.LinkedResource) bool { return one.Hidden })
 	if len(items) == 0 && !partial {
 		return nil
 	}
@@ -141,12 +142,14 @@ func boolOf(value bool) int {
 	return 0
 }
 
-// linksReadInPart says whether a link could be missing from the answer: a bound cut it (the depth is not one: the question is of the first hop and no further), a connection was not read, or a type's keys are not all known.
+// linksReadInPart says whether a link could be missing from the answer: a bound cut it (the depth is not one: the question is of the first hop and no further), a connection or a population was not read, or a type's keys are not all known or not
+// current. A connection that is closed is left out of the walk with no word of it, and so of this.
 func linksReadInPart(answer *graphquery.Neighbourhood) bool {
-	if slices.ContainsFunc(answer.Truncation.Causes, func(cause graphquery.Cause) bool { return cause != graphquery.CauseDepth }) || len(answer.Coverage.Skipped) > 0 {
+	coverage := &answer.Coverage
+	if slices.ContainsFunc(answer.Truncation.Causes, func(cause graphquery.Cause) bool { return cause != graphquery.CauseDepth }) || coverage.Partial || len(coverage.Skipped) > 0 || coverage.IndexingTotal > 0 {
 		return true
 	}
-	return slices.ContainsFunc(answer.Coverage.Indexing, func(one graphquery.Indexing) bool { return one.State != graphquery.IndexIndexed || one.Dropped > 0 })
+	return slices.ContainsFunc(coverage.Indexing, func(one graphquery.Indexing) bool { return one.State != graphquery.IndexIndexed || one.Stale })
 }
 
 // dependentCountsOf is what a question carries of the hub's answer: the numbers by type, and nothing of the answer's page or of what the hub knows of the history. An answer that holds no

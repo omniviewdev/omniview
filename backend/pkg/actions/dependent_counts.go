@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -20,7 +21,7 @@ import (
 // says that the graph gave no count, and asks. The review of a deletion counts after its verified evidence is read, under what is left of its own deadline, and ends at whichever is sooner.
 const dependentsReadBound = 5 * time.Second
 
-// linkReadMargin is how far inside the bound of a question its link read is told to stop, so that a slow walk has answered that it read nothing before the question stops waiting, and never costs the count.
+// linkReadMargin is how far inside the bound of a question its link reads are told to stop, and the question stops waiting for them, so that they never cost a count.
 const linkReadMargin = 500 * time.Millisecond
 
 // A count that never returns keeps what it holds: a place of the pool that every read of the views shares (16 reads, 8 for a window). The caller stops waiting at its bound, so the places are
@@ -117,60 +118,98 @@ func (h *Hub) EvidenceEach(ctx context.Context, plugin string, targets []Depende
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.dependentsBound)
 	defer cancel()
-	for i := range targets {
-		if ctx.Err() != nil {
-			break
-		}
-		h.readTarget(ctx, plugin, targets[i], &evidence[i])
-	}
+	h.readTargets(ctx, plugin, targets, evidence)
 	return evidence
 }
 
-// readTarget asks the counter about one target, and what keys link to it beside it, and waits for them only as long as ctx lasts. Each runs on its own goroutine, which ends when the read returns, so that whatever it holds (a place of the graph's
-// read pool) is held until the work is over, and the caller is not held with it. The two share one place of the outstanding counts, given back when both have returned. evidence holds what a read that gave nothing is answered with, and keeps it
-// for such a read.
-func (h *Hub) readTarget(ctx context.Context, plugin string, target DependentTarget, evidence *TargetEvidence) {
+// readTargets asks the counter about each target in turn, and what keys link to each in turn beside it, and waits for them only as long as ctx lasts, and for the links only as long as their reads were given. The counts and the links run apart, so
+// that no link read costs a count. Each runs on its own goroutine, which ends when its reads return, so that whatever it holds (a place of the graph's read pool) is held until the work is over, and the caller is not held with it. The two share one
+// place of the outstanding counts, given back when both have ended. evidence holds what a read that gave nothing is answered with, and keeps it for such a read.
+func (h *Hub) readTargets(ctx context.Context, plugin string, targets []DependentTarget, evidence []TargetEvidence) {
 	request, _ := invocation.FromContext(ctx)
 	owner := request.Principal()
-	if !h.countSlots.take(owner) {
+	if len(targets) == 0 || !h.countSlots.take(owner) {
 		return
 	}
-	var reads sync.WaitGroup
-	counted := make(chan access.DependentCounts, 1)
 	counter := h.dependents
-	reads.Go(func() {
-		counted <- counter.CountDependents(ctx, plugin, target.Route, target.Reference)
+	links, reads := counter.(LinkReader)
+	var running atomic.Int32
+	running.Store(1)
+	if reads {
+		running.Add(1) // The links are read apart, on a goroutine of their own.
+	}
+	ended := func() {
+		if running.Add(-1) == 0 {
+			h.countSlots.give(owner)
+		}
+	}
+	counted := readEach(ctx, len(targets), ended, func(i int) access.DependentCounts {
+		return counter.CountDependents(ctx, plugin, targets[i].Route, targets[i].Reference)
 	})
-	var linked chan *access.LinkedEvidence
-	if links, ok := counter.(LinkReader); ok {
-		linked = make(chan *access.LinkedEvidence, 1)
-		reads.Go(func() {
-			deadline, _ := ctx.Deadline()
-			reading, stop := context.WithDeadline(ctx, deadline.Add(-linkReadMargin))
-			defer stop()
-			linked <- links.LinkedResources(reading, plugin, target.Route, target.Reference)
+	var linked <-chan *access.LinkedEvidence
+	var linkDone <-chan struct{}
+	if reads {
+		deadline, _ := ctx.Deadline()
+		reading, stop := context.WithDeadline(ctx, deadline.Add(-linkReadMargin))
+		defer stop()
+		linkDone = reading.Done()
+		linked = readEach(reading, len(targets), ended, func(i int) *access.LinkedEvidence {
+			return links.LinkedResources(reading, plugin, targets[i].Route, targets[i].Reference)
 		})
 	}
-	go func() {
-		reads.Wait()
-		h.countSlots.give(owner)
-	}()
+	counts, found := 0, 0
 	for counted != nil || linked != nil {
 		select {
-		case counts := <-counted:
-			counted = nil
-			if ctx.Err() == nil {
-				evidence.Counts = boundDependentCounts(counts)
+		case one, open := <-counted:
+			switch {
+			case !open:
+				counted = nil
+			case ctx.Err() == nil:
+				evidence[counts].Counts = boundDependentCounts(one)
+				counts++
 			}
-		case found := <-linked:
+		case one, open := <-linked:
+			switch {
+			case !open:
+				linked = nil
+			case ctx.Err() == nil:
+				evidence[found].Linked = h.boundLinkedEvidence(one)
+				found++
+			}
+		case <-linkDone:
+			// What was answered in time is in the channel already.
+			linkDone = nil
+			for ; len(linked) > 0 && ctx.Err() == nil; found++ {
+				evidence[found].Linked = h.boundLinkedEvidence(<-linked)
+			}
 			linked = nil
-			if ctx.Err() == nil {
-				evidence.Linked = h.boundLinkedEvidence(found)
-			}
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+// readEach makes n reads one after another on a goroutine of its own, until ctx ends, and sends what each answered, in order. ended is called once when no further read will be made, before the last answer is sent, so that the caller that takes it
+// finds what ended gave back.
+func readEach[T any](ctx context.Context, n int, ended func(), read func(int) T) <-chan T {
+	answers := make(chan T, n)
+	go func() {
+		defer close(answers)
+		for i := range n {
+			if ctx.Err() != nil {
+				break
+			}
+			answer := read(i)
+			if i == n-1 {
+				ended()
+				answers <- answer
+				return
+			}
+			answers <- answer
+		}
+		ended()
+	}()
+	return answers
 }
 
 // boundLinkedEvidence cuts what a reader answered to what a question may carry, and names each connection as the host's list does. A resource with a string that is not plain display text, or that is over its bound, is left out and counted; and what
@@ -193,8 +232,11 @@ func (h *Hub) boundLinkedEvidence(found *access.LinkedEvidence) *access.LinkedEv
 			continue
 		}
 		if names != nil && item.Connection != "" {
-			if name := names.ConsentConnectionName(item.Plugin, item.Connection); name != "" && plainLinked(name) {
-				item.Connection = name
+			// A name that a question cannot carry leaves the id of the connection.
+			named := item
+			named.Connection = names.ConsentConnectionName(item.Plugin, item.Connection)
+			if named.Connection != "" && plainLinked(named.Connection) && (access.LinkedEvidence{Items: []access.LinkedResource{named}, Omitted: 0, Partial: false, Reason: ""}).Consistent() {
+				item = named
 			}
 		}
 		one := access.LinkedEvidence{Items: []access.LinkedResource{item}, Omitted: 0, Partial: false, Reason: ""}

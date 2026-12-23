@@ -148,12 +148,13 @@ func TestASlowLinkReadKeepsTheCount(t *testing.T) {
 
 		require.Equal(t, 2, evidence.Counts.Total.N)
 		require.Equal(t, access.LinksNotChecked(), *evidence.Linked)
+		synctest.Wait() // The question does not wait for a read it told to stop.
 		require.Equal(t, dependentsReadBound-500*time.Millisecond, stopped, "the link read is told to stop inside the bound")
 	})
 }
 
-// A reader that never looks at its context holds neither the question nor the count.
-func TestAHungLinkReadEndsAtTheBound(t *testing.T) {
+// A reader that never looks at its context holds neither the question nor the counts: the question stops waiting for links where the read was to stop.
+func TestAHungLinkReadEndsAtItsOwnDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hub := New(diagnosticHost{}, nil)
 		release := make(chan struct{})
@@ -165,12 +166,119 @@ func TestAHungLinkReadEndsAtTheBound(t *testing.T) {
 
 		evidence := hub.EvidenceEach(t.Context(), "acme", make([]DependentTarget, 3))
 
-		require.Equal(t, dependentsReadBound, time.Since(start))
-		require.Equal(t, 2, evidence[0].Counts.Total.N)
+		require.Equal(t, dependentsReadBound-linkReadMargin, time.Since(start))
 		for i, one := range evidence {
+			require.Equal(t, 2, one.Counts.Total.N, "target %d", i)
 			require.Equal(t, access.LinksNotChecked(), *one.Linked, "target %d", i)
 		}
 		close(release)
 		synctest.Wait()
 	})
+}
+
+func TestSlowLinksCostNoCountOfALaterTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub := New(diagnosticHost{}, nil)
+		hub.SetDependents(linkingCounter{dependentCounterFunc: countsTwo, links: func(context.Context, resourcev2.ResourceReference) *access.LinkedEvidence {
+			time.Sleep(time.Second)
+			return linkedClaims("data")
+		}})
+
+		evidence := hub.EvidenceEach(t.Context(), "acme", make([]DependentTarget, 10))
+
+		for i, one := range evidence {
+			require.NotNil(t, one.Counts.Total, "target %d", i)
+		}
+		require.Equal(t, linkedClaims("data"), evidence[0].Linked)
+		require.Equal(t, access.LinksNotChecked(), *evidence[9].Linked)
+		time.Sleep(time.Minute)
+	})
+}
+
+func TestALinkAnswerThatCameAfterTheQuestionWasGivenUpIsNotShown(t *testing.T) {
+	hub := New(diagnosticHost{}, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	hub.SetDependents(linkingCounter{dependentCounterFunc: countsTwo, links: func(context.Context, resourcev2.ResourceReference) *access.LinkedEvidence {
+		cancel()
+		return linkedClaims("data")
+	}})
+
+	require.Equal(t, access.LinksNotChecked(), *hub.Evidence(ctx, "acme", resourcev2.AccessRoute{}, resourcev2.ResourceReference{}).Linked)
+}
+
+// The place of a question among the outstanding reads is given back when both of its reads have ended, and not before.
+func TestAQuestionKeepsItsPlaceUntilItsLinkReadEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub := New(diagnosticHost{}, nil)
+		release := make(chan struct{})
+		var asked atomic.Int32
+		hub.SetDependents(linkingCounter{
+			dependentCounterFunc: func(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts {
+				asked.Add(1)
+				return countsTwo(ctx, plugin, route, reference)
+			},
+			links: func(context.Context, resourcev2.ResourceReference) *access.LinkedEvidence {
+				<-release
+				return nil
+			},
+		})
+		ask := func() TargetEvidence {
+			return hub.Evidence(t.Context(), "acme", resourcev2.AccessRoute{}, resourcev2.ResourceReference{})
+		}
+		for range maxOutstandingCountsPerWindow {
+			ask()
+		}
+		require.Equal(t, access.NotCounted(), ask().Counts)
+		require.Equal(t, int32(maxOutstandingCountsPerWindow), asked.Load())
+
+		close(release)
+		synctest.Wait()
+		require.NotNil(t, ask().Counts.Total)
+	})
+}
+
+// A place that is given back after the answer is sent would make the next question, asked at once, find none.
+func TestTheNextQuestionFindsThePlaceOfTheLast(t *testing.T) {
+	hub := New(diagnosticHost{}, nil)
+	hub.SetDependents(linkingCounter{dependentCounterFunc: countsTwo, links: func(context.Context, resourcev2.ResourceReference) *access.LinkedEvidence { return nil }})
+	for i := range 2000 {
+		require.NotNil(t, hub.Evidence(t.Context(), "acme", resourcev2.AccessRoute{}, resourcev2.ResourceReference{}).Counts.Total, "question %d", i)
+	}
+}
+
+type namingHost struct {
+	diagnosticHost
+	name string
+}
+
+func (h namingHost) ConsentConnectionName(string, string) string { return h.name }
+
+func TestWhatAReaderSaysIsHeldToWhatTheWindowDraws(t *testing.T) {
+	bound := func(name string, evidence *access.LinkedEvidence) *access.LinkedEvidence {
+		return New(namingHost{diagnosticHost: diagnosticHost{}, name: name}, nil).boundLinkedEvidence(evidence)
+	}
+	with := func(change func(*access.LinkedResource)) *access.LinkedEvidence {
+		evidence := linkedClaims("data")
+		change(&evidence.Items[0])
+		return evidence
+	}
+
+	require.Equal(t, "East cluster", bound("East cluster", linkedClaims("data")).Items[0].Connection, "named as the host's list names it")
+	require.Equal(t, "west", bound(strings.Repeat("n ", 64)+"n", linkedClaims("data")).Items[0].Connection, "a name over the bound leaves the id, and the resource stays")
+
+	for name, evidence := range map[string]*access.LinkedEvidence{
+		"a name that looks like a secret": with(func(r *access.LinkedResource) { r.Name = "password=hunter2hunter2" }),
+		"a relationship of hidden text":   with(func(r *access.LinkedResource) { r.Relationship = "uses\u202e" }),
+		"a plugin of hidden text":         with(func(r *access.LinkedResource) { r.Plugin = "ot\u200bher" }),
+		"a type of two lines":             with(func(r *access.LinkedResource) { r.Type = "claims\nand more" }),
+		"a connection of hidden text":     with(func(r *access.LinkedResource) { r.Connection = "we\u202est" }),
+	} {
+		got := bound("", evidence)
+		require.NotNil(t, got, name)
+		require.Empty(t, got.Items, name)
+		require.Equal(t, 1, got.Omitted, name)
+	}
+
+	require.Nil(t, bound("", linkedClaims()), "nothing is left: no member")
+	require.Equal(t, access.LinksNotChecked(), *bound("", &access.LinkedEvidence{Items: nil, Omitted: -1, Partial: true, Reason: ""}))
 }
