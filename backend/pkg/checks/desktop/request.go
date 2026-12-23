@@ -48,7 +48,7 @@ const (
 )
 
 // refusal is an error as a window is told it: a code and the host's own sentence, and nothing of what was asked.
-func refusal(code, sentence string) error {
+func refusal(code, sentence string) *apperror.AppError {
 	out := apperror.ForResource(resourcev2.NewError(code, ""), "")
 	out.Detail = sentence
 	return out

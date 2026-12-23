@@ -20,6 +20,8 @@ type Run struct {
 	State  State
 	// OfRun is the record of the fix that this run undoes, empty for a fix.
 	OfRun string
+	// Started is when the run was asked for, and Ended when it ended, zero while it has not.
+	Started, Ended time.Time
 	// CanRollBack says Rollback takes the record of this run. It does not say the rollback will be asked: the ledger
 	// does not know whether the finding is still held, and Rollback refuses one that is not.
 	CanRollBack bool
@@ -35,7 +37,10 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	var runs []Run
 	for _, e := range c.ledger {
 		if e.finding == f {
-			runs = append(runs, Run{FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, CanRollBack: e.undoable()})
+			runs = append(runs, Run{
+				FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, CanRollBack: e.undoable(),
+				Started: e.started, Ended: e.ended,
+			})
 		}
 	}
 	return runs, nil
@@ -156,6 +161,9 @@ func (c *Coordinator) rolledBack(e *entry, kind sdkaction.EventType) {
 
 func (c *Coordinator) decideLocked(e *entry, state State) {
 	e.state, e.finished, e.dirty, e.bound.params = state, c.clock.Now(), false, nil
+	if e.ended.IsZero() {
+		e.ended = e.finished
+	}
 	c.changed = true
 	c.wake()
 }

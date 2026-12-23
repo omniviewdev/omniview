@@ -31,6 +31,8 @@ func (noPacks) CheckPackReport(string) plugin.CheckPackReport { return plugin.Ch
 
 type anyWindow struct{}
 
+func (anyWindow) HostWindow(invocation.Principal) bool { return true }
+
 func (anyWindow) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
 	var identity invocation.WindowIdentity
 	return identity, invocation.NewScope(invocation.KindWindow), nil

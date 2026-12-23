@@ -22,6 +22,9 @@ type Host interface {
 	Finish(context.Context, *error)
 	Acquire(context.Context, string, resourcev2.AccessRoute) (Source, func(), error)
 	Log(context.Context, logging.Level, string, ...logging.Field)
+	// PreviewWithholds says which values of a dry run of the request are never told: those that may be secrets, by
+	// their JSON Pointer into the object and their JSON text.
+	PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(path, value string) bool, error)
 }
 
 // Hub owns resource action admission, execution and run observation.
@@ -44,7 +47,9 @@ type Hub struct {
 	activeBatches    sync.WaitGroup
 	pageDeclines     pageDeclines
 	pageRefusals     pageDeclines
-	pageApplies      pageApplyFlights
+	// questions bounds the runs of each window that may be asking it a question at once.
+	questions   pageRunQuota
+	pageApplies pageApplyFlights
 	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole
 	// batch's pass. The host stops waiting at the deadline whether or not the provider honours its context.
 	accessDeadline     time.Duration
@@ -528,7 +533,9 @@ func (h *Hub) StartResourceAction(ctx context.Context, input sdkactivity.StartRe
 	if err := resourcev2.ValidateActivityPresentation(input.Presentation); err != nil {
 		return sdkactivity.Record{}, err
 	}
-	launch, err := h.startTrackedAction(ctx, input.PluginID, input.Request, &input.Presentation, input.ParentID, nil, false)
+	launch, err := h.askedRun(ctx, input.PluginID, input.Request, func() (activityLaunch, error) {
+		return h.startTrackedAction(ctx, input.PluginID, input.Request, &input.Presentation, input.ParentID, nil, false)
+	})
 	if launch.recording == nil {
 		return sdkactivity.Record{}, err
 	}

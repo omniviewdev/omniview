@@ -3,7 +3,9 @@ package desktop
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
@@ -35,6 +37,8 @@ type FixOffer struct {
 	Offer  string `json:"offer,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// VerifySeconds is how long the check has to clear after the fix ran.
+	VerifySeconds int `json:"verifySeconds,omitempty"`
 }
 
 // OffersAnswer is what a finding offers now. There are no fixes when its check could not be asked, and State and
@@ -68,6 +72,9 @@ type FixRun struct {
 	// OfRun is the record of the fix that this run undoes.
 	OfRun       string `json:"ofRun,omitempty"`
 	CanRollBack bool   `json:"canRollBack"`
+	// StartedAt is when the run was asked for, and EndedAt when it ended.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	EndedAt   *time.Time `json:"endedAt,omitempty"`
 }
 
 // FixesAnswer is the runs of a finding that are remembered, oldest first.
@@ -127,7 +134,7 @@ func checkNames(pluginID, connection string, ids ...string) error {
 // Offers answers what the fixes of a finding are now.
 func (s *Service) Offers(ctx context.Context, request string) (*OffersAnswer, error) {
 	var in findingRequest
-	ctx, err := s.admit(ctx, request, &in)
+	ctx, err := s.admitFix(ctx, request, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +148,7 @@ func (s *Service) Offers(ctx context.Context, request string) (*OffersAnswer, er
 // PreviewFix answers what one fix of a finding would change.
 func (s *Service) PreviewFix(ctx context.Context, request string) (*PreviewAnswer, error) {
 	var in fixRequest
-	ctx, err := s.admit(ctx, request, &in)
+	ctx, err := s.admitFix(ctx, request, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +167,7 @@ func (s *Service) PreviewFix(ctx context.Context, request string) (*PreviewAnswe
 // ApplyFix runs the offer that was read, after a person is asked.
 func (s *Service) ApplyFix(ctx context.Context, request string) (*ApplyAnswer, error) {
 	var in applyRequest
-	ctx, err := s.admit(ctx, request, &in)
+	ctx, err := s.admitFix(ctx, request, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +178,7 @@ func (s *Service) ApplyFix(ctx context.Context, request string) (*ApplyAnswer, e
 // Rollback undoes a run of a fix, after a person is asked.
 func (s *Service) Rollback(ctx context.Context, request string) (*ApplyAnswer, error) {
 	var in rollbackRequest
-	ctx, err := s.admit(ctx, request, &in)
+	ctx, err := s.admitFix(ctx, request, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +188,7 @@ func (s *Service) Rollback(ctx context.Context, request string) (*ApplyAnswer, e
 // Fixes answers what became of the runs of the fixes of a finding.
 func (s *Service) Fixes(ctx context.Context, request string) (*FixesAnswer, error) {
 	var in findingRequest
-	ctx, err := s.admit(ctx, request, &in)
+	ctx, err := s.admitFix(ctx, request, &in)
 	if err != nil {
 		return nil, err
 	}
@@ -193,12 +200,31 @@ func (s *Service) Fixes(ctx context.Context, request string) (*FixesAnswer, erro
 	for i, run := range runs {
 		answer.Runs[i] = FixRun{
 			Fix: run.FixID, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack,
+			StartedAt: timeOf(run.Started), EndedAt: timeOf(run.Ended),
 		}
 	}
 	return answer, nil
 }
 
-// nameFixes puts on each finding the ids of the fixes of its check, and where the last run of one stands.
+// admitFix is admit for a call of the fixes, which only a window that the host made may ask: in a server build the page
+// of a browser is a window too.
+func (s *Service) admitFix(ctx context.Context, encoded string, out request) (context.Context, error) {
+	_, scope, err := s.config.Windows.AdmitCaller(ctx)
+	if err == nil && !s.config.Windows.HostWindow(scope.Principal()) {
+		return ctx, refusal(codeForbidden, "The call is not allowed.")
+	}
+	return s.admit(ctx, encoded, out)
+}
+
+func timeOf(at time.Time) *time.Time {
+	if at.IsZero() {
+		return nil
+	}
+	return &at
+}
+
+// nameFixes puts on each finding the ids of the fixes of its check, and where a run of one that is under way stands.
+// How a run ended is read from [Service.Fixes]: a finding that is open says nothing of it.
 func (s *Service) nameFixes(ctx context.Context, loaded []checks.LoadedCheck, findings ...*Finding) {
 	if len(findings) == 0 {
 		return
@@ -217,8 +243,13 @@ func (s *Service) nameFixes(ctx context.Context, loaded []checks.LoadedCheck, fi
 		}
 		// One that may not be told of the runs is told of none.
 		runs, err := s.config.Fixes.Runs(ctx, fix.Finding{Plugin: f.Plugin, Connection: f.Connection, ID: f.ID})
-		if err == nil && len(runs) != 0 {
-			f.FixState = string(runs[len(runs)-1].State)
+		if err != nil || len(runs) == 0 {
+			continue
+		}
+		switch last := runs[len(runs)-1].State; last {
+		case fix.StateAsking, fix.StateRunning, fix.StateVerifying:
+			f.FixState = string(last)
+		case fix.StateCleared, fix.StateNotCleared, fix.StateGone, fix.StateUnproven, fix.StateRunFailed, fix.StateRolledBack:
 		}
 	}
 }
@@ -237,7 +268,7 @@ func fixOffer(offer *fix.Offer) FixOffer {
 	return FixOffer{
 		ID: offer.ID, Title: offer.Title, Kind: string(offer.Kind), Effect: string(offer.Effect),
 		Rollback: string(offer.Rollback), RollbackReason: offer.RollbackReason, Offer: offer.Hash,
-		Reason: string(offer.Reason), Detail: offer.Detail,
+		Reason: string(offer.Reason), Detail: offer.Detail, VerifySeconds: int(offer.Verify / time.Second),
 	}
 }
 
@@ -248,14 +279,23 @@ func applyAnswer(applied fix.Applied, err error) (*ApplyAnswer, error) {
 	case applied.Fresh != nil:
 		return &ApplyAnswer{Record: "", Fresh: offersAnswer(applied.Fresh)}, nil
 	case err != nil:
-		return nil, fixError(err)
+		refused := fixError(err)
+		// The run has a record, which says what became of it.
+		refused.Instance = applied.Record
+		return nil, refused
 	}
 	return &ApplyAnswer{Record: applied.Record, Fresh: nil}, nil
 }
 
 // fixError is an error of a fix as a window is told it: its code, and a sentence of this service. What the hub and the
 // plugin said is in the activity record.
-func fixError(err error) error {
+func fixError(err error) *apperror.AppError {
+	switch {
+	case actions.QuestionExpired(err):
+		return refusal("DECLINED", "Nobody answered the question in time, so nothing was run.")
+	case actions.FixBlocked(err):
+		return refusal("CONFLICT", "The preview found blockers, so nothing was asked. Preview the fix to read them.")
+	}
 	code := resourcev2.ErrorCode(err)
 	var app *apperror.AppError
 	if errors.As(err, &app) {
@@ -265,6 +305,10 @@ func fixError(err error) error {
 	switch code {
 	case codeForbidden, "PERMISSION_DENIED":
 		sentence = "The fix was not allowed."
+	case "DECLINED":
+		sentence = "You did not approve the fix."
+	case "TIMEOUT":
+		sentence = "The cluster did not answer in time."
 	case codeNotFound:
 		sentence = "The finding or the fix was not found."
 	case codeInvalid:

@@ -8,12 +8,14 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -205,6 +207,88 @@ func TestARefusedFixSaysNothingOfWhatWasRefused(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestAPageOfABrowserMayNotAskForFixes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.windows.page = true
+		for request, call := range fixCalls(r) {
+			_, err := call(request)
+			_ = requireCode(t, err, "FORBIDDEN")
+		}
+		assert.Empty(t, r.fixes.asked)
+	})
+}
+
+// A run that has ended says nothing of where an open finding stands.
+func TestOnlyALiveRunIsNamedOnAFinding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.connect(t, "one", 1)
+		for state, named := range map[fix.State]string{
+			fix.StateAsking: "asking", fix.StateRunning: "running", fix.StateVerifying: "verifying", fix.StateCleared: "",
+			fix.StateRunFailed: "", fix.State("rolled-back"): "", fix.State("unproven"): "",
+		} {
+			r.fixes.runs = []fix.Run{{FixID: "restart", State: state}}
+
+			assert.Equal(t, named, r.list(t, nil).Findings[0].FixState, state)
+		}
+	})
+}
+
+func TestTheAnswersTellWhatAWindowShows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		started := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		ended := started.Add(time.Minute)
+		offer := fix.Offer{ID: "restart", Kind: fix.KindAction, Verify: 90 * time.Second, Hash: "abc"}
+		r.fixes.offers = fix.Answer{State: checks.JudgeUnproven, Unproven: checks.JudgeOff, Offers: []fix.Offer{offer}}
+		r.fixes.preview = fix.Previewed{Offer: offer, Preview: sdkaction.Preview{Warnings: []string{"w"}, Blockers: []string{"b"}}}
+		r.fixes.runs = []fix.Run{
+			{FixID: "restart", Record: "r2", State: fix.StateCleared, OfRun: "r1", Started: started, Ended: ended},
+			{FixID: "restart", Record: "r3", State: fix.StateRunning, Started: started},
+		}
+
+		offers, err := r.service.Offers(context.Background(), `{`+findingText+`}`)
+		require.NoError(t, err)
+		assert.Equal(t, string(checks.JudgeOff), offers.Unproven)
+		assert.Equal(t, 90, offers.Fixes[0].VerifySeconds)
+		previewed, err := r.service.PreviewFix(context.Background(), `{`+findingText+`,"fix":"restart"}`)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"w"}, previewed.Warnings)
+		assert.Equal(t, []string{"b"}, previewed.Blockers)
+		runs, err := r.service.Fixes(context.Background(), `{`+findingText+`}`)
+		require.NoError(t, err)
+		assert.Equal(t, "r1", runs.Runs[0].OfRun)
+		assert.Equal(t, started, *runs.Runs[0].StartedAt)
+		assert.Equal(t, ended, *runs.Runs[0].EndedAt)
+		assert.Nil(t, runs.Runs[1].EndedAt)
+	})
+}
+
+// A refusal of a run that has a record names it, and says in words what stopped it.
+func TestARefusedRunNamesItsRecordAndSaysWhy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.applied = fix.Applied{Record: "record-9"}
+		r.fixes.err = apperror.ForResource(resourcev2.NewError(apperror.CodeDeclined, "x"), "")
+
+		_, err := r.service.ApplyFix(context.Background(), `{`+findingText+`,"fix":"restart","offer":"abc"}`)
+
+		refused := requireCode(t, err, "DECLINED")
+		assert.Equal(t, "record-9", refused.Instance)
+		assert.Equal(t, "You did not approve the fix.", refused.Detail)
+	})
+}
+
+func TestAServiceWithoutFixesIsNotMade(t *testing.T) {
+	_, err := desktop.New(desktop.Config{
+		Engine: newRig(t, nil).engine, Host: new(host), Windows: &windows{}, Events: desktop.NewEvents(func(string, string) {}),
+		Settings: new(kept), Packs: new(kept),
+	})
+
+	require.Error(t, err)
 }
 
 func TestAListedFindingNamesItsFixesAndWhereTheyStand(t *testing.T) {

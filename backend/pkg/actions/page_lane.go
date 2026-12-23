@@ -483,6 +483,32 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	return record, err
 }
 
+// askedRun runs what may put a question to a window, under the limits of the page lanes: a window has so many in flight,
+// and a run that it declined a moment ago is answered as a denial without asking it again. A page shares the code of its
+// window, so a window is held so whoever calls.
+func (h *Hub) askedRun(ctx context.Context, pluginID string, input resourcev2.ActionRequest, run func() (activityLaunch, error)) (activityLaunch, error) {
+	var none activityLaunch
+	principal, ok := invocation.PrincipalOf(ctx)
+	if !ok || principal.Kind() != invocation.KindWindow {
+		return run()
+	}
+	key, named := pageDeclineKeyOf(withPageLane(ctx, laneRun, principal), pluginID, input)
+	if named && h.pageDeclines.holds(key, h.registry.now()) {
+		return none, pageDenied(pageDeclinedText)
+	}
+	release, err := h.questions.enter(principal)
+	if err != nil {
+		return none, err
+	}
+	defer release()
+	launch, err := run()
+	var app *apperror.AppError
+	if named && (QuestionExpired(err) || errors.As(err, &app) && app.Code == actionDeclinedCode) {
+		h.pageDeclines.remember(key, h.registry.now(), nil)
+	}
+	return launch, err
+}
+
 // pageRun is Action for a call of a page lane (the run lane or the read lane: a read that confirms asks the person too, and a decline through either is the person's
 // answer to the same question). It answers a call that the person declined a moment ago without asking again, tells the person's silence from
 // the host's own deadlines (an expired confirmation is a denial, the same class as a decline; a deadline of the host's work keeps its class), and remembers a

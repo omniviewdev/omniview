@@ -36,6 +36,10 @@ func (laneHost) Acquire(context.Context, string, resourcev2.AccessRoute) (action
 
 func (laneHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
+func (laneHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(string, string) bool, error) {
+	return nil, nil
+}
+
 type yes struct{ asked []access.Confirmation }
 
 func (y *yes) Approve(_ context.Context, c access.Confirmation) (bool, error) {

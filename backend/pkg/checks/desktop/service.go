@@ -20,6 +20,8 @@ import (
 // Windows admits the window that makes a call. [invocation.AuthenticatedWindows] implements it.
 type Windows interface {
 	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
+	// HostWindow says the principal is of a window that the host made itself, which the page of a browser is not.
+	HostWindow(principal invocation.Principal) bool
 }
 
 // Engine is what the service reads of the checks engine.

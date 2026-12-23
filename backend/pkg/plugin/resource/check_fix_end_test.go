@@ -1,118 +1,191 @@
-package resource
+package resource_test
 
 import (
-	"context"
-	"sync/atomic"
+	"encoding/json"
 	"testing"
 	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/check"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// repairingProvider is the provider of the check rig with one action that it can dry run, and counts what it writes.
-type repairingProvider struct {
-	*ingestProvider
-	writes atomic.Int64
+// repairWindow is a window over the fix service, the checks, the hub and its consent as main composes them.
+type repairWindow struct {
+	*resource.RepairRig
+	service *checksdesktop.Service
+	// of names the finding.
+	of string
 }
 
-func (p *repairingProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
-	features, err := resourcev2.DetectFeatures(ctx, p.ingestProvider)
-	features.Traits = append(features.Traits, resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions, resourcev2.FeatureActionPreview)
-	return features, err
+func newRepairWindow(t *testing.T, changes ...sdkaction.Change) repairWindow {
+	t.Helper()
+	rig := resource.NewRepairRig(t, changes...)
+	fixes := windowFixes(t, rig.Host)
+	service, err := checksdesktop.New(checksdesktop.Config{
+		Engine: rig.Host.Engine(), Host: rig.Host, Settings: noSettings{}, Packs: noPacks{}, Windows: rig.Windows,
+		Events: checksdesktop.NewEvents(func(string, string) {}), Fixes: fixes,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })
+	return repairWindow{RepairRig: rig, service: service, of: rig.Find(t)}
 }
 
-func (p *repairingProvider) PreviewActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (sdkaction.Preview, error) {
-	return sdkaction.Preview{
-		Changes:  []sdkaction.Change{{Path: "/spec/mode", Op: sdkaction.ChangeReplace, Before: `"broken"`, After: `"fine"`}},
-		Revision: "r1",
-	}, nil
+func (r repairWindow) offer(t *testing.T) string {
+	t.Helper()
+	offers, err := r.service.Offers(r.Window, "{"+r.of+"}")
+	require.NoError(t, err)
+	require.Len(t, offers.Fixes, 1)
+	require.Empty(t, offers.Fixes[0].Reason, "%s", offers.Unproven)
+	return offers.Fixes[0].Offer
 }
 
-func (p *repairingProvider) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
-	p.writes.Add(1)
-	return resourcev2.Value{Kind: "bool", Bool: true}, nil
+func (r repairWindow) apply(offer string) (*checksdesktop.ApplyAnswer, error) {
+	answer, err := r.service.ApplyFix(r.Window, "{"+r.of+`,"fix":"repair","offer":"`+offer+`"}`)
+	synctest.Wait()
+	return answer, err
 }
 
-func (p *repairingProvider) StreamActionPrepared(ctx context.Context, _ resourcev2.ActionRequest, _ resourcev2.ResourceType, events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
-	p.writes.Add(1)
-	result := resourcev2.Value{Kind: "bool", Bool: true}
-	for _, event := range []sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
-		{Type: sdkaction.EventReady}, {Type: sdkaction.EventComplete, Data: &result},
-	} {
-		select {
-		case events <- event:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	return nil
+func ordinaryChange() sdkaction.Change {
+	return sdkaction.Change{Path: "/spec/mode", Op: sdkaction.ChangeReplace, Before: `"broken"`, After: `"fine"`}
 }
 
-// A window offers, previews and applies a fix through the coordinator, the checks, the hub and its consent as the host
-// composes them, and the fix is verified when the check clears.
+// A window offers, previews and applies a fix, and the fix is verified when the check clears.
 func TestAWindowAppliesAFixThroughTheRealHub(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig := newCheckRig(t)
-		schemaOf(rig.provider, checkBodySchema)
-		provider := &repairingProvider{ingestProvider: rig.provider}
-		rig.provider.GetActionsFunc = advertiseTestActions(sdkaction.Descriptor{
-			ID: "repair", Label: "Repair", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite,
-			Preview: sdkaction.PreviewDryRun,
-		})
-		registerMockPlugin(rig.ctrl, "p1", provider)
-		rig.ctrl.SetChangeListConsent(true)
-		newTestActionRecorder(t, rig.ctrl)
-		var asked []access.Confirmation
-		rig.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
-			asked = append(asked, confirmation)
-			return true, nil
-		})))
-		fixes := fix.New(rig.host, rig.host.Actions(), fix.Options{Clock: checks.SystemClock()})
-		t.Cleanup(fixes.Close)
-		rig.host.SetFixes(fixes)
-		broken := bodyCheck("broken", `self.body.spec.mode == "broken"`, nil)
-		broken.Fixes = []check.Fix{{ID: "repair", Action: &check.ActionRef{Plugin: "p1", ID: "repair"}}}
-		loadChecks(t, rig, broken)
-		rig.start(t, "p1", checkRigConnection)
-		open := rig.listBody(t, checkBody("broken"))
-		found := rig.found("broken")
-		require.NotNil(t, found)
-		of := fix.Finding{Plugin: "p1", Connection: checkRigConnection, ID: found.ID}
-		window := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+		r := newRepairWindow(t, ordinaryChange())
 
-		offers, err := fixes.Offers(window, of)
+		offer := r.offer(t)
+		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
 		require.NoError(t, err)
-		require.Len(t, offers.Offers, 1)
-		require.Empty(t, offers.Offers[0].Reason, "%s", offers.Unproven)
-		previewed, err := fixes.PreviewFix(window, of, "repair")
-		require.NoError(t, err)
-		require.Len(t, previewed.Preview.Changes, 1)
-		require.Zero(t, provider.writes.Load())
+		require.Len(t, previewed.Changes, 1)
+		assert.Equal(t, `"fine"`, previewed.Changes[0].After, "an ordinary value is told")
+		require.Zero(t, r.Writes())
 
-		applied, err := fixes.ApplyFix(window, of, "repair", offers.Offers[0].Hash)
+		applied, err := r.apply(offer)
 		require.NoError(t, err)
-		synctest.Wait()
 		require.NotEmpty(t, applied.Record)
-		require.Len(t, asked, 1, "a person is asked once")
-		assert.EqualValues(t, 1, provider.writes.Load())
+		require.Len(t, r.Asked, 1, "a person is asked once")
+		assert.EqualValues(t, 1, r.Writes())
 
-		ingestChanged(open, ingestObservation(open, "one", "uid-1", checkBody("fine"), nil))
-		rig.judge()
-		synctest.Wait()
+		r.Repair()
 
-		runs, err := fixes.Runs(window, of)
+		fixes, err := r.service.Fixes(r.Window, "{"+r.of+"}")
 		require.NoError(t, err)
-		require.Len(t, runs, 1)
-		assert.Equal(t, fix.StateCleared, runs[0].State)
+		require.Len(t, fixes.Runs, 1)
+		assert.Equal(t, string(fix.StateCleared), fixes.Runs[0].State)
+	})
+}
+
+// What a dry run says of a secret is neither answered, nor asked, nor kept, of a fix or of its rollback.
+func TestADryRunTellsNoSecretOfAFixOrItsRollback(t *testing.T) {
+	const canary = "c4n4ry-value"
+	replace := func(path, value string) sdkaction.Change {
+		return sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: value, After: value}
+	}
+	for name, change := range map[string]sdkaction.Change{
+		"a secret path":                  replace("/spec/password", `"`+canary+`"`),
+		"a named value in a list":        replace("/spec/env", `[{"name":"DB_PASSWORD","value":"`+canary+`"}]`),
+		"a write-only place":             replace("/spec/token", `"`+canary+`"`),
+		"a value above a write-only one": replace("/spec", `{"other":"`+canary+`"}`),
+		"a value beneath one":            replace("/spec/token/of", `"`+canary+`"`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRepairWindow(t, change)
+				offer := r.offer(t)
+
+				previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
+				require.NoError(t, err)
+				require.Len(t, previewed.Changes, 1)
+				applied, err := r.apply(offer)
+				require.NoError(t, err)
+				// A run is rolled back once it is verified.
+				r.Repair()
+				rolled, err := r.service.Rollback(r.Window, `{"plugin":"p1","connection":"conn-1","run":"`+applied.Record+`"}`)
+				require.NoError(t, err)
+				synctest.Wait()
+
+				require.Len(t, r.Asked, 2)
+				held := []any{previewed, r.Asked, r.History.Snapshot()}
+				for _, record := range []string{applied.Record, rolled.Record} {
+					kept, _ := r.History.PreImageOf(record)
+					held = append(held, kept)
+				}
+				encoded, err := json.Marshal(held)
+				require.NoError(t, err)
+				assert.NotContains(t, string(encoded), canary)
+			})
+		})
+	}
+}
+
+// The fix that a person approves is not run when the checks were turned off while they were asked.
+func TestAFixIsNotRunWhenTheChecksWereTurnedOffWhileThePersonWasAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, ordinaryChange())
+		offer := r.offer(t)
+		r.OnAsk = r.TurnChecksOff
+
+		_, err := r.apply(offer)
+
+		require.Error(t, err)
+		require.Len(t, r.Asked, 1)
+		assert.Zero(t, r.Writes())
+	})
+}
+
+// What stopped a fix is told in words, and the refusal names the record of the run that has one.
+func TestAWindowIsToldWhatStoppedAFix(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stop         func(r repairWindow)
+		code, detail string
+	}{
+		"a person who says no": {func(r repairWindow) { r.Refused = true }, "DECLINED", "You did not approve the fix."},
+		"nobody who answers": {
+			func(r repairWindow) { r.Silent = true }, "DECLINED", "Nobody answered the question in time, so nothing was run.",
+		},
+		"a dry run with a blocker": {
+			func(r repairWindow) { r.Block("locked") }, "CONFLICT",
+			"The preview found blockers, so nothing was asked. Preview the fix to read them.",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRepairWindow(t, ordinaryChange())
+				offer := r.offer(t)
+				tc.stop(r)
+
+				_, err := r.apply(offer)
+
+				var refused *apperror.AppError
+				require.ErrorAs(t, err, &refused)
+				assert.Equal(t, tc.code, refused.Code)
+				assert.Equal(t, tc.detail, refused.Detail)
+				assert.Zero(t, r.Writes())
+			})
+		})
+	}
+}
+
+// A window that is told no has no second question of the same fix for a while.
+func TestADeclinedFixIsNotAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, ordinaryChange())
+		offer := r.offer(t)
+		r.Refused = true
+
+		_, err := r.apply(offer)
+		require.Error(t, err)
+		_, err = r.apply(offer)
+		require.Error(t, err)
+
+		assert.Len(t, r.Asked, 1)
+		assert.Zero(t, r.Writes())
 	})
 }

@@ -37,9 +37,7 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 	handed := false
 	defer func() {
 		if !handed {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.ledger.forget(run)
+			c.drop(run)
 		}
 	}()
 	judged, listed, err := c.look(ctx, f)
@@ -91,7 +89,27 @@ func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {
 	if c.closed {
 		return nil, resourcev2.NewError("UNAVAILABLE", "Fixes are not applied while the host closes.")
 	}
-	return c.ledger.reserve(f, fixID)
+	run, err := c.ledger.reserve(f, fixID)
+	if err == nil {
+		c.asked(run)
+	}
+	return run, err
+}
+
+// asked marks a run that was reserved and tells of it, so that no other window offers to apply it. Coordinator.mu is
+// held.
+func (c *Coordinator) asked(run *entry) {
+	run.started, c.changed = c.clock.Now(), true
+	c.wake()
+}
+
+// drop forgets a run that left nothing behind, and tells of it.
+func (c *Coordinator) drop(run *entry) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ledger.forget(run)
+	c.changed = true
+	c.wake()
 }
 
 // fence judges the finding again after the person approved, and refuses the run unless it offers what was approved. It

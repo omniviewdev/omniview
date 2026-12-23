@@ -464,6 +464,10 @@ func (h diagnosticHost) Acquire(ctx context.Context, plugin string, route resour
 
 func (diagnosticHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
+func (diagnosticHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(string, string) bool, error) {
+	return nil, nil
+}
+
 func newDiagnosticHub(t *testing.T, stream diagnosticStream) *Hub {
 	t.Helper()
 	lifetime, stop := context.WithCancel(context.Background())

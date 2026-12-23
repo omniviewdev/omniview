@@ -55,9 +55,7 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 	handed := false
 	defer func() {
 		if !handed {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.ledger.forget(run)
+			c.drop(run)
 		}
 	}()
 	f := run.finding
@@ -114,6 +112,7 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 		return nil, undo{}, bound{}, err
 	}
 	run.of, run.bound = runID, of.bound
+	c.asked(run)
 	taken := *of.undo
 	taken.failed = of.state == StateRunFailed
 	return run, taken, of.bound, nil

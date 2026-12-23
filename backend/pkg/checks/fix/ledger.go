@@ -68,8 +68,9 @@ type entry struct {
 	state   State
 	bound   bound
 	verify  time.Duration
-	// ended is when the run ended, deadline when it has had its time to clear, and finished when the entry was decided.
-	ended, deadline, finished time.Time
+	// started is when the run was asked for, ended when it ended, deadline when it has had its time to clear, and
+	// finished when the entry was decided.
+	started, ended, deadline, finished time.Time
 	// dirty says the finding is to be judged again, and again when, zero while nothing but a change asks.
 	dirty bool
 	again time.Time

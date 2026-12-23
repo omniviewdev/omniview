@@ -144,8 +144,12 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
+	withholds, err := h.host.PreviewWithholds(ctx, pluginID, action.Request, action.Type)
+	if err != nil {
+		return sdkaction.Preview{}, ActionObservation{}, err
+	}
 	said := preview.Warnings
-	preview, err = redactPreview(preview, sensitive)
+	preview, err = redactPreview(preview, sensitive, withholds)
 	if err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
@@ -164,12 +168,13 @@ func unexpectedPreviewResult(err error) bool {
 
 // Bound the provider's answer before touching its text, then validate the
 // host's own copy too: a replacement can grow a string or invalidate JSON.
-func redactPreview(preview sdkaction.Preview, sensitive bool) (sdkaction.Preview, error) {
+func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func(path, value string) bool) (sdkaction.Preview, error) {
 	if err := resourcev2.ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
 	}
 	// The revision is opaque and the plugin's: a fix run is held to it as it is, and no window is told it.
 	preview.Changes = slices.Clone(preview.Changes)
+	withheld := !sensitive && withholdValues(preview.Changes, withholds)
 	for i := range preview.Changes {
 		c := &preview.Changes[i]
 		c.Path = agentout.Redact(c.Path)
@@ -187,8 +192,11 @@ func redactPreview(preview sdkaction.Preview, sensitive bool) (sdkaction.Preview
 			texts[i] = agentout.Redact(texts[i])
 		}
 	}
-	if sensitive {
-		return withSensitiveWarning(preview)
+	switch {
+	case sensitive:
+		return withSensitiveWarning(preview, "Values are withheld for this sensitive resource type.")
+	case withheld:
+		return withSensitiveWarning(preview, "Values that may be secrets are withheld.")
 	}
 	if err := resourcev2.ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
@@ -196,10 +204,24 @@ func redactPreview(preview sdkaction.Preview, sensitive bool) (sdkaction.Preview
 	return preview, nil
 }
 
+// withholdValues takes both values out of each change of which either is withheld, and says that it took one.
+func withholdValues(changes []sdkaction.Change, withholds func(path, value string) bool) bool {
+	if withholds == nil {
+		return false
+	}
+	took := false
+	for i := range changes {
+		c := &changes[i]
+		if withholds(c.Path, c.Before) || withholds(c.Path, c.After) {
+			c.Before, c.After, took = "", "", true
+		}
+	}
+	return took
+}
+
 // Keep the host notice inside both SDK budgets. Drop trailing warnings first.
 // Escaped paths alone can fill the byte budget. Never remove a blocker.
-func withSensitiveWarning(preview sdkaction.Preview) (sdkaction.Preview, error) {
-	const notice = "Values are withheld for this sensitive resource type."
+func withSensitiveWarning(preview sdkaction.Preview, notice string) (sdkaction.Preview, error) {
 	n := len(preview.Warnings)
 	keep := min(n, sdkaction.MaxPreviewWarnings-1)
 	preview.Warnings = append(preview.Warnings[:keep], notice)
