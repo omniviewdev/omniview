@@ -11,6 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
@@ -18,6 +19,7 @@ import (
 const (
 	archiveReadmeFile      = "README.md"
 	archiveLicenseFile     = "LICENSE"
+	archiveFactsFile       = "contract.json" // what the plugin uses, written by its packager
 	archiveDataPermissions = 0o666
 	// Root and theme directories plus the manifest, README and license.
 	themeArchiveEnvelopeEntries = 5
@@ -34,6 +36,7 @@ type themeArchiveEntries struct {
 	size          int64
 	strict        bool
 	visuals       bool
+	facts         bool // the root holds contract.json
 }
 
 func (entries *themeArchiveEntries) observe(header *tar.Header) {
@@ -46,6 +49,10 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 		return
 	}
 	name := strings.TrimPrefix(header.Name, "./")
+	if name == archiveFactsFile && header.Typeflag == tar.TypeReg {
+		entries.err = entries.observeFacts(header)
+		return
+	}
 	switch header.Typeflag {
 	case tar.TypeReg:
 		if entries.err = entries.validateFile(header, name); entries.err != nil {
@@ -80,6 +87,17 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 		entries.members = make(map[string]bool)
 	}
 	entries.members[name] = header.Typeflag == tar.TypeDir
+}
+
+// observeFacts admits the plugin's facts, which the host does not read: one regular file of at most a facts file's
+// size, not executable. It is no member of the bundle, so it counts against none of the bundle's caps.
+func (entries *themeArchiveEntries) observeFacts(header *tar.Header) error {
+	if entries.facts || header.Mode&^archiveDataPermissions != 0 || header.Size > contract.MaxIndexBytes {
+		return fmt.Errorf("data-only archive disallows %q (expected one non-executable file of at most %d bytes)",
+			header.Name, contract.MaxIndexBytes)
+	}
+	entries.facts = true
+	return nil
 }
 
 func executableMemberError(header *tar.Header) error {
