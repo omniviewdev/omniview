@@ -96,14 +96,17 @@ func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 	got = text(t, previewQuestion())
 	for _, line := range []string{
 		"Run a query preview?", `Recipe: "cpu"`, `Evaluator: "atlas"`, `Expression: "sum(rate(x[5m]))" (cut: 4000 bytes in all)`, `Parameter "window": "5m"`,
-		`Subject "plugin": "atlas"`, `Subject "authority": "a-1"`, `Subject "type": "box"`, `Subject "id": "one"`, "Window: ", "newest first",
+		"Subject:", `  "plugin": "atlas"`, `  "authority": "a-1"`, `  "type": "box"`, `  "id": "one"`, "Window: ", "newest first",
 	} {
 		assert.Contains(t, got, line)
 	}
 
 	unpinned := saveQuestion()
 	unpinned.Origins = nil
-	assert.Contains(t, text(t, unpinned), "pinned to no address")
+	assert.Contains(t, strings.ReplaceAll(text(t, unpinned), "\n"+continuation, ""), "pinned to no address: it goes where the settings say.")
+	untested := saveQuestion()
+	untested.Operation, untested.DatasourceID, untested.CredentialSlot, untested.Replaces = hubsignals.ConfigTest, "", "", nil
+	assert.Contains(t, strings.ReplaceAll(text(t, untested), "\n"+continuation, ""), "No credential is sent. None is tested.")
 	none := saveQuestion()
 	none.CredentialSlot, none.Origins = "", nil
 	assert.Contains(t, text(t, none), "Credential: none")

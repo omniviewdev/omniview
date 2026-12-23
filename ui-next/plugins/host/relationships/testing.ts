@@ -268,13 +268,12 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
   };
 }
 
-/** The window's sources over a binding that says `around` of a neighbourhood. The plugin they are of is `acme`, whose catalog names one kind. The history handle the window gives plugins reads nothing in these tests. */
+/** The window's sources over a binding that says `around` of a neighbourhood. The plugin they are of is `acme`, whose catalog names one kind. */
 export function createSourceDouble(around: GraphNeighbourhood | undefined) {
   const double = createBindingDouble(around);
   const graph = createGraphDouble();
   const source = {
     reads: graph.reads,
-    changes: graph.changes.follower,
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
     catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
     weakLinks: { subscribe: () => () => undefined, getSnapshot: () => false },

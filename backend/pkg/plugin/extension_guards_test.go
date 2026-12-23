@@ -31,7 +31,7 @@ func TestAnExtensionSourceEndsWhenItsProcessExits(t *testing.T) {
 	pm := newTestManager(t)
 	installPluginFixture(t, pm, "flux", []string{"resource", "ui"}, true)
 	require.NoError(t, pm.pluginsRoot.MkdirAll("flux/assets", 0755))
-	require.NoError(t, pm.pluginsRoot.WriteFile("flux/assets/extensions.v1.json", []byte(extensionManifestFor("flux")), 0644))
+	require.NoError(t, pm.pluginsRoot.WriteFile("flux/assets/extensions.v2.json", []byte(extensionManifestFor("flux")), 0644))
 	require.NoError(t, pm.pluginsRoot.WriteFile("flux/assets/views.js", []byte(extensionViewsFor("flux")), 0644))
 	backend := &exitingBackend{PluginBackend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{
 		Providers: map[string]interface{}{"resource": "provider"},

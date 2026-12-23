@@ -31,7 +31,7 @@ func (pm *pluginManager) CredentialDeclarations(pluginID string) CredentialDecla
 		// A plugin whose manifest does not declare the capability is never bound, and declares nothing. One that does has no bind
 		// because it is not loaded, or its bind was lost and it is being recovered.
 		answer.Reason = DeclarationsNotLoaded
-		if declares, recorded := pm.declaresCredentialSources(pluginID); recorded && !declares {
+		if declares, recorded := pm.declaresCredentialSources(pluginID); recorded && !declares && !pm.takesBuiltinCredentials(pluginID) {
 			answer.Reason = DeclarationsNone
 		}
 		return answer

@@ -28,16 +28,18 @@ type commandDefinition struct {
 	kind, label string
 	fields      map[string]string
 	optional    []string
-	// reads is whether it carries a schema or a read, which no menu declaration does.
+	// reads is whether it carries a schema or reads links, which no menu declaration does.
 	reads bool
 }
 
+const endpointLimit = extensionSegmentLimit + len("/") + extensionSegmentLimit
+
 func pointDefinition(point *extmanifest.Point) commandDefinition {
-	return commandDefinition{kind: point.Kind, label: point.Label, fields: point.Fields, optional: point.Optional, reads: point.Schema != nil || point.Read != nil}
+	return commandDefinition{kind: point.Kind, label: point.Label, fields: point.Fields, optional: point.Optional, reads: point.Schema != nil}
 }
 
 func offerDefinition(offer *extmanifest.Offer) commandDefinition {
-	return commandDefinition{kind: offer.Kind, label: offer.Label, fields: offer.Fields, optional: offer.Optional, reads: offer.Schema != nil || offer.Read != nil || offer.RequestRead != nil}
+	return commandDefinition{kind: offer.Kind, label: offer.Label, fields: offer.Fields, optional: offer.Optional, reads: offer.Schema != nil || offer.Linked != nil}
 }
 
 // ResolveExtensionCommand ties a command offer to the owner's live menu point
@@ -48,11 +50,11 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 	if owner, _, _ := strings.Cut(request.Point, "/"); owner == extplace.HostOwner {
 		return pm.resolveHostCommand(request)
 	}
-	ownerID, pointID, ok := readEndpoint(request.Point)
+	ownerID, pointID, ok := extensionEndpoint(request.Point)
 	if !ok {
 		return denied, false
 	}
-	contributorID, offerID, ok := readEndpoint(request.Offer)
+	contributorID, offerID, ok := extensionEndpoint(request.Offer)
 	if !ok || offerID == "default" {
 		return denied, false
 	}
@@ -115,7 +117,7 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 func (pm *pluginManager) resolveHostCommand(request actions.CommandRequest) (actions.CommandContract, bool) {
 	var denied actions.CommandContract
 	entry, ok := extplace.LookupHostPoint(request.Point)
-	contributorID, offerID, valid := readEndpoint(request.Offer)
+	contributorID, offerID, valid := extensionEndpoint(request.Offer)
 	life := pm.ctx
 	if !ok || !valid || offerID == "default" || life == nil || !entry.Takes(extplace.ActionCommand) || request.OwnerGeneration != extplace.HostGeneration {
 		return denied, false
@@ -187,7 +189,7 @@ func (pm *pluginManager) extensionCommandManifest(install *extensionInstall) (*e
 // commandManifest reads the manifest of the plugin `id`, or says that no command's question can be asked from it.
 func commandManifest(data []byte, id string) (*extmanifest.Manifest, bool) {
 	manifest, err := extmanifest.Decode(data)
-	if err != nil || manifest.SchemaVersion != 1 || manifest.ID != id || manifest.Points == nil || manifest.Offers == nil || manifest.Bindings == nil {
+	if err != nil || manifest.SchemaVersion != 2 || manifest.ID != id || manifest.Points == nil || manifest.Offers == nil || manifest.Bindings == nil {
 		return nil, false
 	}
 	return manifest, true
@@ -219,7 +221,7 @@ func extensionCommandPlacement(placement string) bool {
 
 func extensionCommandProtocol(protocol, owner string) bool {
 	endpoint, major, versioned := strings.Cut(protocol, "@")
-	provider, _, valid := readEndpoint(endpoint)
+	provider, _, valid := extensionEndpoint(endpoint)
 	if !versioned || !valid || provider != owner || len(major) < 1 || len(major) > 9 || major[0] == '0' {
 		return false
 	}
@@ -342,20 +344,21 @@ func extensionCommandFact(kind string, value any) bool {
 	}
 }
 
-// commandConditions reports whether the facts meet every condition of a binding. A condition's field is tested once.
+// commandConditions reports whether the facts meet every condition of a binding on a field. A condition's field is tested once. A condition on a link is the window's to hold: it decides what a menu
+// offers and grants nothing, and the host has no subject here to read links from.
 func commandConditions(binding *extmanifest.Binding, facts map[string]any) bool {
 	if binding.When == nil {
 		return true
 	}
-	for i, condition := range binding.When {
-		for _, other := range binding.When[:i] {
-			if condition.Field == other.Field {
-				return false
-			}
+	seen := make(map[string]bool, len(binding.When))
+	for _, condition := range binding.When {
+		if condition.Linked != nil && condition.Field == nil && condition.Equals == nil && condition.Includes == nil {
+			continue
 		}
-		if !commandCondition(condition, facts[condition.Field]) {
+		if condition.Linked != nil || condition.Field == nil || seen[*condition.Field] || !commandCondition(condition, facts[*condition.Field]) {
 			return false
 		}
+		seen[*condition.Field] = true
 	}
 	return len(binding.When) != 0
 }
@@ -376,4 +379,13 @@ func commandCondition(condition extmanifest.Comparison, fact any) bool {
 	default:
 		return false
 	}
+}
+
+// extensionEndpoint parses the name of a point or an offer of a plugin, such as owner/tabs.
+func extensionEndpoint(name string) (string, string, bool) {
+	if len(name) > endpointLimit {
+		return "", "", false
+	}
+	owner, local, ok := strings.Cut(name, "/")
+	return owner, local, ok && extensionOwnerID(owner) && extensionSegment(local)
 }

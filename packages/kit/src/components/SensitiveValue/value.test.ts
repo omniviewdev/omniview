@@ -1,36 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bytesText, readValue } from './value';
+import { readValue } from './value';
 
 const base64 = (bytes: readonly number[]) => btoa(String.fromCharCode(...bytes));
-
-describe('bytesText', () => {
-  it('counts bytes under a kibibyte, as they are', () => {
-    expect(bytesText(0)).toBe('0 B');
-    expect(bytesText(1)).toBe('1 B');
-    expect(bytesText(32)).toBe('32 B');
-    expect(bytesText(1023)).toBe('1023 B');
-  });
-
-  it('counts in binary units from there, with one decimal that is dropped when it is zero', () => {
-    expect(bytesText(1024)).toBe('1 KiB');
-    expect(bytesText(1536)).toBe('1.5 KiB');
-    expect(bytesText(1229)).toBe('1.2 KiB');
-    expect(bytesText(12 * 1024)).toBe('12 KiB');
-    expect(bytesText(1024 * 1024)).toBe('1 MiB');
-    expect(bytesText(1.5 * 1024 * 1024)).toBe('1.5 MiB');
-    expect(bytesText(1024 ** 3)).toBe('1 GiB');
-  });
-
-  it('never prints a number of 1024 or more in a unit that has a larger one', () => {
-    expect(bytesText(1024 * 1024 - 1)).toBe('1 MiB');
-    expect(bytesText(1024 ** 3 - 1)).toBe('1 GiB');
-  });
-
-  it('stays on the largest unit it has', () => {
-    expect(bytesText(2 * 1024 ** 4)).toBe('2 TiB');
-    expect(bytesText(3000 * 1024 ** 4)).toBe('3000 TiB');
-  });
-});
 
 describe('readValue as text', () => {
   it('takes the value as it is, to show and to copy', () => {

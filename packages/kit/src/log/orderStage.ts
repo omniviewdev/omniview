@@ -19,7 +19,7 @@
 //
 // The stage knows no clock of its own: every call says what time it is, in the units the caller reads lines in. It makes no entry and parses no line: it hands each line to a sink, which makes the entry at that
 // moment (ordinals are made at release).
-import { instantOf } from './time';
+import { lineInstant } from './time';
 import type { LogFeedLine } from './types';
 
 /** How long a line is held after the frame that read it, in ms (D6). */
@@ -163,7 +163,7 @@ export class OrderStage {
       this.queues[slot] = queue;
     }
 
-    const instant = instantOf(line.timestamp);
+    const instant = lineInstant(line);
     const key = instant === undefined ? (queue.newest === Number.NEGATIVE_INFINITY ? this.lastKey : queue.newest) : Math.max(instant, queue.newest);
     queue.newest = key;
     this.lastKey = key;

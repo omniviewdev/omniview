@@ -50,6 +50,7 @@ var devExtensionFiles = [...]struct {
 	limit int
 }{
 	{extensionManifestFile, extensionManifestLimit},
+	{retiredManifestFile, extensionManifestLimit},
 	{extensionFeaturesFile, extensionModuleLimit},
 	{extensionViewsFile, extensionModuleLimit},
 }

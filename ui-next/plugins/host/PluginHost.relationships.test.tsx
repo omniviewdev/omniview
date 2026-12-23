@@ -10,7 +10,7 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
-import type { HistorySource } from './historyHost';
+import type { GraphSource } from './graphHost';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { createSourceDouble, link } from './relationships/testing';
@@ -83,11 +83,11 @@ const noShells = Object.freeze([]);
 const LONG = { timeout: 8000 };
 const deep = (connection: string): HostRoute => ({ plugin: 'acme', page: 'sprocket', connection, params: { name: 'alpha', bay: 'east' } });
 
-/** The window's history over a binding that says `around` of a neighbourhood, and keeps what it was asked. The setting records no connection: the section reads all the same. */
+/** The window's graph sources over a binding that says `around` of a neighbourhood, and keeps what it was asked. The setting records no connection: the section reads all the same. */
 function sourceOf(around: GraphNeighbourhood) {
   const { source: sources, asked, double } = createSourceDouble(around);
   hub.use = double.use as (binding: unknown) => unknown;
-  const source: HistorySource = { ...sources, recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
+  const source: GraphSource = { ...sources, recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
   return { source, asked, double };
 }
 
@@ -97,8 +97,8 @@ const RECORDED = recordedState([]);
 const ALPHA = node('sprockets', 'alpha', 0, 'live', [['bay', 'east']]);
 const TWO = neighbourhood([ALPHA, node('gadgets', 'g', 1), node('gadgets', 'h', 1)], [link(0, 1, 'uses', { origin: 'live', from: '' }), link(0, 2, 'uses', { origin: 'live', from: '' })]);
 
-function mount(entries: PluginHostProps['plugins'], history: HistorySource | undefined, route: HostRoute = deep('north')) {
-  const props: PluginHostProps = { plugins: entries, inventory: 'ready', link: route, onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }, ...(history === undefined ? {} : { history }) };
+function mount(entries: PluginHostProps['plugins'], graph: GraphSource | undefined, route: HostRoute = deep('north')) {
+  const props: PluginHostProps = { plugins: entries, inventory: 'ready', link: route, onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }, ...(graph === undefined ? {} : { graph }) };
   return { ...render(<PluginHost {...props} />), user: userEvent.setup() };
 }
 
@@ -195,7 +195,7 @@ describe('the Relationships section of a detail page', () => {
     expect(document.querySelector('[data-detail-section="host/relationships"]')).toBeNull();
   });
 
-  it('is not drawn in a window that has no history source, and the page is drawn as it was', async () => {
+  it('is not drawn in a window that has no graph source, and the page is drawn as it was', async () => {
     mount(plugins(REFERENCE), undefined);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'alpha' }, LONG)).toBeInTheDocument();

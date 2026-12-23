@@ -137,6 +137,7 @@ func (sc *sourceCoordinator) observeConnectionPolicies(ctx context.Context, plug
 	}
 	// The ingest plans again when the revision is not the one it planned from. It only records the revision and wakes.
 	sc.ctrl.graphIngest.Load().catalogObserved(pluginID, route, catalog.Revision)
+	sc.ctrl.checkHost.Load().catalogObserved(pluginID, route.Connection, catalog.Revision)
 	sc.mu.Lock()
 	if len(sc.connectionInterests) == 0 {
 		sc.mu.Unlock()

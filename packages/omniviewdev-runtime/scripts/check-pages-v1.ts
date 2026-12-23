@@ -42,7 +42,7 @@ try {
   }
 
   const graph = crawl(path.join(packed.directory, entry));
-  const problems = violations(graph, ['react', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2', '@omniviewdev/runtime/ui/extensions/v1'], packed.directory);
+  const problems = violations(graph, ['react', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2', '@omniviewdev/runtime/ui/extensions/v2'], packed.directory);
   for (const file of graph.files) {
     const relative = path.relative(packed.directory, file);
     if (!relative.startsWith(`pages-v1${path.sep}`) || !relative.endsWith('.d.ts')) {

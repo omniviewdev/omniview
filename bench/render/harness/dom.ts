@@ -44,7 +44,9 @@ export function waitFor<T>(predicate: () => T | null | undefined | false, { time
   if (first) return Promise.resolve(first);
   return new Promise<T>((resolve, reject) => {
     let raf = 0;
+    let settled = false;
     const done = (value: T) => {
+      settled = true;
       observer.disconnect();
       cancelAnimationFrame(raf);
       clearTimeout(timer);
@@ -56,14 +58,28 @@ export function waitFor<T>(predicate: () => T | null | undefined | false, { time
     };
     const observer = new MutationObserver(check);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
-    const tick = () => { check(); raf = requestAnimationFrame(tick); };
+    // The frame that found it asks for no other: cancelling the one that is running stops nothing.
+    const tick = () => { check(); if (!settled) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     const timer = setTimeout(() => {
+      settled = true;
       observer.disconnect();
       cancelAnimationFrame(raf);
       reject(new Error(`waitFor timed out: ${label}`));
     }, timeout);
   });
+}
+
+/** Resolve once `total` lines have been read out of a log session, a batch at a time. */
+export function readLines(session: { read(max: number): { readonly lines: readonly unknown[] } }, total: number): Promise<true> {
+  let read = 0;
+  return waitFor<true>(() => {
+    // All that is held is read in one look: a look per batch would add a frame per batch to what is timed.
+    for (let got = session.read(1000).lines.length; got > 0; got = session.read(1000).lines.length) {
+      read += got;
+    }
+    return read === total && true;
+  }, { label: 'every line read' });
 }
 
 /** Innermost element whose own text content equals `text`. */

@@ -188,6 +188,12 @@ type Request struct {
 	boundary  *Boundary
 }
 
+// PrincipalOf returns the principal a context carries, admitted or not: who a call is from, for what must be decided before anything is admitted for it. It grants nothing.
+func PrincipalOf(ctx context.Context) (Principal, bool) {
+	principal, ok := ctx.Value(principalKey{}).(Principal)
+	return principal, ok && principal.owner != ""
+}
+
 func (r Request) ID() string           { return r.id }
 func (r Request) Operation() string    { return r.operation }
 func (r Request) Target() Target       { return r.target.clone() }

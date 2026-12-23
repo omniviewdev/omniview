@@ -7,37 +7,38 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// writeOnlyRefusal is why the write is not made: it would remove, replace or move a stored write-only value, which the
-// person who asked was not shown. With one stored, only a patch is sent, and none of its changes may cover such a value
-// but one that sets a new value at the marked leaf itself.
-func writeOnlyRefusal(plan ApplyPlan, write applyWrite) string {
-	root := plan.WriteOnly.Root()
-	if !holdsWriteOnly(root, plan.Stored) {
+// WriteOnlyRefusal is why a write of stored is not made, "" when it may be: it would remove, replace or move a stored
+// write-only value, which the caller was not shown. With one stored, only a patch is sent, and none of its changes may
+// cover such a value but one that sets a new value at the marked leaf itself. A nil patch is the whole object. It is the
+// one rule of both write lanes: the host's apply and the public update.
+func WriteOnlyRefusal(places resourcecatalog.WriteOnly, stored resourcev2.Value, patch []resourcev2.FieldChange) string {
+	root := places.Root()
+	if !holdsWriteOnly(root, stored) {
 		return ""
 	}
 	// The whole object writes every value again.
-	if write.sent.Patch == nil {
-		if plan.WriteOnly.Everything {
+	if patch == nil {
+		if places.Everything {
 			return applyUnlistedWhole
 		}
 		return ApplyWriteOnlyRefusal
 	}
-	for _, change := range write.sent.Patch {
-		place, stored, found := root, plan.Stored, true
+	for _, change := range patch {
+		place, held, found := root, stored, true
 		for _, name := range change.Path {
 			var member resourcev2.Value
-			member, found = stored.Map[name]
+			member, found = held.Map[name]
 			if !found {
 				break
 			}
-			place, stored = place.Member(name, false), member
+			place, held = place.Member(name, false), member
 		}
-		if !found || !holdsWriteOnly(place, stored) {
+		if !found || !holdsWriteOnly(place, held) {
 			continue
 		}
 		// What is stored may be empty: it is the proposed value that must be one a person typed.
-		if change.Remove || !place.Marked() || !scalarValue(stored) || !leafValue(*change.Value) {
-			if plan.WriteOnly.Everything {
+		if change.Remove || !place.Marked() || !scalarValue(held) || !leafValue(*change.Value) {
+			if places.Everything {
 				return fmt.Sprintf(applyUnlistedAt, FieldPointer(change.Path))
 			}
 			return ApplyWriteOnlyRefusal

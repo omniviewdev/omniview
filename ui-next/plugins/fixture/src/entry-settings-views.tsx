@@ -6,14 +6,14 @@ import type {
   SettingsEditorV2,
   SettingsPagePropsV1,
   SettingsPageV1,
-} from '@omniviewdev/runtime/ui/extensions/v1';
+} from '@omniviewdev/runtime/ui/extensions/v2';
 
-// The two points a bundle registers settings views at, as their strings (the host's constants are in `@omniviewdev/runtime/internal/extensions-v1`).
+// The two points a bundle registers settings views at, as their strings (the host's constants are in `@omniviewdev/runtime/internal/extensions-v2`).
 const SETTINGS_EDITOR_V2_POINT_ID = 'omniview/settings/editor@2';
 const SETTINGS_PAGE_V1_POINT_ID = 'omniview/settings/page@1';
 
 // A plugin that contributes custom Settings views (placements `settings-editor` and `settings-page`): a swatch chooser for its `accent` setting and a page for its root category that reads and writes its own settings through the one object
-// the host gives it. The plugin's schema declares `editor: "plugin:swatch"` on `accent` and `page: "plugin:board"` on the category; this bundle answers them. A plugin author writes the same code against `@omniviewdev/runtime/ui/extensions/v1`.
+// the host gives it. The plugin's schema declares `editor: "plugin:swatch"` on `accent` and `page: "plugin:board"` on the category; this bundle answers them. A plugin author writes the same code against `@omniviewdev/runtime/ui/extensions/v2`.
 
 const COLORS = { red: 'red', amber: '#d4a017', green: 'green', blue: 'blue', violet: '#7b5cd6' } as const;
 

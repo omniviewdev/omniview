@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { EXTENSION_INPUT_CHANGED, ExtensionAuthority, type ExtensionBinding, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 
 const point = 'owner/tabs';
@@ -7,14 +7,13 @@ const offer = 'peer/detail';
 const locator = { package: '@unit/points', version: '1.2.0', export: 'tabs' };
 const definition = {
   protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string', tag: 'string', count: 'number' }, optional: ['tag'],
-  read: { id: 'owner/rows@1', row: { title: 'string', rank: 'number' } },
 } as const;
 const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail', contract: locator } as const satisfies ExtensionPoint;
-const detail = { ...definition, id: 'detail', label: 'Shared label', requests: ['kind', 'tag', 'count'], requestRead: true } as const satisfies ExtensionOffer;
+const detail = { ...definition, id: 'detail', label: 'Shared label', requests: ['kind', 'tag', 'count'] } as const satisfies ExtensionOffer;
 const edge: ExtensionEdge = { offer: 'detail', target: point };
 
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[]): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
   return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0 };
 }
 
@@ -39,16 +38,14 @@ async function admitted(contributor: ExtensionSource = peer) {
 }
 
 describe('static admission from the actual wire decoder', () => {
-  it('parks an absent owner; exposes the declared read ID without loading pages', async () => {
+  it('parks an absent owner; exposes the declared point without loading pages', async () => {
     const a = new ExtensionAuthority();
     await a.replaceSources([peer]);
     expect(a.point(point)).toEqual([]);
     await a.replaceSources([peer, owner]);
     const info = a.declaredPoint(point)!;
-    expect(info.read).toBe('owner/rows@1');
     expect(info.sourceGeneration).toBe('one');
     expect(Object.isFrozen(info.declaration.fields)).toBe(true);
-    expect(a.point(point)[0].read).toBe(info.read);
     a.setOrdinaryReady('owner', false);
     expect(a.declaredPoint(point)).toBe(info);
     expect(a.point(point)).toEqual([]);
@@ -66,11 +63,9 @@ describe('static admission from the actual wire decoder', () => {
 
   it('matches by full private definition, not protocol name, npm locator, label, or map/optional order', async () => {
     const otherPoint: ExtensionPoint = { ...tabs, optional: ['kind', 'tag'] };
-    const valid = { ...detail, optional: ['tag', 'kind'], fields: { tag: 'string', count: 'number', kind: 'string' },
-      read: { id: definition.read.id, row: { rank: 'number', title: 'string' } } } as const satisfies ExtensionOffer;
+    const valid = { ...detail, optional: ['tag', 'kind'], fields: { tag: 'string', count: 'number', kind: 'string' } } as const satisfies ExtensionOffer;
     const variants: ExtensionOffer[] = [valid, { ...valid, protocol: 'owner/item@2' }, { ...valid, fields: { kind: 'string', count: 'string', tag: 'string' } },
-      { ...valid, optional: ['tag'] }, { ...valid, read: { ...definition.read, id: 'owner/rows@2' } },
-      { ...valid, read: { ...definition.read, row: { rank: 'string', title: 'string' } as const } },
+      { ...valid, optional: ['tag'] },
       { kind: 'menu', protocol: valid.protocol, id: 'detail', label: valid.label, fields: valid.fields, optional: valid.optional,
         action: { kind: 'info' }, requests: valid.requests }];
     const peers = variants.map((v, i) => source(`peer${i}`, [], [v], [edge]));

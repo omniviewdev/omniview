@@ -11,10 +11,9 @@ const factPoint = { ...factDefinition, id: 'fact', label: 'Fact', placement: 'ov
 const factOffer = { ...factDefinition, id: 'fact', label: 'Fact', requests: ['used'] };
 const view = {
   kind: 'view', protocol: 'owner/inspect@2', fields: { kind: 'string', count: 'number', tag: 'string' }, optional: ['tag', 'count'],
-  read: { id: 'owner/neighbors@1', row: { name: 'string', rank: 'number' } },
 };
 const tab = { ...view, id: 'inspect', label: 'Inspector', placement: 'detail-tab', contract: locator };
-const inspect = { ...view, id: 'inspect', label: 'Inspector', requests: ['count', 'kind'], requestRead: true };
+const inspect = { ...view, id: 'inspect', label: 'Inspector', requests: ['count', 'kind'], linked: { kinds: ['groups', 'vpc::v1::SecurityGroup'] } };
 const tabEdge = { offer: 'inspect', target: 'owner/inspect' };
 const menu = { kind: 'menu', protocol: 'owner/commands@3', fields: { tag: 'string', count: 'number' }, optional: ['tag'] };
 const menuPoint = { ...menu, id: 'tools', label: 'Tools', placement: 'context-menu', contract: { ...locator, export: 'tools' } };
@@ -22,7 +21,7 @@ const open = { ...menu, id: 'open', label: 'Inspect', requests: ['tag', 'count']
 const openEdge = { offer: 'open', target: 'owner/tools' };
 
 function document(changes: Record<string, unknown> = {}) {
-  return { schemaVersion: 1, id: 'owner', points: [], offers: [], bindings: [], ...changes };
+  return { schemaVersion: 2, id: 'owner', points: [], offers: [], bindings: [], ...changes };
 }
 function decode(changes: Record<string, unknown>, installedId = 'owner') {
   return decodeExtensionManifest(installedId, JSON.stringify(document(changes)));
@@ -39,12 +38,12 @@ describe('extension manifest decoder', () => {
       points: [
         tab, menuPoint, factPoint,
         { ...factPoint, ...section, id: 'another', contract: { ...locator, export: 'another' } },
-        { ...tab, ...emptyView, id: 'empty', read: undefined, optional: undefined, placement: 'sidebar', contract: { ...locator, export: 'empty' } },
+        { ...tab, ...emptyView, id: 'empty', optional: undefined, placement: 'sidebar', contract: { ...locator, export: 'empty' } },
       ],
       offers: [
         { ...open, id: 'default' }, // No executable lookup for openView.
         { ...inspect, fields: { tag: 'string', count: 'number', kind: 'string' }, optional: ['count', 'tag'],
-          read: { id: view.read.id, row: { rank: 'number', name: 'string' } } },
+          linked: { kinds: ['certificates'], relationships: ['uses'], includeWeak: true } },
         { ...factOffer, id: 'fact-1' },
         { ...section, id: 'another', label: 'Inspector', requests: [] },
         { ...open, id: 'info', action: { kind: 'info' } },
@@ -77,7 +76,7 @@ describe('extension manifest decoder', () => {
   });
 
   it.each([
-    ['wrong schema version', { schemaVersion: 2 }], ['missing points', { points: undefined }],
+    ['wrong schema version', { schemaVersion: 1 }], ['missing points', { points: undefined }],
     ['wrong source', { id: 'different' }], ['injected grant', { grants: [] }], ['null offers', { offers: null }],
     ['map-shaped bindings', { bindings: { 0: tabEdge } }], ['null declaration', { points: [null] }],
   ])('rejects %s', (_name, changes) => {
@@ -159,14 +158,12 @@ describe('closed wire vocabulary', () => {
     ['blank label', { ...tab, label: ' \t\n' }], ['long label', { ...tab, label: '😀'.repeat(128) + 'a' }],
     ['foreign member', { ...tab, load: 'file.js' }], ['incompatible placement', { ...menuPoint, placement: 'detail-tab' }],
     ['implicit placement', { ...tab, placement: undefined }], ['the warmOnPage hint, which no point has', { ...factPoint, warmOnPage: 'overview' }],
-    ['sidebar read', { ...tab, placement: 'sidebar', fields: {}, optional: undefined }], ['list in a read row', { ...tab, read: { ...view.read, row: { rank: 'list' } } }],
+    ['a read, which no protocol declares', { ...tab, read: { id: 'owner/neighbors@1', row: { name: 'string' } } }], ['linked on a point', { ...tab, linked: { kinds: ['groups'] } }],
     ['list in a section schema', { ...factPoint, protocol: 'owner/fact@1', fields: {}, schema: { label: 'list', value: 'string' } }],
     ['incomplete private definition', { ...tab, fields: undefined }], ['unsupported type tag', { ...tab, fields: { value: 'boolean' } }],
     ['field path', { ...menuPoint, fields: { 'invalid key': 'string' } }], ['optional null', { ...tab, optional: null }],
     ['empty optional tuple', { ...tab, optional: [] }], ['undeclared optional', { ...tab, optional: ['absent'] }],
-    ['duplicate optional', { ...tab, optional: ['tag', 'tag'] }], ['menu schema', { ...menuPoint, schema: {} }], ['menu read', { ...menuPoint, read: view.read }],
-    ['unknown read member', { ...tab, read: { ...view.read, dispatch: 'x' } }], ['empty read row', { ...tab, read: { ...view.read, row: {} } }],
-    ['read row type', { ...tab, read: { ...view.read, row: { rank: { type: 'number' } } } }], ['foreign read', { ...tab, read: { ...view.read, id: 'other/read@1' } }],
+    ['duplicate optional', { ...tab, optional: ['tag', 'tag'] }], ['menu schema', { ...menuPoint, schema: {} }],
     ['foreign point protocol', { ...tab, protocol: 'other/view@1' }], ['reserved protocol', { ...tab, protocol: 'navigation/view@1' }],
     ['protocol of another reserved owner', { ...factPoint, protocol: 'visuals/utilization@1' }], ['a protocol the host publishes', { ...tab, protocol: 'host/status-item@1' }],
     ['a point of the host', { ...factPoint, kind: 'item', placement: 'status-bar', protocol: 'host/status-item@1' }],
@@ -189,7 +186,7 @@ describe('closed wire vocabulary', () => {
   it('accepts inclusive identifier and UTF-16 bounds', () => {
     const id = 'A'.repeat(128);
     const protocol = `${id}/${id}@999999999`;
-    const p = { ...tab, id, protocol, label: '😀'.repeat(128), read: { ...view.read, id: protocol } };
+    const p = { ...tab, id, protocol, label: '😀'.repeat(128) };
     expect(decode({ id, points: [p] }, id).points[0]?.id).toBe(id);
   });
 
@@ -213,7 +210,11 @@ describe('closed wire vocabulary', () => {
 
   it.each([
     ['unknown request', { ...inspect, requests: ['absent'] }], ['repeated request', { ...inspect, requests: ['kind', 'kind'] }],
-    ['wrong requestRead', { ...inspect, requestRead: false }], ['read request without read', { ...inspect, read: undefined }],
+    ['linked without a kind', { ...inspect, linked: { kinds: [] } }],
+    ['linked without kinds', { ...inspect, linked: {} }], ['a blank kind', { ...inspect, linked: { kinds: [''] } }],
+    ['a repeated kind', { ...inspect, linked: { kinds: ['groups', 'groups'] } }], ['too many kinds', { ...inspect, linked: { kinds: Array.from({ length: 17 }, (_, i) => `k${i}`) } }],
+    ['no relationship', { ...inspect, linked: { kinds: ['groups'], relationships: [] } }], ['weak links refused by name', { ...inspect, linked: { kinds: ['groups'], includeWeak: false } }],
+    ['an unknown member of linked', { ...inspect, linked: { kinds: ['groups'], query: 'all' } }], ['linked on a menu', { ...open, action: { kind: 'info' }, linked: { kinds: ['groups'] } }],
     ['view action', { ...inspect, action: { kind: 'info' } }], ['export path', { ...inspect, id: 'assets/views.js' }],
     ['default view export', { ...inspect, id: 'default' }], ['default section export', { ...factOffer, id: 'default' }],
     ['default feature export', { ...open, id: 'default', action: { kind: 'info' } }],
@@ -221,28 +222,20 @@ describe('closed wire vocabulary', () => {
     ['new action', { ...open, action: { kind: 'execute' } }], ['mixed info action', { ...open, action: { ...open.action, kind: 'info' } }],
     ['surplus action field', { ...open, action: { ...open.action, params: {} } }], ['qualified destination offer', { ...open, action: { ...open.action, offer: 'owner/inspect' } }],
     ['unqualified destination point', { ...open, action: { ...open.action, point: 'inspect' } }],
-    ['fields that do not hold what is requested', { ...factOffer, fields: {} }], ['read request on a section', { ...factOffer, requestRead: true }],
+    ['fields that do not hold what is requested', { ...factOffer, fields: {} }],
   ] as const)('refuses %s before checking edges', (_name, bad) => {
-    expect(() => decode({ offers: [bad] })).toThrow(/offers\[0\]\./);
+    expect(() => decode({ offers: [bad] })).toThrow(/offers\[0\]|of offer "/);
   });
 });
 
 describe('protocol and edge consistency within a source', () => {
   it.each([
-    ['changed kind', { ...inspect, kind: 'menu', requestRead: undefined, read: undefined, action: { kind: 'info' } }],
+    ['changed kind', { ...inspect, kind: 'menu', linked: undefined, action: { kind: 'info' } }],
     ['changed field set', { ...inspect, fields: { ...view.fields, extra: 'string' } }],
     ['changed field type', { ...inspect, fields: { ...view.fields, count: 'string' } }],
     ['changed optionality', { ...inspect, optional: ['count'] }],
-    ['changed read ID', { ...inspect, read: { ...view.read, id: 'owner/other@1' } }],
-    ['missing read', { ...inspect, read: undefined, requestRead: undefined }],
-    ['changed read row', { ...inspect, read: { ...view.read, row: { ...view.read.row, rank: 'string' } } }],
   ] as const)('refuses %s for the same protocol major', (_name, bad) => {
     expect(() => decode({ points: [tab], offers: [bad], bindings: [tabEdge] })).toThrow(/one .*definition/);
-  });
-
-  it('compares read schemas across separate protocol IDs, even for parked external edges', () => {
-    const second = { ...inspect, protocol: 'owner/second@1', id: 'second', read: { ...view.read, row: { name: 'string' } } };
-    expect(() => decode({ id: 'peer', offers: [inspect, second], bindings: [tabEdge, { offer: 'second', target: 'owner/other' }] }, 'peer')).toThrow(/read.row/);
   });
 
   it.each([
@@ -265,6 +258,8 @@ describe('protocol and edge consistency within a source', () => {
     ['unsupported scalar', [{ field: 'count', equals: null }]], ['unrequested comparison', [{ field: 'tag', equals: '' }]],
     ['repeated field', [{ field: 'count', equals: 1 }, { field: 'count', equals: 2 }]], ['missing equals', [{ field: 'kind' }]],
     ['surplus operator', [{ field: 'kind', equals: 'x', regex: true }]], ['long string', [{ field: 'kind', equals: '😀'.repeat(128) + 'x' }]],
+    ['a link compared', [{ linked: 'groups', equals: 'x' }]], ['a link and a field in one', [{ linked: 'groups', field: 'kind' }]], ['a blank linked kind', [{ linked: '' }]],
+    ['one link asked twice', [{ linked: 'groups' }, { linked: 'groups' }]],
     ['five comparisons', Array.from({ length: 5 }, () => ({ field: 'count', equals: 1 }))],
   ])('refuses %s without dropping or broadening the predicate', (_name, when) => {
     expect(() => decode({ ...linked, bindings: [openEdge, { ...tabEdge, when }] })).toThrow(/condition/);
@@ -275,7 +270,7 @@ describe('protocol and edge consistency within a source', () => {
     expect(bad({ ...open.action, offer: 'open' })).toThrow(/local view offer/);
     expect(bad({ ...open.action, offer: 'absent' })).toThrow(/local view offer/);
     expect(bad({ ...open.action, point: 'owner/not-bound' })).toThrow(/explicit binding/);
-    const other = { ...inspect, protocol: 'other/inspect@2', read: { ...view.read, id: 'other/read@1' } };
+    const other = { ...inspect, protocol: 'other/inspect@2' };
     expect(() => decode({ points: [menuPoint], offers: [other, { ...open, action: { ...open.action, point: 'other/inspect' } }],
       bindings: [{ ...tabEdge, target: 'other/inspect' }, openEdge] })).toThrow(/same owner/);
   });
@@ -298,14 +293,13 @@ describe('declaration budgets', () => {
   it('bounds maps and tuples independently and admits four distinct granted-type comparisons', () => {
     const keys = Array.from({ length: 64 }, (_, i) => `f${i}`);
     const fields = Object.fromEntries(keys.map(k => [k, 'string']));
-    const shape = { fields, optional: keys, read: { id: view.read.id, row: fields } };
+    const shape = { fields, optional: keys };
     const p = { ...tab, ...shape };
     const o = { ...inspect, ...shape, requests: keys };
     const when = keys.slice(0, 4).map(field => ({ field, equals: '😀'.repeat(128) }));
     expect(decode({ points: [p], offers: [o], bindings: [{ ...tabEdge, when }] }).bindings[0]?.when).toHaveLength(4);
     const extra = { ...fields, extra: 'number' };
     expect(() => decode({ points: [{ ...p, fields: extra }] })).toThrow(/64/);
-    expect(() => decode({ points: [{ ...p, read: { ...shape.read, row: extra } }] })).toThrow(/64/);
     expect(() => decode({ points: [{ ...p, optional: [...keys, 'extra'] }] })).toThrow(/64/);
     expect(() => decode({ offers: [{ ...o, requests: [...keys, 'extra'] }] })).toThrow(/64/);
   });
@@ -413,15 +407,15 @@ describe('offers at the points the host declares', () => {
     }
   });
 
-  it.each(hostEntries)('carries nothing the catalogue defines for $placement: the decoded offer has no fields, optional facts, schema or read', (entry) => {
+  it.each(hostEntries)('carries nothing the catalogue defines for $placement: the decoded offer has no fields, optional facts or schema', (entry) => {
     const [offer] = decodePeer(bindAt(entry, offerAt(entry))).offers;
-    for (const member of ['fields', 'optional', 'schema', 'read']) {
+    for (const member of ['fields', 'optional', 'schema', 'linked']) {
       expect(offer).not.toHaveProperty(member);
     }
   });
 
-  it.each(hostEntries.flatMap((entry) => ['fields', 'optional', 'schema', 'read'].map((member) => [entry, member] as const)))('refuses a definition of its own on the protocol of $0.placement: %#', (entry, member) => {
-    const own = { fields: {}, optional: [], schema: { label: 'string', value: 'string' }, read: { id: 'peer/read@1', row: { a: 'string' } } }[member];
+  it.each(hostEntries.flatMap((entry) => ['fields', 'optional', 'schema'].map((member) => [entry, member] as const)))('refuses a definition of its own on the protocol of $0.placement: %#', (entry, member) => {
+    const own = { fields: {}, optional: [], schema: { label: 'string', value: 'string' } }[member];
     expect(() => decodePeer(bindAt(entry, offerAt(entry, { [member]: own })))).toThrow(`Extension manifest ${member} of offer "cost": expected this member to be omitted`);
   });
 
@@ -539,21 +533,22 @@ describe('a command and the confirmation it declares', () => {
   });
 });
 
-describe('where the catalogue lets a point declare a read', () => {
+describe('where the catalogue lets an offer read links', () => {
   const viewPlacements = Object.values(PLACEMENTS).filter((entry) => entry.kind === 'view');
 
-  // Whether the protocol of a point may declare the owner's read is the placement's, and the catalogue says which: the same point, with a read, at each placement of the view kind.
-  it.each(viewPlacements)('decodes a point at $placement that declares a read exactly where the catalogue gives the placement one', ({ placement, read }) => {
-    const bad = () => decode({ points: [{ ...tab, placement }] });
-    if (read) {
-      expect(bad().points[0]?.placement).toBe(placement);
+  // Whether an offer at a placement reads what the page's resource is linked to is the catalogue's: the same offer, with linked, bound to a point at each placement of the view kind.
+  it.each(viewPlacements)('decodes an offer that reads links at $placement exactly where the catalogue gives the placement it', ({ placement, linked: allowed }) => {
+    const bound = () => decode({ points: [{ ...tab, placement }], offers: [inspect], bindings: [tabEdge] });
+    if (allowed) {
+      expect(bound().offers).toHaveLength(1);
     } else {
-      expect(bad).toThrow(`Extension manifest points[0].placement: expected a read-free view protocol for a ${placement}`);
+      expect(bound).toThrow(`Extension manifest target of the binding of offer "inspect": expected a point whose placement reads links, which a ${placement} does not`);
     }
   });
 
-  it.each(viewPlacements)('decodes the same point at $placement when it declares no read', ({ placement }) => {
-    expect(decode({ points: [{ ...tab, placement, read: undefined }] }).points[0]?.placement).toBe(placement);
+  it('holds a condition on a link at a placement that reads none', () => {
+    const bound = decode({ points: [menuPoint], offers: [{ ...open, action: { kind: 'info' } }], bindings: [{ ...openEdge, when: [{ linked: 'groups' }, { field: 'tag', equals: '' }] }] });
+    expect(bound.bindings[0]?.when).toEqual([{ linked: 'groups' }, { field: 'tag', equals: '' }]);
   });
 });
 
@@ -640,5 +635,26 @@ describe('the cases of host bindings that both languages decide alike', () => {
     } else {
       expect(() => decodeExtensionManifest(manifest.id, text)).toThrow(`Extension manifest ${refused}: expected `);
     }
+  });
+});
+
+describe('what the offers of a manifest read links of, together', () => {
+  const reading = (id: string, kinds: readonly string[], relationships?: readonly string[]) => ({ ...inspect, id, linked: { kinds, ...(relationships ? { relationships } : {}) } });
+  const bound = (offers: ReadonlyArray<{ readonly id: string }>) => ({ points: [tab], offers, bindings: offers.map(one => ({ offer: one.id, target: `owner/${tab.id}` })) });
+  const many = (offers: number, each: number) => Array.from({ length: offers }, (_, i) => reading(`o${i}`, Array.from({ length: each }, (_, k) => `k${i}-${k}`)));
+
+  it('is refused at load over 64 kinds, so that no offer is lost to the others when the page reads', () => {
+    expect(() => decode(bound(many(4, 16)))).not.toThrow();
+    expect(() => decode(bound(many(5, 13)))).toThrow(/at most 64 types/);
+  });
+
+  it('is refused at load over 32 selections', () => {
+    const selections = (count: number) => Array.from({ length: count }, (_, i) => reading(`o${i}`, ['groups'], [`r${i}`]));
+    expect(() => decode(bound(selections(32)))).not.toThrow();
+    expect(() => decode(bound(selections(33)))).toThrow(/at most 32 selections/);
+  });
+
+  it('names types of the plugin, never of the host', () => {
+    expect(() => decode(bound([reading('a', ['omniview/connection'])]))).toThrow(/a type of the plugin/);
   });
 });

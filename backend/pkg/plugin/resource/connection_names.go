@@ -31,9 +31,11 @@ import (
 
 // The names a person gave connections; docs/ui-next/status/LH3a.md has the rules and the reasons. The host says a name wherever it lists
 // connections to a window, in place of the source's: the cache of a plugin's connections (controller.connections) stays what the source
-// said, and displayed puts a name on a copy at each place a window is answered (the list reads, GetDisplayedConnection, the results of a
+// said, and shown puts a name on a copy at each place a window is answered (the list reads, GetDisplayedConnection, the results of a
 // start, a stop and a check, and the events that emitConnectionSync and emitConnectionStatus build). GetConnection, which plugin contexts
 // are built from, never says a name: it is the person's text and goes to no plugin.
+//
+// shown is also where a connection loses how it signs in, which names a profile or a role and is not a page's to read.
 //
 // The file is connection-names-v1 in the plugin's store, written whole by writeStoreFile. A list reads pluginNames.shown and takes no lock
 // a change holds. The holder of pluginNames.lock changes a plugin's file, and every change takes the same steps: wait for the lock until a
@@ -571,19 +573,20 @@ func connectionNamesFailure(err error) error {
 	return nameNotSaved("Omniview could not save the name in its data folder. Check that the disk has room and that the folder can be written to, then try again.", err)
 }
 
-// displayed is a copy of src in which each connection a person named says that name. It never changes src, which is the cache or a
-// snapshot of it.
+// displayed is a copy of src as a window reads it (shown). It never changes src, which is the cache or a snapshot of it.
 func (c *controller) displayed(pluginID string, src []types.Connection) []types.Connection {
-	shown := make([]types.Connection, len(src))
-	copy(shown, src)
-	if names := c.names.of(pluginID); len(names) != 0 {
-		for i := range shown {
-			if name, named := names[shown[i].ID]; named {
-				shown[i].Name = name
-			}
-		}
+	out := make([]types.Connection, len(src))
+	for i, connection := range src {
+		out[i] = c.shown(pluginID, connection)
 	}
-	return shown
+	return out
+}
+
+// shown is connection as a window reads it: under the name a person gave it, and without how it signs in.
+func (c *controller) shown(pluginID string, connection types.Connection) types.Connection {
+	connection.Name = c.displayedName(pluginID, connection.ID, connection.Name)
+	connection.SignIn = nil
+	return connection
 }
 
 // displayedName is the name a window says for a connection: the person's if there is one, else sourceName.
@@ -608,25 +611,23 @@ func (c *controller) connectionNameOf(pluginID, connectionID string) string {
 	return ""
 }
 
-// displayedStatus is the answer of a start or a check as a window reads it: the connection it carries says its displayed name.
+// displayedStatus is the answer of a start or a check as a window reads it.
 func (c *controller) displayedStatus(pluginID string, status types.ConnectionStatus) types.ConnectionStatus {
 	if status.Connection != nil {
-		connection := *status.Connection
-		connection.Name = c.displayedName(pluginID, connection.ID, connection.Name)
+		connection := c.shown(pluginID, *status.Connection)
 		status.Connection = &connection
 	}
 	return status
 }
 
-// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. The bound GetConnection
-// is this one. GetConnection itself, which the plugin contexts are built from, says the source's name.
+// GetDisplayedConnection is GetConnection as a window reads it (shown). The bound GetConnection is this one. GetConnection itself,
+// which the plugin contexts are built from, says what the source says.
 func (c *controller) GetDisplayedConnection(ctx context.Context, pluginID, connectionID string) (types.Connection, error) {
 	connection, err := c.GetConnection(ctx, pluginID, connectionID)
 	if err != nil {
 		return connection, err
 	}
-	connection.Name = c.displayedName(pluginID, connection.ID, connection.Name)
-	return connection, nil
+	return c.shown(pluginID, connection), nil
 }
 
 // emitConnectionSync tells every window that the connections of a plugin changed, with the list as a window reads it. It is the only

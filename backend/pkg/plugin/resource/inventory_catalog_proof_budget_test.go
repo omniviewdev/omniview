@@ -58,6 +58,7 @@ func TestTheMembersOfSDK059AreProvedWhenSet(t *testing.T) {
 		"short names":        func(c *resourcev2.Catalog) { c.Types[0].ShortNames = []string{"k"} },
 		"empty categories":   func(c *resourcev2.Catalog) { c.Types[0].Categories = []string{} },
 		"keywords":           func(c *resourcev2.Catalog) { c.Types[0].Keywords = []string{"kind"} },
+		"agent values":       func(c *resourcev2.Catalog) { c.Types[0].AgentValues = resourcev2.AgentValuesHidden },
 		"presentation":       func(c *resourcev2.Catalog) { c.Types[0].Presentation = &resourcev2.TypePresentation{} },
 		"dropped":            func(c *resourcev2.Catalog) { c.Dropped.Presentation = 1 },
 	} {

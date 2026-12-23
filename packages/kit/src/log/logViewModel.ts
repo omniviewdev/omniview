@@ -30,7 +30,7 @@ import { OrderStage, type StageSink } from './orderStage';
 import { matchRanges } from './runs';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, NO_VALUES, type SourceMemory, type SourceTag } from './sources';
-import { formatStamp } from './time';
+import { formatStamp, lineInstant, timeText } from './time';
 import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
 import { WrapLayout, type RowShape, type WrapMetrics } from './wrapLayout';
@@ -190,6 +190,8 @@ export type StatsSnapshot = {
   readonly unread: number;
   /** The most lines the view keeps, for the note that says what `dropped` is made of. */
   readonly capacity: number;
+  /** The most characters of line text the view holds, where that bound and not `capacity` is what last pushed lines out; for the same note. */
+  readonly charBound: number | undefined;
 };
 
 /** A move of the active line: by rows, by a page, or to an end. */
@@ -252,6 +254,8 @@ export type LogViewRows = {
    * of every row, stay as they were: the rows let go of read as no row. A number that is 0, past the end, or not more than one given before changes nothing it has not done already; a row is never given back.
    */
   readonly release: (to: number) => void;
+  /** The feed has said that these may no longer be shown (`LogFeedSnapshot.revoked`): every read is of no row, and a writer gives up what it has made of them. */
+  readonly revoked: () => boolean;
 };
 
 const defaultSchedule = (callback: () => void): (() => void) => {
@@ -284,7 +288,8 @@ function sameStats(a: StatsSnapshot, b: StatsSnapshot): boolean {
     a.unseen === b.unseen &&
     a.dropped === b.dropped &&
     a.unread === b.unread &&
-    a.capacity === b.capacity
+    a.capacity === b.capacity &&
+    a.charBound === b.charBound
   );
 }
 
@@ -302,7 +307,7 @@ export function entryText(entry: LogEntry, label?: string, timestamps: LogTimest
     return `-- ${entry.text} --`;
   }
 
-  const clock = formatStamp(entry.timestamp, timestamps);
+  const clock = formatStamp(lineInstant(entry), timestamps);
   if (label !== undefined && label !== '') {
     return `${clock === '' ? '' : `${clock} `}${(entry.level?.toUpperCase() ?? '').padEnd(5)} ${label}  ${entry.text}`;
   }
@@ -320,12 +325,25 @@ function joinedText(label: string, lines: number): string {
   return `${label} joined: its latest ${lines.toLocaleString('en-US')} ${lines === 1 ? 'line follows' : 'lines follow'}`;
 }
 
+/**
+ * Whether the feed has said that what it gave may no longer be shown; once said it stays said. It is asked of the feed each time, whether or not a view is reading it, and it holds the feed and never a view, so rows that were handed out can
+ * keep it.
+ */
+function revocationOf(feed: LogFeed): () => boolean {
+  let said = false;
+  return () => (said ||= feed.getSnapshot().revoked === true);
+}
+
 export class LogViewModel {
   private readonly stream: LogFeed;
   private readonly buffer: LineBuffer;
   private readonly view: LineView;
   private readonly search: LineSearch;
-  private readonly sources = new LogSources();
+  private sources = new LogSources();
+  /** Shared with every copy of rows handed out, so that a revocation reaches them without the view holding them. */
+  private readonly isRevoked: () => boolean;
+  /** What the view held of a feed that may no longer be shown has been let go of. */
+  private cleared = false;
   private readonly stage = new OrderStage();
   private readonly opening = new OpeningHold();
   private readonly counters = new SourceCounters();
@@ -420,6 +438,7 @@ export class LogViewModel {
     this.stream = feed;
     this.buffer = new LineBuffer(options.maxLines);
     this.view = new LineView(this.buffer);
+    this.isRevoked = revocationOf(this.stream);
     this.now = options.now ?? (() => performance.now());
     this.search = new LineSearch(this.view, this.now);
     this.schedule = options.schedule ?? defaultSchedule;
@@ -519,6 +538,8 @@ export class LogViewModel {
     }
 
     this.unsubscribe = this.stream.subscribe(this.wake);
+    // The feed's word that nothing of it may be shown may have come while nobody was reading.
+    this.checkRevoked();
     // A view that comes back found the feed going on without it: the lines it held are the feed's past, and the rate is what the feed makes from here on.
     this.sample(true);
     this.requestFrame();
@@ -1030,11 +1051,47 @@ export class LogViewModel {
   }
 
   /**
+   * Lets go of everything, at once and only once, if the feed says that it may no longer be shown (`LogFeedSnapshot.revoked`). Says whether it has said so. Every read of the rows asks first, and a view that comes back asks before it
+   * is painted.
+   */
+  checkRevoked(): boolean {
+    if (this.cleared || !this.isRevoked()) {
+      return this.cleared;
+    }
+
+    this.cleared = true;
+    this.stage.discard();
+    this.parked = undefined;
+    this.openUp();
+    this.disarmHold();
+    this.buffer.clear();
+    this.counters.clear();
+    this.view.reset();
+    this.layout?.reset();
+    // The names of the sources go too.
+    this.sources = new LogSources();
+    this.view.setHidden(this.sources.hidden);
+    this.ordering = false;
+    this.search.restart();
+    this.pickCurrent();
+    this.autoCurrent = true;
+    this.selection = undefined;
+    this.unseen = 0;
+    this.unseenFrom = this.buffer.next;
+    this.unread = 0;
+    this.scrollTop = 0;
+    this.expectedTop = undefined;
+    this.tellSoon();
+    this.publish(this.following ? 'end' : 0);
+    return true;
+  }
+
+  /**
    * The selected lines as plain text, a line each, or undefined with no selection. A line that has a source is copied with its name, a log of one source included: what a copy says does not depend on
    * whether the view has a column for it (the mock's `lineText` names the source of every line). The clock is the one the rows show: the viewer's own by default, or UTC with its Z.
    */
   copyText(timestamps: LogTimestamps = 'local'): string | undefined {
-    return this.textOfSelection(timestamps)?.text;
+    return this.checkRevoked() ? undefined : this.textOfSelection(timestamps)?.text;
   }
 
   /**
@@ -1043,7 +1100,7 @@ export class LogViewModel {
    * active line, 3091-3096). The text is the one the keyboard's copy writes, a line each, the source of every line that has one included, in the clock the rows show. Undefined when the list draws no line.
    */
   copyLines(timestamps: LogTimestamps = 'local'): LogViewCopy | undefined {
-    return this.textOfRows(0, this.view.length, timestamps);
+    return this.checkRevoked() ? undefined : this.textOfRows(0, this.view.length, timestamps);
   }
 
   /**
@@ -1053,7 +1110,12 @@ export class LogViewModel {
    * registry answers whenever it is asked), and the writer lets go of the entries it has written (`LogViewRows.release`), so a slow writer does not pin the view or the lines it evicted. Undefined when the list draws no line.
    */
   rows(): LogViewRows | undefined {
+    if (this.checkRevoked()) {
+      return undefined;
+    }
+
     this.settle();
+    const revoked = this.isRevoked;
     const length = this.view.length;
     const lines = this.view.lineCount;
     if (lines === 0) {
@@ -1080,7 +1142,7 @@ export class LogViewModel {
       const source = sources.get(id);
       const named = { source: id, label: source?.label ?? id, labels: source?.labels ?? NO_VALUES };
       return entry.kind === 'line'
-        ? { time: entry.timestamp, level: entry.level, ...named, text: entry.text, system: entry.system === true }
+        ? { time: timeText(entry), level: entry.level, ...named, text: entry.text, system: entry.system === true }
         : { time: '', level: undefined, ...named, text: entry.text, system: true };
     };
 
@@ -1089,7 +1151,7 @@ export class LogViewModel {
       lines,
       text: (from, to, timestamps = 'local') => {
         const out: string[] = [];
-        for (let index = Math.max(0, from, released); index < Math.min(to, length); index += 1) {
+        for (let index = Math.max(0, from, released), end = revoked() ? 0 : Math.min(to, length); index < end; index += 1) {
           const entry = entries[index];
           if (entry !== undefined) {
             out.push(entryText(entry, entry.kind === 'line' ? sources.get(entry.source)?.label : undefined, timestamps));
@@ -1100,7 +1162,7 @@ export class LogViewModel {
       },
       read: (from, to) => {
         const out: LogViewRow[] = [];
-        for (let index = Math.max(0, from, released); index < Math.min(to, length); index += 1) {
+        for (let index = Math.max(0, from, released), end = revoked() ? 0 : Math.min(to, length); index < end; index += 1) {
           const entry = entries[index];
           if (entry !== undefined) {
             out.push(rowOf(entry));
@@ -1116,6 +1178,7 @@ export class LogViewModel {
           released += 1;
         }
       },
+      revoked,
     };
   }
 
@@ -1186,6 +1249,7 @@ export class LogViewModel {
 
   /** The feed woke us: a frame will read it. */
   private readonly wake = (): void => {
+    this.checkRevoked();
     this.sample(false);
     this.requestFrame();
     this.requestStats();
@@ -1599,13 +1663,35 @@ export class LogViewModel {
 
     const layout = this.layout;
     if (layout === undefined) {
-      return this.view.pushed(entry, evicted);
+      return this.view.pushed(entry, evicted) + this.trim();
     }
 
     // A list that wraps keeps a row of its index for each entry of the buffer, and counts what left its head in px: a marker that became the lead is one row that did not leave (as in `LineView.pushed`).
     const lead = this.view.hasLead;
     const rows = this.view.pushed(entry, evicted);
     this.shiftedPx += layout.append(entry, shows, evicted) - (!lead && this.view.hasLead ? layout.markerHeight : 0);
+    return rows + this.trim();
+  }
+
+  /** Gives up the oldest entries past the buffer's bound of characters, as a smaller capacity does; returns how many rows left the head of the view. */
+  private trim(): number {
+    const lost = this.buffer.trim();
+    if (lost.length === 0) {
+      return 0;
+    }
+
+    for (const entry of lost) {
+      if (entry.kind === 'line') {
+        this.counters.evict((entry.sourceIndex ?? -1) + 1);
+      }
+    }
+
+    const lead = this.view.hasLead;
+    const rows = this.view.shrunk(lost);
+    if (this.layout !== undefined) {
+      this.shiftedPx += this.layout.evict(lost) - (!lead && this.view.hasLead ? this.layout.markerHeight : 0);
+    }
+
     return rows;
   }
 
@@ -2115,6 +2201,7 @@ export class LogViewModel {
       dropped: this.buffer.evictedLines + this.unread,
       unread: this.unread,
       capacity: this.buffer.capacity,
+      charBound: this.buffer.actingCharBound,
     };
   }
 

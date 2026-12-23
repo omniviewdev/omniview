@@ -1,4 +1,4 @@
-import { isPlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionCatalogue, LiveSlot } from './extensionAuthority';
 import { pluginOf } from './extensionDeclarations';
 import { PLACEMENT_WORD } from './extensionWords';

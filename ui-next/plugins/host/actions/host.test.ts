@@ -246,6 +246,8 @@ it('suppresses native discovery for explicit UI-only owners, not legacy or route
     [legacy.id, { connection: '' }, ''],
     [peer.pluginID, { connection: '' }, ''],
   ]);
+  // Nothing was read, so nothing is proven to be offered no longer.
+  expect(actions.store.typeCatalog(owner.id, 'north', 'lazy').state).toBe('unread');
 
   const capable = { ...owner, resourceProvider: true };
   plugins.set([capable, legacy]);

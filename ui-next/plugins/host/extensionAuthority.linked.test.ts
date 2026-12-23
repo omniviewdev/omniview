@@ -1,0 +1,109 @@
+import type { ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
+import { describe, expect, it } from 'vitest';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { askId, type LinkedAnswer, type LinkedWant } from './extensionLinked';
+
+const point = 'owner/tabs';
+const tabs = {
+  id: 'tabs', kind: 'view', protocol: 'owner/item@1', fields: { kind: 'string' }, placement: 'detail-tab', label: 'Detail', contract: { package: '@unit/points', version: '1.0.0', export: 'tabs' },
+} as const satisfies ExtensionPoint;
+const related = { id: 'related', label: 'Related', kind: 'view', protocol: 'owner/item@1', fields: { kind: 'string' }, requests: ['kind'], linked: { kinds: ['groups'] } } as const satisfies ExtensionOffer;
+const plain = { ...related, id: 'plain', label: 'Plain', linked: undefined } as const;
+
+function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: ExtensionManifest['bindings']): ExtensionSource {
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
+  return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0 };
+}
+
+const owner = source('owner', [tabs], [], []);
+const peer = source('peer', [], [related, plain], [{ offer: 'related', target: point, when: [{ linked: 'volumes' }] }, { offer: 'plain', target: point }]);
+const visit = {};
+/** What the host answered: the kinds the subject is linked to, and no rows but those asked about. */
+const coverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
+const ready = (kinds: readonly string[], refused?: string): LinkedAnswer => ({
+  state: 'ready',
+  asks: new Map(['groups', 'volumes'].map(kind => [askId([kind], undefined, false), { linked: kinds.includes(kind) ? 'yes' as const : 'no' as const, truncated: false, coverage, rows: [], ...(kind === refused ? { refused } : {}) }])),
+});
+
+async function placed() {
+  const authority = new ExtensionAuthority();
+  await authority.replaceSources([owner, peer]);
+  const placement = authority.setPlacement({}, {
+    point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'west', visit, scopeKey: 'first', context: { kind: 'item' },
+  })!;
+  const offers = () => authority.eligible(placement).map(binding => binding.offer);
+  const [{ load }] = authority.linkedWants(visit) as [LinkedWant];
+  const read = (answer: LinkedAnswer) => {
+    authority.setLinked(visit, 'peer', load, answer);
+  };
+
+  return { authority, placement, offers, read, load };
+}
+
+describe('offers that read links', () => {
+  it('wants one read of the contributor, with an ask for what the offer names and one for its condition, for the visit that is placed', async () => {
+    const { authority, load } = await placed();
+    expect(authority.linkedWants(visit)).toStrictEqual([{ contributor: 'peer', load, asks: [
+      { id: askId(['groups'], undefined, false), kinds: ['groups'] },
+      { id: askId(['volumes'], undefined, false), kinds: ['volumes'] },
+    ] }]);
+    expect(authority.linkedWants({})).toEqual([]);
+  });
+
+  it('holds a condition on a link only once the read says the subject has one', async () => {
+    const { offers, read } = await placed();
+    expect(offers()).toEqual(['peer/plain']);
+
+    read(ready(['volumes']));
+    expect(offers()).toEqual(['peer/plain', 'peer/related']);
+    read(ready(['groups']));
+    expect(offers(), 'the link of the condition is gone').toEqual(['peer/plain']);
+  });
+
+  it('retires a shown offer whose link is gone, and keeps one whose rows alone changed', async () => {
+    const { authority, placement, read } = await placed();
+    read(ready(['volumes']));
+    const binding = authority.eligible(placement).find(one => one.offer === 'peer/related')!;
+    const demand = authority.beginDemand(placement, binding)!;
+    expect(authority.linkedOf(demand)).toMatchObject({ state: 'ready' });
+    read(ready(['volumes', 'groups']));
+    expect(demand.signal.aborted).toBe(false);
+    read(ready([]));
+    expect(demand.signal.aborted).toBe(true);
+  });
+
+  it('takes no answer of one load of a contributor for another, and withdraws what was read of a subject that is gone', async () => {
+    const { authority, offers, load } = await placed();
+    authority.setLinked(visit, 'peer', 'replaced', ready(['volumes']));
+    expect(offers(), 'a late reply of a load that was replaced').toEqual(['peer/plain']);
+    authority.setLinked(visit, 'peer', load, ready(['volumes']));
+    expect(offers()).toEqual(['peer/plain', 'peer/related']);
+    authority.clearLinked(visit);
+    expect(offers()).toEqual(['peer/plain']);
+  });
+
+  it('gives a point of another plugin that reads no links no offer that does', async () => {
+    const menu = { ...tabs, id: 'menu', kind: 'view', placement: 'sidebar', label: 'Menu' } as unknown as ExtensionPoint;
+    const external = source('peer', [], [related, plain], [{ offer: 'related', target: 'owner/menu' }, { offer: 'plain', target: 'owner/menu' }]);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([source('owner', [menu], [], []), external]);
+    const placement = authority.setPlacement({}, { point: 'owner/menu', owner: 'owner', placement: 'sidebar', ready: true, visible: true, subject: 'owner', connection: 'west', visit: {}, context: { kind: 'item' } });
+    expect(authority.eligible(placement!).map(binding => binding.offer)).toEqual(['peer/plain']);
+  });
+
+  it('says of an offer whose condition names a type its plugin does not have, and holds nothing for it', async () => {
+    const { authority, offers, read } = await placed();
+    read(ready([], 'volumes'));
+    expect(offers()).toEqual(['peer/plain']);
+    expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual(['volumes is no type of peer: nothing is linked through it.']);
+  });
+
+  it('forgets the refusal of an offer once the host answers it', async () => {
+    const { authority, offers, read } = await placed();
+    read(ready([], 'volumes'));
+    expect(authority.diagnostics.getSnapshot().records.size).toBe(1);
+    read(ready(['volumes']));
+    expect(offers()).toEqual(['peer/plain', 'peer/related']);
+    expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual([]);
+  });
+});

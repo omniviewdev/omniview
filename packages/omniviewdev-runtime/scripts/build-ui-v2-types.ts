@@ -2,6 +2,7 @@
  * Emits declarations for the curated entries into `<dist>/ui-v2/`, without the legacy barrel (tsconfig.ui-v2.json).
  * Managed builds can stage `<dist>` elsewhere, in the same directory the Vite build writes to. Declaration errors fail the build.
  */
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
@@ -21,5 +22,21 @@ const diagnostics = [...parsed.errors, ...ts.getPreEmitDiagnostics(program), ...
 if (diagnostics.length > 0 || emitted.emitSkipped) {
   throw new Error(ts.formatDiagnostics(diagnostics, { getCanonicalFileName: (name) => name, getCurrentDirectory: () => root, getNewLine: () => '\n' }));
 }
+
+// The window is never sent how a connection signs in (`controller.shown` in backend/pkg/plugin/resource), so the public
+// types do not have it. The bindings are generated from the SDK's Go types, which do.
+function leaveOut(file: string, declaration: RegExp): void {
+  const target = path.join(outDir, 'bindings/github.com/omniviewdev/plugin-sdk/pkg', file);
+  const source = readFileSync(target, 'utf8');
+  const kept = source.replace(declaration, '');
+  if (kept === source) {
+    throw new Error(`${file} no longer declares what the public types leave out: ${declaration.source}`);
+  }
+  writeFileSync(target, kept);
+}
+
+leaveOut('types/models.d.ts', /(?: {4}\/\*\*\n(?: {5}\*.*\n)*? {5}\*\/\n)? {4}"signIn"\?: link\$0\.SignIns;\n/);
+leaveOut('link/models.d.ts', /\/\*\*\n(?: \*.*\n)*? \*\/\nexport declare class SignIn \{\n(?: {4}.*\n)*?\}\n/);
+leaveOut('link/models.d.ts', /\/\*\*\n(?: \*.*\n)*? \*\/\nexport type SignIns = SignIn\[\];\n/);
 
 console.log(`ui/v2 declarations: ${String(program.getSourceFiles().filter((file) => !file.isDeclarationFile).length)} files into ${path.relative(root, outDir)}/`);

@@ -45,16 +45,28 @@ func TestAPageBindingNamingAnotherPluginIsRefusedBeforeAnyReadOrWatch(t *testing
 	})
 }
 
-// A page has the reads of its own plugin's population and no others: an info that names no plugin, and every other verb, are refused.
-func TestAPageBindingHasOnlyTheFourReadsOfItsOwnPlugin(t *testing.T) {
+// A page has six reads of its own plugin's population and no others. A feed is of one resource, as a page's history always was: the changes of whole connections are no page's.
+func TestAPageBindingHasOnlyTheSixReadsOfItsOwnPlugin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newGraphArmRig(t)
 		reader := rig.reader(11)
-		_, err := rig.openOnly(reader, asPage(graphBindingText("info", map[string]any{}), "p1"))
-		assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "an info of every history is no page's")
-		_, err = rig.openOnly(reader, asPage(graphBindingText("changes", map[string]any{"connections": []map[string]string{{"pluginID": "p1", "connection": "busy"}}}), "p1"))
-		assert.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
+		target := rig.podTarget("busy")
+		foreign := target
+		foreign.PluginID = "p2"
+		refused := []struct{ name, code, binding string }{
+			{"an info of every history", "INVALID_REQUEST", graphBindingText("info", map[string]any{})},
+			{"the changes of connections", "INVALID_REQUEST", graphBindingText("changes", map[string]any{"connections": []map[string]string{{"pluginID": "p1", "connection": "busy"}}})},
+			{"the history of another plugin's resource", "INVALID_REQUEST", graphBindingText("history", map[string]any{"target": foreign})},
+			{"the changes of another plugin's resource", "INVALID_REQUEST", graphBindingText("changes", map[string]any{"target": foreign, "up": 1})},
+			{"a find by identifier", "INVALID_REQUEST", graphBindingText("find", map[string]any{"target": connectionTarget("busy"), "identifier": "pod-busy"})},
+			{"a path", "UNSUPPORTED", graphBindingText("path", map[string]any{"from": target, "to": target})},
+		}
+		for _, read := range refused {
+			_, err := rig.openOnly(reader, asPage(read.binding, "p1"))
+			assert.Equal(t, read.code, resourcev2.ErrorCode(err), read.name)
+		}
 		assert.Empty(t, rig.upstreamsOf(reader))
+		assert.Zero(t, rig.reads(graphquery.OperationWatch))
 
 		opened := rig.open(reader, asPage(graphBindingText("info", map[string]any{"pluginID": "p1", "route": map[string]any{"connection": "busy"}}), "p1"))
 		assert.Equal(t, viewdata.PhaseReady, firstTold(reader, opened).State.Phase)

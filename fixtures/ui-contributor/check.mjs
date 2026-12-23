@@ -8,7 +8,7 @@
 //   1. the owner's contract package (`points/`) is built and packed, as its owner publishes it; the contributor pins its exact version, and a pnpm override installs the tarball in place of a registry package;
 //   2. `pnpm install` of the contributor (`ui/`), then `tsc --noEmit`;
 //   3. `vite build` with the packager of `@omniviewdev/vite-plugin`;
-//   4. what it wrote is `assets/extensions.v1.json`, `extensions.js` and `views.js` and nothing else, the manifest decodes with the runtime's own decoder, and the files import only names the host shares.
+//   4. what it wrote is `assets/extensions.v2.json`, `extensions.js` and `views.js` and nothing else, the manifest decodes with the runtime's own decoder, and the files import only names the host shares.
 //
 // Run by hand before a release that changes a package, and after the first publish of the three. It is not part of any CI job.
 import assert from 'node:assert/strict';
@@ -90,13 +90,13 @@ try {
 
   console.log('4/4 output');
   const assets = path.join(output, 'assets');
-  assert.deepEqual(readdirSync(assets).sort(), ['extensions.js', 'extensions.v1.json', 'views.js']);
+  assert.deepEqual(readdirSync(assets).sort(), ['extensions.js', 'extensions.v2.json', 'views.js']);
   const require = createRequire(path.join(ui, 'package.json'));
   // The names the host serves to a contributor's views, as the installed vite-plugin states them.
   const shared = new Set(require('@omniviewdev/vite-plugin').EXTENSION_ROLE_IMPORTS_V1.views);
   const { readDependencies } = require('@omniviewdev/runtime/internal/bundle-v1');
-  const { decodeExtensionManifest } = require('@omniviewdev/runtime/internal/extensions-v1');
-  const manifest = decodeExtensionManifest('fixture-npm-contributor', readFileSync(path.join(assets, 'extensions.v1.json'), 'utf8'));
+  const { decodeExtensionManifest } = require('@omniviewdev/runtime/internal/extensions-v2');
+  const manifest = decodeExtensionManifest('fixture-npm-contributor', readFileSync(path.join(assets, 'extensions.v2.json'), 'utf8'));
   assert.deepEqual(manifest.offers.map((offer) => offer.id).sort(), ['describe', 'facts']);
   for (const file of ['extensions.js', 'views.js']) {
     const imports = readDependencies(readFileSync(path.join(assets, file), 'utf8'));

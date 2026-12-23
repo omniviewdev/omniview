@@ -176,7 +176,7 @@ func TestActivityBrokerChildProcess(t *testing.T) {
 				}
 				if _, binding := request.(*activitypb.BindRequest); binding && err == nil && bindsThenReports {
 					record, reportErr := implementation.binding.BeginTask(ctx, sdkactivity.BeginTaskRequest{
-						Spec: sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Accepted before negotiation failed"}},
+						Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Accepted before negotiation failed"}},
 					})
 					if reportErr != nil {
 						return nil, reportErr
@@ -285,10 +285,10 @@ func TestActivityBrokerUnsupportedNegotiationDoesNotExhaustProducers(t *testing.
 	require.NoError(t, manager.bindActivities("supported", producer.backend))
 	t.Cleanup(func() { manager.retireActivities("supported") })
 	record := producer.call(t, "begin", sdkactivity.BeginTaskRequest{
-		Spec: sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Capacity remains available"}},
+		Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Capacity remains available"}},
 	}, false)
 	require.Equal(t, "supported", record.Source.PluginID)
-	producer.call(t, "report", sdkactivity.ReportTaskRequest{ID: record.ID, Presentation: sdkactivity.Presentation{Title: "Progress"}}, false)
+	producer.call(t, "report", sdkactivity.ReportTaskRequest{ID: record.ID, Presentation: v2.ActivityPresentation{Title: "Progress"}}, false)
 	finished := producer.call(t, "finish", sdkactivity.FinishTaskRequest{ID: record.ID, State: "succeeded"}, false)
 	require.Equal(t, "succeeded", finished.Task.State)
 }
@@ -301,7 +301,7 @@ func TestActivityBrokerIdentityAndRetirement(t *testing.T) {
 	require.NoError(t, manager.bindActivities("alpha", alpha.backend))
 	require.NoError(t, manager.bindActivities("beta", beta.backend))
 	t.Cleanup(func() { manager.retireActivities("alpha"); manager.retireActivities("beta") })
-	plain := sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Real callback"}}
+	plain := sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Real callback"}}
 	begin := sdkactivity.BeginTaskRequest{Spec: plain}
 	own := alpha.call(t, "begin", begin, false)
 	foreign := beta.call(t, "begin", begin, false)
@@ -316,7 +316,7 @@ func TestActivityBrokerIdentityAndRetirement(t *testing.T) {
 	spoof = sdkactivity.Spec{Presentation: navigationPresentation("beta")}
 	alpha.call(t, "begin", sdkactivity.BeginTaskRequest{Spec: spoof}, true)
 	navigation := navigationPresentation("beta").Actions[0].Target
-	actionSpoof := sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Foreign action", Actions: []v2.ActivityAction{{
+	actionSpoof := sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Foreign action", Actions: []v2.ActivityAction{{
 		ID: "act", Kind: "resource-action", Label: "Act",
 		Intent: &v2.ResourceActionIntent{PluginID: "beta", Request: v2.ActionRequest{
 			Route: navigation.Route, Reference: navigation.Reference, Action: "refresh", Input: v2.Value{Kind: "map", Map: map[string]v2.Value{}},
@@ -384,10 +384,10 @@ func TestActivityBrokerNegotiationFailureRetiresAcceptedCallbacks(t *testing.T) 
 				}
 			}
 			require.True(t, found)
-			child.call(t, "report", sdkactivity.ReportTaskRequest{ID: negotiated.ID, Presentation: sdkactivity.Presentation{Title: "Late report"}}, true)
+			child.call(t, "report", sdkactivity.ReportTaskRequest{ID: negotiated.ID, Presentation: v2.ActivityPresentation{Title: "Late report"}}, true)
 			child.call(t, "finish", sdkactivity.FinishTaskRequest{ID: negotiated.ID, State: "succeeded"}, true)
 			child.call(t, "begin", sdkactivity.BeginTaskRequest{
-				Spec: sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Late begin"}},
+				Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Late begin"}},
 			}, true)
 		})
 	}
@@ -473,7 +473,7 @@ func TestActivityBrokerDelegatedHostConnectionIsolation(t *testing.T) {
 	wrongRoute := alphaRequest
 	wrongRoute.Connection = "other-cluster"
 	alpha.call(t, "host-catalog", wrongRoute, true)
-	begin := sdkactivity.BeginTaskRequest{Spec: sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Independent lanes"}}}
+	begin := sdkactivity.BeginTaskRequest{Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Independent lanes"}}}
 	// Ending a delegated invocation revokes its capability but does not
 	// revoke the process activity producer or another process's grant.
 	stops["alpha"]()

@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type CatalogueEntry, type ExtensionOutlet, type ExtensionSource, type ExtensionSwitches } from './extensionAuthority';
 
@@ -13,7 +13,7 @@ const offer = (id: string, label = id): ExtensionOffer => ({ ...definition, id, 
 const edge = (id: string): ExtensionEdge => ({ offer: id, target: point });
 
 function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], name: string): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
   return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, name };
 }
 
@@ -193,7 +193,7 @@ describe('every extension turned off', () => {
 
   it('says every offer is off by the one switch, even one that was turned off on its own: no offer is a problem then, though a plugin whose manifest was refused still is', async () => {
     const a = new ExtensionAuthority();
-    const unreadable: ExtensionSource = { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' };
+    const unreadable: ExtensionSource = { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' };
     await a.replaceSources([owner, peer, sibling, incompatible, unreadable]);
     a.setSwitches({ enabled: false, disabled: new Set(['peer/more']) });
     expect(entriesOf(a).map(entry => [entry.offer, entry.state, entry.sentence])).toEqual([

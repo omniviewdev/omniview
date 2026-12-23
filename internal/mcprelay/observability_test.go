@@ -35,7 +35,7 @@ func TestObserveMiddlewareSpansWithoutArguments(t *testing.T) {
 		_, _ = handler(context.Background(), "tools/call", req)
 	}
 	call("known_tool", &mcp.CallToolResult{}, nil)
-	call("attacker/../name", nil, errors.New("backend said token=abc123"))
+	call("attacker/../name", nil, errors.New("backend said token=hunter-two"))
 	call("known_tool", &mcp.CallToolResult{IsError: true}, nil)
 
 	spans := exporter.GetSpans()
@@ -44,10 +44,10 @@ func TestObserveMiddlewareSpansWithoutArguments(t *testing.T) {
 		require.Equal(t, "mcp.relay.tools.call", span.Name)
 		for _, kv := range span.Attributes {
 			require.NotContains(t, kv.Value.String(), "arg-secret-9")
-			require.NotContains(t, kv.Value.String(), "abc123")
+			require.NotContains(t, kv.Value.String(), "hunter-two")
 			require.NotContains(t, kv.Value.String(), "attacker")
 		}
-		require.NotContains(t, span.Status.Description, "abc123")
+		require.NotContains(t, span.Status.Description, "hunter-two")
 	}
 	attrs := func(i int) map[string]string {
 		m := map[string]string{}
@@ -79,7 +79,7 @@ func TestListConnectionsFailureLogsClassOnly(t *testing.T) {
 		log: logging.New(logging.Config{
 			Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug),
 		}),
-		connections: &fakeConnections{stateErr: errors.New("provider said token=abc123 at https://u:pw-secret@cluster")},
+		connections: &fakeConnections{stateErr: errors.New("provider said token=hunter-two at https://u:pw-secret@cluster")},
 	}
 	require.Nil(t, r.readyConnections(context.Background(), "alpha"))
 	var warned bool
@@ -89,7 +89,7 @@ func TestListConnectionsFailureLogsClassOnly(t *testing.T) {
 			require.Equal(t, logging.LevelWarn, rec.Level)
 		}
 		for _, f := range rec.Fields {
-			require.NotContains(t, fmt.Sprint(f.Value), "abc123")
+			require.NotContains(t, fmt.Sprint(f.Value), "hunter-two")
 			require.NotContains(t, fmt.Sprint(f.Value), "pw-secret")
 		}
 	}

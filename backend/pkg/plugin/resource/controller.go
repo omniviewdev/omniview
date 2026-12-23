@@ -191,7 +191,6 @@ type pluginState struct {
 	metadataAvailable        bool
 	metadataEpoch            uint64
 	suppressAutoConnect      bool
-	evidence                 evidenceBounds
 	// credentialConfigs is the client configuration that the credential sources of each connection were attached under, as
 	// the first connected answer of a start since they were attached says, for a connection attached a set that binds a
 	// credential, until its sources are revoked or the generation ends (credential_hook.go). Guarded by pluginsMu.
@@ -334,6 +333,8 @@ type controller struct {
 	// graphIngest records what the host observes of the connections whose history a person turned on (graph_ingest.go). It is
 	// empty until the host installs it, and every hook on it is safe to call then.
 	graphIngest atomic.Pointer[GraphIngest]
+	// checkHost runs the checks of the connected connections (check_host.go).
+	checkHost atomic.Pointer[CheckHost]
 	// bindingFlights makes the reads that wait for the binding of one route share the one fetch of its catalog.
 	bindingFlights singleflight.Group
 }
@@ -432,7 +433,8 @@ func (c *controller) ServiceShutdown() error {
 	c.searchObservations.stopNotices()
 	c.estateInventory.Load().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), actionDrainTimeout)
-	err := c.ShutdownActions(ctx)
+	// The checks' followers and engine end before what they read through does.
+	err := errors.Join(c.ShutdownActions(ctx), c.checkHost.Load().Close())
 	c.catalogRetired.close(ctx)
 	cancel()
 	c.Registry().Clear()
@@ -663,6 +665,9 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 		stopped.provider = nil
 	}
 	c.pluginsMu.Unlock()
+	// After the generation is retired under the lock above, so that a start that says it is ready late says it to
+	// nothing (CheckHost.connectionReady).
+	c.checkHost.Load().pluginStopped(pluginID)
 	c.Registry().Invalidate(pluginID, "")
 	c.queueCatalogRetirement(pluginID, "")
 	c.sources.invalidate(pluginID, "")
@@ -955,6 +960,7 @@ func (c *controller) startConnection(
 		c.scopeWatches.connectionReady(pluginID, connectionID)
 		// What is recorded of the connection is decided now that it is connected.
 		c.graphIngest.Load().connectionReady(pluginID, connectionID)
+		c.checkHost.Load().connectionReady(pluginID, connectionID, startGeneration)
 	}
 
 	return c.displayedStatus(pluginID, conn), nil
@@ -1011,6 +1017,7 @@ func (c *controller) stopNative(
 ) (types.Connection, error) {
 	// What the ingest wrote of the connection is reset as stopped before its sources close, so that the history says why.
 	c.graphIngest.Load().connectionStopped(pluginID, connectionID)
+	c.checkHost.Load().connectionStopped(pluginID, connectionID)
 	c.sources.closeConnectionInterests(pluginID, connectionID)
 
 	conn, err := provider.StopConnection(ctx, connectionID)
@@ -1036,8 +1043,7 @@ func (c *controller) stopNative(
 		Error:        nil,
 	})
 
-	conn.Name = c.displayedName(pluginID, connectionID, conn.Name)
-	return conn, nil
+	return c.shown(pluginID, conn), nil
 }
 
 func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID string) (_result types.ConnectionStatus, retErr error) {

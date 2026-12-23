@@ -428,20 +428,27 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 // lastWriteOnly is what the last reading of the type's schema that answered marked write-only, and whether there was
 // such a reading of the type as the route has it now.
 func (c *controller) lastWriteOnly(pluginID, connection, typ string, representation resourcev2.Representation) (resourcecatalog.WriteOnly, bool) {
+	writeOnly, read, known := c.readMarks(pluginID, connection, typ)
+	return writeOnly, known && read == representation
+}
+
+// readMarks is the marks of that reading and the representation whose schema was read.
+func (c *controller) readMarks(pluginID, connection, typ string) (resourcecatalog.WriteOnly, resourcev2.Representation, bool) {
 	c.presentationMu.Lock()
 	defer c.presentationMu.Unlock()
 	var none resourcecatalog.WriteOnly
+	var unread resourcev2.Representation
 	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
 	if record == nil {
-		return none, false
+		return none, unread, false
 	}
 	verdict, known := record.verdicts[typ]
 	i := typeIndex(&record.catalog, typ)
 	if !known || !verdict.marked || i < 0 || !verdict.decidedOf(record.connection, &record.catalog, &record.catalog.Types[i]) {
-		return none, false
+		return none, unread, false
 	}
 	read, ok := defaultRepresentation(&verdict.descriptor)
-	return verdict.writeOnly, ok && read == representation
+	return verdict.writeOnly, read, ok
 }
 
 // dropVerdicts drops the route's verdicts that drop says to, and tells its windows once.

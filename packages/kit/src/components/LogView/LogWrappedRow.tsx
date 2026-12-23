@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { cutRuns } from '../../log/runs';
 import type { SourceTag } from '../../log/sources';
-import { formatStamp } from '../../log/time';
+import { formatStamp, lineInstant, timeText } from '../../log/time';
 import type { LineEntry, LogTimestamps } from '../../log/types';
 import type { RowControl } from '../../log/wrapLayout';
 import { Icon } from '../Icon';
@@ -51,7 +51,7 @@ export type LogWrappedRowProps = {
  */
 export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, selected, current, active, pattern, sourceColumn, source, timestamps, height, rows, control, refused, cut, measure }: LogWrappedRowProps) {
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
-  const clock = formatStamp(entry.timestamp, timestamps);
+  const clock = formatStamp(lineInstant(entry), timestamps);
   const text = cut > 0 ? entry.text.slice(0, cut) : entry.text;
   const runs = cut > 0 && entry.runs !== undefined ? cutRuns(entry.runs, cut) : entry.runs;
   const description = !active || control === undefined ? undefined : control === 'more' ? `This line is cut after ${String(rows)} rows. Press Enter to show more.` : 'This line is shown whole. Press Enter to show less.';
@@ -69,7 +69,7 @@ export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, 
       data-ov-measure={measure ? 'true' : undefined}
       style={{ '--_h': height, '--_rows': rows }}
     >
-      <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : entry.timestamp}>
+      <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : timeText(entry)}>
         {clock}
       </span>
       <span role="gridcell" className={styles.level}>

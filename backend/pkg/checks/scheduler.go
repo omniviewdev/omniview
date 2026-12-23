@@ -25,16 +25,21 @@ const (
 // worker is what one evaluation needs that is not shared: the evaluator, which holds the facts of the object it judges, and
 // the buffers that a turn fills before it records what it found, so that a turn allocates little of its own.
 type worker struct {
-	eval     *eval.Evaluator
+	eval *eval.Evaluator
+	// bindings answers the bindings of the object, and is nil for an engine with no port for them.
+	bindings eval.BindingReader
 	verdicts []Verdict
 	evals    []eval.Evaluation
 	programs []typeProgram
 	updates  []update
 }
 
-func newWorker(redactor Redactor) *worker {
+func newWorker(redactor Redactor, bindings Bindings) *worker {
 	w := new(worker)
 	w.eval = eval.NewEvaluator(redaction{redactor: redactor})
+	if bindings != nil {
+		w.bindings = reading{port: bindings}
+	}
 	return w
 }
 
@@ -49,6 +54,15 @@ func (r redaction) Redact(ctx context.Context, subject *eval.Subject, name strin
 		return nil, eval.ErrWithheld
 	}
 	return kept, err
+}
+
+// reading gives an evaluator the Bindings of the host, which is told the subject as the port knows it.
+type reading struct{ port Bindings }
+
+func (r reading) Binding(ctx context.Context, subject *eval.Subject, request eval.BindingRequest) (eval.BindingValue, error) {
+	// The Source of every subject that a pass resets an evaluator to is the *Subject it judges.
+	source, _ := subject.Source.(*Subject)
+	return r.port.Binding(ctx, source, request)
 }
 
 // update is the entry that a turn writes into the table of a type once it has recorded what it found.
@@ -135,11 +149,11 @@ type scheduler struct {
 	queues [classes]fairQueue
 }
 
-func newScheduler(workers int, redactor Redactor) *scheduler {
+func newScheduler(workers int, redactor Redactor, bindings Bindings) *scheduler {
 	s := new(scheduler)
 	s.free = make([]*worker, workers)
 	for i := range s.free {
-		s.free[i] = newWorker(redactor)
+		s.free[i] = newWorker(redactor, bindings)
 	}
 	return s
 }

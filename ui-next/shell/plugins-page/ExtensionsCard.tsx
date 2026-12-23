@@ -32,7 +32,7 @@ export function ExtensionsCard({ id }: { readonly id: string }) {
               <li key={point.point} className={styles.item}>
                 <span className={styles.name}>{point.label}</span>
                 <span className={styles.detail} data-ov-selectable>{`${PLACEMENT_WORD[point.placement]} · ${point.point}`}</span>
-                <span className={styles.detail} data-ov-selectable>{factsLine(point.fields, point.read)}</span>
+                <span className={styles.detail} data-ov-selectable>{factsLine(point.fields)}</span>
               </li>
             ))}
           </ul>
@@ -49,7 +49,7 @@ export function ExtensionsCard({ id }: { readonly id: string }) {
                   {[
                     `${KIND_WORD[offer.kind]}${offer.action === undefined ? '' : ` that ${actionWord(offer.action)}`}`,
                     offer.requests.length === 0 ? undefined : `reads ${list(offer.requests)}`,
-                    offer.read ? `uses ${offer.readId ?? 'the read the point declares'}` : undefined,
+                    offer.linked ? `reads linked ${offer.linked.join(', ')}` : undefined,
                     offer.when === '' ? undefined : `only when ${offer.when}`,
                   ].filter((part) => part !== undefined).join(' · ')}
                 </span>

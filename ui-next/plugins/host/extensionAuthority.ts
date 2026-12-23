@@ -1,8 +1,9 @@
-import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
+import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
 } from './extensionContract';
+import { holdsLink, wantsOf, type LinkedAnswer, type LinkedUse, type LinkedWant } from './extensionLinked';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
 import { crowdOf, namesOf, type Offered as LimitOffered } from './extensionLimit';
 import { arranged, arrangedView, hintOf, hostOrder, sameHidden, sameOrder, type Arranged, type Arrangement } from './extensionOrder';
@@ -10,7 +11,7 @@ import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
-import { actionOf, commandActionOf, contributedOffers, declaredPoints, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
+import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement };
@@ -28,8 +29,6 @@ export type ExtensionBinding = ExtensionPair & {
   readonly declaration: ExtensionOffer;
   readonly placement: PointPlacement;
   readonly fields: readonly string[];
-  /** Present only when the offer requested the owner's declared read. Not native authority to execute it. */
-  readonly read?: string;
 };
 
 /** Host-only proof from the displayed owner adapter. The caller has verified the subject/connection, not inferred them from a route. */
@@ -147,7 +146,6 @@ export type CataloguePoint = {
   readonly placement: PointPlacement;
   readonly protocol: string;
   readonly fields: readonly string[];
-  readonly read?: string;
   /** Every offer bound to the point, in the order the host takes them. */
   readonly entries: readonly CatalogueEntry[];
 };
@@ -220,7 +218,7 @@ const NO_BINDINGS: readonly ExtensionBinding[] = Object.freeze([]);
 const NO_ROWS: readonly Row[] = Object.freeze([]);
 const EMPTY_POINT: PointSnapshot = { declared: undefined, owner: undefined, bindings: NO_BINDINGS, rows: new Map(), list: NO_ROWS, limited: new Set() };
 // What one contributor can place at one point, and how much a surface shows in all, so that no plugin hides another's offers behind its own or fills a surface (`extension-runtime-v1.md`, "Bounds", "Visible fan-out"), is the placement's `caps` in the
-// placement catalogue (`placements.v1.json`): a contributor's first `edgeWindow` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions hold, that a menu's destination screen allows and that the person did not hide, in the
+// placement catalogue (`placements.v2.json`): a contributor's first `edgeWindow` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions hold, that a menu's destination screen allows and that the person did not hide, in the
 // person's order where the placement is `orderable` and else the host's, a placement shows at most `contributor` of its kind and `surface` in all. The limit comes after the conditions and the hiding, so an offer that does not apply to what the person is looking at, or that
 // they hid, takes no place.
 /** What the catalogue says of an offer that a person turned off, and of every offer while they turned all of them off. */
@@ -282,6 +280,11 @@ export class ExtensionAuthority {
   /** The loads that were withdrawn since the last refresh: their signals end once every demand bound to them is fenced. */
   readonly #ending: AbortController[] = [];
   #selectedView?: Demand;
+  /** What the host read of the subject of each visit, by contributor. */
+  readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
+  readonly #linkedListeners = new Set<() => void>();
+  /** The bindings the host last refused a type of. */
+  readonly #refused = new WeakSet<ExtensionBinding>();
   #viewVisit = 0;
   readonly #updatedViews = new WeakMap<ExtensionDemand, { readonly visit: number; readonly committed: boolean }>();
 
@@ -975,21 +978,77 @@ export class ExtensionAuthority {
     return scopeKey ? { subject, scopeKey, ...(connection === undefined ? {} : { connection }) } : undefined;
   }
 
-  /** Private native dispatch context. A root, subject string or contributor-provided route cannot stand in for this lease. */
-  readScope(token: ExtensionDemand): { readonly subject: string; readonly connection: string; readonly scopeKey: string } | undefined {
-    if (!this.current(token)) {
-      return undefined;
+  /** The one read each contributor to the placements of a visit asks of the page's subject (`wantsOf`). */
+  linkedWants(visit: Record<string, unknown>): LinkedWant[] {
+    const uses: LinkedUse[] = [];
+    for (const lease of this.#leases.values()) {
+      if (lease.outlet.visit !== visit) {
+        continue;
+      }
+
+      for (const row of this.#snapshot(lease.token.point).list) {
+        const { declaration } = row.binding;
+        uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), when: row.rule.when });
+      }
     }
 
-    const demand = this.#demands.get(token)!;
-    const { binding } = demand.row;
-    const { subject, connection, scopeKey } = demand.lease.outlet;
-    if (!PLACEMENTS[binding.placement].read || binding.declaration.kind !== 'view' || !binding.declaration.requestRead ||
-        !binding.read || !connection || !scopeKey) {
-      return undefined;
+    return wantsOf(uses);
+  }
+
+  /**
+   * Says what the host read of a visit's subject for one contributor. The conditions on links of the placements of that visit are held to it from now on: an offer may come into a point or leave it, and a demand whose offer left is withdrawn.
+   */
+  setLinked(visit: Record<string, unknown>, contributor: string, load: string, answer: LinkedAnswer): void {
+    let held = this.#linked.get(visit);
+    if (!held) {
+      this.#linked.set(visit, held = new Map());
     }
 
-    return { subject, connection, scopeKey };
+    // By load: an answer of a load that was replaced is no answer to the offers of the one that replaced it.
+    const key = `${contributor}@${load}`;
+    if (this.#disposed || held.get(key) === answer) {
+      return;
+    }
+
+    held.set(key, answer);
+    if (answer.state === 'ready') {
+      this.#reportRefused(visit, contributor, answer);
+    }
+
+    this.#relinked(visit);
+  }
+
+  /** Withdraws what was read of a visit's subject, but of the loads of contributors that are still asked about (`kept`, as `<contributor>@<load>`). */
+  clearLinked(visit: Record<string, unknown>, kept?: ReadonlySet<string>): void {
+    const held = this.#linked.get(visit);
+    let cleared = false;
+    for (const key of held?.keys() ?? []) {
+      if (!kept?.has(key)) {
+        cleared = held!.delete(key) || cleared;
+      }
+    }
+
+    if (cleared && !this.#disposed) {
+      this.#relinked(visit);
+    }
+  }
+
+  /** What the host read for the contributor of a binding in a visit, or nothing while it has not. */
+  linkedAnswer(visit: Record<string, unknown>, binding: ExtensionBinding): LinkedAnswer | undefined {
+    return this.#linked.get(visit)?.get(`${pluginOf(binding.offer)}@${binding.contributorGeneration}`);
+  }
+
+  /** Calls `listener` when what the host read of a visit's links changes. */
+  subscribeLinked(listener: () => void): () => void {
+    this.#linkedListeners.add(listener);
+    return () => {
+      this.#linkedListeners.delete(listener);
+    };
+  }
+
+  linkedOf(token: ExtensionDemand): LinkedAnswer | undefined {
+    const demand = this.#demands.get(token);
+    return demand && this.linkedAnswer(demand.lease.outlet.visit, token.binding);
   }
 
   endDemand(token: ExtensionDemand): void {
@@ -1043,6 +1102,66 @@ export class ExtensionAuthority {
     this.#stopDiagnostics();
     this.#watchers.clear();
     this.#slotWatchers.clear();
+  }
+
+  #relinked(visit: Record<string, unknown>): void {
+    const notify = new Set<() => void>(this.#linkedListeners);
+    for (const lease of [...this.#leases.values()]) {
+      if (lease.outlet.visit !== visit) {
+        continue;
+      }
+
+      lease.version++;
+      for (const demand of [...lease.demands.values()]) {
+        if (!demand.token || demand.checking) {
+          this.#cancel(demand);
+        } else {
+          this.#check(demand.token, false);
+        }
+      }
+
+      for (const listener of this.#listeners.get(lease.token.point) ?? []) {
+        notify.add(listener);
+      }
+    }
+
+    tell(notify);
+    this.#slotsChanged();
+  }
+
+  /** An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is. */
+  #reportRefused(visit: Record<string, unknown>, contributor: string, answer: Extract<LinkedAnswer, { readonly state: 'ready' }>): void {
+    for (const lease of this.#leases.values()) {
+      if (lease.outlet.visit !== visit) {
+        continue;
+      }
+
+      for (const row of this.#snapshot(lease.token.point).list) {
+        if (pluginOf(row.binding.offer) !== contributor) {
+          continue;
+        }
+
+        const uses = { contributor, load: row.binding.contributorGeneration, linked: linkedOfferOf(row.binding.declaration), when: row.rule.when };
+        const refused = wantsOf([uses]).flatMap(want => want.asks).map(ask => answer.asks.get(ask.id)?.refused).find(kind => kind !== undefined);
+        if (refused !== undefined) {
+          this.#refused.add(row.binding);
+          this.diagnostics.failed(row.binding, 'load', undefined, `${refused} is no type of ${contributor}: nothing is linked through it.`);
+        } else if (this.#refused.delete(row.binding)) {
+          // The catalogue of the contributor was not whole, or has the type now.
+          this.diagnostics.forget(row.binding);
+        }
+      }
+    }
+  }
+
+  /** What a binding's condition asks of its contributor's links, in one placement. */
+  #holds(lease: Lease, row: Row): ((kind: string) => boolean) | undefined {
+    if (!row.rule.when?.some(test => test.linked !== undefined)) {
+      return undefined;
+    }
+
+    const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
+    return kind => holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), kind, weak);
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {
@@ -1185,13 +1304,14 @@ export class ExtensionAuthority {
         const peer = byOffer.get(name)!;
         const { info, protocol } = owner.point;
         const { offer, edge } = peer.edge;
-        if (peer.edge.protocol.key !== protocol.key) {
+        // The decoder holds a binding to a point of its own manifest to this; one to a point of another plugin is held to it here.
+        if (peer.edge.protocol.key !== protocol.key || (linkedOfferOf(offer) && !PLACEMENTS[owner.point.info.declaration.placement].linked)) {
           continue;
         }
 
         // The decoder and the exact protocol match already keep requests within the owner's fields; the filter is defence in depth.
         const effective = offer.requests.filter(key => Object.hasOwn(protocol.fields, key));
-        if (edge.when?.some(({ field }) => !effective.includes(field))) {
+        if (edge.when?.some(test => test.field !== undefined && !effective.includes(test.field))) {
           continue;
         }
 
@@ -1208,13 +1328,12 @@ export class ExtensionAuthority {
         if (previous?.owner === owner && previous.peer === peer) {
           made.push([name, previous]); // The same prepared owner and contributor give the same fields and read.
         } else {
-          const read = offer.kind === 'view' && offer.requestRead ? info.read : undefined;
           const fields = Object.freeze(effective);
           const generation = ++this.#serial;
           const { features, views } = peer.source.prepared!; // A contributor is an edge here only while its source is prepared.
           const binding: ExtensionBinding = Object.freeze({ point, offer: name, ownerGeneration: info.sourceGeneration,
             contributorGeneration: peer.source.row.generation, viewExports: views, featureExports: features, generation,
-            declaration: offer, placement: info.declaration.placement, fields, ...(read === undefined ? {} : { read }) });
+            declaration: offer, placement: info.declaration.placement, fields });
           made.push([name, { binding, owner, peer,
             rule: { fields: protocol.fields, optional: protocol.optional, effective: fields, when: edge.when } }]);
         }
@@ -1359,7 +1478,7 @@ export class ExtensionAuthority {
     }
 
     const { menuScreen } = demand;
-    return projectExtension(row.rule, lease.outlet.context, current, menuScreen && (() => accepted(row.binding, menuScreen)));
+    return projectExtension(row.rule, lease.outlet.context, current, menuScreen && (() => accepted(row.binding, menuScreen)), this.#holds(lease, row));
   }
 
   /**
@@ -1371,7 +1490,7 @@ export class ExtensionAuthority {
     const shown: Row[] = [];
     const taken = new Map<Source, number>();
     for (const row of this.#view(lease, snapshot)) {
-      if (matchesExtension(row.rule, lease.outlet.context, current) && accepted(row.binding, menuScreen)) {
+      if (matchesExtension(row.rule, lease.outlet.context, current, this.#holds(lease, row)) && accepted(row.binding, menuScreen)) {
         const count = taken.get(row.peer.source) ?? 0;
         if (count < caps.contributor) {
           taken.set(row.peer.source, count + 1);
@@ -1509,8 +1628,7 @@ export class ExtensionAuthority {
 
     const offers = contributedOffers(prepared).map(offer => {
       const where = this.#where(offer.target);
-      const readId = offer.read ? this.#points.get(offer.target)?.point.info.read : undefined;
-      return { ...offer, ownerName: where.owner, pointLabel: where.point, ...(readId === undefined ? {} : { readId }) };
+      return { ...offer, ownerName: where.owner, pointLabel: where.point };
     });
     const { version } = source.row;
     return { ...(version ? { version: said(version) } : {}), points: declaredPoints(prepared), offers };
@@ -1669,8 +1787,7 @@ export class ExtensionAuthority {
       }
 
       points.push({ point, owner: published.source.row.id, ...(published.source.row.version ? { version: published.source.row.version } : {}),
-        label: said(declaration.label), placement: declaration.placement, protocol: declaration.protocol, fields: Object.keys(protocol.fields).sort(),
-        ...(info.read === undefined ? {} : { read: info.read }), entries });
+        label: said(declaration.label), placement: declaration.placement, protocol: declaration.protocol, fields: Object.keys(protocol.fields).sort(), entries });
     }
 
     const waiting: CatalogueEntry[] = [];

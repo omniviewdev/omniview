@@ -71,6 +71,10 @@ describe('what was dropped, in one number and its note', () => {
     expect(droppedNote({ dropped: 0, unread: 0, capacity: 100_000 })).toBeUndefined();
   });
 
+  it('names the bound of characters where that is what pushed the lines out, and not the capacity in lines', () => {
+    expect(droppedNote({ dropped: 3, unread: 0, capacity: 100_000, charBound: 33_554_432 })).toBe('3 older lines were pushed out of the view, which keeps at most 33,554,432 characters of text.');
+  });
+
   it('says the view keeps the latest lines when it evicted all of them', () => {
     expect(droppedNote({ dropped: 70_250, unread: 0, capacity: 100_000 })).toBe('70,250 older lines were pushed out of the view, which keeps the latest 100,000.');
   });

@@ -1,5 +1,5 @@
 import { ThemeCatalog, type ThemeCatalogTheme } from '@omniviewdev/kit';
-import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
+import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

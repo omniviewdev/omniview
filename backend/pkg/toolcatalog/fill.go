@@ -77,7 +77,7 @@ func (b *Builder) HoldResources() func() {
 	if b.holds++; b.holds == 1 {
 		b.holdEpoch++
 		// The published snapshot stands until the fill commits, which a build under way delays.
-		b.snapshot.ResourcesReading = true
+		b.snapshot.ResourcesReading, b.snapshot.ResourcesHost.Reading = true, true
 		b.fillCtx, b.fillStop = context.WithCancel(b.ctx)
 		b.wakeFillLocked(true)
 	}

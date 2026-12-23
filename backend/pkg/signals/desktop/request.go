@@ -242,8 +242,10 @@ func fieldBound(holder, member string) int {
 		return signals.MaxLabelKeyBytes
 	case "datasource.name":
 		return signals.MaxDisplayBytes
-	case "datasource.credentialSlot", "recipe.id", "params.name":
+	case "datasource.credentialSlot", "recipe.id", "params.name", "values.name":
 		return signals.MaxNameBytes
+	case "values.value":
+		return hub.MaxBindingValueBytes
 	case "settings.name":
 		return signals.MaxSettingNameBytes
 	case "settings.value":

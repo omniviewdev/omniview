@@ -23,8 +23,8 @@ type GraphQueryInfo struct {
 // GraphQueryService reads the graph the host has recorded, for a window: the versions of one resource, the resources around it as of an instant, the shortest chain of
 // relationships between two resources and whether they are related, the resources of a type whose names begin with a prefix or that carry labels, hold a key or have a name,
 // what changed in a window and what differs between two instants, since when each population was observed, the runs of actions that touched a resource, the types
-// the history holds and the statements a person writes over it. It also tells a window when something it follows changed: the window takes a watch ([GraphQueryService.Watch]),
-// is told by an event that carries no data ([EventGraphWatchChanged]), and reads what changed ([GraphQueryService.WatchNext]) under its own reach. It is the only way a window
+// the history holds and the statements a person writes over it. What a window follows of it is told through its views
+// ([GraphViewArm]), which watch the hub over this service's admission. It is the only way a window
 // reaches the history, and it records nothing: the ingest of the host does. What a person does to the history, clearing it, removing older details or compacting it, is
 // [GraphHistoryAdminService]'s.
 //
@@ -39,12 +39,14 @@ type GraphQueryService struct {
 	*GraphHistoryAdmission
 	hub    *graphquery.Hub
 	policy *access.Policy
+	// checks puts the findings badges on a person's own graph. Nil shows none.
+	checks *CheckHost
 }
 
 // NewGraphQueryService returns the service that reads the graph, over the admission it shares with the service that maintains the history
 // ([NewGraphHistoryAdminService]), the hub that reads it for the host, and the policy that says which windows the transport authenticated.
-func NewGraphQueryService(admission *GraphHistoryAdmission, hub *graphquery.Hub, policy *access.Policy) *GraphQueryService {
-	return &GraphQueryService{GraphHistoryAdmission: admission, hub: hub, policy: policy}
+func NewGraphQueryService(admission *GraphHistoryAdmission, hub *graphquery.Hub, policy *access.Policy, checks *CheckHost) *GraphQueryService {
+	return &GraphQueryService{GraphHistoryAdmission: admission, hub: hub, policy: policy, checks: checks}
 }
 
 // read admits a call that reads the graph and runs it under a deadline, with the principal the admission made of its caller. The target is checked before the host is
@@ -254,10 +256,13 @@ func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindReq
 // Linked returns, for each of up to fifty resources of one connection, the resources linked to it one relationship away in either direction, as of an instant or now, with how many there are in
 // all. See [graphquery.Hub.Linked]. Every root is admitted as the resource of a call is, before the call takes a slot.
 func (s *GraphQueryService) Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	return s.linked(ctx, request)
+}
+
+func (s *GraphQueryService) linked(ctx context.Context, request graphquery.LinkedRequest, options ...graphquery.Option) (graphquery.Linked, error) {
 	var result graphquery.Linked
 	err := s.readRoots(ctx, &request, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		var options []graphquery.Option
 		if s.ownWindow(ctx) {
 			options = append(options, graphquery.WithPerson())
 		}

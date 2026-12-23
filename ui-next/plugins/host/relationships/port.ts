@@ -1,5 +1,5 @@
 import type { AuthorityClient, Cancellable, GraphBinding } from '@omniviewdev/runtime/api';
-import type { HistoryHostV1 } from '@omniviewdev/runtime/ui/v2';
+import type { GraphShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cancellable } from '../../../graph/core/lane';
 import { createKindsPort, type KindsClient } from '../../../graph/kinds';
 import type { RefreshLinksRequest, RefreshLinksResult } from '../graphLinksClient';
@@ -54,8 +54,8 @@ export type RelationshipsSlotProps = {
   readonly request: RelationshipsRequest;
   /** The page's Refresh: the section reads again when it is asked. */
   readonly refreshes: Refreshes;
-  /** Absent when this page cannot open a recorded resource. Never cache this grant with the window's reads. */
-  readonly history?: Pick<HistoryHostV1, 'show'> | undefined;
+  /** Shows a resource in the Graph page. Absent when this page cannot open a recorded resource. Never cache this grant with the window's reads. */
+  readonly show?: ((reference: ResourceReference) => GraphShowResultV1) | undefined;
 };
 
 const ports = new WeakMap<RelationshipsSource, RelationshipsPort>();

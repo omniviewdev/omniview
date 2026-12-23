@@ -562,6 +562,11 @@ export class OpenRequest {
     "projection"?: string;
 
     /**
+     * Document names the document of the window that asks: a window that reloads is another document under the same owner, and an arm that holds views retires those of the document before.
+     */
+    "document"?: string;
+
+    /**
      * TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls: the runtime's useResources
      * does. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
      */

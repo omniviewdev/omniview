@@ -192,6 +192,9 @@ describe('the footer of the picker', () => {
 
   it('says the list of sources is no longer updated when the feed stopped following its catalog', () => {
     expect(footerText(summary({ selected: 20, catalogStopped: true }), false)).toBe(`20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
+    expect(footerText(summary({ selected: 20, unlisted: 12 }), false)).toBe('20 of 340 selected, 20 stream (limit 20). 12 sources are not listed');
+    expect(footerText(summary({ selected: 20, unlisted: 1 }), false)).toBe('20 of 340 selected, 20 stream (limit 20). 1 source is not listed');
+    expect(footerText(summary({ selected: 20, unlisted: 0 }), false)).toBe('20 of 340 selected, 20 stream (limit 20)');
     expect(footerText(summary({ selected: 20, catalogStopped: true }), true)).toBe(`Changes not applied. 20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
     expect(CATALOG_STOPPED).toBe('The list of sources is no longer updated');
   });
@@ -320,6 +323,12 @@ describe('the sentence the status strip says after the state', () => {
   it('is the refusal of a change before anything else while the session can still choose its sources: it is the person\'s news', () => {
     expect(statusNoteOf('The sources were not changed.', { ...running, endMessage: 'The read ended.', summary: summary({ catalogStopped: true }) })).toBe('The sources were not changed.');
     expect(statusNoteOf('The sources were not changed.', { state: 'paused' })).toBe('The sources were not changed.');
+  });
+
+  it('says after the end how many sources the list leaves out: what the session listed is still what a person reads', () => {
+    expect(statusNoteOf(undefined, { state: 'ended', endMessage: 'The read ended.', summary: summary({ unlisted: 12 }) })).toBe('The read ended. 12 sources are not listed.');
+    expect(statusNoteOf(undefined, { state: 'ended', summary: summary({ unlisted: 1 }) })).toBe('1 source is not listed.');
+    expect(statusNoteOf(undefined, { state: 'failed', summary: summary({ unlisted: 12 }) })).toBe('12 sources are not listed.');
   });
 
   it('is how the session ended, and not a refusal that came before the end: the person\'s news is over with the session, and the words of the end stay', () => {

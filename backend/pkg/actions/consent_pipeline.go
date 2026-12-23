@@ -15,7 +15,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -455,11 +454,25 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 	return confirmation, nil
 }
 
-func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *preparedAction, presentation *sdkactivity.Presentation, parentID string, pending *actionReservation) (Recording, error) {
+// admitCaller refuses a caller that no rule covers, and an agent's fix run. A fix run is held to the revision of the preview that was
+// approved. The relay asks a person before the hub takes a preview, so an agent's approval is of no revision: its run with an origin is
+// refused until C8 takes the pinned preview BEFORE the relay asks.
+func admitCaller(ctx context.Context) error {
+	if err := requireRuledCaller(ctx); err != nil {
+		return err
+	}
+	if request, _ := invocation.FromContext(ctx); originOf(ctx) != nil && request.Principal().Kind() == invocation.KindAgent {
+		return resourcev2.NewError("FORBIDDEN", "An agent cannot run a fix yet: its approval is not of a previewed object.")
+	}
+	return nil
+}
+
+//nolint:gocognit // The steps of one admission are read in the order they run.
+func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, pending *actionReservation) (Recording, error) {
 	original := action.Context
 	ctx := original
 	var err error
-	if err = requireRuledCaller(ctx); err != nil {
+	if err = admitCaller(ctx); err != nil {
 		return nil, err
 	}
 	// Before any question, record or dispatch: a person is not asked to confirm what the provider
@@ -506,6 +519,14 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		// Refresh can replace the plan. Execution still owns the original context
 		// and catalog pin, not the revocable pre-dispatch approval lifetime.
 		action.Context = original
+	}
+	// What the run was bound to is looked at again after the approval, with no lock held; its refusal is one of the run.
+	if err == nil && fix != nil && fix.fence != nil {
+		if err = h.runHook(ctx, action.Request.Action, fix.fence); err != nil && ctx.Err() == nil {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
 	}
 	if err == nil && fix != nil {
 		err = h.recheckFix(ctx, plugin, action, fix, recording)

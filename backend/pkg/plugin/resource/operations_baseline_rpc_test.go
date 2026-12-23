@@ -382,7 +382,7 @@ func actionBaselineReceive[T any](ctx context.Context, from <-chan T) (T, error)
 
 func (f *actionBaselineExecution) start(ctx context.Context, request sdkresource.ActionRequest) (sdkactivity.Record, error) {
 	return f.ctrl.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkactivity.Presentation{Title: f.descriptor.Label},
+		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkresource.ActivityPresentation{Title: f.descriptor.Label},
 	})
 }
 
@@ -910,7 +910,7 @@ func runActionBaselinePagedReadIsQuiet(ctx context.Context, t *testing.T, fixtur
 	request.Input = fixture.Input
 	request.Input.Map["cursor"] = sdkresource.Value{Kind: "string"}
 	_, err = ctrl.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkactivity.Presentation{Title: fixture.Descriptor.Label},
+		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkresource.ActivityPresentation{Title: fixture.Descriptor.Label},
 	})
 	require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
 	require.Zero(t, wire.since(mark), "a quiet read cannot enter the tracked lane")

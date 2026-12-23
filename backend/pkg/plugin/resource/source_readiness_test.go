@@ -128,7 +128,7 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 	}
 	replaced := make(chan error, 1)
 	replacementBackend := &replacementAttemptBackend{
-		PluginBackend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": replacement}}),
+		PluginBackend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": preparedMock{replacement}}}),
 		requested:     make(chan struct{}),
 	}
 	go func() {

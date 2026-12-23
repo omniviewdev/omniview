@@ -124,7 +124,8 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
   const live = calls !== undefined;
 
   // A source the feed lists for the first time is remembered at once, in the render that heard of it (state adjusted while rendering, as React documents it: the render is run again with it before anything is drawn).
-  const seen = grownKnown(known, listing);
+  // Of a feed whose access ended, nothing that it named is kept.
+  const seen = snapshot.revoked === true ? NO_KNOWN : grownKnown(known, listing);
   if (seen !== known) {
     setKnown(seen);
   }

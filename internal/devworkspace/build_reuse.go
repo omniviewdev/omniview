@@ -507,6 +507,10 @@ func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writ
 		// check-shim-exports reads the host's singleton registry directly.
 		trees = append(trees, hostSharedRegistry)
 	}
+	if n.ID == runtimeNode {
+		// copy-contract puts the host's contract index into the package.
+		trees = append(trees, "backend/internal/contractindex")
+	}
 	raw, err := os.ReadFile(filepath.Join(n.Directory, packageManifestFile))
 	if err == nil {
 		var manifest struct {

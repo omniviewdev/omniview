@@ -63,6 +63,9 @@ export const PLUGINS = {
 export const CONNECTIONS_ID = 'fixture-f-conn';
 const CONNECTIONS = { variant: 'connections', name: 'Seam Connections', rail: { label: 'Seam Connections', order: 30 } };
 
+// The signals plugin is NOT in `PLUGINS` either; a check that wants it writes it with `writeSignalsPlugin(root, binary)`. Its process (`./signals-process`) serves signals of two stations of one connection.
+const SIGNALS = { variant: 'signals', name: 'Seam Signals', rail: { label: 'Seam Signals', order: 40 } };
+
 // The ports plugin is NOT in `PLUGINS` either, for the same reason, and a check that wants it writes it with `writePortsPlugin(root, binary)`. It has one connection, `harbor`, because the host starts a forward in a connection
 // it knows, and a `networker` capability whose forwarder relays to a TCP server of the plugin's own (`./ports-process`, built by `buildPortsProcess`, and `./portforward`, the Go package it is made of). Its bundle is
 // `src/entry-ports.tsx`: one page, `targets`, whose one row has the seven buttons. Everything the check needs to name of it is exported here, from the one file that says it (`src/ports.ts`).
@@ -122,7 +125,7 @@ function virtualOldEntry() {
 }
 
 /** The entry of the bundle of each variant that has one of its own; every other variant builds `src/entry.tsx`. */
-const ENTRIES = { connections: 'src/entry-connections.tsx', connectionSettings: 'src/entry-connection-settings.tsx', extensionOwner: 'src/entry-extension-owner.tsx', landing: 'src/entry-landing.tsx', ports: 'src/entry-ports.tsx', scopes: 'src/entry-scopes.tsx' };
+const ENTRIES = { connections: 'src/entry-connections.tsx', connectionSettings: 'src/entry-connection-settings.tsx', extensionOwner: 'src/entry-extension-owner.tsx', landing: 'src/entry-landing.tsx', ports: 'src/entry-ports.tsx', scopes: 'src/entry-scopes.tsx', signals: 'src/entry-signals.tsx' };
 
 async function buildBundle(id, variant, directory, rail) {
   const old = variant === 'old';
@@ -194,6 +197,11 @@ export async function buildProcess(directory) {
   return buildGo(directory, 'process');
 }
 
+/** Builds the signals fixture's process (`./signals-process`) to `<directory>/plugin` and answers its path, as `buildProcess` does for the fixture's own. `resource` and `signals` are the capabilities it serves itself. */
+export async function buildSignalsProcess(directory) {
+  return buildGo(directory, 'signals-process');
+}
+
 /** Builds the connections fixture's process (`./connections-process`) to `<directory>/plugin` and answers its path, as `buildProcess` does for the fixture's own. `resource` is the capability it serves itself. */
 export async function buildConnectionsProcess(directory) {
   return buildGo(directory, 'connections-process');
@@ -222,6 +230,14 @@ export async function writePlugin(root, id, binary = undefined) {
 export async function writeConnectionsPlugin(root, binary = undefined, { landing = false, scopes = false, connectionSettings = false } = {}) {
   const variant = landing ? 'landing' : scopes ? 'scopes' : connectionSettings ? 'connectionSettings' : undefined;
   return install(root, CONNECTIONS_ID, variant === undefined ? CONNECTIONS : { ...CONNECTIONS, variant }, binary, ['resource']);
+}
+
+/**
+ * Builds the signals plugin (`fixture-h-signals`) into `<root>/fixture-h-signals/`: the fixture's page, and with `binary` (the path `buildSignalsProcess` answered) `bin/plugin` and the capabilities `resource`, `signals`, `settings` and
+ * `ui`. It is written on request only, and no shipped build holds it.
+ */
+export async function writeSignalsPlugin(root, binary = undefined) {
+  return install(root, 'fixture-h-signals', SIGNALS, binary, ['resource', 'signals']);
 }
 
 /**
@@ -276,7 +292,7 @@ function tarGz(files) {
 /**
  * Builds the extension pair for the seam's phase `extensions`, with `scratch` for what it builds in and the connections fixture's `binary` for the owner's process (the owner places its points in a connected connection, so it needs one).
  *
- * THE OWNER, `fixture-x-owner`, is written into `<root>/fixture-x-owner/` as an installed plugin: its page (`src/entry-extension-owner.tsx`) built as every bundle here is, and `assets/extensions.v1.json` from the packager (the BUILT `@omniviewdev/vite-plugin`,
+ * THE OWNER, `fixture-x-owner`, is written into `<root>/fixture-x-owner/` as an installed plugin: its page (`src/entry-extension-owner.tsx`) built as every bundle here is, and `assets/extensions.v2.json` from the packager (the BUILT `@omniviewdev/vite-plugin`,
  * as an author's own build uses it) over its contract, `@fixture/owner-points` at 1.1.0, whose `legacy` point has one field more than the 1.0.0 that the contributor is built against.
  *
  * THE CONTRIBUTOR, `fixture-y-peer`, is route-less and is not installed: it is packed, as the file a person installs from, and the paths of the archives are answered. It has a backend of its own, `binary` installed as it (`bin/plugin`, capabilities `resource`, `settings` and `ui`), which serves the one connection of
@@ -297,7 +313,7 @@ export async function writeExtensionPair(root, binary, scratch) {
   };
 
   const owner = await install(root, OWNER, EXTENSION_OWNER, binary, ['resource']);
-  await copyFile(path.join(await packaged(ownerProject(sides.next)), 'extensions.v1.json'), path.join(owner.directory, 'assets/extensions.v1.json'));
+  await copyFile(path.join(await packaged(ownerProject(sides.next)), 'extensions.v2.json'), path.join(owner.directory, 'assets/extensions.v2.json'));
   const program = await readFile(binary);
   const archive = async (name, project, backend) => {
     const assets = await packaged(project);

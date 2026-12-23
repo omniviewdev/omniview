@@ -496,7 +496,7 @@ func TestASaveWithAnAnswerThatIsRefusedRetiresTheConnection(t *testing.T) {
 		return signals.ConfigureResponse{Saved: &other}, nil
 	})
 	describe := func() {
-		_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil})
+		_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil, Window: nil})
 		require.NoError(t, err)
 	}
 	describe()
@@ -834,7 +834,7 @@ func TestASaveRetiresTheConnection(t *testing.T) {
 			b := newBroker(t)
 			caller := window()
 			describe := func() {
-				_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil})
+				_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil, Window: nil})
 				require.NoError(t, err)
 			}
 			b.alpha.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
@@ -927,7 +927,7 @@ func TestAnOperationHasItsOwnDeadline(t *testing.T) {
 		started := time.Now()
 		_, err := b.do(t, signals.ConfigureRequest{List: &signals.ListDatasources{}})
 		require.Equal(t, hub.ClassDeadline, hub.ClassOf(err))
-		require.Equal(t, hub.RowsDeadline, time.Since(started))
+		require.Equal(t, hub.RowsDeadline+hub.DeadlineGrace, time.Since(started))
 	})
 }
 

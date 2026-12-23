@@ -21,7 +21,7 @@ function AfterDetailPaint(props: RelationshipsSlotProps) {
   return ready ? <Suspense fallback={null}><ConnectedSection {...props} /></Suspense> : null;
 }
 
-export function RelationshipsSlot({ source, request, refreshes, history }: RelationshipsSlotProps) {
+export function RelationshipsSlot({ source, request, refreshes, show }: RelationshipsSlotProps) {
   const { plugin, connection, reference } = request;
   // The same key names this section and the resource in the Graph route. Without it, opening Graph would land on the finder instead.
   const address = addressKey(reference.address);
@@ -36,7 +36,7 @@ export function RelationshipsSlot({ source, request, refreshes, history }: Relat
         </SectionCard>
       )}
     >
-      <AfterDetailPaint key={identity} source={source} request={request} refreshes={refreshes} history={address ? history : undefined} />
+      <AfterDetailPaint key={identity} source={source} request={request} refreshes={refreshes} show={address ? show : undefined} />
     </PlacementBoundary>
   );
 }

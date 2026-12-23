@@ -1,4 +1,4 @@
-import { HOST_OWNER, PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
+import { HOST_OWNER, PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionAuthority } from '../extensionAuthority';
 import type { HostItemStore } from './hostItems';
 import type { ItemPlacement } from './itemResult';

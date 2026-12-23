@@ -535,6 +535,29 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'The owner chose to remove useResources from the plugin entry in place, with no new major (V3 PR 14b).',
     revision: 13,
   },
+  {
+    surface: 'host/ui-runtime@2',
+    exports: [
+      'GraphHistoryCause', 'GraphHistoryChangeKind', 'GraphHistoryChanges', 'GraphHistoryCoverage', 'GraphHistoryCoverageResult', 'GraphHistoryEdge', 'GraphHistoryEdgeChange', 'GraphHistoryEndReason', 'GraphHistoryGap', 'GraphHistoryMatch',
+      'GraphHistoryMatches', 'GraphHistoryNeighbourhood', 'GraphHistoryNode', 'GraphHistoryNodeChange', 'GraphHistoryOrigin', 'GraphHistoryPopulation', 'GraphHistoryPopulationCoverage', 'GraphHistoryResource', 'GraphHistorySense',
+      'GraphHistoryTruncation', 'GraphHistoryUnit', 'GraphHistoryUnread', 'GraphHistoryUnreadReason', 'GraphHistoryVersion', 'GraphHistoryVersions', 'GraphHistoryVia', 'HistoryChangeV1', 'HistoryChangesRequestV1', 'HistoryCoverageRequestV1',
+      'HistoryDouble', 'HistoryDoubleRead', 'HistoryFindRequestV1', 'History' + 'HostV1', 'HistoryInfoV1', 'HistoryNeighbourhoodRequestV1', 'HistoryOperation', 'HistoryOperations', 'HistoryReadOptionsV1', 'HistoryShowRequestV1',
+      'HistoryShowResultV1', 'HistoryVersionsRequestV1', 'createHistoryDouble',
+      // Types the removed handle named without exporting them.
+      'GraphHistoryAttributeCount', 'GraphHistoryChangeRun', 'GraphHistoryCount', 'GraphHistoryCountRow', 'GraphHistoryCounts', 'GraphHistoryDangling', 'GraphHistoryIndexing', 'GraphHistoryKeysLeft', 'GraphHistoryLeftOut',
+      'GraphHistoryLinkCut', 'GraphHistoryRelationshipCount', 'GraphHistorySkipped', 'GraphHistoryStub', 'GraphHistoryViaKey',
+    ],
+    pr: 1645,
+    reason: 'The owner chose to replace the history handle of a page by `ctx.graph` in place, with no new major (G8 PR 5b).',
+    revision: 24,
+  },
+  {
+    surface: 'host/ui-contribution@1',
+    exports: ['ContextV1.history', 'CustomPageContextV1.history', 'SidebarContextV1.history'],
+    pr: 1645,
+    reason: 'The owner chose to replace the history handle of a page by `ctx.graph` in place, with no new major (G8 PR 5b).',
+    revision: 1,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */

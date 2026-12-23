@@ -1,0 +1,114 @@
+{
+  "fields": [
+    {
+      "display": "",
+      "labels": [],
+      "name": "time",
+      "type": "time",
+      "unit": "",
+      "values": [
+        1795000002000000,
+        1795000005000000,
+        1795000001000000
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "last",
+      "type": "time",
+      "unit": "",
+      "values": [
+        1795000009000000,
+        null,
+        null
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "severity",
+      "type": "enum",
+      "unit": "",
+      "values": [
+        4,
+        3,
+        5
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "reason",
+      "type": "string",
+      "unit": "",
+      "values": [
+        "BackOff",
+        "Pulled",
+        "__proto__"
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "message",
+      "type": "string",
+      "unit": "",
+      "values": [
+        "restarting",
+        "pulled",
+        ""
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "subject",
+      "type": "subject",
+      "unit": "",
+      "values": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "count",
+      "type": "int",
+      "unit": "count",
+      "values": [
+        3,
+        null,
+        7
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "id",
+      "type": "string",
+      "unit": "",
+      "values": [
+        "e-1",
+        "e-2",
+        "e-3"
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "origin",
+      "type": "string",
+      "unit": "",
+      "values": [
+        "agent",
+        "agent",
+        "agent"
+      ]
+    }
+  ],
+  "kind": "events",
+  "rows": 3
+}

@@ -19,11 +19,14 @@ import (
 func newBadgeRig(t *testing.T) (*graphArmRig, *graphReader) {
 	t.Helper()
 	host := newHostWindowRealm()
-	rig := newGraphArmRigSetup(t, &host, func(g *GraphIngest) {
-		loadIngestCheck(t, g.EnableChecks(t.Context()), "p1", "p1", "pods")
-	})
+	rig := newGraphArmRigSetup(t, &host, nil)
+	checkHost, _ := newTestCheckHost(t, rig.ingest.ctrl, rig.ingest.FindingsChanged)
+	loadIngestCheck(t, checkHost.Engine(), "p1", "p1", "pods")
+	rig.queries.checks = checkHost
+	checkHost.connectionReady("p1", "busy", rig.ingest.ctrl.plugins["p1"])
+	checkHost.connectionReady("p1", "quiet", rig.ingest.ctrl.plugins["p1"])
 	synctest.Wait()
-	rig.ingest.checks.engine.Flush()
+	checkHost.engine.Flush()
 	rig.settle()
 	return rig, rig.hostReader(host)
 }
@@ -152,17 +155,16 @@ func TestGraphFindingsNeverJoinAnIneligibleOrDifferentSubject(t *testing.T) {
 
 		rig.replacePod("busy", rig.busy, "pod-busy", "uid-busy-2")
 		rig.settle()
-		rig.ingest.checks.engine.Flush()
+		rig.queries.checks.engine.Flush()
 		require.Nil(t, project(base, result.Coverage), "the old incarnation no longer owns the address")
 		req.Target = rig.podTarget("busy")
 		latest, err := rig.queries.Neighbourhood(own.ctx, req)
 		require.NoError(t, err)
 		require.NotEmpty(t, latest.Nodes)
 		require.NotNil(t, latest.Nodes[0].Findings)
-		rig.settings.enabled.Store(false)
-		rig.ingest.SettingsChanged()
+		require.NoError(t, rig.queries.checks.store.SetOff("p1", "busy", true))
 		latest.Nodes[0].Findings = nil
-		require.Nil(t, project(latest.Nodes[0], latest.Coverage), "disabled recording withdraws even a just-confirmed finding")
+		require.Nil(t, project(latest.Nodes[0], latest.Coverage), "checks turned off withdraw even a just-confirmed finding")
 	})
 }
 
@@ -178,8 +180,8 @@ func TestGraphFindingsAloneChangeTheLiveAnswer(t *testing.T) {
 
 		// No graph commit, no refresh call: withdrawing the pack must wake the right watch,
 		// and the changed badge alone must distinguish the next answer from the first.
-		require.Empty(t, rig.ingest.checks.engine.LoadPacks("p1", nil))
-		rig.ingest.checks.engine.Flush()
+		require.Empty(t, rig.queries.checks.engine.LoadPacks("p1", nil))
+		rig.queries.checks.engine.Flush()
 		rig.settle()
 		require.Equal(t, []string{viewdata.KindAnswer, viewdata.KindAnswer}, kindsOf(own.window.told(opened.ViewID)))
 		last := lastTold(own, opened)
@@ -200,8 +202,8 @@ func TestGraphFindingsReachAFeedOfTheRootOfAWindow(t *testing.T) {
 		first := firstTold(own, opened)
 		require.NotEmpty(t, rig.upstreamOf(own).token(), "the feed follows its root")
 
-		require.Empty(t, rig.ingest.checks.engine.LoadPacks("p1", nil))
-		rig.ingest.checks.engine.Flush()
+		require.Empty(t, rig.queries.checks.engine.LoadPacks("p1", nil))
+		rig.queries.checks.engine.Flush()
 		rig.settle()
 		require.Equal(t, []string{viewdata.KindAnswer, viewdata.KindReset, viewdata.KindAnswer}, kindsOf(own.window.told(opened.ViewID)))
 		require.NotEqual(t, first.ViewGeneration, lastTold(own, opened).ViewGeneration, "the reader is told to read what it follows again")
@@ -214,7 +216,7 @@ func TestGraphFindingsReachAFeedOfTheRootOfAWindow(t *testing.T) {
 func TestGraphFindingsAreToldAgainWhenABadgedSubjectIsJudgedAgainAndStillFires(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig, own := newBadgeRig(t)
-		engine := rig.ingest.checks.engine
+		engine := rig.queries.checks.engine
 		still := check.Check{
 			ID: "p1/phase", Version: "1.0.0", Title: "Not failed", Category: check.CategoryReliability, Severity: severity.Warning, Maturity: check.MaturityStable,
 			Target: check.Target{Provider: "p1", Type: "pods"}, When: `self.facts.phase != "Failed"`, Message: "Resource has not failed",
@@ -224,11 +226,11 @@ func TestGraphFindingsAreToldAgainWhenABadgedSubjectIsJudgedAgainAndStillFires(t
 		rig.settle()
 		opened := rig.open(own, graphBindingText("changes", map[string]any{"target": rig.podTarget("busy"), "up": 1, "down": 1}))
 		require.Equal(t, []string{viewdata.KindAnswer}, kindsOf(own.window.told(opened.ViewID)))
-		connection := graphCheckConnection(ingestConnectionKey{pluginID: "p1", connection: "busy"}, "p1")
+		connection := checkConnectionOf(ingestConnectionKey{pluginID: "p1", connection: "busy"}, "p1")
 		found := engine.Findings(checks.Query{Connection: connection.ID})
 		require.Equal(t, 1, found.Len())
 		key := found.At(0).Key
-		original, ok := rig.ingest.checks.feed.lookup(connection, "pods", key)
+		original, ok := rig.queries.checks.feed.lookup(connection, "pods", key)
 		require.True(t, ok)
 
 		// The phase is no fact that the history keeps: it records nothing, the pod is judged again, and the finding holds.
@@ -240,7 +242,7 @@ func TestGraphFindingsAreToldAgainWhenABadgedSubjectIsJudgedAgainAndStillFires(t
 		synctest.Wait()
 		engine.Flush()
 		rig.settle()
-		moved, ok := rig.ingest.checks.feed.lookup(connection, "pods", key)
+		moved, ok := rig.queries.checks.feed.lookup(connection, "pods", key)
 		require.True(t, ok)
 		require.Greater(t, moved.Version, original.Version, "the pod was judged again")
 		require.Equal(t, 1, engine.Findings(checks.Query{Connection: connection.ID}).Len())
@@ -294,8 +296,8 @@ func TestGraphFindingsRedeliveryRejectsLostObservationWithoutRetiringTheReader(t
 		first := firstTold(own, opened)
 		requireGraphFindings(t, []byte(viewAnswerOf(t, first)), &graphquery.FindingBadge{Count: 1, Severity: "warning"})
 		cached := rig.upstreamOf(own).picture().admission
-		connection := graphCheckConnection(ingestConnectionKey{pluginID: "p1", connection: "busy"}, "p1")
-		rig.ingest.checks.feed.reset(connection, "pods")
+		connection := checkConnectionOf(ingestConnectionKey{pluginID: "p1", connection: "busy"}, "p1")
+		rig.queries.checks.feed.claim(connection, "pods", nil).reset()
 		require.False(t, cached.AdmitDelivery(own.owner), "a queued answer may not retain a count from the previous listing")
 		synctest.Wait()
 		last := lastTold(own, opened)

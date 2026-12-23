@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
@@ -161,7 +162,7 @@ func TestTheProseOfAResourceOperationNamesNoID(t *testing.T) {
 		require.Equal(t, encoding+".", entries[i+1].Description)
 		for _, entry := range entries[i : i+2] {
 			require.Equal(t, "vault::secret::kv", entry.ResourceType)
-			require.Equal(t, []any{"vault:secret:prod"}, schemaNode(t, entry.InputSchema, "properties", connectionIDArg)["enum"])
+			require.Equal(t, []any{"vault:secret:prod"}, schemaNode(t, entry.InputSchema, "properties", actions.MCPConnectionID)["enum"])
 		}
 	}
 	for _, body := range bodies {

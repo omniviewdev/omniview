@@ -102,7 +102,7 @@ func ApplyHubEntry() HubEntry {
 		Availability: nil, Cancellation: "", DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: false, OpenWorld: false, Keybinding: "",
 		Presentation: &sdkaction.Presentation{Primary: false, Palette: nil, Agent: new(false)}, Bulk: false, Preview: sdkaction.PreviewDryRun, Follows: nil,
 		MinIntervalMs: 0, ConnectionOwner: "",
-	}}
+	}, Run: nil, NoConnection: false}
 }
 
 func applyFormProperty() sdkaction.SchemaProperty {
@@ -348,7 +348,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	write := applyWriteOf(plan, request)
 	var review applyReview
 	review.sent = write.diff(plan)
-	if refusal := cmp.Or(ownedRefusal(plan, request.Input), writeOnlyRefusal(plan, write), review.sent.refusal()); refusal != "" {
+	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, write.sent.Patch), review.sent.refusal()); refusal != "" {
 		return record, invalidApply(refusal)
 	}
 	// The question's place is held before the plugin is asked anything for it, and a page's apply can be withdrawn from here on.
@@ -434,7 +434,7 @@ func reviewDryRun(ctx context.Context, plan ApplyPlan, write applyWrite, draft r
 func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, request resourcev2.MutationRequest) (Recording, error) {
 	caller, _ := invocation.FromContext(plan.Context)
 	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
-	var presentation *sdkactivity.Presentation
+	var presentation *resourcev2.ActivityPresentation
 	if applyPageOf(plan.Context, caller.Target()) != "" {
 		run := applyRunRequest(request)
 		presentation = new(actionRecordPresentation(&run))
@@ -595,7 +595,7 @@ func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationReques
 	var review applyReview
 	review.sent = write.diff(plan)
 	var blockers, warnings []string
-	for _, refusal := range []string{ownedRefusal(plan, request.Input), writeOnlyRefusal(plan, write), review.sent.refusal()} {
+	for _, refusal := range []string{ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, write.sent.Patch), review.sent.refusal()} {
 		if refusal != "" {
 			blockers = append(blockers, refusal)
 		}

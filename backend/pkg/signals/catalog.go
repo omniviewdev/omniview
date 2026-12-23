@@ -18,6 +18,9 @@ type CatalogRequest struct {
 	Subject signals.QuerySubject
 	// Current has the meaning of [QueryRequest.Current].
 	Current func() error
+	// Window, when set, has each signal select the claim that a read of the window takes, which may be another than the
+	// one that is selected for no window: a claim that cannot answer the window is selected only when none can.
+	Window *signals.ReadWindow
 }
 
 // Catalog lists one choice per signal. Failures includes providers that could not describe even one signal.
@@ -30,6 +33,8 @@ type Catalog struct {
 type Choice struct {
 	Selected     Claim
 	Alternatives []Claim
+	// Cut says that there are more claims than the alternatives list.
+	Cut bool
 }
 
 // Claim is a validated descriptor and the connection that served it. Recipes go only to the evaluator.
@@ -39,6 +44,8 @@ type Claim struct {
 	Provider   access.Key
 	Status     signals.Status
 	Message    string
+	// Inputs are the names of the values that a person supplies for the recipe that serves the claim.
+	Inputs []string
 }
 
 // CatalogFailure names only a source that the caller may read. Its words come from [Table].
@@ -64,7 +71,7 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 	if err = h.admitted(r, request.Current); err != nil {
 		return Catalog{}, err
 	}
-	out, err := h.catalogFor(r, request.Subject)
+	out, err := h.catalogFor(r, request.Subject, request.Window)
 	if err == nil {
 		err = h.current(r)
 	}
@@ -74,90 +81,188 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 	return out, nil
 }
 
-func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, error) {
+func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject, window *signals.ReadWindow) (Catalog, error) {
 	owner := ownerOf(subject)
 	var out Catalog
-	claims := make(map[string][]candidate)
-	var order []string
-	for _, key := range r.routes[owner].sources {
-		d := r.catalogs[key]
-		if d.failure != "" {
-			out.Failures = append(out.Failures, CatalogFailure{Provider: key, Class: d.failure, Message: d.failure.row().Sentence})
+	out.Failures = r.failuresOf(owner)
+	published := r.publishedFor(subject)
+	// The claims are authorized first, and a signal's claim is chosen and its list cut among those alone, so that a refused
+	// one neither decides the choice nor is counted. Prefer is a host call: a grant that is taken away while it runs has
+	// the choice made again over what is left, which only shrinks.
+	for allowed := h.permissions(r); ; {
+		if !allowed[owner] {
+			return Catalog{}, denied()
 		}
+		out.Descriptors = r.choicesFor(subject, published, allowed, window)
+		revoked := false
+		for key, still := range h.permissions(r) {
+			if allowed[key] && !still {
+				allowed[key], revoked = false, true
+			}
+		}
+		if !revoked {
+			out.Failures = slices.Clip(slices.DeleteFunc(out.Failures, func(f CatalogFailure) bool { return !allowed[f.Provider] }))
+			return out, nil
+		}
+	}
+}
+
+// failuresOf says which providers of the owner's route could not be described.
+func (r *reader) failuresOf(owner access.Key) []CatalogFailure {
+	var out []CatalogFailure
+	for _, key := range r.routes[owner].sources {
+		if failure := r.catalogs[key].failure; failure != "" {
+			out = append(out, CatalogFailure{Provider: key, Class: failure, Message: failure.row().Sentence})
+		}
+	}
+	return out
+}
+
+// published are the signals that the providers of a route publish for a subject, before any is authorized.
+type published struct {
+	order  []string
+	claims map[string][]candidate
+	// unserved are what the subject's plugin only defines, or published with a recipe that nothing can evaluate.
+	unserved map[string]candidate
+}
+
+func (r *reader) publishedFor(subject signals.QuerySubject) published {
+	owner := ownerOf(subject)
+	out := published{order: nil, claims: make(map[string][]candidate), unserved: make(map[string]candidate)}
+	route := r.routes[owner]
+	for _, key := range route.sources {
+		d := r.catalogs[key]
 		for i := range d.catalog.Descriptors {
 			desc := &d.catalog.Descriptors[i]
-			if !desc.Applies.Covers(subject.Subject) {
+			direct := desc.Recipe == nil && !desc.RecipeDropped
+			// A recipe of another plugin than the subject's is nothing that the hub reads.
+			if !desc.Applies.Covers(subject.Subject) || (!direct && key != owner) || (direct && !route.serves(key, desc.Source.DatasourceUID)) {
 				continue
 			}
-			if len(claims[desc.ID]) == 0 {
-				order = append(order, desc.ID)
+			if _, seen := out.claims[desc.ID]; !seen {
+				out.claims[desc.ID], out.order = nil, append(out.order, desc.ID)
 			}
-			claims[desc.ID] = append(claims[desc.ID], candidate{d, desc})
-		}
-	}
-	for _, id := range order {
-		options := claims[id]
-		best := choose(r.preferences, owner, id, options)
-		choice := Choice{Selected: options[best].claim(), Alternatives: nil}
-		for i, option := range options {
-			if i != best {
-				choice.Alternatives = append(choice.Alternatives, option.claim())
+			if direct {
+				out.claims[desc.ID] = append(out.claims[desc.ID], route.direct(d, desc, subject))
+			} else if _, seen := out.unserved[desc.ID]; !seen {
+				out.unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
 			}
 		}
-		out.Descriptors = append(out.Descriptors, choice)
 	}
-	// Prefer is a host call too. Check after it, not before it: a grant may have changed while it ran.
-	allowed := h.permissions(r)
-	if !allowed[owner] {
-		return Catalog{}, denied()
-	}
-	out.filter(allowed)
-	return out, nil
+	return out
 }
 
-func (c *Catalog) filter(allowed map[access.Key]bool) {
-	c.Failures = slices.Clip(slices.DeleteFunc(c.Failures, func(f CatalogFailure) bool { return !allowed[f.Provider] }))
-	kept := c.Descriptors[:0]
-	for _, choice := range c.Descriptors {
-		choice.Alternatives = slices.DeleteFunc(choice.Alternatives, func(a Claim) bool { return !allowed[a.Provider] })
-		if !allowed[choice.Selected.Provider] {
-			if len(choice.Alternatives) == 0 {
+// choicesFor makes the choice of each signal among the claims of the providers that are allowed. A signal that none of
+// them claims, and that the subject's plugin does not publish, is not listed.
+func (r *reader) choicesFor(
+	subject signals.QuerySubject, from published, allowed map[access.Key]bool, window *signals.ReadWindow,
+) []Choice {
+	owner := ownerOf(subject)
+	refused := func(option candidate) bool { return !allowed[option.provider.key] }
+	out := make([]Choice, 0, len(from.order))
+	for _, id := range from.order {
+		options := append(slices.Clone(from.claims[id]), r.recipeClaims(owner, subject, id)...)
+		options = slices.DeleteFunc(options, refused)
+		if window != nil {
+			options = answering(options, *window)
+		}
+		if len(options) == 0 {
+			// The signal is there, and nothing can read it.
+			defined, ok := from.unserved[id]
+			if !ok {
 				continue
 			}
-			choice.fallback()
+			claim := defined.claim()
+			if claim.Status == signals.StatusOK {
+				claim.Status, claim.Message = ClassUnsupported.Status(), ClassUnsupported.row().Sentence
+				if r.needsSource(owner, subject, id) {
+					claim.Message = sentenceNeedsSource
+				}
+			}
+			out = append(out, Choice{Selected: claim, Alternatives: nil, Cut: false})
+			continue
 		}
-		choice.Alternatives = slices.Clip(choice.Alternatives)
-		kept = append(kept, choice)
-	}
-	// Do not disclose even the number of removed claims through a slice's capacity.
-	clear(c.Descriptors[len(kept):])
-	c.Descriptors = slices.Clip(kept)
-}
-
-func (c *Choice) fallback() {
-	// The preferred source is no longer a candidate. Use the normal native-first fallback.
-	best := 0
-	for i := range c.Alternatives {
-		if nativeBefore(&c.Alternatives[i].Descriptor.Source, &c.Alternatives[best].Descriptor.Source) {
-			best = i
+		// The claims that the grant lets be read come first, and are the ones chosen from when there are any.
+		slices.SortStableFunc(options, func(a, b candidate) int { return cmp.Compare(btoi(!a.readable()), btoi(!b.readable())) })
+		readable := slices.IndexFunc(options, func(option candidate) bool { return !option.readable() })
+		if readable <= 0 {
+			readable = len(options)
 		}
+		best := choose(r.preferences, owner, id, options[:readable])
+		others, cut := alternatives(options, best)
+		out = append(out, Choice{Selected: options[best].claim(), Alternatives: others, Cut: cut})
 	}
-	c.Selected = c.Alternatives[best]
-	c.Alternatives = slices.Delete(c.Alternatives, best, best+1)
+	return slices.Clip(out)
 }
 
 type candidate struct {
 	provider *description
 	desc     *signals.Descriptor
+	// failed is why the claim cannot be read now: the failure of its provider, or, for a recipe, of its owner.
+	failed Class
+	// foreign says that another plugin than the subject's evaluates the claim, whose word that its source is native
+	// counts for nothing in a choice.
+	foreign bool
+	// inputs are the names of the values that a person supplies for the claim's recipe.
+	inputs []string
+	// why is the host's words for a claim that the grant of its provider does not let be read, and empty for any other.
+	why string
+}
+
+func (c candidate) readable() bool { return c.why == "" }
+
+// taking keeps the claims that take a read, when any does. It is the one rule of which claims a read is made of: what a
+// read selects and what a catalog says a read selects are the same.
+func taking(options []candidate, takes func(*signals.Descriptor) bool) []candidate {
+	able := func(option candidate) bool { return takes(option.desc) }
+	if slices.ContainsFunc(options, able) {
+		return slices.DeleteFunc(options, func(option candidate) bool { return !able(option) })
+	}
+	return options
+}
+
+// answering is taking for the claims that answer a window.
+func answering(options []candidate, window signals.ReadWindow) []candidate {
+	return taking(options, func(desc *signals.Descriptor) bool {
+		_, ok := desc.FrameKind(window)
+		return ok
+	})
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// sentenceOneDatasource is the host's words for a claim that cannot be kept to the datasource that was shared.
+const sentenceOneDatasource = "this source reads the signal from more than one datasource, not all of them shared, and a query cannot say which is meant"
+
+// direct is a claim that a provider of the route serves itself. A query of it names no datasource, so that a provider that
+// claims the signal of a datasource that was not shared, besides one that was, cannot be told which is meant, and is not
+// asked.
+func (r routes) direct(d *description, desc *signals.Descriptor, subject signals.QuerySubject) candidate {
+	c := candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
+	if c.failed == "" && slices.ContainsFunc(d.bySignal[desc.ID], func(other *signals.Descriptor) bool {
+		return !r.serves(d.key, other.Source.DatasourceUID) && other.Applies.Covers(subject.Subject)
+	}) {
+		c.failed, c.why = ClassUnsupported, sentenceOneDatasource
+	}
+	return c
 }
 
 func (c candidate) claim() Claim {
 	desc := *c.desc
 	desc.Recipe = nil
 	desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
-	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: ""}
-	if failure := c.provider.failure; failure != "" {
+	desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
+	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: slices.Clone(c.inputs)}
+	if failure := c.failed; failure != "" {
 		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
+	}
+	if !c.readable() {
+		claim.Message = c.why
 	}
 	return claim
 }
@@ -169,6 +274,7 @@ func choose(preferences Preferences, owner access.Key, id string, options []cand
 	sources := make([]signals.Source, len(options))
 	for i, option := range options {
 		sources[i] = option.desc.Source
+		sources[i].Native = sources[i].Native && !option.foreign
 		// A provider may omit its own connection in frame provenance. Preferences still distinguish
 		// two configured connections of that plugin. Admission uses the unmodified source.
 		sources[i].ConnectionID = option.provider.key.Connection
@@ -185,6 +291,10 @@ func denied() *Error { return &Error{Class: ClassDenied, cause: access.ErrNotPer
 type routes struct {
 	sources []access.Key
 	err     error
+	// chosen is what the read chose where recipes of the route's owner could serve, so that it is derived once.
+	chosen map[derivation]selection
+	// bound are the bindings of the owner's connection as the read took them, once.
+	bound []Binding
 }
 
 // A reader stays registered through projection and the last permission check, including on a cache hit.
@@ -243,7 +353,7 @@ func (h *Hub) subjects(r *reader, subjects []signals.QuerySubject) error {
 			if err != nil && ClassOf(err) != ClassDenied && ClassOf(err) != ClassUnavailable {
 				return err
 			}
-			r.routes[key] = routes{sources: []access.Key{key}, err: err}
+			r.routes[key] = routes{sources: []access.Key{key}, err: err, chosen: nil, bound: nil}
 			if err == nil {
 				r.serving[key] = provider
 			}
@@ -381,7 +491,17 @@ func (h *Hub) startDiscovery(r *reader) error {
 // A refused additional source is invisible, including to the key limit. Its existence, failure and
 // descriptors never enter this reader's result. Only the provider returned by reach may serve the key.
 func (h *Hub) resolve(r *reader, owner access.Key, route routes) error {
-	for _, key := range h.sources(owner) {
+	var keys []access.Key
+	// The saved bindings are taken once, and say both who is asked and, for the read, what narrows them.
+	if h.bindings != nil {
+		route.bound = h.bindings.Bindings(owner)
+		for _, binding := range route.bound {
+			keys = append(keys, binding.Provider)
+		}
+	} else {
+		keys = h.sources(owner)
+	}
+	for _, key := range keys {
 		if slices.Contains(route.sources, key) {
 			continue
 		}
@@ -434,7 +554,9 @@ type description struct {
 	expires  time.Time
 	catalog  signals.Catalog
 	bySignal map[string][]*signals.Descriptor
-	failure  Class
+	// recipes are the descriptors whose recipes another source may evaluate, by signal (publishedRecipes).
+	recipes map[string][]*signals.Descriptor
+	failure Class
 
 	// Stable across refreshes of the same epoch, never reused after retirement or eviction.
 	generation uint64
@@ -532,18 +654,26 @@ func validateCatalog(key access.Key, catalog signals.Catalog) Class {
 	if catalog.Validate() != nil {
 		return ClassInvalid
 	}
+	for i := range catalog.Evaluators {
+		source := &catalog.Evaluators[i].Source
+		if source.PluginID != key.Plugin || (source.ConnectionID != "" && source.ConnectionID != key.Connection) {
+			return ClassInvalid
+		}
+	}
 	return ""
 }
 
 func (d *description) describe(ctx context.Context, provider signals.Provider) (signals.Catalog, Class) {
 	catalog, err := provider.Describe(ctx, signals.DescribeRequest{Connection: d.key.Connection})
 	if failure := validateCatalog(d.key, catalog); failure != "" {
-		return signals.Catalog{Descriptors: nil, Epoch: ""}, failure
+		return signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, failure
 	}
 	catalog.Descriptors = slices.Clone(catalog.Descriptors)
+	catalog.Evaluators = slices.Clone(catalog.Evaluators)
 	for i := range catalog.Descriptors {
 		desc := &catalog.Descriptors[i]
 		desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
+		desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
 		if desc.Recipe != nil {
 			recipe := cloneRecipe(*desc.Recipe)
 			desc.Recipe = &recipe
@@ -573,7 +703,7 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 		d.expires = time.Now().Add(CatalogTTL)
 	} else {
 		// On a failed refresh retain only enough information to report a status. Never query from it.
-		if len(catalog.Descriptors) != 0 {
+		if len(catalog.Descriptors) != 0 || len(catalog.Evaluators) != 0 {
 			d.catalog = catalog
 		}
 		d.failure = failure
@@ -584,8 +714,14 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 	d.bySignal = make(map[string][]*signals.Descriptor, len(d.catalog.Descriptors))
 	for i := range d.catalog.Descriptors {
 		desc := &d.catalog.Descriptors[i]
-		d.bySignal[desc.ID] = append(d.bySignal[desc.ID], desc)
+		// A descriptor with a recipe is no claim of its provider, and one whose recipe the client dropped is none either:
+		// the provider does not serve the signal itself, and asked without the recipe it would answer for something else, or
+		// in place of a source that works.
+		if desc.Recipe == nil && !desc.RecipeDropped {
+			d.bySignal[desc.ID] = append(d.bySignal[desc.ID], desc)
+		}
 	}
+	d.recipes = publishedRecipes(d.catalog.Descriptors)
 	d.job, d.provider = nil, nil
 	close(d.done)
 }

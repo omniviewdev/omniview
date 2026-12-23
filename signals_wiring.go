@@ -13,6 +13,7 @@ import (
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -111,6 +112,13 @@ func connectionNames(
 	resources resource.Controller, realm invocation.ContextScope, pluginName func(id string) (string, error),
 ) func(context.Context, string, string) (string, string, error) {
 	return func(ctx context.Context, pluginID, connectionID string) (string, string, error) {
+		if fixed, ok := fixedConnections()[pluginID]; ok && fixed.ID == connectionID {
+			name, err := pluginName(pluginID)
+			if err != nil {
+				return "", "", fmt.Errorf("read the plugin: %w", err)
+			}
+			return name, fixed.Name, nil
+		}
 		connection, err := resources.GetConnection(realm.Context(ctx), pluginID, connectionID)
 		if err != nil {
 			return "", "", fmt.Errorf("read the connection: %w", err)
@@ -123,11 +131,41 @@ func connectionNames(
 	}
 }
 
+// fixedConnections are the connections that the host fixes for its built-ins, which have no resource connections.
+func fixedConnections() map[string]signalsdesktop.FixedConnection {
+	return map[string]signalsdesktop.FixedConnection{grafana.ID: {ID: grafana.ConnectionID, Name: grafana.Name}}
+}
+
+// signalProviders lists the plugins that serve signals, by the names that the plugin manager knows them by.
+func signalProviders(list func() ([]string, error), pluginName func(id string) (string, error)) func() ([]signalsdesktop.ProviderAnswer, error) {
+	return func() ([]signalsdesktop.ProviderAnswer, error) {
+		ids, err := list()
+		if err != nil {
+			return nil, err
+		}
+		out := make([]signalsdesktop.ProviderAnswer, 0, len(ids))
+		for _, id := range ids {
+			name, nameErr := pluginName(id)
+			if nameErr != nil {
+				// One that is being removed is not listed.
+				continue
+			}
+			answer := signalsdesktop.ProviderAnswer{PluginID: id, Name: name, Connections: []signalsdesktop.FixedConnection{}}
+			if fixed, ok := fixedConnections()[id]; ok {
+				answer.Connections = append(answer.Connections, fixed)
+			}
+			out = append(out, answer)
+		}
+		return out, nil
+	}
+}
+
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
 func newHostSignals(
 	log logging.Logger, policy hubsignals.Policy, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
 	current func(admitted context.Context) error, emit func(topic, payload string), retired func(func(*invocation.Scope)),
 	approver hubsignals.ConfigApprover, documents signalsdesktop.Documents, names func(context.Context, string, string) (string, string, error),
+	pluginName func(id string) (string, error),
 ) (hostSignals, error) {
 	providers := signalsprovider.NewController(log)
 	saved, err := hubsignals.NewSaved(signalsdesktop.SavedStore(documents))
@@ -141,7 +179,7 @@ func newHostSignals(
 	}
 	service, err := signalsdesktop.New(signalsdesktop.Config{
 		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithReleasableAdmissionBatch, Current: current,
-		Emit: emit, Retired: retired, Names: names,
+		Emit: emit, Retired: retired, Names: names, Providers: signalProviders(providers.ListPlugins, pluginName),
 	})
 	if err != nil {
 		return hostSignals{}, fmt.Errorf("build the signals service: %w", err)

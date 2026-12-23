@@ -63,6 +63,9 @@ type sourceSession struct {
 	warm atomic.Bool
 	// failed says that the status of the session is a failure, where the coordinator can read it under its own lock alone.
 	failed atomic.Bool
+	// removed says that the coordinator has let the session go: it takes no frame from then on, though it may not be closed
+	// yet and may have let go of what a frame would be put in.
+	removed atomic.Bool
 	// superseded says that a session of a newer contract has the key that readers ask for. It changes under the coordinator's lock.
 	superseded bool
 	// confirmed is when the session last read its snapshot to its end, as nanoseconds of the coordinator's clock: when the host last confirmed the rows it holds. It is the time that
@@ -535,7 +538,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			// Every reader of the session is refused: nobody is left to read it.
 			return
 		}
-		if s.closed || s.generation != request.Generation {
+		if !s.receivingLocked(request.Generation) {
 			s.unlockAdmitted()
 			return
 		}
@@ -688,13 +691,18 @@ func (s *sourceSession) retireMismatchedBindingLocked(detail string) {
 	}
 }
 
+// receivingLocked says whether the session still takes what the stream of this generation sends. One that the coordinator let go takes nothing more.
+func (s *sourceSession) receivingLocked(generation string) bool {
+	return !s.closed && !s.removed.Load() && s.generation == generation
+}
+
 func (s *sourceSession) receiveError(generation string, err error) {
 	// A reset sends the snapshot the session holds again, to the owners that the host admits.
 	if !s.lockAdmitted(true, false) {
 		return
 	}
 	defer s.unlockAdmitted()
-	if s.closed || s.generation != generation {
+	if !s.receivingLocked(generation) {
 		return
 	}
 	if s.ctx.Err() != nil {

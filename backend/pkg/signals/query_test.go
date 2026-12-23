@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -314,7 +316,7 @@ func TestDeadlinePreservesPartialFramesAndDropsLateReply(t *testing.T) {
 		advance(hub.CoalesceDelay)
 		require.Equal(t, []string{"memory"}, fake.Queries()[1].Signals)
 		require.Equal(t, hub.MetricDeadline, fake.Queries()[1].Deadline)
-		advance(hub.MetricDeadline - time.Nanosecond)
+		advance(hub.MetricDeadline + hub.DeadlineGrace - time.Nanosecond)
 		require.Empty(t, read)
 		advance(time.Nanosecond)
 		reply := <-read
@@ -347,7 +349,7 @@ func TestRowsUseTheirDeadlineAndRejectUnsealedCursor(t *testing.T) {
 		q.Window = rowsAsk(q.Subjects[0]).Request.Window
 		startTime := time.Now()
 		answer := mustQuery(t, h, q)
-		require.Equal(t, hub.RowsDeadline+hub.CoalesceDelay, time.Since(startTime))
+		require.Equal(t, hub.RowsDeadline+hub.DeadlineGrace+hub.CoalesceDelay, time.Since(startTime))
 		require.Equal(t, hub.RowsDeadline, fake.Queries()[0].Deadline)
 		require.Equal(t, signals.StatusFailed, answer.Frames[0].Meta.Status)
 		q.Window.Rows.Cursor = "untrusted"
@@ -706,6 +708,32 @@ func TestUnexpectedUnionOverflowSplitsAndIsolatesOneBadPair(t *testing.T) {
 		require.ErrorIs(t, (<-b).err, hub.NewError(hub.ClassTooLarge))
 		require.Len(t, fake.Queries(), 3, "split strictly shrinks and stops at one pair")
 		require.Len(t, fake.Queries()[0].Subjects, 2)
+	})
+}
+
+// A provider that cannot say which signal of a response a gap is of asks for it in parts: the parts are by signal, so
+// that the reads stay few however many subjects there are.
+func TestASplitBatchAsksForOneSignalAtATime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu", "memory")
+		warm(t, h)
+		fake.OnQuery(func(ctx context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+			if len(q.Signals) > 1 {
+				// What the SDK's transport makes of a provider's refusal of a size.
+				return signals.QueryResponse{}, status.Error(codes.ResourceExhausted, "ask in parts")
+			}
+			return echo(ctx, q)
+		})
+		q := current("0", "cpu")
+		for i := 1; i < 100; i++ {
+			q.Subjects = append(q.Subjects, pods(strconv.Itoa(i))[0])
+		}
+		q.Signals = []string{"cpu", "memory"}
+
+		reply := <-start(t.Context(), h, host(), q)
+
+		require.NoError(t, reply.err)
+		require.Len(t, fake.Queries(), 3, "the refused read, and one for each signal")
 	})
 }
 

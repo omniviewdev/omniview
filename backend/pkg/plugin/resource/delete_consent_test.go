@@ -447,7 +447,7 @@ func TestHumanWriteRechecksWindowAfterDiscoveryWithoutConsent(t *testing.T) {
 		dispatches.Add(1)
 		return resourcev2.Value{Kind: "null"}, nil
 	}
-	registerMockPlugin(ctrl, "p1", provider)
+	registerMockPlugin(ctrl, "p1", preparedMock{provider})
 	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "update")
 	_, err := ctrl.Action(windows.Context(ctx), "p1", request)
 	problem := requireAppError(t, err)

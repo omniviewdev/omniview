@@ -166,7 +166,7 @@ func TestActualTypeActionAdmissionNeverFabricatesObjectIdentity(t *testing.T) {
 		require.Equal(t, &sdkaction.Descriptor{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}, request.ExpectedDescriptor)
 		return resourcev2.Value{Kind: "null"}, nil
 	}
-	registerMockPlugin(ctrl, "p1", provider)
+	registerMockPlugin(ctrl, "p1", preparedMock{provider})
 	target, err := ctrl.ResolveToolTarget(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: "route"}, "objects")
 	require.NoError(t, err)
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
@@ -222,7 +222,7 @@ func TestActionMetadataRetirementCannotReachUnaryOrStreamNativeWrite(t *testing.
 				calls++
 				return nil
 			}
-			registerMockPlugin(ctrl, "p1", provider)
+			registerMockPlugin(ctrl, "p1", preparedMock{provider})
 			target, err := ctrl.ResolveToolTarget(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: "route"}, "objects")
 			require.NoError(t, err)
 			request := resourcev2.ActionRequest{Route: target.Route, TypeTarget: &resourcev2.TypeActionTarget{Provider: target.Provider, Authority: target.Authority, Type: target.Type, Scope: target.Scope}, Action: "write", Input: resourcev2.Value{Kind: "null"}}
@@ -345,7 +345,7 @@ func TestDiscoveryBatchBoundsProviderAcquisitionsAndKeepsPerTypeAdmission(t *tes
 		require.Equal(t, catalog.Revision, revision)
 		return []sdkaction.Descriptor{{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}}, nil
 	}
-	registerMockPlugin(ctrl, "p1", provider)
+	registerMockPlugin(ctrl, "p1", &actionAuthorityProvider{provider})
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
 		if target.ResourceType == "denied" {
 			denials++

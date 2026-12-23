@@ -767,8 +767,9 @@ func (h *Hub) deltaOf(ctx context.Context, c *call, w *watch, cursor string, hel
 			return held, err
 		}
 		return next, c.checkResetRoot(ctx, entry, out.Settled)
-	case next.events&resetLinks != 0 && (unavailable || len(allow) == 0):
-		return next, h.resetOf(ctx, c, resetLinks, &position, cursor, false, out)
+	case next.events&(resetLinks|resetLive) != 0 && (unavailable || len(allow) == 0):
+		// A connection that is not recorded allows no population, and is read live.
+		return next, h.resetOf(ctx, c, next.events&(resetLinks|resetLive), &position, cursor, false, out)
 	case unavailable || len(allow) == 0:
 		// Nothing says that the watcher must read again, and nothing can be read: the cursor stays where it is.
 		out.Coverage = emptyCoverageOf(c)
@@ -947,7 +948,7 @@ func (h *Hub) windowOf(
 			return err
 		}
 	}
-	if (entry.changes.Root == nil || c.principal.Kind() == invocation.KindPlugin) && position.runs.state != feedDone {
+	if (entry.changes.Root == nil || c.principal.Kind() == invocation.KindPlugin || entry.changes.Recorded) && position.runs.state != feedDone {
 		if stop, err := h.takeRuns(ctx, &win); err != nil || stop {
 			return err
 		}
@@ -1136,7 +1137,12 @@ func (h *Hub) takeRuns(ctx context.Context, win *windowRead) (bool, error) {
 		return true, h.failedWindow(ctx, win, err)
 	}
 	page := &feed.out
-	runs, err := win.c.runChangesOf(ctx, page, win.next.detail, &out.Truncation)
+	// A page's feed is told nothing of a run, and so nothing of how much of one was left out.
+	truncation := &out.Truncation
+	if win.entry.changes.Recorded {
+		truncation = &Truncation{Truncated: false, Causes: nil}
+	}
+	runs, err := win.c.runChangesOf(ctx, page, win.next.detail, truncation)
 	if err != nil {
 		return false, err
 	}

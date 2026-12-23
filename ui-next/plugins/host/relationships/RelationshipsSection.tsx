@@ -1,5 +1,5 @@
 import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
-import type { HistoryShowResultV1 } from '@omniviewdev/runtime/ui/v2';
+import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
 import type { Group, Relationships, Row, RowLink } from './model';
@@ -26,7 +26,7 @@ type Props = {
   /** The page's Refresh. */
   readonly refreshes: Refreshes;
   /** The window's history grant for this page's original object, never for a selected neighbour. */
-  readonly openInGraph?: (() => HistoryShowResultV1) | undefined;
+  readonly openInGraph?: (() => GraphShowResultV1) | undefined;
 };
 
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */

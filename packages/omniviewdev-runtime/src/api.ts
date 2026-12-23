@@ -12,6 +12,7 @@ export { openResource, provideResourceOpener } from './ui/openResource';
 export type { OpenedResource, ResourceOpener } from './ui/openResource';
 export * as GraphQueryClient from './resource/v2/graph-query-client';
 export * as GraphHistoryAdminClient from './resource/v2/graph-history-admin-client';
+export * as PluginGraphClient from './resource/v2/plugin-graph-client';
 export { withCurrentAuthority } from './resource/v2/graph-history-authority';
 export type { AuthorityClient, Cancellable, GraphHistoryReads, ResolvedAuthority } from './resource/v2/graph-history-authority';
 // The reads of the graph history that a window makes, built once: `GraphQueryClient`'s calls with the authority that is current applied.
@@ -27,17 +28,6 @@ export type { GraphAnswers, GraphBinding, GraphFeed, GraphFeedRead, GraphRead, G
 // The envelope of the answer to a statement, version 3, read into what a window draws: the one parser of it (`@omniviewdev/runtime/api`, for the host's own pages), which reads the files that the hub's own tests pin.
 export { boundsIn, ENVELOPE_VERSION, instantOfWire, readEnvelope } from './resource/v2/statement-envelope';
 export type { Bound, Cell, Column, Envelope, EnvelopeEdge, EnvelopeNode, EnvelopePopulation, Meta as EnvelopeMeta } from './resource/v2/statement-envelope';
-export { createGraphHistoryFollower, graphHistoryFollower, GRAPH_WATCH_CHANGED, GRAPH_WATCH_MAX_TARGETS } from './resource/v2/graph-history-changes';
-export type {
-  GraphHistoryFollowed,
-  GraphHistoryFollower,
-  GraphHistoryFollowing,
-  GraphHistoryFollowerDeps,
-  GraphHistoryFollowerStats,
-  GraphHistoryFollowOptions,
-  GraphHistorySignal,
-  GraphHistoryWatcher,
-} from './resource/v2/graph-history-changes';
 // What a window and a plugin share of drawing the history's graph: the scene of a neighbourhood, the rows and comparisons of the versions of a resource, and what a read made again does with what a page holds. The names `@omniviewdev/runtime/ui/v2` serves a plugin.
 export * from './graph';
 export * as SettingsService from './bindings/github.com/omniviewdev/omniview/backend/pkg/settings/binding';
