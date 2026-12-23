@@ -42,8 +42,8 @@ const withoutHintsOf = (catalog: Catalog, only?: string): Catalog => ({
   types: catalog.types.map((type) => only && type.type !== only ? type : withoutValueHints(type)),
 });
 
-const drop = (client: QueryClient, change: PresentationChange) =>
-  client.setQueriesData<Catalog>(catalogsOf(change), (catalog) => catalog && withoutHintsOf(catalog, change.type));
+const drop = (client: QueryClient, change: PresentationChange, catalogs = catalogsOf(change)) =>
+  client.setQueriesData<Catalog>(catalogs, (catalog) => catalog && withoutHintsOf(catalog, change.type));
 
 /** The last change of each type that a catalog was told of: an answer that was asked for before it is not taken. */
 const lastChanges = new WeakMap<Query, Map<string, PresentationChange>>();
@@ -73,12 +73,15 @@ async function apply(client: QueryClient, change: PresentationChange) {
   const oneType = new Set(type ? client.getQueryCache().findAll(catalogsOf(change, true)).filter(({ state }) => state.fetchStatus === 'idle' && !state.isInvalidated) : []);
   const { predicate } = catalogsOf(change);
   const whole = { predicate: (query: Query) => predicate(query) && !oneType.has(query) };
-  for (const query of client.getQueryCache().findAll(whole)) lastChanges.delete(query);
+  for (const query of client.getQueryCache().findAll(whole)) lastChanges.get(query)?.clear();
+  // Asked for at once, so that a later change finds the read it has to outdate.
+  const reads = [...oneType].map(async (query) => readType(client, query, change, type!));
   // An answer that is on its way may have been made before the change: it is not taken, and the catalog is read again.
   // What a screen does with more to show is its own to decide.
   await client.cancelQueries(whole);
-  if (withdrawn) drop(client, change);
-  await Promise.all([client.invalidateQueries(whole), ...[...oneType].map(async (query) => readType(client, query, change, type!))]);
+  // Cancelling puts back what a query held before its read.
+  if (withdrawn) drop(client, change, whole);
+  await Promise.all([client.invalidateQueries(whole), ...reads]);
 }
 
 /** What the window knows of its events connection, which is what says whether an answer's hints can be kept. */

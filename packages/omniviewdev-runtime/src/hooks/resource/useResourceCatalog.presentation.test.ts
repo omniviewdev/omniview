@@ -133,7 +133,11 @@ describe('a signal about the presentation of a catalog', () => {
     await signal({ type: 'widgets', withdrawn: false });
 
     await signal(later);
-    await act(async () => early.resolve(only(hinted)));
+    await act(async () => {
+      early.resolve(only(hinted));
+      // Everything that the answer sets off has run by the next task.
+      await new Promise((next) => setTimeout(next));
+    });
 
     expect(screen.result.current.data?.[0]?.presentation).toEqual(status);
   });
