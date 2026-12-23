@@ -32,7 +32,8 @@
   .row {
     display: grid;
     box-sizing: border-box;
-    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    /* The reason takes its words up to two fifths of the row, so that what it is about keeps room beside it. */
+    grid-template-columns: auto auto fit-content(40%) minmax(0, 1fr) auto;
     grid-template-rows: var(--ov-lh-16) var(--ov-lh-16);
     column-gap: var(--ov-spacing-8);
     align-items: center;
@@ -42,6 +43,10 @@
 
   .row:hover {
     background-color: var(--ov-hover-row);
+  }
+
+  .row[aria-selected='true'] {
+    background-color: var(--ov-selection-inactive);
   }
 
   .scroller:focus-visible [data-ov-active] {

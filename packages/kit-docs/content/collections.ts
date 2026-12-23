@@ -235,6 +235,7 @@ export const entries = {
       'Pass each id once, newest first, and replace an entry with a new object when its version changes: only that row is drawn again.',
       'Give the list a box with a height. It mounts only the rows around the viewport, so tens of thousands cost a screenful.',
       'Reasons, messages and subjects are shown as text. A row shows one line of the message.',
+      'Pass selectedId for the event a detail shows. Say beside the list that events are loading, failed or ended; emptyText is for none.',
       'Use ChangeList for what was created, removed and updated over days; an event is a report, not a change.',
     ],
   },

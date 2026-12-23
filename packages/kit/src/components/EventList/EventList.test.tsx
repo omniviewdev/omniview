@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventList, type EventListEntry } from './EventList';
+import { formatTime } from '../../signals/formatTime';
+import { EventList, type EventListEntry, type EventListProps } from './EventList';
 
 const FIRST = Date.parse('2026-12-07T23:59:40Z');
 const event = (index: number, over: Partial<EventListEntry> = {}): EventListEntry => ({
@@ -20,8 +21,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(events: readonly EventListEntry[], onSelect?: (id: string) => void) {
-  const view = render(<EventList aria-label="Events" timeZone="UTC" events={events} onSelect={onSelect} />);
+function mount(events: readonly EventListEntry[], onSelect?: (id: string) => void, over: Partial<EventListProps> = {}) {
+  const view = render(<EventList aria-label="Events" timeZone="UTC" events={events} onSelect={onSelect} {...over} />);
   const list = screen.getByRole('listbox');
   let offset = 0;
   Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => offset, set: (value: number) => {
@@ -44,7 +45,7 @@ function mount(events: readonly EventListEntry[], onSelect?: (id: string) => voi
   };
 
   const rerender = (next: readonly EventListEntry[]) => {
-    view.rerender(<EventList aria-label="Events" timeZone="UTC" events={next} onSelect={onSelect} />);
+    view.rerender(<EventList aria-label="Events" timeZone="UTC" events={next} onSelect={onSelect} {...over} />);
   };
 
   return { view, list, scrollTo, rerender };
@@ -118,6 +119,121 @@ describe('EventList', () => {
     await user.keyboard('{Enter}');
 
     expect(onSelect).toHaveBeenCalledWith('e2');
+  });
+
+  const newer = (count: number) => Array.from({ length: count }, (_, index) => event(-1 - index));
+
+  it('keeps the rows where a reader who has scrolled back has them when newer events come', () => {
+    const events = many.slice(0, 100);
+    const { list, scrollTo, rerender } = mount(events);
+    scrollTo(445);
+
+    rerender([...newer(3), ...events]);
+
+    expect(list.scrollTop).toBe(445 + 3 * 44);
+  });
+
+  it('shows the newer events to a reader at the top', () => {
+    const events = many.slice(0, 100);
+    const { list, rerender } = mount(events);
+
+    rerender([...newer(3), ...events]);
+
+    expect(list.scrollTop).toBe(0);
+    expect(options()[0]?.textContent).toContain('attempt -1 failed');
+  });
+
+  it('keeps naming the active event however far newer ones move it', async () => {
+    const user = userEvent.setup();
+    const events = many.slice(0, 100);
+    const { list, rerender } = mount(events);
+    await user.tab();
+    await user.keyboard('{ArrowDown}');
+
+    rerender([...newer(30), ...events]);
+
+    expect(active(list)).toBe('32');
+  });
+
+  it('makes the row where the active event was the active one when its event goes', async () => {
+    const user = userEvent.setup();
+    const { list, rerender } = mount(many.slice(0, 5));
+    await user.tab();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+
+    rerender([event(0), event(1), event(3), event(4)]);
+
+    expect(active(list)).toBe('3');
+    expect(options()[2]?.textContent).toContain('attempt 3 failed');
+  });
+
+  it('says which event the caller has selected, whichever row is active, and lands there on Tab', async () => {
+    const user = userEvent.setup();
+    const { list } = mount(many.slice(0, 5), vi.fn(), { selectedId: 'e2' });
+    await user.tab();
+    expect(active(list)).toBe('3');
+    await user.keyboard('{ArrowDown}');
+
+    expect(options().map((row) => row.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false', 'false']);
+  });
+
+  it('says nothing of selection where no row can be chosen', () => {
+    mount([event(0)]);
+
+    expect(options()[0]?.hasAttribute('aria-selected')).toBe(false);
+  });
+
+  it('chooses the pressed row, and the active one with Space', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    mount(many.slice(0, 5), onSelect);
+
+    await user.click(options()[2]!);
+    expect(onSelect).toHaveBeenLastCalledWith('e2');
+    await user.keyboard('{ArrowDown}[Space]');
+    expect(onSelect).toHaveBeenLastCalledWith('e3');
+  });
+
+  it('chooses nothing for a held key, a chord, or the press that ends a selection of text', () => {
+    const onSelect = vi.fn();
+    const { list } = mount(many.slice(0, 5), onSelect);
+
+    fireEvent.keyDown(list, { key: 'Enter', repeat: true });
+    fireEvent.keyDown(list, { key: ' ', repeat: true });
+    fireEvent.keyDown(list, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(list, { key: 'Enter', metaKey: true });
+    const message = options()[1]!.querySelector('[data-ov-selectable]')!;
+    window.getSelection()?.selectAllChildren(message);
+    fireEvent.click(message);
+
+    expect(onSelect).not.toHaveBeenCalled();
+    window.getSelection()?.removeAllRanges();
+  });
+
+  it('cuts long text on a whole character, and marks cut text for its tip', () => {
+    mount([event(0, { message: `${'a'.repeat(499)}😀 the rest` })]);
+
+    const message = options()[0]!.querySelector('[data-ov-selectable]')!;
+    expect(message.textContent).toBe(`${'a'.repeat(499)}…`);
+    expect(message.hasAttribute('data-ov-clip')).toBe(true);
+  });
+
+  it('shows an event of a severity it does not know', () => {
+    mount([event(0, { severity: 'panic' as EventListEntry['severity'] })]);
+
+    expect(options()[0]?.textContent).toContain('UnknownBackOff');
+  });
+
+  it('says the time in the viewer’s own zone for local', () => {
+    mount([event(0)], undefined, { timeZone: 'local' });
+
+    expect(options()[0]?.textContent).toContain(formatTime(event(0).at, 'time'));
+  });
+
+  it('says what the caller says of an empty list', () => {
+    mount([], undefined, { emptyText: 'Nothing has happened.' });
+
+    expect(screen.getByText('Nothing has happened.')).toBeDefined();
   });
 
   it('has no accessibility violation, empty or not', async () => {

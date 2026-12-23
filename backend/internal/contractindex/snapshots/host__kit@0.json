@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:ce7be1d188100ae8d88ad0badfd77c0ee18989c8032af29afd329c00b5cc794c",
+  "digest": "sha256:f656611e25901fdd91805a7155174b541f1faee0154032ce4e4b4c8378f02151",
   "items": [
     {
       "key": "export:AccessChip",
@@ -6094,11 +6094,19 @@
       "since": 2
     },
     {
+      "key": "member:EventListProps.emptyText",
+      "since": 2
+    },
+    {
       "key": "member:EventListProps.events",
       "since": 2
     },
     {
       "key": "member:EventListProps.onSelect",
+      "since": 2
+    },
+    {
+      "key": "member:EventListProps.selectedId",
       "since": 2
     },
     {

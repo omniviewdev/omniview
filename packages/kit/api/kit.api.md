@@ -1298,6 +1298,8 @@ export type EventListProps = DataAttributes & {
     readonly events: readonly EventListEntry[];
     readonly timeZone?: string | undefined;
     readonly onSelect?: ((id: string) => void) | undefined;
+    readonly selectedId?: string | undefined;
+    readonly emptyText?: string | undefined;
 };
 
 // @public
