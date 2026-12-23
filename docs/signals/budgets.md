@@ -49,7 +49,7 @@ mean most are the ones that do not depend on timing: bytes, allocations, counts,
 | Events list | **Not measurable**: no events list exists to mount. | n/a |
 | Logs view | **Not re-measured**: MNR-L1 to L6 are the hand-run matrix in `bench/log` (see its README); it takes about 90 minutes and a browser. | Browser rows |
 | Window memory | Logs in the window: **not measured** (runtime ingest and `bench/log` B4 need a browser). The host's own table of a session's sources, for scale: 872 B/row at 2,000 rows, 745 B/row at 20,000 rows (n=1). Metrics and events memory: not measurable, the views do not exist. | table "Host scenarios" |
-| Check binding read | **Not measurable**: no binding exists. | n/a |
+| Check binding read | S0: not measurable, no binding existed. [Check bindings (S9)](#check-bindings-s9) records it now. | `backend/pkg/checks/signalbind` |
 | Agent result | Today's `<plugin>_resource_telemetry` results, as an agent receives them: events 13,191 B at limit 50 and 66.9 kB at limit 256; health 533 B; metrics 78.5 kB for 1,000 points and 782.5 kB for 9,999 points; logs 56.3 kB for 200 lines and 1.40 MB for 5,000 lines. All of these but health and events at limit 50 are over 32 KiB. | `internal/mcprelay` `BenchmarkTelemetryTool` (`result-B`) |
 
 ## The nightly run
@@ -660,11 +660,35 @@ container of "How the numbers were taken".
 | Kubernetes native current read | the limits of K8G-29, 31 and 33, unchanged | Not recorded: needs a cluster | the Kubernetes plugin's repository |
 | Kubernetes logs follow | no worse than logs v2 | Not recorded: needs a cluster | the Kubernetes plugin's repository |
 
+## Check bindings (S9)
+
+`backend/pkg/checks/signalbind`: what the host does to answer the `metric` and `events` bindings of checks. Container of
+"How the numbers were taken" (`ci2-linux-arm64:latest`, `--cpus 2 --memory 12g`, `GOMAXPROCS=2`, under the benchmark
+lock), the test binary built with Go 1.27.4 for linux/arm64 with `CGO_ENABLED=0 -tags purego`, `-test.short
+-test.count=5 -test.benchtime=500ms -test.benchmem -test.cpu=2`, on branch `roadmap/s9-proof`. Local approximation,
+2-CPU container on Apple arm64; the host was loaded (load average above 19). Medians of five, `spread` as above. The
+hub is a fake, whose own work is not timed.
+
+| Row | Budget | Median | Spread | B/op, allocs/op | Benchmark |
+| --- | --- | --- | --- | --- | --- |
+| One binding read from memory, metric, 10,000 readings held | at most 1 ms | 80 ns | 4% | 48, 1 | `BenchmarkBindingReadOfAMetric` |
+| One binding read from memory, events, 10 of one object among 10,000 stored | at most 1 ms | 1.0 µs | 27% | 1,248, 8 | `BenchmarkBindingReadOfEvents` |
+| Plan and store one round of 12,288 subjects | none set | 53 ms | 10% | 68 MB, 456,000 | `BenchmarkRound` |
+| Judge 10,000 subjects again after a round | none set | 30 ms | 3% | 35 MB, 300,000 | `BenchmarkRejudgeAfterARound` |
+| Memory held for 10,000 readings | none set | 2.23 MB (223 B a reading) | under 1% | n/a | `BenchmarkHeldReadings` |
+| Memory held for 10,000 stored events with messages of 100 bytes | none set | 5.00 MB (500 B an event) | 0% | n/a | `BenchmarkStoredEvents` |
+
+| Row | Budget | How it is held |
+| --- | --- | --- |
+| A check over 1,000 subjects, one metric read | at most 4 provider calls a round | `TestTheSubjectsOfAGroupAreReadInBatchesInKeyOrder`: 4 calls |
+| No signal binding running | no goroutine, no timer, no hub call | `TestAnIdleBinderHasNoGoroutine` |
+| Hub, cache hit and overhead of an uncached read | S3's rows, unchanged | Not recorded again by S9: [Hub (S3)](#hub-s3) stands |
+
 ## Rows that cannot be measured today
 
 | Plan row or suite row | Why |
 |-----------------------|-----|
-| Check binding read; TimeSeriesChart; events list; metrics and events window memory | The code that would be measured (binding, chart, events list, metrics view) does not exist yet. |
+| TimeSeriesChart; events list; metrics and events window memory | The code that would be measured (chart, events list, metrics view) does not exist yet. |
 | Hub query through the desktop adapter | `BenchmarkCachedQuery` measures the host's side of it; [Host delivery (S4)](#host-delivery-s4) says why it is not recorded. |
 | Runtime ingest, kit, hidden and background windows, window taking, table scroll, logs view, window memory in logs | Need a browser. The container image has no Playwright browsers and S0 did not install them, so none was run. See "Browser rows". |
 | Multi-source ordering, catch-up and view changes | Window and kit behaviours; not built. |

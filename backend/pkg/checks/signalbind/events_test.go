@@ -165,7 +165,8 @@ func TestAnEventThatGrowsHasTheChecksJudgeOnceInTenSeconds(t *testing.T) {
 		c := w.listens("a")
 		s := w.session("one", happened)
 		s.ready()
-		pass(20 * time.Second)
+		// Past the round that dates the list, and past what may be asked after it.
+		pass(35 * time.Second)
 		w.engine.taken(c.ID)
 		judged := func(want int) {
 			t.Helper()

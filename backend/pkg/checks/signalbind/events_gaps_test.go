@@ -376,7 +376,8 @@ func TestAnUpdateThatIsNoLongerAskedRemovesTheEvent(t *testing.T) {
 				e := event("e1", "a", time.Minute)
 				s.send(e)
 				w.wantMessages(c, "a", back(quarter), "it backed off")
-				pass(20 * time.Second)
+				// Past the round that dates the list, and past what may be asked after it.
+				pass(35 * time.Second)
 				w.engine.taken(c.ID)
 
 				change(s, &e)

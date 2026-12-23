@@ -116,6 +116,8 @@ func TestOneFailedDescriptionEndsNoSession(t *testing.T) {
 		w, c := overLive(t, source)
 		s := source.Sessions()[0]
 		report(t, s, readyOf())
+		// The round that dates the list is over.
+		pass(10 * time.Second)
 		send(t, s, event("e1", "a", time.Minute))
 		w.wantMessages(c, "a", seen(quarter, nil, nil), "it backed off")
 		broken.Store(true)

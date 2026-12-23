@@ -55,7 +55,8 @@ type signalRigOptions struct {
 	serves      bool
 	saved       []hubsignals.Binding
 	// step is called inside the read of whether background checks run.
-	step func()
+	step  func()
+	sinks []checks.FindingSink
 }
 
 type savedSources []hubsignals.Binding
@@ -100,7 +101,18 @@ func signalPack() check.Pack {
 	}}}
 }
 
-func highValues(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+func highValues(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+	return seriesValued(0.9)(ctx, request)
+}
+
+// seriesValued answers a window read with the value at every point of the grid.
+func seriesValued(value float64) func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+	return func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+		return seriesAt(value, request)
+	}
+}
+
+func seriesAt(value float64, request signals.QueryRequest) (signals.QueryResponse, error) {
 	var response signals.QueryResponse
 	grid := request.Window.Range
 	for _, subject := range request.Subjects {
@@ -109,7 +121,7 @@ func highValues(_ context.Context, request signals.QueryRequest) (signals.QueryR
 			return response, err
 		}
 		for at := grid.From; at <= grid.To; at += grid.Step {
-			series.Point(at, 0.9)
+			series.Point(at, value)
 		}
 		series.Window(grid.From, grid.To)
 		frame, err := series.Frame()
@@ -155,7 +167,7 @@ func newSignalRig(t *testing.T, change func(*signalRigOptions)) *signalRig {
 	rig.logs = func() string { return fmt.Sprintf("%+v", logs) }
 	var host *CheckHost
 	host, err = NewCheckHost(ingest.ctrl, CheckHostOptions{
-		Settings: settings.Open(new(checkDB)), Clock: checks.SystemClock(), Log: logger,
+		Settings: settings.Open(new(checkDB)), Clock: checks.SystemClock(), Log: logger, Sinks: options.sinks,
 		Background: func() bool { options.step(); return background.Load() },
 		Covered:    func() { rig.covered.Add(1) },
 		Signals: CheckSignals{
@@ -196,6 +208,11 @@ func (r *signalRig) session(t *testing.T) *hubtest.Session {
 // happen has the events source say that the pod restarted five times, and then that it is up to date.
 func (r *signalRig) happen(t *testing.T) {
 	t.Helper()
+	r.restarted(t, "BackOff")
+}
+
+func (r *signalRig) restarted(t *testing.T, reason string) {
+	t.Helper()
 	s := r.session(t)
 	next := s.Sink.Next()
 	builder := signals.NewEvents(signals.EventsSpec{Source: hubtest.Source("p1"), Stream: &next, Rows: 1})
@@ -207,7 +224,7 @@ func (r *signalRig) happen(t *testing.T) {
 	})
 	require.NoError(t, err)
 	builder.Event(signals.Event{
-		Time: time.Now().Add(-time.Minute).UnixMicro(), Severity: severity.Warning, Reason: "BackOff", Message: "backed off",
+		Time: time.Now().Add(-time.Minute).UnixMicro(), Severity: severity.Warning, Reason: reason, Message: "backed off",
 		Subject: n, Count: 5, ID: "e1",
 	})
 	frame, err := builder.Frame()

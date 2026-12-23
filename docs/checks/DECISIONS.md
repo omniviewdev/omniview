@@ -235,6 +235,33 @@ What the engine of `backend/pkg/checks` (`engine.go`, `pass.go`, `scheduler.go`,
 | - | What judges an object with a binding again? | A new version of it, as for a check that reads a fact: another object under the same key may have another answer |
 | - | What if a person's window is over the most a binding may look back? | It is refused when it is saved: who saves params asks `Engine.ValidateParams` first, which holds them to the loaded declaration and says why in words. Nothing saves params yet; C4's settings screen is the first. The engine still does not take a stored window that is too long, as for a value that does not bind (R-11): every evaluation would be over budget and three would quarantine the check |
 | - | What is a binding that cannot be answered? | An unknown with its reason: a live finding goes stale and is never resolved. `over-budget` counts as a breach of the check, so an adapter uses it only for a limit the check itself passed |
+| S9-2 | As whom are background reads made? | As the host (checks question 19) |
+| S9-3 | Which connections does the host read? | Only connected ones, through one wrapper on the hub's policy, which the hub asks on every path: a second rule in the check code would miss extra sources. The host's own connection of a built-in source counts while its plugin serves signals |
+| S9-4 | How are values read? **(overrule)** | In rounds of plain reads, not as interests of the poller: every round is computed from scratch, and no standing share of its interests is held |
+| S9-5 | How often? | A round every 60 s. A check has no cadence of its own. A signal whose `MinInterval` is longer is read that seldom |
+| S9-6 | How old may a value be? **(overrule)** | A read, and the last sample of a window, two cadences; the sample of a current value three, as a source may date it at the start of its period. One missed round must not flap |
+| S9-7 | What may checks take of the hub? **(overrule)** | At most 48 reads of values a round (12,288 subjects), 2 calls in flight and 1 read start a second. The hub starts at most 4 calls a second for everyone |
+| S9-8 | What happens past the budget? | The first subjects by key are read and the rest are named `over-limit`. A large cluster is checked in part, not refused |
+| S9-9 | May a signal read answer `over-budget`? | No. The engine counts it as a breach, and one noisy object would quarantine the check |
+| S9-10 | Where do events come from? | One live session for each events signal of a connection: a rows read is of one subject |
+| S9-11 | What is a list of events that may have gaps? | Unknown. A clear from a partial list is not proven |
+| S9-12 | What does a check read of an event's text? | The message and the reason redacted, then cut to 4 KiB. A finding keeps and shows them |
+| S9-13 | Is a saved extra source used by checks? **(overrule)** | When it is connected. A person said that reads of this connection may also be answered by that provider |
+| S9-14 | Is there a new setting? **(overrule)** | No. "Run checks in the background", off for a connection and off for a check cover signal reads |
+| S9-15 | What is kept on disk? | Nothing: readings and events are read again after a restart |
+| - | When is a list of events dated? | A judgement of a check of events alone rests on the last round that found its list whole, and is unproven before one. A list that a session's report makes whole brings the next round forward, to no sooner than 10 s after the last, and so does a retirement that names a saved source that was away |
+| - | When may a saved source be left out of a list? | Only one whose catalog was seen, while it was connected both when the round was planned and when it answered, described whole, with no live events signal, selected or alternative, or whose plugin serves no signals. A source never seen, or whose description failed, is waited for: its silence clears nothing |
+
+### Limits
+
+- A round reads values of 12,288 subjects, over every connection.
+- At most 32 sessions of events at once, and 4 events signals for a connection.
+- A connection keeps 10,000 events or 16 MiB of them, for an hour. A list whose window reaches a dropped event is unknown.
+- A list of more than 256 events for one object is unknown.
+- The count of an event is the source's own total.
+- `rate` is the slope between the first and the last point of the window. It does not correct for a counter that started again, and says nothing where the last point is under the first.
+- `min`, `max` and `avg` see a grid of at most 32 points.
+- An extra source reaches a check only where a person saved it for the connection and it is connected.
 
 ## C3: checks on every connection
 
