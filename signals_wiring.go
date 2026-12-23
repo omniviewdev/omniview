@@ -52,7 +52,7 @@ type connectionChanges interface {
 // cause, which is all it says of a connection that a watched list changed or dropped. A retirement that names no plugin
 // says that anything may have changed, and the hub retires everything. The subscription ends at close.
 func (s *hostSignals) retireOnConnectionChanges(resources connectionChanges, begin func(pluginID, connectionID string) func()) {
-	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, s.hub.Retire))
+	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, s.hub.RetireOffLock))
 	stop := resources.OnCatalogRetired(s.hub.Retire)
 	// A connection that is made again under a removed one's id is told to nobody that was allowed to hear of the removed one: what is shared of it ends in memory before
 	// the id can be used again, and is written afterwards.

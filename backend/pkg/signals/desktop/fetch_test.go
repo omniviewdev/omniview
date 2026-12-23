@@ -119,7 +119,7 @@ func TestOnlyALargePayloadIsFetched(t *testing.T) {
 		payload, held := queue.Held(1)
 		require.True(t, held)
 		assert.Len(t, payload, fetchOver+1)
-		assert.Contains(t, payload, `"type":"answer"`)
+		assert.Contains(t, string(payload), `"type":"answer"`)
 	})
 }
 
@@ -194,6 +194,38 @@ func newRouted(t *testing.T) *routed {
 		w.WriteHeader(http.StatusTeapot)
 	}))
 	return l
+}
+
+// written keeps what it was given to write, itself and not a copy. It has no WriteString, as Wails' writer has none.
+type written struct {
+	http.ResponseWriter
+	given [][]byte
+}
+
+func (w *written) Write(body []byte) (int, error) {
+	w.given = append(w.given, body)
+	return len(body), nil
+}
+
+// A held payload is as long as a payload may be, and Wails' writer has no WriteString: io.WriteString would copy it for each request.
+func TestAHeldPayloadIsNotCopiedForARequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newRouted(t)
+		window, _ := l.realm.window(t)
+		key := l.hold(window, t, sessionOne)
+		var given [][]byte
+		for range 2 {
+			request := httptest.NewRequest(http.MethodGet, pathOf(sessionOne, heldSeq), nil)
+			request.Header.Add("X-Omniview-Signals-Key", key)
+			recorded := httptest.NewRecorder()
+			response := &written{ResponseWriter: recorded, given: nil}
+			l.handler.ServeHTTP(response, request)
+			require.Equal(t, http.StatusOK, recorded.Code)
+			require.Len(t, response.given, 1)
+			given = append(given, response.given[0])
+		}
+		assert.Same(t, &given[0][0], &given[1][0], "each request is given the payload that is held")
+	})
 }
 
 // heldSeq is the number of the payload that a session of hold holds: the one before it brings the tables that its line names.

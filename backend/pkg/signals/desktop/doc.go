@@ -177,7 +177,8 @@
 //
 // and acknowledges it as any other. The answer is the payload as it would have been sent, of the content type
 // application/json and never to be cached. key is 32 random bytes that Watch or Open returns to its caller: it is in no
-// event, address or log, and a page that lost it closes the session. Every other request under /_/signals gets the same
+// event, address or log of the host, and a page that lost it closes the session. Wails' Debug log writes what a bound
+// call answers, and so would hold the key of Watch's answer; a release build discards that log. Every other request under /_/signals gets the same
 // 404, whatever is wrong with it: another method, a path written in any other way, a query, a wrong or missing key, a
 // session or a number that holds nothing, or one that was acknowledged, closed or retired. There is no range, condition
 // or cross-origin access. A held payload counts in what is sent and not acknowledged, as an emitted one does. The key

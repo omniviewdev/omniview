@@ -788,7 +788,8 @@ export class Session {
 
 /**
  * SessionKey is what the call that started a session is answered, and no one else: the key that the session's held payloads are read with, which is empty for a session that
- * holds none. It is in no event, address or log.
+ * holds none. It is in no event, address or log of the host. Wails' Debug log writes what a bound call answers, and so would hold the key of an answer of Watch or Open;
+ * a release build discards that log.
  */
 export class SessionKey {
     "key": string;
