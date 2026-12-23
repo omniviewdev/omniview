@@ -156,12 +156,11 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
 
   // A target that names the handle of a row is the resource that the host says the handle names, to the plugin the row was given to.
   const resolved = async <Request>(request: Request, options: GraphReadOptionsV1 | undefined): Promise<Request> => {
-    const opened: Record<string, unknown> = { ...(request as Record<string, unknown>) };
+    const opened = { ...(request as Record<string, { readonly handle?: string } | undefined>) };
     for (const member of ['target', 'from', 'to']) {
-      const given = opened[member];
-      if (typeof given === 'object' && given !== null && 'handle' in given) {
-        const { handle } = given;
-        opened[member] = await ended(() => reads.open(plugin, handle as string), options);
+      const handle = opened[member]?.handle;
+      if (handle !== undefined) {
+        opened[member] = await ended(() => reads.open(plugin, handle), options) as { readonly handle?: string };
       }
     }
 

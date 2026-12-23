@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9e8f1b9d5a503422340328e0bad1978e364aeebb958b5b99eaa4b454f97717b8",
+  "digest": "sha256:cd9e0baddb8a075bba5d214794d4eadbd16f52647df6335f325619bd855cbfa7",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -5555,10 +5555,6 @@
     },
     {
       "key": "member:HandleBinding.plugin",
-      "since": 30
-    },
-    {
-      "key": "member:HandleBinding.representation",
       "since": 30
     },
     {

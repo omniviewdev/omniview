@@ -1959,8 +1959,6 @@ export interface HandleBinding {
     // (undocumented)
     readonly plugin: string;
     // (undocumented)
-    readonly representation?: string;
-    // (undocumented)
     readonly source: 'object';
 }
 

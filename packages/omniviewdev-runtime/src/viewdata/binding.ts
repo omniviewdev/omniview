@@ -52,7 +52,6 @@ export interface HandleBinding {
   readonly source: 'object';
   readonly plugin: string;
   readonly handle: string;
-  readonly representation?: string;
 }
 
 /** What a read action runs on: a route and a reference for an instance action, a route and a type target for a type action, a route for a connection action and nothing for a plugin action. */
