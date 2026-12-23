@@ -135,6 +135,7 @@ type Relay struct {
 	refusedPluginIDs     func() ([]string, error)
 	quarantineSettled    func(ids []string)
 	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
+	viewUnsaved          bool // nor the rows kept for connections (takeView)
 	access               *access.Policy
 	resourceProviders    []ResourceProvider
 	promptProviders      []PromptProvider

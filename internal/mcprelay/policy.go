@@ -46,6 +46,9 @@ type Policy struct {
 type ConnectionPolicy struct {
 	Access string `json:"access"`
 	Policy
+	// AllowedOver are the former ids of the connection whose rows were blocked when the person allowed it (idView). A block of
+	// a former id that is not among them wins over the allowance until the person chooses again.
+	AllowedOver []string `json:"allowedOver,omitempty"`
 }
 
 // UserPreset is a user-saved set of enabled MCP tool names.
@@ -628,7 +631,8 @@ func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
 
 // scopeAccess is the person's access decision of one connection. A connection that a plugin borrows is reached only on the person's
 // explicit allowance under its owner: no default, and no row saved before borrowed connections were decided for their owner, stands
-// for it. A plugin's own connection is as its row says; where that says nothing, a block that it inherits comes before the default.
+// for it. A plugin's own connection is as its row says; where that says nothing, a block that it inherits comes before the default,
+// and an allowance does not stand against a former id blocked since it was given.
 func (c *Config) scopeAccess(scope Scope) bool {
 	policy := c.scopedPolicy(scope)
 	if scope.OwnerID != "" {
@@ -638,6 +642,9 @@ func (c *Config) scopeAccess(scope Scope) bool {
 		c.anyInherited(scope, func(row ConnectionPolicy) bool { return row.Access == actions.AccessBlocked }) {
 		return false
 	}
+	if policy.Access == actions.AccessAllowed && c.blockedSince(scope, policy.AllowedOver) {
+		return false
+	}
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
 
@@ -645,23 +652,48 @@ func (c *Config) scopeAccess(scope Scope) bool {
 // borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, the preset "none" or
 // "read-only", a disabled tool and a required confirmation are carried; an allowance, the preset "all", a preset of the person's,
 // an enabled tool and a waived confirmation are not. A preset is carried only when it restricts whatever the global policy is or
-// becomes: a preset of the person's may hold writes that the global policy does not enable, and "all" restricts nothing. It answers
+// becomes: a preset of the person's may hold writes that the global policy does not enable, and "all" restricts nothing. The old
+// row is the one under the connection's id, and those under the former ids that its owner claims for it (idView). It answers
 // false when there is nothing to carry.
 func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 	var nothing ConnectionPolicy
-	legacy, saved := c.LegacyConnections[scope.PluginID][scope.ConnectionID]
-	if scope.OwnerID == "" || !saved {
+	saved := c.LegacyConnections[scope.PluginID]
+	if scope.OwnerID == "" || len(saved) == 0 {
 		return nothing, false
 	}
 	carried := ConnectionPolicy{Access: actions.AccessInherit, Policy: Policy{Preset: "", ToolOverrides: map[string]ToolOverride{}}}
-	if legacy.Access == actions.AccessBlocked {
-		carried.Access = actions.AccessBlocked
+	carried.restrictAs(saved[scope.ConnectionID])
+	for _, old := range c.ids[scope.OwnerID][scope.ConnectionID].former {
+		carried.restrictAs(saved[old])
 	}
-	if legacy.Preset == actions.PresetNone || legacy.Preset == actions.PresetReadOnly {
-		carried.Preset = legacy.Preset
+	if carried.Access == actions.AccessInherit && carried.Preset == "" && len(carried.ToolOverrides) == 0 {
+		return nothing, false
 	}
-	for name, override := range legacy.ToolOverrides {
-		var kept ToolOverride
+	return carried, true
+}
+
+// forgetAllowedOver takes id, whose row stops being blocked, out of what every connection of the plugin was allowed over: an
+// allowance is over a block, and a new one under the id wins over it.
+func (c *Config) forgetAllowedOver(pluginID, id string) {
+	rows := c.Connections[pluginID]
+	for connection, row := range rows {
+		if i := slices.Index(row.AllowedOver, id); i >= 0 {
+			row.AllowedOver = slices.Delete(slices.Clone(row.AllowedOver), i, i+1)
+			rows[connection] = row
+		}
+	}
+}
+
+// restrictAs adds to p what a row of old carries to a loan (carriedPolicy).
+func (p *ConnectionPolicy) restrictAs(old ConnectionPolicy) {
+	if old.Access == actions.AccessBlocked {
+		p.Access = actions.AccessBlocked
+	}
+	if old.Preset == actions.PresetNone || (old.Preset == actions.PresetReadOnly && p.Preset == "") {
+		p.Preset = old.Preset
+	}
+	for name, override := range old.ToolOverrides {
+		kept := p.ToolOverrides[name]
 		if override.Enabled != nil && !*override.Enabled {
 			kept.Enabled = new(false)
 		}
@@ -669,13 +701,9 @@ func (c *Config) carriedPolicy(scope Scope) (ConnectionPolicy, bool) {
 			kept.Confirm = new(true)
 		}
 		if !kept.empty() {
-			carried.ToolOverrides[name] = kept
+			p.ToolOverrides[name] = kept
 		}
 	}
-	if carried.Access == actions.AccessInherit && carried.Preset == "" && len(carried.ToolOverrides) == 0 {
-		return nothing, false
-	}
-	return carried, true
 }
 
 // connectionRow is the row that an edit of a scope starts from: the scope's own, else, for a borrowed connection, what is carried
@@ -882,17 +910,40 @@ func (c *Config) ApplyPreset(scope Scope, name string) error {
 	if scope.global() && isBuiltInPreset(name) {
 		c.GraphReads = false
 	}
-	return c.withPolicy(scope, func(p *Policy) {
+	err := c.withPolicy(scope, func(p *Policy) {
 		p.Preset = name
-		for mcpName, override := range p.ToolOverrides {
-			override.Enabled = nil
-			if override.empty() {
-				delete(p.ToolOverrides, mcpName)
-			} else {
-				p.ToolOverrides[mcpName] = override
-			}
-		}
+		p.dropEnabled(func(bool) bool { return true })
 	})
+	if err != nil || name != actions.PresetNone || scope.global() || scope.OwnerID != "" {
+		return err
+	}
+	// The preset none that the person chooses is written under the former ids too (closedRows), and the earlier release reads
+	// a tool turned on there over it.
+	for _, old := range c.ids.writable(scope.PluginID, scope.ConnectionID) {
+		former := Scope{PluginID: scope.PluginID, OwnerID: "", ConnectionID: old}
+		if !c.hasRow(former) {
+			continue
+		}
+		if err = c.withPolicy(former, func(p *Policy) { p.dropEnabled(func(enabled bool) bool { return enabled }) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropEnabled clears the enable overrides of p whose value drop says.
+func (p *Policy) dropEnabled(drop func(enabled bool) bool) {
+	for mcpName, override := range p.ToolOverrides {
+		if override.Enabled == nil || !drop(*override.Enabled) {
+			continue
+		}
+		override.Enabled = nil
+		if override.empty() {
+			delete(p.ToolOverrides, mcpName)
+		} else {
+			p.ToolOverrides[mcpName] = override
+		}
+	}
 }
 
 // SetToolOverride replaces the override of one tool in the scope; an empty
@@ -957,7 +1008,17 @@ func (c *Config) SetConnectionAccess(scope Scope, access string) error {
 		return errors.New("scope needs both pluginID and connectionID")
 	}
 	policy := c.connectionRow(scope)
-	policy.Access = access
+	if scope.OwnerID == "" && policy.Access == actions.AccessBlocked && access != actions.AccessBlocked {
+		c.forgetAllowedOver(scope.PluginID, scope.ConnectionID)
+	}
+	policy.Access, policy.AllowedOver = access, nil
+	if access == actions.AccessAllowed && scope.OwnerID == "" {
+		for _, old := range c.ids[scope.PluginID][scope.ConnectionID].former {
+			if c.blockedBy(scope.PluginID, old, scope.ConnectionID) {
+				policy.AllowedOver = append(policy.AllowedOver, old)
+			}
+		}
+	}
 	c.connectionPolicies(scope)[scope.ConnectionID] = policy
 	return nil
 }

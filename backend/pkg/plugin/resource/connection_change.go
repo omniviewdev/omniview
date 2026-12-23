@@ -421,11 +421,11 @@ func (c *controller) publishProfileConnections(ctx context.Context, pluginID str
 	if generation == nil || c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
 		return resourcev2.NewError("RESET_REQUIRED", "Provider generation retired during connection publication.")
 	}
+	c.connsMu.Lock()
 	if c.profileNative == nil {
 		c.profileNative = make(map[string][]types.Connection)
 	}
 	c.profileNative[pluginID] = native
-	c.connsMu.Lock()
 	c.connections[pluginID] = effective
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
@@ -484,7 +484,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		}
 		c.forgetCredentialAttachments(pluginID, stale)
 	}
-	if err = c.publishListedConnections(ctx, pluginID, generation, c.profileNative[pluginID], connections); err != nil {
+	if err = c.publishListedConnections(ctx, pluginID, generation, c.watchedNative(ctx, pluginID), connections); err != nil {
 		return nil, err
 	}
 	c.emitConnectionSync(pluginID)

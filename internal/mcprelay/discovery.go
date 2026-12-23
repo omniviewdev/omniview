@@ -105,12 +105,12 @@ func (r *Relay) connectionStates(ctx context.Context, pluginID string) (map[stri
 // that could not be read leaves the ids of the last one that could.
 func (r *Relay) readConnections(ctx context.Context, inventory *toolcatalog.Inventory) {
 	inventory.Complete = false
-	profiles, err := r.connections.ListAllConnections(ctx)
+	listed, err := r.connections.ListConnectionIdentities(ctx)
 	if err != nil {
 		return // no current profiles against which to check old IDs
 	}
-	inventory.Configured = configuredIDs(profiles)
-	r.takeView(viewOf(inventory.Configured))
+	inventory.Configured = configuredIDs(listed)
+	r.takeView(viewOf(listed))
 	states, err := r.connectionStates(ctx, "")
 	if err == nil {
 		inventory.Connected = connectedIDs(states)
@@ -141,7 +141,7 @@ func unanswered(configured map[string][]string, states map[string][]resource.Con
 }
 
 // configuredIDs is the ids of the connections that each plugin lists.
-func configuredIDs(listed map[string][]sdktypes.Connection) map[string][]string {
+func configuredIDs(listed map[string][]resource.ConnectionIdentity) map[string][]string {
 	ids := make(map[string][]string, len(listed))
 	for pluginID, connections := range listed {
 		for _, connection := range connections {

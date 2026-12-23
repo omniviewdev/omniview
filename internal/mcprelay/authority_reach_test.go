@@ -26,7 +26,7 @@ func reachFixture(t *testing.T) (*Authority, Config) {
 	config := DefaultConfig("shared-secret")
 	config.Enabled = true
 	config.GraphReads = true
-	config.ids = viewOf(map[string][]string{"p1": {"a", "b"}, "p2": {"a", "c"}}) // The plugins list what the tests ask about.
+	config.ids = listedAs(map[string][]string{"p1": {"a", "b"}, "p2": {"a", "c"}}) // The plugins list what the tests ask about.
 	authority.UpdatePolicy(config)
 	t.Cleanup(authority.Retire)
 	return authority, config
