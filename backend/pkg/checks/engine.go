@@ -46,8 +46,9 @@ type Options struct {
 	// PluginFindings is how many live findings the checks of one plugin may hold on one connection. Zero means
 	// MaxPluginFindings.
 	PluginFindings int
-	// MinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step is judged
-	// at this one, and still reads now rounded to its own. Zero means no floor beyond what the check format sets.
+	// MinClockStep is the shortest time between two steps of a clock, and between its start and its first: a shorter step
+	// is taken at this one, and still reads now rounded to its own. A change of an object is judged at once, whenever the
+	// clock last stepped. Zero means no floor beyond what the check format sets.
 	MinClockStep time.Duration
 }
 
@@ -246,15 +247,16 @@ func (e *Engine) Forget(connection string) {
 // WithdrawType takes back what the engine holds of one type of a connection: the findings on it are withdrawn and
 // forgotten, evidence, sentence and all, and what is fed of it next is judged as new. It is for a type that reads
 // otherwise than when they were found, so that what they hold may not be kept. The adapter has stopped feeding the type
-// as it was before the call.
-func (e *Engine) WithdrawType(connection, typ string) {
+// as it was before the call. stands, when set, is asked once the engine's locks are held: a caller whose reason has
+// passed while it waited for them takes nothing back, and is answered false: what it meant to take back is still held.
+func (e *Engine) WithdrawType(connection, typ string, stands func() bool) bool {
 	e.reconcileMu.Lock()
 	defer e.reconcileMu.Unlock()
 	e.mu.Lock()
 	c := e.conns[connection]
 	e.mu.Unlock()
 	if c == nil {
-		return
+		return true
 	}
 	held := false
 	// Deferred before the unlock of the turns, so that the port hears of it once nothing more is asked of the type.
@@ -266,6 +268,9 @@ func (e *Engine) WithdrawType(connection, typ string) {
 	// The turns that are recording what they found end first.
 	c.turns.Lock()
 	defer c.turns.Unlock()
+	if stands != nil && !stands() {
+		return false
+	}
 	if ts := c.typeState(typ, false); ts != nil {
 		held = true
 		c.detach(ts)
@@ -275,6 +280,7 @@ func (e *Engine) WithdrawType(connection, typ string) {
 		ts.mu.Unlock()
 	}
 	e.store.ForgetType(connection, typ)
+	return true
 }
 
 // forget drops a connection. reconcileMu is held.
@@ -1296,7 +1302,12 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	}
 	for step := range steps {
 		if e.cadences[step] == nil {
-			e.cadences[step] = &cadence{last: now.Truncate(step)}
+			last := now.Truncate(step)
+			// What starts the clock has just judged: a step that would follow it closer than the floor is left out.
+			if last.Add(step).Sub(now) < e.minStep {
+				last = last.Add(step)
+			}
+			e.cadences[step] = &cadence{last: last}
 		}
 	}
 }

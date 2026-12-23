@@ -472,7 +472,7 @@ func TestARefusedCatalogDuringAnOpenEndsTheWholeConnection(t *testing.T) {
 		rig.start(t, "p1", checkRigConnection)
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		gate.openError = resourcev2.NewError("FORBIDDEN", "no")
-		gate.failOpen.Store(true)
+		gate.failOpen.Store(1)
 
 		twoChecks(t, rig.host.Engine(), "pods", "nodes")
 		rig.judge()
@@ -697,7 +697,7 @@ func TestACatalogThatAFollowCannotUseNarrowsTheConnection(t *testing.T) {
 		fail   func(*catalogGate)
 		reason CheckCoverageReason
 	}{
-		"unavailable": {func(g *catalogGate) { g.failOpen.Store(true) }, CheckCoverageUnavailable},
+		"unavailable": {func(g *catalogGate) { g.failOpen.Store(1 + checkCatalogTries) }, CheckCoverageUnavailable},
 		"partial":     {func(g *catalogGate) { g.partialOpen.Store(true) }, CheckCoverageIncomplete},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -711,12 +711,37 @@ func TestACatalogThatAFollowCannotUseNarrowsTheConnection(t *testing.T) {
 
 				twoChecks(t, rig.host.Engine(), "pods", "nodes")
 				rig.judge()
+				time.Sleep(5 * time.Second)
+				rig.judge()
 
 				require.Equal(t, answer.reason, rig.host.Coverage("p1", checkRigConnection).Unread)
 				require.False(t, rig.read(), "no type is left fresh")
 			})
 		})
 	}
+}
+
+// A read that fails for a moment is asked again before it costs every type of the connection.
+func TestACatalogThatFailsAFollowForAMomentNarrowsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		gate := gateCatalog(rig.provider)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+		gate.failOpen.Store(checkCatalogTries)
+
+		twoChecks(t, rig.host.Engine(), "pods", "nodes")
+		rig.judge()
+		require.Empty(t, rig.host.Coverage("p1", checkRigConnection).Unread)
+		time.Sleep(time.Minute)
+		rig.judge()
+
+		require.Zero(t, gate.failOpen.Load())
+		require.Empty(t, rig.host.Coverage("p1", checkRigConnection).Unread)
+		rig.list(t, "nodes", resourcev2.EnumerationExhausted)
+		require.Empty(t, rig.coverage())
+	})
 }
 
 // A member that the session marked stale, or lists from an earlier listing, cannot be told.
@@ -752,10 +777,14 @@ func TestAMemberThatIsNotOfThisListingCannotBeTold(t *testing.T) {
 func TestAKeyThatMovedToAnotherAddressIsNotGone(t *testing.T) {
 	f := new(checkFollower)
 	row := func(key string) checkRow { return checkRow{receipt: "1", subject: checks.Subject{Key: key}} }
-	require.Empty(t, f.record(checkPass{rows: map[string]checkRow{"a": row("k"), "b": row("m")}}, nil))
+	record := func(pass checkPass, gone []string) []string {
+		removed, _ := f.record(pass, gone)
+		return removed
+	}
+	require.Empty(t, record(checkPass{rows: map[string]checkRow{"a": row("k"), "b": row("m")}}, nil))
 
-	require.Empty(t, f.record(checkPass{rows: map[string]checkRow{"c": row("k")}}, []string{"a"}))
-	require.Equal(t, []string{"m"}, f.record(checkPass{rows: map[string]checkRow{"b": row("n")}}, nil))
+	require.Empty(t, record(checkPass{rows: map[string]checkRow{"c": row("k")}}, []string{"a"}))
+	require.Equal(t, []string{"m"}, record(checkPass{rows: map[string]checkRow{"b": row("n")}}, nil))
 }
 
 func TestAnEndedFollowerHoldsNothing(t *testing.T) {
