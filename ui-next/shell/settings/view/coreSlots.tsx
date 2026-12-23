@@ -9,6 +9,7 @@ import { CustomizeThemes } from '../themes/CustomizeThemes';
 import { useFindMoreThemes } from '../useFindMoreThemes';
 import { hostAgentAccess } from '../agentAccessService';
 import type { AgentAccessClient } from '../model/agentAccess';
+import type { AgentServerClient } from '../model/agentServer';
 import { AgentAccessSettings } from './AgentAccess';
 import { hostClearClient } from './clearClient';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';
@@ -30,6 +31,8 @@ import { ThemePicker } from './ThemePicker';
 
 // The Keyboard page's rows need the workspace's catalogues when the window has them (`plugins/host/actions`), so its code is the workspace's, read when the page is first opened.
 const KeyboardSettings = lazy(async () => import('../../../plugins/host/actions/KeyboardSettings'));
+// Read when the Agent access page is first opened.
+const AgentServer = lazy(async () => import('./AgentServer'));
 
 function ResetMaterial({ form, session }: { readonly form: FormStore; readonly session: ScopeSession }) {
   const blocked = useSyncExternalStore(form.subscribe, () => materialResetBlock(form));
@@ -78,10 +81,20 @@ function useMaterialRules(fieldId: string): RowRules {
   return { disabledReason: solid };
 }
 
-/** The host's slots, with the views of plugins as `views` loads them and the policy for agents of `agents` (the window's own unless a test gives its own). */
-export function createHostSlots(views: PluginViews = pluginViews, agents: AgentAccessClient = hostAgentAccess): SlotRegistry {
+/** The host's slots, with the views of plugins as `views` loads them, and the policy for agents and the agent server of `agents` and `server` (the window's own unless a test gives its own). */
+export function createHostSlots(views: PluginViews = pluginViews, agents: AgentAccessClient = hostAgentAccess, server?: AgentServerClient): SlotRegistry {
   const slots = createSlotRegistry();
-  slots.registerPage({ id: 'host:agent-access', position: 'replace', render: ({ level }) => <AgentAccessSettings level={level} client={agents} /> });
+  slots.registerPage({
+    id: 'host:agent-access',
+    position: 'replace',
+    render: ({ level }) => (
+      <Suspense fallback={<p role="status">Loading</p>}>
+        <AgentServer level={level} client={server}>
+          <AgentAccessSettings level={level} client={agents} />
+        </AgentServer>
+      </Suspense>
+    ),
+  });
   slots.registerPage({
     id: 'host:keymap',
     position: 'replace',
