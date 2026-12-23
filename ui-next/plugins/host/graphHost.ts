@@ -125,7 +125,7 @@ async function ended<Answer>(start: () => Cancellable<Answer>, options: GraphRea
 }
 
 /** Whether a request, or anything it names (a target, a connection), is of another plugin than the page's. */
-const namesAnother = (plugin: string, request: object): boolean =>
+const namesAnother = (plugin: string, request: Readonly<Record<string, unknown>>): boolean =>
   [request, ...Object.values(request).flatMap((value: unknown) => (Array.isArray(value) ? (value as unknown[]) : [value]))]
     .some((value) => typeof value === 'object' && value !== null && 'pluginID' in value && value.pluginID !== plugin);
 
@@ -146,7 +146,7 @@ function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: 
   }, authority);
 
   // Every read is refused here for another plugin, and then made.
-  const own = async <Answer>(request: object, start: () => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> => {
+  const own = async <Answer>(request: Readonly<Record<string, unknown>>, start: () => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> => {
     if (namesAnother(plugin, request)) {
       throw refusal();
     }
