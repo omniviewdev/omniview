@@ -194,6 +194,22 @@ func TestEveryReasonNotToOfferAFix(t *testing.T) {
 				r.judged.Fixes[0].Params = params(canary)
 			}, fix.ReasonWithheld,
 		},
+		"over budget evidence": {
+			func(r *rig) {
+				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "setting", Reason: check.ReasonOverBudget}}
+			}, fix.ReasonWithheld,
+		},
+		"unavailable evidence": {
+			func(r *rig) {
+				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "setting", Reason: check.ReasonUnavailable}}
+			}, fix.ReasonWithheld,
+		},
+		"a number under a secret name inside evidence": {
+			func(r *rig) {
+				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "setting", Value: json.RawMessage(`[{"password":1234}]`)}}
+				r.judged.Fixes[0].Params = json.RawMessage(`{"count":1234}`)
+			}, fix.ReasonWithheld,
+		},
 		"evidence under a secret name": {
 			func(r *rig) {
 				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "password", Value: json.RawMessage(`1234`)}}
@@ -381,6 +397,26 @@ func TestTheFenceRefusesWhatChangedWhileThePersonWasAsked(t *testing.T) {
 				require.ErrorContains(t, err, "changed while you were asked")
 			}
 			assert.Equal(t, listings, r.listings, "the fence calls no plugin")
+		})
+	}
+}
+
+// The question shows the evidence of the judgement before it and the changes of a later preview.
+func TestTheFenceRefusesAnObjectThatChangedSinceTheQuestion(t *testing.T) {
+	for name, change := range map[string]func(r *rig){
+		"its version": func(r *rig) { r.judged.Version++ },
+		"its body":    func(r *rig) { r.judged.BodyRevision = "2" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig()
+			c := r.coordinator()
+			_, err := apply(t, c, offer(t, c).Hash)
+			require.NoError(t, err)
+			change(r)
+
+			err = r.runs[0].Fence(t.Context())
+
+			require.ErrorContains(t, err, "changed while you were asked")
 		})
 	}
 }

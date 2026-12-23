@@ -277,10 +277,15 @@ func boundCall(judged checks.Judgement, fixID string) (eval.FixCall, Reason) {
 	return none, ReasonParams
 }
 
-// keptBack says the host did not keep an evidence value as it is: it refused it, redacted it, or holds it under a name
-// that says it is a credential. A param may read the same value as it is.
+// keptBack says the host did not keep an evidence value as it is: it refused it, could not answer for it or hold it,
+// redacted it, or holds it under a name that says it is a credential. A param may read the same value as it is.
 func keptBack(item check.EvidenceItem) bool {
-	if item.Reason == check.ReasonForbidden || agentout.SecretKey(item.Name) {
+	switch item.Reason {
+	case check.ReasonForbidden, check.ReasonOverBudget, check.ReasonUnavailable:
+		return true
+	case check.ReasonMissing, check.ReasonInvalid:
+	}
+	if agentout.SecretKey(item.Name) {
 		return true
 	}
 	var value any
@@ -299,7 +304,8 @@ func marked(value any) bool {
 		return slices.ContainsFunc(v, marked)
 	case map[string]any:
 		for name, item := range v {
-			if marked(name) || marked(item) {
+			// A number under a secret name is redacted by nothing and carries no mark.
+			if agentout.SecretKey(name) || marked(name) || marked(item) {
 				return true
 			}
 		}

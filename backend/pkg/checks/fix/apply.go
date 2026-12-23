@@ -60,7 +60,7 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			EvidenceHash: offerHash, OfRun: "",
 		},
 		Context: explain(judged),
-		Fence:   c.fence(f, fixID, offerHash, made),
+		Fence:   c.fence(f, fixID, offerHash, judged, made),
 		Notes:   nil,
 	}, func(actions.ActionSnapshot) { release() })
 	handed = record != ""
@@ -69,14 +69,16 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 
 // fence judges the finding again after the person approved, and refuses the run unless it offers what was approved. It
 // asks no plugin: the hub itself holds the run to the descriptor.
-func (c *Coordinator) fence(f Finding, fixID, offerHash string, approved *call) func(context.Context) error {
+func (c *Coordinator) fence(f Finding, fixID, offerHash string, shown checks.Judgement, approved *call) func(context.Context) error {
+	// The question shows the evidence of this judgement beside the changes of a later preview.
+	version, body := shown.Version, shown.BodyRevision
 	return func(ctx context.Context) error {
 		judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
 		if err != nil {
 			return err
 		}
 		at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == fixID })
-		if at >= 0 {
+		if at >= 0 && judged.Version == version && judged.BodyRevision == body {
 			offer, made := build(f, judged, &judged.Declared[at], approved.listed)
 			if made != nil && offer.Hash == offerHash {
 				return nil
