@@ -41,6 +41,9 @@ func (c *call) linkCoverage(coverage *Coverage, atNow, seam bool) {
 	var total int
 	for _, connection := range c.reach.Connections() {
 		key := connection.Key
+		if !c.tells(key) {
+			continue
+		}
 		if l.walk.Stalled(key) {
 			coverage.Partial = true
 			if seam && connection.Reason != access.Reads && !l.linkedOnly(key) {
@@ -203,7 +206,7 @@ func (c *call) namePending(coverage *Coverage, types []string) bool {
 		}
 	}
 	for _, connection := range c.reach.Connections() {
-		if connection.Reason == access.NotPermitted {
+		if connection.Reason == access.NotPermitted || !c.tells(connection.Key) {
 			continue
 		}
 		for _, unobserved := range connection.Unobserved {

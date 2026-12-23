@@ -70,7 +70,8 @@ func (c *call) linkedKinds(types []string) ([]string, error) {
 	}
 	kinds := make([]string, 0, len(types))
 	for _, kind := range types {
-		if !c.holdsType(kind) {
+		// A read that follows links asks for every type: what a link ends in may be a resource of the index, which no population of the history holds.
+		if c.link == nil && !c.holdsType(kind) {
 			continue
 		}
 		if kind == c.anchored.Root.Type {

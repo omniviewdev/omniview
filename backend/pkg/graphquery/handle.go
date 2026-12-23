@@ -228,17 +228,17 @@ func (h *Hub) OpenHandle(ctx context.Context, principal invocation.Principal, ha
 // plugin alone, and the handle: no route, no reference and no key, so that the address of what it may not read is never in an answer. Every other caller is told the resource as it was named. A resource that
 // cannot be given a handle fails the call: it is never shown without one.
 func (c *call) shown(resource Resource) (Resource, error) {
-	if !handlesFor(c.principal.Kind()) || resource.Reference == nil {
+	if !handlesFor(c.reader().Kind()) || resource.Reference == nil {
 		return resource, nil
 	}
 	if c.handleKey == nil {
-		c.handleKey = c.hub.handleKey(c.principal, true)
+		c.handleKey = c.hub.handleKey(c.reader(), true)
 		if c.handleKey == nil {
 			return Resource{}, notFound()
 		}
 	}
 	target := Target{PluginID: resource.PluginID, Route: resource.Route, Reference: resource.Reference, page: nil}
-	foreign := resource.PluginID != c.principal.Plugin()
+	foreign := resource.PluginID != c.reader().Plugin()
 	handle, err := c.handleKey.seal(&target, foreign)
 	if err != nil {
 		return Resource{}, err
