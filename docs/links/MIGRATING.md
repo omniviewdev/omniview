@@ -14,6 +14,14 @@ Plugin SDK v0.47.0, surface `sdk/link@2`. The host reads what a plugin declares 
 | `SG-0123abcd`, `I-0123456789ABCDEF0` and `Vol-…` read as the lower-case identifier. | AWS writes its identifiers in lower case, and the controller of a load balancer reads `SG-0123abcd` as a name, so `aws.vpc.id`, `aws.ec2.instance`, `aws.ebs.volume`, `aws.efs.filesystem` and `aws.efs.accesspoint` refuse a value with a capital in it. The field counts it as a value its kind refuses. |
 | The provider ID of a node, the in-tree identifier of a volume, the handle of a volume of the EFS CSI driver and the `dualstack.` alias of Route 53 were values no kind accepted. | `aws.ec2.instance` and `aws.ebs.volume` read `aws:///<zone>/<id>` and `aws://<zone>/<id>`. `aws.efs.filesystem` reads the handle of a volume of the CSI driver of EFS, and `aws.efs.accesspoint` the handle that names an access point. `aws.elb.dns` reads `dualstack.<name>` as `<name>`. |
 | The AWS plugin kept a second manifest, `plugin.json`, beside `plugin.yaml`, and its release workflow read the version from both and from `ui/package.json`. | The plugin has `plugin.yaml` and `ui/package.json` only: `plugin.json` is deleted, and the release workflow reads the version from the two that remain and refuses a mismatch. A tool that read `plugin.json` of the AWS plugin reads `plugin.yaml`. |
+## Credentials and issuers in the host environment (L6)
+
+No plugin change: what a plugin declares of credentials is what is read.
+
+| Before | Now |
+| --- | --- |
+| The history of the host environment held connections only. | It also holds `omniview/credential`, one node for each stored or issued credential, and `omniview/issuer`, one for each issuer a running plugin declares. A node is an identifier: no label, no name a person typed and nothing a credential is made of. A credential that a plugin issues is `issued_by` its issuer and `uses` each of its inputs. Only the host and a window it created read them. While the credential store cannot be read nothing is closed. A topic of the host's writers that holds a `/` is no plugin's. |
+
 ## Linked resources on a destructive question (L8)
 
 No plugin change: what a plugin declares of keys is what is read.

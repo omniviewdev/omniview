@@ -174,6 +174,8 @@ type Manager interface {
 	// IssuedCredentials is the host-internal API of the credentials that plugins issue (credential_issued.go), nil before
 	// SetCredentialRecords; the credential service reads it, and it is not a Wails method.
 	IssuedCredentials() *IssuedCredentials
+	// CredentialFactsSource is the value-free facts of the credentials, which the writers of the host graph read.
+	resource.CredentialFactsSource
 	// SetCredentialBinding, ClearCredentialBinding and CredentialBindings are the host-internal API of the bindings of a plugin's
 	// connections to the credentials that its slots take (credential_binding.go): none of them is a Wails method.
 	SetCredentialBinding(

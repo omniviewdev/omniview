@@ -675,6 +675,16 @@ func (h *Host) list(ctx context.Context, epoch uint64, index int, environment gr
 	if err != nil {
 		return err
 	}
+	// An edge of a writer to another resource of the host names it in no environment, which only the host knows.
+	for _, listing := range listings {
+		for _, member := range listing.Members {
+			for i := range member.Edges {
+				if member.Edges[i].Target.Environment == "" {
+					member.Edges[i].Target.Environment = environment
+				}
+			}
+		}
+	}
 	ready, left := accepted(w.Sensitivity(), listings)
 	// The closings are owed before any frame is queued, so that a pass that fails part of the way loses none of them.
 	h.owe(index, ready)

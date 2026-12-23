@@ -58,7 +58,8 @@ func (g graphHostGate) Failed(err error) { g.ingest.fail(err) }
 // attachHost makes the writers of the host environment and starts them with the ingest: they end with it, and Shutdown waits for them. It is called once, by the
 // constructor of the ingest the host uses.
 func (g *GraphIngest) attachHost() error {
-	host, err := hostgraph.New(g.sink, graphHostGate{ingest: g}, g.log, hostgraph.NewConnectionWriter(g.hostConnections, g.installedPlugins))
+	host, err := hostgraph.New(g.sink, graphHostGate{ingest: g}, g.log, hostgraph.NewConnectionWriter(g.hostConnections, g.installedPlugins),
+		hostgraph.NewCredentialWriter(g.readHostCredentials), hostgraph.NewIssuerWriter(g.readHostCredentials, g.installedPlugins))
 	if err != nil {
 		return err
 	}
@@ -89,7 +90,9 @@ func (g *GraphIngest) hostChanged() {
 func (g *GraphIngest) hostRelisted() {
 	g.hostChanged()
 	if host := g.host.Load(); host != nil {
-		host.Relist(graphhistory.Population{Environment: host.Environment(), Type: hostgraph.ConnectionType, Scope: ""})
+		for _, typ := range []string{hostgraph.ConnectionType, hostgraph.CredentialType, hostgraph.IssuerType} {
+			host.Relist(graphhistory.Population{Environment: host.Environment(), Type: typ, Scope: ""})
+		}
 	}
 }
 
