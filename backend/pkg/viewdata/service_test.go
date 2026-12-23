@@ -132,7 +132,7 @@ func encode(t *testing.T, binding Binding) string {
 }
 
 func resourcesBinding() ResourcesBinding {
-	return ResourcesBinding{Plugin: "acme", Connection: "main", Type: "widgets", Updates: UpdatesIfSupported, First: FirstNone}
+	return ResourcesBinding{Plugin: "acme", Connection: "main", Type: "widgets", Updates: UpdatesIfSupported}
 }
 
 func schemaBinding() SchemaBinding {

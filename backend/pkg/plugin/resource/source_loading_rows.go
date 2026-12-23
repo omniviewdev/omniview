@@ -1,0 +1,136 @@
+package resource
+
+import (
+	"iter"
+	"strconv"
+
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// While a session reads its first snapshot, each view is told the rows it holds so far, as chunks of the snapshot that the view is told the end of when the session commits it. The first
+// chunk carries the status, which says that the rows are some of the list; the end follows with the rows that no chunk held (syncLocked). A reset takes them all back.
+
+// stageRowLocked keeps the order in which the rows of the first snapshot arrived. A row that a later one replaced stays in the order and is passed over.
+func (s *sourceSession) stageRowLocked(header *sourceMemberHeader) {
+	if !s.hasSnapshot && s.object == nil {
+		s.stagedOrder = append(s.stagedOrder, header)
+	}
+}
+
+// offerRowsLocked wakes the view's worker for the first rows of a loading session, and then for each full chunk of them. It does nothing for a view that waits for its listener, or that reads a
+// part: the session of a part holds its snapshot. The caller holds the session's lock.
+func (v *sourceView) offerRowsLocked() {
+	if v.session.hasSnapshot || v.awaitListener || v.part != nil {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	ready := len(v.session.stagedOrder) - v.streamed
+	if !v.closed && ready > 0 && (v.streamed == 0 || ready >= sourceViewChunkRecords) {
+		v.rowsReady = true
+		v.signal()
+	}
+}
+
+// loadingRows is the next chunk of the rows that the session has read of its first snapshot, or no event when there is none to tell: a commit, a reset or a close that came first takes
+// precedence, and rows that find no room now go with the end of the snapshot. It runs on the view's worker, which is what puts the view's events in order.
+func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
+	var item queuedSourceViewEvent
+	s := v.session
+	if !s.lockAdmitted(true, false) {
+		return item, 0
+	}
+	defer s.unlockAdmitted()
+	if s.hasSnapshot || s.views[v.id] != v || !s.admitsLocked(v.owner) || !s.bindingCurrentLocked() {
+		return item, 0
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.closed || v.control != nil || v.snapshotStatus != nil || v.streamed == len(s.stagedOrder) {
+		return item, 0
+	}
+	if v.streamed == 0 {
+		v.generation, v.sequence = uuid.NewString(), 0
+	}
+	event := newViewEvent(v.id, v.generation, strconv.FormatUint(v.sequence+1, 10), "snapshot")
+	if v.streamed == 0 {
+		status := v.statusNowLocked()
+		status.Count = resourcev2.Count{Kind: sourceCountUnknown, Value: nil}
+		event.Status = &status
+	}
+	size, ok := sourceViewSize(event, viewdata.BatchBytes)
+	if !ok {
+		return item, 0
+	}
+	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
+	next, transient := v.streamed, 0
+	var members []sourceMember
+	for ; next < len(s.stagedOrder) && len(members) < sourceViewChunkRecords; next++ {
+		header := s.stagedOrder[next]
+		member := s.staging[header.key]
+		if member.header != header {
+			continue
+		}
+		cost, valid := v.snapshotMemberTransient(member)
+		row, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1)
+		if !valid || !fits {
+			break
+		}
+		members = append(members, member)
+		size += row + 1
+		transient += cost
+	}
+	if len(members) == 0 || !v.transientLedger.reserve(transient) {
+		return item, 0
+	}
+	for _, member := range members {
+		member.retain()
+	}
+	v.streamed = next
+	v.sequence++
+	v.rowsReady = len(s.stagedOrder)-next >= sourceViewChunkRecords
+	item.event, item.members, item.transient, item.bytes = event, members, transient, size
+	item.target, item.binding, item.generation = s.target, binding, s.pluginGeneration.generationID
+	item.sensitive = s.searchSensitive
+	return item, v.deliveryRevision
+}
+
+// unstreamedLocked are the rows of the snapshot that a view was not told while it was read, and how many there are at most: what is left of a view's snapshot when the session commits it.
+func (s *sourceSession) unstreamedLocked(streamed int) (iter.Seq[sourceMember], int) {
+	rest := s.stagedOrder[streamed:]
+	return func(yield func(sourceMember) bool) {
+		for _, header := range rest {
+			if member := s.members[header.key]; member.header == header && !yield(member) {
+				return
+			}
+		}
+	}, len(rest)
+}
+
+// restartStreamed takes back the rows that the view was told of a snapshot that is still read, so that it is told them again from the first.
+func (v *sourceView) restartStreamed(reason, message string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.streamed > 0 && !v.closed && !v.retirementPendingLocked() {
+		v.queueResetLocked(reason, message)
+	}
+}
+
+// withdrawStreamedLocked takes back the rows that the view was told of a snapshot that it cannot be told the end of. What the view is told next is of another generation.
+func (v *sourceView) withdrawStreamedLocked() {
+	if v.streamed > 0 {
+		v.queueResetLocked("resync", "Source view resynchronized.")
+		v.generation = uuid.NewString()
+	}
+}
+
+// bindingCurrentLocked says that the plugin and the authority that the session reads through are still the live ones, which a commit asks of every row (prevalidateFrameReference).
+func (s *sourceSession) bindingCurrentLocked() bool {
+	c, t := s.coordinator.ctrl, s.target
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return c.currentGenerationLocked(s.ctx, s.pluginID, s.pluginGeneration) == nil && c.authorityCurrentLocked(s.pluginID, t.Route, t.Provider, t.Type, t.Authority)
+}

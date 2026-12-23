@@ -29,10 +29,6 @@ const (
 	KindChanges = "changes"
 	// KindReset is the kind of the event that tells a window to build a view again, or that the view was closed.
 	KindReset = "reset"
-	// KindPage is the kind of the event that tells a reader that asked for an early first page ([FirstPage]) the first rows of its source while the source's snapshot is still being read. A view is
-	// told at most one, before its first snapshot and never after it. It is paced like a chunk of a snapshot: never coalesced, never counted as a flow of changes, and the snapshot that follows
-	// replaces it whole ([StateOfPage] says what a reader is told of it).
-	KindPage = "page"
 )
 
 // Event is what a window is told of one view. The resource fields are the events of a view of a source session; an arm that is not a source session fills the payload that is its own

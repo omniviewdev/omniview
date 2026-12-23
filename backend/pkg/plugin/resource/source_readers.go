@@ -85,7 +85,6 @@ func (t readerTicket) admits(owner string) bool { return t.admitted.has(owner) }
 type readerSelection struct {
 	recipient string
 	pending   *sourceInterest
-	page      *stagedPage
 }
 
 // An object binding never changes its address on recovery. Its immutable
@@ -502,9 +501,6 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 		}
 		ctx := context.WithoutCancel(held.ctx)
 		err := s.admitReader(ctx, observedWatchOperation, stamp.target)
-		if err == nil && selection.page != nil {
-			err = selection.page.admitReferences(ctx)
-		}
 		ticket.record(owner, given, observes, err)
 	}
 	if recipient := selection.recipient; recipient != "" {
@@ -539,7 +535,7 @@ func (t *readerTicket) record(owner string, given, observes bool, err error) {
 // applied, only if the session is still what it was when the host was asked: the same owners, target, stream and binding. If it is not, the host is asked again, under no
 // lock. It returns false, holding no lock, when the host refused every owner there was: the session is closed. The caller lets the lock go with unlockAdmitted.
 func (s *sourceSession) lockAdmitted(rows, searchable bool) bool {
-	ticket, ok := s.lockReaderTicket(rows, searchable, readerSelection{recipient: "", pending: nil, page: nil})
+	ticket, ok := s.lockReaderTicket(rows, searchable, readerSelection{recipient: "", pending: nil})
 	if ok {
 		s.ticket = ticket
 	}
@@ -550,7 +546,7 @@ func (s *sourceSession) lockAdmitted(rows, searchable bool) bool {
 // path as publication, but a batch belongs to only one window. It is the session's answer
 // to the delivery of a view (viewdata.Admitter).
 func (s *sourceSession) AdmitDelivery(owner string) bool {
-	ticket, ok := s.lockReaderTicket(true, false, readerSelection{recipient: owner, pending: nil, page: nil})
+	ticket, ok := s.lockReaderTicket(true, false, readerSelection{recipient: owner, pending: nil})
 	if !ok {
 		return false
 	}
@@ -566,17 +562,9 @@ func (s *sourceSession) lockReaderTicket(rows, searchable bool, selection reader
 	var ticket readerTicket
 	for {
 		stamp := s.stampLocked()
-		if selection.page != nil && !selection.page.stamp.same(stamp) {
-			s.mu.Unlock()
-			return ticket, false
-		}
 		s.mu.Unlock()
 		ticket = s.askReaders(stamp, rows, searchable, selection)
 		s.mu.Lock()
-		if selection.page != nil && !selection.page.currentLocked() {
-			s.mu.Unlock()
-			return ticket, false
-		}
 		if s.owners.Load() != ticket.owners || !s.stampLocked().same(stamp) {
 			continue
 		}

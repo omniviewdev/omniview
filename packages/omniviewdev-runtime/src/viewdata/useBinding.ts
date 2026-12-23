@@ -46,7 +46,7 @@ export interface BindingResult<Data> {
   readonly generation: number;
   /**
    * Names the snapshot that `data` is of while the host vouches for it: the same through the changes that follow the snapshot, and another at the next one, also when that one repeats the same data. Absent while nothing vouches for
-   * `data`: before the first snapshot, for an early first page, and from a reset, a resynchronisation, a lapse of access or a source that no longer follows until the next snapshot. Readers of a view see the same name. A binding that
+   * `data`: before the first snapshot, for rows of a snapshot that is still read, and from a reset, a resynchronisation, a lapse of access or a source that no longer follows until the next snapshot. Readers of a view see the same name. A binding that
    * reads no records has none.
    */
   readonly publication?: string | undefined;

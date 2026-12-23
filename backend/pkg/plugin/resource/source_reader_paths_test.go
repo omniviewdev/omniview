@@ -31,8 +31,8 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 			"(*sourceView).emitLoop",                         // lockAdmitted, in the catch-up
 			"(*sourceSession).refreshViewFor",                // lockAdmitted: the refresh of a page on a session that the host records
 		},
-		// The worker takes a fresh ticket for the exact staged prefix before queueing a page.
-		"publishPage":   {"(*sourceView).emitLoop"},
+		// lockAdmitted: the worker asks for each chunk of the rows of a session that is still read.
+		"loadingRows":   {"(*sourceView).emitLoop"},
 		"changesLocked": {"(*sourceSession).deliverChangesLocked"},
 		// Both sinks, and the admission and cancellation of queued deliveries, check the view's revision.
 		"deliveryCurrent": {
@@ -61,7 +61,7 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 	}
 	require.True(t, gates["(*sourceView).syncLocked"], "a view asks the ticket before it is built from the rows of the session")
 	require.True(t, gates["(*sourceView).changesLocked"], "and before it is given a batch of changes")
-	require.True(t, gates["(*sourceView).publishPage"], "and before it is given a page")
+	require.True(t, gates["(*sourceView).loadingRows"], "and before it is told rows of a session that is still read")
 	for _, refresher := range expected["refreshBoundLocked"] {
 		require.True(t, calls[refresher]["lockAdmitted"], "%s takes the session's lock with the host's answers (lockAdmitted) before it refreshes the session", refresher)
 	}

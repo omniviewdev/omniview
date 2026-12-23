@@ -21,7 +21,7 @@ import (
 func resourcesBindingOf(target ResolvedTarget) viewdata.ResourcesBinding {
 	return viewdata.ResourcesBinding{
 		Plugin: "p1", Connection: target.Target.Route.Connection, Type: target.Target.Type, Scope: target.Target.Scope,
-		Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone,
+		Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported,
 	}
 }
 

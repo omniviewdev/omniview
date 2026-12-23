@@ -159,7 +159,7 @@ func (t *graphWatchTicks) open(ctx context.Context, population graphquery.LivePo
 	// refuse snapshot-only providers instead of silently accepting one listing.
 	binding := viewdata.ResourcesBinding{
 		Plugin: population.Plugin, Connection: population.Connection, Type: population.Type, Scope: resolved.Target.Scope,
-		Representation: resolved.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone,
+		Representation: resolved.Target.Representation, Updates: viewdata.UpdatesIfSupported,
 	}
 	interest, err := t.ctrl.sources.acquireBinding(admitted, population.Plugin, resolved.Target, "required", binding, false)
 	if err != nil {
