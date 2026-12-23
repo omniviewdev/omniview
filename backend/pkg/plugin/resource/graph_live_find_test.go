@@ -35,7 +35,7 @@ func (s *currentDataset) refusal(t *testing.T, open scriptedSourceOpen) func() {
 	for _, session := range sc.sessions {
 		if session.target.Type == open.request.Target.Type && scopeSame(session.target.Scope, open.request.Target.Scope) {
 			return func() {
-				session.receiveError(open.request.Generation, nil, resourcev2.NewError("FORBIDDEN", "Provider access revoked."))
+				session.receiveError(open.request.Generation, resourcev2.NewError("FORBIDDEN", "Provider access revoked."))
 			}
 		}
 	}

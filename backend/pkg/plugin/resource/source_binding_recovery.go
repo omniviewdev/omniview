@@ -95,6 +95,13 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 			retired = append(retired, interest)
 			continue
 		}
+		if interest.part != nil && interest.part.object != nil {
+			if address := interest.part.object.reference.Address; address.Provider != target.Provider || address.Authority != target.Authority {
+				// The list is read on under its new authority. The object that the reader names is not of it, which the reader is told when it opens its binding again.
+				retired = append(retired, interest)
+				continue
+			}
+		}
 		// A grant for the former authority or scope cannot silently acquire the
 		// replacement. Every original operation must admit the actual target. A
 		// reader that its own principal refuses leaves the session alone: its

@@ -144,7 +144,7 @@ func TestAListThatDoesNotHoldTheRowsServesNoNarrowerOne(t *testing.T) {
 				}
 				view := rig.openTeams(ctx, t, tc.asked)
 				require.Equal(t, tc.asked, sourceNextOpen(t, rig.provider.scriptedSourceProvider).request.Target.Scope)
-				require.Nil(t, viewOf(rig.ctrl, view.ViewID).scope)
+				require.Nil(t, viewOf(rig.ctrl, view.ViewID).part)
 			})
 		})
 	}

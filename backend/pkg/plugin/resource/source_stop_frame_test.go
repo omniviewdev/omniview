@@ -78,7 +78,7 @@ func TestAFrameThatArrivesWhileTheConnectionStopsIsNotTaken(t *testing.T) {
 	descriptor := canonicalTestCatalog("p1", s.target.Type).Types[0]
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.receivingLocked(generations[s], nil) {
+	if s.receivingLocked(generations[s]) {
 		_, err := s.applyLocked(
 			resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{observation}}},
 			sourceFrameContext{ctx: s.ctx, target: s.target, descriptor: &descriptor},

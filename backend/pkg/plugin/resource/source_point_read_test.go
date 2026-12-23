@@ -444,14 +444,14 @@ func TestAnObjectBindingGetsItsRecordFromThePluginAndNeverListsTheCollection(t *
 	require.Empty(t, viewIDs(t, events, missing))
 }
 
-func TestACollectionAndAnObjectOfOneTypeEachReadTheirOwnData(t *testing.T) {
+func TestAnObjectThatOpenedBeforeItsCollectionKeepsItsOwnRead(t *testing.T) {
 	plugin, ctrl, events, target := newPointWidgetPlugin(t, true)
 	_, ctx := windowScope(t, ctrl)
 
-	collection := openBinding(ctx, t, ctrl, resourcesBindingOf(target))
-	waitSourceView(t, events, collection.ViewID, bindingPhase(viewdata.PhaseReady))
 	object := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
 	waitSourceView(t, events, object.ViewID, bindingPhase(viewdata.PhaseReady))
+	collection := openBinding(ctx, t, ctrl, resourcesBindingOf(target))
+	waitSourceView(t, events, collection.ViewID, bindingPhase(viewdata.PhaseReady))
 
 	requests := []resourcev2.SourceRequest{plugin.nextSource(t), plugin.nextSource(t)}
 	slices.SortFunc(requests, func(a, b resourcev2.SourceRequest) int {

@@ -258,11 +258,7 @@ func boundSourceKey(pluginID string, audience access.Audience, target resourcev2
 	// Native identity and the selected body format form a stable lookup key.
 	// SDK comparison below admits the exact operation/scope contract; unrelated
 	// capabilities, defaults, presentation and catalog revisions are not keys.
-	var selection any = selected.String()
-	if object != nil && object.window != "" {
-		selection = [2]string{object.window, selected.String()}
-	}
-	parts := []any{sourceKey(pluginID, audience, target, mode), binding.Representation, binding.Epoch, selection}
+	parts := []any{sourceKey(pluginID, audience, target, mode), binding.Representation, binding.Epoch, selected.String()}
 	if object != nil {
 		// An object session is of the catalog it read (sourceBinding.ObjectReads): a reader that read a later one never joins it.
 		parts = append(parts, binding.ObjectReads.changes)
@@ -462,8 +458,8 @@ type sourceJoinPolicy uint8
 
 const (
 	joinSameKey sourceJoinPolicy = iota
-	// joinHeldList is the list of a view, which tells its reader only what it asked for: it reads a wider list that the host holds, and a session of its own key otherwise.
-	joinHeldList
+	// joinWiderList is for a view, which tells its reader only what it asked for: it reads a wider list that the host holds, and a session of its own key otherwise.
+	joinWiderList
 	joinExactCover
 	joinNoSession
 )
@@ -496,9 +492,6 @@ func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID st
 	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
 	interest := &sourceInterest{id: uuid.NewString(), viewKey: viewKey, owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, background: request.Principal().Kind() != invocation.KindWindow || ctx.Value(backgroundInterestKey{}) != nil, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil, unconditional: sc.ctrl.boundary.Unconditional(ctx)}
 	interest.joinPolicy = policy
-	if object != nil && interest.window {
-		object.window = interest.owner
-	}
 	if err = sc.registerInterest(interest); err != nil {
 		return nil, err
 	}
@@ -520,7 +513,7 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 		return err
 	}
 	binding, _ := opctx.Value(sourceBindingKey{}).(sourceBinding)
-	if interest.joinPolicy == joinExactCover && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, window: interest.owner, audience: audience, generation: generation, binding: binding, target: target, live: false, exact: true}) {
+	if interest.joinPolicy == joinExactCover && sc.attachCover(opctx, interest, sourceCover{pluginID: pluginID, window: interest.owner, audience: audience, generation: generation, binding: binding, target: target, exact: true}) {
 		cancel()
 		return nil
 	}
@@ -529,9 +522,12 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	if interest.joinPolicy != joinNoSession {
 		key = boundSourceKey(pluginID, audience, target, mode, binding, selection, object)
 	}
-	if interest.joinPolicy == joinHeldList && mode == resourcev2.SourceModeSnapshotAndUpdates {
-		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, live: true, exact: false}
-		if joined, joinErr := sc.joinWider(opctx, interest, want); joined || joinErr != nil {
+	// The readers of a list are admitted for the list. An object is read from it only for a reader that no policy can refuse the object, and only where its binding leaves it to the host
+	// how the type is read: what else such a binding requires is checked at every frame of a session of its own (objectReadFencedLocked).
+	if interest.joinPolicy == joinWiderList && mode == resourcev2.SourceModeSnapshotAndUpdates && (object == nil || interest.unconditional && !object.guarded) {
+		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, exact: false}
+		want.target.Scope = withoutID(target.Scope, binding.Descriptor)
+		if joined, joinErr := sc.joinWider(opctx, interest, want, object); joined || joinErr != nil {
 			cancel()
 			return joinErr
 		}
@@ -610,7 +606,7 @@ retry:
 	//nolint:exhaustruct // A session starts with the zero value of everything it has not read, held or opened yet.
 	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, audience: audience, principal: sessionPrincipal, target: target, mode: mode, pluginGeneration: generation, ctx: sessionCtx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	s.selection, s.object = selection, object
-	s.setOpener(opener, mode)
+	s.opener = opener
 	s.visuals, s.links = sc.ctrl.newVisualHolder(), links
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, generation)
@@ -727,6 +723,8 @@ type sourceInterest struct {
 	// unconditional says that the host admits the interest's principal whatever it asks (invocation.Boundary.Unconditional).
 	unconditional bool
 	joinPolicy    sourceJoinPolicy
+	// part is what the reader asked for of a session that reads more, and nil when the session reads just that. The view of the interest takes it.
+	part *sourcePart
 	// viewKey is the key of the binding the interest reads, which its view tells its state for: none for an interest that reads a target alone.
 	viewKey viewdata.Key
 	// retired says that the owner's principal was refused and the interest ended for it (retireReadersLocked).
@@ -922,7 +920,7 @@ func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *source
 	delete(s.views, v.id)
 	s.visualViewsLocked()
 	sc.mu.Unlock()
-	if !s.hasViewOfLocked(v.owner) {
+	if !s.hasListOfLocked(v.owner) {
 		s.closeSearchSourceLocked(v.owner)
 	}
 	s.mu.Unlock()
@@ -966,7 +964,7 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 	}
 	s.visualViewsLocked()
 	for _, owner := range owners {
-		if !s.hasViewOfLocked(owner) {
+		if !s.hasListOfLocked(owner) {
 			s.closeSearchSourceLocked(owner)
 		}
 	}
@@ -1028,7 +1026,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 			closing = append(closing, s)
 		}
 	}
-	closing = append(append(closing, sc.closeUnreachableLocked()...), sc.trimIdleLocked()...)
+	closing = append(closing, sc.trimIdleLocked()...)
 	sc.mu.Unlock()
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {
@@ -1116,8 +1114,8 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 		return viewdata.Opened{}, err
 	}
 	policy := joinSameKey
-	if _, list := request.binding.(viewdata.ResourcesBinding); list {
-		policy = joinHeldList
+	if request.binding != nil {
+		policy = joinWiderList
 	}
 	interest, err := c.sources.acquireInterestFor(ctx, pluginID, request.Target, request.Updates, request.binding, request.point, policy)
 	if err != nil {
@@ -1143,7 +1141,8 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 		return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "Source binding changed while opening the view.")
 	}
 	s.ticket = ticket
-	searchAllowed := ticket.search.has(owner)
+	// The page of one object does not make the rows of a list that its window may never open searchable there.
+	searchAllowed := ticket.search.has(owner) && (interest.part == nil || interest.part.object == nil)
 	sc.mu.Lock()
 	if err = sc.takeViewLocked(ctx, interest); err != nil {
 		sc.mu.Unlock()
@@ -1196,12 +1195,10 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.projection, v.fields = request.projection, sourceFields(request.projection)
 	v.loaded = request.loaded
 	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
-		v.firstPage = resources.First == viewdata.FirstPage
-		if !scopeSame(interest.target.Scope, s.target.Scope) {
-			// The rows are there, so there is no page to tell before them.
-			v.scope, v.firstPage = interest.target.Scope, false
-		}
+		// A session that reads more holds its rows, so there is no page to tell before them.
+		v.firstPage = resources.First == viewdata.FirstPage && interest.part == nil
 	}
+	v.part = interest.part
 	cursor := rand.Text()
 	v.cursors.Current = cursor
 	sc.views[id] = v
@@ -1234,7 +1231,7 @@ func sourceSelection(audience access.Audience, binding viewdata.Binding, point b
 		return viewdata.Key{}, nil, err
 	}
 	return key, &sourceObject{
-		window: "", covered: false, point: point, guarded: object.Require == viewdata.RequirePointNotSensitive, key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
+		point: point, guarded: object.Require == viewdata.RequirePointNotSensitive, key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
 		reference: copySourceReference(*ref), replacement: nil, phase: viewdata.PhaseLoading,
 	}, nil
 }
@@ -1282,7 +1279,7 @@ func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operatio
 	target, failed := v.session.target, v.session.status.State == sourceStateFailed
 	v.session.mu.Unlock()
 	_, err := c.admit(ctx, operation, sourceAccess(pluginID, target, v.session.object))
-	if v.scope != nil && (failed || err != nil) {
+	if v.part != nil && (failed || err != nil) {
 		// The part that the reader asked for may still be read: it is told that the view is gone, and opens its binding again (leaveLocked).
 		c.sources.hiddenView(v)
 		return nil, none, nil //nolint:nilerr // the refusal is of the whole, which the reader did not ask for
