@@ -329,7 +329,7 @@ export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaB
 // @public
 export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? {
     readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read];
-}[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
+}[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
 // @public
 export type BindingDetailState = {
