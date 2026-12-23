@@ -209,7 +209,7 @@ func (p *pass) subject(ctx context.Context, w *worker, s *Subject, runs []*check
 	n := p.need(s, d, rev, held, known)
 	count := 0
 	if n != 0 {
-		w.eval.Reset(eval.Subject{Source: s, Sensitive: s.Sensitive, Facts: s.Facts, Body: s.Body, Bindings: nil})
+		w.eval.Reset(eval.Subject{Source: s, Sensitive: s.Sensitive, Facts: s.Facts, Body: s.Body, Bindings: w.bindings})
 		var err error
 		if count, err = p.judge(ctx, w, s, n, held.seen, runs, accts); err != nil {
 			return count, err

@@ -109,7 +109,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	policy := &checkPolicy{host: h}
 	h.engine = checks.New(invocation.HostContext(h.ctx), checks.Ports{
 		Inputs: h.feed, Settings: policy, Redactor: policy, Clock: options.Clock,
-		Sink: &checkSinks{host: h, others: slices.Clone(options.Sinks)},
+		Sink: &checkSinks{host: h, others: slices.Clone(options.Sinks)}, Bindings: nil,
 	}, checks.Options{Workers: 0, Turn: 0, PluginFindings: 0, MinClockStep: 0})
 	// The host watches the settings itself, from the start: the engine only once it watches a connection, which one that
 	// is off is not.

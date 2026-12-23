@@ -106,6 +106,11 @@
 //   - now is the clock, rounded down to the step in Check.Clock. It is there only
 //     for a check that sets Clock.
 //
+// A check may also declare bindings, which are values about the subject that the host has and the object does not hold.
+// The Bindings port answers them from memory, and a check loads only when the port answers every kind it declares; with
+// no port, no check that declares one loads. Engine.Reads is what the running checks ask for, and Engine.Rejudge judges
+// them again when the adapter has a new answer.
+//
 // # The engine
 //
 // A subject, the connection it was observed through and the checks that target its

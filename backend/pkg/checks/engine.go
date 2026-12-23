@@ -112,7 +112,11 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	e := new(Engine)
 	e.ports = ports
 	e.ctx, e.cancel = context.WithCancel(ctx)
-	e.lib = newLibrary()
+	var kinds []check.Kind
+	if ports.Bindings != nil {
+		kinds = ports.Bindings.Kinds()
+	}
+	e.lib = newLibrary(kinds...)
 	budget := options.PluginFindings
 	if budget <= 0 {
 		budget = MaxPluginFindings
@@ -127,7 +131,7 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	if e.turn <= 0 {
 		e.turn = DefaultTurn
 	}
-	e.sched = newScheduler(workers, ports.Redactor)
+	e.sched = newScheduler(workers, ports.Redactor, ports.Bindings)
 	e.seeds = newSeeds()
 	e.conns = make(map[string]*connState)
 	e.envUses = make(map[string]int)
@@ -302,6 +306,7 @@ func (e *Engine) forget(c *connState) {
 	e.rebuildCadences(now)
 	e.armLocked()
 	e.mu.Unlock()
+	e.changed(c.conn.ID)
 }
 
 // Evaluate judges one subject now, with every check that runs on its connection and targets its type, and records what it
@@ -512,11 +517,14 @@ func (f *feed) Snapshot(typ string, subjects []Subject) {
 		return
 	}
 	p := f.e.newPass(f.c, f.c.typeState(typ, true), classEvent, modeEvents)
-	p.begin(subjects, runs)
+	first := p.begin(subjects, runs)
 	if err := p.run(f.e.ctx, subjects); err != nil {
 		return
 	}
 	p.complete()
+	if first {
+		f.e.changed(f.c.conn.ID)
+	}
 }
 
 // Reset implements InputSink.
@@ -555,8 +563,9 @@ func (f *feed) Schema(typ string) {
 }
 
 // begin starts a pass over a Snapshot: it numbers the list, finds the objects whose findings the list confirms though they
-// did not change, and, the first time the type is listed, starts the counts of its checks over.
-func (p *pass) begin(subjects []Subject, runs []*checkRun) {
+// did not change, and, the first time the type is listed, starts the counts of its checks over. It reports whether this is
+// that first time.
+func (p *pass) begin(subjects []Subject, runs []*checkRun) bool {
 	ts := p.ts
 	ts.mu.Lock()
 	ts.gen++
@@ -576,6 +585,7 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	p.prepare(runs)
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(subjects))
+	return first
 }
 
 // prepare says which of the checks of a pass the facts of the type refuse, before the pass judges an object, so that a
@@ -859,6 +869,9 @@ func (e *Engine) reconcile(c *connState) error {
 	e.rebuildCadences(now)
 	e.armLocked()
 	e.mu.Unlock()
+	if len(pl.retired) > 0 || len(pl.scan) > 0 {
+		e.changed(c.conn.ID)
+	}
 	return err
 }
 
@@ -1107,13 +1120,20 @@ func (e *Engine) dropTypes(c *connState) {
 	}
 }
 
-// scanRuns judges the objects of every type a run targets again with that run.
-func (e *Engine) scanRuns(c *connState, run *checkRun) {
-	c.rejudge(run)
+// scanRuns judges the objects of every type that the runs target again with them.
+func (e *Engine) scanRuns(c *connState, runs ...*checkRun) {
+	if len(runs) == 0 {
+		return
+	}
+	c.rejudge(runs...)
 	for _, ts := range c.typeStates() {
-		if run.c.Matches(c.conn.Provider, ts.typ) {
-			e.requestScan(c, ts.typ, run.fc.ID)
+		var ids []string
+		for _, run := range runs {
+			if run.c.Matches(c.conn.Provider, ts.typ) {
+				ids = append(ids, run.fc.ID)
+			}
 		}
+		e.requestScan(c, ts.typ, ids...)
 	}
 }
 

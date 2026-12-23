@@ -11,8 +11,8 @@ import (
 )
 
 // Ports are the seams through which the engine meets the host: where the objects come from, what the person set, the
-// time, who hears of a finding and what may be kept of the evidence. Every port takes a context. The engine passes the
-// context it was given, and for background work the one it was created with, so an adapter can read from it who the
+// time, who hears of a finding, what may be kept of the evidence and what a check reads through a binding. Every call of
+// a port that does work takes a context. The engine passes the context it was given, and for background work the one it was created with, so an adapter can read from it who the
 // work runs as. The engine never names that type.
 type Ports struct {
 	// Inputs gives the objects of the connections the engine watches.
@@ -25,6 +25,28 @@ type Ports struct {
 	Sink FindingSink
 	// Redactor answers for what of an evidence value may be kept.
 	Redactor Redactor
+	// Bindings answers what a check reads through a binding (bind). It may be nil: the engine then refuses every check
+	// that declares one.
+	Bindings Bindings
+}
+
+// Bindings is the host's answer to what a check reads of a subject through a binding (bind). Engine.Reads says what the
+// running checks ask for, so that an adapter can have it ready, and Engine.Rejudge judges them again when an answer
+// changed: the engine does not ask on its own.
+type Bindings interface {
+	// Kinds are the kinds of binding it answers. They are the same for its whole life: the engine asks once, and refuses
+	// to load a check that declares another kind.
+	Kinds() []check.Kind
+	// Binding answers one binding of one subject from what the adapter already holds. The engine holds the locks of the
+	// evaluation while it asks, so it calls no plugin and no store of the host and waits for nothing. The subject is lent
+	// for the call, as everywhere. A binding that cannot be answered is a value with a Reason, and the evaluation is then
+	// unknown; an error is the reason unavailable. The value is not changed afterwards until the evaluation returns. The
+	// turns of several workers ask at the same time.
+	Binding(ctx context.Context, subject *Subject, request eval.BindingRequest) (eval.BindingValue, error)
+	// Changed says that what Engine.Reads gives for a connection may have changed: a check started, stopped, changed or
+	// was quarantined or let go, a type was listed for the first time, or the connection was forgotten. It returns at
+	// once: it only notes it, because the engine may call it while it holds the lock of its settings.
+	Changed(connection string)
 }
 
 // Connection is a connection that the engine watches.
