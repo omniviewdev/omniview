@@ -432,9 +432,14 @@ func (s *Store) expire(sig Signal, cutoff time.Time, open map[string]bool) ([]se
 	return kept, total
 }
 
+// evict removes a segment and returns its bytes. The compressor may have
+// replaced it with its gzip'd form since it was listed: that goes then.
 func (s *Store) evict(seg segmentFile) int64 {
 	s.fsMu.Lock()
 	err := os.Remove(seg.path)
+	if !seg.gz && errors.Is(err, fs.ErrNotExist) {
+		err = os.Remove(seg.path + ".gz")
+	}
 	s.fsMu.Unlock()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		s.fail(err)

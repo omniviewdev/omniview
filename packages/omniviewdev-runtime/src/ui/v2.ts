@@ -58,7 +58,7 @@ export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResource
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
-export type { Binding, BindingProjection, CountsAnswer, CountsBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
+export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
 /** Returns an opaque handle only for the original record of a currently following native collection view. */
@@ -313,7 +313,7 @@ export { isCancelledError, parseAppError } from '../errors/parseAppError';
 
 // The types of the graph handle that a plugin's pages are given (`ContextV1.graph`: the typed reads of the graph of the plugin's own connections) and what its reads answer. The handle is the host's and every page has it; a plugin's tests of a view
 // make a stand-in with `createGraphDouble` (`@omniviewdev/runtime/ui/testing`).
-export type { GraphHostV1, GraphPageActionRunsRequest, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphResourceTarget, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
+export type { GraphByHandleV1, GraphHandleTargetV1, GraphHostV1, GraphPageActionRunsRequest, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphResourceTarget, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
 export type {
   GraphActionRun,
   GraphActionRunsRequest,

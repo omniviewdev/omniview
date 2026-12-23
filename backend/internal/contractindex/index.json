@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 30,
+      "revision": 31,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:172c87e82ef04d56a3511b446df052d256ee288d548ae5cddcfd03c247a0b2e1",
+      "digest": "sha256:62d4802682537cd3fd93c3fe5f7935a24b33197d5620a03a7398ed794bc57ea8",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -134,7 +134,7 @@
         },
         {
           "key": "export:BodyKinds",
-          "since": 30
+          "since": 31
         },
         {
           "key": "export:BranchCondition",
@@ -297,6 +297,10 @@
           "since": 7
         },
         {
+          "key": "export:GraphByHandleV1",
+          "since": 30
+        },
+        {
           "key": "export:GraphCatalogRequest",
           "since": 24
         },
@@ -383,6 +387,10 @@
         {
           "key": "export:GraphGroupBy",
           "since": 1
+        },
+        {
+          "key": "export:GraphHandleTargetV1",
+          "since": 30
         },
         {
           "key": "export:GraphHints",
@@ -617,6 +625,10 @@
           "since": 24
         },
         {
+          "key": "export:HandleBinding",
+          "since": 30
+        },
+        {
           "key": "export:HostEnumerateRequest",
           "since": 0
         },
@@ -846,11 +858,11 @@
         },
         {
           "key": "export:PlainBody",
-          "since": 30
+          "since": 31
         },
         {
           "key": "export:PlainValue",
-          "since": 30
+          "since": 31
         },
         {
           "key": "export:PluginData",
@@ -1350,11 +1362,11 @@
         },
         {
           "key": "export:exactAt",
-          "since": 30
+          "since": 31
         },
         {
           "key": "export:exactBody",
-          "since": 30
+          "since": 31
         },
         {
           "key": "export:extensionRootOf",

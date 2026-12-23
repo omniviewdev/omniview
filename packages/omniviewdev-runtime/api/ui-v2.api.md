@@ -321,7 +321,7 @@ export interface AuxiliarySchemaTarget {
 export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 
 // @public
-export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding | CountsBinding;
+export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding;
 
 // Warning: (ae-forgotten-export) The symbol "GraphFeedRead" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "GraphFeed" needs to be exported by the entry point v2.d.ts
@@ -910,6 +910,11 @@ type GraphAttributeCount = {
 // @public
 export function graphAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean): readonly string[];
 
+// @public
+export type GraphByHandleV1<Request> = {
+    readonly [Member in keyof Request]: NonNullable<Request[Member]> extends GraphTarget ? Request[Member] | GraphHandleTargetV1 : Request[Member];
+};
+
 // @public (undocumented)
 type GraphCatalogEntry = {
     readonly name: string;
@@ -1224,6 +1229,11 @@ export type GraphGroupBy = {
 };
 
 // @public
+export type GraphHandleTargetV1 = {
+    readonly handle: string;
+};
+
+// @public
 export function graphHintAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>, hostFacts?: boolean): readonly string[];
 
 // @public
@@ -1368,19 +1378,19 @@ type GraphHistoryUsage = {
 
 // @public
 export type GraphHostV1 = {
-    readonly info: (request: GraphHistoryInfoRequest, options?: GraphReadOptionsV1) => Promise<GraphPageInfo>;
-    readonly neighbourhood: (request: GraphNeighbourhoodRequest, options?: GraphReadOptionsV1) => Promise<GraphNeighbourhood>;
-    readonly linked: (request: GraphLinkedRequest, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
-    readonly history: (request: GraphHistoryRequest, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;
-    readonly changes: (request: GraphPageChangesRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
+    readonly info: (request: GraphByHandleV1<GraphHistoryInfoRequest>, options?: GraphReadOptionsV1) => Promise<GraphPageInfo>;
+    readonly neighbourhood: (request: GraphByHandleV1<GraphNeighbourhoodRequest>, options?: GraphReadOptionsV1) => Promise<GraphNeighbourhood>;
+    readonly linked: (request: GraphByHandleV1<GraphLinkedRequest>, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
+    readonly history: (request: GraphByHandleV1<GraphHistoryRequest>, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;
+    readonly changes: (request: GraphByHandleV1<GraphPageChangesRequest>, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
     readonly find: (request: GraphFindRequest, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
-    readonly path: (request: GraphPathRequest, options?: GraphReadOptionsV1) => Promise<GraphPath>;
-    readonly diff: (request: GraphDiffRequest, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
-    readonly explain: (request: GraphExplainRequest, options?: GraphReadOptionsV1) => Promise<GraphExplanation>;
-    readonly dependents: (request: GraphDependentsRequest, options?: GraphReadOptionsV1) => Promise<GraphDependents>;
+    readonly path: (request: GraphByHandleV1<GraphPathRequest>, options?: GraphReadOptionsV1) => Promise<GraphPath>;
+    readonly diff: (request: GraphByHandleV1<GraphDiffRequest>, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
+    readonly explain: (request: GraphByHandleV1<GraphExplainRequest>, options?: GraphReadOptionsV1) => Promise<GraphExplanation>;
+    readonly dependents: (request: GraphByHandleV1<GraphDependentsRequest>, options?: GraphReadOptionsV1) => Promise<GraphDependents>;
     readonly coverage: (request: GraphCoverageRequest, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
-    readonly catalog: (request: GraphCatalogRequest, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
-    readonly actionRuns: (request: GraphPageActionRunsRequest, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
+    readonly catalog: (request: GraphByHandleV1<GraphCatalogRequest>, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
+    readonly actionRuns: (request: GraphByHandleV1<GraphPageActionRunsRequest>, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
     readonly show: (request: GraphShowRequestV1) => GraphShowResultV1;
 };
 
@@ -1952,6 +1962,19 @@ type GraphWatchStateFlags = {
     readonly recording: boolean;
     readonly record: boolean;
 };
+
+// @public
+export interface HandleBinding {
+    // (undocumented)
+    readonly handle: string;
+    // (undocumented)
+    readonly plugin: string;
+    // (undocumented)
+    readonly representation?: string;
+    readonly require?: ObjectBinding['require'];
+    // (undocumented)
+    readonly source: 'object';
+}
 
 // @public (undocumented)
 export interface HostEnumerateRequest {

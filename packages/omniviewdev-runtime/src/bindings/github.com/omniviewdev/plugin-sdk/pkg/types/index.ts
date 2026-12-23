@@ -10,3 +10,7 @@ export {
     ConnectionStatus,
     ConnectionStatusCode
 } from "./models.js";
+
+export type {
+    FormerIDs
+} from "./models.js";

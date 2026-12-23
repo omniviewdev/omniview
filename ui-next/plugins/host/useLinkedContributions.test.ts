@@ -97,6 +97,35 @@ describe('the reads of what a subject is linked to', () => {
     expect(asked.map(([contributor, , request]) => [contributor, (request as { links: string }).links])).toEqual([['peer', 'all']]);
   });
 
+  it('keeps a row\'s handle over a re-read that names the same object', async () => {
+    let sealed = 0;
+    // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve({
+      asks: request.asks.map(({ id }) => ({
+        id, linked: 'yes', truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+        nodes: [{ resource: { pluginID: 'peer', route: { connection: 'north' }, reference: { address: { provider: 'peer', authority: 'a', type: 'groups', scope: [], id: 'web' } }, handle: `h${String(++sealed)}` }, depth: 1, state: 'live', unresolved: false }],
+        edges: [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }],
+      })),
+    } as unknown as PluginGraphClient.ContributionAnswer), { cancel: () => undefined });
+    const { authority, binding, visit } = await page(read);
+    const handles = () => {
+      const answer = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
+
+      return answer?.state === 'ready' ? [...answer.asks.values()].flatMap(ask => ask.rows.map(row => row.handle)) : [];
+    };
+
+    const before = handles();
+
+    expect(before).not.toHaveLength(0);
+
+    await act(async () => {
+      binding.say(neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]));
+    });
+    await act(async () => undefined);
+
+    expect(handles()).toEqual(before);
+  });
+
   it('reads again when the page watch says the neighbourhood changed, and not otherwise', async () => {
     const { asked, binding } = await page();
     asked.length = 0;
