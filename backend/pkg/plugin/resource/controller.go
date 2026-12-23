@@ -169,14 +169,17 @@ type Controller interface {
 
 // pluginState holds per-plugin runtime state.
 type pluginState struct {
-	provider                 ResourceProvider
-	backend                  plugintypes.PluginBackend
-	version                  int
-	cancel                   context.CancelFunc
-	ctx                      context.Context
-	generationID             string
-	features                 resource.FeatureSet
-	featuresReady            bool
+	provider      ResourceProvider
+	backend       plugintypes.PluginBackend
+	version       int
+	cancel        context.CancelFunc
+	ctx           context.Context
+	generationID  string
+	features      resource.FeatureSet
+	featuresReady bool
+	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
+	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by profilesMu.
+	laid                     *resource.ConnectionOverlay
 	sourceEpoch              map[string]uint64
 	sourceChanging           map[string]bool
 	sourceAuthorityRetiring  map[string]uint64

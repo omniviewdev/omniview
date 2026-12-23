@@ -126,7 +126,7 @@ func (c *controller) watchedNative(ctx context.Context, pluginID string) []types
 	if !stated || !overlaid {
 		return c.profileNative[pluginID]
 	}
-	source, err := c.connectionProfileSource(ctx, pluginID)
+	source, _, err := c.connectionProfileSource(ctx, pluginID)
 	if err != nil {
 		return nil
 	}
