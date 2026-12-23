@@ -111,6 +111,7 @@ undecided: S0 records the proposal and builds nothing on it.
 | 102 | Does the datasource of a binding narrow what its provider is told? | Decided Dec 24 (S4) | No. It is recorded, checked against the provider's list, and said in the question as no limit: a query carries no datasource yet. |
 | 103 | Which connections' resources does a binding reach? | Decided Dec 24 (S4) | Those of a connection whose own plugin serves signals, as the hub reaches that provider first. A binding of any other is refused unasked. Kubernetes becomes a provider in S5, and routing across plugins is a change of its own. |
 | 104 | When does a saved preference take effect? | Decided Dec 24 (S4) | At the next read or watch, which takes one snapshot of the preferences. It ends nothing that runs. This replaces design 8's sentence that every change retires the connection, which holds for bindings and erasures. |
+| 105 | What does a window do with a payload whose `dropped` is not empty? | Decided Dec 25 (S4) | The host drops rows of a window that does not keep up and says how many; it sends them no second time. S6's view reads the page again. |
 
 ## The listeners of the per-line plugin log event
 

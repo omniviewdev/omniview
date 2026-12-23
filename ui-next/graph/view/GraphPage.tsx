@@ -7,7 +7,7 @@ import { usePageMemory } from '../../plugins/host/pageMemory';
 import { followLiveStatus, type LiveStatusStore } from '../../shell/settings/model/liveStatus';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { useDrawnPage, usePageLocation } from '../../shell/tabs/drawn';
-import { createGraphModel, type GraphModel, type GraphSnapshot } from '../core/model';
+import { createGraphModel, type GraphModel, type GraphModelDeps, type GraphSnapshot } from '../core/model';
 import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
 import { createWindowMemory, type WindowMemory } from '../core/windowMemory';
@@ -30,6 +30,8 @@ import { VersionPane } from './VersionPane';
 /** What the page needs of the window besides the tab: the reads of the history, the names of the kinds, the graph settings and the clocks. The real ones are `body.ts`. */
 export type GraphPageDeps = {
   readonly history: HistoryPort;
+  /** The authority that is current for a kind, for the bindings of a resource (`GraphModelDeps.authority`). */
+  readonly authority?: GraphModelDeps['authority'];
   /** Defaults to the same window store that draws resource glyphs. */
   readonly graphVisuals?: VisualReader;
   readonly kinds: KindsPort;
@@ -91,6 +93,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
     createGraphModel(
       {
         history: deps.history,
+        ...(deps.authority === undefined ? {} : { authority: deps.authority }),
         graphVisuals: deps.graphVisuals ?? visualSource,
         kinds: deps.kinds,
         connections: connections?.store,
@@ -133,8 +136,12 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   useRecordingActivity(state.request.plugin, state.request.connection, 'recording' in state.access ? state.access.recording : undefined);
 
   // What keeps the page current: the model says which reads of the host's graph arm it follows (nothing while it is not attached), the host holds one watch for each in the window and tells only what is new, and what each says is handed back to the model. The page reads nothing by
-  // the clock, and a page that is let go of lets go of both.
-  const { info, feed } = state.follows;
+  // the clock, and a page that is let go of lets go of them all.
+  const { info, feed, graph, details } = state.follows;
+  const { data: graphData, state: graphState, refresh: graphRefresh } = useGraphBinding(graph);
+  useEffect(() => {
+    model.hearGraph(graph, { data: graphData, state: graphState, refresh: graphRefresh });
+  }, [model, graph, graphData, graphState, graphRefresh]);
   const { data: infoData, state: infoState } = useGraphBinding(info);
   const { data: feedData, state: feedState } = useGraphBinding(feed);
   useEffect(() => {
@@ -153,6 +160,12 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   const history = state.request.view === 'history';
   const chosen = history ? state.ui.historyDetails : state.ui.details;
   const open = offered && (chosen === undefined ? history || !narrow : chosen === 'open');
+  // The history of the resource the inspector is on is followed only while the inspector is drawn.
+  const inspected = open ? details : undefined;
+  const { data: detailsData, state: detailsState } = useGraphBinding(inspected);
+  useEffect(() => {
+    model.hearDetails(inspected, { data: detailsData, state: detailsState });
+  }, [model, inspected, detailsData, detailsState]);
   const opening = useRef(false);
   const focusToggle = useCallback(() => {
     page.current?.querySelector<HTMLElement>('[data-graph-details-toggle]')?.focus();

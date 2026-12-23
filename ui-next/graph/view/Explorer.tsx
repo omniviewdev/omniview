@@ -227,7 +227,7 @@ function Finder({ model, state, say }: FinderProps) {
           <Select label={FINDER.kind} data-page-entry={finder.type === undefined ? '' : undefined} value={finder.type ?? ''} options={finder.types.map((type) => ({ value: type.id, label: type.label }))} placeholder={FINDER.kindPlaceholder} width="fill" onValueChange={model.setFinderType} />
           {finder.type === undefined ? null : (
             <>
-              <div className={styles.field}>
+              <div className={styles.field} onFocus={model.openFinder}>
                 <SearchField label={FINDER.name} value={finder.text} onValueChange={model.setFinderText} data-page-entry="" />
               </div>
               <Results model={model} state={state} say={say} />

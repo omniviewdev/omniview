@@ -1322,7 +1322,13 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	if !ok {
 		return nil, errAuthority
 	}
+	action := attempt.unresolved
 	attempt.unresolved = false
+	if action && !tool.ReadOnly {
+		if refusal := r.refusedHidden(attempt.written); refusal != nil {
+			return refusal, nil
+		}
+	}
 	// Both recording and dispatch use the catalog observed before exact consent.
 	ctx = resource.WithObservation(ctx, tool.Resource.Observation)
 	// A plugin that says its credential cannot do the action is asked before the person is, and before any record of the

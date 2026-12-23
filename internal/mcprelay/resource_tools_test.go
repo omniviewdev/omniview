@@ -36,6 +36,8 @@ type generatedNativeSource struct {
 	scopeCalls                int
 	integerInputs             bool
 	actions                   bool
+	writes                    bool
+	history                   *resourcev2.HistoryPolicy
 	actionDescriptors         []sdkaction.Descriptor
 	actionDiscoveryError      error
 	actionCalls               int
@@ -66,6 +68,7 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	if source.displayName != "" {
 		descriptor.DisplayName = source.displayName
 	}
+	descriptor.History = source.history
 	if request.Route.Connection == "route-a" {
 		descriptor.NativeQueries = []resourcev2.NativeQueryDescriptor{{Language: "fixture.filter.v1", InputSchema: sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"selector": {Type: sdkaction.SchemaString}}, Required: []string{"selector"}}}}
 	}
@@ -88,6 +91,9 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	}
 	if source.facts != nil {
 		descriptor.Facts = []resourcev2.FactField{{Name: "tier", Kind: resourcev2.FactKindString}}
+	}
+	if source.writes {
+		descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationCreate, Scope: resourcev2.QueryScope{}}, resourcev2.Capability{Operation: resourcev2.OperationMutationUpdate, Scope: resourcev2.QueryScope{}})
 	}
 	if source.actions {
 		descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationAction, Scope: resourcev2.QueryScope{}})

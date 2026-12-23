@@ -262,7 +262,7 @@ func (state catalogBindingState) objectCounts() objectCounts {
 type objectRead struct{ selectsID, sensitive bool }
 
 func objectReadOf(descriptor resourcev2.ResourceType) objectRead {
-	return objectRead{selectsID: selectsID(descriptor), sensitive: descriptor.History != nil && descriptor.History.Sensitive}
+	return objectRead{selectsID: selectsID(descriptor), sensitive: SensitiveType(&descriptor)}
 }
 
 // plainPoint says that an object of the type is read by a point read, of values that are not sensitive (viewdata.RequirePointNotSensitive).

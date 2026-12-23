@@ -37,7 +37,7 @@ func (s *fakeSource) failTypes(code string) {
 func TestADeniedCatalogLeavesNothingOfItsConnection(t *testing.T) {
 	for code, keeps := range map[string]bool{
 		"FORBIDDEN": false, "UNAUTHORIZED": false, "PERMISSION_DENIED": false, "UNAVAILABLE": true, "TIMEOUT": true,
-		"PROVIDER_ERROR": true,
+		"PROVIDER_ERROR": true, "NOT_FOUND": true,
 	} {
 		t.Run(code, func(t *testing.T) {
 			source := widgetsAndScopes()

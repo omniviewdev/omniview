@@ -61,7 +61,7 @@ func (v *hintVerdict) decidedOf(connection resourcecatalog.ConnectionKey, catalo
 	}
 	read, ok := defaultRepresentation(&v.descriptor)
 	now, still := defaultRepresentation(descriptor)
-	return ok && still && read == now && sensitiveHistory(&v.descriptor) == sensitiveHistory(descriptor) &&
+	return ok && still && read == now && SensitiveType(&v.descriptor) == SensitiveType(descriptor) &&
 		reflect.DeepEqual(v.descriptor.Presentation, descriptor.Presentation) && resourcecatalog.SameTargetContract(v.descriptor, *descriptor)
 }
 
@@ -245,7 +245,7 @@ func (c *controller) hasHints(pluginID, connection, typ string) bool {
 		return false
 	}
 	i := typeIndex(&record.catalog, typ)
-	return i >= 0 && namesValues(record.catalog.Types[i].Presentation) && !sensitiveHistory(&record.catalog.Types[i])
+	return i >= 0 && namesValues(record.catalog.Types[i].Presentation) && !SensitiveType(&record.catalog.Types[i])
 }
 
 // readHintSchema reads, beside the open of a list, the schema that the hints of its type are judged by: nothing waits
@@ -340,7 +340,7 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 	ctx := context.Background()
 	schema := published.Result.Schema
 	if descriptor.Presentation != nil {
-		verdict.admitted, verdict.dropped = admitPresentation(ctx, descriptor.Presentation, schema, sensitiveHistory(descriptor))
+		verdict.admitted, verdict.dropped = admitPresentation(ctx, descriptor.Presentation, schema, SensitiveType(descriptor))
 	}
 	if schema != nil {
 		verdict.writeOnly = schema.WriteOnly(ctx)

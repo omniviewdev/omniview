@@ -33,7 +33,7 @@ func TestIndexReadsLeaveAPendingObservationCurrent(t *testing.T) {
 
 	host := invocation.HostContext(t.Context())
 	for _, typ := range fixture.catalog.Resource.Types {
-		_, err = hub.IndexActions(host, pipelineGuardPlugin, request.Route, typ.Type, fixture.catalog.Resource)
+		_, _, err = hub.IndexActions(host, pipelineGuardPlugin, request.Route, typ.Type, fixture.catalog.Resource)
 		require.NoError(t, err)
 	}
 
@@ -77,7 +77,7 @@ func TestAnIndexReadWritesNothingInTheRegistry(t *testing.T) {
 	host := invocation.HostContext(t.Context())
 
 	for _, typ := range []string{held, other} {
-		list, readErr := hub.IndexActions(host, pipelineGuardPlugin, route, typ, fixture.catalog.Resource)
+		list, _, readErr := hub.IndexActions(host, pipelineGuardPlugin, route, typ, fixture.catalog.Resource)
 		require.NoError(t, readErr)
 		require.Len(t, list, 1)
 		require.Equal(t, before, stateOf(hub.registry))
@@ -86,7 +86,7 @@ func TestAnIndexReadWritesNothingInTheRegistry(t *testing.T) {
 	fixture.p.list = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 		return nil, resourcev2.NewError(actionResetRequired, "stale")
 	}
-	_, err = hub.IndexActions(host, pipelineGuardPlugin, route, held, fixture.catalog.Resource)
+	_, _, err = hub.IndexActions(host, pipelineGuardPlugin, route, held, fixture.catalog.Resource)
 	requirePipelineCode(t, err, actionResetRequired)
 	require.Equal(t, before, stateOf(hub.registry))
 }
@@ -105,7 +105,8 @@ func TestAnIndexReadChecksTheProvidersAnswer(t *testing.T) {
 		return answer(ctx, route, typ)
 	}
 	read := func() ([]sdkaction.Descriptor, error) {
-		return hub.IndexActions(host, pipelineGuardPlugin, route, typ, fixture.catalog.Resource)
+		list, _, err := hub.IndexActions(host, pipelineGuardPlugin, route, typ, fixture.catalog.Resource)
+		return list, err
 	}
 
 	list, err := read()
@@ -130,15 +131,59 @@ func TestAnIndexReadChecksTheProvidersAnswer(t *testing.T) {
 	requirePipelineCode(t, err, actionResetRequired)
 
 	calls := provider.calls.Load()
-	_, err = hub.IndexActions(host, pipelineGuardPlugin, route, "not-in-the-catalog", fixture.catalog.Resource)
+	_, _, err = hub.IndexActions(host, pipelineGuardPlugin, route, "not-in-the-catalog", fixture.catalog.Resource)
 	requirePipelineCode(t, err, "NOT_FOUND")
-	_, err = hub.IndexActions(host, pipelineGuardPlugin, route, "", fixture.catalog.Resource)
+	_, _, err = hub.IndexActions(host, pipelineGuardPlugin, route, "", fixture.catalog.Resource)
 	requirePipelineCode(t, err, "INVALID_REQUEST")
-	_, err = hub.IndexActions(host, pipelineGuardPlugin, resourcev2.AccessRoute{Connection: ""}, typ, fixture.catalog.Resource)
+	_, _, err = hub.IndexActions(host, pipelineGuardPlugin, resourcev2.AccessRoute{Connection: ""}, typ, fixture.catalog.Resource)
 	requirePipelineCode(t, err, "INVALID_REQUEST")
-	_, err = hub.IndexActions(WithBorrowedRoute(host), pipelineGuardPlugin, route, typ, fixture.catalog.Resource)
+	_, _, err = hub.IndexActions(WithBorrowedRoute(host), pipelineGuardPlugin, route, typ, fixture.catalog.Resource)
 	requirePipelineCode(t, err, "INVALID_REQUEST")
 	require.Equal(t, calls, provider.calls.Load(), "a refused request asks the provider nothing")
+}
+
+// The index read lists under the caller's catalog and reads none: one confirm holds many lists to it.
+func TestOneConfirmHoldsManyIndexReadsToTheirCatalog(t *testing.T) {
+	fixture := newRegistryFixture(t, 3, 1)
+	hub, _, window := newPipelineGuardHub(t, fixture, nil)
+	route := pipelineGuardRequest(fixture).Route
+	_, err := hub.GetActions(window, pipelineGuardPlugin, route, fixture.catalog.Resource.Types[0].Type)
+	require.NoError(t, err)
+	before, read := stateOf(hub.registry), fixture.p.catalogs.Load()
+	host := invocation.HostContext(t.Context())
+	var listed Stamp
+	confirm := func() error {
+		return hub.ConfirmIndex(host, pipelineGuardPlugin, route, fixture.catalog.Resource, listed)
+	}
+	list := func() {
+		for _, typ := range fixture.catalog.Resource.Types {
+			_, listed, err = hub.IndexActions(host, pipelineGuardPlugin, route, typ.Type, fixture.catalog.Resource)
+			require.NoError(t, err)
+		}
+	}
+	list()
+	require.Equal(t, read, fixture.p.catalogs.Load(), "a list reads no catalog")
+	require.NoError(t, confirm())
+	require.Equal(t, read+1, fixture.p.catalogs.Load())
+
+	// The catalog moved since the caller read it.
+	fixture.p.catalog.Revision = "another"
+	requirePipelineCode(t, confirm(), actionResetRequired)
+	fixture.p.catalog.Revision = fixture.catalog.Resource.Revision
+
+	// The route moved while the catalog was read.
+	fixture.p.onCatalog = func() { fixture.catalog.Stamp.Changes++ }
+	requirePipelineCode(t, confirm(), actionResetRequired)
+	fixture.p.onCatalog = nil
+
+	// The route moved after the listing and the catalog came back: the lists were not read under the route as it is.
+	list()
+	fixture.catalog.Stamp.Changes++
+	requirePipelineCode(t, confirm(), actionResetRequired)
+
+	require.Equal(t, before, stateOf(hub.registry), "a confirm writes nothing")
+	requirePipelineCode(t, hub.ConfirmIndex(host, pipelineGuardPlugin, resourcev2.AccessRoute{Connection: ""}, fixture.catalog.Resource, listed), "INVALID_REQUEST")
+	requirePipelineCode(t, hub.ConfirmIndex(WithBorrowedRoute(host), pipelineGuardPlugin, route, fixture.catalog.Resource, listed), "INVALID_REQUEST")
 }
 
 // A type is a plugin's or a cluster's text: the span of an index read does not carry it.
@@ -148,7 +193,7 @@ func TestAnIndexReadSpanCarriesNoResourceType(t *testing.T) {
 	recorder := captureActionSpans(t, hub)
 	typ := fixture.catalog.Resource.Types[0].Type
 
-	_, err := hub.IndexActions(invocation.HostContext(t.Context()), pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, typ, fixture.catalog.Resource)
+	_, _, err := hub.IndexActions(invocation.HostContext(t.Context()), pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, typ, fixture.catalog.Resource)
 	require.NoError(t, err)
 
 	spans := recorder.Ended()
@@ -177,10 +222,15 @@ func TestOnlyTheHostMayReadTheIndex(t *testing.T) {
 			if scope != nil {
 				ctx = scope.Context(ctx)
 			}
-			list, err := hub.IndexActions(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, fixture.catalog.Resource.Types[0].Type, fixture.catalog.Resource)
+			list, _, err := hub.IndexActions(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, fixture.catalog.Resource.Types[0].Type, fixture.catalog.Resource)
 			requirePipelineCode(t, err, "FORBIDDEN")
 			require.Empty(t, list)
 			require.Zero(t, provider.calls.Load())
+
+			var listed Stamp
+			err = hub.ConfirmIndex(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, fixture.catalog.Resource, listed)
+			requirePipelineCode(t, err, "FORBIDDEN")
+			require.Zero(t, fixture.p.catalogs.Load())
 		})
 	}
 }

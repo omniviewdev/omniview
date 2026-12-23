@@ -59,8 +59,8 @@ type QueueConfig struct {
 // fetchOver is the length past which a payload of a queue that holds them is not emitted.
 const fetchOver = 8 << 10
 
-// Held is the payload of the number, which the queue holds from when it emitted its notice until it is acknowledged or the queue is closed.
-func (q *Queue) Held(seq uint64) (string, bool) {
+// Held is the payload of the number, which the queue holds from when it emitted its notice until it is acknowledged or the queue is closed. Its bytes are not to be changed.
+func (q *Queue) Held(seq uint64) ([]byte, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	payload, held := q.held[seq]
@@ -205,7 +205,7 @@ type Queue struct {
 	inflight             []sent
 	inflightBytes        int
 	// held are the payloads of inflight that were not emitted, by number.
-	held map[uint64]string
+	held map[uint64][]byte
 	// writing is the payload that is being written, which takes a place but no number until it is: its seq is zero when there is none.
 	writing    sent
 	seq, acked uint64
@@ -754,7 +754,7 @@ func (q *Queue) next() (*item, uint64) {
 
 // commit gives the payload that was written its number, which it keeps until the window acknowledges it, and returns what is to be emitted of it, if anything is. A broken one
 // is one that left out rows that could not be written, and counted them: the session ends as failed, after what was taken.
-func (q *Queue) commit(payload string, broken bool) (string, bool) {
+func (q *Queue) commit(payload string, kept []byte, broken bool) (string, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	written := q.writing
@@ -764,11 +764,11 @@ func (q *Queue) commit(payload string, broken bool) (string, bool) {
 	}
 	length := len(payload)
 	written.bytes = length
-	if q.config.Fetch && length > fetchOver {
+	if kept != nil {
 		if q.held == nil {
-			q.held = make(map[uint64]string)
+			q.held = make(map[uint64][]byte)
 		}
-		q.held[written.seq] = payload
+		q.held[written.seq] = kept
 		payload = `{"seq":` + strconv.FormatUint(written.seq, decimal) + `,"type":"fetch","bytes":` + strconv.Itoa(length) + `}`
 	}
 	q.seq = written.seq
@@ -792,7 +792,12 @@ func (q *Queue) send() {
 			q.encoding()
 		}
 		payload, broken := q.encodePayload(seq, it)
-		if event, send := q.commit(payload, broken); send {
+		// What is to be held is made bytes once, here where the queue is not held.
+		var kept []byte
+		if q.config.Fetch && len(payload) > fetchOver {
+			kept = []byte(payload)
+		}
+		if event, send := q.commit(payload, kept, broken); send {
 			q.config.Emit(event)
 		}
 	}

@@ -32,6 +32,7 @@ function packed(projection?: unknown) {
     writeRoute: vi.fn(), memory: fakeMemory(projection === undefined ? undefined : { projection }), window: createWindowMemory(),
     clock: { now: () => 1_700_000_000_000, tick: () => 0 }, timers: fakeTimers().timers,
   }, paramsOf(REQUEST));
+  host.bindings.drive(model);
   return {
     host, model, styles,
     changed: (key: string) => {

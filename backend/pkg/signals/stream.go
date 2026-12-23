@@ -113,6 +113,8 @@ type Live struct {
 	busy, owesEnd bool
 	// unbind stops watching the context of the holder.
 	unbind func() bool
+	// untold is the place of the session's end among those that are told off a lock, and nil when it has none.
+	untold *untoldEnd
 }
 
 // Open opens a session of live logs or events for a caller of the host or of a window. The source is chosen as a read chooses it, and must serve the signal live. The caller
@@ -170,7 +172,7 @@ func (h *Hub) open(ctx context.Context, caller invocation.Principal, request Liv
 	l := &Live{
 		hub: h, caller: caller, origin: origin, source: source, sink: sink, cancel: cancel, wake: make(chan struct{}),
 		admission: newStreamAdmission(chosen.desc, request.Origin.PluginID, origin, source),
-		session:   nil, openErr: nil, answered: false, cause: "", overtaken: "", opened: false, busy: false, owesEnd: false, unbind: nil,
+		session:   nil, openErr: nil, answered: false, cause: "", overtaken: "", opened: false, busy: false, owesEnd: false, unbind: nil, untold: nil,
 	}
 	// Registered while the reader still is: a retirement since the source was chosen has aborted the reader, and one from here on finds the session.
 	if err = h.register(ctx, r, l); err != nil {
@@ -405,6 +407,10 @@ func (l *Live) finish() {
 	l.hub.mu.Lock()
 	owed, cause := l.owesEnd, l.cause
 	l.busy, l.owesEnd = false, false
+	if l.untold != nil {
+		l.untold.ready = true
+		l.hub.tellLocked()
+	}
 	l.hub.mu.Unlock()
 	if owed {
 		l.sink.End(cause)
@@ -590,4 +596,9 @@ func (l *Live) Close() {
 	defer l.hub.mu.Unlock()
 	l.hub.endLocked(l, EndClosed, byHolder)
 	l.owesEnd = false
+	// Its place among the ends told off a lock is kept and tells nothing.
+	if l.untold != nil {
+		l.untold.sink, l.untold.ready = nil, true
+		l.hub.tellLocked()
+	}
 }

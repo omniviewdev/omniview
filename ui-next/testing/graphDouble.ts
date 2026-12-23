@@ -24,7 +24,7 @@ import type {
   GraphWatchDelta,
 } from '@omniviewdev/runtime/models';
 import { freshAnswers, type FreshAnswers } from '../../packages/omniviewdev-runtime/src/viewdata/freshness';
-import { withdraws } from '../../packages/omniviewdev-runtime/src/viewdata/state';
+import { failedState, ownState, withdraws } from '../../packages/omniviewdev-runtime/src/viewdata/state';
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from '../graph/core/catalogStatements';
 import type { GraphModel } from '../graph/core/model';
 
@@ -186,6 +186,11 @@ export type BindingsDouble = {
   readonly signal: (flags?: { readonly data?: boolean; readonly recording?: boolean; readonly record?: boolean }) => void;
   /** How many Refreshes reached any binding. */
   readonly refreshed: () => number;
+  /**
+   * How many reads the host made for a `neighbourhood` binding: one when a binding is newly held, one for each nudge of one that is held (`more`, `reset`, `signal`) and one for a Refresh. Each is in `calls.neighbourhood`, and what it is resolved with is what
+   * the binding then says; an equal answer changes nothing. A read the page makes itself is in the same list and is not counted here.
+   */
+  readonly reads: () => number;
   /** Plays the page for a model that has no page: binds what the model says it follows, tells it what the bindings say, and lets go of both with the function it answers. */
   readonly drive: (model: GraphModel) => () => void;
 };
@@ -316,10 +321,21 @@ export function createGraphDouble(answers: GraphAnswers = {}): GraphDouble {
     statement: (request) => (request.text === JOINS_STATEMENT ? joins(request) : request.text === CARRIERS_STATEMENT ? carriers(request) : runs(request)),
     catalog: make(calls.catalog),
   };
-  return { reads, calls, said: () => said, bindings: bindingsDouble(), changes: followerDouble() };
+  return { reads, calls, said: () => said, bindings: bindingsDouble(make(calls.neighbourhood, answers.neighbourhood)), changes: followerDouble() };
 }
 
-function bindingsDouble(): BindingsDouble {
+/** What a binding says when the host's read of it failed: the phase the host gives the class of the refusal. */
+const refusedState = (error: unknown): DataState => {
+  const { code, type, detail, requestId } = (typeof error === 'object' && error !== null ? error : {}) as { readonly code?: string; readonly type?: string; readonly detail?: string; readonly requestId?: string };
+  const named = code ?? type?.split(/[:/]/u).at(-1)?.toUpperCase().replaceAll('-', '_') ?? 'INTERNAL';
+  const { phase } = failedState(named, LIVE_STATE);
+  // The host's own sentence and the trace of the attempt, as its state carries them.
+  const said = detail === undefined ? undefined : { code: named, message: detail, ...(requestId === undefined ? {} : { traceId: requestId }) };
+  return ownState(named === 'NOT_FOUND' ? 'not-found' : phase, LIVE_STATE, said ?? failedState(named, LIVE_STATE).error);
+};
+
+function bindingsDouble(read: (request: GraphNeighbourhoodRequest) => Cancellable<GraphNeighbourhood>): BindingsDouble {
+  let hostReads = 0;
   const byRead = new Map<GraphRead, GraphReply>();
   byRead.set('info', ['info', UNSAID_INFO]);
   byRead.set('changes', ['changes', EMPTY_FEED]);
@@ -336,11 +352,71 @@ function bindingsDouble(): BindingsDouble {
   let refreshes = 0;
   let recordings = 0;
   let heard = 0;
-  const refresh = async (): Promise<void> => {
-    refreshes += 1;
+  const keyOf = (binding: GraphBinding): string => JSON.stringify(binding);
+  // The host's reads of the neighbourhood bindings that are held: the latest of each, which a release ends.
+  const reading = new Map<string, Cancellable<GraphNeighbourhood>>();
+  // The bindings whose views the host denied. The runtime closes such a view: nothing more is read for it or said to it, and only a binding that is let go of and made again is told anything.
+  const ended = new Set<string>();
+  const hostRead = (key: string): void => {
+    const binding = holds.get(key)?.binding;
+    if (binding?.read !== 'neighbourhood' || ended.has(key)) {
+      return;
+    }
+
+    hostReads += 1;
+    reading.get(key)?.cancel();
+    const call = read(binding.request);
+    reading.set(key, call);
+    const current = (): boolean => reading.get(key) === call;
+    void Promise.resolve(call).then(
+      (answer) => {
+        if (current()) {
+          answered(key, answer);
+        }
+      },
+      (error: unknown) => {
+        if (current()) {
+          status('neighbourhood', refusedState(error), (other) => keyOf(other) === key);
+        }
+      },
+    );
   };
 
-  const keyOf = (binding: GraphBinding): string => JSON.stringify(binding);
+  // What the host read for one binding: an answer and a state equal to the ones it holds are told to nobody.
+  const answered = (key: string, answer: GraphNeighbourhood): void => {
+    bare.delete('neighbourhood');
+    const held = heldOf(byBinding.get(key));
+    const next = settle(held, answer, LIVE_STATE);
+    // The host compares answers without the instant they are complete up to.
+    const unsettled = (data: unknown) => ({ ...(data as GraphNeighbourhood), settled: '' });
+    const before = held?.data === undefined ? undefined : unsettled(held.data);
+    if (held !== undefined && before !== undefined && next.state === held.state && replaceEqualDeep(before, unsettled(answer)) === before) {
+      return;
+    }
+
+    const reply = storedAs('neighbourhood', next);
+    told.add(reply);
+    byBinding.set(key, reply);
+    counts.get(key)?.applied({ accepted: true, changed: next.data !== held?.data, phase: next.state.phase });
+    tell();
+  };
+
+  // A host that keeps no page current watches nothing, and reads once when it follows again.
+  const nudge = (): void => {
+    if (!current) {
+      return;
+    }
+
+    for (const key of holds.keys()) {
+      hostRead(key);
+    }
+  };
+
+  const refresh = async (): Promise<void> => {
+    refreshes += 1;
+    nudge();
+  };
+
   // What a binding reports as its `generation` is counted for each binding, by the runtime's own rule (`freshAnswers`), from what the test says: an answer counts, a status alone does not.
   const told = new WeakSet<GraphReply>();
   const counts = new Map<string, FreshAnswers>();
@@ -423,10 +499,20 @@ function bindingsDouble(): BindingsDouble {
     const entry = holds.get(key) ?? { binding, count: 0 };
     entry.count += 1;
     holds.set(key, entry);
+    if (entry.count === 1) {
+      hostRead(key);
+    }
+
     return () => {
       entry.count -= 1;
       if (entry.count === 0) {
         holds.delete(key);
+        reading.get(key)?.cancel();
+        reading.delete(key);
+        // A view that is opened again is told anew: what the host read for the last one is not held for it.
+        if (ended.delete(key) || binding.read === 'neighbourhood') {
+          byBinding.delete(key);
+        }
       }
     };
   };
@@ -461,7 +547,7 @@ function bindingsDouble(): BindingsDouble {
       // What a binding says of its own (a status that was said of it) gives way to what is said of the read, and a binding is told only if that is another thing than it said.
       const said = heldOf(byRead.get(read));
       for (const [key, binding] of first) {
-        const own = binding.read === read ? heldOf(byBinding.get(key)) : undefined;
+        const own = binding.read === read && !ended.has(key) ? heldOf(byBinding.get(key)) : undefined;
         if (own !== undefined && !(said !== undefined && replaceEqualDeep(own.data, said.data) === own.data && replaceEqualDeep(own.state, said.state) === own.state)) {
           byBinding.delete(key);
           moved = true;
@@ -506,8 +592,15 @@ function bindingsDouble(): BindingsDouble {
     };
 
     for (const [key, binding] of boundTo(read, matches)) {
+      if (ended.has(key)) {
+        continue;
+      }
+
       byBinding.set(key, keep(replyOf(key, binding)));
       counts.get(key)?.applied({ accepted: false, changed: false, phase: state.phase });
+      if (state.phase === 'denied' && (binding.read === 'neighbourhood' || binding.read === 'history') && holds.has(key)) {
+        ended.add(key);
+      }
     }
 
     const prior = byRead.get(read);
@@ -528,6 +621,13 @@ function bindingsDouble(): BindingsDouble {
     // The host reads the feed again: its bindings are loading until the first page comes, and the page that comes is a new delivery even when it says the same.
     setStatus('changes', LOADING_STATE);
     announce(['changes', { first: page ?? { ...data.first }, deltas: [] }, state], false);
+    nudge();
+  };
+
+  const status: BindingsDouble['status'] = (read_, state, matches) => {
+    if (setStatus(read_, state, matches)) {
+      tell();
+    }
   };
 
   return {
@@ -568,21 +668,23 @@ function bindingsDouble(): BindingsDouble {
 
       tell();
     },
-    status: (read, state, matches) => {
-      if (setStatus(read, state, matches)) {
-        tell();
-      }
-    },
+    status,
     feed: (page, deltas = [], state = LIVE_STATE) => {
       say('changes', { first: page, deltas }, state);
     },
     more: (...deltas) => {
       const { data, state } = feedOf();
       say('changes', { first: data.first, deltas: [...data.deltas, ...deltas] }, state);
+      nudge();
     },
     reset,
     live: (live) => {
+      const again = live && !current;
       current = live;
+      if (again) {
+        nudge();
+      }
+
       tell();
     },
     signal: (flags = { data: true }) => {
@@ -597,9 +699,12 @@ function bindingsDouble(): BindingsDouble {
 
       if (flags.data === true) {
         reset();
+      } else if (flags.recording === true) {
+        nudge();
       }
     },
     refreshed: () => refreshes,
+    reads: () => hostReads,
     drive: (model) => {
       const releases = new Map<string, () => void>();
       // `useGraphBinding` says that a binding that is bound is loading before it says anything else: once for each key that is newly bound.
@@ -625,8 +730,8 @@ function bindingsDouble(): BindingsDouble {
         busy = true;
         do {
           again = false;
-          const { info, feed } = model.getSnapshot().follows;
-          const wanted = new Map<string, GraphBinding>([info, feed].flatMap((binding) => (binding === undefined ? [] : [[keyOf(binding), binding] as const])));
+          const { info, feed, graph, details } = model.getSnapshot().follows;
+          const wanted = new Map<string, GraphBinding>([info, feed, graph, details].flatMap((binding) => (binding === undefined ? [] : [[keyOf(binding), binding] as const])));
           for (const [key, release] of [...releases]) {
             if (!wanted.has(key)) {
               release();
@@ -648,6 +753,12 @@ function bindingsDouble(): BindingsDouble {
 
           if (feed !== undefined) {
             model.hearFeed(feed, heardOf(feed));
+          }
+
+          model.hearGraph(graph, graph === undefined ? { data: undefined, state: IDLE_STATE } : { ...heardOf(graph), refresh });
+
+          if (details !== undefined) {
+            model.hearDetails(details, heardOf(details));
           }
         } while (again);
 

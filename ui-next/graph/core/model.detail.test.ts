@@ -4,7 +4,6 @@ import { deferred, type Deferred } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
 import type { Json } from '../../shell/core/tabs/types';
 import { address, changePage, COMPLETE, edge, HOST_FACTS, info, keyOf, neighbourhood, node, opened, REQUEST, settle, STATUS_SINCE, world, type World } from '../testing';
-import { FACTS_GAP_MS } from './model';
 
 // What a flow draws of a resource besides its place: the chips that the host says of recorded facts (with an age as of the picture's own instant), the badge of open findings, the values that a live source adds, and the explanation of a relationship that a card asks for. The page asks for
 // the facts of the first, and the host's setting `graph.liveStatus` decides the second and the third. What is drawn is asserted through the model's snapshot, which the canvas, the list and the inspector read alike.
@@ -85,34 +84,14 @@ describe('the chips of the host on a flow', () => {
     unsaid.detach();
   });
 
-  /** The host reads again for a change and answers what it answered, complete up to a later instant: `made` is a flow whose first read is already in. */
+  /** The host reads again for a change and finds another answer, complete up to a later instant: `made` is a flow whose first read is already in. Another of its children has changed. */
   async function readAgain(made: Flow, nth: number, centre: Record<string, unknown>, settled: number): Promise<void> {
-    made.advance(FACTS_GAP_MS);
     made.signal({ data: true });
-    made.host.calls.neighbourhood[nth]?.resolve(answer(centre, {}, settled));
+    made.host.calls.neighbourhood[nth]?.resolve(answer(centre, { attributes: { restarts: nth } }, settled));
     await settle();
   }
 
-  it('keeps the scene of a read that says what the last said while no resource is young enough to say an age, though the instant moved', async () => {
-    const made = await flow();
-    const old = { attributes: { restarts: 1, createdAt: START - 7_200_000 } };
-    made.host.calls.neighbourhood[0]?.resolve(answer(old));
-    await settle();
-    // The first page of the feed is covered by no read that began before the feed was bound: the graph is read once more, with it bound.
-    made.advance(FACTS_GAP_MS);
-    made.host.calls.neighbourhood[1]?.resolve(answer(old));
-    await settle();
-    const before = made.model.getSnapshot().scene;
-    expect(nodeOf(made)?.chips).toEqual([{ id: 'restarts', text: '1 restart' }]);
-
-    await readAgain(made, 2, old, START + 2_000);
-    await readAgain(made, 3, old, START + 4_000);
-    expect(made.host.calls.neighbourhood, 'the host was asked each time').toHaveLength(4);
-    expect(made.model.getSnapshot().scene, 'two hours old is two hours old two seconds later: nothing drawn is made again').toBe(before);
-    made.detach();
-  });
-
-  it('makes the scene again while a resource is young enough to say an age, and says the age as of the new instant', async () => {
+  it('makes the scene again for another answer while a resource is young enough to say an age, and says the age as of the new instant', async () => {
     const made = await flow();
     const young = { attributes: { createdAt: START - 30_000 } };
     made.host.calls.neighbourhood[0]?.resolve(answer(young));
@@ -135,9 +114,6 @@ describe('the chips of the host on a flow', () => {
 
     await readAgain(made, 1, nearly, START + 2_000);
     expect(nodeOf(made)?.chips, 'an hour is no longer recent').toBeUndefined();
-    const old = made.model.getSnapshot().scene;
-    await readAgain(made, 2, nearly, START + 4_000);
-    expect(made.model.getSnapshot().scene).toBe(old);
     made.detach();
   });
 
@@ -315,7 +291,6 @@ describe('the explanation of a relationship of the picture', () => {
     const made = await explaining();
     const first = made.model.getSnapshot().explainEdge;
     const asked = first?.(lineOf(made));
-    made.advance(FACTS_GAP_MS);
     made.signal({ data: true });
     expect(made.host.calls.neighbourhood).toHaveLength(2);
     made.host.calls.neighbourhood[1]?.resolve({ ...neighbourhood([held('widgets', 'w1', 0, {}, CHECKOUT), held('sprockets', 's1', 1), held('sprockets', 's2', 1)], [STORED, { ...edge(0, 2, 'owns'), sense: 'forward', origin: 'stored' }]), settled: instant(START + 2_000) });

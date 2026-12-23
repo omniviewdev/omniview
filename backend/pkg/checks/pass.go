@@ -58,8 +58,9 @@ type pass struct {
 	ts   *typeState
 	cl   class
 	mode mode
-	// scan holds the checks of a scan.
+	// scan holds the checks of a scan, and join the ones of them that are in it only because they joined the type.
 	scan []*checkRun
+	join map[*checkRun]bool
 	// budgeted says the pass has a budget of cost units for each check: allow is it. A pass that follows events has
 	// none, because a change is held to the limit of an evaluation alone.
 	budgeted bool
@@ -258,6 +259,10 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 	for i, run := range runs {
 		// A check that the facts of the type refuse judges none of its objects: the coverage says so once.
 		if run.retired.Load() || !n.judges(run, seen) || len(w.programs[i].refused) > 0 {
+			continue
+		}
+		// A check that joined has judged what an event or a list brought to it since it did.
+		if p.join[run] && run.since.Load() <= seen {
 			continue
 		}
 		a := accts[i]

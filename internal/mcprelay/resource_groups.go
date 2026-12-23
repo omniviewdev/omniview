@@ -99,12 +99,16 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 				actions.SchemaKeyRequired:   required,
 			})
 		}
+		description := "Call " + ident.MCPName(pluginID, "resource_discover") + " with operation catalog to discover live types, operations and argument schemas. " +
+			"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority."
+		if group == "write" {
+			description += " " + replacesWhole
+		}
 		out = append(out, ToolInfo{
 			MCPName: ident.MCPName(pluginID, "resource_"+group), PluginID: pluginID, PluginName: pluginName, Name: "resource_" + group,
-			Title: titleName(pluginID, pluginName) + " resource " + group,
-			Description: "Call " + ident.MCPName(pluginID, "resource_discover") + " with operation catalog to discover live types, operations and argument schemas. " +
-				"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority.",
-			Scope: ScopeConnection, ReadOnly: readOnly, Destructive: !readOnly,
+			Title:       titleName(pluginID, pluginName) + " resource " + group,
+			Description: description,
+			Scope:       ScopeConnection, ReadOnly: readOnly, Destructive: !readOnly,
 			Idempotent: readOnly, OpenWorld: true, Status: StatusOK, Group: group,
 			InputSchema: map[string]any{
 				actions.SchemaKeyType:                 actions.SchemaTypeObject,

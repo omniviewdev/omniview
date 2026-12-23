@@ -27,8 +27,13 @@ type Source interface {
 	// fill asks ([Builder.HoldResources]), and only for a connection that is connected: neither read may start one.
 	ResourceTypes(ctx context.Context, pluginID, connectionID string) (ResourceTypes, error)
 	// TypeActions are the actions of one resource type of a connection, under the catalog that ResourceTypes read. The
-	// read writes nothing that a caller's run depends on.
-	TypeActions(ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error)
+	// read writes nothing that a caller's run depends on. listed is what the list was read under: comparable, and equal for
+	// two reads of a route that did not move between them.
+	TypeActions(
+		ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog,
+	) (list []sdkaction.Descriptor, listed any, err error)
+	// ConfirmTypes says that the lists TypeActions answered under catalog and listed, since catalog was read, are of it.
+	ConfirmTypes(ctx context.Context, pluginID, connectionID string, catalog resourcev2.Catalog, listed any) error
 }
 
 // ResourceTypes is what the host reads of the resource types of one connection.
@@ -49,6 +54,9 @@ type Inventory struct {
 	Lent []Loan
 	// Complete says that both Configured and Connected were read.
 	Complete bool
+	// Unanswered are the plugins that have configured connections and whose connections' states were not answered, in
+	// order. What is read of them is not all there is.
+	Unanswered []string
 	// Transient says that Connected is missing because of a failure that may pass: the builder then keeps the last
 	// readiness, once, for the connections that Configured still lists.
 	Transient bool

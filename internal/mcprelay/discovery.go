@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -110,6 +111,8 @@ func (r *Relay) readConnections(ctx context.Context, inventory *toolcatalog.Inve
 	states, err := r.connectionStates(ctx, "")
 	if err == nil {
 		inventory.Connected = connectedIDs(states)
+		// A plugin whose states could not be read is left out with no error: it is named, and the rest stays complete.
+		inventory.Unanswered = unanswered(inventory.Configured, states)
 		inventory.Complete = true
 		return
 	}
@@ -120,6 +123,18 @@ func (r *Relay) readConnections(ctx context.Context, inventory *toolcatalog.Inve
 	case codeTimeout, codeUnavailable, "CONNECTION_ERROR", "PROVIDER_ERROR":
 		inventory.Transient = true
 	}
+}
+
+// unanswered are the plugins of configured that states says nothing of, in order.
+func unanswered(configured map[string][]string, states map[string][]resource.ConnectionState) []string {
+	var silent []string
+	for pluginID := range configured {
+		if _, answered := states[pluginID]; !answered {
+			silent = append(silent, pluginID)
+		}
+	}
+	slices.Sort(silent)
+	return silent
 }
 
 // configuredIDs is the ids of the connections that each plugin lists.

@@ -203,6 +203,172 @@ func TestALiveSessionPassesFramesAndReportsInOrder(t *testing.T) {
 	})
 }
 
+// heldSink is a sink whose end does not return until it is let go.
+type heldSink struct {
+	*recorder
+	free chan struct{}
+}
+
+func (s heldSink) End(cause hub.EndCause) {
+	<-s.free
+	s.recorder.End(cause)
+}
+
+func TestCloseWaitsForASinkThatIsToldOffTheCallersLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive(t)
+		sink := heldSink{recorder: &recorder{}, free: make(chan struct{})}
+		_, err := l.hub.Open(t.Context(), window(), liveLogs(connection), sink)
+		require.NoError(t, err)
+
+		l.hub.RetireOffLock(hubtest.Alpha, connection)
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			l.hub.Close()
+		}()
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Error("the hub closed while a sink was still to be told")
+		default:
+		}
+		close(sink.free)
+		<-closed
+		require.Equal(t, []hub.EndCause{hub.EndReconfigured}, sink.ended())
+	})
+}
+
+// orderSink notes, under its name, the order in which the sinks of several sessions are told that they ended.
+type orderSink struct {
+	*recorder
+	name  string
+	order *endOrder
+}
+
+type endOrder struct {
+	mu    sync.Mutex
+	names []string
+}
+
+func (t *endOrder) all() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]string(nil), t.names...)
+}
+
+func (s orderSink) End(cause hub.EndCause) {
+	s.order.mu.Lock()
+	s.order.names = append(s.order.names, s.name)
+	s.order.mu.Unlock()
+	s.recorder.End(cause)
+}
+
+// busyThenRetired opens two sessions, holds the first inside its permission check with a frame of its provider, and retires the first and then the second off the lock.
+// It answers what is noted of their ends, and what lets the first go and waits for its delivery to return.
+func busyThenRetired(t *testing.T, l live) (*endOrder, func()) {
+	t.Helper()
+	const other = "other"
+	order := &endOrder{mu: sync.Mutex{}, names: nil}
+	open := func(name, connectionID string) *hubtest.Session {
+		_, err := l.hub.Open(t.Context(), window(), liveLogs(connectionID), orderSink{recorder: &recorder{}, name: name, order: order})
+		require.NoError(t, err)
+		opened := l.alpha.Sessions()
+		return opened[len(opened)-1]
+	}
+	first := open("first", connection)
+	open("second", other)
+	gate := make(chan struct{})
+	var once sync.Once
+	l.policy.onAsk(func() { once.Do(func() { <-gate }) })
+	sent := make(chan struct{})
+	at := first.Sink.Next()
+	frame := hubtest.LogsFrame(hubtest.Source(hubtest.Alpha), at, first.Request.Origin, "source-1", "held")
+	go func() {
+		defer close(sent)
+		assert.ErrorIs(t, first.Sink.Send(t.Context(), frame), signals.ErrSessionEnded)
+	}()
+	synctest.Wait()
+	l.hub.RetireOffLock(hubtest.Alpha, connection)
+	l.hub.RetireOffLock(hubtest.Alpha, other)
+	synctest.Wait()
+	return order, sync.OnceFunc(func() {
+		close(gate)
+		<-sent
+	})
+}
+
+func closingHub(h *hub.Hub) <-chan struct{} {
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		h.Close()
+	}()
+	synctest.Wait()
+	return closed
+}
+
+func TestABusySessionKeepsItsPlaceAmongTheEndsToldOffTheLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive(t)
+		order, release := busyThenRetired(t, l)
+		defer release()
+		assert.Empty(t, order.all(), "the second is not told before the first")
+		closed := closingHub(l.hub)
+		select {
+		case <-closed:
+			t.Error("the hub closed while an end was still to be told")
+		default:
+		}
+		release()
+		<-closed
+		assert.Equal(t, []string{"first", "second"}, order.all())
+	})
+}
+
+func TestNoEndIsToldOnceCloseHasGivenItUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive(t)
+		order, release := busyThenRetired(t, l)
+		defer release()
+		started := time.Now()
+		<-closingHub(l.hub)
+		assert.Equal(t, hub.DrainTimeout, time.Since(started))
+		before := order.all()
+		release()
+		synctest.Wait()
+		assert.Equal(t, before, order.all(), "an end is told after Close returned")
+	})
+}
+
+func TestAnEndThatNeverReturnsHoldsCloseNoLongerThanTheDrain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive(t)
+		stuck := heldSink{recorder: &recorder{}, free: make(chan struct{})}
+		_, err := l.hub.Open(t.Context(), window(), liveLogs(connection), stuck)
+		require.NoError(t, err)
+		_, after, _ := l.open(t, window(), "other")
+		l.hub.RetireOffLock(hubtest.Alpha, connection)
+		synctest.Wait()
+		l.hub.RetireOffLock(hubtest.Alpha, "other")
+
+		started := time.Now()
+		closed := closingHub(l.hub)
+		time.Sleep(hub.DrainTimeout)
+		synctest.Wait()
+		select {
+		case <-closed:
+			assert.Equal(t, hub.DrainTimeout, time.Since(started))
+		default:
+			t.Error("Close waits for an end that does not return")
+		}
+		close(stuck.free)
+		<-closed
+		synctest.Wait()
+		assert.Empty(t, after.ended(), "what waited behind it is given up with it")
+	})
+}
+
 func TestTheProvidersEndIsSaidInTheHostsCauses(t *testing.T) {
 	for from, want := range map[signals.EndCause]hub.EndCause{
 		signals.EndCompleted:      hub.EndCompleted,
