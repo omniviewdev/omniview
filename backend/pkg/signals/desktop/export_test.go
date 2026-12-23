@@ -46,6 +46,12 @@ func (q *Queue) HeldRows() int {
 	return rows
 }
 
+// Prepare does what [Queue.Frame] does with a frame before the queue is held, which a benchmark times alone.
+func (q *Queue) Prepare(frame *signals.Frame) error {
+	_, err := q.prepare(frame)
+	return err
+}
+
 // OnFrameEncoding makes the queue call f before it encodes a frame.
 func (q *Queue) OnFrameEncoding(f func()) { q.encodingFrame = f }
 

@@ -15,6 +15,11 @@
 #                                             --list prints the rows and runs no benchmark. The results go to a new
 #                                             directory per run, under OUT or else in the temporary directory, where a
 #                                             failed run leaves none. COUNT and BENCHTIME default to 5 and 500ms.
+#   scripts/signals/logs-compare.sh host-signals
+#                                             the host's rows of logs v2 (backend/pkg/plugin/logsv2) beside signals'
+#                                             (backend/pkg/signals/desktop), inline and fetch, in one run: the frame,
+#                                             window and throughput rows COUNT times, which benchstat compares, then
+#                                             each scenario once. OUT, COUNT and BENCHTIME as above.
 #
 # Numbers are recorded as "local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner
 # class": run this inside a container limited with --cpus 2 and hold the machine's benchmark lock around it.
@@ -181,6 +186,46 @@ sdk_signals() {
   echo "Results are in $out" >&2
 }
 
+host_signals() {
+  export GOWORK=off GOTOOLCHAIN=local GOMAXPROCS=2
+  cd "$root"
+  if ! command -v benchstat >/dev/null; then
+    echo "benchstat is not on PATH (.github/workflows/pr.yml pins the version)" >&2
+    exit 1
+  fi
+  local count=${COUNT:-5} benchtime=${BENCHTIME:-500ms} out side package transport samples missing=""
+  out=$(mkdir -p "${OUT:=${TMPDIR:-/tmp}}" && mktemp -d "$OUT/host.XXXXXX")
+  {
+    echo "host $(git rev-parse --short HEAD), count $count, benchtime $benchtime"
+    go version
+  } | tee "$out/meta.txt"
+
+  for side in logs-v2 inline fetch; do
+    package=./backend/pkg/signals/desktop transport=$side
+    if [[ $side == logs-v2 ]]; then package=./backend/pkg/plugin/logsv2 transport=""; fi
+    SIGNALS_TRANSPORT=$transport go test "$package" -run '^$' -bench '^Benchmark(HostToWindow|WindowAppend|Throughput)$' \
+      -benchtime "$benchtime" -count "$count" -benchmem -cpu 2 -timeout 60m | tee "$out/$side.txt"
+    # Five shapes of each of: the two window counts, the append and the throughput row.
+    samples=$(grep -c '^Benchmark' "$out/$side.txt" || true)
+    if [[ $samples -ne $((20 * count)) ]]; then
+      missing="$missing
+  $side: $samples of $((20 * count)) samples"
+    fi
+    SIGNALS_TRANSPORT=$transport go test "$package" -run '^$' \
+      -bench '^Benchmark(EndToEnd|LowRate|StalledWindow|StalledWindowEvents|IdleSessions)$' \
+      -benchtime 1x -benchmem -cpu 2 -timeout 20m | tee "$out/$side-scenarios.txt"
+  done
+  go test ./backend/pkg/signals/desktop -run '^$' -bench '^BenchmarkCachedQuery$' \
+    -benchtime "$benchtime" -count "$count" -benchmem -cpu 2 | tee "$out/cached-query.txt"
+  if [[ -n $missing ]]; then
+    echo "Expected rows are missing:$missing" >&2
+    exit 1
+  fi
+  # The sides are two packages: without -ignore pkg benchstat puts them in separate tables.
+  benchstat -ignore pkg "logs-v2=$out/logs-v2.txt" "inline=$out/inline.txt" "fetch=$out/fetch.txt" | tee "$out/benchstat.txt"
+  echo "Results are in $out" >&2
+}
+
 case "$mode" in
   go)
     export GOWORK=off GOTOOLCHAIN=local GOMAXPROCS=2
@@ -206,8 +251,11 @@ case "$mode" in
     shift
     sdk_signals "$@"
     ;;
+  host-signals)
+    host_signals
+    ;;
   *)
-    echo "Usage: scripts/signals/logs-compare.sh go|browser|sdk-signals [--list] [FAMILY...]" >&2
+    echo "Usage: scripts/signals/logs-compare.sh go|browser|sdk-signals [--list] [FAMILY...]|host-signals" >&2
     exit 2
     ;;
 esac
