@@ -123,7 +123,9 @@ import type plugin from './extension.js';
 type Offers = typeof plugin.offers;
 
 function Detail({ input, linked }: ViewProps<Offers['detail']>) {
-  return <div><p>{input.kind} {linked.state}</p>{linked.state === 'ready' && <ul>{linked.rows.map(row => <li key={row.handle}>{row.name}</li>)}</ul>}</div>;
+  if (linked.state !== 'ready') return <p>{input.kind} {linked.state}</p>;
+  // `partial`: something that could hold a link is not listed yet, so the rows may not be all of them, and none is not "none".
+  return <div><p>{input.kind}{linked.coverage.partial && ' (not all is listed yet)'}</p><ul>{linked.rows.map(row => <li key={row.handle}>{row.name}</li>)}</ul></div>;
 }
 export { Detail as detail };
 ```
@@ -202,7 +204,7 @@ Every builder returns data, preserving literal types. Inference is frozen with `
 
 **Views.** A Body is a synchronous function component taking `ViewProps<O>`: `input`, and `linked` only if the offer declares it. It is drawn as a component under a local boundary and is **never called** to find a label. It receives no `CustomPageContextV1`, `setParams` or connection handle, and not the owner's `LinkProvider` (an `href` resolved under it could disclose the owner's connection); local controls are fine, navigating as the host is not. Use the host's React and kit: no portals into the owner's chrome, global styles or listeners, Wails, network, raw runtime APIs or externally actionable links. Name components freely and export them under the offer keys (`export { Detail as detail }`; a legal ID that is not a JS identifier is `export { Body as 'deployment-status' }`).
 
-**Linked resources.** A view or a section offer may declare `linked: { kinds, relationships?, includeWeak? }`, with types of your own plugin. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address; `relationship` and `sense` say how it is linked. The links are those that keys make: a link that only a connection's declaration makes is not among them. An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions.
+**Linked resources.** A view or a section offer may declare `linked: { kinds, relationships?, includeWeak? }`, with types of your own plugin. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address (your own plugin's `useBinding` reads it with `{ source: 'object', plugin, handle }`); `relationship` and `sense` say how it is linked. The links are those that keys make: a link that only a connection's declaration makes is not among them. An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions.
 
 ### Commands
 

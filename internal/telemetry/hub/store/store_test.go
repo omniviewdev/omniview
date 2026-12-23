@@ -219,6 +219,25 @@ func TestRetentionByAge(t *testing.T) {
 	assert.Positive(t, s.Stats().Evicted)
 }
 
+// Retention lists a segment, and the compressor replaces it before it is removed.
+func TestASegmentCompressedAfterItWasListedIsEvicted(t *testing.T) {
+	dir := t.TempDir()
+	clock := newClock(t0)
+	s := openTest(t, dir, clock, nil)
+	path := filepath.Join(dir, string(SignalLogs), "2026-11-01.000.jsonl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("{}\n"), 0o600))
+	listed, err := listSegments(dir, SignalLogs)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+
+	require.NoError(t, compressSegment(context.Background(), path, &s.fsMu))
+	require.Equal(t, []string{"2026-11-01.000.jsonl.gz"}, files(t, dir, SignalLogs))
+
+	assert.Equal(t, listed[0].size, s.evict(listed[0]))
+	assert.Empty(t, files(t, dir, SignalLogs))
+}
+
 func TestByteCapOverFourteenBusyDays(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulates 14 days")

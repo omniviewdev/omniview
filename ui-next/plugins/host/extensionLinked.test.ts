@@ -30,6 +30,20 @@ describe('the rows of a contribution', () => {
     expect(JSON.stringify(linked)).not.toMatch(/authority|addressKey|reference|route/);
   });
 
+  it('keeps the handle a row had while a later answer names the same object', () => {
+    const held = new Map<string, string>();
+    const read = (handle: string, incarnation: string) => {
+      const listed = node('acme', 'north', 'groups', 'web', handle);
+      const resource = { ...listed.resource, reference: { ...listed.resource.reference, incarnation } };
+      const answer = linkedAnswerOf(answered([{ id: groups, linked: 'yes', truncated: false, nodes: [{ ...listed, resource }], edges: [edge(0, 1, 'uses')] }]), labelOf, held);
+      const linked = linkedFor(answer, { kinds: ['groups'] });
+      return linked.state === 'ready' ? linked.rows[0]?.handle : undefined;
+    };
+
+    // Each answer seals a new handle; what a view holds of the row is the first one, for as long as the object is the same.
+    expect([read('h1', 'one'), read('h2', 'one'), read('h3', 'two'), read('h4', 'two')]).toEqual(['h1', 'h1', 'h3', 'h3']);
+  });
+
   it('leaves out a row that the host gave no reference or no handle', () => {
     const bare = { ...node('acme', 'north', 'groups', 'web', 'h1'), resource: { pluginID: 'acme', route: { connection: 'north' }, addressKey: 'k', handle: 'h' } } as unknown as GraphNode;
     const answer = linkedAnswerOf(answered([{ id: groups, linked: 'yes', truncated: false, nodes: [bare], edges: [edge(0, 1, 'uses')] }]), labelOf);

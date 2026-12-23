@@ -536,6 +536,29 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 	require.Equal(t, auditgate.Deny, rule.Decision)
 }
 
+// TestCheckFindingsStayDeniedToARemoteWindow pins that the audit gateway reads no finding, which holds text of the objects
+// of a connection, and hears nothing of them. It does read what the checks cover and which there are.
+func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const service = "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service."
+	decisions := map[string]auditgate.Decision{}
+	for _, fqn := range reflectedFQNs(t) {
+		if name, ours := strings.CutPrefix(fqn, service); ours {
+			rule, ok := policy.Method(fqn)
+			require.True(t, ok, fqn)
+			decisions[name] = rule.Decision
+		}
+	}
+	require.Equal(t, map[string]auditgate.Decision{
+		"Coverage": auditgate.Allow, "Explain": auditgate.Deny, "Get": auditgate.Deny, "List": auditgate.Deny,
+		"ListChecks": auditgate.Allow,
+	}, decisions)
+	decision, rule, matched := policy.ClassifyEvent("checks:findings")
+	require.True(t, matched, "the event must be dropped by an explicit rule")
+	require.Equal(t, auditgate.Deny, decision)
+	require.Equal(t, auditgate.Deny, rule.Decision)
+}
+
 var registeredEventPattern = regexp.MustCompile(`export const \w+ = "([^"]+)";`)
 
 // Every event the host registers by name must be classified by an explicit

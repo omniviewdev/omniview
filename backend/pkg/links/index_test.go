@@ -344,8 +344,8 @@ func TestAnAnswerIsACopyOfWhatTheIndexHoldsAndAppendsToWhatItIsGiven(t *testing.
 	assert.Equal(t, "g-1", x.Lookup(DigestOf(kindSerial, "sn-1"), nil)[0].Name, "what a caller does to an answer is not done to the index")
 }
 
-// An answer that was joined from entries looks at them again before it goes out: a number tells whether an entry is the one that was read.
-func TestAnEntryCarriesItsIncarnationAndANumberOfItsOwn(t *testing.T) {
+// Another object at a name is another entry, though it carries the same keys.
+func TestAnEntryCarriesTheIncarnationThatWasListedWithItsKeys(t *testing.T) {
 	index := New(DefaultLimits())
 	t.Cleanup(index.Close)
 	source := graphextract.KeySource{Plugin: "p", Connection: "c", Type: "pods", Session: 1, Polled: false}
@@ -362,15 +362,9 @@ func TestAnEntryCarriesItsIncarnationAndANumberOfItsOwn(t *testing.T) {
 	index.End(source, "", true, time.Unix(1, 0))
 
 	say("a", "one", "v")
-	first := at()
-	assert.Equal(t, "one", first.Incarnation)
-	say("a", "one", "v")
-	say("b", "other", "v")
-	assert.Equal(t, first.Revision, at().Revision, "a repeat, and another resource, change nothing of it")
+	assert.Equal(t, "one", at().Incarnation)
 	say("a", "two", "v")
-	replaced := at()
-	assert.Equal(t, "two", replaced.Incarnation, "another object at the name, with the same keys")
-	assert.NotEqual(t, first.Revision, replaced.Revision)
+	assert.Equal(t, "two", at().Incarnation, "another object at the name, with the same keys")
 	say("a", "two", "w")
-	assert.NotEqual(t, replaced.Revision, at().Revision, "a value changed")
+	assert.Equal(t, "two", at().Incarnation, "a value changed")
 }

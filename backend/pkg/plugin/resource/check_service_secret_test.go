@@ -1,0 +1,46 @@
+package resource_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"testing/synctest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+)
+
+type anyWindow struct{}
+
+func (anyWindow) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
+	var identity invocation.WindowIdentity
+	return identity, nil, nil
+}
+
+// A secret of an object is not in what a window reads back of the finding that quotes its place.
+func TestASecretIsNotReadBackThroughTheService(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host, pluginID, connection := resource.SecretInAFinding(t, "canary-secret")
+		events := checksdesktop.NewEvents(func(string, string) {})
+		service, err := checksdesktop.New(checksdesktop.Config{Engine: host.Engine(), Host: host, Windows: anyWindow{}, Events: events})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })
+
+		of := `{"plugin":"` + pluginID + `","connection":"` + connection + `"}`
+		listed, err := service.List(t.Context(), of)
+		require.NoError(t, err)
+		require.Len(t, listed.Findings, 1)
+		detail, err := service.Get(t.Context(), of[:len(of)-1]+`,"id":"`+listed.Findings[0].ID+`"}`)
+		require.NoError(t, err)
+
+		require.Len(t, detail.Evidence, 1)
+		assert.JSONEq(t, `"[withheld]"`, string(detail.Evidence[0].Value))
+		answers, err := json.Marshal([]any{listed, detail.Finding, detail.Evidence, detail.Transitions})
+		require.NoError(t, err)
+		assert.NotContains(t, string(answers), "canary")
+	})
+}

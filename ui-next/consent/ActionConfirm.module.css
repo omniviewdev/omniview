@@ -185,6 +185,37 @@
     margin-block-start: var(--ov-spacing-4);
   }
 
+  /* The linked resources are up to eight rows of a sentence and its values: a taller box than a quotation's, by the height the window can grow by, and without the margins a list has of its own. */
+  .quote.linked {
+    max-block-size: calc(var(--ov-lh-16) * 5 + 146px);
+  }
+
+  .linked ul,
+  .linked dl,
+  .linked dd {
+    margin: 0;
+  }
+
+  .linked ul {
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
+  .linked dl,
+  .linked dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--ov-spacing-8);
+  }
+
+  .linked dl > div {
+    column-gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .linked dt {
+    color: var(--ov-fg-muted);
+  }
+
   .changes {
     display: flex;
     flex-direction: column;

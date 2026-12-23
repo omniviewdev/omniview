@@ -8,7 +8,7 @@ import type { LinkedAnswer } from './extensionLinked';
 const NO_ROWS: readonly LinkedRowV2[] = Object.freeze([]);
 const NOT_RECORDED: LinkedAnswer = Object.freeze({ state: 'not-recorded' });
 
-function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, connection: string) => string): LinkedRowV2 | undefined {
+function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, connection: string) => string, handleOf: (object: string, handle: string) => string): LinkedRowV2 | undefined {
   const { pluginID, route, reference, handle } = node.resource;
   if (!handle || !reference) {
     return undefined;
@@ -25,20 +25,31 @@ function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, conne
     connectionLabel: labelOf(pluginID, route.connection),
     name: reference.address.id,
     displayName: reference.address.id,
-    handle,
+    handle: handleOf(JSON.stringify([pluginID, route.connection, reference]), handle),
   });
 }
 
-/** The answers of a linked read of one subject, as a contributor is shown them: each row by its handle, with no address. */
-export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, labelOf: (plugin: string, connection: string) => string): LinkedAnswer {
+/**
+ * The answers of a linked read of one subject, as a contributor is shown them: each row by its handle, with no address. Every answer seals its handles anew, so `held`, which the caller keeps for
+ * the reads of one contributor and subject, gives a row the handle it had for as long as it names the same object, incarnation and all: a view that opened it keeps what it opened.
+ */
+export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, labelOf: (plugin: string, connection: string) => string, held = new Map<string, string>()): LinkedAnswer {
   if (result.unrecorded) {
     return NOT_RECORDED;
   }
 
+  const before = new Map(held);
+  held.clear();
+  const handleOf = (object: string, handle: string): string => {
+    const kept = held.get(object) ?? before.get(object) ?? handle;
+    held.set(object, kept);
+    return kept;
+  };
+
   return Object.freeze({
     state: 'ready',
     asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated, coverage, refused }) => {
-      const rows = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf) ?? []);
+      const rows = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf, handleOf) ?? []);
       return [id, Object.freeze({ linked, truncated, coverage, refused, rows: rows.length ? Object.freeze(rows) : NO_ROWS })] as const;
     })),
   });
