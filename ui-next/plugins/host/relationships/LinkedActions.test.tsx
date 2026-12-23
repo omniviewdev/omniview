@@ -4,7 +4,7 @@ import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { GraphEdge, GraphNeighbourhood, GraphNode, GraphVia } from '@omniviewdev/runtime/models';
 import type { DataState } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { farNode, neighbourhood, node, stubNode } from '../../../graph/testing';
@@ -14,7 +14,7 @@ import type { ActionHost } from '../actions/host';
 import { createActionRunner, type ActionRunner } from '../actions/run';
 import { createActionStore, type ActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
-import type { LinkedKind, RelationshipsPort } from './port';
+import { relationshipsPortOf, type LinkedKind, type RelationshipsPort, type RelationshipsSource } from './port';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSection } from './RelationshipsSection';
 import { createBindingDouble, createPortDouble, link, REQUEST } from './testing';
@@ -62,7 +62,11 @@ type Read = { readonly incarnation?: string | undefined; readonly id?: string | 
 function snapshotOf({ incarnation, id = 'g', phase = 'ready' }: Read, answers: number) {
   const record = {
     key: 'k', addressKey: 'a', targetId: 't', route: { connection: 'c1' },
-    record: { reference: { address: { provider: 'cloud', authority: 'current', type: 'gadgets', scope: [], id }, ...(incarnation === undefined ? {} : { incarnation }) }, representation: { id: 'json' }, body: {} },
+    record: {
+      reference: { address: { provider: 'cloud', authority: 'current', type: 'gadgets', scope: [], id }, ...(incarnation === undefined ? {} : { incarnation }) }, representation: { id: 'json' }, body: {},
+      // What the host says of a record that it cut from a complete one: a field that the object leaves out is not in it.
+      coverage: { kind: 'projected', paths: [], projectedFrom: 'complete' },
+    },
   };
   return {
     viewGeneration: 'g1', complete: true, answers, readableGeneration: answers,
@@ -150,7 +154,7 @@ function hostOf({ items = restart, catalog = 'ready', runner: makeRunner, store:
   const runAction = vi.fn(async (_item: ActionItemV1, _options?: Parameters<ActionRunner['runAction']>[1]) => undefined);
   const runner = makeRunner === undefined ? { runAction } : makeRunner(store as unknown as ActionStore);
   const host = { store: real ?? store, runner, subscribe: () => () => undefined, snapshot: () => 0, active: () => [], current: () => true, evidence: () => undefined, applyRecord: () => undefined } as unknown as ActionHost;
-  return { host, store, runner, runAction, release, stopAccess };
+  return { host, store, runner, runAction, release, stopAccess, listeners };
 }
 
 const links: LinkHandler = { hrefOf: () => '#', onOpen: () => undefined, resources: { hrefOf: () => '#', onOpen: () => undefined } };
@@ -279,6 +283,69 @@ describe('what a menu reads', () => {
     expect(world.opens).toEqual([]);
   });
 
+  const described = (id: string, op: 'equals' | 'notEquals' | 'absent', field: string[]): ActionItemV1['descriptor'] => ({
+    id, label: id, description: '', icon: '', scope: 'instance', streaming: false, effect: 'write',
+    availability: { representation: 'json', reason: 'Not now.', when: [op === 'absent' ? { field, op } : { field, op, value: { kind: 'bool', value: true } }] },
+  });
+
+  it('judges a field that the object leaves out as absent, not as cut away', async () => {
+    const actions = createActionStore(async () => [described('Pause', 'notEquals', ['spec', 'paused']), described('Resume', 'equals', ['spec', 'paused']), described('Cordon', 'absent', ['unschedulable'])]);
+    const { user } = await open(one, { store: actions });
+    await press(user);
+
+    expect(entry('Pause')).not.toHaveAttribute('aria-disabled', 'true');
+    expect(entry('Cordon')).not.toHaveAttribute('aria-disabled', 'true');
+    expect(entry('Resume')).toHaveAccessibleDescription('cloud says: “Not now.”');
+  });
+
+  it('asks the host to hold a kind that is not sensitive to a read by ID that is not sensitive', async () => {
+    const { user } = await open();
+    await press(user);
+
+    expect(JSON.parse(world.opens[0].request.binding)).toMatchObject({ require: 'pointNotSensitive' });
+  });
+
+  it('asks nothing of the kind for a sensitive one', async () => {
+    const { user } = await open(one, { kind: { sensitive: true } });
+    await press(user);
+
+    expect(JSON.parse(world.opens[0].request.binding)).not.toHaveProperty('require');
+  });
+
+  it('takes no more fields than the host reads, and says which actions need the resource open', async () => {
+    const many = Array.from({ length: 64 }, (_, i) => ({ field: [`f${String(i)}`], op: 'present' as const }));
+    const { user } = await open(one, {
+      items: (target) => [item(target, 'Wide', { availability: { representation: 'json', reason: 'No.', when: many } }), item(target, 'Extra', { availability: { representation: 'json', reason: 'No.', when: [{ field: ['one~more'], op: 'absent' }] } }), item(target, 'Plain')],
+    });
+    await press(user);
+
+    expect((JSON.parse(world.opens[0].request.projection ?? '{}') as { fields: string[] }).fields).toHaveLength(64);
+    expect(entry(/Extra/)).toHaveAccessibleDescription('Open the resource to run this action.');
+    expect(entry('Wide')).not.toHaveAttribute('aria-disabled', 'true');
+    expect(entry('Plain')).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('writes a tilde in a field\'s name as the pointer does', async () => {
+    const { user } = await open(one, { items: (target) => [item(target, 'Stop', { availability: { representation: 'json', reason: 'No.', when: [{ field: ['a~b'], op: 'absent' }] } })] });
+    await press(user);
+
+    expect(JSON.parse(world.opens[0].request.projection ?? '{}')).toMatchObject({ fields: ['/a~0b'] });
+  });
+
+  it('is still reading while the connection is connecting, and retains nothing of a kind it does not read', async () => {
+    world.readiness = { phase: 'connecting' };
+    const connecting = await open();
+    await press(connecting.user);
+    expectSaid('Reading…');
+    cleanup();
+
+    world.readiness = { phase: 'connected' };
+    const unreadable = await open(one, { kind: { pointRead: false } });
+    await press(unreadable.user);
+
+    expect(unreadable.store.retain).not.toHaveBeenCalled();
+  });
+
   it.each(['disconnected', 'error', 'unauthorized'])('says that a connection that is %s is not connected, and asks it nothing', async (phase) => {
     world.readiness = { phase };
     const { user, kindOf } = await open();
@@ -339,6 +406,26 @@ describe('what a menu reads', () => {
     await flush();
 
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what the window knows of a kind', () => {
+  const ask = async (type: string, declared: Record<string, unknown>) => {
+    const source = {
+      authority: { resolve: async () => ({ target: { authority: 'now', provider: 'cloud' } }) },
+      // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own
+      catalog: () => Object.assign(Promise.resolve({ provider: 'cloud', types: [{ type: 'gadgets', displayName: 'Gadget', queryDimensions: [], ...declared }] }), { cancel: () => undefined }),
+    } as unknown as RelationshipsSource;
+    return relationshipsPortOf(source).kindOf('cloud', 'c1', type);
+  };
+
+  it('reads by ID and sensitivity from the plugin\'s catalog, under the authority that is current', async () => {
+    await expect(ask('gadgets', {})).resolves.toEqual({ authority: 'now', pointRead: false, sensitive: false });
+    await expect(ask('gadgets', { queryDimensions: [{ selectsId: true }], history: { sensitive: true } })).resolves.toEqual({ authority: 'now', pointRead: true, sensitive: true });
+  });
+
+  it('refuses a kind the plugin does not name', async () => {
+    await expect(ask('others', {})).rejects.toThrow();
   });
 });
 
@@ -468,6 +555,34 @@ describe('a menu that is opened', () => {
     await choose(user, 'Restart');
 
     expect(runAction.mock.calls.map(([ran]) => ran.ref.target.reference?.address.id)).toEqual(['g', 'h']);
+  });
+
+  it('drops an opening once its run is over', async () => {
+    const { user, runAction, listeners } = await open();
+    await press(user);
+    await choose(user, 'Restart');
+    expect(listeners.size).toBeGreaterThan(0);
+    await act(async () => {
+      runAction.mock.calls[0][1]?.release?.();
+    });
+
+    expect(listeners.size).toBe(0);
+  });
+
+  it('gives the focus back to the row\'s button when the sheet that says an action failed took the form\'s place', async () => {
+    const paramsSchema = { type: 'object', additionalProperties: false, properties: { mode: { type: 'string' } } } as const;
+    await open(one, { items: (target) => [item(target, 'Scale', { paramsSchema })], runner: createActionRunner });
+    const button = screen.getByRole('button', { name: 'Actions of g' });
+    // A pressed button takes no focus of its own in every engine: a click alone, as such an engine sends it.
+    fireEvent.click(button, { detail: 1 });
+    await flush();
+    fireEvent.click(entry('Scale'));
+    await flush();
+    await publish({ incarnation: 'uid-10' });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Action failed', hidden: true })).getByRole('button', { name: 'Done', hidden: true }));
+    await flush();
+
+    expect(button).toHaveFocus();
   });
 
   it('names the resource in the form that asks for the action\'s parameters', async () => {

@@ -11,6 +11,9 @@ import styles from './Sheet.module.css';
 const EDITABLE = ':is(textarea, select, [role="combobox"], input:not([type]), input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="tel"], input[type="search"])'
   + ':not([readonly], [aria-readonly="true"], [aria-disabled="true"], [tabindex="-1"], [data-ov-editor-input] *)';
 
+/** Who the sheet that is closing gives the focus back to, until it has: a sheet that opens in its place inherits it. */
+const owed = new WeakMap<Document, HTMLElement>();
+
 export type SheetProps = {
   /** The visible title of the sheet and its accessible name. */
   readonly title: string;
@@ -70,7 +73,9 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
     }
 
     const doc = element.ownerDocument;
-    const kept = memory.current ?? { element: opener(doc) };
+    // A sheet that takes another's place in one commit opens while nothing holds the focus, or while a field of its own does: it is owed to who the one that left owed it to.
+    const found = opener(doc);
+    const kept = memory.current ?? { element: found !== null && !element.contains(found) ? found : (owed.get(doc) ?? null) };
     memory.current = kept;
     const { element: remembered } = kept;
     if (!element.open) {
@@ -82,7 +87,12 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
     }
 
     return () => {
+      if (remembered !== null) {
+        owed.set(doc, remembered);
+      }
+
       queueMicrotask(() => {
+        owed.delete(doc);
         restoreFocus(doc, remembered);
       });
     };

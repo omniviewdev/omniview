@@ -1,5 +1,5 @@
 import { useMenu, type MenuItem, type MenuSource } from '@omniviewdev/kit';
-import { addressKey, parseAppError, useBinding, useConnectionReadiness, type DataState, type ResourceAddress } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, parseAppError, useBinding, useConnectionReadiness, type DataState, type FieldPath, type HostRecord, type ResourceAddress } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useActionHost } from '../actions/context';
 import type { ActionHost } from '../actions/host';
@@ -18,9 +18,8 @@ import { ACTIONS } from './words';
 type Hold = ReturnType<typeof createHold>;
 
 function createHold() {
-  let chosen = false;
   let release: (() => void) | undefined;
-  // Unasked, the ask to make; once made or once the menu has closed, what ends it.
+  // Not set while the ask is still to make; after it, or once the menu has closed, what ends it.
   let stopAccess: (() => void) | undefined;
   return {
     /** Keeps the actions of the kind retained, in place of what was retained before. */
@@ -43,18 +42,15 @@ function createHold() {
       return true;
     },
     /** The menu has closed: the ask about access was for the menu, and is not made again. */
-    closed(selected: boolean) {
-      chosen = selected;
+    closed() {
       stopAccess?.();
       stopAccess = () => undefined;
     },
-    /** The opening is gone, or is drawn again as a development build does. A chosen action holds what was retained until its run is over. */
+    /** The opening is gone (its menu closed with nothing chosen, its run is over, or the section went, which leaves a waiting run nothing to run on), or is drawn again as a development build does. */
     gone() {
       stopAccess?.();
       stopAccess = undefined;
-      if (!chosen) {
-        this.release();
-      }
+      this.release();
     },
   };
 }
@@ -128,7 +124,7 @@ export function useLinkedActions(port: RelationshipsPort, groups: readonly Group
         const id = opened.current;
         setOpenings((now) => [...now, { id, row, update, hold }]);
         return (selected) => {
-          hold.closed(selected !== undefined);
+          hold.closed();
           if (selected === undefined) {
             drop(id);
           }
@@ -172,19 +168,61 @@ function unread({ phase, error }: DataState): string | undefined {
   }
 }
 
-/** The fields the conditions of the actions name, as the pointers a projection takes. */
-function conditionFields(items: readonly ActionItemV1[]): readonly string[] {
-  const fields = new Set<string>();
+/** The most fields a projection names (the host's `MaxProjectionFields`). */
+const MOST_FIELDS = 64;
+
+const pointerOf = (field: FieldPath): string => field.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
+
+/** The fields the conditions of the actions name, by their pointers, as many as one read takes. */
+function conditionFields(items: readonly ActionItemV1[]): ReadonlyMap<string, FieldPath> {
+  const fields = new Map<string, FieldPath>();
   for (const { descriptor } of items) {
     for (const { field } of descriptor.availability?.when ?? []) {
-      fields.add(field.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join(''));
+      const pointer = pointerOf(field);
+      if (fields.has(pointer) || fields.size < MOST_FIELDS) {
+        fields.set(pointer, field);
+      }
     }
   }
 
-  return [...fields].sort();
+  return fields;
+}
+
+const isMap = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `body` with a null at `field`, when the object left the field out. A parent that is no map is left as it is. */
+function withNull(body: Readonly<Record<string, unknown>>, [name, ...rest]: FieldPath): Readonly<Record<string, unknown>> {
+  const held = Object.hasOwn(body, name) ? body[name] : undefined;
+  if (rest.length === 0) {
+    return held === undefined ? { ...body, [name]: null } : body;
+  }
+
+  if (held !== undefined && !isMap(held)) {
+    return body;
+  }
+
+  const next = withNull(held ?? {}, rest);
+  return next === held ? body : { ...body, [name]: next };
+}
+
+/**
+ * The record as the conditions are judged on it. The host leaves out of a cut record a field that the object does not have; of one cut from a complete record, that is all a missing field that was asked for can be.
+ */
+function withAbsent(record: HostRecord['record'], fields: ReadonlyMap<string, FieldPath>): HostRecord['record'] {
+  if (record.coverage.projectedFrom !== 'complete' || !isMap(record.body)) {
+    return record;
+  }
+
+  let body: Readonly<Record<string, unknown>> = record.body;
+  for (const field of fields.values()) {
+    body = withNull(body, field);
+  }
+
+  return body === record.body ? record : { ...record, body: body as HostRecord['record']['body'] };
 }
 
 const NO_ITEMS: readonly ActionItemV1[] = [];
+const NO_FIELDS: ReadonlyMap<string, FieldPath> = new Map();
 
 function Reader({ port, host, standing, opening, drop }: ReaderProps) {
   const { id, row, update, hold } = opening;
@@ -234,10 +272,11 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
 
   const version = useSyncExternalStore(store.subscribe, store.snapshot);
   const declared = address === undefined ? NO_ITEMS : store.items({ pluginID: plugin, route: { connection }, reference: { address } });
-  const fields = sensitive ? [] : conditionFields(declared);
+  const fields = sensitive ? NO_FIELDS : conditionFields(declared);
   const { data, state } = useBinding(
-    declared.length === 0 || address === undefined ? undefined : { source: 'object', plugin, subject: { route: { connection }, reference: { address } } },
-    { noBody: true, ...(fields.length === 0 ? {} : { fields }) },
+    // A kind that is not sensitive is held to that by the host as well, which asks its own catalog at every open.
+    declared.length === 0 || address === undefined ? undefined : { source: 'object', plugin, subject: { route: { connection }, reference: { address } }, ...(sensitive ? {} : { require: 'pointNotSensitive' }) },
+    { noBody: true, ...(fields.size === 0 ? {} : { fields: [...fields.keys()].sort() }) },
   );
   const record = data?.record;
 
@@ -289,20 +328,6 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
     };
   });
 
-  // The menu goes with its row.
-  useEffect(() => {
-    const listener = () => {
-      if (standing.rows.get(row.key)?.acts !== true) {
-        update(null);
-      }
-    };
-
-    standing.listeners.add(listener);
-    return () => {
-      standing.listeners.delete(listener);
-    };
-  }, [standing, row, update]);
-
   const answer = refusal === undefined ? data : undefined;
   useEffect(() => {
     if (refusal !== undefined) {
@@ -314,17 +339,15 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
       return;
     }
 
-    const target = { pluginID: plugin, route: { connection }, reference: answer.record.reference, record: answer.record };
+    const target = { pluginID: plugin, route: { connection }, reference: answer.record.reference, record: withAbsent(answer.record, fields) };
     let items = store.items(target);
     // The ask itself tells the store's readers, this one among them.
     if (hold.askOnce(() => store.requestAccess(target))) {
       items = store.items(target);
     }
 
-    if (sensitive) {
-      // Its values are not read, so a condition on them cannot be judged here. A disabled item runs nothing.
-      items = items.map((item) => (item.descriptor.availability?.when?.length ? { ...item, disabledReason: ACTIONS.openAction } : item));
-    }
+    // A condition on a field that was not read (a sensitive kind's, or one past what a read takes) cannot be judged here. A disabled item runs nothing.
+    items = items.map((item) => (item.descriptor.availability?.when?.some(({ field }) => !fields.has(pointerOf(field))) ? { ...item, disabledReason: ACTIONS.openAction } : item));
 
     const run = (item: ActionItemV1, preview: boolean) => {
       triggerAction(runner, item, {
@@ -345,7 +368,7 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
       run(item, true);
     });
     update(headed(row, sections === undefined ? said(ACTIONS.none) : joinRowMenu([], sections)));
-  }, [refusal, answer, version, store, runner, plugin, connection, sensitive, row, id, hold, update, drop, current, watch]);
+  }, [refusal, answer, version, fields, store, runner, plugin, connection, row, id, hold, update, drop, current, watch]);
 
   return null;
 }
