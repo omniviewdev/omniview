@@ -123,6 +123,7 @@ func widgetCheck() check.Check {
 		Params: nil, Needs: nil, Each: nil, Clock: "",
 		When: `self.facts.status == "failed"`, Evidence: map[string]string{"status": "self.facts.status"},
 		Message: "the widget has failed",
+		Fixes:   []check.Fix{{ID: "restart", Action: &check.ActionRef{Plugin: plugin, ID: "restart"}}},
 	}
 }
 
