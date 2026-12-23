@@ -52,7 +52,7 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
-			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {})
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil)
 		require.NoError(t, err)
 		provider := hubtest.NewFake()
 		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{

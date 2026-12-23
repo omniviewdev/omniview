@@ -61,6 +61,14 @@ func (r *realm) AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *in
 	return none, scope, nil
 }
 
+// CallerCurrent says whether the window of ctx is still the one of principal and is not retired.
+func (r *realm) CallerCurrent(ctx context.Context, principal invocation.Principal) bool {
+	scope, ok := ctx.Value(windowKey{}).(*invocation.Scope)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return ok && !r.retired[scope] && scope.Principal() == principal
+}
+
 func (r *realm) onRetire(told func(*invocation.Scope)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

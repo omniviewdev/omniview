@@ -526,7 +526,10 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 		require.False(t, verdict.Allowed, fqn)
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
 	}
-	require.Equal(t, []string{"Ack", "Catalog", "Close", "ListFacetValues", "ListSessions", "ListSources", "Open", "Query", "Read", "UpdateSelection", "Watch"}, pinned)
+	require.Equal(t, []string{
+		"Ack", "Catalog", "Close", "DeleteDatasource", "DiscoverLabels", "ListDatasources", "ListFacetValues", "ListSessions", "ListSources", "Open", "PreviewRecipe",
+		"Query", "Read", "SaveDatasource", "Settings", "TestDatasource", "UpdateSelection", "Watch",
+	}, pinned)
 	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")
 	require.True(t, matched, "a session's payloads must be dropped by an explicit rule")
 	require.Equal(t, auditgate.Deny, decision)

@@ -78,11 +78,11 @@ func TestAQuestionNamesEverySettingTheSlotAndItsPins(t *testing.T) {
 	full := hub.ConfigQuestion{
 		Operation: hub.ConfigSave, Plugin: hubtest.Alpha, Connection: connection, DatasourceID: "ds-1", Datasource: "main",
 		Settings:       []hub.QuestionSetting{shown("url", mainURL, pinnedOrigin), shown("mirror", mirrorURL, mirrorOrigin), shown("note", "plain words", "")},
-		CredentialSlot: "pinned", Origins: []string{pinned},
+		CredentialSlot: "pinned", Origins: []string{pinnedOrigin},
 		Replaces: &hub.ReplacedDatasource{
 			Name:           "main",
 			Settings:       []hub.QuestionSetting{shown("url", mainURL, pinnedOrigin), shown("mirror", mirrorURL, mirrorOrigin), shown("note", "plain words", "")},
-			CredentialSlot: "pinned", Origins: []string{pinned}, Incomplete: false, NameChanged: false, SlotChanged: false,
+			CredentialSlot: "pinned", Origins: []string{pinnedOrigin}, Incomplete: false, NameChanged: false, SlotChanged: false,
 		},
 		Details: nil,
 	}
@@ -138,6 +138,30 @@ func TestAURLOfNoPinnedOriginAsksNobody(t *testing.T) {
 	assert.Equal(t, []string{pinnedOrigin}, got.Settings[0].URLOrigins, "one origin however it is spelled")
 }
 
+// A pin is what a person is told the credential is held to, so one that is no origin is not asked about.
+func TestAPinThatIsNoOriginAsksNobody(t *testing.T) {
+	form := settingsForm()
+	for i := range form.CredentialSlots {
+		if form.CredentialSlots[i].Name == "pinned" {
+			form.CredentialSlots[i].Origins = append(form.CredentialSlots[i].Origins, "anywhere you like")
+		}
+	}
+	saved := datasource("pinned", "url", mainURL)
+	refused(t, form, hub.ClassInvalid, signals.ConfigureRequest{Save: &saved}, saved)
+	for _, request := range uses() {
+		refused(t, form, hub.ClassFailed, request, saved)
+	}
+}
+
+func TestAQuestionThatCannotBeShownIsToldApart(t *testing.T) {
+	b := newBroker(t)
+	b.person.cannot = hub.ErrQuestionTooLong
+	_, err := b.do(t, signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}})
+	require.ErrorIs(t, err, hub.ErrQuestionTooLong)
+	require.Equal(t, hub.ClassTooLarge, hub.ClassOf(err))
+	require.Empty(t, sent(b.alpha))
+}
+
 // A letter of another script that looks like a Latin one makes another host, which the origin names as it is sent to.
 func TestALookalikeHostIsNamedByItsASCIIOrigin(t *testing.T) {
 	const lookalike = "https://m\u0435trics.example/api" // The second letter is Cyrillic.
@@ -184,7 +208,7 @@ func TestASaveThatReplacesSaysWhatChanges(t *testing.T) {
 	got := put(t, settingsForm(), signals.ConfigureRequest{Save: &next}, old)
 	assert.Equal(t, []hub.QuestionSetting{changed(shown("url", "https://other.example/api", "https://other.example:443")), shown("note", "same", "")}, got.Settings)
 	assert.Equal(t, &hub.ReplacedDatasource{
-		Name: "main", CredentialSlot: "pinned", Origins: []string{pinned}, Incomplete: false, NameChanged: true, SlotChanged: true,
+		Name: "main", CredentialSlot: "pinned", Origins: []string{pinnedOrigin}, Incomplete: false, NameChanged: true, SlotChanged: true,
 		Settings: []hub.QuestionSetting{changed(shown("url", mainURL, pinnedOrigin)), changed(shown("mirror", mirrorURL, mirrorOrigin)), shown("note", "same", "")},
 	}, got.Replaces)
 

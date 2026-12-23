@@ -177,7 +177,7 @@ func decode(encoded string, out any) error {
 	// Before anything is decoded into a value, so that no list or text over its bound is ever allocated as one.
 	scan := scanner{decoder: json.NewDecoder(strings.NewReader(encoded)), encoded: encoded}
 	scan.decoder.UseNumber()
-	if err := scan.value("", 0, nil); err != nil {
+	if err := scan.value("", "", 0, nil); err != nil {
 		return err
 	}
 	err := transportjson.Decode(encoded, out)
@@ -222,9 +222,44 @@ func (s scanner) fits(limit int) bool {
 	return len(rest)-1 <= limit*maxEscape
 }
 
-// textBound is the most bytes of a string value of the member. The texts of a subject are bounded together as well, and
+// fieldBound is the SDK's bound of a text of a datasource request, by the member that holds the text's object (none for the request itself) and the text's member,
+// and zero for any other text.
+func fieldBound(holder, member string) int {
+	switch holder + "." + member {
+	case ".connection":
+		return signals.MaxIDBytes
+	case ".id", ".datasource", "datasource.id":
+		return signals.MaxDatasourceIDBytes
+	case ".metric":
+		return signals.MaxMetricNameBytes
+	case ".label", "matchers.key":
+		return signals.MaxLabelKeyBytes
+	case "datasource.name":
+		return signals.MaxDisplayBytes
+	case "datasource.credentialSlot", "recipe.id", "params.name":
+		return signals.MaxNameBytes
+	case "settings.name":
+		return signals.MaxSettingNameBytes
+	case "settings.value":
+		return signals.MaxSettingValueBytes
+	case "matchers.value", "params.value":
+		return signals.MaxLabelValueBytes
+	case "recipe.evaluator":
+		return signals.MaxIDBytes
+	case "recipe.expression":
+		return signals.MaxRecipeExpressionBytes
+	}
+	return 0
+}
+
+// textBound is the most bytes of a string value of the member of the object that the member holder holds. The texts of a subject are bounded together as well, and
 // no other string of a request may be longer than that.
-func textBound(member string) int {
+func textBound(holder, member string, subject bool) int {
+	if !subject {
+		if limit := fieldBound(holder, member); limit != 0 {
+			return limit
+		}
+	}
 	switch member {
 	case memberSignals:
 		return signals.MaxNameBytes
@@ -252,8 +287,8 @@ type subjectText struct{ bytes int }
 
 // value reads the value of the member name, or an element of its list, which is inside the subject when subject is not
 // nil.
-func (s scanner) value(name string, depth int, subject *subjectText) error {
-	limit := textBound(name)
+func (s scanner) value(holder, name string, depth int, subject *subjectText) error {
+	limit := textBound(holder, name, subject != nil)
 	if !s.fits(limit) {
 		return classError(hub.ClassTooLarge)
 	}
@@ -277,14 +312,14 @@ func (s scanner) value(name string, depth int, subject *subjectText) error {
 			return classError(hub.ClassInvalid)
 		}
 		if token == '{' {
-			return s.object(depth, subject)
+			return s.object(name, depth, subject)
 		}
 		return s.list(name, depth, subject)
 	}
 	return nil
 }
 
-func (s scanner) object(depth int, subject *subjectText) error {
+func (s scanner) object(holder string, depth int, subject *subjectText) error {
 	for s.decoder.More() {
 		if !s.fits(maxMemberBytes) {
 			return classError(hub.ClassInvalid)
@@ -298,7 +333,7 @@ func (s scanner) object(depth int, subject *subjectText) error {
 		if inside == nil && name == "subject" {
 			inside = new(subjectText)
 		}
-		if err = s.value(name, depth+1, inside); err != nil {
+		if err = s.value(holder, name, depth+1, inside); err != nil {
 			return err
 		}
 	}
@@ -324,6 +359,12 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 		limit = signals.MaxSelectionRefs
 	case memberStates:
 		limit = maxStates
+	case "settings":
+		limit = signals.MaxSettingFields
+	case "matchers":
+		limit = signals.MaxDiscoveryMatchers
+	case "params":
+		limit = signals.MaxRecipeParams
 	}
 	for count := 0; s.decoder.More(); count++ {
 		if count == limit {
@@ -333,7 +374,7 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 		if inside == nil && name == memberSubjects {
 			inside = new(subjectText)
 		}
-		if err := s.value(name, depth+1, inside); err != nil {
+		if err := s.value(name, name, depth+1, inside); err != nil {
 			return err
 		}
 	}
@@ -356,7 +397,8 @@ func isMember(name string) bool {
 		"address", "incarnation", "provider", "authority", "type", "scope", "id", "dimension", "value",
 		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order",
 		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
-		memberInclude, memberExclude, memberStates:
+		memberInclude, memberExclude, memberStates,
+		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params":
 		return true
 	}
 	return false

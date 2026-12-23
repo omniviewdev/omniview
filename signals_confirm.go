@@ -1,0 +1,524 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
+	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
+)
+
+const (
+	// maxQuestionLines is the most lines of a question's message. A native dialog does not scroll, so a question that is longer would hide what it asks about: it is
+	// not put, and is a no.
+	maxQuestionLines = 48
+	// questionColumns is where the host wraps a line of a message. It does not decide where a native dialog breaks one, whose font and width the host does not set: what
+	// a person must see therefore comes before any text of a page or a plugin, and such text holds no space that a line could break at.
+	questionColumns = 44
+	// continuation starts each further line of a wrapped one, which no text can do: no text of a question holds a line break.
+	continuation = "    ↪ "
+	// isolate and isolateEnd are around each quoted text, so that letters written from right to left stay between its quotes (Unicode's first strong isolate).
+	isolate, isolateEnd = "\u2068", "\u2069"
+	// hardSpace is a space that no line breaks at.
+	hardSpace = '\u00a0'
+	// wideColumns is what a wide character counts for.
+	wideColumns = 2
+	// wideLetters are the ASCII characters that are about twice as wide as the others in a proportional font.
+	wideLetters = "MWmw@%&"
+	// maxRemovalTextBytes is the most of each text of a removal's question, which must be shown however long the texts are.
+	maxRemovalTextBytes = 40
+)
+
+// configApproverFor is who answers the questions of datasource settings: whoever answers those of credential grants. A development instance says yes to both, and every
+// other puts both in the native dialog, one at a time between them. An instance with neither does nothing that asks.
+func configApproverFor(grants plugin.GrantApprover) hubsignals.ConfigApprover {
+	switch approver := grants.(type) {
+	case autoApprover:
+		return approver
+	case *dialogApprover:
+		return &signalsApprover{
+			dialogs: approver, mu: sync.Mutex{}, refused: map[[sha256.Size]byte]time.Time{}, lastNo: map[string]time.Time{}, held: map[string]time.Time{},
+		}
+	}
+	return nil
+}
+
+// ApproveConfig says yes for a development instance.
+func (autoApprover) ApproveConfig(context.Context, hubsignals.ConfigQuestion) error { return nil }
+
+// signalsApprover puts a question about datasource settings in the native dialog of the grants' approver, whose turn, window, clock, time limit and cool-down it uses.
+// A page can make the host ask, so one dialog stands at a time and a second question is a no and is not kept. A no, or no answer in time, is remembered for a cool-down:
+// the same question is not asked again, and after a second one of a plugin within a cool-down none of that plugin's questions is, since a page can change a question's
+// text at will. Every failure is a no.
+type signalsApprover struct {
+	dialogs *dialogApprover
+
+	mu sync.Mutex
+	// refused is when each question that was refused may be put again.
+	refused map[[sha256.Size]byte]time.Time
+	// lastNo is when a question of a plugin was last refused, and held when a plugin's questions may be put again.
+	lastNo, held map[string]time.Time
+}
+
+// ApproveConfig answers nil only when a person pressed the button that allows the question as it was shown, in time.
+func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals.ConfigQuestion) error {
+	title, message, fits := configQuestionText(question)
+	if !fits {
+		return hubsignals.ErrQuestionTooLong
+	}
+	if ctx.Err() != nil || !a.ask(ctx, question.Plugin, title, message) {
+		return hubsignals.ErrNotConfirmed
+	}
+	return nil
+}
+
+func (a *signalsApprover) ask(ctx context.Context, plugin, title, message string) bool {
+	// The turn first: a no that came between a look at the cool-down and the turn would be asked about again.
+	release, ok := a.dialogs.takeTurn()
+	if !ok {
+		return false
+	}
+	asked := sha256.Sum256([]byte(title + "\n" + message))
+	if a.coolingDown(plugin, asked) || a.dialogs.raise() != nil || ctx.Err() != nil {
+		release()
+		return false
+	}
+	deadline := a.dialogs.now().Add(a.dialogs.timeout)
+	// A question counts as one no of its plugin, whether its time was up or a person said it.
+	counted := sync.OnceFunc(func() { a.countNo(plugin, asked) })
+	decided := make(chan bool, 1)
+	var once sync.Once
+	answer := func(yes bool) func() {
+		return func() {
+			once.Do(func() {
+				late := !a.dialogs.now().Before(deadline)
+				if !yes || late {
+					counted()
+					// A dialog that stood past its time may be dismissed long after: the same question is not put at once then either.
+					a.refuse(asked)
+				}
+				release()
+				decided <- yes && !late
+			})
+		}
+	}
+	// Shown on a goroutine of its own: a platform whose dialog is modal returns from the call only when it is answered.
+	failed := make(chan struct{})
+	go func() {
+		if a.dialogs.put(release, title, message, answer(true), answer(false)) != nil {
+			close(failed)
+		}
+	}()
+	// As for a grant, a dialog that the call gave up on stands, and keeps the turn until a person answers it.
+	timer := time.NewTimer(a.dialogs.timeout)
+	defer timer.Stop()
+	select {
+	case yes := <-decided:
+		return yes && ctx.Err() == nil
+	case <-timer.C:
+		counted()
+	case <-failed:
+	case <-ctx.Done():
+	}
+	return false
+}
+
+func (a *signalsApprover) coolingDown(plugin string, asked [sha256.Size]byte) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.dialogs.now()
+	for question, until := range a.refused {
+		if !now.Before(until) {
+			delete(a.refused, question)
+		}
+	}
+	for held, until := range a.held {
+		if !now.Before(until) {
+			delete(a.held, held)
+		}
+	}
+	for refused, at := range a.lastNo {
+		if !now.Before(at.Add(a.dialogs.cooldown)) {
+			delete(a.lastNo, refused)
+		}
+	}
+	_, same := a.refused[asked]
+	_, held := a.held[plugin]
+	return same || held
+}
+
+// refuse keeps the question from being put again for a cool-down.
+func (a *signalsApprover) refuse(asked [sha256.Size]byte) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.refused[asked] = a.dialogs.now().Add(a.dialogs.cooldown)
+}
+
+// countNo remembers a no of a plugin's question, and holds all of the plugin's questions when it follows another within a cool-down.
+func (a *signalsApprover) countNo(plugin string, asked [sha256.Size]byte) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.dialogs.now()
+	until := now.Add(a.dialogs.cooldown)
+	a.refused[asked] = until
+	if at, ok := a.lastNo[plugin]; ok && now.Before(at.Add(a.dialogs.cooldown)) {
+		a.held[plugin] = until
+	}
+	a.lastNo[plugin] = now
+}
+
+// configQuestionText is the title and the message of a question, in the host's words. What is asked, where it goes and with which credential come first; every text that
+// a page or a plugin chose is quoted and cleaned ([visible]), no setting is cut, and a text that the hub cut says its whole length. It answers false, and no message,
+// for a question that a dialog cannot show whole.
+func configQuestionText(q hubsignals.ConfigQuestion) (string, string, bool) {
+	title, asks := questionTitle(&q)
+	out := &questionLines{lines: nil}
+	out.addf("A page of Omniview asks to %s.", asks)
+	if q.Operation == hubsignals.ConfigDelete {
+		writeRemoval(out, &q)
+	} else {
+		writeQuestion(out, &q)
+	}
+	out.addf("")
+	out.addf("Allow this only if you asked for it yourself.")
+	message, fits := out.wrapped()
+	return title, message, fits
+}
+
+func questionTitle(q *hubsignals.ConfigQuestion) (string, string) {
+	switch q.Operation {
+	case hubsignals.ConfigSave:
+		if q.Replaces != nil {
+			return "Replace a datasource?", "replace a datasource"
+		}
+		return "Save a new datasource?", "save a new datasource"
+	case hubsignals.ConfigDelete:
+		return "Delete a datasource?", "delete a datasource"
+	case hubsignals.ConfigTest:
+		return "Test a datasource?", "test a datasource"
+	case hubsignals.ConfigDiscover:
+		return "Read label values?", "read the values of a label"
+	case hubsignals.ConfigPreview:
+		return "Run a query preview?", "run a query preview"
+	}
+	return "Change datasource settings?", "change datasource settings"
+}
+
+// writeRemoval says which datasource is removed, and nothing that could keep it from being asked: a removal sends nothing.
+func writeRemoval(out *questionLines, q *hubsignals.ConfigQuestion) {
+	out.addf("Datasource: %s", shortened(q.Datasource))
+	out.addf("Id: %s", shortened(q.DatasourceID))
+	out.addf("Plugin: %s", shortened(q.Plugin))
+	out.addf("Connection: %s", shortened(q.Connection))
+}
+
+// shortened is a quoted text of at most [maxRemovalTextBytes], which says the length of a text that it cut.
+func shortened(text string) string {
+	if len(text) <= maxRemovalTextBytes {
+		return quoted(text)
+	}
+	end := maxRemovalTextBytes
+	for !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return fmt.Sprintf("%s (cut: %d bytes in all)", quoted(text[:end]), len(text))
+}
+
+func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
+	// The connection's own source has no datasource and no settings that are not saved.
+	own := q.DatasourceID == "" && q.Operation != hubsignals.ConfigTest
+	if own {
+		out.addf("The connection's own access is used.")
+	} else {
+		writeDestinations(out, q)
+		writeCredential(out, q)
+	}
+	out.addf("Plugin: %s", quoted(q.Plugin))
+	out.addf("Connection: %s", quoted(q.Connection))
+	writeDatasource(out, q, own)
+	writeSettings(out, q)
+	for _, detail := range q.Details {
+		writeDetail(out, detail)
+	}
+}
+
+func writeDatasource(out *questionLines, q *hubsignals.ConfigQuestion, own bool) {
+	switch {
+	case own:
+		out.addf("Datasource: the connection's own source")
+	case q.DatasourceID == "":
+		out.addf("Settings that are not saved: %s", quoted(q.Datasource))
+	case q.Operation == hubsignals.ConfigSave && q.Replaces == nil:
+		out.addf("New datasource: %s", quoted(q.Datasource))
+	case q.Replaces != nil:
+		out.addf("Datasource: %s", quoted(q.Datasource))
+		name := "stays"
+		if q.Replaces.NameChanged {
+			name = "changes"
+		}
+		out.addf("It replaces %s. The name %s.", quoted(q.Replaces.Name), name)
+		out.addf("Id: %s", quoted(q.DatasourceID))
+		if q.Replaces.Incomplete {
+			out.addf("Some saved values could not be read, so this may not show every change.")
+		}
+	default:
+		out.addf("Saved datasource: %s", quoted(q.Datasource))
+		out.addf("Id: %s", quoted(q.DatasourceID))
+	}
+}
+
+// writeDestinations says where the datasource sends, by the origins that the host read from its values, and then where the one that it replaces sent. An origin comes
+// before the name of its setting, which is the plugin's text.
+func writeDestinations(out *questionLines, q *hubsignals.ConfigQuestion) {
+	named := false
+	for _, setting := range q.Settings {
+		named = writeDestination(out, "It sends to", setting) || named
+	}
+	if q.Replaces != nil {
+		for _, old := range q.Replaces.Settings {
+			if !slices.ContainsFunc(q.Settings, func(s hubsignals.QuestionSetting) bool { return s.Name == old.Name && s.Value == old.Value }) {
+				writeDestination(out, "Until now it sent to", old)
+			}
+		}
+	}
+	if !named && len(q.Settings) != 0 {
+		out.addf("No address could be read from the settings, which are below.")
+	}
+}
+
+// writeDestination writes where one setting's value sends, and answers whether it named an address or said that it could not.
+func writeDestination(out *questionLines, verb string, setting hubsignals.QuestionSetting) bool {
+	switch {
+	case len(setting.URLOrigins) != 0:
+		out.addf("%s %s (setting %s)", verb, visible(strings.Join(setting.URLOrigins, ", ")), quoted(setting.Name))
+	case setting.URL:
+		out.addf("%s an address that cannot be named (setting %s)", verb, quoted(setting.Name))
+	default:
+		return false
+	}
+	return true
+}
+
+func writeSettings(out *questionLines, q *hubsignals.ConfigQuestion) {
+	if len(q.Settings) == 0 && q.Replaces == nil {
+		return
+	}
+	var old []hubsignals.QuestionSetting
+	if q.Replaces != nil {
+		old = q.Replaces.Settings
+	}
+	named := func(name string) func(hubsignals.QuestionSetting) bool {
+		return func(s hubsignals.QuestionSetting) bool { return s.Name == name }
+	}
+	out.addf("Settings:")
+	for _, setting := range q.Settings {
+		at := slices.IndexFunc(old, named(setting.Name))
+		mark := ""
+		switch {
+		case q.Replaces != nil && at < 0:
+			mark = " (new)"
+		case q.Replaces != nil && setting.Changed:
+			mark = " (changed)"
+		}
+		out.addf(" %s%s = %s", quoted(setting.Name), mark, quoted(setting.Value))
+		writeWarning(out, setting)
+		if at >= 0 && setting.Changed {
+			out.addf("   was %s", quoted(old[at].Value))
+			writeWarning(out, old[at])
+		}
+	}
+	for _, setting := range old {
+		if !slices.ContainsFunc(q.Settings, named(setting.Name)) {
+			out.addf("Removed: %s = %s", quoted(setting.Name), quoted(setting.Value))
+			writeWarning(out, setting)
+		}
+	}
+}
+
+// writeWarning marks a value that may not be what it looks like.
+func writeWarning(out *questionLines, setting hubsignals.QuestionSetting) {
+	if !strings.ContainsFunc(setting.Value, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return
+	}
+	if len(setting.URLOrigins) != 0 {
+		out.addf("   WARNING: not all of this is plain ASCII.")
+		return
+	}
+	out.addf("   WARNING: not all of this is plain ASCII, and no address could be read from it.")
+}
+
+func writeCredential(out *questionLines, q *hubsignals.ConfigQuestion) {
+	was := ""
+	if old := q.Replaces; old != nil && old.SlotChanged {
+		was = " (was none)"
+		if old.CredentialSlot != "" {
+			was = " (was " + quoted(old.CredentialSlot) + ")"
+		}
+	}
+	if q.CredentialSlot == "" {
+		out.addf("Credential: none%s. No credential is sent.", was)
+		return
+	}
+	out.addf("Credential slot: %s%s", quoted(q.CredentialSlot), was)
+	if len(q.Origins) == 0 {
+		out.addf("The plugin has this slot pinned to no address: it goes where the settings say.")
+		return
+	}
+	out.addf("The plugin says it sends it only to: %s", visible(strings.Join(q.Origins, ", ")))
+}
+
+func writeDetail(out *questionLines, detail hubsignals.QuestionDetail) {
+	var label string
+	switch detail.Kind {
+	case hubsignals.DetailMetric:
+		label = "Metric"
+	case hubsignals.DetailLabel:
+		label = "Label"
+	case hubsignals.DetailMatcher:
+		label = "Matching " + quoted(detail.Name)
+	case hubsignals.DetailWindow:
+		label = "Window"
+	case hubsignals.DetailRecipe:
+		label = "Recipe"
+	case hubsignals.DetailEvaluator:
+		label = "Evaluator"
+	case hubsignals.DetailExpression:
+		label = "Expression"
+	case hubsignals.DetailParam:
+		label = "Parameter " + quoted(detail.Name)
+	case hubsignals.DetailSubject:
+		label = "Subject " + quoted(detail.Name)
+	default:
+		label = quoted(string(detail.Kind))
+	}
+	cut := ""
+	if detail.Value.Bytes > len(detail.Value.Text) {
+		cut = fmt.Sprintf(" (cut: %d bytes in all)", detail.Value.Bytes)
+	}
+	out.addf("%s: %s%s", label, quoted(detail.Value.Text), cut)
+}
+
+// quoted is a text of a page or a plugin between quotes, cleaned and isolated.
+func quoted(text string) string { return `"` + isolate + visible(text) + isolateEnd + `"` }
+
+// visible is a text with every character that could hide, reorder or imitate written as its code point: controls (line breaks among them), format characters such as
+// bidirectional overrides and zero-width ones, characters that draw nothing, spaces other than a single one between others, quotes of other kinds than the host's, and
+// bytes that are no text. A quote and a backslash are escaped, so that no text ends its quotes or forges an escape. The spaces that are left are ones that no line
+// breaks at.
+func visible(text string) string {
+	var out strings.Builder
+	marks := 0
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		marks++
+		if !unicode.Is(unicode.Mn, r) {
+			marks = 0
+		}
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&out, `\x{%02X}`, text[i])
+		case r == '"' || r == '\\':
+			out.WriteByte('\\')
+			out.WriteRune(r)
+		case r == ' ' && i > 0 && i+1 < len(text) && text[i-1] != ' ' && text[i+1] != ' ':
+			out.WriteRune(hardSpace)
+		case drawsNothing(r) || looksLikeQuote(r) || marks > 2:
+			fmt.Fprintf(&out, `\u{%04X}`, r)
+		default:
+			out.WriteRune(r)
+		}
+		i += size
+	}
+	return out.String()
+}
+
+// drawsNothing reports whether a character is not seen for what it is. A blank braille pattern is a symbol that looks like a space.
+func drawsNothing(r rune) bool {
+	return !unicode.IsGraphic(r) || unicode.IsSpace(r) || r == '\u2800' ||
+		unicode.In(r, unicode.Zs, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// looksLikeQuote reports whether a character could be taken for the quote that ends a text.
+func looksLikeQuote(r rune) bool {
+	return strings.ContainsRune("\u02ba\u02dd\u02ee\u05f4\u201c\u201d\u201e\u201f\u2033\u2036\u275d\u275e\u3003\u301d\u301e\u301f\uff02", r)
+}
+
+type questionLines struct{ lines []string }
+
+func (q *questionLines) addf(format string, args ...any) {
+	q.lines = append(q.lines, fmt.Sprintf(format, args...))
+}
+
+// wrapped is the lines as the message, each cut into lines of at most [questionColumns], and false, with no message, when they are more than [maxQuestionLines].
+func (q *questionLines) wrapped() (string, bool) {
+	var out []string
+	for _, line := range q.lines {
+		prefix, open := "", false
+		for {
+			end := lineEnd(prefix, line)
+			part := line[:end]
+			if open {
+				part = isolate + part
+			}
+			// An isolation ends with its line, and starts again on the next.
+			if open = strings.LastIndex(part, isolate) > strings.LastIndex(part, isolateEnd); open {
+				part += isolateEnd
+			}
+			if out = append(out, prefix+part); len(out) > maxQuestionLines {
+				return "", false
+			}
+			if line = line[end:]; line == "" {
+				break
+			}
+			prefix = continuation
+		}
+	}
+	return strings.Join(out, "\n"), true
+}
+
+// lineEnd is how much of line goes on one line after prefix: after a space where there is one that leaves at least half a line, and else where the line is full. It
+// reads no further than that.
+func lineEnd(prefix, line string) int {
+	width, space := columns(prefix), 0
+	for i, r := range line {
+		if width += runeColumns(r); width > questionColumns {
+			if space > i/2 {
+				return space
+			}
+			return i
+		}
+		if r == ' ' {
+			space = i + 1
+		}
+	}
+	return len(line)
+}
+
+// columns is how wide a line is taken to be.
+func columns(line string) int {
+	width := 0
+	for _, r := range line {
+		width += runeColumns(r)
+	}
+	return width
+}
+
+// runeColumns takes a wide letter and everything that is not ASCII to be two columns, since the host cannot measure what a dialog draws. The host's own marks are not.
+func runeColumns(r rune) int {
+	switch {
+	case r == hardSpace:
+		return 1
+	case string(r) == isolate || string(r) == isolateEnd:
+		return 0
+	case r >= utf8.RuneSelf || strings.ContainsRune(wideLetters, r):
+		return wideColumns
+	}
+	return 1
+}

@@ -17,6 +17,8 @@ const admitOperation = "signals.Read"
 // Windows admits the window that makes a call. [invocation.AuthenticatedWindows] implements it.
 type Windows interface {
 	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
+	// CallerCurrent says whether the window of ctx is still the one that principal was admitted as.
+	CallerCurrent(ctx context.Context, principal invocation.Principal) bool
 }
 
 // Admit admits one resource reference against the catalog of its route, for the window of ctx. It has the shape of the

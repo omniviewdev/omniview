@@ -143,26 +143,31 @@ func (a *dialogApprover) ApproveGrant(ctx context.Context, request plugin.GrantR
 		return err
 	}
 	pair := grantPair{plugin: request.Plugin, credential: string(request.Credential)}
-	if err := a.take(pair); err != nil {
+	release, err := a.take(pair)
+	if err != nil {
 		return err
 	}
-	if a.reach() != nil {
-		a.release()
+	if a.raise() != nil {
+		release()
 		return plugin.ErrCredentialGrantNoWindow
 	}
-	return a.ask(ctx, pair, request)
+	if err = ctx.Err(); err != nil {
+		release()
+		return err
+	}
+	return a.ask(ctx, release, pair, request)
 }
 
 // ask puts the question, whose turn the caller holds, and waits. Once the dialog is up the turn is given back by the answer of the person
 // and by nothing else: not by the time being up and not by the caller giving up. A dialog that could not be shown gives it back at once,
 // whether or not the caller is still waiting to be told.
-func (a *dialogApprover) ask(ctx context.Context, pair grantPair, request plugin.GrantRequest) error {
+func (a *dialogApprover) ask(ctx context.Context, release func(), pair grantPair, request plugin.GrantRequest) error {
 	decided := make(chan error, 1)
 	var once sync.Once
 	answer := func(err error) func() {
 		return func() {
 			once.Do(func() {
-				a.answered(pair, err != nil)
+				a.answered(release, pair, err != nil)
 				decided <- err
 			})
 		}
@@ -170,11 +175,7 @@ func (a *dialogApprover) ask(ctx context.Context, pair grantPair, request plugin
 	title, message := request.Prompt()
 	shown := make(chan error, 1)
 	go func(done chan<- error) {
-		err := a.show(title, message, answer(nil), answer(plugin.ErrCredentialGrantDenied))
-		if err != nil {
-			a.release()
-		}
-		done <- err
+		done <- a.put(release, title, message, answer(nil), answer(plugin.ErrCredentialGrantDenied))
 	}(shown)
 	timer := time.NewTimer(a.timeout)
 	defer timer.Stop()
@@ -197,8 +198,8 @@ func (a *dialogApprover) ask(ctx context.Context, pair grantPair, request plugin
 }
 
 // take gives the caller the turn, or refuses the question: it is about a pair that a person did not allow a moment ago, or a dialog
-// stands. A pair is let go of when its time is up.
-func (a *dialogApprover) take(pair grantPair) error {
+// stands. A pair is let go of when its time is up. The turn is given back by release, which does so once.
+func (a *dialogApprover) take(pair grantPair) (func(), error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
@@ -208,29 +209,66 @@ func (a *dialogApprover) take(pair grantPair) error {
 		}
 	}
 	if _, cooling := a.coolingDown[pair]; cooling {
-		return plugin.ErrCredentialGrantRefusedRecently
+		return nil, plugin.ErrCredentialGrantRefusedRecently
 	}
 	if a.standing {
-		return plugin.ErrCredentialGrantBusy
+		return nil, plugin.ErrCredentialGrantBusy
 	}
 	a.standing = true
-	return nil
+	return a.turn(), nil
 }
 
-// release gives the turn back for a question that never put a dialog up.
-func (a *dialogApprover) release() {
+// takeTurn gives the caller the one dialog's turn, and is false while a dialog stands. The questions of datasource settings share it (signals_confirm.go).
+func (a *dialogApprover) takeTurn() (func(), bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.standing = false
+	if a.standing {
+		return nil, false
+	}
+	a.standing = true
+	return a.turn(), true
+}
+
+// turn gives back the turn that was just taken, once: a second call could end the turn of a later question.
+func (a *dialogApprover) turn() func() {
+	return sync.OnceFunc(func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.standing = false
+	})
+}
+
+// raise is reach, for a caller that holds the turn and must give it back whatever happens: a panic is a failure.
+func (a *dialogApprover) raise() (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errNoQuestionDialog
+		}
+	}()
+	return a.reach()
+}
+
+// put shows the question of the caller's turn. Whatever fails before the dialog is up, a panic included, gives the turn back: it is called on a goroutine of its own,
+// where a panic would end the host.
+func (a *dialogApprover) put(release func(), title, message string, allow, deny func()) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errNoQuestionDialog
+		}
+		if err != nil {
+			release()
+		}
+	}()
+	return a.show(title, message, allow, deny)
 }
 
 // answered is a person pressing a button: the dialog is gone, so its turn is free, and a no keeps the pair from being asked about again for
-// the cool-down. It is made whether or not the call that asked is still there to be told.
-func (a *dialogApprover) answered(pair grantPair, refused bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.standing = false
+// the cool-down, which is noted before the turn is given back. It is made whether or not the call that asked is still there to be told.
+func (a *dialogApprover) answered(release func(), pair grantPair, refused bool) {
 	if refused {
+		a.mu.Lock()
 		a.coolingDown[pair] = a.now().Add(a.cooldown)
+		a.mu.Unlock()
 	}
+	release()
 }
