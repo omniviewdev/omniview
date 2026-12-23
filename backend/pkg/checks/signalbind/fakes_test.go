@@ -328,12 +328,19 @@ type fakeHost struct {
 	retired map[string]bool
 	// generation is moved to replace a population.
 	generation map[string]int
+	// routing is called once, inside the next Route.
+	routing func()
 }
 
 func (h *fakeHost) Route(connection string) (signalbind.Route, bool) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	route, ok := h.routes[connection]
+	routing := h.routing
+	h.routing = nil
+	h.mu.Unlock()
+	if routing != nil {
+		routing()
+	}
 	return route, ok
 }
 

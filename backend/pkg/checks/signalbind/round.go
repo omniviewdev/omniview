@@ -99,8 +99,10 @@ type plannedGroup struct {
 	// a catalog names a source.
 	places    []int
 	placeless bool
-	// missed counts the subjects that the round does not read.
-	missed int
+	// beyond counts the subjects past those that a round can hold, and unread are the batches that this one does not
+	// read.
+	beyond int
+	unread [][]member
 	// cadence is how often the signal is read at least, and interval the least time its source asks between reads.
 	cadence, interval time.Duration
 	unit              unit.ID
@@ -233,6 +235,9 @@ func (b *Binder) reconcile() bool {
 	b.mu.Lock()
 	ids := slices.Sorted(maps.Keys(b.changed))
 	clear(b.changed)
+	for _, id := range ids {
+		delete(b.stopped, id)
+	}
 	hurry := b.hurry
 	b.hurry = false
 	b.mu.Unlock()
@@ -258,6 +263,10 @@ func (b *Binder) hold(id string, route Route, reads []checks.Read) bool {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// It was stopped after the loop took it: what was asked of it since may be of what it was.
+	if b.stopped[id] {
+		return false
+	}
 	c := b.connections[id]
 	changed := false
 	// What was read through another route is of another connection.
@@ -270,7 +279,9 @@ func (b *Binder) hold(id string, route Route, reads []checks.Read) bool {
 		return changed
 	}
 	if c == nil {
-		c = &connection{route: route, groups: make(map[groupKey]*group), ctx: nil, cancel: nil, generation: 0, unreached: nil}
+		c = &connection{
+			route: route, groups: make(map[groupKey]*group), ctx: nil, cancel: nil, generation: 0, unreached: nil, slow: false,
+		}
 		c.ctx, c.cancel = context.WithCancel(b.ctx)
 		b.connections[id] = c
 	}
@@ -316,7 +327,18 @@ func (b *Binder) snapshot() []*planned {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := make([]*planned, 0, len(b.connections))
-	for _, id := range slices.Sorted(maps.Keys(b.connections)) {
+	// By id, and after them those whose catalog did not come in time, which would hold the others up.
+	ids := slices.Sorted(maps.Keys(b.connections))
+	slices.SortStableFunc(ids, func(a, z string) int {
+		switch slow := b.connections[a].slow; {
+		case slow == b.connections[z].slow:
+			return 0
+		case slow:
+			return 1
+		}
+		return -1
+	})
+	for _, id := range ids {
 		c := b.connections[id]
 		p := &planned{
 			id: id, held: c, generation: c.generation, route: c.route, ctx: nil, cancel: nil, serves: false, groups: nil,
@@ -326,7 +348,7 @@ func (b *Binder) snapshot() []*planned {
 		for _, key := range slices.SortedFunc(maps.Keys(c.groups), compareGroups) {
 			g := c.groups[key]
 			p.groups = append(p.groups, &plannedGroup{
-				key: key, group: g, population: nil, catalog: nil, batches: nil, places: nil, missed: 0,
+				key: key, group: g, population: nil, catalog: nil, batches: nil, places: nil, beyond: 0, unread: nil,
 				// What had no source to read it last takes no place until a catalog names one.
 				placeless: g.refused.source == ReasonUnsupported || g.refused.source == ReasonDenied ||
 					g.refused.source == ReasonNoProvider,
@@ -359,7 +381,7 @@ func (b *Binder) populate(c *planned, now time.Time) {
 		}
 		g.population = p
 		g.batches = slices.Collect(slices.Chunk(p.members, signals.MaxSubjects))
-		g.missed = p.total - len(p.members)
+		g.beyond = p.total - len(p.members)
 		groups = append(groups, g)
 		b.prune(g, p, now)
 	}
@@ -477,7 +499,7 @@ func (b *Binder) place(r *round, c *planned, g *plannedGroup) {
 
 // cut drops what was held of the subjects of a batch that the budget does not reach.
 func (b *Binder) cut(c *planned, g *plannedGroup, members []member) {
-	g.missed += len(members)
+	g.unread = append(g.unread, members)
 	b.drop(c, g, members)
 }
 
@@ -552,7 +574,7 @@ func (b *Binder) expire(r *round) {
 	for _, j := range r.queue {
 		j.conn.left--
 		if j.group != nil {
-			j.group.missed += len(j.members)
+			j.group.unread = append(j.group.unread, j.members)
 		}
 	}
 	r.queue = nil
@@ -570,7 +592,7 @@ func missUnqueued(c *planned) {
 	for _, g := range c.groups {
 		for batch, place := range g.places {
 			if place != noPlace {
-				g.missed += len(g.batches[batch])
+				g.unread = append(g.unread, g.batches[batch])
 			}
 		}
 	}
@@ -692,13 +714,13 @@ func (b *Binder) apply(r *round, ended *result) {
 			b.answered(r, j, ended)
 		}
 	case j.conn.ctx.Err() != nil:
-		j.group.missed += len(j.members)
+		j.group.unread = append(j.group.unread, j.members)
 	case ended.err != nil && hubsignals.ClassOf(ended.err) == hubsignals.ClassTooLarge && len(j.members) > 1:
 		b.halve(r, j)
 	case j.group.population.current() != nil:
 		b.drop(j.conn, j.group, j.members)
 	default:
-		b.store(j, ended)
+		b.store(j, ended, r.started)
 	}
 	if live && j.conn.left == 0 {
 		b.finish(j.conn, r.started)
@@ -706,17 +728,20 @@ func (b *Binder) apply(r *round, ended *result) {
 }
 
 // answered takes a catalog of a connection, and queues the reads of the connection once all of them have come. After
-// one that the source did not answer in time, no other of the connection is asked for in the round.
+// one that a source did not answer in time, no other of the connection is asked for in the round: each is answered as
+// that one was.
 func (b *Binder) answered(r *round, j *job, ended *result) {
 	c := j.conn
 	j.catalog.answer, j.catalog.err, j.catalog.answered = ended.catalog, ended.err, true
 	c.asking--
-	if ended.err != nil && hubsignals.ClassOf(ended.err) == hubsignals.ClassDeadline {
+	slow := timedOut(&ended.catalog, ended.err)
+	b.mark(c, slow)
+	if slow {
 		r.queue = slices.DeleteFunc(r.queue, func(other *job) bool {
 			if other.conn != c || other.group != nil {
 				return false
 			}
-			other.catalog.err, other.catalog.answered = ended.err, true
+			other.catalog.answer, other.catalog.err, other.catalog.answered = ended.catalog, ended.err, true
 			c.asking--
 			c.left--
 			return true
@@ -724,6 +749,23 @@ func (b *Binder) answered(r *round, j *job, ended *result) {
 	}
 	if c.asking == 0 {
 		b.queueReads(r, c, b.config.Clock.Now())
+	}
+}
+
+// timedOut says that a source did not describe itself in time: the call failed so, or the catalog says so of one of
+// its sources.
+func timedOut(of *hubsignals.Catalog, err error) bool {
+	if err != nil {
+		return hubsignals.ClassOf(err) == hubsignals.ClassDeadline
+	}
+	return slices.ContainsFunc(of.Failures, func(f hubsignals.CatalogFailure) bool { return f.Class == hubsignals.ClassDeadline })
+}
+
+func (b *Binder) mark(c *planned, slow bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.liveLocked(c, nil) {
+		c.held.slow = slow
 	}
 }
 
@@ -746,7 +788,8 @@ func (b *Binder) halve(r *round, j *job) {
 	for ; r.taken > maxReads; r.taken-- {
 		dropped := r.queue[len(r.queue)-1]
 		r.queue = r.queue[:len(r.queue)-1]
-		b.cut(dropped.conn, dropped.group, dropped.members)
+		// What was read of them still answers until it grows old.
+		dropped.group.unread = append(dropped.group.unread, dropped.members)
 		dropped.conn.left--
 		if dropped.conn.left == 0 && dropped.conn != j.conn {
 			b.finish(dropped.conn, r.started)
@@ -781,10 +824,8 @@ func (b *Binder) drop(c *planned, g *plannedGroup, members []member) {
 }
 
 // store replaces the readings of a batch with what its read brought.
-func (b *Binder) store(j *job, ended *result) {
-	read := &batchRead{
-		at: j.at, cadence: j.group.cadence, unit: j.group.unit, from: 0, to: 0, points: 0, landed: b.config.Clock.Now(),
-	}
+func (b *Binder) store(j *job, ended *result, started time.Time) {
+	read := &batchRead{at: j.at, cadence: j.group.cadence, unit: j.group.unit, from: 0, to: 0, points: 0, round: started}
 	if j.grid != nil {
 		read.from, read.to, read.points = j.grid.From, j.grid.To, int((j.grid.To-j.grid.From)/j.grid.Step)+1
 	}
@@ -817,7 +858,7 @@ func (b *Binder) store(j *job, ended *result) {
 	for i := range j.members {
 		j.group.group.values[j.members[i].key] = out.readings[i]
 	}
-	j.group.group.landed = read.landed
+	j.group.group.landed = b.config.Clock.Now()
 }
 
 // claimOf is the claim that a catalog selected for a signal.
@@ -925,7 +966,7 @@ func (b *Binder) queueDue(r *round, c *planned, g *plannedGroup) {
 	}
 }
 
-// stamp is when a batch was last read, and zero for one of which nothing is held.
+// stamp is the start of the round that last read a batch, and zero for one of which nothing is held.
 func (b *Binder) stamp(c *planned, g *plannedGroup, members []member) time.Time {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -934,8 +975,8 @@ func (b *Binder) stamp(c *planned, g *plannedGroup, members []member) time.Time 
 		return latest
 	}
 	for i := range members {
-		if held, ok := g.group.values[members[i].key]; ok && held.read.at.After(latest) {
-			latest = held.read.at
+		if held, ok := g.group.values[members[i].key]; ok && held.read.round.After(latest) {
+			latest = held.read.round
 		}
 	}
 	return latest
@@ -968,16 +1009,28 @@ func (b *Binder) report(c *planned, started time.Time) []string {
 	}
 	for _, g := range c.groups {
 		if c.held.groups[g.key] == g.group {
-			g.group.tally(g.missed, started)
+			g.group.tally(g, b.config.Clock.Now(), started)
 		}
 	}
 	slices.Sort(checkIDs)
 	return checkIDs
 }
 
-// tally counts, from what the group holds, why its objects have no value: missed are those that the round did not
-// read.
-func (g *group) tally(missed int, started time.Time) {
+// unanswered counts the subjects that the round did not read and that no reading answers for any more.
+func (g *group) unanswered(planned *plannedGroup, now time.Time) int {
+	n := planned.beyond
+	for _, members := range planned.unread {
+		for i := range members {
+			if held, ok := g.values[members[i].key]; !ok || now.Sub(held.read.at) > staleAfter*held.read.cadence {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// tally counts, from what the group holds, why its objects have no value after a round that planned it.
+func (g *group) tally(planned *plannedGroup, now, started time.Time) {
 	found := make(map[Reason]int)
 	if why := g.refused.source; why != "" {
 		found[why] = g.subjects
@@ -987,8 +1040,8 @@ func (g *group) tally(missed int, started time.Time) {
 				found[held.source]++
 			}
 		}
-		if missed > 0 {
-			found[ReasonOverLimit] = missed
+		if n := g.unanswered(planned, now); n > 0 {
+			found[ReasonOverLimit] = n
 		}
 	}
 	reports := make(map[Reason]tally, len(found))

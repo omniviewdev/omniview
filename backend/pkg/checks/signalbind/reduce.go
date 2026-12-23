@@ -21,6 +21,8 @@ const (
 // answer reduces the reading to what aggregate asks of it at now.
 func (r *reading) answer(aggregate check.Aggregate, now time.Time) eval.BindingValue {
 	var out eval.BindingValue
+	// By the wall clock: the clock that only runs while the machine does says that nothing grew old as it slept.
+	now = now.Round(0)
 	switch {
 	case now.Sub(r.read.at) > staleAfter*r.read.cadence:
 		out.Reason = check.ReasonUnavailable

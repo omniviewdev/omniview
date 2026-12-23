@@ -451,24 +451,32 @@ func TestAConnectionThatStopsLosesItsReadingsAlone(t *testing.T) {
 	})
 }
 
+// working counts the goroutines that are in a binder. The count of the process takes in goroutines of the runtime.
+func working() int {
+	stacks := make([]byte, 1<<20)
+	return strings.Count(string(stacks[:runtime.Stack(stacks, true)]), "signalbind.(*Binder).")
+}
+
 func TestAnIdleBinderHasNoGoroutine(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		before := runtime.NumGoroutine()
 		w := newWorld(t)
-		if n := runtime.NumGoroutine(); n != before {
-			t.Fatalf("%d goroutines more for a binder with nothing to read", n-before)
+		if n := working(); n != 0 {
+			t.Fatalf("%d goroutines for a binder with nothing to read", n)
 		}
 		c := w.connect("one", nil, "a")
 		synctest.Wait()
-		if n := runtime.NumGoroutine(); n != before {
-			t.Fatalf("%d goroutines more for checks that read no metric", n-before)
+		if n := working(); n != 0 {
+			t.Fatalf("%d goroutines for checks that read no metric", n)
 		}
 		w.change(c.ID, []checks.Read{avg()})
 		pass(time.Second)
+		if working() == 0 {
+			t.Fatal("nothing runs the reads of a check")
+		}
 		w.change(c.ID, nil)
 		synctest.Wait()
-		if n := runtime.NumGoroutine(); n != before {
-			t.Fatalf("%d goroutines more once the reads ended", n-before)
+		if n := working(); n != 0 {
+			t.Fatalf("%d goroutines once the reads ended", n)
 		}
 	})
 }

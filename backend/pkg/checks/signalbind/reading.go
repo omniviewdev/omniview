@@ -16,8 +16,18 @@ type batchRead struct {
 	// from, to and points are the grid of a window read, in microseconds. A current read has none.
 	from, to int64
 	points   int
-	// landed is when the answer of the read came.
-	landed time.Time
+	// round is the start of the round that read it, which says when it is due again: the reads of a round start one
+	// after another, and a signal that may be read every minute is due again in the next round.
+	round time.Time
+}
+
+// reaches is the time that the data of a read goes to: the end of the grid of a window, and the read itself for a
+// current value.
+func (r *batchRead) reaches() time.Time {
+	if r.points == 0 {
+		return r.at
+	}
+	return time.UnixMicro(r.to)
 }
 
 // reading is what one read told of one subject.

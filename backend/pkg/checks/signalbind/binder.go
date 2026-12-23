@@ -102,7 +102,7 @@ type group struct {
 	// subjects is how many objects the type had when it was last listed, and since when the group is held.
 	subjects int
 	since    time.Time
-	// landed is when an answer of the group last came.
+	// landed is when an answer of the group last came: until one has, the group waits.
 	landed time.Time
 }
 
@@ -123,6 +123,8 @@ type connection struct {
 	generation uint64
 	// unreached are the saved sources of the connection that are not connected, and since when.
 	unreached map[access.Key]time.Time
+	// slow says that a catalog of the connection was not answered in time, which puts it last in a round.
+	slow bool
 }
 
 // Binder is a checks.Bindings for metric bindings.
@@ -141,6 +143,8 @@ type Binder struct {
 	connections map[string]*connection
 	// changed are the connections of the engine whose reads are to be asked again.
 	changed map[string]bool
+	// stopped are the connections of the engine that were stopped since the loop last took them as changed.
+	stopped map[string]bool
 	// hurry brings the next round forward for readings that were let go of.
 	hurry           bool
 	running, closed bool
@@ -161,6 +165,7 @@ func New(ctx context.Context, config Config) *Binder {
 	b.done = make(chan result, maxInFlight)
 	b.connections = make(map[string]*connection)
 	b.changed = make(map[string]bool)
+	b.stopped = make(map[string]bool)
 	return b
 }
 
@@ -226,7 +231,7 @@ func (b *Binder) Binding(_ context.Context, subject *checks.Subject, request eva
 	}
 	held, ok := g.values[subject.Key]
 	if !ok {
-		if g.refused.reason != "" && request.Now.Sub(g.refused.at) <= staleAfter*minCadence {
+		if g.refused.reason != "" && request.Now.Round(0).Sub(g.refused.at) <= staleAfter*minCadence {
 			unread.Reason = g.refused.reason
 		}
 		return unread, nil
@@ -332,6 +337,7 @@ func compareSources(a, b Source) int {
 func (b *Binder) Stopped(connection string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.stopped[connection] = true
 	if c := b.connections[connection]; c != nil {
 		c.cancel()
 		delete(b.connections, connection)
@@ -347,9 +353,10 @@ func earliest(a, b time.Time) time.Time {
 	return a
 }
 
-// LastRound is a time since which all that is held of a connection of the engine was read: every answer of its groups
-// came at or after it. It is zero while a group has had none.
-func (b *Binder) LastRound(connection string) time.Time {
+// LastRound is the time that the oldest data held for a check of a connection of the engine goes to, so that what is
+// read of the check is of that time or later: the end of the grid of a window, and the start of the read of a current
+// value. It is zero while a group of the check has had nothing read.
+func (b *Binder) LastRound(connection, checkID string) time.Time {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var oldest time.Time
@@ -358,16 +365,21 @@ func (b *Binder) LastRound(connection string) time.Time {
 		return oldest
 	}
 	for _, g := range c.groups {
-		landed := g.landed
+		if !slices.ContainsFunc(g.uses, func(u use) bool { return u.check == checkID }) {
+			continue
+		}
+		var read time.Time
 		for _, held := range g.values {
-			if held.read.landed.Before(landed) {
-				landed = held.read.landed
-			}
+			read = earliest(read, held.read.reaches())
 		}
-		if landed.IsZero() {
-			return landed
+		// A type with no objects has nothing that is still to be read.
+		if g.subjects == 0 {
+			read = g.landed
 		}
-		oldest = earliest(oldest, landed)
+		if read.IsZero() {
+			return read
+		}
+		oldest = earliest(oldest, read)
 	}
 	return oldest
 }

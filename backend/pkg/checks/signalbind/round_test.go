@@ -54,9 +54,13 @@ func TestASlowSourceIsReadToTheEndOfTheQueue(t *testing.T) {
 		if got := w.reasons(c); left == 0 || got != fmt.Sprintf("map[over-limit:%d]", left) {
 			t.Errorf("sources %v with %d subjects unread", got, left)
 		}
-		pass(50 * time.Second)
+		pass(60 * time.Second)
 		if left = w.unread(c, avg(), keys); left != 0 {
 			t.Errorf("%d subjects unread after two rounds", left)
+		}
+		// What the second round did not read again was read by the first, and still answers.
+		if got := w.reasons(c); got != "map[]" {
+			t.Errorf("sources %v while every subject has a value", got)
 		}
 	})
 }
@@ -204,19 +208,112 @@ func TestAConnectionAddedDuringARoundIsWaiting(t *testing.T) {
 	})
 }
 
-func TestTheLastRoundOfAConnectionIsWhenItsReadsLanded(t *testing.T) {
+// A verification waits for a last round after what it did, so the time is that of the read and not of its answer: for
+// a window the end of its grid, which is what the data reaches to. Each check has its own.
+func TestTheLastRoundOfACheckIsTheOldestDataItHolds(t *testing.T) {
 	inWorld(t, func(t *testing.T, w *world) {
 		w.hub.set(func() { w.hub.delay = 3 * time.Second })
 		start := time.Now()
-		c := w.connect("one", []checks.Read{avg(), now()}, "a")
+		current := metric(plugin+"/widget.now", widgets, usage, check.AggregateCurrent, 0)
+		never := metric(plugin+"/widget.never", widgets, "a.signal.no.source.serves", check.AggregateCurrent, 0)
+		c := w.connect("one", []checks.Read{avg(), current, never}, "a")
 		pass(2 * time.Second)
-		if got := w.binder.LastRound(c.ID); !got.IsZero() {
+		if got := w.binder.LastRound(c.ID, busy); !got.IsZero() {
 			t.Errorf("a round at %v of reads that have not landed", got.Sub(start))
 		}
 		pass(10 * time.Second)
-		// The first group's read landed after 3 seconds and the second's after 6: all has been read since the first.
-		if got := w.binder.LastRound(c.ID); !got.Equal(start.Add(3 * time.Second)) {
-			t.Errorf("a round at %v, want 3s", got.Sub(start))
+		// The current value was read first, and the window once it had landed, to the end of its grid.
+		for check, want := range map[string]time.Duration{busy: -30 * time.Second, current.Check: 0} {
+			if got := w.binder.LastRound(c.ID, check); !got.Equal(start.Add(want)) {
+				t.Errorf("a round of %s at %v, want %v", check, got.Sub(start), want)
+			}
+		}
+		if got := w.binder.LastRound(c.ID, never.Check); !got.IsZero() {
+			t.Errorf("a round at %v of a check that nothing was read for", got.Sub(start))
+		}
+	})
+}
+
+func TestASignalOfAboutAMinuteIsReadEveryRound(t *testing.T) {
+	for _, interval := range []time.Duration{time.Minute, 50 * time.Second} {
+		t.Run(interval.String(), func(t *testing.T) {
+			inWorld(t, func(t *testing.T, w *world) {
+				w.hub.set(func() { w.hub.descriptors = []signals.Descriptor{descriptor(usage, unit.Ratio, interval)} })
+				keys := keysOf(20 * 256)
+				c := w.connect("one", []checks.Read{avg()}, keys...)
+				pass(3*time.Minute + 30*time.Second)
+				if n := len(w.hub.reads()); n != 4*20 {
+					t.Errorf("%d reads in four rounds of 20 batches", n)
+				}
+				w.wantValue(c, keys[len(keys)-1], avg(), 0.5)
+			})
+		})
+	}
+}
+
+func TestABatchThatHalvesPushOutKeepsItsValues(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		keys := keysOf(48 * 256)
+		c := w.connect("one", []checks.Read{avg()}, keys...)
+		pass(59 * time.Second)
+		w.hub.set(func() {
+			w.hub.readErr = func(ids []string) error {
+				if len(ids) > 128 && ids[0] == keys[0] {
+					return hubsignals.NewError(hubsignals.ClassTooLarge)
+				}
+				return nil
+			}
+		})
+		pass(56 * time.Second)
+		w.wantValue(c, keys[len(keys)-1], avg(), 0.5)
+		if got := w.reasons(c); got != "map[]" {
+			t.Errorf("sources %v while every subject has a value", got)
+		}
+	})
+}
+
+// A stop that comes while the loop asks the engine about the connection is not undone by what the loop then holds.
+func TestAStopWhileAConnectionIsTakenHolds(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		w.host.set(func() { w.host.routing = func() { w.binder.Stopped(engineID("one")) } })
+		c := w.connect("one", []checks.Read{avg()}, "a")
+		pass(time.Minute)
+		if calls := w.hub.log(); len(calls) != 0 {
+			t.Errorf("%d calls for a connection that stopped", len(calls))
+		}
+		w.change(c.ID, []checks.Read{avg()})
+		pass(time.Second)
+		w.wantValue(c, "a", avg(), 0.5)
+	})
+}
+
+func TestAWindowShorterThanTheSourcesStepIsUnsupported(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		w.hub.set(func() { w.hub.descriptors = []signals.Descriptor{descriptor(usage, unit.Ratio, time.Hour)} })
+		c := w.connect("one", []checks.Read{avg()}, "a")
+		pass(time.Second)
+		w.wantReason(c, "a", avg(), check.ReasonMissing)
+		if got := w.reasons(c); got != "map[unsupported:1]" {
+			t.Errorf("sources %v", got)
+		}
+		if n := len(w.hub.reads()); n != 0 {
+			t.Errorf("%d reads", n)
+		}
+	})
+}
+
+func TestAConnectionWhoseCatalogTimedOutIsAskedOnceARound(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		w.hub.set(func() {
+			w.hub.refuses = func(string) error { return hubsignals.NewError(hubsignals.ClassDeadline) }
+		})
+		c := w.connect("one", []checks.Read{avg(), slow(gadgets), slow("levers")}, "a")
+		pass(2*time.Minute + time.Second)
+		if n := len(w.hub.log()); n != 3 {
+			t.Errorf("%d catalogs in three rounds, want one each", n)
+		}
+		if got := w.reasons(c); got != "map[unavailable:3]" {
+			t.Errorf("sources %v", got)
 		}
 	})
 }
@@ -341,7 +438,7 @@ func TestAConnectionWithNoRouteIsNotRead(t *testing.T) {
 			t.Errorf("%d calls for a connection that is not connected", len(calls))
 		}
 		// Nothing is held of it, so no one waiting for a round of it takes one to have been made.
-		if got := w.binder.LastRound(c.ID); !got.IsZero() {
+		if got := w.binder.LastRound(c.ID, busy); !got.IsZero() {
 			t.Errorf("a round of a connection that is not connected, at %v", got)
 		}
 	})

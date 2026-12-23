@@ -3,6 +3,7 @@ package signalbind_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -185,5 +186,40 @@ func TestASickConnectionStopsNoOther(t *testing.T) {
 		w.binder.Start(w.engine)
 		pass(2 * time.Second)
 		w.wantValue(c, "a", avg(), 0.5)
+	})
+}
+
+// Two connections whose sources do not answer, with many types each, take no other connection's turn. The hub answers a
+// description that did not come in time with a catalog that says so, and no error.
+func TestTwoSickConnectionsStopNoOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		native := hubtest.Source(plugin)
+		native.ProviderID = "native"
+		claim := offered(native, "native", signals.KindSeries, unit.Ratio, 0)
+		provider := scripted(claim)
+		provider.OnDescribe(func(ctx context.Context, request signals.DescribeRequest) (signals.Catalog, error) {
+			if request.Connection != "z-well" {
+				<-ctx.Done()
+				return signals.Catalog{}, context.Cause(ctx)
+			}
+			return signals.Catalog{Descriptors: []signals.Descriptor{claim}}, nil
+		})
+		provider.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+			return seriesOf(native, unit.Ratio, 0.5, request)
+		})
+		w := worldUnstarted(t, hubOver(t, hubtest.Providers{plugin: provider}, nil, "a-sick", "b-sick", "z-well"))
+		var reads []checks.Read
+		for i := range 12 {
+			reads = append(reads, metric(busy, fmt.Sprintf("widgets-%02d", i), usage, check.AggregateAvg, quarter))
+		}
+		w.connect("a-sick", reads, "a")
+		w.connect("b-sick", reads, "a")
+		c := w.connect("z-well", reads[:1], "a")
+		w.binder.Start(w.engine)
+		pass(30 * time.Second)
+		w.wantValue(c, "a", reads[0], 0.5)
+		// A connection that timed out goes last, so the next round does not begin with it.
+		pass(3 * time.Minute)
+		w.wantValue(c, "a", reads[0], 0.5)
 	})
 }
