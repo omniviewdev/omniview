@@ -117,6 +117,8 @@ func graphRequest(read string, raw []byte) ([]byte, error) {
 		request = new(graphquery.NeighbourhoodRequest)
 	case "coverage":
 		request = new(graphquery.CoverageRequest)
+	case "linked":
+		request = new(graphquery.LinkedRequest)
 	case "info":
 		request = new(graphquery.InfoRequest)
 	case "catalog":

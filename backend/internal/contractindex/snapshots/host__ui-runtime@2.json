@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 34,
+  "revision": 35,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:377e8f0b51ca9e1b817445661af52f47c35832d6cfcdb62d8cc9f0bdae78a208",
+  "digest": "sha256:1ef88f312902d9149b71253fd3590ffca2bf3ce5f1d2387c7d9bd35a08d5b2b2",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -3150,6 +3150,10 @@
       "since": 7
     },
     {
+      "key": "member:GraphAnswers.linked",
+      "since": 35
+    },
+    {
       "key": "member:GraphAnswers.neighbourhood",
       "since": 7
     },
@@ -4510,6 +4514,10 @@
       "since": 24
     },
     {
+      "key": "member:GraphLinkedType.connection",
+      "since": 35
+    },
+    {
       "key": "member:GraphLinkedType.pluginID",
       "since": 34
     },
@@ -5160,6 +5168,10 @@
     {
       "key": "member:GraphRequests.info",
       "since": 7
+    },
+    {
+      "key": "member:GraphRequests.linked",
+      "since": 35
     },
     {
       "key": "member:GraphRequests.neighbourhood",

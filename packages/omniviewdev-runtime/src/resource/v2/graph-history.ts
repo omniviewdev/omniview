@@ -1409,8 +1409,8 @@ export type GraphKeyKind = {
   readonly sensitive: boolean;
 };
 
-/** A type whose resources can link to those of the type asked about. `weak` means only a probable link joins them. */
-export type GraphLinkedType = { readonly pluginID: string; readonly type: string; readonly weak: boolean };
+/** A type whose resources can link to those of the type asked about. `weak` means only a probable link joins them. `connection` is one the caller reads whose types declare it: where its plugin is asked what it calls the type. */
+export type GraphLinkedType = { readonly pluginID: string; readonly type: string; readonly weak: boolean; readonly connection: string };
 
 /**
  * What can link to a type, from what types declare and the rules that join keys, not from what is linked now. `notKnownYet` means some connection has not said what its types declare: the list may lack some, and may be empty. `unknownType`

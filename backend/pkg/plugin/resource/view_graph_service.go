@@ -358,6 +358,11 @@ func (g *graphAdmission) admits(v *graphView) bool {
 			}
 		}
 	}
+	for _, root := range g.roots {
+		if !v.opener.PermitsTarget(v.ctx, graphBoundaryTarget(root)) {
+			return false
+		}
+	}
 	for key := range g.far {
 		if !v.arm.permitsConnection(v.ctx, v.opener, g.up.verb.operation, key) {
 			return false
