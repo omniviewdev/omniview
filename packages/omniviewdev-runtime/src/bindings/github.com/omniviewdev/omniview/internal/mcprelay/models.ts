@@ -31,6 +31,11 @@ export class ConfigView {
     "responseBytes": number;
 
     /**
+     * SavedToolChoices is how many choices for single tools are saved, on the global policy and on connections.
+     */
+    "savedToolChoices": number;
+
+    /**
      * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
      * switch is off shows no content to agents whatever it says.
      */
@@ -78,6 +83,9 @@ export class ConfigView {
         if (!("responseBytes" in $$source)) {
             this["responseBytes"] = 0;
         }
+        if (!("savedToolChoices" in $$source)) {
+            this["savedToolChoices"] = 0;
+        }
         if (!("agentContentOff" in $$source)) {
             this["agentContentOff"] = [];
         }
@@ -96,17 +104,17 @@ export class ConfigView {
      */
     static createFrom($$source: any = {}): ConfigView {
         const $$createField6_0 = $$createType0;
-        const $$createField10_0 = $$createType0;
-        const $$createField11_0 = $$createType2;
+        const $$createField11_0 = $$createType0;
+        const $$createField12_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
             $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
-            $$parsedSource["agentContentOff"] = $$createField10_0($$parsedSource["agentContentOff"]);
+            $$parsedSource["agentContentOff"] = $$createField11_0($$parsedSource["agentContentOff"]);
         }
         if ("quarantined" in $$parsedSource) {
-            $$parsedSource["quarantined"] = $$createField11_0($$parsedSource["quarantined"]);
+            $$parsedSource["quarantined"] = $$createField12_0($$parsedSource["quarantined"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }

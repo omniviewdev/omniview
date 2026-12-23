@@ -11,6 +11,8 @@ type Notifier interface {
 	// CopyText puts text on the system clipboard from Go, so a value that must not reach JavaScript can still be
 	// copied. It answers whether the text was copied.
 	CopyText(text string) bool
+	// ClearCopied takes text off the clipboard, if that is what the clipboard still holds.
+	ClearCopied(text string)
 	// NativeWindowCall answers whether the call came from a native window of the person's own, not from a browser
 	// document and not from a call with no window. The relay admits a change of its own settings only then.
 	NativeWindowCall(ctx context.Context) bool
@@ -22,4 +24,5 @@ type headless struct{}
 
 func (headless) Emit(string, any)                      {}
 func (headless) CopyText(string) bool                  { return false }
+func (headless) ClearCopied(string)                    {}
 func (headless) NativeWindowCall(context.Context) bool { return false }

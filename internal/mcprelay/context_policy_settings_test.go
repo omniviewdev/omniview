@@ -333,12 +333,12 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 
 	relay.broker = nil
 	require.ErrorContains(t, contentSwitch(fixturePlugin, true)(ctx, service), "approval unavailable")
-	require.Equal(t, []string{fixturePlugin}, service.GetConfig().AgentContentOff, "the denial is still there")
+	require.Equal(t, []string{fixturePlugin}, service.configView().AgentContentOff, "the denial is still there")
 
 	refusing := &askedBroker{answer: false}
 	relay.broker = refusing.broker()
 	require.ErrorContains(t, contentSwitch(fixturePlugin, true)(ctx, service), "approval denied")
-	require.Equal(t, []string{fixturePlugin}, service.GetConfig().AgentContentOff)
+	require.Equal(t, []string{fixturePlugin}, service.configView().AgentContentOff)
 	require.Len(t, refusing.questions(), 1)
 
 	approving := &askedBroker{answer: true}
@@ -349,7 +349,7 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	require.Equal(t, settingsConfirmationPrefix+"agent-content", asked[0].MCPName)
 	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your relay policy. Nothing is shown while the plugin is switched off.",
 		asked[0].Message, "the question says that the plugin's own switch is off")
-	require.Empty(t, service.GetConfig().AgentContentOff)
+	require.Empty(t, service.configView().AgentContentOff)
 	cfg := relaySettingsConfig(relay)
 	require.False(t, cfg.contentOn(fixturePlugin), "and the plugin is still off")
 
@@ -556,7 +556,7 @@ func TestContextPolicyADocumentHoldsOnlyTheSwitchesThatAreOff(t *testing.T) {
 	relay, service, ctx := keysRelayWith(t, store, nil)
 	loaded := relaySettingsConfig(relay)
 	require.Equal(t, map[string]bool{"off-plugin": false}, loaded.AgentContent)
-	require.Equal(t, []string{"off-plugin"}, service.GetConfig().AgentContentOff)
+	require.Equal(t, []string{"off-plugin"}, service.configView().AgentContentOff)
 	require.True(t, loaded.contentOn("on-plugin"))
 	require.False(t, loaded.contentOn("off-plugin"))
 

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -114,7 +115,11 @@ type Options struct {
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
 type Relay struct {
-	log                  logging.Logger
+	// after runs a function once a duration has passed, and answers what calls it off.
+	after func(time.Duration, func()) (stop func())
+	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
+	stopCopied, removeCopied func()
+	log                      logging.Logger
 	store                ConfigStore
 	connections          resource.Service
 	version              string
@@ -208,6 +213,10 @@ func New(o Options) *Relay {
 		drain:            drainHTTPServer,
 		readTimeout:      defaultReadTimeout,
 		discoveryTimeout: discoveryTimeout,
+		after: func(wait time.Duration, run func()) func() {
+			timer := time.AfterFunc(wait, run)
+			return func() { timer.Stop() }
+		},
 	}
 	r.notifier = o.Notifier
 	if r.notifier == nil {
@@ -303,7 +312,12 @@ func (r *Relay) ServiceShutdown() error {
 	r.mu.Lock()
 	r.stopped = true
 	r.authority.Retire()
+	stopCopied, removeCopied := r.stopCopied, r.removeCopied
 	r.mu.Unlock()
+	if removeCopied != nil {
+		stopCopied()
+		removeCopied()
+	}
 	r.builder.Close()
 	if r.unsubscribeInventory != nil {
 		r.unsubscribeInventory()
@@ -389,6 +403,10 @@ func (r *Relay) startListenerLocked() {
 	listener, err := net.Listen("tcp4", addr)
 	if err != nil {
 		r.listenErr = err.Error()
+		// The first is Unix's, the second what Windows says of a port that is taken.
+		if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.Errno(10048)) {
+			r.listenErr = fmt.Sprintf("Another program uses port %d.", r.cfg.Port)
+		}
 		r.log.Errorw(context.Background(), "mcp relay listen failed", errorLogFields(err, "port", r.cfg.Port)...)
 		return
 	}

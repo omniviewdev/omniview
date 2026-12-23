@@ -275,7 +275,8 @@ func openCredentialRig(t *testing.T, person *relayApprover) relayRig {
 				MCPName: "relay.settings.copy-credential", Kind: string(invocation.KindWindow), SessionID: owner, PolicyRevision: started,
 				Target:        invocation.Target{Provider: "", Connection: "", ResourceType: "", Object: "", Action: "relay.settings.copy-credential", Scope: details},
 				ArgumentsJSON: string(arguments), Stage: "credential", Title: "Copy MCP relay credential",
-				Message: "The clipboard will contain a credential. Anyone with it can use this relay as allowed by its policy.",
+				Message: "The clipboard will contain a credential. Anyone with it can use this relay as allowed by its policy. " +
+					"It is taken off the clipboard after a minute, if it is still there.",
 				Label:   "Copy credential", Effect: "write",
 			}
 		},

@@ -1014,6 +1014,46 @@ func (p ConnectionPolicy) answeredFor(id string, row ConnectionPolicy) Connectio
 	return row
 }
 
+// toolChoices is how many choices for single tools are saved, on the global policy and on connections.
+func (c *Config) toolChoices() int {
+	count := len(c.Global.ToolOverrides)
+	for _, rows := range c.Connections {
+		for _, row := range rows {
+			count += len(row.ToolOverrides)
+		}
+	}
+	for _, owners := range c.BorrowedConnections {
+		for _, rows := range owners {
+			for _, row := range rows {
+				count += len(row.ToolOverrides)
+			}
+		}
+	}
+	return count
+}
+
+// forgetToolChoices removes every saved choice for a single tool, also those of the rows that a loan is still to carry.
+func (c *Config) forgetToolChoices() {
+	forget := func(rows map[string]ConnectionPolicy) {
+		for id, row := range rows {
+			row.ToolOverrides = map[string]ToolOverride{}
+			rows[id] = row
+		}
+	}
+	c.Global.ToolOverrides = map[string]ToolOverride{}
+	for _, rows := range c.Connections {
+		forget(rows)
+	}
+	for _, rows := range c.LegacyConnections {
+		forget(rows)
+	}
+	for _, owners := range c.BorrowedConnections {
+		for _, rows := range owners {
+			forget(rows)
+		}
+	}
+}
+
 // dropEnabled clears the enable overrides of p whose value drop says.
 func (p *Policy) dropEnabled(drop func(enabled bool) bool) {
 	for mcpName, override := range p.ToolOverrides {

@@ -22,6 +22,7 @@ import { PluginRegistrySettings } from './PluginRegistrySettings';
 import { LEVEL_FIELD, PrivacySummary, usePrivacyRules } from './PrivacySettings';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 import { createPluginSlotResolver } from '../plugins/pluginSlots';
+import { PluginSlotBoundary } from '../plugins/PluginSlotBoundary';
 import { pluginViews } from '../plugins/hostPluginViews';
 import type { PluginViews } from '../plugins/pluginViews';
 import { createSlotRegistry, type RowRules, type SlotRegistry } from './slots';
@@ -87,13 +88,17 @@ export function createHostSlots(views: PluginViews = pluginViews, agents: AgentA
   slots.registerPage({
     id: 'host:agent-access',
     position: 'replace',
-    render: ({ level }) => (
-      <Suspense fallback={<p role="status">Loading</p>}>
-        <AgentServer level={level} client={server}>
-          <AgentAccessSettings level={level} client={agents} />
-        </AgentServer>
-      </Suspense>
-    ),
+    render: ({ level }) => {
+      const connections = <AgentAccessSettings level={level} client={agents} />;
+      // The connections are drawn also where the code for the server around them cannot be read.
+      return (
+        <PluginSlotBoundary onCrash={() => undefined} fallback={connections}>
+          <Suspense fallback={<p role="status">Loading</p>}>
+            <AgentServer level={level} client={server}>{connections}</AgentServer>
+          </Suspense>
+        </PluginSlotBoundary>
+      );
+    },
   });
   slots.registerPage({
     id: 'host:keymap',

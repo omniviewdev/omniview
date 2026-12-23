@@ -270,7 +270,7 @@ func TestGraphToolsRequireAnExplicitSwitchOutsideEveryBuiltInPreset(t *testing.T
 	for _, preset := range []string{actions.PresetAll, actions.PresetNone, actions.PresetReadOnly} {
 		require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 		require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, preset))
-		require.False(t, h.service.GetConfig().GraphReads)
+		require.False(t, h.service.configView().GraphReads)
 		require.NotContains(t, toolNames(t, session), find, preset)
 	}
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))

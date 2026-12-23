@@ -8,9 +8,10 @@ export type AgentServerState = {
   readonly error: string;
   readonly port: number;
   readonly blockByDefault: boolean;
-  /** What decides the tools agents get, which this shell does not edit: the global preset, and whether agents may read the graph. */
+  /** What decides the tools agents get: the global preset, whether agents may read the graph, and how many choices for single tools are saved. This shell edits none of them singly. */
   readonly globalPreset: string;
   readonly graphReads: boolean;
+  readonly savedToolChoices: number;
 };
 
 /** What the host copies for a client. The host builds the text and puts it on the clipboard: it never reaches the window. */
@@ -24,6 +25,9 @@ export type AgentServerClient = {
   readonly copy: (kind: AgentClientSetup) => Promise<void>;
   /** Replaces the token: every client must be set up again. */
   readonly rotateToken: () => Promise<void>;
+  /** Removes every saved choice for a single tool and sets the preset to read-only. */
+  readonly resetTools: () => Promise<void>;
+  readonly setGraphReadsOff: () => Promise<void>;
   readonly onChanged: (listener: () => void) => () => void;
 };
 

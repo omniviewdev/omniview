@@ -5,20 +5,11 @@ import type { AgentServerClient, AgentServerState } from '../model/agentServer';
 import type { AgentAccessClient } from '../model/agentAccess';
 import { createHostSlots } from './coreSlots';
 
-// jsdom has no `showModal` or `close`, which the confirmation uses: stand-ins that set and remove the attribute.
-const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
-dialog.showModal ??= function showModal(this: HTMLDialogElement) {
-  this.setAttribute('open', '');
-};
-
-dialog.close ??= function close(this: HTMLDialogElement) {
-  this.removeAttribute('open');
-};
-
 afterEach(cleanup);
 
 const OFF: AgentServerState = {
   enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, blockByDefault: false, globalPreset: 'read-only', graphReads: false,
+  savedToolChoices: 0,
 };
 
 const agents: AgentAccessClient = {
@@ -40,6 +31,8 @@ function host(initial: AgentServerState = OFF) {
     setBlockByDefault: vi.fn<AgentServerClient['setBlockByDefault']>(async () => undefined),
     copy: vi.fn<AgentServerClient['copy']>(async () => undefined),
     rotateToken: vi.fn<AgentServerClient['rotateToken']>(async () => undefined),
+    resetTools: vi.fn<AgentServerClient['resetTools']>(async () => undefined),
+    setGraphReadsOff: vi.fn<AgentServerClient['setGraphReadsOff']>(async () => undefined),
     onChanged: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -154,22 +147,136 @@ describe('the agent server on the Agent access page', () => {
     expect(screen.getByText('Copied.')).toBeInTheDocument();
   });
 
-  it('replaces the token only once the person says so', async () => {
+  it('asks the host, and no dialog of its own, to replace the token, and says the latest of what became of it', async () => {
     const made = await page();
+    await press('Copy command');
 
     await press('Rotate token');
-    expect(made.client.rotateToken).not.toHaveBeenCalled();
-    await press('Rotate');
 
     expect(made.client.rotateToken).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Token replaced. Set up every client again.')).toBeInTheDocument();
+    expect(screen.queryByText('Copied.')).not.toBeInTheDocument();
+
+    made.client.rotateToken.mockRejectedValue(new Error('mcp relay settings approval denied'));
+    await press('Rotate token');
+    expect(screen.getByText('Not changed.')).toBeInTheDocument();
   });
 
-  it('says where the rules per tool stand', async () => {
-    await page({ ...OFF, graphReads: true });
+  it('says that nothing was copied after the person’s no', async () => {
+    const made = await page();
+    made.client.copy.mockRejectedValue(new Error('mcp relay settings approval denied'));
 
-    expect(screen.getByText(/Agents get the tools of the preset “read-only”/)).toHaveTextContent(
-      'Agents get the tools of the preset “read-only”, and choices saved for single tools stay in force. This version cannot change either. Agents may also read the graph.',
+    await press('Copy token');
+
+    expect(screen.getByText('Not copied.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['mcp relay settings changed while awaiting approval; try again', 'Not changed: the settings changed while you were asked. Try again.'],
+    ['the change is in force, but it could not be saved: a restart would undo it: disk full', 'In force, but not saved: a restart would undo it.'],
+  ])('says %s in words for a person', async (message, shown) => {
+    const made = await page({ ...OFF, enabled: true, running: true });
+    made.client.setEnabled.mockRejectedValue(new Error(message));
+
+    await press('Agent server', 'switch');
+
+    expect(screen.getByText(shown)).toBeInTheDocument();
+  });
+
+  it('applies a port that is stepped, or left with Tab, and puts back the applied one on Escape', async () => {
+    const made = await page();
+    const port = screen.getByRole('spinbutton', { name: 'Port' });
+
+    await press('Increase Port');
+    expect(made.client.setPort.mock.calls).toEqual([[9591]]);
+
+    fireEvent.change(port, { target: { value: '9700' } });
+    await act(async () => {
+      fireEvent.keyDown(port, { key: 'Escape' });
+    });
+    expect(port).toHaveValue('9590');
+
+    fireEvent.change(port, { target: { value: '9701' } });
+    await act(async () => {
+      fireEvent.blur(port);
+    });
+    expect(made.client.setPort.mock.calls).toEqual([[9591], [9701]]);
+  });
+
+  it('says what a new port does, before and after, and sends the port it has only to try it again', async () => {
+    const made = await page();
+    const port = screen.getByRole('spinbutton', { name: 'Port' });
+    const enter = async (text: string) => {
+      fireEvent.change(port, { target: { value: text } });
+      await act(async () => {
+        fireEvent.keyDown(port, { key: 'Enter' });
+      });
+    };
+
+    expect(screen.getByText('A new port cuts off every client.')).toBeInTheDocument();
+    await enter('9590');
+    expect(made.client.setPort).not.toHaveBeenCalled();
+    await enter('80');
+    expect(screen.getByText('A port is a number from 1024 to 65535.')).toBeInTheDocument();
+    const reads = made.client.read.mock.calls.length;
+    await enter('9600');
+    expect(screen.getByText('Port changed. Set up every client again, and rotate the token: a client that still uses the old port sends it there.')).toBeInTheDocument();
+    expect(made.client.read.mock.calls.length).toBeGreaterThan(reads);
+
+    await made.change({ ...OFF, enabled: true, error: 'Another program uses port 9590.' });
+    await enter('9590');
+    expect(made.client.setPort).toHaveBeenLastCalledWith(9590);
+  });
+
+  it('explains the block only while it is on', async () => {
+    const made = await page();
+    expect(screen.queryByText('Agents use only the connections you allow.')).not.toBeInTheDocument();
+
+    await made.change({ ...OFF, blockByDefault: true });
+
+    expect(screen.getByText('Agents use only the connections you allow.')).toBeInTheDocument();
+  });
+
+  it('counts the tool choices saved earlier and has the host reset the tools', async () => {
+    const made = await page({ ...OFF, savedToolChoices: 2 });
+    expect(screen.getByText(/Agents get the tools of the preset/)).toHaveTextContent(
+      'Agents get the tools of the preset “read-only”. 2 saved tool choices from earlier stay in force.',
     );
+
+    await press('Reset agent tools to read-only');
+    expect(made.client.resetTools).toHaveBeenCalledOnce();
+
+    await made.change(OFF);
+    expect(screen.queryByRole('button', { name: 'Reset agent tools to read-only' })).not.toBeInTheDocument();
+  });
+
+  it('offers to turn graph reads off, and only off', async () => {
+    const made = await page({ ...OFF, graphReads: true });
+
+    await press('Graph reads', 'switch');
+    expect(made.client.setGraphReadsOff).toHaveBeenCalledOnce();
+
+    await made.change(OFF);
+    expect(screen.queryByRole('switch', { name: 'Graph reads' })).not.toBeInTheDocument();
+  });
+
+  it('says a server that is on and not listening yet is starting', async () => {
+    await page({ ...OFF, enabled: true });
+
+    expect(screen.getByText('Starting.')).toBeInTheDocument();
+  });
+
+  it('offers to read again where the first reading fails', async () => {
+    const made = host();
+    made.client.read.mockRejectedValueOnce(new Error('offline'));
+    const slot = createHostSlots(undefined, agents, made.client).pageSlots(['host:agent-access'])[0];
+    render(<SettingsWindowShown value>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>);
+    await screen.findByText('Couldn’t read the agent server.');
+
+    await press('Retry');
+
+    expect(await screen.findByRole('switch', { name: 'Agent server' })).toBeInTheDocument();
   });
 
   it('reads nothing while its window is hidden', async () => {

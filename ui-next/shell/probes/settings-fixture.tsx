@@ -218,7 +218,8 @@ const agents: AgentAccessClient = {
 };
 // The agent server in memory: what the host says of one that is off, and turns it on when asked.
 let server: AgentServerState = {
-  enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, blockByDefault: false, globalPreset: 'read-only', graphReads: false,
+  enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, blockByDefault: false, globalPreset: 'read-only', graphReads: true,
+  savedToolChoices: 2,
 };
 const serverListeners = new Set<() => void>();
 const changeServer = (next: Partial<AgentServerState>): void => {
@@ -241,6 +242,12 @@ const agentServer: AgentServerClient = {
   },
   copy: async () => undefined,
   rotateToken: async () => undefined,
+  resetTools: async () => {
+    changeServer({ globalPreset: 'read-only', graphReads: false, savedToolChoices: 0 });
+  },
+  setGraphReadsOff: async () => {
+    changeServer({ graphReads: false });
+  },
   onChanged: (listener) => {
     serverListeners.add(listener);
     return () => {

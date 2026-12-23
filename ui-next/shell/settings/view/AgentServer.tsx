@@ -1,4 +1,4 @@
-import { Button, ConfirmDialog, GroupHeader, Notice, NumberInput, SettingsRow, Stack, Text, Toggle } from '@omniviewdev/kit';
+import { Button, GroupHeader, Notice, NumberInput, SettingsRow, Stack, Text, Toggle } from '@omniviewdev/kit';
 import { useContext, useEffect, useReducer, useState, type ReactNode } from 'react';
 import { hostAgentServer } from '../agentServerService';
 import { SettingsWindowShown } from '../context';
@@ -6,8 +6,8 @@ import { failureText } from '../model/failureText';
 import { claudeCommand, clientConfig, MAX_PORT, MIN_PORT, type AgentClientSetup, type AgentServerClient, type AgentServerState } from '../model/agentServer';
 import styles from './AgentAccess.module.css';
 
-// The agent server, on the Agent access page around the connections: above them on or off, its port and whether connections are blocked by default; below them how a client is set up, so that what is closed to agents is seen as the page opens.
-// The host asks in its consent window before anything opens more; turning off and blocking are at once. The token is never read into the window: the host puts what a client needs on the clipboard.
+// The agent server, on the Agent access page around the connections: above them on or off, its port and whether connections are blocked by default; below them how a client is set up and what decides the tools, so that what is closed
+// to agents is seen as the page opens. The host asks in its consent window before anything opens more, moves the server or replaces its token; turning off and blocking are at once. The token is never read into the window.
 
 export type AgentServerProps = {
   readonly level: 'h3' | 'h4';
@@ -17,11 +17,17 @@ export type AgentServerProps = {
   readonly children?: ReactNode;
 };
 
-/** Which control a change belongs to: it alone is held while its question is open, and says what became of it. */
-type Control = 'enabled' | 'port' | 'block' | 'copy' | 'token';
+/** Which control a change belongs to: it alone is held while its question is open. */
+type Control = 'enabled' | 'port' | 'block' | 'copy' | 'token' | 'tools' | 'graph';
+
+type Message = { readonly kind: 'error' | 'info'; readonly text: string };
+
+/** Where the client section and the tools say what became of the latest thing asked there. */
+const LANE: Partial<Record<Control, Control>> = { token: 'copy', graph: 'tools' };
 
 const WAITING = 'Waiting for your answer.';
 const BAD_PORT = `A port is a number from ${MIN_PORT} to ${MAX_PORT}.`;
+const PORT_CHANGED = 'Port changed. Set up every client again, and rotate the token: a client that still uses the old port sends it there.';
 
 const COMMANDS: ReadonlyArray<{ readonly kind: AgentClientSetup; readonly label: string }> = [
   { kind: 'claude', label: 'Copy command' },
@@ -47,14 +53,21 @@ function stateLine(state: AgentServerState): string {
   return state.running ? `Running at ${state.endpoint}.` : 'Starting.';
 }
 
+function savedLine(count: number): string {
+  if (count === 0) {
+    return '';
+  }
+
+  return count === 1 ? ' 1 saved tool choice from earlier stays in force.' : ` ${count} saved tool choices from earlier stay in force.`;
+}
+
 function Server({ level, client, children }: AgentServerProps & { readonly client: AgentServerClient }) {
   const [state, setState] = useState<AgentServerState>();
   const [stale, setStale] = useState(false);
   const [serial, reread] = useReducer((n: number) => n + 1, 0);
   const [waiting, setWaiting] = useState<ReadonlySet<Control>>(new Set<Control>());
-  const [said, setSaid] = useState<ReadonlyMap<Control, { readonly kind: 'error' | 'info'; readonly text: string }>>(new Map());
+  const [said, setSaid] = useState<ReadonlyMap<Control, Message>>(new Map());
   const [port, setPort] = useState<string>();
-  const [rotating, setRotating] = useState(false);
 
   useEffect(() => client.onChanged(reread), [client]);
   useEffect(() => {
@@ -77,13 +90,14 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
     };
   }, [client, serial]);
 
-  const say = (control: Control, message: { readonly kind: 'error' | 'info'; readonly text: string } | undefined): void => {
+  const say = (control: Control, message: Message | undefined): void => {
+    const lane = LANE[control] ?? control;
     setSaid((now) => {
       const next = new Map(now);
       if (message === undefined) {
-        next.delete(control);
+        next.delete(lane);
       } else {
-        next.set(control, message);
+        next.set(lane, message);
       }
 
       return next;
@@ -91,7 +105,7 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
   };
 
   /** Sends one change and reads again: nothing is shown as changed until the host says so. */
-  const change = async (control: Control, send: () => Promise<void>, failed: string, done?: string): Promise<void> => {
+  const change = async (control: Control, send: () => Promise<void>, failed: string, done?: string, refused?: string): Promise<void> => {
     setWaiting((now) => new Set(now).add(control));
     say(control, undefined);
     try {
@@ -100,7 +114,7 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
         say(control, { kind: 'info', text: done });
       }
     } catch (error) {
-      say(control, { kind: 'error', text: failureText(failed, error) });
+      say(control, { kind: 'error', text: failureText(failed, error, refused) });
     } finally {
       setWaiting((now) => new Set([...now].filter((other) => other !== control)));
       reread();
@@ -121,22 +135,26 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
 
   const heading = level === 'h3' ? 3 : 4;
   const held = (control: Control): string | undefined => (waiting.has(control) ? WAITING : undefined);
-  const commitPort = (): void => {
-    if (port === undefined) {
-      return;
-    }
-
-    const next = Number(port);
+  const clearPort = (): void => {
+    setPort(undefined);
+    say('port', undefined);
+  };
+  /** The port in `text` is applied: what a step or Enter gives, which is newer than what was typed before it. */
+  const commitPort = (text: string): void => {
+    const next = Number(text);
     if (!Number.isInteger(next) || next < MIN_PORT || next > MAX_PORT) {
       say('port', { kind: 'error', text: BAD_PORT });
       return;
     }
 
     setPort(undefined);
-    if (next !== state.port) {
-      void change('port', async () => client.setPort(next), 'Couldn’t change the port');
+    // The port it has is sent only to try it again, where the server could not take it.
+    if (next !== state.port || state.error !== '') {
+      void change('port', async () => client.setPort(next), 'Couldn’t change the port', next === state.port ? undefined : PORT_CHANGED);
     }
   };
+  const clientSaid = said.get('copy');
+  const toolsSaid = said.get('tools');
 
   return (
     <Stack gap={12}>
@@ -150,23 +168,31 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
             }}
           />
         </SettingsRow>
-        <SettingsRow label="Port" help="Agents connect to this computer on it." disabledReason={held('port')} message={said.get('port')}>
+        <SettingsRow label="Port" help="A new port cuts off every client." disabledReason={held('port')} message={said.get('port')}>
           <NumberInput
             value={port ?? String(state.port)}
             min={MIN_PORT}
             max={MAX_PORT}
+            dirty={port !== undefined}
             onValueChange={(text) => {
               setPort(text);
               say('port', undefined);
             }}
             onCommit={commitPort}
-            onRevert={() => {
-              setPort(undefined);
-              say('port', undefined);
+            onBlur={() => {
+              if (port !== undefined) {
+                commitPort(port);
+              }
             }}
+            onRevert={clearPort}
           />
         </SettingsRow>
-        <SettingsRow label="Block connections by default" help="Agents use only the connections you allow." disabledReason={held('block')} message={said.get('block')}>
+        <SettingsRow
+          label="Block connections by default"
+          help={state.blockByDefault ? 'Agents use only the connections you allow.' : undefined}
+          disabledReason={held('block')}
+          message={said.get('block')}
+        >
           <Toggle
             checked={state.blockByDefault}
             onCheckedChange={(block) => {
@@ -183,34 +209,36 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
         <span className={styles.actions}>
           {COMMANDS.map(({ kind, label }) => (
             <Button key={kind} size="row" icon="copy" disabledReason={held('copy')} onClick={() => {
-              void change('copy', async () => client.copy(kind), 'Couldn’t copy', 'Copied.');
+              void change('copy', async () => client.copy(kind), 'Couldn’t copy', 'Copied.', 'Not copied.');
             }}>{label}</Button>
           ))}
           <Button size="row" icon="rotate-ccw" disabledReason={held('token')} onClick={() => {
-            setRotating(true);
+            void change('token', async () => client.rotateToken(), 'Couldn’t rotate the token', 'Token replaced. Set up every client again.');
           }}>Rotate token</Button>
         </span>
-        <span role="status" className={styles.note}>{said.get('copy')?.text ?? said.get('token')?.text ?? ''}</span>
+        <span role="status" className={styles.note}>{clientSaid?.text ?? ''}</span>
       </GroupHeader>
       <Text as="p" variant="caption" tone="muted">
-        {`Agents get the tools of the preset “${state.globalPreset}”, and choices saved for single tools stay in force. This version cannot change either.${state.graphReads ? ' Agents may also read the graph.' : ''}`}
+        {`Agents get the tools of the preset “${state.globalPreset}”.${savedLine(state.savedToolChoices)}`}
       </Text>
-      {rotating ? (
-        <ConfirmDialog
-          title="Rotate token"
-          icon="rotate-ccw"
-          tone="danger"
-          message="Every client must be set up again with the new token."
-          confirmLabel="Rotate"
-          onCancel={() => {
-            setRotating(false);
-          }}
-          onConfirm={() => {
-            setRotating(false);
-            void change('token', async () => client.rotateToken(), 'Couldn’t rotate the token', 'Token replaced.');
-          }}
-        />
+      {state.graphReads ? (
+        <SettingsRow label="Graph reads" help="Agents may read the graph." disabledReason={held('graph')}>
+          <Toggle
+            checked
+            onCheckedChange={() => {
+              void change('graph', async () => client.setGraphReadsOff(), 'Couldn’t turn graph reads off');
+            }}
+          />
+        </SettingsRow>
       ) : null}
+      {state.savedToolChoices > 0 || state.globalPreset !== 'read-only' ? (
+        <span className={styles.actions}>
+          <Button size="row" icon="rotate-ccw" disabledReason={held('tools')} onClick={() => {
+            void change('tools', async () => client.resetTools(), 'Couldn’t reset the tools');
+          }}>Reset agent tools to read-only</Button>
+        </span>
+      ) : null}
+      <span role="status" className={styles.note}>{toolsSaid?.text ?? ''}</span>
     </Stack>
   );
 }

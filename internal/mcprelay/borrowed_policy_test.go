@@ -286,7 +286,7 @@ func TestABorrowedConnectionNotAllowedYetSaysSo(t *testing.T) {
 	enableTools(t, h, "gadgets_borrow")
 	scope := Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}
 	source := func() string {
-		views, err := h.service.ListTools(scope)
+		views, err := h.service.toolViews(scope)
 		require.NoError(t, err)
 		require.Len(t, views, 1)
 		return views[0].EnabledSource

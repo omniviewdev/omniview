@@ -208,6 +208,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1791811765: '_plugin_registryservice.GetRegistryThemeImage',
   1807395792: '_desktop_service.Suppressions',
   1815388456: '_metric_servicewrapper.HasPlugin',
+  1823080187: '_mcprelay_servicewrapper.ResetAgentTools',
   1830217639: '_metric_servicewrapper.GetMetricViewSourceSelection',
   1842359312: '_viewdata_service.Refresh',
   1842483666: '_viewdata_service.Pull',
