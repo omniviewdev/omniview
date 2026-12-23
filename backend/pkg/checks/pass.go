@@ -37,6 +37,8 @@ const (
 	modeScan
 	// modeEvery judges one object with every check, whatever the table says, and records nothing in it.
 	modeEvery
+	// modeJudge judges one part of one object with the one check given, binds its fixes, and records nothing in the table.
+	modeJudge
 )
 
 // account is what a pass has found of one check.
@@ -75,8 +77,11 @@ type pass struct {
 	gen      uint32
 	restale  map[digest]struct{}
 	accounts map[*checkRun]*account
-	// out collects what modeEvery found.
+	// out collects what modeEvery and modeJudge found.
 	out []eval.Evaluation
+	// part is the part that modeJudge judges, nil for a check without parts, and calls are what its fixes would call.
+	part  *resourcev2.Part
+	calls []eval.FixCall
 	// capRuns are the checks that fired in the turns since their open findings were last counted.
 	capRuns []*checkRun
 	// epoch is the epoch of the connection when the turn that is running read the runs.
@@ -166,7 +171,7 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	}
 	p.e.evaluations.Add(uint64(evaluations))
 	p.e.prefiltered.Add(w.eval.TakePrefiltered())
-	if p.mode == modeEvery {
+	if p.mode == modeEvery || p.mode == modeJudge {
 		p.out = append(p.out, w.evals...)
 	}
 	for i, run := range runs {
@@ -199,7 +204,7 @@ func (p *pass) release(w *worker) {
 
 // runsAt returns the checks the pass judges with, and the epoch of the connection when it read them.
 func (p *pass) runsAt() ([]*checkRun, uint32) {
-	if p.mode == modeScan {
+	if p.mode == modeScan || p.mode == modeJudge {
 		return p.scan, 0
 	}
 	return p.c.runsAt(p.ts.typ)
@@ -249,7 +254,7 @@ func (p *pass) subject(ctx context.Context, w *worker, s *Subject, runs []*check
 
 // need says what the table asks of the checks for an object, which the table holds as held if it is known.
 func (p *pass) need(s *Subject, d digest, rev uint64, held entry, known bool) need {
-	if p.mode == modeEvery {
+	if p.mode == modeEvery || p.mode == modeJudge {
 		return needEvery
 	}
 	if p.mode == modeScan {
@@ -302,7 +307,14 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 		} else {
 			var err error
 			request := eval.Request{Params: run.params, Now: p.now, Fired: p.fired(s, run)}
-			w.evals, spent, err = w.eval.Evaluate(ctx, prog, request, w.evals)
+			if p.mode == modeJudge {
+				var offer eval.Offer
+				if offer, err = w.eval.Offer(ctx, prog, request, p.part); err == nil {
+					w.evals, spent, p.calls = append(w.evals, offer.Evaluation), offer.Evaluation.Result.Cost, offer.Calls
+				}
+			} else {
+				w.evals, spent, err = w.eval.Evaluate(ctx, prog, request, w.evals)
+			}
 			if err != nil {
 				return count, err
 			}
@@ -320,7 +332,12 @@ func (p *pass) fired(s *Subject, run *checkRun) []resourcev2.Part {
 	if !run.each {
 		return nil
 	}
-	return p.e.store.Parts(p.c.conn.ID, s.Key, run.fc.ID)
+	parts := p.e.store.Parts(p.c.conn.ID, s.Key, run.fc.ID)
+	// The part that is judged is named although its finding is resolved: one that left the list is then judged clear.
+	if p.mode == modeJudge && !slices.ContainsFunc(parts, func(part resourcev2.Part) bool { return comparePart(part, *p.part) == 0 }) {
+		parts = append(parts, *p.part)
+	}
+	return parts
 }
 
 // unavailable is the evaluation of a check that has no program for the type: its schema is not available, or the check does
