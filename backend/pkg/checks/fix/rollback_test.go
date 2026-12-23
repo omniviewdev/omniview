@@ -148,6 +148,171 @@ func TestARollbackNeedsTheObjectThatTheFixWrote(t *testing.T) {
 	}
 }
 
+// The check can no longer decide on the object it read in full: the object is there to be written.
+func TestARollbackNeedsNoDecisionOfTheCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.set(clearedOnAChangedObject)
+		v.end(sdkaction.EventComplete)
+		v.set(func(r *rig) {
+			r.record = "record-2"
+			r.judged.State, r.judged.Reason, r.judged.Fixes = checks.JudgeUnproven, checks.JudgeUndecided, nil
+		})
+
+		_, err := v.rollback(t)
+
+		require.NoError(t, err)
+		require.Len(t, v.requests, 2)
+		require.NoError(t, v.runs1().Fence(t.Context()))
+		v.end(sdkaction.EventComplete)
+		assert.Equal(t, fix.StateRolledBack, v.history(t)[1].State)
+	})
+}
+
+func TestARefusedRollbackSaysWhichOfTheTwoItIs(t *testing.T) {
+	const another, unread = "not the one that the fix wrote", "cannot be read now"
+	other := "uid-2"
+	unproven := func(reason checks.JudgeReason) func(r *rig) {
+		return func(r *rig) {
+			r.judged = checks.Judgement{State: checks.JudgeUnproven, Reason: reason}
+		}
+	}
+	for name, tc := range map[string]struct {
+		spoil func(r *rig)
+		says  string
+	}{
+		"gone":               {func(r *rig) { r.judged.State = checks.JudgeGone }, another},
+		"replaced":           {func(r *rig) { r.judged.Reference.Incarnation = &other }, another},
+		"checks off":         {unproven(checks.JudgeOff), unread},
+		"check removed":      {unproven(checks.JudgeWithdrawn), unread},
+		"connection stopped": {unproven(checks.JudgeStopped), unread},
+		"no finding":         {unproven(checks.JudgeNoFinding), unread},
+		// The check did not judge the subject at all: there is nothing to compare.
+		"undecided of nothing": {unproven(checks.JudgeUndecided), unread},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := fixed(t)
+				v.set(tc.spoil)
+
+				_, err := v.rollback(t)
+
+				require.ErrorContains(t, err, tc.says)
+				assert.Len(t, v.requests, 1)
+			})
+		})
+	}
+}
+
+func TestARollbackForgottenWhileAskedIsRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := fixed(t)
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+
+		v.c.Removed(finding.Plugin, finding.Connection)
+
+		require.Error(t, v.runs1().Fence(t.Context()))
+	})
+}
+
+func TestARecordIsRolledBackOnItsOwnConnectionAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := fixed(t)
+
+		_, plugin := v.c.Rollback(window(t), "other-plugin", finding.Connection, "record-1")
+		_, connection := v.c.Rollback(window(t), finding.Plugin, "two", "record-1")
+
+		require.Error(t, plugin)
+		require.Error(t, connection)
+		assert.Len(t, v.requests, 1)
+		v.c.Close()
+		_, err := v.rollback(t)
+		require.Error(t, err, "after close")
+		assert.Len(t, v.requests, 1)
+	})
+}
+
+func TestARollbackRunsNoActionThatDoesNotChangeOneObject(t *testing.T) {
+	for name, spoil := range map[string]func(d *sdkaction.Descriptor){
+		"a read":            func(d *sdkaction.Descriptor) { d.Effect = sdkaction.EffectRead },
+		"a stream":          func(d *sdkaction.Descriptor) { d.Streaming = true },
+		"a lent connection": func(d *sdkaction.Descriptor) { d.ConnectionOwner = "other-plugin" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := fixed(t)
+				v.set(func(r *rig) {
+					r.listed = append([]sdkaction.Descriptor(nil), r.listed...)
+					spoil(&r.listed[0])
+				})
+
+				_, err := v.rollback(t)
+
+				require.Error(t, err)
+				assert.Len(t, v.requests, 1)
+			})
+		})
+	}
+}
+
+func TestAFixIsNotOfferedToBeUndoneBeforeItEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		assert.False(t, v.history(t)[0].CanRollBack, "running")
+
+		v.end(sdkaction.EventComplete)
+
+		assert.False(t, v.history(t)[0].CanRollBack, "verifying")
+		deadline()
+		assert.True(t, v.history(t)[0].CanRollBack)
+	})
+}
+
+func TestANoteCountsThePathsItDoesNotName(t *testing.T) {
+	var fixes, undoes []sdkaction.Change
+	for _, path := range []string{"/a", "/b", "/c", "/d", "/e"} {
+		fixes = append(fixes, sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, After: "1"})
+		undoes = append(undoes, sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: "2"})
+	}
+
+	notes := asked(t, fixes, undoes)
+
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0].Text, "/c and 2 more")
+	assert.NotContains(t, notes[0].Text, "/d")
+}
+
+// An undo action that cannot be run as a fix is offered no rollback: the question of the fix says why.
+func TestAFixWhoseUndoCannotRunSaysWhy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spoil func(r *rig)
+		says  string
+	}{
+		"no dry run": {func(r *rig) { r.listed[1].Preview = "" }, "has no dry run"},
+		"not listed": {func(r *rig) { r.listed = r.listed[:1] }, "is not listed"},
+		"a read":     {func(r *rig) { r.listed[1].Effect = sdkaction.EffectRead }, "cannot run on this object"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			other := r.listed[0]
+			other.ID = "widget.undo"
+			r.listed = append(r.listed, other)
+			r.judged.Declared[0].Rollback.Action.ID = "widget.undo"
+			tc.spoil(r)
+			c := r.coordinator()
+			_, err := apply(t, c, offer(t, c).Hash)
+			require.NoError(t, err)
+
+			notes := r.runs[0].Notes(t.Context(), nil)
+
+			require.Len(t, notes, 1)
+			assert.Equal(t, access.NoteFromHost, notes[0].Source)
+			assert.Contains(t, notes[0].Text, tc.says)
+		})
+	}
+}
+
 func TestTheFenceOfARollbackRefusesAnotherObject(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := fixed(t)

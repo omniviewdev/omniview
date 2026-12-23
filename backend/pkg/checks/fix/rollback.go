@@ -34,7 +34,9 @@ const (
 	unsureNote    = "It cannot be told whether this changed since the fix: "
 	failedNote    = "The fix may not have written: its run failed or was cancelled."
 	noSuchRun     = "No rollback is offered for this run."
-	objectChanged = "The object is not the one that the fix wrote, or nothing shows that it is there."
+	objectChanged = "The object is not the one that the fix wrote."
+	objectUnread  = "The object cannot be read now."
+	noRunNote     = "This fix cannot be undone here: the action that would undo it "
 )
 
 // Rollback runs the action that undoes a fix, with the params that were made when the fix was applied. It is offered for
@@ -118,15 +120,21 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 }
 
 // same judges the finding and refuses unless it is of the object that the fix wrote, read in full now. What the check
-// says of the object does not matter.
+// says of the object does not matter, and neither does that it can no longer decide on it: that judgement too is of an
+// object that was read. A judgement of no object has no incarnation.
 func (c *Coordinator) same(ctx context.Context, f Finding, was bound) (checks.Judgement, error) {
 	judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
 	if err != nil {
 		return checks.Judgement{}, err
 	}
+	read := judged.State == checks.JudgeFires || judged.State == checks.JudgeClear ||
+		judged.State == checks.JudgeUnproven && judged.Reason == checks.JudgeUndecided
 	now := boundTo(judged)
-	if judged.State != checks.JudgeFires && judged.State != checks.JudgeClear || was.incarnation == "" || now.incarnation != was.incarnation {
+	switch {
+	case judged.State == checks.JudgeGone || read && now.incarnation != "" && now.incarnation != was.incarnation:
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectChanged)
+	case !read || now.incarnation == "":
+		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectUnread)
 	}
 	return judged, nil
 }

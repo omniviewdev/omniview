@@ -20,7 +20,8 @@ type Run struct {
 	State  State
 	// OfRun is the record of the fix that this run undoes, empty for a fix.
 	OfRun string
-	// CanRollBack says Rollback takes the record of this run.
+	// CanRollBack says Rollback takes the record of this run. It does not say the rollback will be asked: the ledger
+	// does not know whether the finding is still held, and Rollback refuses one that is not.
 	CanRollBack bool
 }
 
