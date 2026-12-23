@@ -74,6 +74,14 @@ func (p wiredActivityProvider) Action(ctx context.Context, request resourcev2.Ac
 	return p.invoke(ctx, request)
 }
 
+func (wiredActivityProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions}}, nil
+}
+
+func (p wiredActivityProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
+}
+
 type cancellableWiredActivityProvider struct {
 	wiredActivityProvider
 	stopRequests chan<- string
@@ -86,7 +94,7 @@ func (p cancellableWiredActivityProvider) GetActions(ctx context.Context, route 
 }
 
 func (p cancellableWiredActivityProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionCancellation}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionCancellation}}, nil
 }
 
 func (p cancellableWiredActivityProvider) CancelAction(_ context.Context, id string) (bool, error) {

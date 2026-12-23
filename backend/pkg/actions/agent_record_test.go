@@ -74,6 +74,7 @@ func TestAgentActivityRetainsPredispatchDenial(t *testing.T) {
 	}
 	policy := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, policy)
+	provider.ordinary = true
 	service := usePipelineGuardRecorder(t, hub)
 	input := pipelineGuardRequest(fixture)
 	ctx = invocation.NewScope(invocation.KindAgent).Context(ctx)

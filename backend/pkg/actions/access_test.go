@@ -33,6 +33,10 @@ func (p *accessProvider) Action(context.Context, resourcev2.ActionRequest) (reso
 	return resourcev2.Value{Kind: "null"}, nil
 }
 
+func (p *accessProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
+}
+
 func (p *accessProvider) ActionAccess(ctx context.Context, request resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error) {
 	p.mu.Lock()
 	p.asked = append(p.asked, request)
@@ -74,7 +78,7 @@ func newAccessRigFor(t testing.TB, total int, armed []int, statesTrait bool, aut
 			}
 		}
 	}
-	var traits []resourcev2.Feature
+	traits := []resourcev2.Feature{resourcev2.FeaturePreparedActions}
 	if statesTrait {
 		traits = append(traits, resourcev2.FeatureActionAccess)
 	}

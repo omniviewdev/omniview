@@ -22,6 +22,13 @@ import (
 // writeOnlySource is the native source with a schema that marks a value of every record write-only.
 type writeOnlySource struct{ *generatedNativeSource }
 
+func (source writeOnlySource) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	return preparedFeatures(ctx, struct {
+		writeOnlySource
+		noFeatures
+	}{writeOnlySource: source})
+}
+
 func (source writeOnlySource) ResolveSchema(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
 	revision := "schema:" + source.revision
 	if source.unmarked {

@@ -375,6 +375,7 @@ func TestApprovedTrackedUnaryOutlivesAcknowledgedCaller(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
 	requireActionConsent(fixture, false, sdkaction.EffectWrite)
 	hub, provider, owner := newPipelineGuardHub(t, fixture, nil)
+	provider.ordinary = true
 	ctx, cancel := context.WithCancel(owner)
 	defer cancel()
 	usePipelineGuardRecorder(t, hub)
@@ -465,7 +466,11 @@ type consentOperationIDProvider struct {
 }
 
 func (p consentOperationIDProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionCancellation}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionCancellation}}, nil
+}
+
+func (p consentOperationIDProvider) ActionPrepared(ctx context.Context, req resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, req)
 }
 
 func (p consentOperationIDProvider) Action(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {

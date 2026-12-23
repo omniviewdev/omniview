@@ -71,6 +71,10 @@ func (*previewProvider) Mutate(context.Context, resourcev2.MutationRequest) (res
 	panic("a preview called Mutate")
 }
 
+func (p *previewProvider) PreviewActionPrepared(ctx context.Context, in resourcev2.ActionRequest, _ resourcev2.ResourceType) (sdkaction.Preview, error) {
+	return p.PreviewAction(ctx, in)
+}
+
 func (p *previewProvider) PreviewAction(ctx context.Context, in resourcev2.ActionRequest) (sdkaction.Preview, error) {
 	p.calls++
 	return p.preview(ctx, in)
@@ -91,7 +95,7 @@ func newPreviewRig(t *testing.T, authorizer invocation.Authorizer) *previewRig {
 	d.Confirmation = &sdkaction.Confirmation{Title: "Confirm", Message: "Check it.", Label: "Go"}
 	p := &previewProvider{registryFeatureProvider: &registryFeatureProvider{
 		registryTestProvider: &f.p,
-		features:             resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionPreview}},
+		features:             resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionPreview}},
 	}}
 	source := f.source(t.Context())
 	source.Provider = p
@@ -208,7 +212,9 @@ func TestPreviewRefusesBeforeDispatch(t *testing.T) {
 		name, code string
 		prepare    func(*previewRig)
 	}{
-		{"trait absent", "UNSUPPORTED", func(r *previewRig) { r.provider.features.Traits = nil }},
+		{"trait absent", "UNSUPPORTED", func(r *previewRig) {
+			r.provider.features.Traits = []resourcev2.Feature{resourcev2.FeaturePreparedActions}
+		}},
 		{"not declared", "UNSUPPORTED", func(r *previewRig) { r.list[0].Preview = "" }},
 		{"operation ID", "INVALID_REQUEST", func(r *previewRig) { r.request.OperationID = "forged" }},
 		{"parameters", "INVALID_REQUEST", func(r *previewRig) { delete(r.request.Input.Map, "name") }},

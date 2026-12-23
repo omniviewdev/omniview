@@ -166,7 +166,7 @@ func TestActualTypeActionAdmissionNeverFabricatesObjectIdentity(t *testing.T) {
 		require.Equal(t, &sdkaction.Descriptor{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}, request.ExpectedDescriptor)
 		return resourcev2.Value{Kind: "null"}, nil
 	}
-	registerMockPlugin(ctrl, "p1", provider)
+	registerMockPlugin(ctrl, "p1", preparedMock{provider})
 	target, err := ctrl.ResolveToolTarget(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: "route"}, "objects")
 	require.NoError(t, err)
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {

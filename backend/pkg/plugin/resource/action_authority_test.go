@@ -20,6 +20,10 @@ func (p *actionAuthorityProvider) ActionPrepared(ctx context.Context, request re
 	return p.Action(ctx, request)
 }
 
+func (*actionAuthorityProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions}}, nil
+}
+
 func newActionAuthorityProvider(catalog func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error)) *actionAuthorityProvider {
 	return &actionAuthorityProvider{&bindingTestProvider{
 		catalog: catalog,

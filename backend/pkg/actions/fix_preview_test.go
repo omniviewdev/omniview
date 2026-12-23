@@ -52,7 +52,7 @@ func newFixRig(t *testing.T) *fixRig {
 	r := newPreviewRig(t, automationAuthorizer())
 	r.list[0].Confirmation = nil
 	r.catalog.Resource.Types[0].DisplayName = "Fixture object"
-	r.provider.features.Traits = append(r.provider.features.Traits, resourcev2.FeaturePreparedActions, resourcev2.FeatureActionCancellation)
+	r.provider.features.Traits = append(r.provider.features.Traits, resourcev2.FeatureActionCancellation)
 	p := &fixProvider{previewProvider: r.provider}
 	host, ok := r.hub.host.(diagnosticHost)
 	require.True(t, ok)

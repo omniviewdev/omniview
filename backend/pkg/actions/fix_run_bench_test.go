@@ -43,7 +43,7 @@ func benchmarkQuestion(b *testing.B, kind string) *access.Confirmation {
 	ctx := invocation.NewScope(invocation.KindWindow).Context(b.Context())
 	source := fixture.source(ctx)
 	p := &previewProvider{registryFeatureProvider: &registryFeatureProvider{
-		registryTestProvider: &fixture.p, features: resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionPreview}},
+		registryTestProvider: &fixture.p, features: resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionPreview}},
 	}}
 	source.Provider = p
 	hub := New(diagnosticHost{source: source, boundary: invocation.NewBoundary(nil)}, nil)

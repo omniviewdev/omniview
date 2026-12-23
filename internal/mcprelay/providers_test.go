@@ -476,7 +476,7 @@ func TestProvidersRegistrationPanicsOnWhatCannotBeServed(t *testing.T) {
 func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 	f := newProvidersFixture(t)
 	session := f.connect(t, nil)
-	hostile := errors.New("token=abc123 at https://u:pw-secret@cluster")
+	hostile := errors.New("token=hunter-two at https://u:pw-secret@cluster")
 	cases := []struct {
 		name  string
 		reply agentout.Result
@@ -488,9 +488,9 @@ func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 		{name: "a reply over the maximum", reply: agentout.Result{Text: strings.Repeat("a", agentout.MaxResponseBytes+1)}, want: readTooLargeSentence, quiet: true},
 		{name: "an error with hostile text", err: hostile, want: readFailedSentence},
 		{name: "a wrapped error with hostile text", err: fmt.Errorf("while reading: %w", hostile), want: readFailedSentence},
-		{name: "a JSON-RPC error a provider made", err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "token=abc123"}, want: readFailedSentence},
-		{name: "content that is unavailable", err: fmt.Errorf("token=abc123: %w", ErrUnavailable), want: readUnavailableSentence},
-		{name: "content that does not exist", err: fmt.Errorf("token=abc123: %w", ErrNotFound), want: "Resource not found"},
+		{name: "a JSON-RPC error a provider made", err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "token=hunter-two"}, want: readFailedSentence},
+		{name: "content that is unavailable", err: fmt.Errorf("token=hunter-two: %w", ErrUnavailable), want: readUnavailableSentence},
+		{name: "content that does not exist", err: fmt.Errorf("token=hunter-two: %w", ErrNotFound), want: "Resource not found"},
 	}
 	for _, c := range cases {
 		f.resources.read = func(context.Context, BoundRead, string) (agentout.Result, error) { return c.reply, c.err }
@@ -518,7 +518,7 @@ func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 				continue
 			}
 			require.ErrorContains(t, answer.err, answer.want, c.name+" "+answer.name)
-			require.NotContains(t, answer.err.Error(), "abc123")
+			require.NotContains(t, answer.err.Error(), "hunter-two")
 			require.NotContains(t, answer.err.Error(), "pw-secret")
 		}
 	}
@@ -552,9 +552,9 @@ func TestProvidersRepliesAreFixedSentences(t *testing.T) {
 	require.NotEmpty(t, failures)
 	require.Equal(t, "*errors.errorString", failures[len(failures)-1]["errorType"], "the log holds the class and the Go type of the error")
 	for _, record := range f.logs.Records() {
-		require.NotContains(t, record.Message, "abc123")
+		require.NotContains(t, record.Message, "hunter-two")
 		for _, field := range record.Fields {
-			require.NotContains(t, fmt.Sprint(field.Value), "abc123")
+			require.NotContains(t, fmt.Sprint(field.Value), "hunter-two")
 			require.NotContains(t, fmt.Sprint(field.Value), "pw-secret")
 		}
 	}

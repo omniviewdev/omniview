@@ -210,7 +210,7 @@ func TestTrackedStreamStopRequiresNegotiatedNativeUserStop(t *testing.T) {
 type trackedStopWithoutNegotiation struct{ *bulkTestProvider }
 
 func (trackedStopWithoutNegotiation) Features(context.Context) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions}}, nil
 }
 
 type trackedStopCorrelation struct{ operationID, invocationID string }
