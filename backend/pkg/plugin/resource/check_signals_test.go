@@ -667,13 +667,23 @@ func TestAConnectionThatIsWithdrawnIsReadNoMoreBeforeTheEngineForgetsIt(t *testi
 	})
 }
 
-// hookedFacts runs a step while a check reads the subject, which is while it judges it.
-type hookedFacts struct {
-	checks.FactReader
-	step func()
-}
+// A judgment of a check that reads a metric rests on data of a known age, and one of an unknown age proves nothing.
+func TestJudgeOfASignalCheckSaysHowOldItsDataIs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSignalRig(t, nil)
+		rig.run(t)
+		var found string
+		for f := range rig.host.engine.Findings(checks.Query{State: checks.StateOpen}).All() {
+			if f.Check == rigHigh {
+				found = f.ID
+			}
+		}
+		require.NotEmpty(t, found)
 
-func (h hookedFacts) Lookup(name string) (resourcev2.FactValue, bool) {
-	h.step()
-	return h.FactReader.Lookup(name)
+		judged := rig.judgeFinding(t, found)
+
+		require.Equal(t, CheckJudgeFires, judged.State, "reason %q", judged.Reason)
+		require.False(t, judged.DataFrom.IsZero())
+		require.Equal(t, rig.host.LastRound("p1", checkRigConnection, rigHigh), judged.DataFrom)
+	})
 }

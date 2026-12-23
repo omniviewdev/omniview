@@ -163,7 +163,10 @@ type Binder struct {
 	lastRound, lastRead time.Time
 }
 
-var _ checks.Bindings = (*Binder)(nil)
+var (
+	_ checks.Bindings = (*Binder)(nil)
+	_ checks.Rounds   = (*Binder)(nil)
+)
 
 // New returns a binder over the ports of config, which reads as the host until ctx ends or it is closed. It reads
 // nothing before Start gives it the engine.
