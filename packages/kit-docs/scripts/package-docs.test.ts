@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
  */
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'omniview kit text ')));
+const scratch = mkdtempSync(path.join(tmpdir(), 'omniview kit text '));
+const root = realpathSync(scratch);
 const kit = path.join(root, 'packages/kit');
 const run = (command: string, args: readonly string[], cwd: string) => execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -35,6 +36,10 @@ before(() => {
   // What an earlier run left and this one does not write is not packed.
   mkdirSync(path.join(kit, 'llms/components'), { recursive: true });
   writeFileSync(path.join(kit, 'llms/components/gone.md'), 'stale');
+
+  const { scripts }: { scripts: Record<string, string> } = JSON.parse(readFileSync(manifest, 'utf8'));
+  assert.ok(scripts.prepack, 'the kit has a prepack step');
+  run('sh', ['-c', scripts.prepack], kit);
 });
 
 /** The files of the tarball of the kit, packed as it is after its `prepack`. */
@@ -43,10 +48,6 @@ const under = (directory: string): string[] => readdirSync(directory, { recursiv
 const texts = (): string[] => ['llms.txt', ...under(path.join(kit, 'llms')).map((file) => `llms/${file}`)];
 
 test('prepack writes the text of a kit whose version the publish stamped, and the tarball holds exactly it', () => {
-  const manifest = JSON.parse(readFileSync(path.join(kit, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
-  assert.ok(manifest.scripts.prepack, 'the kit has a prepack step');
-  run('sh', ['-c', manifest.scripts.prepack], kit);
-
   const files = packed();
   assert.ok(files.includes('llms.txt'));
   assert.ok(files.includes('llms/api.md'));
@@ -84,7 +85,8 @@ test('every relative link of every file resolves to a file of the package', () =
 test('no file of the text holds a path of the machine that wrote it', () => {
   for (const file of texts()) {
     const text = readFileSync(path.join(kit, file), 'utf8');
-    for (const local of [root, repository, tmpdir()]) {
+    // The folders of this run, each by its full name: an example may well show a path such as `/tmp`.
+    for (const local of [repository, homedir(), scratch, root]) {
       assert.ok(!text.includes(local), `${file} holds ${local}`);
     }
   }
