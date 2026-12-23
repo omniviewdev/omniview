@@ -343,3 +343,34 @@ func TestAnAnswerIsACopyOfWhatTheIndexHoldsAndAppendsToWhatItIsGiven(t *testing.
 	first[1].Name = "changed"
 	assert.Equal(t, "g-1", x.Lookup(DigestOf(kindSerial, "sn-1"), nil)[0].Name, "what a caller does to an answer is not done to the index")
 }
+
+// An answer that was joined from entries looks at them again before it goes out: a number tells whether an entry is the one that was read.
+func TestAnEntryCarriesItsIncarnationAndANumberOfItsOwn(t *testing.T) {
+	index := New(DefaultLimits())
+	t.Cleanup(index.Close)
+	source := graphextract.KeySource{Plugin: "p", Connection: "c", Type: "pods", Session: 1, Polled: false}
+	say := func(name, incarnation, value string) {
+		index.Update(source, "", []graphextract.KeyMember{{Scope: "", Name: name, Incarnation: incarnation, Keys: []graphhistory.Key{{Kind: "k", Value: value, Relationship: ""}}}}, nil)
+	}
+	at := func() Entry {
+		entry, held := index.Entry(Resource{Plugin: "p", Connection: "c", Type: "pods", Scope: "", Name: "a"}, nil)
+		require.True(t, held)
+		return entry
+	}
+	index.Follow(source)
+	index.Begin(source, "")
+	index.End(source, "", true, time.Unix(1, 0))
+
+	say("a", "one", "v")
+	first := at()
+	assert.Equal(t, "one", first.Incarnation)
+	say("a", "one", "v")
+	say("b", "other", "v")
+	assert.Equal(t, first.Revision, at().Revision, "a repeat, and another resource, change nothing of it")
+	say("a", "two", "v")
+	replaced := at()
+	assert.Equal(t, "two", replaced.Incarnation, "another object at the name, with the same keys")
+	assert.NotEqual(t, first.Revision, replaced.Revision)
+	say("a", "two", "w")
+	assert.NotEqual(t, replaced.Revision, at().Revision, "a value changed")
+}

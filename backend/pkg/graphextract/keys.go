@@ -668,7 +668,9 @@ type KeySource struct {
 type KeyMember struct {
 	Scope string
 	Name  string
-	Keys  []graphhistory.Key
+	// Incarnation is the plugin's identifier of the object that was listed with these keys, empty when none was given. Another one at the name is another object, whatever its keys.
+	Incarnation string
+	Keys        []graphhistory.Key
 }
 
 // KeyGone is a member of a type that no longer exists.

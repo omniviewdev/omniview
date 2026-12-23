@@ -139,9 +139,9 @@ const noCounts = (): Record<ExtensionState, number> => ({ active: 0, waiting: 0,
 const clock = (at: number): string => new Date(at).toTimeString().slice(0, 8);
 
 /** What a point says of itself: the place (which says what it accepts), the protocol it is built to and the version of the contract; and what it gives and reads. */
-function describePoint(info: DeclaredExtensionPoint | undefined, fields: readonly string[], protocol: string, read: string | undefined, placement: keyof typeof PLACEMENT_WORD): { readonly what: string; readonly facts: string } {
+function describePoint(info: DeclaredExtensionPoint | undefined, fields: readonly string[], protocol: string, placement: keyof typeof PLACEMENT_WORD): { readonly what: string; readonly facts: string } {
   const contract = info?.declaration.contract?.version;
-  return { what: [PLACEMENT_WORD[placement], protocol, contract === undefined ? undefined : `contract ${contract}`].filter((part) => part !== undefined).join(' · '), facts: factsLine(fields, read) };
+  return { what: [PLACEMENT_WORD[placement], protocol, contract === undefined ? undefined : `contract ${contract}`].filter((part) => part !== undefined).join(' · '), facts: factsLine(fields) };
 }
 
 function summaryOf(counts: Readonly<Record<ExtensionState, number>>, total: number): string {
@@ -240,7 +240,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     let held = 0;
     for (const point of points) {
       total += point.entries.length;
-      const { what, facts } = describePoint(input.declared(point.point), point.fields, point.protocol, point.read, point.placement);
+      const { what, facts } = describePoint(input.declared(point.point), point.fields, point.protocol, point.placement);
       const chosen = choose(point.entries, `${point.label}\n${point.point}\n${input.name(id)}\n${what}\n${facts}`);
       const own = noCounts();
       for (const entry of point.entries) {

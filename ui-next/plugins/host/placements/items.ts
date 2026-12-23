@@ -1,6 +1,6 @@
 import type { PopoverWidth } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
-import { HOST_OWNER, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
+import { HOST_OWNER, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ArrangedItem, ChromeLayoutSnapshot, ChromeLayoutStore } from '../../../page/columnLayout';
 import { line } from '../../../shell/core/notices/text';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionOutlet, type ExtensionPlacement } from '../extensionAuthority';

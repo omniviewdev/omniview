@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 28,
+      "revision": 29,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:7ef6b04c91c6d465bfc4a53b940152442c12bb2a2da2b51157d02821fa7832a9",
+      "digest": "sha256:c44ffbdceb02d1ef910d06f8de6e6a7149835f7b32cc0d66296739f32ea5ef3b",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -2159,15 +2159,15 @@
       ]
     },
     {
-      "id": "host/ui-extensions@1",
-      "native": "@omniviewdev/runtime/ui/extensions/v1",
+      "id": "host/ui-extensions@2",
+      "native": "@omniviewdev/runtime/ui/extensions/v2",
       "revision": 0,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:656c542921d33d44344ac7145fe73b02cf8e6be26e552dbdde9817151547d0d6",
+      "digest": "sha256:6f42fde4f2dda0b1a4c31e26ac8b1d1e8beca6bb761fe84d1f89bc735626d7e9",
       "items": [
         {
           "key": "export:CommandConfirmV1",
@@ -2194,11 +2194,27 @@
           "since": 0
         },
         {
+          "key": "export:LinkedConditionV2",
+          "since": 0
+        },
+        {
+          "key": "export:LinkedRowV2",
+          "since": 0
+        },
+        {
+          "key": "export:LinkedV2",
+          "since": 0
+        },
+        {
           "key": "export:MenuActionItemV1",
           "since": 0
         },
         {
           "key": "export:OfferInput",
+          "since": 0
+        },
+        {
+          "key": "export:OfferLinkedV2",
           "since": 0
         },
         {
@@ -2291,10 +2307,6 @@
         },
         {
           "key": "export:defineProtocol",
-          "since": 0
-        },
-        {
-          "key": "export:defineRead",
           "since": 0
         },
         {
@@ -6193,14 +6205,14 @@
       ]
     },
     {
-      "id": "host/extension-manifest@1",
-      "native": "extensions.v1.json",
+      "id": "host/extension-manifest@2",
+      "native": "extensions.v2.json",
       "revision": 0,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:9379eef1bbefd0913b5bdb9d0f11e3dd59fcda2dc2a3765dafbd862fc1f745c5",
+      "digest": "sha256:8dc12611da81d155e7e705d068bd3e838e627a41a9c981700431875da0563493",
       "items": [
         {
           "key": "key:bindings",
@@ -6228,6 +6240,10 @@
         },
         {
           "key": "key:bindings[].when[].includes",
+          "since": 0
+        },
+        {
+          "key": "key:bindings[].when[].linked",
           "since": 0
         },
         {
@@ -6295,6 +6311,22 @@
           "since": 0
         },
         {
+          "key": "key:offers[].linked",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].linked.includeWeak",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].linked.kinds",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].linked.relationships",
+          "since": 0
+        },
+        {
           "key": "key:offers[].optional",
           "since": 0
         },
@@ -6304,22 +6336,6 @@
         },
         {
           "key": "key:offers[].protocol",
-          "since": 0
-        },
-        {
-          "key": "key:offers[].read",
-          "since": 0
-        },
-        {
-          "key": "key:offers[].read.id",
-          "since": 0
-        },
-        {
-          "key": "key:offers[].read.row",
-          "since": 0
-        },
-        {
-          "key": "key:offers[].requestRead",
           "since": 0
         },
         {
@@ -6384,18 +6400,6 @@
         },
         {
           "key": "key:points[].protocol",
-          "since": 0
-        },
-        {
-          "key": "key:points[].read",
-          "since": 0
-        },
-        {
-          "key": "key:points[].read.id",
-          "since": 0
-        },
-        {
-          "key": "key:points[].read.row",
           "since": 0
         },
         {

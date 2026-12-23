@@ -1,4 +1,4 @@
-import { HOST_GENERATION, HOST_OWNER, HOST_POINTS, type ExtensionHostPoint, type HostPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import { HOST_GENERATION, HOST_OWNER, HOST_POINTS, type ExtensionHostPoint, type HostPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { publishedProtocolOf, type DeclaredExtensionPoint, type PreparedPoint, type PreparedSource } from '../extensionContract';
 
 // The host is a source of what the window can offer, as every installed plugin is: it declares the points the placement catalogue gives it (`host/status-bar`, `host/top-bar`) and, in a later phase, the offers the host makes to them. It is built from that catalogue and from nothing

@@ -7,10 +7,12 @@ import type {
   GraphChanges,
   GraphChangesRequest,
   GraphCoverageRequest,
+  GraphCoverage,
   GraphCoverageResult,
   GraphDependents,
   GraphDependentsRequest,
   GraphDiffRequest,
+  GraphEdge,
   GraphExplainRequest,
   GraphExplanation,
   GraphFindRequest,
@@ -23,8 +25,10 @@ import type {
   GraphMatches,
   GraphNeighbourhood,
   GraphNeighbourhoodRequest,
+  GraphNode,
   GraphPath,
   GraphPathRequest,
+  GraphTarget,
 } from './graph-history';
 
 // The host's reads of the graph for a plugin's page (`PluginGraphService`): each names the plugin of the page, and the host holds the read to that plugin's own connections. The host's runtime makes `ctx.graph` over these; a plugin's bundle never
@@ -39,6 +43,22 @@ function read<Answer>(method: string, plugin: string, request: unknown): Cancell
 export const Info = (plugin: string, request: GraphHistoryInfoRequest): CancellablePromise<GraphHistoryInfo> => read('Info', plugin, request);
 export const Neighbourhood = (plugin: string, request: GraphNeighbourhoodRequest): CancellablePromise<GraphNeighbourhood> => read('Neighbourhood', plugin, request);
 export const Linked = (plugin: string, request: GraphLinkedRequest): CancellablePromise<GraphLinked> => read('Linked', plugin, request);
+/** One selection of the links of a page's subject that a contributor asks about: one offer or one condition of its bindings. */
+export type LinkedAsk = { readonly id: string; readonly kinds: readonly string[]; readonly relationships?: readonly string[]; readonly weak?: boolean };
+export type ContributionRequest = { readonly links?: 'strong' | 'all'; readonly asks: readonly LinkedAsk[] };
+/** The answer to one ask: the verdict, over every match, and the first matches, each with its handle. `edges[i]` is the one of `nodes[i]`. */
+export type AskAnswer = {
+  readonly id: string; readonly linked: 'yes' | 'no' | 'unknown'; readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[]; readonly truncated: boolean;
+  /** What of the ask's types is not listed yet. */
+  readonly coverage: GraphCoverage;
+  /** A type of the ask that the contributor's plugin does not have. */
+  readonly refused?: string;
+};
+export type ContributionAnswer = { readonly unrecorded?: boolean; readonly asks: readonly AskAnswer[] };
+
+/** The read of a page's subject for a plugin that contributes to the page: the plugin's own resources that the subject is linked to, per ask (`PluginGraphService.Contribution`). */
+export const Contribution = (plugin: string, subject: GraphTarget, request: ContributionRequest): CancellablePromise<ContributionAnswer> =>
+  Call.ByName(`${service}.Contribution`, { plugin, subject }, request);
 export const History = (plugin: string, request: GraphHistoryRequest): CancellablePromise<GraphHistoryResult> => read('History', plugin, request);
 export const Changes = (plugin: string, request: GraphChangesRequest): CancellablePromise<GraphChanges> => read('Changes', plugin, request);
 export const Find = (plugin: string, request: GraphFindRequest): CancellablePromise<GraphMatches> => read('Find', plugin, request);

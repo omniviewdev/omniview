@@ -21,6 +21,8 @@ type Index struct {
 	shards map[connection]*shard
 	list   atomic.Pointer[[]*shard]
 	closed atomic.Bool
+	// clock numbers the changes of the entries, so that an entry that was let go of and made again never says a number it said before.
+	clock atomic.Uint64
 	// first is the oldest session still admitted after the person turned history off.
 	first atomic.Uint64
 	// total and resources are what every connection holds, in the account of the index and in resources.

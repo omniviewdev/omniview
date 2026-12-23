@@ -28,7 +28,7 @@ import type { LogFeed } from '@omniviewdev/kit';
 import type { LogFeedSnapshot } from '@omniviewdev/kit';
 import type { LogFeedSourceReplay } from '@omniviewdev/kit';
 import type { LogFeedSourceState } from '@omniviewdev/kit';
-import { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { MenuItem } from '@omniviewdev/kit';
 import type { MenuSource } from '@omniviewdev/kit';
 import type { NoticeTone } from '@omniviewdev/kit';

@@ -1,5 +1,5 @@
 import type { ColumnChooserColumn } from '@omniviewdev/kit';
-import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
+import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ArrangedItem, ChromeLayoutStore, ColumnLayouts } from '../../../page/columnLayout';
 import { StatusItems, TopItems } from '../../../shell/chrome/kinds';
 import type { ChromeBar, ChromeBindings, ChromeChoices, ChromeCustomizing } from '../../../shell/chrome/types';

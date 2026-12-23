@@ -1,0 +1,61 @@
+package replylimit_test
+
+import (
+	"context"
+	"net"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/replylimit"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+)
+
+type owner struct{}
+
+func (owner) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return resourcev2.Catalog{Provider: "canonical", Revision: "catalog-1", Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}, Types: []resourcev2.ResourceType{{
+		Type: "root/type", Representations: []resourcev2.Representation{{ID: "doc", Revision: "1"}},
+		IdentityDimensions: []resourcev2.Dimension{}, QueryDimensions: []resourcev2.Dimension{},
+		Capabilities: []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: resourcev2.QueryScope{}}},
+	}}}, nil
+}
+
+func (owner) Get(_ context.Context, in resourcev2.GetRequest) (resourcev2.Record, error) {
+	return resourcev2.Record{Reference: in.Reference, Representation: resourcev2.Representation{ID: "doc", Revision: "1"},
+		Body:     resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"payload": {Kind: "string", String: strings.Repeat("s", 2048)}}},
+		Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}}, nil
+}
+
+func TestAReservedLimitHoldsOneGetAndNothingElse(t *testing.T) {
+	listener := bufconn.Listen(64 << 10)
+	server := grpc.NewServer(resourceplugin.ServerOptions()...)
+	resourceplugin.RegisterServer(server, owner{})
+	go func() { _ = server.Serve(listener) }()
+	conn, err := grpc.NewClient("passthrough:///owner", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close(); server.Stop(); _ = listener.Close() })
+	client := replylimit.NewClient(conn)
+	route := resourcev2.AccessRoute{Connection: "selected"}
+
+	catalog, err := client.Catalog(replylimit.With(t.Context(), 1), resourcev2.CatalogRequest{Route: route})
+	require.NoError(t, err, "the limit is a Get's alone")
+	ctx := resourcev2.WithCatalogRevision(t.Context(), catalog.Revision)
+	uid := "uid"
+	get := resourcev2.GetRequest{Route: route, Representation: "doc", Reference: resourcev2.ResourceReference{Incarnation: &uid, Address: resourcev2.ResourceAddress{
+		Provider: "canonical", Authority: "authority", Type: "root/type", ID: "root", Scope: []resourcev2.ScopeEntry{},
+	}}}
+
+	_, err = client.Get(replylimit.With(replylimit.With(ctx, 64), 4096), get)
+	require.Error(t, err, "a reply over the narrower of two limits is refused")
+	got, err := client.Get(ctx, get)
+	require.NoError(t, err)
+	assert.Len(t, got.Body.Map["payload"].String, 2048)
+}

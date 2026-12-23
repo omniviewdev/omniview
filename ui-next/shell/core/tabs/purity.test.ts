@@ -16,7 +16,7 @@ describe('the model\'s sources', () => {
   it('depend only on their siblings, the shared saver and the two pure extension ID predicates', () => {
     expect(sources.length).toBeGreaterThan(8);
     for (const { name, text } of sources) {
-      const local = name === 'route.ts' ? text.replace('import { isExtensionIdSegment, isExtensionOwnerId } from \'@omniviewdev/runtime/internal/extensions-v1\';', '') : text;
+      const local = name === 'route.ts' ? text.replace('import { isExtensionIdSegment, isExtensionOwnerId } from \'@omniviewdev/runtime/internal/extensions-v2\';', '') : text;
       const foreign = imports(local).filter((specifier) => !specifier.startsWith('./') && specifier !== '../saver');
       expect({ name, foreign }).toEqual({ name, foreign: [] });
     }

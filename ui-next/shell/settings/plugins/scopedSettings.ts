@@ -1,4 +1,4 @@
-import type { ScopedSettingReadV1, ScopedSettingsV1, ScopedSetResultV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import type { ScopedSettingReadV1, ScopedSettingsV1, ScopedSetResultV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { CommitResult, FormStore, Json } from '../../core/fields';
 import type { ScopeSession } from '../model/session';
 

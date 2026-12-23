@@ -1,5 +1,5 @@
-import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol } from '@omniviewdev/runtime/internal/extensions-v1';
-import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v1';
+import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v2';
 import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
 import type { StaticGraph } from './static';
 
@@ -26,7 +26,7 @@ function wireJSON(value: DataObject): string {
 
 function protocol(value: Data): DataObject {
   const p = object(value, 'protocol');
-  closed(p, 'protocol', ['id', 'kind', 'published', 'fields', 'schema', 'optional', 'read']);
+  closed(p, 'protocol', ['id', 'kind', 'published', 'fields', 'schema', 'optional']);
   const { id, kind, published, ...definition } = p;
   if (published === true) {
     // What the host publishes is the catalogue's: the data must be the SDK's own, and the wire form is its id and kind, since the host holds the definition.
@@ -89,7 +89,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       closed(p, 'point', ['id', 'owner', 'protocol', 'label', 'placement']);
       const { owner: _owner, protocol: _protocol, ...options } = p;
       wire = { ...options, ...shape, contract: { ...locator } };
-      decodeExtensionManifest(owner, wireJSON({ schemaVersion: 1, id: owner, points: [wire], offers: [], bindings: [] }));
+      decodeExtensionManifest(owner, wireJSON({ schemaVersion: 2, id: owner, points: [wire], offers: [], bindings: [] }));
       const contract = { placement: p.placement, ...comparable(shape) };
       const previous = definitions.get(ref);
       if (previous && !equal(previous, contract)) {
@@ -132,7 +132,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
     }
 
-    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'requestRead', 'action', 'order']);
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'order']);
     const wire: DataObject = { id, ...options, ...shape };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
@@ -169,7 +169,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     offers.push(wire);
   }
 
-  const json = wireJSON({ schemaVersion: 1, id: installedId, points, offers, bindings });
+  const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings });
   const manifest = decodeExtensionManifest(installedId, json);
   const features: Role = { source: 'features.ts', asset: 'extensions.js', exports: [] };
   const views: Role = { source: 'views.tsx', asset: 'views.js', exports: [] };

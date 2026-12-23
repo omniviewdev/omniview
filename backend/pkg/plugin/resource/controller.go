@@ -191,7 +191,6 @@ type pluginState struct {
 	metadataAvailable        bool
 	metadataEpoch            uint64
 	suppressAutoConnect      bool
-	evidence                 evidenceBounds
 	// credentialConfigs is the client configuration that the credential sources of each connection were attached under, as
 	// the first connected answer of a start since they were attached says, for a connection attached a set that binds a
 	// credential, until its sources are revoked or the generation ends (credential_hook.go). Guarded by pluginsMu.

@@ -1,7 +1,7 @@
 import { MenuHost, menuTrigger, PageHeader, useMenu, type MenuItem, type MenuSource } from '@omniviewdev/kit';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ActionDescriptor, HostRecord, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as WailsRuntime from '@wailsio/runtime';
@@ -131,7 +131,7 @@ const edges: readonly ExtensionEdge[] = [
 ];
 const toolEdges: readonly ExtensionEdge[] = [{ target: 'owner/tools', offer: 'tool' }, { target: 'owner/actions', offer: 'open-tool' }];
 const manifest = (id: string, parts: { readonly points?: readonly ExtensionPoint[]; readonly offers?: readonly ExtensionOffer[]; readonly bindings?: readonly ExtensionEdge[] }) =>
-  JSON.stringify({ schemaVersion: 1, id, points: parts.points ?? [], offers: parts.offers ?? [], bindings: parts.bindings ?? [] });
+  JSON.stringify({ schemaVersion: 2, id, points: parts.points ?? [], offers: parts.offers ?? [], bindings: parts.bindings ?? [] });
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true, manifest: manifest('owner', { points }) };
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-life', ordinaryReady: false, manifest: manifest('peer', { offers, bindings: edges }) };
 const ownerTools: ExtensionSource = { ...owner, manifest: manifest('owner', { points: [...points, toolPoint] }) };
@@ -1684,8 +1684,7 @@ it('opens the page\'s own menu behind More actions of its quick view, with what 
 
 it('offers the contributor\'s sidebar tool in a row of a list, which has the plugin\'s sidebar to open it in, and opens it', async () => {
   await mount('list', { tool: true });
-  await waitFor(() => {
-    openRow('alpha');
+  await reopened(() => openRow('alpha'), () => {
     expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item', 'Open tool']);
   });
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Open tool' }));

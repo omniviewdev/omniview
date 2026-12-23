@@ -6,12 +6,15 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/replylimit"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // A view receipt consists of a UUID, a colon and a decimal member revision.
 const maxExtensionViewReceiptBytes = 36 + len(":") + maxSourceMemberRevisionDigits
+
+// maxRootReplyBytes is the most the reply to the Get that admits a root may be.
+const maxRootReplyBytes = 256 << 10
 
 // ExtensionRootProof is private broker input, not a capability or a Wails service.
 // Owner names the point's plugin. The window principal must come from the native invocation.
@@ -207,14 +210,14 @@ func (c *controller) AdmitExtensionRoot(ctx context.Context, owner string, proof
 	// Capture only native identity, independent of mutable input and of the caller's returned containers.
 	proof.Reference = member.header.reference
 	authorize := func(ctx context.Context) error {
-		result, err := c.getExpected(extensionread.WithReplyLimit(ctx, maxEvidenceReplyBytes), owner, HostGetRequest{TargetID: member.targetID, Request: resourcev2.GetRequest{
+		result, err := c.getExpected(replylimit.With(ctx, maxRootReplyBytes), owner, HostGetRequest{TargetID: member.targetID, Request: resourcev2.GetRequest{
 			Route: member.route, Reference: copySourceReference(member.header.reference), Representation: member.header.representation.ID,
 		}}, &member.admission)
 		if err != nil {
 			return err
 		}
 		size, err := resourcev2.RecordWireSize(result.Record)
-		if err != nil || size > maxEvidenceReplyBytes {
+		if err != nil || size > maxRootReplyBytes {
 			return unavailableExtensionRoot()
 		}
 		if result.Key != proof.RowKey || !exactRootReference(result.Record.Reference, member.header.reference) {

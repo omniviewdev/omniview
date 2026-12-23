@@ -27,11 +27,10 @@ test('catalogue locators identify the actual packed root re-export; pages keep t
   const root = ownerProject(base);
   write(path.join(root, 'src/entry.ts'), `export const contributionV1 = { schemaVersion: 1 };`);
   await compile(root);
-  assert.deepEqual(files(root), ['entry.js', 'extensions.v1.json']);
-  const { points: records, offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  assert.deepEqual(files(root), ['entry.js', 'extensions.v2.json']);
+  const { points: records, offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(records.map((r: { contract: unknown }) => r.contract), ['cpu', 'details', 'terminal', 'sidebar', 'legacy', 'where'].map(name => ({ package: POINTS, version, export: name })));
   assert.deepEqual(records[0], { id:'cpu', label:'CPU', placement:'overview-section', kind:'section', protocol:`${OWNER}/cpu@1`, fields:{used:'number',capacity:'number'}, schema:{label:'string',value:'string'}, contract:records[0].contract });
-  assert.deepEqual(records[1].read, { id:`${OWNER}/edges@1`, row:{name:'string'} });
   assert.deepEqual(records[4], { id:'legacy', label:'Legacy', placement:'overview-section', kind:'section', protocol:`${OWNER}/legacy@1`, fields:{used:'number'}, schema:{label:'string',value:'string'}, contract:records[4].contract });
   assert.deepEqual(records[5], { id:'where', label:'Where', placement:'overview-section', kind:'section', protocol:`${OWNER}/where@1`, fields:{name:'string',zone:'string'}, optional:['zone'], schema:{label:'string',value:'string'}, contract:records[5].contract }); // A section may leave a fact out, as a tab and a menu may.
   assert.deepEqual([records[3].fields, records[3].optional], [{ capabilities:'list' }, ['capabilities']]); // A sidebar may publish a list fact, and the tab and the menu carry one too.
@@ -42,9 +41,9 @@ test('catalogue locators identify the actual packed root re-export; pages keep t
 test('route-less peer ships distinct anonymous modules, pinned declarations, and explicit conditional edges', async () => {
   const root = peerProject(base);
   await compile(root);
-  assert.deepEqual(files(root), ['extensions.js','extensions.v1.json','views.js']);
+  assert.deepEqual(files(root), ['extensions.js','extensions.v2.json','views.js']);
   assert.equal(Reflect.has(globalThis, '__packagerEvaluated'), false);
-  const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  const data = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
   assert.equal(data.offers.length, 19);
@@ -87,7 +86,7 @@ test('a contributor project with no package.json that pins its contract says whi
   const root = peerProject(base);
   rmSync(path.join(root, 'package.json'));
   await assert.rejects(compile(root), (error: Error) => {
-    assert.match(error.message, new RegExp(`Omniview extensions v1: ${POINTS}: expected .*[/\\\\]ui[/\\\\]package\\.json, the package\\.json of this UI project, to exist and to list ${POINTS} in "dependencies" at the exact version that is installed`));
+    assert.match(error.message, new RegExp(`Omniview extensions v2: ${POINTS}: expected .*[/\\\\]ui[/\\\\]package\\.json, the package\\.json of this UI project, to exist and to list ${POINTS} in "dependencies" at the exact version that is installed`));
     assert.doesNotMatch(error.message, /ENOENT/);
     return true;
   });
@@ -114,7 +113,7 @@ for (const [what, spoil] of [
 
     assert.notEqual(reason, '', 'the file must give a reason');
     await assert.rejects(compile(root), (error: Error) => {
-      assert.match(error.message, new RegExp(`Omniview extensions v1: ${POINTS}: could not read .*[/\\\\]ui[/\\\\]package\\.json, the package\\.json of this UI project \\(`));
+      assert.match(error.message, new RegExp(`Omniview extensions v2: ${POINTS}: could not read .*[/\\\\]ui[/\\\\]package\\.json, the package\\.json of this UI project \\(`));
       assert.ok(error.message.includes(`(${reason}), which must be valid JSON that lists ${POINTS} in "dependencies" at the exact version that is installed`), `the sentence gives the file's own reason (${reason}): ${error.message}`);
       assert.doesNotMatch(error.message, /to exist/);
       return true;
@@ -135,7 +134,7 @@ test('failed role build leaves old assets intact; successful role and page remov
   for (const name of ['views.tsx','features.ts']) rmSync(path.join(root, 'src', name));
   write(path.join(root, 'src/extension.ts'), `import {definePlugin} from '${SDK}';export default definePlugin({id:'${PEER}'});`);
   await compile(root);
-  assert.deepEqual(files(root), ['extensions.v1.json']);
+  assert.deepEqual(files(root), ['extensions.v2.json']);
   rmSync(path.join(root, 'src/extension.ts'));
   rmSync(path.join(root, 'tsconfig.json')); // Pages-only builds acquire no extension compiler requirements.
   write(entry, `export const contributionV1 = {schemaVersion:1};`);
@@ -162,7 +161,7 @@ test('static metadata rejects deep imports, invented references, unchecked synta
   write(descriptor, owner);
   json(path.join(root, 'package.json'), {type:'module', dependencies:{[POINTS]:'^1.4.0'}});
   await assert.rejects(compile(root), /pinned to the installed exact version/);
-  assert.equal(existsSync(path.join(assets(root), 'extensions.v1.json')), false);
+  assert.equal(existsSync(path.join(assets(root), 'extensions.v2.json')), false);
 });
 
 test('wrong role, missing or surplus executable, type-only export and narrower host props fail before delivery', async () => {
@@ -323,7 +322,7 @@ test('switching between scalar-only and view-only peers removes obsolete role as
     export default definePlugin({id:'${PEER}', offers:{fact:defineOffer(cpu.protocol,{label:'Fact',requests:[],targets:[cpu]})}});`);
   write(path.join(src, 'features.ts'), `export const fact = () => ({label:'Fact', value:'0'});`);
   await compile(root);
-  assert.deepEqual(files(root), ['extensions.js', 'extensions.v1.json']);
+  assert.deepEqual(files(root), ['extensions.js', 'extensions.v2.json']);
   rmSync(path.join(src, 'features.ts'));
   write(path.join(src, 'extension.ts'), `import {definePlugin, defineMenuOffer, defineViewOffer} from '${SDK}';import {sidebar, terminal} from '${POINTS}';
     const panel = defineViewOffer(sidebar.protocol,{label:'Panel',requests:[],targets:[sidebar]});
@@ -331,7 +330,7 @@ test('switching between scalar-only and view-only peers removes obsolete role as
     export default definePlugin({id:'${PEER}', offers:{panel,open}});`);
   write(path.join(src, 'views.tsx'), `export function panel() { return null; }`);
   await compile(root);
-  assert.deepEqual(files(root), ['extensions.v1.json', 'views.js']);
+  assert.deepEqual(files(root), ['extensions.v2.json', 'views.js']);
 });
 
 test('an action-only peer ships only a manifest and cannot inject action fields', async () => {
@@ -343,8 +342,8 @@ test('an action-only peer ships only a manifest and cannot inject action fields'
     export default definePlugin({id:'${PEER}', offers:{default:restart}});`;
   write(file, descriptor);
   await compile(root);
-  assert.deepEqual(files(root), ['extensions.v1.json']);
-  const manifest = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  assert.deepEqual(files(root), ['extensions.v2.json']);
+  const manifest = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(manifest.offers[0].action, {kind:'action',id:'cache/restart'});
   assert.deepEqual(manifest.bindings, [{offer:'default',target:`${OWNER}/actions`}]);
 
@@ -372,10 +371,10 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
   write(featureFile, watch("{text: input.plugin ?? 'none'}"));
   write(path.join(src, 'views.tsx'), 'export {};');
   await compile(root);
-  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(offers, [{ id:'pulse', label:'Pulse', requests:['plugin'], order:5, action:{kind:'info'}, protocol:'host/status-item@1', kind:'item' }]);
   assert.deepEqual(bindings, [{ offer:'pulse', target:'host/status-bar', when:[{field:'plugin',equals:'aws'}] }]);
-  assert.deepEqual(files(root), ['extensions.js', 'extensions.v1.json']);
+  assert.deepEqual(files(root), ['extensions.js', 'extensions.v2.json']);
   for (const [change, reason] of [
     // What looks like a point of the host and is not the SDK's own data is nobody's point.
     [items(pulse.replace('hostPoints.statusBar', "{...hostPoints.statusBar, label:'Bar'}")), /expected the actual named export of a pinned public contract package/],
@@ -412,10 +411,10 @@ test('an item that carries a command exports it under its id and the word Comman
   write(featureFile, code(command));
   write(path.join(src, 'views.tsx'), 'export {};');
   await compile(root);
-  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(offers, [{ id:'sweep', label:'Sweep', requests:['connection'], action:{kind:'command'}, protocol:'host/status-item@1', kind:'item' }]);
   assert.deepEqual(bindings, [{ offer:'sweep', target:'host/status-bar' }]);
-  assert.deepEqual(files(root), ['extensions.js', 'extensions.v1.json']);
+  assert.deepEqual(files(root), ['extensions.js', 'extensions.v2.json']);
   assert.ok(read(path.join(assets(root), 'extensions.js')).includes('sweepCommand'));
   // The module exports what the manifest says and nothing else: the command is missing, or there is one for an item that carries none.
   write(featureFile, code(''));
@@ -450,11 +449,11 @@ test('an item that opens a view names a view offer of its own contributor at the
     function Tools(_props: ViewProps<(typeof plugin.offers)['tools-view']>) { return null; }
     export { Tools as 'tools-view' };`);
   await compile(root);
-  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(offers.map((offer: { id: string }) => offer.id), ['show', 'tools-view']);
   assert.deepEqual(offers[0].action, {kind:'openView', point:`${OWNER}/sidebar`, offer:'tools-view'});
   assert.deepEqual(bindings, [{offer:'show', target:'host/top-bar'}, {offer:'tools-view', target:`${OWNER}/sidebar`}]);
-  assert.deepEqual(files(root), ['extensions.js', 'extensions.v1.json', 'views.js']);
+  assert.deepEqual(files(root), ['extensions.js', 'extensions.v2.json', 'views.js']);
   // The item's own export is its watch, and the view's code is the views module's: no command is exported for an action that is not one.
   assert.ok(!read(path.join(assets(root), 'extensions.js')).includes('showCommand'));
   // The view is a view offer of this plugin, and bound to the point the action names: the decoder says which member is not.
@@ -478,7 +477,7 @@ test('a condition on a list or a scalar compiles on every kind of binding; a mal
   write(path.join(src, 'features.ts'), `export const card = () => ({label:'Card',value:'0'}); export const act = () => ({text:'Act'});`);
   write(path.join(src, 'views.tsx'), `export function tab() { return null; } export function tool() { return null; }`);
   await compile(root);
-  const { bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  const { bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(bindings, [
     { offer:'card', target:`${OWNER}/cpu`, when:[{field:'used',equals:3}] },
     { offer:'act', target:`${OWNER}/actions`, when:[{field:'tags',includes:'on'}] },
@@ -525,7 +524,7 @@ test('an owner of the next minor of the contract and a contributor built against
     packOwnerContract(next, '1.5.0', 'widened');
     const [first, widened, peer] = [ownerProject(base), ownerProject(next), peerProject(base)];
     for (const root of [first, widened, peer]) await compile(root);
-    const declared = (root: string, list: 'points' | 'offers', id: string) => JSON.parse(read(path.join(assets(root), 'extensions.v1.json')))[list]
+    const declared = (root: string, list: 'points' | 'offers', id: string) => JSON.parse(read(path.join(assets(root), 'extensions.v2.json')))[list]
       .find((entry: { id: string }) => entry.id === id) as { protocol: string; fields: Record<string, string> };
     const [before, after, used] = [declared(first, 'points', 'legacy'), declared(widened, 'points', 'legacy'), declared(peer, 'offers', 'stale')];
     assert.equal(after.protocol, before.protocol);

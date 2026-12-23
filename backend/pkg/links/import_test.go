@@ -25,6 +25,7 @@ func TestOnlyTheFilesThatFillTheIndexImportIt(t *testing.T) {
 		filepath.Join("backend", "pkg", "graphquery", "links.go"):                          "the hub reads it, through the Reader, and applies the reach of the call to what it reads",
 		filepath.Join("backend", "pkg", "graphquery", "links_join.go"):                     "the hub joins the live ends from it, after the reach of the call",
 		filepath.Join("backend", "pkg", "graphquery", "links_cover.go"):                    "the hub says how far the index is to be trusted, for the connections the caller reads",
+		filepath.Join("backend", "pkg", "graphquery", "contribution.go"):                   "the hub joins a contribution from it, and holds every end to the reach of the call",
 	}
 	const path = "github.com/omniviewdev/omniview/backend/pkg/links"
 	var importers []string

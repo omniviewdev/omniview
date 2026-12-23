@@ -175,7 +175,6 @@ func boundServiceTypes() []any {
 		(*signalsdesktop.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
-		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphQueryService)(nil),
 		(*resource.PluginGraphService)(nil),
 		(*resource.GraphHistoryAdminService)(nil),
@@ -1283,7 +1282,6 @@ func main() {
 			return themeService.Cache.Boot(appearance)
 		}
 	}
-	extensionReads := resource.NewExtensionReadService(resourceController, resourceUIRealm, resourceBoundary, pluginManager.ResolveExtensionRead)
 	extensionDiagnostics := extensiondiagnostics.NewBroker()
 
 	// A nil *Store must stay a nil interface: the relay then runs in memory.
@@ -1420,7 +1418,6 @@ func main() {
 		application.NewService(signals.service),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
-		application.NewService(extensionReads),
 		application.NewService(resourceVisuals),
 		application.NewService(&exec.ServiceWrapper{Ctrl: execController, Realm: resourceUIRealm}),
 		application.NewService(&networker.ServiceWrapper{Ctrl: networkerController, Realm: resourceUIRealm}),

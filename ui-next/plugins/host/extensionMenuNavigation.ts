@@ -1,4 +1,4 @@
-import { placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
+import { placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import { createContext, useLayoutEffect, useMemo, useState } from 'react';
 import { nameOf } from '../../page';
 import type { NoticesStore, Route, TabId, TabsStore } from '../../shell';

@@ -1,0 +1,53 @@
+// Package replylimit is the host's client of a plugin's resources, which lets a caller bound the bytes of the reply to one exact Get.
+package replylimit
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
+)
+
+// maxGetReplyBytes is the most that any caller may reserve for one reply.
+const maxGetReplyBytes = 2 << 20
+
+// NewClient is the published SDK client of a plugin's resources over a connection that holds a Get to the limit its context reserves.
+func NewClient(conn grpc.ClientConnInterface) *resourceplugin.Client {
+	return resourceplugin.NewClient(getLimitConn{conn})
+}
+
+type getLimitKey struct{}
+
+// With spends a caller-reserved wire byte limit on an exact resource Get. Ordinary Get calls, catalog discovery and
+// other RPCs are unaffected. A limit inside another is never wider than it.
+func With(ctx context.Context, maxBytes int) context.Context {
+	if previous, ok := Of(ctx); ok {
+		maxBytes = min(maxBytes, previous)
+	}
+	return context.WithValue(ctx, getLimitKey{}, min(maxBytes, maxGetReplyBytes))
+}
+
+// Of reports the wire byte limit [With] reserved for the exact resource Get that ctx makes. The transport enforces
+// it; a replacement transport in a test may enforce it the same way.
+func Of(ctx context.Context) (int, bool) {
+	limit, ok := ctx.Value(getLimitKey{}).(int)
+	return limit, ok
+}
+
+type getLimitConn struct{ grpc.ClientConnInterface }
+
+func (c getLimitConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	if limit, ok := Of(ctx); ok && method == resourcepb.ResourceProvider_Call_FullMethodName {
+		if req, isRequest := args.(*resourcepb.Request); isRequest && req.GetGet() != nil {
+			if limit <= 0 {
+				return status.Error(codes.ResourceExhausted, "No resource reply budget.")
+			}
+			opts = append(opts, grpc.MaxCallRecvMsgSize(limit)) // after the SDK-wide limit
+		}
+	}
+	return c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
+}

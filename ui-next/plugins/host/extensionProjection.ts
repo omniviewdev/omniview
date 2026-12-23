@@ -1,4 +1,4 @@
-import { MAX_LIST_ITEM, MAX_LIST_ITEMS } from '@omniviewdev/runtime/internal/extensions-v1';
+import { MAX_LIST_ITEM, MAX_LIST_ITEMS } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionEdge, ExtensionFields } from './extensionContract';
 import { weigh } from './portSize';
 
@@ -77,19 +77,32 @@ function own(context: unknown, field: string, tag: ExtensionFields[string], curr
   return typeof value === 'number' && Number.isFinite(value) ? value : INVALID;
 }
 
+/** Whether a condition on a link holds for the binding's contributor. */
+type Holds = (kind: string) => boolean;
+type FieldTest = Extract<Comparison, { readonly field: string }>;
+const onField = (test: Comparison): test is FieldTest => test.field !== undefined;
+
 /** `equals` is an exact scalar, `includes` is a member of a list: each is the test of the one type of field it is declared for, and a test of the other kind never matches. */
-function passes(test: Comparison, value: Fact | typeof MISSING | typeof INVALID): value is Fact {
+function passes(test: FieldTest, value: Fact | typeof MISSING | typeof INVALID): value is Fact {
   return 'includes' in test ? Array.isArray(value) && value.includes(test.includes) : value === test.equals;
 }
 
-function comparisons(rule: ProjectionRule, context: unknown, current: () => boolean, tested?: Record<string, Fact>): boolean {
+function comparisons(rule: ProjectionRule, context: unknown, current: () => boolean, tested?: Record<string, Fact>, holds?: Holds): boolean {
   if (rule.when) {
     // Establish the whole effective set before the first descriptor: even testing one fact can disclose a value through membership.
-    if (!rule.when.every(test => rule.effective.includes(test.field))) {
+    if (!rule.when.every(test => !onField(test) || rule.effective.includes(test.field))) {
       return false;
     }
 
     for (const test of rule.when) {
+      if (!onField(test)) {
+        if (holds?.(test.linked) !== true) {
+          return false;
+        }
+
+        continue;
+      }
+
       const tag = rule.fields[test.field];
       if ('includes' in test !== (tag === 'list')) {
         return false;
@@ -110,20 +123,20 @@ function comparisons(rule: ProjectionRule, context: unknown, current: () => bool
 }
 
 /** Listing touches only facts actually needed by this predicate. An unconditional choice is metadata. */
-export function matchesExtension(rule: ProjectionRule, context: unknown, current: () => boolean): boolean {
+export function matchesExtension(rule: ProjectionRule, context: unknown, current: () => boolean, holds?: Holds): boolean {
   if (!rule.when) {
     return current();
   }
 
   try {
-    return typeof context === 'object' && context !== null && !Array.isArray(context) && comparisons(rule, context, current);
+    return typeof context === 'object' && context !== null && !Array.isArray(context) && comparisons(rule, context, current, undefined, holds);
   } catch {
     return false;
   }
 }
 
 /** Project from one binding only. Never enumerate, spread, stringify, measure or freeze the owner's context. */
-export function projectExtension(rule: ProjectionRule, context: unknown, current: () => boolean, afterMatch?: () => boolean): ExtensionInput | undefined {
+export function projectExtension(rule: ProjectionRule, context: unknown, current: () => boolean, afterMatch?: () => boolean, holds?: Holds): ExtensionInput | undefined {
   try {
     if (!current() || typeof context !== 'object' || context === null || Array.isArray(context)) {
       return undefined;
@@ -131,7 +144,7 @@ export function projectExtension(rule: ProjectionRule, context: unknown, current
 
     const input: Record<string, Fact> = Object.create(null);
     // The menu's independent destination can disappear or reenter the owner lease. Screen it before reading other facts.
-    if (!comparisons(rule, context, current, input) || (afterMatch && (!afterMatch() || !current()))) {
+    if (!comparisons(rule, context, current, input, holds) || (afterMatch && (!afterMatch() || !current()))) {
       return undefined;
     }
 

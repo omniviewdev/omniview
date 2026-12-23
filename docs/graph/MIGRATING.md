@@ -3,6 +3,14 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Extensions v2: offers read links (G8 PR 6)
+
+- Import `@omniviewdev/runtime/ui/extensions/v2`. The host accepts `extensions.v2.json` (`schemaVersion: 2`) and refuses a v1 manifest with a sentence: rebuild with the matching vite plugin.
+- `defineRead`, a protocol's `read` and an offer's `requestRead` are gone. A view or section offer at a `detail-tab` or `overview-section` point declares `linked: { kinds: [...], relationships?: [...], includeWeak?: true }` with types of its own plugin.
+- A view's `related` prop is now `linked` (`LinkedV2`): rows carry a `handle` and no address. A section that declares `linked` is given it as its second argument.
+- A condition of `when` can be `{ linked: kind }`. It holds while the index of that kind is not listed. In this release it holds only on a detail page; context menus and sidebar entries with it are not shown (G8 PR 7).
+- The owner-answered read (`ReadRelatedV1`) is gone from the host. A plugin backend can drop its implementation; the SDK removes it in a later tag.
+
 ## `ctx.graph` replaces `ctx.history` (G8 PR 5b)
 
 A plugin's pages read the graph through `ContextV1.graph` (`GraphHostV1`). `ContextV1.history` and everything only it had are gone, with no alias: a bundle built against it finds `ctx.history` absent, which is the platform's normal answer for a removed member, as on a host with no history, and offers no view of it until it is rebuilt.

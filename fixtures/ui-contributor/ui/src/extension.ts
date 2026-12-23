@@ -1,5 +1,5 @@
 import { actions, tabs } from '@fixture/npm-owner-points';
-import { defineMenuOffer, definePlugin, defineViewOffer } from '@omniviewdev/runtime/ui/extensions/v1';
+import { defineMenuOffer, definePlugin, defineViewOffer } from '@omniviewdev/runtime/ui/extensions/v2';
 
 // A route-less contributor in the way an author writes one from the three npm packages: a menu item that tells something, and a tab.
 const describe = defineMenuOffer(actions.protocol, {

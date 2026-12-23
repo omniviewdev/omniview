@@ -16,7 +16,7 @@ import { ownModules } from '../workspace';
  */
 
 const file = 'ui-facts.json';
-const sdk = '@omniviewdev/runtime/ui/extensions/v1';
+const sdk = '@omniviewdev/runtime/ui/extensions/v2';
 const shared: ReadonlySet<string> = new Set(SHARED_SPECIFIERS_V1);
 const contribution = 'contributionV1';
 
@@ -31,7 +31,7 @@ const hidden = /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]|[\p{Default_Ignorable_Code_Point}\
 
 /** What the builds of the extension files read of themselves: the role modules are builds of their own, and the descriptor is read and never built. */
 export type ExtensionEvidence = {
-  /** The text of `extensions.v1.json`. */
+  /** The text of `extensions.v2.json`. */
   manifest: string;
   /** Each role module: its code and, for each module it imports, the names it takes. */
   roles: Array<{ readonly role: 'views' | 'features'; readonly code: string; readonly imports: Readonly<Record<string, readonly string[]>> }>;
@@ -86,7 +86,7 @@ function versionOf(root: string, name: string): string | undefined {
   }
 }
 
-/** The keys of `extensions.v1.json` as the host's snapshot spells them: the names from the root, with `[]` for the entries of a list. */
+/** The keys of `extensions.v2.json` as the host's snapshot spells them: the names from the root, with `[]` for the entries of a list. */
 function manifestKeys(value: unknown, at: string, keys: Set<string>): void {
   if (Array.isArray(value)) {
     for (const entry of value) {
@@ -203,7 +203,7 @@ function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evi
   if (evidence.manifest !== '') {
     const keys = new Set<string>();
     manifestKeys(JSON.parse(evidence.manifest), '', keys);
-    list(surface('extensions.v1.json'), keys);
+    list(surface('extensions.v2.json'), keys);
   }
 
   const read = new Set<string>();

@@ -8,7 +8,7 @@ vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: { ReadExtensionAsset
 /** Every name a role module could ask for: the shared ones, and near neighbours that no role may have. */
 const asked = [
   'react', 'react/jsx-runtime', 'react/compiler-runtime', 'react/jsx-dev-runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2',
-  'react-dom', '@omniviewdev/runtime', '@omniviewdev/runtime/api', '@omniviewdev/runtime/ui/extensions/v1', 'toString', '__proto__',
+  'react-dom', '@omniviewdev/runtime', '@omniviewdev/runtime/api', '@omniviewdev/runtime/ui/extensions/v2', 'toString', '__proto__',
 ];
 
 const protocols = {
@@ -25,9 +25,9 @@ const offers = [
 ];
 const bindings = [{ offer: 'card', target: 'owner/facts' }, { offer: 'panel', target: 'owner/views' }];
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points, offers: [], bindings: [] }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points, offers: [], bindings: [] }) };
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers, bindings }) };
 
 const exported = (role: 'views' | 'features'): string => (role === 'views' ? 'panel' : 'card');
 
