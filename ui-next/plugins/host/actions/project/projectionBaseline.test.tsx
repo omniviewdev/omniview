@@ -244,7 +244,7 @@ async function openWindow() {
   const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
   // The host's row of the firing alert: its fix is what the window offers for it.
   const problems = fakeProblemsService();
-  problems.holds([{ id: 'relay-alert', source: 'alerts', key: `alert:${firing.id}`, severity: 'warning', label: firing.presentation.title, title: firing.presentation.title, state: 'open', targetName: 'North', firstSeen: '', lastSeen: '', count: 1, subject: { kind: 'connection', plugin: pluginID, connection: route.connection } } as unknown as Row]);
+  problems.holds([{ id: 'relay-alert', source: 'alerts', key: `alert:${firing.id}`, severity: 'warning', label: firing.presentation.title, title: firing.presentation.title, state: 'open', targetName: 'North', firstSeen: '', lastSeen: '', count: 1, subject: { kind: 'connection', plugin: pluginID, connection: route.connection } }]);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1117);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
   render(<MenuHost><PluginHost plugins={plugins} inventory="ready" problemsService={problems.api}

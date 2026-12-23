@@ -24,6 +24,7 @@ function subjectOf({ subject }: Row): Subject | undefined {
       return { kind: 'host', page };
     case 'resource':
       return reference === undefined || reference === null ? { kind: 'connection', plugin, connection } : { kind, plugin, connection, address: { ...reference.address, scope: reference.address.scope ?? [] } };
+    case undefined:
     default:
       return undefined;
   }
@@ -50,7 +51,11 @@ export function createProblemsList(host: HostProblems): Problems {
 
     // A plugin that the window does not list is named by what the host says of it.
     const listed = host.nameOfPlugin(plugin);
-    return listed !== plugin ? listed : row.sourceName || plugin;
+    if (listed !== plugin) {
+      return listed;
+    }
+
+    return row.sourceName === undefined || row.sourceName === '' ? plugin : row.sourceName;
   }
 
   function conditionOf(row: Row, next: typeof made): Condition {
@@ -59,7 +64,7 @@ export function createProblemsList(host: HostProblems): Problems {
     const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.subject]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const held = made.get(row.id);
-    if (held !== undefined && held.said === said && sameFixes(held.fixes, fixes)) {
+    if (held?.said === said && sameFixes(held.fixes, fixes)) {
       next.set(row.id, held);
       return held.condition;
     }
@@ -167,7 +172,9 @@ export function createProblemsList(host: HostProblems): Problems {
     subscribe: (listener) => {
       listeners.add(listener);
       if (unfollow === undefined) {
-        unfollow = host.follow(() => void read(), show);
+        unfollow = host.follow(() => {
+          void read();
+        }, show);
         // What was offered and named while nobody looked, and then what the host says now.
         show();
         void read();

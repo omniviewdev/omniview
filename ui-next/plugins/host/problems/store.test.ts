@@ -9,11 +9,11 @@ import { createHostProblems, publication } from './store';
 const row = (id: string, over: Partial<Row> = {}): Row => ({
   id, source: 'checks', key: `f:${id}`, subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' }, severity: 'error', label: `Label ${id}`, title: `The sentence of ${id}.`,
   targetName: 'north', firstSeen: '', lastSeen: '', count: 1, state: 'open', ...over,
-}) as Row;
+});
 
 const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => ({
-  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, badge: 0, warnings: 0, leftOut: 0, revision: 1, ...over,
-}) as SearchAnswer;
+  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, badge: 0, warnings: 0, leftOut: 0, revision: 1, ...over,
+});
 
 function host() {
   /** The reads of the badge, one row each, apart from the reads of the list. */
@@ -24,9 +24,11 @@ function host() {
   let changed = (): void => undefined;
   let reconnected = (): void => undefined;
   const api: ProblemsApi = {
-    search: (encoded) => {
+    search: async (encoded) => {
       const { promise, resolve, reject } = Promise.withResolvers<SearchAnswer>();
       const after = async (): Promise<void> => {
+        await Promise.resolve();
+        await Promise.resolve();
         await Promise.resolve();
         await Promise.resolve();
       };
@@ -238,7 +240,7 @@ describe('what the list says of itself', () => {
     const address = { provider: 'p', type: 't', id: 'i-1', scope: [] };
 
     await of.asked[0].reply(answer([
-      row('r', { subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', reference: { address } } as Row['subject'] }),
+      row('r', { subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', reference: { address } } }),
       row('h', { subject: { kind: 'page', page: 'dev-plugins' } }),
     ]));
 

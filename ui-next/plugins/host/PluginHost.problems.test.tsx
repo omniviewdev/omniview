@@ -60,7 +60,7 @@ const rowOf = ({ id, source, presentation }: ActivityRecordLike): Row => ({
   id, source: 'alerts', key: `alert:${id}`, severity: 'warning', label: presentation.title, title: presentation.title, state: 'open',
   targetName: source.connectionID === undefined ? '' : 'north', firstSeen: '', lastSeen: '', count: 1,
   subject: source.connectionID === undefined ? { kind: 'plugin', plugin: source.pluginID } : { kind: 'connection', plugin: source.pluginID, connection: source.connectionID },
-}) as unknown as Row;
+});
 
 /** The host's connection API: one connection of Acme, `north`, which the host says is connected. */
 const api: ConnectionsApi = {

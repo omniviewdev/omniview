@@ -12,8 +12,8 @@ export type ProblemsApi = {
 
 /** The service's own calls and event. Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
 export const productionProblemsApi: ProblemsApi = {
-  search: (encoded) => service.Search(encoded),
-  publish: (encoded) => service.Publish(encoded),
+  search: async (encoded) => service.Search(encoded),
+  publish: async (encoded) => service.Publish(encoded),
   onChange: (changed, reconnected) => {
     const stops = [
       Events.On('problems:changes', () => {

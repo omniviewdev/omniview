@@ -1,7 +1,7 @@
 /** How long a read may be out: a call that never answers must not stop every later one. */
 export const READ_LIMIT_MS = 30_000;
 
-function withLimit(read: Promise<void>): Promise<void> {
+async function withLimit(read: Promise<void>): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const timer = setTimeout(() => {
     reject(new Error('The host did not answer.'));
@@ -9,7 +9,7 @@ function withLimit(read: Promise<void>): Promise<void> {
   read.then(resolve, reject).finally(() => {
     clearTimeout(timer);
   });
-  return promise;
+  await promise;
 }
 
 /**
@@ -20,6 +20,7 @@ export function reading(read: (current: () => boolean) => Promise<void>, failed:
   let busy = false;
   let again = false;
   let turn = 0;
+  const currentAt = (mine: number) => (): boolean => mine === turn;
   return async () => {
     again = true;
     if (busy) {
@@ -30,9 +31,8 @@ export function reading(read: (current: () => boolean) => Promise<void>, failed:
     while (again) {
       again = false;
       turn += 1;
-      const mine = turn;
       try {
-        await withLimit(read(() => mine === turn));
+        await withLimit(read(currentAt(turn)));
       } catch (error) {
         // An answer that comes after all is of a turn that is over.
         turn += 1;

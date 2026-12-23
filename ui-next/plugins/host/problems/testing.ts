@@ -1,4 +1,4 @@
-import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { ProblemsApi } from './api';
 
 // The host's problems service for the tests of the window: it lists what a test says the host has and what the window published, and says that the list may be another. It searches, orders and counts nothing.
@@ -22,11 +22,11 @@ export function fakeProblemsService() {
         rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length,
         unsure: 0, badge: rows.filter((row) => row.severity === 'error').length, warnings: rows.filter((row) => row.severity === 'warning').length, leftOut: 0, revision: 1,
       };
-      return answer as unknown as SearchAnswer;
+      return answer;
     },
     publish: async (encoded) => {
       const { source, rows } = JSON.parse(encoded) as Published;
-      published.set(source, rows.map((row) => ({ ...row, id: `${source}:${row.key}`, source: `window:${source}`, state: 'open', firstSeen: '', lastSeen: '', count: 1 }) as unknown as Row));
+      published.set(source, rows.map((row) => ({ ...row, id: `${source}:${row.key}`, source: `window:${source}`, state: 'open', firstSeen: '', lastSeen: '', count: 1 })));
       changed();
     },
     onChange: (listener) => {
