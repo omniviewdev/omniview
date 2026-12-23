@@ -137,6 +137,21 @@ func TestAnIDThatIsTakenIsReportedAtTheCheckThatWouldLoad(t *testing.T) {
 	}
 }
 
+// A pack of another schema is skipped whole, so no check of it is the one that would have loaded.
+func TestAnIDThatIsTakenIsNotReportedInAPackOfAnotherSchema(t *testing.T) {
+	theirs := widgetCheck()
+	theirs.ID = "user/Widget"
+	lib := newLibrary()
+	lib.load("one", []check.Pack{packOf(theirs)})
+	issues := lib.load("two", []check.Pack{{Schema: "other", Checks: []check.Check{theirs}}, packOf(theirs)})
+	taken := slices.IndexFunc(issues, func(i check.Issue) bool {
+		return i.Message == "the plugin one has loaded a check with this id"
+	})
+	if taken < 0 || issues[taken].Check != "packs[1].checks[0]" {
+		t.Errorf("issues = %v, want the id taken at packs[1].checks[0]", issues)
+	}
+}
+
 func TestAnOverflowOfAdviceAloneIsNoRefusal(t *testing.T) {
 	list := make([]check.Check, 0, check.MaxIssues+1)
 	for i := range check.MaxIssues + 1 {

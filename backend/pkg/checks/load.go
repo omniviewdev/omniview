@@ -147,6 +147,9 @@ func label(owner string, c *check.Check, pack, at int) string {
 // that is it, not only one of its id. An earlier check of the id was left out, or refused and so differs.
 func labelOf(plugin string, packs []check.Pack, data check.Check) string {
 	for i := range packs {
+		if packs[i].Schema != check.PackSchema {
+			continue
+		}
 		for j := range packs[i].Checks {
 			if c := &packs[i].Checks[j]; computable(c) && reflect.DeepEqual(*c, data) {
 				return label(ownerOf(plugin, c), c, i, j)

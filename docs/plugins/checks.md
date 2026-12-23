@@ -24,4 +24,6 @@ Every check names a fixture for each of `fires`, `clears` and `unknown` under `t
 
 ## What the host runs today
 
-The host refuses a check that declares a binding (`bind`), until it can compute that kind. `checktest` runs one with the values its fixture gives.
+An installed plugin's checks may use its subject's facts alone. The host's reader refuses a whole pack file when any check in it declares `needs` or `clock`, so the other checks of the file are not loaded either. The SDK's sample pack uses both: keep such checks out of the pack you ship.
+
+The engine also refuses a check that declares a binding (`bind`), until it can compute that kind. That refuses the one check, not its pack. `checktest` runs one with the values its fixture gives.

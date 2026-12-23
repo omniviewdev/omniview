@@ -109,9 +109,6 @@ func testsOf(c check.Check) []string {
 // the evaluator that checktest drives, which checktest itself then holds to what the engine gave. The fixtures it cannot
 // run are those of the checks with a binding it has no port for.
 func TestSDKParityOverTheSamplePack(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: runs the go command and the sample pack")
-	}
 	root := sampleRoot(t)
 	pack, err := check.DecodePack(readFile(t, root, "checks/example.yaml"))
 	if err != nil {
@@ -127,21 +124,84 @@ func TestSDKParityOverTheSamplePack(t *testing.T) {
 		t.Fatalf("fixtures the engine cannot run = %q, want %q", beyond, want)
 	}
 
+	// The fixtures as the SDK wrote them are the oracle that neither evaluator writes.
 	held := t.TempDir()
 	for _, name := range fixtures {
-		var rewritten []byte
+		writeFile(t, filepath.Join(held, name), readFile(t, root, name))
+	}
+	runChecktest(t, "the sample pack does not pass as it is", runnable, held)
+	// A fixture whose subtest is not selected keeps what the SDK wrote.
+	for _, name := range fixtures {
 		t.Run(path.Base(name), func(t *testing.T) {
+			var rewritten []byte
 			synctest.Test(t, func(t *testing.T) { rewritten = parity(t, runnable, name, readFile(t, root, name)) })
+			if len(rewritten) > 0 {
+				writeFile(t, filepath.Join(held, name), rewritten)
+			}
 		})
-		writeFile(t, filepath.Join(held, name), rewritten)
 	}
 	if t.Failed() {
 		return
 	}
+	runChecktest(t, "checktest does not give what the engine gave", runnable, held)
+}
+
+func runChecktest(t *testing.T, wrong string, pack check.Pack, dir string) {
+	t.Helper()
 	var said reported
-	checktest.Run(&said, []check.Pack{runnable}, held)
+	checktest.Run(&said, []check.Pack{pack}, dir)
 	for _, problem := range said {
-		t.Error("checktest does not give what the engine gave: " + problem)
+		t.Error(wrong + ": " + problem)
+	}
+}
+
+// tallied holds what the coverage of the pass counts to what the evaluator driven as checktest gives for the same
+// subjects. It runs before any evaluation on demand, which counts too.
+func tallied(t *testing.T, name string, pack check.Pack, f fed, engine *checks.Engine) {
+	t.Helper()
+	lib, issues := eval.Compile(sampleOwner, pack)
+	if len(issues) != 0 {
+		t.Fatal(issues)
+	}
+	type tally struct {
+		fired, cleared uint64
+		unknown        map[check.Reason]uint64
+	}
+	want := map[string]tally{}
+	for _, typ := range slices.Sorted(maps.Keys(f.envs)) {
+		err := f.inputs.Subjects(t.Context(), f.connection, typ, func(batch []checks.Subject) bool {
+			for i := range batch {
+				for _, e := range asChecktest(t, lib, f.envs[typ], f.fixture, batch[i]) {
+					row := want[typ+" "+e.Check]
+					switch e.Result.Outcome {
+					case check.OutcomeFire:
+						row.fired++
+					case check.OutcomeClear:
+						row.cleared++
+					case check.OutcomeUnknown:
+						if row.unknown == nil {
+							row.unknown = map[check.Reason]uint64{}
+						}
+						row.unknown[e.Result.Reason]++
+					}
+					want[typ+" "+e.Check] = row
+				}
+			}
+			return true
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := map[string]tally{}
+	for _, row := range engine.Coverage(f.connection.ID).Rows {
+		if row.Evaluated > 0 {
+			got[row.Type+" "+row.Check] = tally{fired: row.Fired, cleared: row.Cleared, unknown: row.Unknown}
+		}
+	}
+	// fmt writes the keys of a map in order.
+	if g, w := fmt.Sprintf("%v", got), fmt.Sprintf("%v", want); g != w {
+		t.Errorf("%s: the pass counted\n %s\nand checktest gives\n %s", name, g, w)
 	}
 }
 
@@ -292,6 +352,7 @@ func parity(t *testing.T, pack check.Pack, name string, data []byte) []byte {
 	synctest.Wait()
 	engine.Flush()
 
+	tallied(t, name, pack, f, engine)
 	found := map[string]checks.Finding{}
 	for finding := range engine.Findings(checks.Query{Connection: f.connection.ID}).All() {
 		found[finding.ID] = *finding

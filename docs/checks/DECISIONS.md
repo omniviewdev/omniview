@@ -233,13 +233,13 @@ C1 moved the pack format, the validator, the CEL profile and the evaluator into 
 | C1-1 | Where does the evaluator live? | In the SDK: `pkg/celprofile` and `pkg/check/eval`. The host engine keeps the index, passes, scheduler, findings, coverage, quarantine, sink and ports. `pkg/check` holds no CEL | Decided (question 1) |
 | C1-2 | How are the rules split? | `check.Validate` holds every rule that needs no CEL; `eval.Compile` runs it first and adds the CEL rules. `check.Issue` replaces the host's `LoadError`. Every issue is returned, in pack, check and field order, capped at 64 and a count of the rest | Proposed |
 | C1-3 | The cel-go fork for plugin authors | `checktest.Run` refuses to run without the fork and prints the `replace` line. Go does not inherit a dependency's `replace`, so a plugin adds it to its own `go.mod` | Decided (question 2) |
-| C1-4 | How does `checktest` type `self.body`? | As `dyn`. A misspelt body field is found when the host loads the check | Decided (question 3) |
+| C1-4 | How does `checktest` type `self.body`? | As `dyn`. A host finds a misspelt body field only where it compiles with the schema of the body; for a type without one, and in the graph today, it is not found at load | Decided (question 3) |
 | C1-5 | Binding declarations and value shapes | `related` (at most 3 hops, 250 nodes), `history` (at most 1,000 versions), `metric` (window at most 1 h), `events` (at most 1 h and 256 events), `findings`, `detector`, with the values of `eval.BindingValue`. S9 and C7 produce them | Proposed |
 | C1-6 | Detectors | All of it moves to C7. C1 defines the `detector` binding and lets `checktest` give fixture values | Decided (question 4) |
 | C1-7 | Typed facts (`host/check-facts@1`) | `self.facts` is typed by the resource type: the host facts and `ResourceType.Facts`. A fact the type does not declare is a compile issue for that type: the check is skipped there and coverage names the fact once. A declared fact that a subject lacks stays `missing` | Decided (question 6) |
 | C1-8 | `uses` vocabulary | `host/check-pack@1`, `host/check-facts@1` and `host/action@1`, computed by `eval.Uses`, never stored in a pack | Proposed |
-| C1-9 | What may a fix call? | A plugin action, or a host action `omniview/<area>.<verb>.v1` | Decided (question 5) |
-| C1-10 | Bounds `Validate` adds | The check id, version and fix id fit the journal's bounds. Title 1 to 128 bytes, description at most 2,048, message at most 512, class at most 128 | Proposed |
+| C1-9 | What may a fix call? | A plugin action, or a host action `omniview/<area>.<verb>.v<major>` | Decided (question 5) |
+| C1-10 | Bounds `Validate` adds | The check id is `<owner>/<name>` of at most 128 bytes, the name `^[a-z0-9][a-z0-9.-]*$`; the version at most 32 bytes; a fix id a plain name of at most 128 bytes. These are the bounds of the action journal (`graphhistory.ActionOrigin`), so a valid pack makes no origin it refuses. Title 1 to 128 bytes, description at most 2,048, message at most 512, class at most 128 | Proposed |
 | C1-11 | `explains`, `same_as`, levels | An `explains` class matches a check of the set; `same_as` may name any well-formed class. No cause cycle, and no check reads the findings of a check that reads findings | Proposed |
 | C1-12 | Fixture format | One YAML document a fixture: types, `now`, params, subjects, expectations. The subject key is `check.DurableSubjectKey`, so fingerprints are stable | Proposed |
 | C1-13 | Where do pack limits live? | `check.MaxPackBytes`, `MaxChecksPerPack`, `MaxPackDepth`, `MaxPackChildren` | Proposed |
@@ -254,7 +254,7 @@ C1 moved the pack format, the validator, the CEL profile and the evaluator into 
 | Format rules (C1-9 to C1-11) and pack bounds | Refuse at load. A rule that is newer than the member it holds is advice (`AuthorOnly`): the check of an installed plugin loads |
 | Pack decode | A null param, a binding of no one kind, an integer written with a fraction and `rollback.none` written as `yes`, `on`, `off` or `n` are refused |
 | CEL library | The profile and `ToCEL` refuse to run without the cel-go fork. `celprofile.ProgramOptions` returns an error |
-| Issue text | Value-free: a name the pack chose is `*`, a check with an ill-formed id is its position, and a CEL problem is a fixed sentence with its position |
+| Issue text | No free text of the pack. A fact name that fits the grammar of a name may be quoted; a name of a map the pack chose is `*`, a check with an ill-formed id is its position, and a CEL problem is a fixed sentence with its position |
 | `self` | Read only as `self.facts` or `self.body` |
 | Params | Integers are exact when an int64 holds them; other numbers are read as before. Override errors hold no text. `Params` belong to the check that bound them. More overrides than params, or one over 1 MiB, is refused unread |
 | Undeclared fact | Refuses the check for the type, including `has(self.facts.x) ? self.facts.x : true`, which fired before. A fix that reads one is disabled. A declared fact used as another kind is advice only |
