@@ -942,6 +942,13 @@ export enum Feature {
     FeatureLinkKeys = "linkKeys",
 
     /**
+     * FeatureCatalogUnread is announced by a host that reads Catalog.Unread. A plugin
+     * sends the member only on calls that announce it, so a host that predates it never
+     * receives a field its strict admission would refuse.
+     */
+    FeatureCatalogUnread = "catalogUnread",
+
+    /**
      * FeatureConnectionKeys is announced by a host that reads the keys a connection
      * holds from its configuration: types.Connection.Keys. A plugin sends them only on
      * calls that announce it, whether the call carries a connection, a list of them or

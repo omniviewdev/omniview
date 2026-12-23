@@ -81,7 +81,9 @@ export class ChecksSpec {
 }
 
 /**
- * ConnectionExport limits exported operations to explicit resource patterns.
+ * ConnectionExport limits exported operations to resource patterns. A pattern is a selector of package typeselect.
+ * "*" lends every type for catalog, get and enumerate, and never for update: an update needs a named type or group
+ * beside it.
  */
 export class ConnectionExport {
     "operations": string[];
@@ -123,6 +125,11 @@ export class ConnectionRequirement {
     "plugin": string;
     "operations": string[];
     "resource_types": string[];
+
+    /**
+     * Optional says the plugin runs without this access: a refusal stops the offers that need it, not the plugin.
+     */
+    "optional"?: boolean;
 
     /** Creates a new ConnectionRequirement instance. */
     constructor($$source: Partial<ConnectionRequirement> = {}) {
