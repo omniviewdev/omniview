@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
 // Context contains optional name-search facets. Values are matched exactly

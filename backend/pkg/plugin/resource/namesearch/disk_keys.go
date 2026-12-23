@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
 const (

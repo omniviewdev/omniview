@@ -5,7 +5,8 @@ import (
 	"iter"
 	"slices"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
 type ranking struct {
