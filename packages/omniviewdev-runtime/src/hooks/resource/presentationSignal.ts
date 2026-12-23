@@ -73,7 +73,8 @@ async function apply(client: QueryClient, change: PresentationChange) {
   const oneType = new Set(type ? client.getQueryCache().findAll(catalogsOf(change, true)).filter(({ state }) => state.fetchStatus === 'idle' && !state.isInvalidated) : []);
   const { predicate } = catalogsOf(change);
   const whole = { predicate: (query: Query) => predicate(query) && !oneType.has(query) };
-  for (const query of client.getQueryCache().findAll(whole)) lastChanges.delete(query);
+  // Emptied and not forgotten: a read of one type that is on its way holds the map, and finds its change gone from it.
+  for (const query of client.getQueryCache().findAll(whole)) lastChanges.get(query)?.clear();
   // An answer that is on its way may have been made before the change: it is not taken, and the catalog is read again.
   // What a screen does with more to show is its own to decide.
   await client.cancelQueries(whole);
