@@ -7,7 +7,7 @@
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:e141ac1e51dd46a85445ba5aa1022435936cac02b37490eed0b1506e3d7c6380",
+  "digest": "sha256:6f42fde4f2dda0b1a4c31e26ac8b1d1e8beca6bb761fe84d1f89bc735626d7e9",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -1071,18 +1071,6 @@
     },
     {
       "key": "member:LinkedRowV2.handle",
-      "since": 0
-    },
-    {
-      "key": "member:LinkedRowV2.interval",
-      "since": 0
-    },
-    {
-      "key": "member:LinkedRowV2.interval.from",
-      "since": 0
-    },
-    {
-      "key": "member:LinkedRowV2.interval.to",
       "since": 0
     },
     {
