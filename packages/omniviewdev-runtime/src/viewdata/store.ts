@@ -831,6 +831,10 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     }
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
+      if (event.reset?.reason === 'reopen') {
+        void reopen().catch(() => {});
+        return;
+      }
       staging = undefined;
       paged = false;
       awaitingGeneration = true;

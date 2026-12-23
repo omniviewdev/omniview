@@ -462,6 +462,8 @@ type sourceJoinPolicy uint8
 
 const (
 	joinSameKey sourceJoinPolicy = iota
+	// joinHeldList is the list of a view, which tells its reader only what it asked for: it reads a wider list that the host holds, and a session of its own key otherwise.
+	joinHeldList
 	joinExactCover
 	joinNoSession
 )
@@ -526,6 +528,13 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	key := interest.id
 	if interest.joinPolicy != joinNoSession {
 		key = boundSourceKey(pluginID, audience, target, mode, binding, selection, object)
+	}
+	if interest.joinPolicy == joinHeldList && mode == resourcev2.SourceModeSnapshotAndUpdates {
+		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, live: true, exact: false}
+		if joined, joinErr := sc.joinWider(opctx, interest, want); joined || joinErr != nil {
+			cancel()
+			return joinErr
+		}
 	}
 	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
 	// The context and the principal of a session this call opens, when there is none to join.
@@ -657,9 +666,7 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 		return false, nil
 	}
 	previous, ok := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	request := s.sourceOpenRequest(binding, "", "")
-	request.Target = interest.target
-	changed := !ok || !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, request)
+	changed := !ok || !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, s.sourceOpenRequest(binding, "", ""))
 	if s.idle.Load() != 0 && (s.closed || s.status.State == sourceStateFailed || changed) {
 		// A session that failed while it was idle, or reads the type as it was, has nothing a reader can use.
 		sc.removeSessionLocked(s)
@@ -938,6 +945,7 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 		interest.retired.Store(true)
 		for id, v := range s.views {
 			if sc.viewInterests[id] == interest {
+				v.leaveLocked()
 				sc.detachViewLocked(v)
 				delete(s.views, id)
 				views = append(views, v)
@@ -1107,7 +1115,11 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	if err := validateTargetLabel(request.TargetID); err != nil {
 		return viewdata.Opened{}, err
 	}
-	interest, err := c.sources.acquireBinding(ctx, pluginID, request.Target, request.Updates, request.binding, request.point)
+	policy := joinSameKey
+	if _, list := request.binding.(viewdata.ResourcesBinding); list {
+		policy = joinHeldList
+	}
+	interest, err := c.sources.acquireInterestFor(ctx, pluginID, request.Target, request.Updates, request.binding, request.point, policy)
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
@@ -1185,6 +1197,10 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.loaded = request.loaded
 	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
 		v.firstPage = resources.First == viewdata.FirstPage
+		if !scopeSame(interest.target.Scope, s.target.Scope) {
+			// The rows are there, so there is no page to tell before them.
+			v.scope, v.firstPage = interest.target.Scope, false
+		}
 	}
 	cursor := rand.Text()
 	v.cursors.Current = cursor
@@ -1263,9 +1279,15 @@ func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operatio
 		return nil, none, nil
 	}
 	v.session.mu.Lock()
-	target := v.session.target
+	target, failed := v.session.target, v.session.status.State == sourceStateFailed
 	v.session.mu.Unlock()
-	if _, err := c.admit(ctx, operation, sourceAccess(pluginID, target, v.session.object)); err != nil {
+	_, err := c.admit(ctx, operation, sourceAccess(pluginID, target, v.session.object))
+	if v.scope != nil && (failed || err != nil) {
+		// The part that the reader asked for may still be read: it is told that the view is gone, and opens its binding again (leaveLocked).
+		c.sources.hiddenView(v)
+		return nil, none, nil //nolint:nilerr // the refusal is of the whole, which the reader did not ask for
+	}
+	if err != nil {
 		return nil, none, err
 	}
 	return v, target, nil

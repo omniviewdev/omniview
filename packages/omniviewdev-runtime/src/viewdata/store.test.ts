@@ -940,6 +940,23 @@ describe('source views', () => {
     view.close();
   });
 
+  it('opens its binding again when the host asks for it, keeps the rows until the new view tells its own, and closes the old view', async () => {
+    const view = await openSourceView('plugin', request);
+    event('old', '1', 'snapshot', { records: [record('kept'), record('gone')] });
+    event('old', '2', 'snapshotEnd', { status });
+    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
+
+    event('old', '3', 'reset', { reset: { reason: 'reopen', message: 'The source of this view reads more than it, and ended.' } });
+    await vi.waitFor(() => { expect(mocks.sync).toHaveBeenLastCalledWith('new-view'); });
+    expect(mocks.close).toHaveBeenCalledWith('view');
+    expect([...view.getSnapshot().records.keys()]).toEqual(['kept', 'gone']);
+    expect(view.getSnapshot().status?.state).toBe('snapshotting');
+    event('new', '1', 'snapshot', { viewId: 'new-view', records: [record('kept')] });
+    event('new', '2', 'snapshotEnd', { viewId: 'new-view', status });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['kept']);
+    view.close();
+  });
+
   it('does not reuse rows or retry when the new socket is denied the source', async () => {
     useTimers();
     const view = await openSourceView('plugin', request);
