@@ -46,8 +46,9 @@ type Options struct {
 	// PluginFindings is how many live findings the checks of one plugin may hold on one connection. Zero means
 	// MaxPluginFindings.
 	PluginFindings int
-	// MinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step is judged
-	// at this one, and still reads now rounded to its own. Zero means no floor beyond what the check format sets.
+	// MinClockStep is the shortest time between two steps of a clock, and between its start and its first: a shorter step
+	// is taken at this one, and still reads now rounded to its own. A change of an object is judged at once, whenever the
+	// clock last stepped. Zero means no floor beyond what the check format sets.
 	MinClockStep time.Duration
 }
 
@@ -1301,7 +1302,12 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	}
 	for step := range steps {
 		if e.cadences[step] == nil {
-			e.cadences[step] = &cadence{last: now.Truncate(step)}
+			last := now.Truncate(step)
+			// Under a floor, a step that begins inside one waits out the next: what starts the clock has just judged.
+			if e.minStep > 0 && !last.Equal(now) {
+				last = last.Add(step)
+			}
+			e.cadences[step] = &cadence{last: last}
 		}
 	}
 }

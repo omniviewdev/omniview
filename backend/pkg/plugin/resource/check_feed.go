@@ -257,6 +257,15 @@ func (p *checkPopulation) drop(key string) bool {
 	return true
 }
 
+// describeBody is feed.describeBody for a writer whose turn it still is: one that a successor took over from declares
+// nothing over what the successor did.
+func (w *checkWriter) describeBody(declared *eval.Body) bool {
+	p := w.population
+	p.send.Lock()
+	defer p.send.Unlock()
+	return p.turn == w.turn && w.stands() && w.feed.describeBody(w.connection, p.typ, declared)
+}
+
 func (w *checkWriter) reset() {
 	typ := w.population.typ
 	w.publish(false, clearPopulation, func(sink checks.InputSink) { sink.Reset(typ) })

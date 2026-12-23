@@ -251,7 +251,7 @@ func (f *checkFollower) adopt(schema checkSchema) {
 		return
 	}
 	f.schema, f.rereading = schema, false
-	if h.feed.describeBody(f.connection, f.typ, schema.declared) {
+	if f.writer.describeBody(schema.declared) {
 		h.feed.redescribed(f.connection, f.typ)
 	}
 	if schema.document == nil {
