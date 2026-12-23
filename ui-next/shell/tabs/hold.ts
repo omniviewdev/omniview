@@ -71,11 +71,11 @@ export function usePageHold(store: TabsStore, layout: PageLayout, pageKey: PageK
   const release = useCallback(() => {
     setTrack((before) => (before?.held ? { ...before, held: null } : before));
   }, []);
-  const holding = held !== null;
-  // One deadline for the hold, from the first move: a page the tab moves to meanwhile replaces the one that waits, and never makes the page that is held stay longer than `PAGE_HOLD_MS`.
+  // The key of the page that waits. Each has a deadline of its own, from the move to it, which is when its skeleton is due: a page the tab moves to meanwhile replaces the one that waits, and the page that is held stays for `PAGE_HOLD_MS` more.
+  const waiting = held === null ? null : now?.key ?? null;
   // The profiling build marks the hold on its timeline: `page.hold.start`, and `page.hold.end` with how long it held and whether the deadline ended it (`deadline: 1`) rather than the page settling, the tab hiding or going back.
   useEffect(() => {
-    if (!holding) {
+    if (waiting === null) {
       return undefined;
     }
 
@@ -89,7 +89,7 @@ export function usePageHold(store: TabsStore, layout: PageLayout, pageKey: PageK
       clearTimeout(timer);
       end({ deadline });
     };
-  }, [holding, release]);
+  }, [waiting, release]);
 
   return useMemo(() => ({ held, release }), [held, release]);
 }

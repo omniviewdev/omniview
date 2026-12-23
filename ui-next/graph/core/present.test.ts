@@ -1,10 +1,10 @@
+import { PENDING_DELAY_MS } from '@omniviewdev/kit';
 import type { BadgeProps, StatusSummaryItem, TimeBand } from '@omniviewdev/kit';
 import type { GraphCoverage, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
 import { address, changePage, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, nodeChange, opened, PLUGIN, recording, refuse, REQUEST, scanned, settle, version, versions } from '../testing';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, compareMarksOf, failureRows, finderMarksOf, foundRowOf, inspectorMark, kindStateMark, olderDetailsLine, olderDetailsMark, presetOptionsOf, problemLine, recordedMarksOf, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
-import { UPDATING_AFTER_MS } from './model';
 import type { FinderMore, FinderResults, Found } from './types';
 
 // What the page says in each of its states, over a model that is driven into the state. It says it in marks, never in sentences: a banner is a time or a few words and the way out, a state is a glyph or a count with a name, and the sentence of each is its description or its tip.
@@ -234,7 +234,7 @@ describe('the status line', () => {
     const live = await drawn(READ);
     live.signal({ data: true });
     expect(marksOf(statusLineOf(live.model.getSnapshot(), say)), 'a read that has just begun is not announced').toEqual([]);
-    live.advance(UPDATING_AFTER_MS);
+    live.advance(PENDING_DELAY_MS);
     expect(marksOf(statusLineOf(live.model.getSnapshot(), say))).toEqual([{ icon: 'loader-circle', spin: true, tone: 'info', label: 'Updating', description: 'The graph is being read again.' }]);
 
     const past = await drawn(READ, { params: PAST });
