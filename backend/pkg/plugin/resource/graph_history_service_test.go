@@ -501,7 +501,7 @@ func (historyLinkRules) Rules() []graphhistory.KeyLinkRule {
 
 func (historyLinkRules) States(into []links.TypeState) []links.TypeState { return into }
 func (historyLinkRules) Entry(links.Resource, []links.Key) (links.Entry, bool) {
-	return links.Entry{Incarnation: "", Keys: nil, Revision: 0}, false
+	return links.Entry{Incarnation: "", Keys: nil}, false
 }
 
 func TestGraphQueryHiddenAndMissingEndsHaveTheSameFailureBeforeCatalog(t *testing.T) {

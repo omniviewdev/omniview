@@ -131,7 +131,7 @@ func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGrap
 		if err != nil {
 			return graphquery.Contribution{}, err
 		}
-		if readmitted && s.queries.hub.Stands(contributor, &result) {
+		if readmitted && s.queries.hub.Stands(ctx, contributor, &result) {
 			return result, nil
 		}
 	}

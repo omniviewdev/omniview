@@ -123,7 +123,9 @@ import type plugin from './extension.js';
 type Offers = typeof plugin.offers;
 
 function Detail({ input, linked }: ViewProps<Offers['detail']>) {
-  return <div><p>{input.kind} {linked.state}</p>{linked.state === 'ready' && <ul>{linked.rows.map(row => <li key={row.handle}>{row.name}</li>)}</ul>}</div>;
+  if (linked.state !== 'ready') return <p>{input.kind} {linked.state}</p>;
+  // `partial`: something that could hold a link is not listed yet, so the rows may not be all of them, and none is not "none".
+  return <div><p>{input.kind}{linked.coverage.partial && ' (not all is listed yet)'}</p><ul>{linked.rows.map(row => <li key={row.handle}>{row.name}</li>)}</ul></div>;
 }
 export { Detail as detail };
 ```

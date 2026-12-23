@@ -112,6 +112,7 @@ func TestAContributionIsToldNothingOfTheHostOrOfAnotherPlugin(t *testing.T) {
 	assert.Equal(t, []LinkedVerdict{LinkedNo, LinkedNo, LinkedYes}, []LinkedVerdict{got.Asks[0].Linked, got.Asks[1].Linked, got.Asks[2].Linked})
 	assert.Equal(t, "things", got.Asks[0].Refused, "a type of another plugin is refused by name")
 	assert.Equal(t, "omniview/connection", got.Asks[1].Refused)
+	assert.False(t, got.Asks[0].Coverage.Partial, "a type that is not the contributor's is no part that is not listed")
 	assert.Empty(t, got.Asks[0].Nodes)
 }
 
@@ -130,32 +131,187 @@ func (w *hubWorld) keyed(id, name, incarnation string, more ...graphhistory.Key)
 	w.src.Update(source, "", []graphextract.KeyMember{{Scope: scopeKeyOf(r.Scope), Name: name, Incarnation: incarnation, Keys: append(w.keysOf(r), more...)}}, nil)
 }
 
-// An answer is published only while everything it was joined from is as it was, and nothing else of the index matters to it.
-func TestAnAnswerStandsOnlyWhileWhatItRestsOnIsTheSame(t *testing.T) {
-	ask := LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}}
+// holds tells the live index of one resource with the keys named and no other; with none it holds the resource no more.
+func (w *hubWorld) holds(id, incarnation string, keys ...graphhistory.Key) {
+	r := w.byID(id)
+	source := graphextract.KeySource{Plugin: r.Plugin, Connection: w.connectionOf(r), Type: r.Type, Session: 1, Polled: false}
+	w.src.Update(source, "", []graphextract.KeyMember{{Scope: scopeKeyOf(r.Scope), Name: r.Name, Incarnation: incarnation, Keys: keys}}, nil)
+}
+
+// begins tells the live index of a resource of the certificates' connection that the scenario does not have, holding the value the ingress refers to.
+func (w *hubWorld) begins(name string) {
+	r := w.byID("aws/certificates/z000")
+	source := graphextract.KeySource{Plugin: r.Plugin, Connection: w.connectionOf(r), Type: r.Type, Session: 1, Polled: false}
+	w.src.Update(source, "", []graphextract.KeyMember{{Scope: "", Name: name, Keys: []graphhistory.Key{arn("one", "")}}}, nil)
+}
+
+func arn(value, relationship string) graphhistory.Key {
+	return graphhistory.Key{Kind: "arn", Value: value, Relationship: relationship}
+}
+
+// An answer is published only while it still says what the index says: what it shows, its cut mark and its verdict. Nothing else of the index matters to it.
+func TestAnAnswerStandsOnlyWhileItSaysWhatTheIndexSays(t *testing.T) {
+	contributor := invocation.ForPluginUI("aws", invocation.ForWindow(nil, "", nil).Principal()).Principal()
 	unrelated := graphhistory.Key{Kind: "unrelated", Value: "value", Relationship: ""}
+	// Of the fourteen certificates that hold the value the first ten are rows, and the eleventh makes the cut mark.
 	for name, one := range map[string]struct {
 		change func(w *hubWorld)
 		stands bool
 	}{
-		"nothing":                        {change: func(*hubWorld) {}, stands: true},
-		"a resource it does not rest on": {change: func(w *hubWorld) { w.keyed("aws/certificates/z000", "another", "", unrelated) }, stands: true},
-		"the keys of a far end":          {change: func(w *hubWorld) { w.keyed("aws/certificates/z000", "z000", "", unrelated) }, stands: false},
-		"a far end that was replaced":    {change: func(w *hubWorld) { w.keyed("aws/certificates/z000", "z000", "next") }, stands: false},
-		"a subject that was replaced":    {change: func(w *hubWorld) { w.keyed("kubernetes/ingresses/web", "web", "next") }, stands: false},
+		"nothing":              {change: func(*hubWorld) {}, stands: true},
+		"another key of a row": {change: func(w *hubWorld) { w.holds("aws/certificates/z000", "", arn("one", ""), unrelated) }, stands: true},
+		"an end beyond the cut that was replaced":   {change: func(w *hubWorld) { w.holds("aws/certificates/z013", "next", arn("one", "")) }, stands: true},
+		"an end beyond the cut that lost the value": {change: func(w *hubWorld) { w.holds("aws/certificates/z013", "") }, stands: true},
+		"an end that begins beyond the cut":         {change: func(w *hubWorld) { w.begins("zz") }, stands: true},
+		"a row that was replaced":                   {change: func(w *hubWorld) { w.holds("aws/certificates/z000", "next", arn("one", "")) }, stands: false},
+		"a row that lost the value":                 {change: func(w *hubWorld) { w.holds("aws/certificates/z000", "") }, stands: false},
+		"an end that begins before the rows":        {change: func(w *hubWorld) { w.begins("a") }, stands: false},
+		"a subject that was replaced":               {change: func(w *hubWorld) { w.holds("kubernetes/ingresses/web", "next", arn("one", "uses")) }, stands: false},
 		"the listing of an asked type": {change: func(w *hubWorld) {
 			w.hub.links = partial{LinkSource: w.hub.links, typ: "certificates", cut: true, dropped: 0}
 		}, stands: false},
 	} {
-		w := shared(t, 1, 0, false)
-		got := w.asked(t, "aws", "kubernetes/ingresses/web", ask)
-		require.Equal(t, LinkedYes, got.Asks[0].Linked, name)
+		w := shared(t, 14, 0, false)
+		got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
+		require.True(t, got.Asks[0].Truncated, name)
 
 		one.change(w)
 
-		contributor := invocation.ForPluginUI("aws", invocation.ForWindow(nil, "", nil).Principal()).Principal()
-		assert.Equal(t, one.stands, w.hub.Stands(contributor, &got), "a change of %s", name)
+		assert.Equal(t, one.stands, w.hub.Stands(t.Context(), contributor, &got), "%s", name)
 	}
+}
+
+// moving is a source in which something moves at a look of a value, as a change between two looks of one join does.
+type moving struct {
+	LinkSource
+	at func(digest links.Digest, into []links.Hit) []links.Hit
+}
+
+func (m moving) Lookup(digest links.Digest, into []links.Hit) []links.Hit { return m.at(digest, into) }
+
+// A join reads the index more than once, and what moves between two reads can be missed. The last comparison looks every value up again, so such an answer does not go out.
+func TestAnAnswerThatMissedSomethingThatMovedDoesNotStand(t *testing.T) {
+	contributor := invocation.ForPluginUI("aws", invocation.ForWindow(nil, "", nil).Principal()).Principal()
+	ask := LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}}
+	// from moves the value from one certificate to the other, in one frame.
+	move := func(w *hubWorld, from, to string) {
+		source := graphextract.KeySource{Plugin: "aws", Connection: w.connectionOf(w.byID("aws/certificates/" + from)), Type: "certificates", Session: 1, Polled: false}
+		w.src.Update(source, "", []graphextract.KeyMember{{Scope: "", Name: from, Keys: nil}, {Scope: "", Name: to, Keys: []graphhistory.Key{arn("one", "")}}}, nil)
+	}
+	missed := func(t *testing.T, w *hubWorld) {
+		got := w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+		require.Equal(t, LinkedNo, got.Asks[0].Linked, "the join missed it")
+		assert.False(t, w.hub.Stands(t.Context(), contributor, &got))
+	}
+
+	t.Run("a value that another resource takes between the look and the read", func(t *testing.T) {
+		w := shared(t, 2, 0, false)
+		w.holds("aws/certificates/z001", "")
+		moved := false
+		w.hub.links = moving{LinkSource: w.hub.links, at: func(digest links.Digest, into []links.Hit) []links.Hit {
+			hits := w.src.Lookup(digest, into)
+			if !moved {
+				moved = true
+				move(w, "z000", "z001")
+			}
+			return hits
+		}}
+		missed(t, w)
+	})
+	t.Run("a resource that moves from the second value to the first between two looks", func(t *testing.T) {
+		w := shared(t, 1, 0, false)
+		w.holds("kubernetes/ingresses/web", "", arn("one", "uses"), arn("two", "uses"))
+		moved := false
+		w.hub.links = moving{LinkSource: w.hub.links, at: func(digest links.Digest, into []links.Hit) []links.Hit {
+			if moved {
+				return w.src.Lookup(digest, into)
+			}
+			moved = true
+			first, second := "one", "two"
+			if digest != links.DigestOf("arn", first) {
+				first, second = second, first
+			}
+			w.holds("aws/certificates/z000", "", arn(second, ""))
+			hits := w.src.Lookup(digest, into)
+			w.holds("aws/certificates/z000", "", arn(first, ""))
+			return hits
+		}}
+		missed(t, w)
+	})
+	t.Run("a value that moves at every look", func(t *testing.T) {
+		w := shared(t, 2, 0, false)
+		w.holds("aws/certificates/z001", "")
+		from, to := "z000", "z001"
+		w.hub.links = moving{LinkSource: w.hub.links, at: func(digest links.Digest, into []links.Hit) []links.Hit {
+			hits := w.src.Lookup(digest, into)
+			move(w, from, to)
+			from, to = to, from
+			return hits
+		}}
+		missed(t, w)
+	})
+}
+
+// A far end that cannot be read now, by the state of its type or by a bound of the call, leaves what is linked unknown.
+func TestAFarEndOfAPendingTypeOrPastTheMostConnectionsIsNotAnsweredNo(t *testing.T) {
+	ask := LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}}
+
+	w := shared(t, 1, 0, false)
+	w.hub.links = stillListing{LinkSource: w.hub.links, typ: "certificates"}
+	got := w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+	assert.Equal(t, LinkedUnknown, got.Asks[0].Linked, "a type that is being listed")
+	assert.Empty(t, got.Asks[0].Nodes)
+
+	// The certificates' connection is the one past the most a call reads.
+	w = shared(t, 1, 0, false)
+	var crowd []string
+	held := w.byID("aws/certificates/z000")
+	i := slices.IndexFunc(w.sources, func(one accesstest.Connection) bool { return one.Key.Plugin == held.Plugin })
+	sources := slices.Clone(w.sources)
+	for n := range access.MaxConnections {
+		one := sources[i]
+		one.Key.Connection = fmt.Sprintf("a%02d", n)
+		sources, crowd = append(sources, one), append(crowd, one.Key.Connection)
+	}
+	w.hub.policy = linkPolicy(accesstest.NewSources(sources...))
+	w.hub.links = crowded{LinkSource: w.hub.links, plugin: held.Plugin, connections: crowd}
+
+	got = w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+
+	assert.Equal(t, LinkedUnknown, got.Asks[0].Linked, "a connection past the bound")
+	assert.Empty(t, got.Asks[0].Nodes)
+}
+
+// stillListing is a source that is still listing one type.
+type stillListing struct {
+	LinkSource
+	typ string
+}
+
+func (l stillListing) States(into []links.TypeState) []links.TypeState {
+	states := l.LinkSource.States(into)
+	for i := range states {
+		if states[i].Type == l.typ {
+			states[i].Phase = links.Listing
+		}
+	}
+	return states
+}
+
+// crowded is a source that lists a type in more connections of a plugin, which it names before the others.
+type crowded struct {
+	LinkSource
+	plugin      string
+	connections []string
+}
+
+func (c crowded) States(into []links.TypeState) []links.TypeState {
+	for _, connection := range c.connections {
+		var state links.TypeState
+		state.Plugin, state.Connection, state.Type, state.Phase, state.Whole = c.plugin, connection, "certificates", links.Indexed, true
+		into = append(into, state)
+	}
+	return c.LinkSource.States(into)
 }
 
 // unbound is a source that has no authority for one type.
