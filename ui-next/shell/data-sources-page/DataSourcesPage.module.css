@@ -1,0 +1,18 @@
+.page {
+  padding: var(--ov-spacing-16);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--ov-spacing-8);
+  padding: var(--ov-spacing-8) var(--ov-spacing-12);
+}
+
+.name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

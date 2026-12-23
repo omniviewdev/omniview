@@ -78,6 +78,7 @@ import { openThemeRegistry, pluginsPage } from '../../shell/plugins-page';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { credentialsPage } from '../../shell/credentials-page';
+import { dataSourcesPage } from '../../shell/data-sources-page';
 import { openable } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import type { GraphHostV1 } from '@omniviewdev/runtime/ui/v2';
@@ -184,6 +185,7 @@ registerHostPage(homePage);
 registerHostPage(extensionsPage);
 registerHostPage(graphPage);
 registerHostPage(credentialsPage);
+registerHostPage(dataSourcesPage);
 registerHostPage(devPluginsPage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
