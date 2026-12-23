@@ -44,7 +44,9 @@ func (s catalogSource) Plugins(ctx context.Context) (map[string]string, error) {
 // source changed: a read that may be slow belongs to a pass of the builder, not to the publication of a generation.
 func (s catalogSource) Inventory(ctx context.Context) toolcatalog.Inventory {
 	r := s.relay
-	inventory := toolcatalog.Inventory{Configured: nil, Connected: nil, Lent: nil, Complete: true, Transient: false, Unread: false}
+	inventory := toolcatalog.Inventory{
+		Configured: nil, Connected: nil, Lent: nil, Complete: true, Unanswered: nil, Transient: false, Unread: false,
+	}
 	if !r.ready() {
 		inventory.Unread = true
 		return inventory

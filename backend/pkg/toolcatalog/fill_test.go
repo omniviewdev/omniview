@@ -84,6 +84,7 @@ func (s *fakeSource) connect(plugin string, connections []string, types ...resou
 func typesOf(revision string, types ...resourcev2.ResourceType) ResourceTypes {
 	var out ResourceTypes
 	out.Catalog.Provider, out.Catalog.Revision, out.Catalog.Types = "fixture", revision, types
+	out.Catalog.Coverage.Kind = "complete"
 	return out
 }
 

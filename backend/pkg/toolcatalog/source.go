@@ -49,6 +49,9 @@ type Inventory struct {
 	Lent []Loan
 	// Complete says that both Configured and Connected were read.
 	Complete bool
+	// Unanswered are the plugins that have configured connections and whose connections' states were not answered, in
+	// order. What is read of them is not all there is.
+	Unanswered []string
 	// Transient says that Connected is missing because of a failure that may pass: the builder then keeps the last
 	// readiness, once, for the connections that Configured still lists.
 	Transient bool
