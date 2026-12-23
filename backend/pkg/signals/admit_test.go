@@ -460,6 +460,33 @@ func TestAdmitClampsATimeThatIsFiveMinutesAheadAndSaysSo(t *testing.T) {
 	require.Equal(t, before, frame.Fields[3].Times, "the provider's frame is not changed")
 }
 
+// A host whose clock is slow sees the newest events of a right frame as too far ahead. Clamping those alone would put them before the ones that are ahead by less, and the newest-first order of the frame would be broken.
+func TestAnEventsReadWithASlowHostClockIsAdmitted(t *testing.T) {
+	subject := pods("a")[0]
+	events := signals.NewEvents(signals.EventsSpec{Source: hubtest.Source(hubtest.Alpha), Stream: nil, Rows: 3})
+	n, err := events.AddSubject(subject.PluginID, subject.Subject)
+	require.NoError(t, err)
+	for i, at := range []int64{micro(6 * time.Minute), micro(signals.MaxClockSkew), micro(-time.Minute)} {
+		events.Event(signals.Event{
+			Time: at, Last: 0, Severity: severity.Warning, Reason: "r", Message: "m", Subject: n, Count: 1, ID: "e" + strconv.Itoa(i),
+		})
+	}
+	frame, err := events.Frame()
+	require.NoError(t, err)
+	before := slices.Clone(frame.Fields[0].Times)
+	ask := rowsAsk(subject)
+	ask.Descriptors = map[string]signals.Descriptor{"cpu": {ID: "cpu", Kind: signals.KindEvents}}
+
+	got := hub.Admit(ask, respond(frame))
+
+	require.Empty(t, got.Refused)
+	now := hostNow().UnixMicro()
+	require.Equal(t, []int64{now, now, micro(-time.Minute)}, got.Frames[0].Fields[0].Times)
+	require.Equal(t, signals.Cut(signals.CauseClockSkew), got.Frames[0].Meta.Truncated)
+	require.NoError(t, got.Frames[0].Validate(nil))
+	require.Equal(t, before, frame.Fields[0].Times, "the provider's frame is not changed")
+}
+
 func TestAdmitClampsTheObservedTimeOfASeriesAndTheTimesOfEvents(t *testing.T) {
 	subject := pods("a")[0]
 	series := seriesOfObserved(t, subject, micro(5*time.Minute))
