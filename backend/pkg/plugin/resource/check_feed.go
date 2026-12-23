@@ -61,6 +61,8 @@ type checkPopulation struct {
 	byKey     map[string]int // nil until a full listing, non-nil even for an empty one
 	rows      []checks.Subject
 	unordered bool
+	// part says rows are what the source could list of a type it cannot list whole: they are not the objects of the type.
+	part bool
 }
 
 // checkWriter is the one writer of a population: what an earlier one writes is dropped. A population lasts as long as
@@ -197,7 +199,12 @@ func compareGraphCheckSubjects(a, b checks.Subject) int {
 
 // The projection supplies immutable fact readers and references. The source
 // owns the outer slices, which it can reuse as soon as the call returns.
-func (w *checkWriter) snapshot(subjects []checks.Subject) {
+func (w *checkWriter) snapshot(subjects []checks.Subject) { w.list(subjects, false) }
+
+// partial is snapshot for a type that its source listed only in part.
+func (w *checkWriter) partial(subjects []checks.Subject) { w.list(subjects, true) }
+
+func (w *checkWriter) list(subjects []checks.Subject, part bool) {
 	typ := w.population.typ
 	if !graphCheckBatchFits(w.connection, typ, subjects, w.bodies) {
 		w.reset()
@@ -205,12 +212,20 @@ func (w *checkWriter) snapshot(subjects []checks.Subject) {
 	}
 	var rows []checks.Subject
 	w.publish(true, func(p *checkPopulation) bool {
-		p.rows = slices.Clone(subjects)
+		p.rows, p.part = slices.Clone(subjects), part
 		p.byKey = make(map[string]int, len(subjects))
 		p.reindex()
 		rows = p.rows
 		return true
-	}, func(sink checks.InputSink) { sink.Snapshot(typ, rows) })
+	}, func(sink checks.InputSink) { deliverList(sink, typ, rows, part) })
+}
+
+func deliverList(sink checks.InputSink, typ string, rows []checks.Subject, part bool) {
+	if part {
+		sink.Partial(typ, rows)
+		return
+	}
+	sink.Snapshot(typ, rows)
 }
 
 func (w *checkWriter) upsert(subjects []checks.Subject) {
@@ -304,7 +319,7 @@ func (w *checkWriter) reset() {
 }
 
 func clearPopulation(p *checkPopulation) bool {
-	p.rows, p.byKey, p.unordered = nil, nil, false
+	p.rows, p.byKey, p.unordered, p.part = nil, nil, false, false
 	return true
 }
 
@@ -359,7 +374,7 @@ func (f *checkFeed) Subjects(ctx context.Context, connection checks.Connection, 
 	p.pass.Lock()
 	defer p.pass.Unlock()
 	rows, listed := p.ordered()
-	if !listed {
+	if !listed || p.part {
 		return errGraphCheckUnlisted
 	}
 	for batch := range slices.Chunk(rows, graphCheckBatch) {

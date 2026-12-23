@@ -51,6 +51,8 @@ type population struct {
 	objects    map[string]*stored
 	env        eval.Env
 	envErr     error
+	// partial says the source listed only part of the type.
+	partial bool
 }
 
 // observation is one call of Observe that has not been stopped.
@@ -147,9 +149,17 @@ func (in *Inputs) snapshotTo(obs *observation, pop *population) {
 	order.Lock()
 	defer order.Unlock()
 	in.mu.Lock()
-	list := in.all(pop)
+	list, partial := in.all(pop), pop.partial
 	in.mu.Unlock()
-	in.deliverTo(obs, pop, func(subjects []checks.Subject) { obs.sink.Snapshot(pop.typ, subjects) }, list)
+	in.deliverTo(obs, pop, listOf(obs.sink, pop.typ, partial), list)
+}
+
+// listOf is how a list of a type is given to a sink.
+func listOf(sink checks.InputSink, typ string, partial bool) func([]checks.Subject) {
+	if partial {
+		return func(subjects []checks.Subject) { sink.Partial(typ, subjects) }
+	}
+	return func(subjects []checks.Subject) { sink.Snapshot(typ, subjects) }
 }
 
 // matches reports whether one of the patterns covers a type.
@@ -168,6 +178,10 @@ func (in *Inputs) Subjects(_ context.Context, connection checks.Connection, typ 
 	pop := in.populations[populationKey{connection: connection.ID, typ: typ}]
 	var objects []*stored
 	if pop != nil {
+		if pop.partial {
+			in.mu.Unlock()
+			return fmt.Errorf("%s is listed only in part", typ)
+		}
 		objects = in.all(pop)
 	}
 	in.mu.Unlock()
@@ -268,6 +282,16 @@ func (in *Inputs) versionFor(held *stored, copied Object) uint64 {
 // Replace makes the objects the whole population of a type of a connection, and delivers it as a Snapshot. An object that is
 // the same as the one the source held keeps its version.
 func (in *Inputs) Replace(connection checks.Connection, typ string, objects ...Object) {
+	in.listed(connection, typ, false, objects)
+}
+
+// Partial makes the objects what the source could list of a type it cannot list whole, and delivers them as a Partial.
+// Subjects errs for the type until a Replace.
+func (in *Inputs) Partial(connection checks.Connection, typ string, objects ...Object) {
+	in.listed(connection, typ, true, objects)
+}
+
+func (in *Inputs) listed(connection checks.Connection, typ string, partial bool, objects []Object) {
 	order := in.order(connection.ID, typ)
 	order.Lock()
 	defer order.Unlock()
@@ -282,12 +306,12 @@ func (in *Inputs) Replace(connection checks.Connection, typ string, objects ...O
 		}
 		next[copied.Key] = &stored{object: copied, version: in.versionFor(pop.objects[copied.Key], copied)}
 	}
-	pop.objects = next
+	pop.objects, pop.partial = next, partial
 	observers := in.observers(connection, typ)
 	list := in.all(pop)
 	in.mu.Unlock()
 	for _, obs := range observers {
-		in.deliverTo(obs, pop, func(subjects []checks.Subject) { obs.sink.Snapshot(typ, subjects) }, list)
+		in.deliverTo(obs, pop, listOf(obs.sink, typ, partial), list)
 	}
 }
 

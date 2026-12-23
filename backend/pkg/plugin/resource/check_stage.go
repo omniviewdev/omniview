@@ -32,8 +32,10 @@ type checkPass struct {
 	waiting bool
 	// complete says that the type was told whole. Otherwise reason says why not.
 	complete bool
-	reason   CheckCoverageReason
-	attempt  string
+	// part says that the source could list only part of the type, which rows holds.
+	part    bool
+	reason  CheckCoverageReason
+	attempt string
 	// watermark is where the next read starts, empty for one that reads the whole type.
 	watermark sourceReadWatermark
 	// whole says rows holds every member. Otherwise it holds the members that changed, and removed the ones that left.
@@ -56,6 +58,8 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 	}
 	coverage := snapshot.coverage()
 	switch {
+	case coverage.state == readCoveragePartial && snapshot.fresh.synchronized:
+		pass.part, pass.reason = true, CheckCoverageIncomplete
 	case coverage.state == readCoveragePartial:
 		pass.reason = CheckCoverageIncomplete
 		return pass, nil
@@ -68,7 +72,8 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 	f.mu.Unlock()
 	pass.rows = make(map[string]checkRow)
 	var err error
-	delta := held != nil && since.epoch != ""
+	// A part is told whole each time: a member that it does not name is not a member that left.
+	delta := held != nil && since.epoch != "" && !pass.part
 	if delta {
 		err = f.stageChanges(ctx, snapshot, since, coverage.attempt, held, &pass)
 	}
@@ -82,6 +87,10 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 			}
 			row, present, told := f.row(member, coverage.attempt, held)
 			if !told {
+				// Of a part, a member that cannot be told is one that the part does not name: an earlier list left it.
+				if pass.part {
+					return nil
+				}
 				return errCheckNotWhole
 			}
 			if present {
@@ -97,7 +106,10 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 	case err != nil:
 		return pass, err
 	}
-	pass.complete, pass.attempt, pass.watermark = true, coverage.attempt, snapshot.revision()
+	pass.attempt = coverage.attempt
+	if !pass.part {
+		pass.complete, pass.watermark = true, snapshot.revision()
+	}
 	return pass, nil
 }
 
@@ -260,7 +272,7 @@ func (f *checkFollower) publish(pass checkPass) {
 		f.discard(pass)
 		f.setReason(CheckCoverageWaiting)
 		return
-	case !pass.complete:
+	case !pass.complete && !pass.part:
 		f.discard(pass)
 		f.lost(pass.reason)
 		return
@@ -272,14 +284,21 @@ func (f *checkFollower) publish(pass checkPass) {
 		return
 	}
 	f.keepAuthority(pass, rebound)
-	first := f.rows == nil
+	// A whole list after a part is a new whole: what it does not name is gone, whether a row of the part held it or not.
+	first := f.rows == nil || f.part && !pass.part
+	newPart := pass.part && (f.rows == nil || !f.part)
 	changed, replaced, gone := f.difference(pass)
 	// Asked before the publication, which judges the new versions: afterwards nothing says what had a badge.
 	badged := f.badged(replaced)
 	removed, dropped := f.record(pass, gone)
-	if first {
-		f.writer.snapshot(changed)
-	} else {
+	switch {
+	case pass.part:
+		if newPart || len(changed) != 0 || len(gone) != 0 {
+			f.writer.partial(subjectsOf(pass.rows))
+		}
+	case first:
+		f.writer.snapshot(subjectsOf(pass.rows))
+	default:
 		f.writer.remove(removed)
 		f.writer.upsert(changed)
 	}
@@ -292,11 +311,19 @@ func (f *checkFollower) publish(pass checkPass) {
 		f.published++
 		withheld, f.hidden = f.hidden, false
 		f.bodiesStaged()
-		f.attempt, f.reason = pass.attempt, ""
+		f.attempt, f.reason = pass.attempt, pass.reason
 	})
 	if f.conn.settled(f.typ) || badged || withheld {
 		f.conn.host.findingsChanged(f.conn.key)
 	}
+}
+
+func subjectsOf(rows map[string]checkRow) []checks.Subject {
+	out := make([]checks.Subject, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.subject)
+	}
+	return out
 }
 
 // bodiesStaged takes it that the type has been staged with the schema that was adopted: its bodies are then covered,
@@ -381,6 +408,7 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 	if f.rows == nil {
 		f.rows, f.keys = make(map[string]checkRow, len(pass.rows)), make(map[string]int, len(pass.rows))
 	}
+	f.part = pass.part
 	var released []string
 	release := func(key string) {
 		if f.keys[key]--; f.keys[key] == 0 {

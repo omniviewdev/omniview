@@ -579,6 +579,24 @@ func (f *feed) Reset(typ string) {
 	f.e.store.Relist(f.c.conn.ID, typ)
 }
 
+// Partial implements InputSink.
+func (f *feed) Partial(typ string, subjects []Subject) {
+	if !f.enter(typ, true) {
+		return
+	}
+	defer f.leave()
+	runs := f.c.runsFor(typ)
+	if len(runs) == 0 {
+		return
+	}
+	p := f.e.newPass(f.c, f.c.typeState(typ, true), classEvent, modeEvents)
+	p.beginPart(subjects, runs)
+	if err := p.run(f.e.ctx, subjects); err != nil {
+		return
+	}
+	p.completePart()
+}
+
 // Schema implements InputSink.
 func (f *feed) Schema(typ string) {
 	// A schema says nothing of what the observation lists: it takes nothing over.
@@ -604,6 +622,15 @@ func (f *feed) Schema(typ string) {
 func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	ts := p.ts
 	ts.mu.Lock()
+	first := p.number()
+	p.removeAbsent(subjects)
+	ts.mu.Unlock()
+	p.start(first, subjects, runs)
+}
+
+// number numbers a list of the type and finds what it confirms. It says the type was never listed. ts.mu is held.
+func (p *pass) number() bool {
+	ts := p.ts
 	ts.gen++
 	p.gen = ts.gen
 	first := !ts.listed
@@ -611,8 +638,12 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	if ts.relisting {
 		p.restale = p.relistStale()
 	}
-	p.removeAbsent(subjects)
-	ts.mu.Unlock()
+	return first
+}
+
+// start is what a pass over a list does before it judges the first object.
+func (p *pass) start(first bool, subjects []Subject, runs []*checkRun) {
+	ts := p.ts
 	if first {
 		for _, run := range runs {
 			p.e.store.BeginPass(p.c.conn.ID, ts.typ, run.fc.ID)
@@ -621,6 +652,44 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	p.prepare(runs)
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(subjects))
+}
+
+// beginPart starts a pass over a part of a list. What the part does not name is marked unconfirmed and forgotten by the
+// table, and resolves nothing. A check that turned on since an object was judged judges it, though the object did not
+// change: no scan reaches a type that is told in part.
+func (p *pass) beginPart(subjects []Subject, runs []*checkRun) {
+	ts := p.ts
+	named := make(map[digest]struct{}, len(subjects))
+	for i := range subjects {
+		named[p.e.seeds.key(subjects[i].Key)] = struct{}{}
+	}
+	ts.mu.Lock()
+	// What an earlier list left unconfirmed is found before this one marks more, so that what it names of that is judged.
+	first := p.number()
+	p.catchUp = true
+	p.e.store.Unlisted(p.c.conn.ID, ts.typ, func(key string) bool {
+		_, listed := named[p.e.seeds.key(key)]
+		return listed
+	})
+	for d := range ts.table {
+		if _, listed := named[d]; !listed {
+			delete(ts.table, d)
+		}
+	}
+	ts.mu.Unlock()
+	p.start(first, subjects, runs)
+}
+
+// completePart ends the pass of a part of a list that was judged: what it named is confirmed or resolved, and nothing
+// more of the type waits for a list. What it did not name has no entry in the table, so a later list judges it as new.
+func (p *pass) completePart() {
+	ts := p.ts
+	ts.mu.Lock()
+	ts.relisting = false
+	ts.mu.Unlock()
+	p.e.store.Settle(p.c.conn.ID, ts.typ)
+	p.e.store.PassDone(p.c.conn.ID)
+	p.finish()
 }
 
 // prepare says which of the checks of a pass the facts of the type refuse, before the pass judges an object, so that a

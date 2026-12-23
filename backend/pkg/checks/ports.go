@@ -113,9 +113,13 @@ type InputSink interface {
 	// does not name is gone, and its findings resolve. A Snapshot is the only way the engine learns that a population is
 	// complete: never call it with a part of one.
 	Snapshot(typ string, subjects []Subject)
-	// Reset reports that the source of a type lost its place and will list the type again: until the next Snapshot the
-	// findings of the type are not confirmed, and are marked stale.
+	// Reset reports that the source of a type lost its place and will list the type again: until the next Snapshot or
+	// Partial the findings of the type are not confirmed, and are marked stale.
 	Reset(typ string)
+	// Partial reports the objects of a type that its source could list, when it could not list them all. They are judged,
+	// and a clear evaluation resolves as ever. A live finding on an object that is not named is marked stale if it is not
+	// already, and nothing resolves because an object is not named. Inputs.Subjects errs for such a type.
+	Partial(typ string, subjects []Subject)
 	// Schema reports that the schema of a type changed. The engine asks Inputs.Schema again.
 	Schema(typ string)
 }
