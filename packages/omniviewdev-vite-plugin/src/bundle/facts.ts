@@ -9,7 +9,7 @@ import { version as presetVersion } from '../../package.json';
 import { devPageBuildMarker } from '../extensions/dev';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
 import { ownModules } from '../workspace';
-import { writtenMembers } from './members';
+import { type Build, writtenMembers } from './members';
 
 /*
  * `ui-facts.json`, written beside `assets/` by a build: what the build read of itself, in the format `omniview.ui-facts/v1` that the plugin packager makes a plugin's facts from. Nothing in it is typed by an author.
@@ -137,7 +137,7 @@ function tokens(node: unknown, found: Set<string>): void {
 }
 
 /** Gathers the uses of one build. A surface is listed for its evidence, with the items that the index has; `required` is the highest `since` among them. */
-function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evidence: ExtensionEvidence, parse: (code: string) => unknown, fail: (message: string) => never): Use[] {
+function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evidence: ExtensionEvidence, parse: (code: string) => unknown, fail: (message: string) => never, warn: (message: string) => void, build: Build): Use[] {
   const surface = hostIndex(root);
   const uses = new Map<string, { readonly surface: Surface; readonly items: Set<string> }>();
   const list = (found: Surface | undefined, items: Iterable<string> = []) => {
@@ -196,7 +196,11 @@ function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evi
   const contributor = page ? chunks.find(chunk => chunk.isEntry && chunk.exports.includes(contribution)) : undefined;
   if (contributor) {
     const source = contributor.facadeModuleId;
-    list(surface('@omniviewdev/runtime/ui/pages/v1'), source && /\.[cm]?[jt]sx?$/u.test(source) ? writtenMembers(root, source) : []);
+    const written = source && /\.[cm]?[jt]sx?$/u.test(source) ? writtenMembers(root, source, build) : undefined;
+    list(surface('@omniviewdev/runtime/ui/pages/v1'), written?.keys);
+    if (written && written.missed.length > 0) {
+      warn(`ui-facts: ${String(written.missed.length)} values of the contribution could not be followed (a call into a package, or a value made as the plugin runs), so their members are not in the facts: ${written.missed.slice(0, 3).map(at => path.relative(root, at)).join(', ')}. If the plugin needs a newer Omniview for one of them, state it in plugin.yaml.`);
+    }
   }
 
   if (evidence.sdk !== undefined) {
@@ -322,7 +326,11 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
         // A module the build left no code of takes nothing.
         const rendered = chunks.flatMap(chunk => Object.entries(chunk.modules).filter(([name, held]) => held.renderedLength > 0 && taken.has(name)).map(([name]) => name));
         const sdkNames = read.sdk === undefined && rendered.length === 0 ? undefined : new Set([...read.sdk ?? [], ...rendered.flatMap(name => taken.get(name) ?? [])]);
-        uses = usesOf(config.root, chunks, hasPage(), { ...read, sdk: sdkNames }, code => this.parse(code), message => this.error(message));
+        const defines = Object.entries(config.define ?? {}).flatMap(([name, value]) => String(value) === 'true' || String(value) === 'false' ? [[name, String(value) === 'true'] as const] : []);
+        const defined = new Map<string, boolean>([['import.meta.env.DEV', !config.isProduction], ['import.meta.env.PROD', config.isProduction], ...defines]);
+        uses = usesOf(config.root, chunks, hasPage(), { ...read, sdk: sdkNames }, code => this.parse(code), message => this.error(message), message => {
+          this.warn(message);
+        }, { own: ownModule, defines: defined });
       },
     },
     writeBundle: {

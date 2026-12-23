@@ -317,3 +317,69 @@ test('a contribution that takes from a file of JSX is read with no tsconfig that
   });
   assert.deepEqual(members(root), ['member:ContributionV1.home', 'member:ContributionV1.landing']);
 });
+
+const typed = "import type { ContributionV1, DetailPage, PageV1, Section } from '@omniviewdev/runtime/ui/pages/v1';\n";
+const detail = (item: string) => `member:ContributionV1.pages[kind=detail].${item}`;
+
+test('a value is followed through a const that has an annotation or satisfies a type', async () => {
+  for (const entry of [
+    `${typed}const whole: ContributionV1 = { plugin: { name: 'a' }, home: 'h', landing: 'h', pages: {} };\nexport const contributionV1 = whole;`,
+    `${typed}const landing = { landing: 'h' } satisfies Partial<ContributionV1>;\nconst whole: Partial<ContributionV1> = landing;\nexport const contributionV1 = whole;`,
+  ]) {
+    const root = await built(entry);
+    assert.equal(use(root, 'host/ui-contribution@1')?.required, 4, entry);
+  }
+});
+
+test("a value is followed through what a function of the plugin's own modules returns, with what it was given", async () => {
+  const root = await built("export { contributionV1 } from './more';", {
+    'src/pages.ts': `${typed}export function page(usePrefetch: () => void): PageV1 { return { kind: 'detail', usePage: () => ({ sections: [] }), usePrefetch }; }
+export const wrapped = <T extends PageV1>(inner: T): PageV1 => { return { ...inner }; };`,
+    'src/more.ts': "import { page, wrapped } from './pages';\nexport const contributionV1 = { pages: { d: wrapped(page(() => {})) } };",
+  });
+  assert.ok(members(root)?.includes(detail('usePrefetch')), members(root)?.join(' ') ?? '');
+  assert.equal(use(root, 'host/ui-contribution@1')?.required, 9);
+});
+
+test('spreads, elements, computed keys and generated records are followed', async () => {
+  const root = await built(`${typed}const ICON = 'icon';
+const extra: { readonly icon?: string } = { [ICON]: 'x' };
+const custom = { kind: 'custom', title: 't', Body: () => null, ...extra };
+const list: PageV1[] = [custom as PageV1];
+const names = ['a', 'b'];
+export const contributionV1 = { pages: { ...Object.fromEntries(names.map((name) => [name, list[0]])) } };`);
+  assert.equal(use(root, 'host/ui-contribution@1')?.required, 3, members(root)?.join(' ') ?? '');
+});
+
+test('both branches of a condition count; of a literal or a define of the build only the one that stays', async () => {
+  const both = await built(`declare const wide: boolean;\nexport const contributionV1 = { home: 'h', ...(wide ? { landing: 'h' } : { plugin: { accent: 'b' } }) };`);
+  assert.deepEqual(members(both), ['member:ContributionV1.home', 'member:ContributionV1.landing', 'member:ContributionV1.plugin', 'member:ContributionV1.plugin.accent']);
+  const literal = await built(`export const contributionV1 = { home: 'h', ...(false ? { landing: 'h' } : {}), ...(true ? {} : { landing: 'x' }), ...(false && { plugin: {} }) };`);
+  assert.deepEqual(members(literal), ['member:ContributionV1.home']);
+  const root = project(`declare const __WIDE__: boolean;\nexport const contributionV1 = { home: 'h', ...(__WIDE__ ? { landing: 'h' } : {}) };`);
+  await build({ root, configFile: false, publicDir: false, logLevel: 'silent', define: { __WIDE__: 'false' }, plugins: [omniviewBundleV1()], build: { minify: false } });
+  assert.deepEqual(members(root), ['member:ContributionV1.home']);
+});
+
+test('the kind of a page is the one that is written, with no annotation', async () => {
+  const root = await built("const page = { kind: 'custom', title: 't', Body: () => null };\nexport const contributionV1 = { pages: { p: page } };");
+  const items = members(root) ?? [];
+  assert.ok(items.includes('member:ContributionV1.pages[kind=custom].title'), items.join(' '));
+  assert.deepEqual(items.filter((item) => item.includes('kind=detail')), []);
+});
+
+test('what cannot be followed adds nothing, and the build says so once with the place', async () => {
+  const root = project(`import { made } from 'widgets-pages';\nexport const contributionV1 = { home: 'h', pages: { a: made(), b: made() } };`);
+  installed('widgets-pages', '1.0.0', { 'index.js': 'export const made = () => ({});' });
+  const warnings: string[] = [];
+  await build({ root, configFile: false, publicDir: false, logLevel: 'warn', plugins: [omniviewBundleV1({ bundle: ['widgets-pages'] })], build: { minify: false, rollupOptions: { onwarn: (warning) => { warnings.push(warning.message); } } } });
+  assert.deepEqual(members(root), ['member:ContributionV1.home', 'member:ContributionV1.pages']);
+  const said = warnings.filter((warning) => warning.includes('could not be followed'));
+  assert.equal(said.length, 1, warnings.join('\n'));
+  assert.match(said[0]!, /src\/entry\.ts:2:\d+/);
+});
+
+test('a value that holds itself ends', async () => {
+  const root = await built("function nodes(): { plugin: unknown } { return { plugin: nodes() }; }\nconst loop: { home: string; self?: unknown } = { home: 'h' };\nloop.self = loop;\nexport const contributionV1 = { ...loop, ...nodes(), pages: { p: nodes() } };");
+  assert.ok(members(root)?.includes('member:ContributionV1.home'));
+});
