@@ -806,8 +806,9 @@ func (h *Hub) EraseSaved(plugin string) error {
 	return h.forget(erasure{Plugin: plugin, Connection: ""})()
 }
 
-// ForgetConnection takes every record that names a removed connection out of memory and ends what read through them, and answers what saves that it did. It does no
-// I/O, so that it can be called before the id of the connection can be used again; what it answers writes the store, and is called with no lock of a caller held.
+// ForgetConnection takes every record that names a removed connection out of memory and ends what read through them: nothing of them is delivered once it returns. It
+// does no I/O and runs no sink, so that it can be called under a caller's lock before the id of the connection can be used again. What it answers is called with no lock
+// of a caller held: it tells the sinks of the sessions that ended, and then writes the store.
 func (h *Hub) ForgetConnection(plugin, connection string) func() error {
 	if connection == "" {
 		return func() error { return nil }
@@ -833,13 +834,23 @@ func (h *Hub) forget(erased erasure) func() error {
 	if erased.Plugin == "" {
 		return nothing
 	}
-	h.Retire(erased.Plugin, erased.Connection)
-	if h.saved == nil {
-		return nothing
+	// The records go first: a read that begins from here on does not find them, and one that found them is retired below.
+	var lost []access.Key
+	if h.saved != nil {
+		lost = h.saved.erase(erased)
 	}
-	// What reads a connection that lost a record ends before the store is written.
-	for _, subject := range h.saved.erase(erased) {
-		h.Retire(subject.Plugin, subject.Connection)
+	ended := []func(){h.retireUntold(erased.Plugin, erased.Connection, nil)}
+	for _, subject := range lost {
+		ended = append(ended, h.retireUntold(subject.Plugin, subject.Connection, nil))
 	}
-	return func() error { return h.saved.persistErasure(erased) }
+	// The sinks are told before the store is written, which may be slow.
+	return func() error {
+		for _, tell := range ended {
+			tell()
+		}
+		if h.saved == nil {
+			return nil
+		}
+		return h.saved.persistErasure(erased)
+	}
 }

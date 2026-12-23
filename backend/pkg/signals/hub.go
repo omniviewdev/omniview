@@ -200,12 +200,21 @@ func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connect
 
 // retireExcept is Retire, which leaves the one operation on settings standing: the write that retires its connection.
 func (h *Hub) retireExcept(plugin, connection string, writing *configOp) {
+	h.retireUntold(plugin, connection, writing)()
+}
+
+// retireUntold is retireExcept without the sinks, and answers what tells them. Nothing of what is retired is delivered once it returns, and it runs no code of a caller
+// of the hub, so that it may be called under a lock of one.
+func (h *Hub) retireUntold(plugin, connection string, writing *configOp) func() {
 	cause := EndReconfigured
 	if connection == "" {
 		cause = EndRestarted
 	}
-	for _, l := range h.retire(plugin, connection, cause, writing) {
-		l.sink.End(cause)
+	ended := h.retire(plugin, connection, cause, writing)
+	return func() {
+		for _, l := range ended {
+			l.sink.End(cause)
+		}
 	}
 }
 

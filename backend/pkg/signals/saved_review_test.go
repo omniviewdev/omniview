@@ -3,6 +3,7 @@ package signals_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -178,6 +179,56 @@ func TestARemovedConnectionIsGoneFromMemoryBeforeItIsWritten(t *testing.T) {
 	assert.Equal(t, written, r.store.writes, "nothing is written until it is asked")
 	require.NoError(t, persist())
 	assert.Empty(t, reload(t, r.store).Bindings(about()))
+}
+
+// lockingSink is a sink whose end needs a lock that the caller of a removal holds, as a sink that reaches the resource controller does.
+type lockingSink struct {
+	*recorder
+	profile *sync.Mutex
+	under   atomic.Bool
+}
+
+func (s *lockingSink) End(cause hub.EndCause) {
+	if s.profile.TryLock() {
+		s.profile.Unlock()
+	} else {
+		s.under.Store(true) // A sink that waited for the lock here would never be let go.
+	}
+	s.recorder.End(cause)
+}
+
+func TestNoSinkRunsWhileARemovalHoldsTheCallersLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRouted(t, newDocuments())
+		alpha := streamer(hubtest.Alpha)
+		r.providers[hubtest.Alpha] = alpha
+		require.NoError(t, r.bind(t, bound()))
+		var profile sync.Mutex
+		sink := &lockingSink{recorder: &recorder{}, profile: &profile, under: atomic.Bool{}}
+		_, err := r.hub.Open(t.Context(), window(), liveLogs(connection), sink)
+		require.NoError(t, err)
+		at := alpha.Sessions()[0]
+		require.NoError(t, send(t, at, "before"))
+		watch, err := r.hub.Observe(window(), hub.ObserveRequest{QueryRequest: ofThing("memory")}, func(context.Context, hub.Answer) {})
+		require.NoError(t, err)
+
+		profile.Lock()
+		persist := r.hub.ForgetConnection(told().Plugin, told().Connection)
+		select {
+		case <-watch.Done():
+		default:
+			t.Error("a watch of the removed binding goes on")
+		}
+		require.ErrorIs(t, send(t, at, "after"), signals.ErrSessionEnded, "nothing is delivered once the removal is made in memory")
+		assert.Equal(t, 1, sink.taken())
+		assert.Empty(t, sink.ended(), "the sink is told after the lock")
+		profile.Unlock()
+
+		require.NoError(t, persist())
+		synctest.Wait()
+		assert.Equal(t, []hub.EndCause{hub.EndReconfigured}, sink.ended())
+		assert.False(t, sink.under.Load(), "the sink ran under the caller's lock")
+	})
 }
 
 // Where neither the routes nor the owed erasure can be written, the erasure is kept and made at the next change or flush.
