@@ -1,6 +1,6 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
 import { parseAppError } from '../errors/parseAppError';
-import { onEventsReconnect } from '../eventsReconnect';
+import { observeEventsLink, onEventsReconnect } from '../eventsReconnect';
 import type { ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
 import type { GraphRead } from './binding';
 import * as ViewData from './client';
@@ -50,7 +50,8 @@ const withholds = (state: DataState): boolean => state.phase === 'denied' || sta
  */
 export async function openGraphView(request: ViewData.OpenRequest, read: GraphRead): Promise<GraphViewClient> {
   const feed = read === 'changes' || read === 'history';
-  let opened: ViewDataOpened = await ViewData.Open(request);
+  const asking: ViewData.OpenRequest = { ...request, document: ViewData.DOCUMENT };
+  let opened: ViewDataOpened = await ViewData.Open(asking);
   let unsubscribe: (() => void) | undefined;
   let closed = false;
   let failed = false;
@@ -64,6 +65,8 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   let deltas: unknown[] = [];
   let hostState: DataState | undefined;
   let resyncs: number[] = [];
+  /** The events connection went down since the view was last built: the host may have said things that were not heard. */
+  let behind = false;
   let snapshot: GraphSnapshot = { data: undefined, state: loadingState, answers: 0 };
   const fresh = freshAnswers();
   let recovery: Promise<void> | undefined;
@@ -76,7 +79,9 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   const stateNow = (): DataState => {
     if (failed) return failedState('INTERNAL', hostState ?? loadingState);
     if (closed) return ownState('idle', hostState);
-    return awaiting || askingAgain !== undefined ? ownState('loading', hostState) : (hostState ?? loadingState);
+    if (awaiting || askingAgain !== undefined) return ownState('loading', hostState);
+    if (behind && hostState?.freshness === 'live') return { ...hostState, freshness: 'stale' };
+    return hostState ?? loadingState;
   };
   /**
    * Tells what changed to the readers. A generation that opens gives its first answer as it is, and not as the object the reader holds when it says the same: the host builds a view again when what a
@@ -180,7 +185,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
       if ((event.kind !== 'answer' && event.kind !== 'status') || event.sequence !== '1' || !event.viewGeneration || event.viewGeneration === generation) return;
       generation = event.viewGeneration;
       sequence = BigInt(0);
-      awaiting = false;
+      awaiting = behind = false;
       first = undefined;
       deltas = [];
       opens = true;
@@ -240,7 +245,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
         if (visibility.deferWhileHidden(explicit)) return;
         let replacement: ViewDataOpened | undefined;
         try {
-          replacement = await ViewData.Open(request);
+          replacement = await ViewData.Open(asking);
           if (closed) {
             void closeHostView(replacement);
             return;
@@ -278,8 +283,25 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   visibility.attach(opened.viewId);
   void visibilityChanged();
   const stopReconnect = onEventsReconnect(() => { void reopen(); });
+  const stopLink = observeEventsLink((heard) => {
+    if (heard !== 'down') return;
+    behind = true;
+    publish();
+  });
+  // A page that goes (a reload, a closed window) lets go of its view, and one that comes back from the page cache opens another.
+  const pageGone = () => { void stopView(); };
+  const pageBack = (event: PageTransitionEvent) => { if (event.persisted) void reopen(); };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', pageGone);
+    window.addEventListener('pageshow', pageBack);
+  }
   const stopListening = () => {
     stopReconnect();
+    stopLink();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', pageGone);
+      window.removeEventListener('pageshow', pageBack);
+    }
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibilityChanged);
   };
   try {

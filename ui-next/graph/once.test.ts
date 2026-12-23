@@ -34,9 +34,8 @@ const filesWith = (pattern: RegExp, among: readonly Source[] = sources): readonl
 const RUNTIME = 'packages/omniviewdev-runtime';
 const report = (file: string): string => readFileSync(path.join(root, file), 'utf8');
 
-/** The hub's model as the host reads it, and the contract of `ctx.history`, which says the same answers a second time under names of its own until `ctx.graph` replaces it. */
+/** The hub's model, which the host and a plugin's pages both read by its names. */
 const MODEL = `${RUNTIME}/src/resource/v2/graph-history.ts`;
-const CONTRACT = `${RUNTIME}/src/ui/history.ts`;
 
 /** The reports of what a plugin imports from the kit (`@omniviewdev/kit`) and from the runtime (`ui/v2`, the contract of its older pages and the entry of its tests). */
 const KIT_REPORT = 'packages/kit/api/kit.api.md';
@@ -70,16 +69,14 @@ const ROWS: readonly Row[] = [
   { piece: 'a store of the recorded connections being made', pattern: /\bcreateRecordedStore\(/, only: ['ui-next/shell/settings/model/recordedConnections.ts', 'ui-next/shell/settings/runtime.ts'], among: 'product' },
   { piece: 'the call that compacts the history', pattern: /GraphHistoryAdminClient\.Compact\(/, only: ['ui-next/shell/settings/view/compactionCost.ts'], among: 'product' },
   { piece: 'the host\'s compaction of the history', pattern: /\bhostCompact\s=/, only: ['ui-next/shell/settings/view/compactionCost.ts'], among: 'product' },
-  { piece: 'the stand-in for the host\'s graph history and its signal', pattern: /\bfunction createGraphDouble\b/, only: ['ui-next/testing/graphDouble.ts'] },
+  // One stand-in for what the window reads, and one for `ctx.graph`, which a plugin's tests of its pages use: it is the runtime's, since a plugin imports nothing of the host.
+  { piece: 'a stand-in for the graph history', pattern: /\bfunction createGraphDouble\b/, only: [`${RUNTIME}/src/ui/graphDouble.ts`, 'ui-next/testing/graphDouble.ts'] },
   { piece: 'the stand-in for the host\'s graph arm, which the pages bind', pattern: /\bfunction bindingsDouble\b/, only: ['ui-next/testing/graphDouble.ts'] },
-  // The window's follower of the host's signal: the handles that the window gives plugins (`ctx.history`) follow through it, and nothing else of the host does. The Graph page, the Settings history views and the mark of a page that is not live follow through a binding.
-  { piece: 'the window making its follower of the host\'s signal', pattern: /\bgraphHistoryFollower\(\)/, only: ['ui-next/plugins/host/historyHost.ts'], among: 'host' },
-  { piece: 'the host naming the follower of the host\'s signal', pattern: /\bGraphHistoryFollower\b/, only: ['ui-next/plugins/host/historyHost.ts'], among: 'host' },
   { piece: 'the opener of a resource', pattern: /\bexport function openResource\b/, only: [`${RUNTIME}/src/ui/openResource.ts`] },
   { piece: 'the reference to a resource', pattern: /\bexport function ResourceRef\b/, only: ['packages/kit/src/components/ResourceRef/ResourceRef.tsx'] },
   { piece: 'the target of a link', pattern: /\bexport type LinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
   { piece: 'the resource variant of the target of a link', pattern: /\bexport type ResourceLinkTarget\b/, only: ['packages/kit/src/components/Link/Link.tsx'] },
-  // The hub's model: plain types in one file, under the hub's names. The host reads them and never the contract's.
+  // The hub's model: plain types in one file, under the hub's names.
   { piece: 'the hub\'s resource', pattern: /\bexport type GraphResource\b/, only: [MODEL] },
   { piece: 'the hub\'s node', pattern: /\bexport type GraphNode\b/, only: [MODEL] },
   { piece: 'the hub\'s edge', pattern: /\bexport type GraphEdge\b/, only: [MODEL] },
@@ -104,6 +101,10 @@ const GONE: ReadonlyArray<{ readonly piece: string; readonly name: string }> = [
   { piece: 'the stand-in for the host\'s watches under the window\'s real follower', name: 'createFollower' + 'Host' },
   { piece: 'the follower of the host\'s signal that the Settings views were given', name: 'host' + 'Changes' },
   { piece: 'the page\'s naming of the connections that the links of its graph reach, which the host\'s watch of the graph does', name: 'linkedConnections' + 'Of' },
+  { piece: 'the follower of the host\'s signal that the history handle of a plugin\'s pages followed through', name: 'graphHistory' + 'Follower' },
+  { piece: 'the type of that follower', name: 'GraphHistory' + 'Follower' },
+  { piece: 'the history handle of a plugin\'s pages, which `ctx.graph` replaces', name: 'HistoryHost' + 'V1' },
+  { piece: 'the stand-in for that handle', name: 'createHistory' + 'Double' },
 ];
 
 /** The files that may not exist: what each was is the row of the piece that replaced it. */
@@ -113,6 +114,9 @@ const ABSENT: ReadonlyArray<{ readonly piece: string; readonly file: string }> =
   { piece: 'the stand-in for the host\'s watches under the window\'s real follower', file: 'ui-next/testing/followerHost.ts' },
   { piece: 'the Graph page\'s own parser of the envelope of a statement', file: 'ui-next/graph/core/envelope.ts' },
   { piece: 'the page\'s naming of the connections that the links of its graph reach', file: 'ui-next/graph/core/linked.ts' },
+  { piece: 'the follower of the host\'s signal', file: `${RUNTIME}/src/resource/v2/graph-history-changes.ts` },
+  { piece: 'the second names that the history handle had for the hub\'s answers', file: `${RUNTIME}/src/ui/history.ts` },
+  { piece: 'the host\'s history handle of a plugin\'s pages', file: 'ui-next/plugins/host/history' + 'Host.ts' },
 ];
 
 describe('the graph\'s wiring in the new UI exists once', () => {
@@ -179,22 +183,11 @@ describe('the graph\'s wiring in the new UI exists once', () => {
 
   const declaredTypes = (file: string): readonly string[] => [...(sources.find((source) => source.file === file)?.text ?? '').matchAll(/^export type (\w+)/gm)].map(([, name]) => name ?? '');
 
-  it('has each type of the hub\'s model declared once, and under no name of the contract of `ctx.history`', () => {
+  it('has each type of the hub\'s model declared once', () => {
     const model = declaredTypes(MODEL);
-    const contract = declaredTypes(CONTRACT).filter((name) => name.startsWith('GraphHistory'));
 
     expect(model.length).toBeGreaterThan(80);
-    expect(contract.length).toBeGreaterThan(30);
     expect(new Set(model).size).toBe(model.length);
-    expect(model.filter((name) => contract.includes(name))).toEqual([]);
-  });
-
-  // The Graph page, the Relationships section, the history views and the host's double read the model's names. The one file of the host that names the contract's is the test of the host's own handle for `ctx.history`.
-  it('has the host read the hub\'s model by its names, and by the contract\'s only where it tests the contract', () => {
-    const contract = declaredTypes(CONTRACT).filter((name) => name.startsWith('GraphHistory'));
-    const host = sources.filter(({ file }) => file.startsWith('ui-next/'));
-
-    expect(filesWith(new RegExp(`\\b(?:${contract.join('|')})\\b`), host)).toEqual(['ui-next/plugins/host/historyHost.test.ts']);
   });
 
   it('has no window import a class that the hub\'s model generates', () => {

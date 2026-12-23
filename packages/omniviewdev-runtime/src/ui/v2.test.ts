@@ -11,7 +11,6 @@ const VALUES = [
   'callAction',
   'connectionVisualKey',
   'coverageUnitsOf',
-  'createHistoryDouble',
   'defaultVersionRow',
   'detailStateOf',
   'extensionRootOf',
@@ -78,7 +77,7 @@ const VALUES = [
 const ONLY_HERE: readonly string[] = [
   'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost',
-  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf',
+  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf',
   'resourceVisualKey',
   'runAction',
   'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',

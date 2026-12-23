@@ -23,6 +23,7 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/client', () => ({
+  DOCUMENT: 'document-one',
   Open: async (request: { readonly binding: string }) => {
     const viewId = `v${String(host.reads.size + 1)}`;
     const binding: unknown = JSON.parse(request.binding);
@@ -46,7 +47,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/store', async (impor
   },
   closeHostView: async () => undefined,
 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
+vi.mock('../../../packages/omniviewdev-runtime/src/eventsReconnect', () => ({ onEventsReconnect: () => () => undefined, observeEventsLink: () => () => undefined }));
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const CENTRE = node('widgets', 'w1', 0, 'live', CHECKOUT);

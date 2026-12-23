@@ -1,7 +1,7 @@
 import { LinkProvider, type LinkHandler, type ResourceLinkHandler } from '@omniviewdev/kit';
 import * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
-import type { DataState, HistoryShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import type { DataState, GraphShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +39,7 @@ function hostOf() {
   return { links, onOpen, hrefs };
 }
 
-type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => HistoryShowResultV1 };
+type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => GraphShowResultV1 };
 
 /** Draws the section over a binding that says `answer` in `state`, once what it asks at once has answered. */
 async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph }: Options = {}) {
@@ -318,7 +318,7 @@ describe('the one-step relationship graph', () => {
   });
 
   it('can continue only from the original live centre, reports a refused tab and stops drawing while paused or denied', async () => {
-    const openInGraph = vi.fn<() => HistoryShowResultV1>(() => ({ ok: false, reason: 'No more tabs.' }));
+    const openInGraph = vi.fn<() => GraphShowResultV1>(() => ({ ok: false, reason: 'No more tabs.' }));
     const centre = incarnate(alpha, 'original');
     const request = { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'original' } };
     const answer = (root = centre) => neighbourhood([root, node('sprockets', 'part', 1)], [link(0, 1, 'owns')]);

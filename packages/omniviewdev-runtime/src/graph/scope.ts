@@ -1,5 +1,5 @@
 import type { ResourceAddress, ScopeEntry } from '../resource/v2/domain';
-import type { GraphHistoryPopulation, GraphHistoryUnit } from './history';
+import type { GraphPopulation, GraphUnit } from '../resource/v2/graph-history';
 
 // The names a resource has in the history: its address in the host's terms, and its population, which is what the history observes (one type in one scope). The host writes a scope as a canonical key
 // (`graphhistory.ScopeKey`: the entries in order of dimension, `dimension=value` with both parts escaped as in a URL query, joined by `&`), and a read says which populations it could not observe by that key, so a view
@@ -50,7 +50,7 @@ export type UnobservedPopulations = {
 };
 
 /** The populations a read could not observe (`coverage.unobserved`), as keys that `holds` tests a resource against: an empty scope in a population is every scope of its type, as the history's own `Population.Covers` says. */
-export function unobservedSet(populations: readonly GraphHistoryPopulation[]): UnobservedPopulations {
+export function unobservedSet(populations: readonly GraphPopulation[]): UnobservedPopulations {
   const whole = new Set<string>();
   const exact = new Set<string>();
   for (const { type, scope } of populations) {
@@ -64,8 +64,8 @@ export function unobservedSet(populations: readonly GraphHistoryPopulation[]): U
 }
 
 /** The populations a read names, for a coverage read: each distinct type and scope among the addresses given, at most `limit` (256 by default), and whether more were left out. */
-export function coverageUnitsOf(addresses: readonly ResourceAddress[], limit = 256): { readonly units: readonly GraphHistoryUnit[]; readonly cut: boolean } {
-  const seen = new Map<string, GraphHistoryUnit>();
+export function coverageUnitsOf(addresses: readonly ResourceAddress[], limit = 256): { readonly units: readonly GraphUnit[]; readonly cut: boolean } {
+  const seen = new Map<string, GraphUnit>();
   for (const address of addresses) {
     const scope = sortedScope(address.scope).map((entry) => ({ ...entry }));
     const key = JSON.stringify([address.type, scope.map((entry) => [entry.dimension, entry.value])]);

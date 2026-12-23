@@ -120,9 +120,9 @@ describe('a pointer that rests on an entry of the sidebar', () => {
 
     expect(warm.log).toEqual(['on gadgets']);
     expect(warm.contexts).toHaveLength(1);
-    expect(warm.contexts[0]).toEqual({ plugin: 'acme', route: { page: 'gadgets', connection: undefined, params: {} } });
+    // The graph is a read, so a hook that reads ahead has it; the panel and the delete are what a page acts through, and a warm-up has neither.
+    expect(warm.contexts[0]).toEqual({ plugin: 'acme', graph: expect.anything() as unknown, route: { page: 'gadgets', connection: undefined, params: {} } });
     expect(warm.contexts[0]).not.toHaveProperty('panel');
-    expect(warm.contexts[0]).not.toHaveProperty('history');
     expect(warm.contexts[0]).not.toHaveProperty('deleteResources');
 
     leave('Gadgets');
