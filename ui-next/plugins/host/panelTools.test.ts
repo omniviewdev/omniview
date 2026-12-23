@@ -1,5 +1,6 @@
 import type { ActionDescriptor, ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { describe, expect, it, vi } from 'vitest';
+import { loadNewer } from '@omniviewdev/runtime/internal/extensions-v2';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { makeNotices } from '../../shell/core/notices/testing';
 import { createActivityFeed, HOST_SOURCE, type ActivityRecordLike } from '../../shell/panel/activity';
@@ -648,6 +649,11 @@ describe('letting go', () => {
 });
 
 describe('Problems: the extensions of the window', () => {
+  // A manifest that is refused is read by the reader for later manifests, which loads when it is first needed. On a busy machine that first load takes longer than a test may.
+  beforeAll(async () => {
+    await loadNewer();
+  });
+
   const tabs = { id: 'tabs', kind: 'view', protocol: 'owner/item@1', fields: {}, placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.0.0', export: 'tabs' } };
   const broken = { id: 'broken', kind: 'view', protocol: 'owner/item@1', fields: {}, label: 'Broken', requests: [] };
   const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, name: 'Owner', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [tabs], offers: [], bindings: [] }) };
