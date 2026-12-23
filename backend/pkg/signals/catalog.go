@@ -81,33 +81,8 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, error) {
 	owner := ownerOf(subject)
 	var out Catalog
-	claims := make(map[string][]candidate)
-	// What the subject's plugin only defines, or published with a recipe that nothing can evaluate.
-	unserved := make(map[string]candidate)
-	var order []string
-	route := r.routes[owner]
-	for _, key := range route.sources {
-		d := r.catalogs[key]
-		if d.failure != "" {
-			out.Failures = append(out.Failures, CatalogFailure{Provider: key, Class: d.failure, Message: d.failure.row().Sentence})
-		}
-		for i := range d.catalog.Descriptors {
-			desc := &d.catalog.Descriptors[i]
-			direct := desc.Recipe == nil && !desc.RecipeDropped
-			// A recipe of another plugin than the subject's is nothing that the hub reads.
-			if !desc.Applies.Covers(subject.Subject) || (!direct && key != owner) || (direct && !route.serves(key, desc.Source.DatasourceUID)) {
-				continue
-			}
-			if _, seen := claims[desc.ID]; !seen {
-				claims[desc.ID], order = nil, append(order, desc.ID)
-			}
-			if direct {
-				claims[desc.ID] = append(claims[desc.ID], route.direct(d, desc, subject))
-			} else if _, seen := unserved[desc.ID]; !seen {
-				unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
-			}
-		}
-	}
+	out.Failures = r.failuresOf(owner)
+	published := r.publishedFor(subject)
 	// The claims are authorized first, and a signal's claim is chosen and its list cut among those alone, so that a refused
 	// one neither decides the choice nor is counted. Prefer is a host call: a grant that is taken away while it runs has
 	// the choice made again over what is left, which only shrinks.
@@ -115,7 +90,7 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 		if !allowed[owner] {
 			return Catalog{}, denied()
 		}
-		out.Descriptors = r.choicesFor(subject, order, claims, unserved, allowed)
+		out.Descriptors = r.choicesFor(subject, published, allowed)
 		revoked := false
 		for key, still := range h.permissions(r) {
 			if allowed[key] && !still {
@@ -129,24 +104,67 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 	}
 }
 
+// failuresOf says which providers of the owner's route could not be described.
+func (r *reader) failuresOf(owner access.Key) []CatalogFailure {
+	var out []CatalogFailure
+	for _, key := range r.routes[owner].sources {
+		if failure := r.catalogs[key].failure; failure != "" {
+			out = append(out, CatalogFailure{Provider: key, Class: failure, Message: failure.row().Sentence})
+		}
+	}
+	return out
+}
+
+// published are the signals that the providers of a route publish for a subject, before any is authorized.
+type published struct {
+	order  []string
+	claims map[string][]candidate
+	// unserved are what the subject's plugin only defines, or published with a recipe that nothing can evaluate.
+	unserved map[string]candidate
+}
+
+func (r *reader) publishedFor(subject signals.QuerySubject) published {
+	owner := ownerOf(subject)
+	out := published{order: nil, claims: make(map[string][]candidate), unserved: make(map[string]candidate)}
+	route := r.routes[owner]
+	for _, key := range route.sources {
+		d := r.catalogs[key]
+		for i := range d.catalog.Descriptors {
+			desc := &d.catalog.Descriptors[i]
+			direct := desc.Recipe == nil && !desc.RecipeDropped
+			// A recipe of another plugin than the subject's is nothing that the hub reads.
+			if !desc.Applies.Covers(subject.Subject) || (!direct && key != owner) || (direct && !route.serves(key, desc.Source.DatasourceUID)) {
+				continue
+			}
+			if _, seen := out.claims[desc.ID]; !seen {
+				out.claims[desc.ID], out.order = nil, append(out.order, desc.ID)
+			}
+			if direct {
+				out.claims[desc.ID] = append(out.claims[desc.ID], route.direct(d, desc, subject))
+			} else if _, seen := out.unserved[desc.ID]; !seen {
+				out.unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
+			}
+		}
+	}
+	return out
+}
+
 // choicesFor makes the choice of each signal among the claims of the providers that are allowed. A signal that none of
 // them claims, and that the subject's plugin does not publish, is not listed.
-func (r *reader) choicesFor(
-	subject signals.QuerySubject, order []string, claims map[string][]candidate, unserved map[string]candidate, allowed map[access.Key]bool,
-) []Choice {
+func (r *reader) choicesFor(subject signals.QuerySubject, from published, allowed map[access.Key]bool) []Choice {
 	owner := ownerOf(subject)
 	refused := func(option candidate) bool { return !allowed[option.provider.key] }
-	out := make([]Choice, 0, len(order))
-	for _, id := range order {
-		options := append(slices.Clone(claims[id]), r.recipeClaims(owner, subject, id)...)
+	out := make([]Choice, 0, len(from.order))
+	for _, id := range from.order {
+		options := append(slices.Clone(from.claims[id]), r.recipeClaims(owner, subject, id)...)
 		options = slices.DeleteFunc(options, refused)
 		if len(options) == 0 {
 			// The signal is there, and nothing can read it.
-			published, ok := unserved[id]
+			defined, ok := from.unserved[id]
 			if !ok {
 				continue
 			}
-			claim := published.claim()
+			claim := defined.claim()
 			if claim.Status == signals.StatusOK {
 				claim.Status, claim.Message = ClassUnsupported.Status(), ClassUnsupported.row().Sentence
 				if r.needsSource(owner, subject, id) {
@@ -309,7 +327,7 @@ func (h *Hub) subjects(r *reader, subjects []signals.QuerySubject) error {
 			if err != nil && ClassOf(err) != ClassDenied && ClassOf(err) != ClassUnavailable {
 				return err
 			}
-			r.routes[key] = routes{sources: []access.Key{key}, err: err}
+			r.routes[key] = routes{sources: []access.Key{key}, err: err, chosen: nil, bound: nil}
 			if err == nil {
 				r.serving[key] = provider
 			}
@@ -622,7 +640,7 @@ func validateCatalog(key access.Key, catalog signals.Catalog) Class {
 func (d *description) describe(ctx context.Context, provider signals.Provider) (signals.Catalog, Class) {
 	catalog, err := provider.Describe(ctx, signals.DescribeRequest{Connection: d.key.Connection})
 	if failure := validateCatalog(d.key, catalog); failure != "" {
-		return signals.Catalog{Descriptors: nil, Epoch: ""}, failure
+		return signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, failure
 	}
 	catalog.Descriptors = slices.Clone(catalog.Descriptors)
 	catalog.Evaluators = slices.Clone(catalog.Evaluators)

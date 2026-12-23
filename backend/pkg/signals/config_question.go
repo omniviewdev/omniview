@@ -154,7 +154,7 @@ func (e *UncertainSaveError) Unwrap() error { return e.cause }
 func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fresh bool) (ConfigQuestion, error) {
 	question := ConfigQuestion{
 		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "",
-		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil,
+		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource

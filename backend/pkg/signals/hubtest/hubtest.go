@@ -50,7 +50,7 @@ var _ signals.Provider = (*Fake)(nil)
 // NewFake returns a provider with no script.
 func NewFake() *Fake {
 	return &Fake{
-		mu: sync.Mutex{}, catalog: signals.Catalog{Descriptors: nil, Epoch: ""}, describe: nil, query: nil, gate: nil,
+		mu: sync.Mutex{}, catalog: signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, describe: nil, query: nil, gate: nil,
 		describeError: nil, queryError: nil, calls: nil,
 	}
 }
@@ -151,14 +151,14 @@ func (f *Fake) Describe(ctx context.Context, request signals.DescribeRequest) (s
 	gate := f.gate
 	f.mu.Unlock()
 	if err := wait(ctx, gate); err != nil {
-		return signals.Catalog{Descriptors: nil, Epoch: ""}, err
+		return signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, err
 	}
 	f.mu.Lock()
 	script, failure, catalog := f.describe, f.describeError, f.catalog
 	f.mu.Unlock()
 	switch {
 	case failure != nil:
-		return signals.Catalog{Descriptors: nil, Epoch: ""}, failure
+		return signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, failure
 	case script != nil:
 		return script(ctx, request)
 	}
