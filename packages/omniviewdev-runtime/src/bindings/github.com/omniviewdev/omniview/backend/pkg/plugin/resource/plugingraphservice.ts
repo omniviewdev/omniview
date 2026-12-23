@@ -34,7 +34,7 @@ export function ActionRuns(caller: $models.PluginGraphCaller, request: graphquer
 }
 
 /**
- * Catalog is [GraphQueryService.Catalog] of one connection of the plugin, without the kinds of key.
+ * Catalog is [GraphQueryService.Catalog] of one connection of the plugin, without the kinds of key, and of the types that can link to one only the plugin's own.
  */
 export function Catalog(caller: $models.PluginGraphCaller, request: graphquery$0.CatalogRequest): $CancellablePromise<graphquery$0.CatalogResult> {
     return $Call.ByID(614739030, caller, request).then(($result: any) => {

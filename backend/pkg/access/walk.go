@@ -42,7 +42,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 	anchor, targets := permit.anchorIn(targets)
 	var reach Reach
 	if len(targets) == 0 {
-		reach, err = p.expanded(ctx, permit, nil, nil)
+		reach, err = p.expanded(ctx, permit, nil, nil, "")
 	} else {
 		w := newWalk(p, len(targets))
 		for _, target := range targets {
@@ -70,7 +70,17 @@ func (p *Policy) ExpandedWhere(ctx context.Context, request *invocation.Request,
 	if err != nil {
 		return Reach{}, err
 	}
-	return p.expanded(ctx, permit, request, keep)
+	return p.expanded(ctx, permit, request, keep, "")
+}
+
+// ExpandedWatchOf is [Policy.ExpandedWatch] over the connections of one plugin alone, and the host's own source not at all: the bounds of one read are spent on them, so that nothing of another plugin's
+// connections, not even how many there are, shows in what is read.
+func (p *Policy) ExpandedWatchOf(ctx context.Context, request *invocation.Request, plugin string) (Reach, error) {
+	permit, err := p.ruleOf(request.Principal())
+	if err != nil {
+		return Reach{}, err
+	}
+	return p.expanded(ctx, permit, request, nil, plugin)
 }
 
 // ruleOf is the rule of a caller's kind, with what the host records of itself narrowed to the callers that read it: the host's own loops, and a window that the realm saw the host
@@ -93,9 +103,9 @@ func (p *Policy) readsHost(caller invocation.Principal) bool {
 
 // expanded leaves connections the rule refuses out entirely. An admitted watch also lists what its boundary skipped. A caller whose kind reads what the host records of itself
 // reads that last, when the host has a source of it: the boundary admits connections of plugins, and the host's own source is no connection, so the rule of the kind alone decides it.
-func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.Request, keep func(Location) bool) (Reach, error) {
+func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.Request, keep func(Location) bool, only string) (Reach, error) {
 	keys := p.sources.Connected()
-	own := permit.host && p.host != nil
+	own := permit.host && p.host != nil && only == ""
 	expected := len(keys)
 	if own {
 		expected++
@@ -103,7 +113,7 @@ func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.
 	w := newWalk(p, expected)
 	w.keep = keep
 	for _, key := range keys {
-		if !permit.permits(key) {
+		if !permit.permits(key) || only != "" && key.Plugin != only {
 			continue
 		}
 		if request != nil && !request.PermitsConnection(ctx, key.Plugin, key.Connection) {

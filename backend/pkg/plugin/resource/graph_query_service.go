@@ -338,10 +338,14 @@ func (s *GraphQueryService) Statement(ctx context.Context, request graphquery.St
 
 // Catalog lists the resource types, relationships and label keys that what the caller may read holds, with counts. See [graphquery.Hub.Catalog].
 func (s *GraphQueryService) Catalog(ctx context.Context, request graphquery.CatalogRequest) (graphquery.CatalogResult, error) {
+	return s.catalog(ctx, request)
+}
+
+func (s *GraphQueryService) catalog(ctx context.Context, request graphquery.CatalogRequest, opts ...graphquery.Option) (graphquery.CatalogResult, error) {
 	var result graphquery.CatalogResult
 	err := s.read(ctx, graphquery.OperationCatalog, request.Target, graphquery.TargetOptional, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		result, err = s.hub.Catalog(ctx, principal, request)
+		result, err = s.hub.Catalog(ctx, principal, request, opts...)
 		return err
 	})
 	return result, err
