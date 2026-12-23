@@ -15,19 +15,15 @@ import (
 
 var updateManifestGolden = flag.Bool("update-manifest-golden", false, "rewrite testdata/extension_manifest_readers.golden.json") //nolint:gochecknoglobals // a test flag
 
-// What the host's three readers of a manifest answer for every manifest of the shared corpus that has its shape: the reads an owner declares, the refusal of a host binding, and what a command's question can be asked from.
+// What the host's two readers of a manifest answer for every manifest of the shared corpus that has its shape: the refusal of a host binding, and what a command's question can be asked from.
 type readerAnswers struct {
-	Reads       map[string]declaredRead `json:"reads"`
-	HostBinding string                  `json:"hostBinding"`
+	HostBinding string `json:"hostBinding"`
 	// Questions is nil when no command can be asked from the manifest, and else holds the question of each offer that has one.
 	Questions map[string]string `json:"questions"`
 }
 
 func answersOf(manifest []byte) readerAnswers {
-	answers := readerAnswers{Reads: nil, HostBinding: "", Questions: nil}
-	if reads, err := declaredReads(manifest); err == nil {
-		answers.Reads = reads
-	}
+	answers := readerAnswers{HostBinding: "", Questions: nil}
 	if err := extplace.CheckHostBindings(manifest); err != nil {
 		answers.HostBinding = err.Error()
 	}

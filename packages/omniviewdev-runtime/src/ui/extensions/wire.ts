@@ -1,7 +1,7 @@
 import { MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
 import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
 import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type PlacementOf, type PublishedProtocol } from './placements.js';
-import type { MenuActionItemV1 } from './v1.js';
+import type { MenuActionItemV1 } from './v2.js';
 
 // Native read/launch brokers consume the shared owner's opaque handle. No issuer is available here.
 export { extensionRootProof, subscribeExtensionRoot } from '../../resource/v2/extensionRoot.js';
@@ -15,14 +15,14 @@ export { SETTINGS_EDITOR_V2_POINT_ID, SETTINGS_PAGE_V1_POINT_ID } from './settin
 export { HOST_GENERATION, HOST_OWNER, HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol } from './placements.js';
 export type { ActionKind, HostPoint, Placement, PlacementKind, PlacementOf, PublishedProtocol } from './placements.js';
 
-type Row = Readonly<Record<string, 'string' | 'number'>>;
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
-type Read = { readonly id: string; readonly row: Row };
 type Section = { readonly kind: 'section'; readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: { readonly label: 'string'; readonly value: 'string' } };
 type Menu = { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] };
-type View = { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[]; readonly read?: Read };
+type View = { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[] };
+/** What of its own resources a view or a section offer reads through the links of the page's resource. */
+type Linked = { readonly kinds: readonly string[]; readonly relationships?: readonly string[]; readonly includeWeak?: true };
 /** An item is the host's alone: its protocol is published, so it carries none of the members that define one. */
-type Item = { readonly kind: 'item'; readonly fields?: never; readonly optional?: never; readonly schema?: never; readonly read?: never };
+type Item = { readonly kind: 'item'; readonly fields?: never; readonly optional?: never; readonly schema?: never };
 type Named = { readonly id: string; readonly label: string; readonly protocol: string };
 type Definition = Named & (Section | Menu | View | Item);
 type Locator = { readonly package: string; readonly version: string; readonly export: string };
@@ -37,21 +37,24 @@ type Action = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly 
   | { readonly kind: 'command'; readonly confirm?: Confirm }
   | MenuActionItemV1;
 type Offer = Named & { readonly requests: readonly string[] } & (
-  | Section
+  | (Section & { readonly linked?: Linked })
   | (Menu & { readonly action: Action })
-  | (View & { readonly requestRead?: true })
+  | (View & { readonly linked?: Linked })
   | (Item & { readonly action?: Action; readonly order?: number })
 );
 /** A point the host declares: the catalogue is its contract, so it has no locator. */
 type HostPoint = Named & Item & { readonly placement: PlacementOf<'item'>; readonly contract?: undefined };
-type Comparison = { readonly field: string; readonly equals: string | number } | { readonly field: string; readonly includes: string };
+type Comparison =
+  | { readonly field: string; readonly equals: string | number; readonly linked?: never }
+  | { readonly field: string; readonly includes: string; readonly linked?: never }
+  | { readonly linked: string; readonly field?: never };
 type Binding = {
   readonly offer: string;
   readonly target: string;
   readonly when?: readonly Comparison[];
 };
 type Manifest = {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly id: string;
   readonly points: readonly Point[];
   readonly offers: readonly Offer[];
@@ -192,10 +195,9 @@ function locator(value: unknown, at: string): asserts value is Locator {
   }
 }
 
-const ROW_TAGS = ['string', 'number'] as const;
 const FACT_TAGS = ['string', 'number', 'list'] as const;
 
-/** A read row holds scalars; a point's facts may also be lists of strings. Neither a read row nor a section's `schema` can be a list. */
+/** A point's facts may be lists of strings. A section's `schema` cannot be a list. */
 function fieldMap<Tag extends string>(value: unknown, at: string, min: number, tags: readonly Tag[]): asserts value is Readonly<Record<string, Tag>> {
   record(value, at);
   let count = 0;
@@ -229,7 +231,7 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
   const published = pointOwner === undefined ? publishedProtocol(v.protocol) : undefined;
   if (published !== undefined) {
     if (v.kind !== published.kind) fail(`kind of ${named}`, `${published.kind}, the kind of ${published.id}`);
-    for (const key of ['fields', 'schema', 'optional', 'read']) {
+    for (const key of ['fields', 'schema', 'optional']) {
       if (v[key] !== undefined) fail(`${key} of ${named}`, `this member to be omitted: the host publishes the definition of ${published.id}`);
     }
 
@@ -245,18 +247,10 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
   fieldMap(v.fields, `${at}.fields`, 0, FACT_TAGS);
   if (v.optional !== undefined) keyList(v.optional, `${at}.optional`, v.fields, 1);
   if (v.kind === 'section') {
-    omitted(v, at, ['read']);
     record(v.schema, `${at}.schema`, MEMBERS.schema);
     if (v.schema.label !== 'string' || v.schema.value !== 'string') fail(`${at}.schema`, 'exactly {label:"string", value:"string"}');
   } else {
     omitted(v, at, ['schema']);
-    if (v.read !== undefined) {
-      if (v.kind !== 'view') fail(`${at}.read`, 'this member only on a private view');
-      record(v.read, `${at}.read`, MEMBERS.read);
-      scopedId(v.read.id, `${at}.read.id`, true);
-      if (ownerOf(v.read.id) !== owner) fail(`${at}.read.id`, 'a read in the private protocol owner namespace');
-      fieldMap(v.read.row, `${at}.read.row`, 1, ROW_TAGS);
-    }
   }
 }
 
@@ -264,9 +258,8 @@ function point(value: unknown, at: string, owner: string): asserts value is Poin
   record(value, at, MEMBERS.point);
   definition(value, at, owner);
   locator(value.contract, `${at}.contract`);
-  // What a point of this kind can be placed at is the catalogue's to say, and so is whether the protocol of a point there may declare a read.
+  // What a point of this kind can be placed at is the catalogue's to say.
   if (!isPlacementOf(value.kind, value.placement)) fail(`${at}.placement`, `${PLACEMENTS_BY_KIND[value.kind].join(' or ')} for a ${value.kind}`);
-  if (value.read !== undefined && !PLACEMENTS[value.placement].read) fail(`${at}.placement`, `a read-free view protocol for a ${value.placement}`);
 }
 
 /** A command's confirmation is the host's question, in the manifest's words: a message names the offer and the member an author wrote. */
@@ -317,13 +310,33 @@ function order(value: Obj, offerId: string): void {
   }
 }
 
+/** What an offer reads through links: the types it names, the relationships it keeps them to, and whether it asks for the links of weak keys. */
+function linked(value: unknown, at: string): asserts value is Linked {
+  record(value, at, MEMBERS.linked);
+  names(value.kinds, `${at}.kinds`, BOUNDS.linked.kinds, BOUNDS.linked.kindsItem);
+  if (value.relationships !== undefined) names(value.relationships, `${at}.relationships`, BOUNDS.linked.relationships, BOUNDS.linked.relationshipsItem);
+  if (value.includeWeak !== undefined && value.includeWeak !== true) fail(`${at}.includeWeak`, 'true, or to be omitted');
+}
+
+function names(value: unknown, at: string, most: number, longest: number): void {
+  list(value, at, 1, most);
+  const seen = new Set<unknown>();
+  for (const name of value) {
+    if (typeof name !== 'string' || name.trim() === '' || name.length > longest || seen.has(name)) {
+      fail(at, `distinct nonblank names of at most ${longest} UTF-16 units`);
+    }
+    seen.add(name);
+  }
+}
+
 function offer(value: unknown, at: string): asserts value is Offer {
   record(value, at, MEMBERS.offer);
   definition(value, at);
   // An offer of a protocol the host publishes asks only for facts of the point it is published for.
   keyList(value.requests, value.kind === 'item' ? `requests of offer "${value.id}"` : `${at}.requests`, factsOf(value), 0);
-  if (value.requestRead !== undefined && (value.kind !== 'view' || !value.read || value.requestRead !== true)) {
-    fail(`${at}.requestRead`, 'only true on a view declaring a read');
+  if (value.linked !== undefined) {
+    if (value.kind !== 'view' && value.kind !== 'section') fail(`linked of offer "${value.id}"`, 'this member to be omitted: only a view or a section offer reads links');
+    linked(value.linked, `${at}.linked`);
   }
   if (value.kind === 'item') order(value, value.id);
   else if (value.order !== undefined) fail(`order of offer "${value.id}"`, 'this member to be omitted: only an offer at a point the host declares has an order');
@@ -343,30 +356,24 @@ function sameFields(a: Fields, b: Fields): boolean {
 }
 
 type Signature = {
-  kind: Definition['kind']; fields: Fields; optional: ReadonlySet<string> | undefined; readId: string | undefined;
+  kind: Definition['kind']; fields: Fields; optional: ReadonlySet<string> | undefined;
 };
 
-// Schema on a section is fixed. Read IDs and protocol IDs have separate meanings; each must have one definition per major.
-function remember(v: Definition, at: string, protocols: Map<string, Signature>, reads: Map<string, Row>): void {
+// Schema on a section is fixed. A protocol ID must have one definition per major.
+function remember(v: Definition, at: string, protocols: Map<string, Signature>): void {
   const fields = v.fields;
   if (fields === undefined) return; // Published definitions cannot be supplied by a plugin.
-  const read = v.kind === 'view' ? v.read : undefined;
-  if (read) {
-    const row = reads.get(read.id);
-    if (!row) reads.set(read.id, read.row);
-    else if (!sameFields(row, read.row)) fail(`${at}.read.row`, 'one row definition per versioned read ID');
-  }
   const { optional } = v;
   const previous = protocols.get(v.protocol);
   if (!previous) {
-    protocols.set(v.protocol, { kind: v.kind, fields, optional: optional && new Set(optional), readId: read?.id });
-  } else if (previous.kind !== v.kind || previous.readId !== read?.id || !sameFields(previous.fields, fields) ||
+    protocols.set(v.protocol, { kind: v.kind, fields, optional: optional && new Set(optional) });
+  } else if (previous.kind !== v.kind || !sameFields(previous.fields, fields) ||
       previous.optional?.size !== optional?.length || optional?.some(key => !previous.optional?.has(key))) {
     fail(`${at}.protocol`, 'one complete definition per versioned protocol ID');
   }
 }
 
-/** `when` is 1–4 AND-ed tests of requested fields, each with the operator its field's type has: `equals` for a string or number, `includes` for a list. Any kind of offer, at any placement. A message names the offer and the field an author wrote. */
+/** `when` is 1–4 AND-ed tests: of a requested field, with the operator its field's type has (`equals` for a string or number, `includes` for a list), or of a link to a type of the contributor's own (`linked`). Any kind of offer, at any placement. A message names the offer and the field an author wrote. */
 function comparisons(value: unknown, from: Offer): void {
   list(value, `conditions of offer "${from.id}"`, 1, BOUNDS.binding.when);
   const fields = factsOf(from);
@@ -374,6 +381,15 @@ function comparisons(value: unknown, from: Offer): void {
   for (const [i, comparison] of value.entries()) {
     const test = `condition ${i + 1} of offer "${from.id}"`;
     record(comparison, test, MEMBERS.comparison);
+    if (comparison.linked !== undefined) {
+      record(comparison, test, ['linked']);
+      const kind = comparison.linked;
+      if (typeof kind !== 'string' || kind.trim() === '' || kind.length > BOUNDS.comparison.linked || seen.has(`linked:${kind}`)) {
+        fail(test, `a distinct type of the contributor's plugin, at most ${BOUNDS.comparison.linked} UTF-16 units`);
+      }
+      seen.add(`linked:${kind}`);
+      continue;
+    }
     const key = comparison.field;
     if (!isSegment(key) || !from.requests.includes(key) || seen.has(key)) fail(test, 'a distinct field that the offer requests');
     const named = `condition on "${key}" of offer "${from.id}"`;
@@ -425,6 +441,9 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   // remember() already proved equal definitions when protocol IDs match inside this source.
   if (to && to.protocol !== offer.protocol) fail(`${at}.target`, 'the exact point protocol for this offer');
   if (value.when !== undefined) comparisons(value.when, offer);
+  if ((offer.kind === 'view' || offer.kind === 'section') && offer.linked && to && !PLACEMENTS[to.placement].linked) {
+    fail(`target of the binding of offer "${offer.id}"`, `a point whose placement reads links, which a ${to.placement} does not`);
+  }
   const placed = hostPointOf(target);
   if (placed !== undefined && offer.kind === 'item' && offer.action !== undefined && !placementTakes(placed.placement, offer.action.kind)) {
     fail(`action of offer "${offer.id}"`, `a kind that ${placed.placement} takes (${PLACEMENTS[placed.placement].actions.join(', ')})`);
@@ -437,14 +456,13 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
 
 function manifest(value: unknown, installedId: string): asserts value is Manifest {
   record(value, 'root', MEMBERS.manifest);
-  if (value.schemaVersion !== 1) fail('schemaVersion', '1');
+  if (value.schemaVersion !== 2) fail('schemaVersion', '2');
   if (!isExtensionOwnerId(installedId) || value.id !== installedId) fail('id', 'the non-reserved installed source ID');
   list(value.points, 'points', 0, BOUNDS.manifest.points);
   list(value.offers, 'offers', 0, BOUNDS.manifest.offers);
   list(value.bindings, 'bindings', 0, BOUNDS.manifest.bindings);
 
   const protocols = new Map<string, Signature>();
-  const reads = new Map<string, Row>();
   const points = new Map<string, Point>();
   const locators = new Set<string>();
   for (const [i, p] of value.points.entries()) {
@@ -456,7 +474,7 @@ function manifest(value: unknown, installedId: string): asserts value is Manifes
     const locator = `${p.contract.package}@${p.contract.version}#${p.contract.export}`;
     if (locators.has(locator)) fail(`${at}.contract`, 'one point per named package export');
     locators.add(locator);
-    remember(p, at, protocols, reads);
+    remember(p, at, protocols);
   }
   const offers = new Map<string, From>();
   for (const [i, o] of value.offers.entries()) {
@@ -464,7 +482,7 @@ function manifest(value: unknown, installedId: string): asserts value is Manifes
     offer(o, at);
     if (offers.has(o.id)) fail(`${at}.id`, 'a unique local offer ID');
     offers.set(o.id, { offer: o, at, targets: new Set() });
-    remember(o, at, protocols, reads);
+    remember(o, at, protocols);
   }
   // The names that offers export are one set: the command of an item has a name of its own, and no other offer may have it.
   for (const { offer } of offers.values()) {

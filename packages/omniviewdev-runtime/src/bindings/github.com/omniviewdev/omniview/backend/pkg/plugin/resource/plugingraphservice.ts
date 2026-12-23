@@ -115,7 +115,7 @@ export function Info(caller: $models.PluginGraphCaller, request: graphquery$0.In
 }
 
 /**
- * Linked is [GraphQueryService.Linked] of resources of one connection of the plugin.
+ * Linked is [GraphQueryService.Linked] of resources of one connection of the plugin, or, for a caller that names the [PluginGraphCaller.Subject] it contributes to, of that one resource.
  */
 export function Linked(caller: $models.PluginGraphCaller, request: graphquery$0.LinkedRequest): $CancellablePromise<graphquery$0.Linked> {
     return $Call.ByID(3152174622, caller, request).then(($result: any) => {

@@ -1,4 +1,4 @@
-// Package manifestcases reads the cases of extensions.v1.json that the Go and TypeScript decoders are both held to
+// Package manifestcases reads the cases of extensions.v2.json that the Go and TypeScript decoders are both held to
 // (packages/omniviewdev-runtime/src/ui/extensions/manifest.cases.json). Only tests import it.
 package manifestcases
 

@@ -45,7 +45,7 @@ export type {
   RowDetail,
 } from './definition.js';
 export type { ShellAccent, ShellApproximateCount, ShellCount, ShellRowStatus, ShellScopeFace, ShellTreeNode } from './shell.js';
-export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 
 // The first contribution contract, version 1: what a plugin's new-UI bundle hands the host, and nothing else. This entry defines only types;
 // the host admits the bundle's contribution at run time.

@@ -28,9 +28,14 @@ export function commandExportOf(offer: ExtensionOffer): string | undefined;
 type Comparison = {
     readonly field: string;
     readonly equals: string | number;
+    readonly linked?: never;
 } | {
     readonly field: string;
     readonly includes: string;
+    readonly linked?: never;
+} | {
+    readonly linked: string;
+    readonly field?: never;
 };
 
 // @public
@@ -62,7 +67,7 @@ export type ExtensionHostPoint = Named & Item & {
 
 // @public (undocumented)
 export type ExtensionManifest = {
-    readonly schemaVersion: 1;
+    readonly schemaVersion: 2;
     readonly id: string;
     readonly points: readonly ExtensionPoint[];
     readonly offers: readonly ExtensionOffer[];
@@ -76,10 +81,12 @@ export type ExtensionManifest = {
 // @public (undocumented)
 export type ExtensionOffer = Named & {
     readonly requests: readonly string[];
-} & (Section | (Menu & {
+} & ((Section & {
+    readonly linked?: Linked;
+}) | (Menu & {
     readonly action: Action;
 }) | (View & {
-    readonly requestRead?: true;
+    readonly linked?: Linked;
 }) | (Item & {
     readonly action?: Action;
     readonly order?: number;
@@ -130,7 +137,7 @@ class ExtensionRootV1 {
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 // @public
-export const HOST_GENERATION = "1c4204412c6a7bf5";
+export const HOST_GENERATION = "236648ae1145c1fd";
 
 // @public
 export const HOST_OWNER = "host";
@@ -199,7 +206,13 @@ type Item = {
     readonly fields?: never;
     readonly optional?: never;
     readonly schema?: never;
-    readonly read?: never;
+};
+
+// @public
+type Linked = {
+    readonly kinds: readonly string[];
+    readonly relationships?: readonly string[];
+    readonly includeWeak?: true;
 };
 
 // @public (undocumented)
@@ -262,7 +275,7 @@ export const PLACEMENTS: Readonly<{
         readonly placement: "overview-section";
         readonly kind: "section";
         readonly actions: readonly [];
-        readonly read: false;
+        readonly linked: true;
         readonly scoped: true;
         readonly caps: Readonly<{
             readonly surface: 4;
@@ -277,7 +290,7 @@ export const PLACEMENTS: Readonly<{
         readonly placement: "context-menu";
         readonly kind: "menu";
         readonly actions: readonly ["info", "openView", "command", "action"];
-        readonly read: false;
+        readonly linked: false;
         readonly scoped: true;
         readonly caps: Readonly<{
             readonly surface: 12;
@@ -292,7 +305,7 @@ export const PLACEMENTS: Readonly<{
         readonly placement: "detail-tab";
         readonly kind: "view";
         readonly actions: readonly [];
-        readonly read: true;
+        readonly linked: true;
         readonly scoped: true;
         readonly caps: Readonly<{
             readonly surface: 4;
@@ -307,7 +320,7 @@ export const PLACEMENTS: Readonly<{
         readonly placement: "sidebar";
         readonly kind: "view";
         readonly actions: readonly [];
-        readonly read: false;
+        readonly linked: false;
         readonly scoped: false;
         readonly caps: Readonly<{
             readonly surface: 16;
@@ -359,7 +372,7 @@ export const PLACEMENTS: Readonly<{
             }>;
         }>;
         readonly actions: readonly ["info", "openView", "command"];
-        readonly read: false;
+        readonly linked: false;
         readonly scoped: false;
         readonly caps: Readonly<{
             readonly surface: 8;
@@ -407,7 +420,7 @@ export const PLACEMENTS: Readonly<{
             }>;
         }>;
         readonly actions: readonly ["info", "openView", "command"];
-        readonly read: false;
+        readonly linked: false;
         readonly scoped: false;
         readonly caps: Readonly<{
             readonly surface: 4;
@@ -422,7 +435,7 @@ export const PLACEMENTS: Readonly<{
         readonly placement: "settings-editor";
         readonly kind: "view";
         readonly actions: readonly [];
-        readonly read: false;
+        readonly linked: false;
         readonly scoped: false;
         readonly caps: Readonly<{
             readonly surface: 2;
@@ -437,7 +450,7 @@ export const PLACEMENTS: Readonly<{
         readonly placement: "settings-page";
         readonly kind: "view";
         readonly actions: readonly [];
-        readonly read: false;
+        readonly linked: false;
         readonly scoped: false;
         readonly caps: Readonly<{
             readonly surface: 2;
@@ -496,12 +509,6 @@ export type PublishedProtocol = (typeof PUBLISHED_PROTOCOLS)[keyof typeof PUBLIS
 export function publishedProtocol(id: string): PublishedProtocol | undefined;
 
 // @public (undocumented)
-type Read = {
-    readonly id: string;
-    readonly row: Row;
-};
-
-// @public (undocumented)
 interface ResourceAddress {
     // (undocumented)
     authority: string;
@@ -524,9 +531,6 @@ type RootReference = {
     };
     readonly incarnation: string;
 };
-
-// @public (undocumented)
-type Row = Readonly<Record<string, 'string' | 'number'>>;
 
 // @public (undocumented)
 interface ScopeEntry {
@@ -561,18 +565,16 @@ type View = {
     readonly kind: 'view';
     readonly fields: Fields;
     readonly optional?: readonly string[];
-    readonly read?: Read;
 };
 
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:13:5 - (ae-forgotten-export) The symbol "Row" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:26:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:33:5 - (ae-forgotten-export) The symbol "Read" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:54:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:82:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:104:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:21:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:53:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:81:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:83:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:110:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

@@ -53,7 +53,7 @@ const kitReport = 'packages/kit/api/kit.api.md';
 const entries: Readonly<Record<string, string>> = {
   '@omniviewdev/kit': kitReport,
   '@omniviewdev/runtime/ui/v2': runtimeReport('ui-v2'),
-  '@omniviewdev/runtime/ui/extensions/v1': runtimeReport('ui-extensions-v1'),
+  '@omniviewdev/runtime/ui/extensions/v2': runtimeReport('ui-extensions-v2'),
 };
 
 const report = (file: string, branches = false) => (from: Repository): SurfaceItems => {
@@ -136,8 +136,8 @@ export const surfaces: readonly Surface[] = [
     ],
   },
   {
-    id: 'host/ui-extensions@1', native: '@omniviewdev/runtime/ui/extensions/v1', kind: ['ts', 'protocol'], direction: 'provided',
-    items: report(runtimeReport('ui-extensions-v1')),
+    id: 'host/ui-extensions@2', native: '@omniviewdev/runtime/ui/extensions/v2', kind: ['ts', 'protocol'], direction: 'provided',
+    items: report(runtimeReport('ui-extensions-v2')),
   },
   {
     id: 'host/kit@0', ...servedAs('host/kit@0', 'ts'), direction: 'provided',
@@ -148,8 +148,8 @@ export const surfaces: readonly Surface[] = [
   reactSurface('react-jsx-dev-runtime', 'react-jsx-dev-runtime'),
   reactSurface('react-compiler-runtime', 'react-compiler-runtime'),
   {
-    id: 'host/extension-manifest@1', native: 'extensions.v1.json', kind: ['schema'], direction: 'produced',
-    items: (from) => schemaItems(source(from, 'packages/omniviewdev-runtime/src/ui/extensions/extensions.v1.schema.json')),
+    id: 'host/extension-manifest@2', native: 'extensions.v2.json', kind: ['schema'], direction: 'produced',
+    items: (from) => schemaItems(source(from, 'packages/omniviewdev-runtime/src/ui/extensions/extensions.v2.schema.json')),
   },
   {
     id: 'host/css-tokens@1', native: '--ov-* custom properties', kind: ['css'], direction: 'provided',

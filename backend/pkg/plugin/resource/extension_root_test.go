@@ -172,7 +172,7 @@ func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 	require.Error(t, guard(ctx))
 	answer = func(r resourcev2.GetRequest) (resourcev2.Record, error) {
 		row := rootTestGet(r)
-		row.Body.Map["large"] = resourcev2.Value{Kind: "string", String: strings.Repeat("x", maxEvidenceReplyBytes+1)}
+		row.Body.Map["large"] = resourcev2.Value{Kind: "string", String: strings.Repeat("x", maxRootReplyBytes+1)}
 		return row, nil
 	}
 	refuse(proof)

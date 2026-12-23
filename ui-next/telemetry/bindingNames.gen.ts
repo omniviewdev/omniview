@@ -108,7 +108,6 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   997878592: '_resource_graphqueryservice.RefreshLinks',
   1009257131: '_desktop_service.SetPreference',
   1012446047: '_activity_frontendservice.FinishTask',
-  1017549667: '_resource_extensionreadservice.ReadRelatedV1',
   1020548995: 'PluginManager.InstallPluginFromPath',
   1024282280: '_resource_servicewrapper.Catalog',
   1028769427: '_actions_service.Access',

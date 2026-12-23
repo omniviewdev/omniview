@@ -1,9 +1,9 @@
 // Type-check only. These local values exercise the SDK's declarations, not the packager's package-provenance checks.
 import {
-  defineItemOffer, defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineRead, defineViewOffer, hostPoints,
+  defineItemOffer, defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineViewOffer, hostPoints,
   menuOutlet, outlet, tabOutlet,
-  type CommandContextV1, type CommandResultV1, type ItemCommandV1, type ItemV1, type ItemWatchV1, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type TopItemV1, type ViewProps,
-} from '../../src/ui/extensions/v1.js';
+  type CommandContextV1, type CommandResultV1, type ItemCommandV1, type ItemV1, type ItemWatchV1, type LinkedRowV2, type LinkedV2, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type TopItemV1, type ViewProps,
+} from '../../src/ui/extensions/v2.js';
 import type { PLACEMENTS, PlacementOf } from '../../src/ui/extensions/placements.js';
 
 const facts = { fields: { kind: 'string', count: 'number' }, optional: ['count'] } as const;
@@ -16,8 +16,7 @@ const tabs = definePoint('owner', 'tabs', defineProtocol('owner/tabs@1', { kind:
 const sidebar = definePoint('owner', 'tools', defineProtocol('owner/tools@1', { kind: 'view', fields: {} }), {
   placement: 'sidebar', label: 'Tools',
 });
-const read = defineRead('owner/neighbors@1', { row: { name: 'string', weight: 'number' } });
-const neighbors = definePoint('owner', 'neighbors', defineProtocol('owner/neighbors@1', { kind: 'view', fields: {}, read }), {
+const neighbors = definePoint('owner', 'neighbors', defineProtocol('owner/neighbors@1', { kind: 'view', fields: {} }), {
   placement: 'detail-tab', label: 'Neighbors',
 });
 const section = definePoint('owner', 'usage', defineProtocol('owner/usage@1', { kind: 'section', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } }), {
@@ -25,7 +24,7 @@ const section = definePoint('owner', 'usage', defineProtocol('owner/usage@1', { 
 });
 const privateFact = defineProtocol('owner/fact@1', { kind: 'section', fields: { name: 'string' }, schema: { label: 'string', value: 'string' } });
 const privateSection = definePoint('owner', 'fact', privateFact, { placement: 'overview-section', label: 'Fact' });
-// Facts that are lists of strings, on every kind of point: a tab, a menu, a section and a sidebar, which may publish facts but never a read.
+// Facts that are lists of strings, on every kind of point: a tab, a menu, a section and a sidebar.
 const labelled = definePoint('owner', 'labelled', defineProtocol('owner/labelled@1', { kind: 'view', fields: { kind: 'string', tags: 'list' }, optional: ['tags'] }), {
   placement: 'detail-tab', label: 'Labelled',
 });
@@ -48,8 +47,13 @@ const tool = defineViewOffer(sidebar.protocol, { label: 'Open tool', requests: [
 const inspected = defineViewOffer(tabs.protocol, {
   label: 'Inspect', requests: ['count'], targets: [{ point: tabs, when: [{ field: 'count', equals: 0 }] }],
 });
-const related = defineViewOffer(neighbors.protocol, { label: 'Related', requests: [], targets: [neighbors], requestRead: true });
-const withoutRead = defineViewOffer(neighbors.protocol, { label: 'Static', requests: [], targets: [neighbors] });
+// A tab and an overview section may read what of the contributor's own resources the page's resource is linked to, and may be gated on it.
+const related = defineViewOffer(neighbors.protocol, {
+  label: 'Related', requests: [], targets: [{ point: neighbors, when: [{ linked: 'groups' }] }],
+  linked: { kinds: ['groups', 'certificates'], relationships: ['uses'], includeWeak: true },
+});
+const unlinked = defineViewOffer(neighbors.protocol, { label: 'Static', requests: [], targets: [neighbors] });
+const relatedCard = defineOffer(section.protocol, { label: 'Related usage', requests: ['used'], targets: [section], linked: { kinds: ['groups'] } });
 const menuOpts = {
   label: 'Action', requests: ['kind', 'count'], targets: [{ point: menu, when: [{ field: 'kind', equals: '' }, { field: 'count', equals: 1 }] }],
 } as const;
@@ -76,7 +80,7 @@ const purgeItem = defineItemOffer(hostPoints.topBar, { label: 'Purge', requests:
 const toolsItem = defineItemOffer(hostPoints.topBar, { label: 'Tools', requests: ['plugin'], action: { kind: 'openView', point: sidebar, offer: 'open-tool' } });
 const plugin = definePlugin({
   id: 'peer', offers: {
-    'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem, 'sweep-item': sweepItem, 'purge-item': purgeItem, 'tools-item': toolsItem,
+    'open-tool': tool, inspected, related, unlinked, relatedCard, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem, 'sweep-item': sweepItem, 'purge-item': purgeItem, 'tools-item': toolsItem,
   },
 });
 // A test of a list is `includes`, one of a string or number is `equals`; each kind of offer and each placement can carry one.
@@ -114,9 +118,11 @@ export type ContractChecks = [
   Assert<Same<ViewProps<Peer['info']>, never>>,
   Assert<Same<keyof ViewProps<Peer['open-tool']>, 'input'>>,
   Assert<Same<keyof ViewProps<Peer['open-tool']>['input'], never>>,
-  Assert<Same<keyof ViewProps<Peer['withoutRead']>, 'input'>>,
-  Assert<Same<keyof ViewProps<Peer['related']>, 'input' | 'related'>>,
-  Assert<Same<Extract<ViewProps<Peer['related']>['related'], { state: 'ready' }>['rows'][number], { readonly name: string; readonly weight: number }>>,
+  Assert<Same<keyof ViewProps<Peer['unlinked']>, 'input'>>,
+  Assert<Same<keyof ViewProps<Peer['related']>, 'input' | 'linked'>>,
+  Assert<Same<ViewProps<Peer['related']>['linked'], LinkedV2>>,
+  Assert<Same<Extract<LinkedV2, { state: 'ready' }>['rows'][number], LinkedRowV2>>,
+  Assert<Same<OfferInput<Peer['relatedCard']>, { readonly used?: number }>>,
   Assert<Same<Shape<PointContext<typeof labelled>>, { readonly kind: string; readonly tags?: readonly string[] }>>,
   Assert<Same<Shape<SidebarFacts<typeof capable>>, { readonly capabilities: readonly string[] }>>,
   Assert<Same<Shape<PointContext<typeof measuredSection>>, { readonly name: string; readonly node?: string; readonly restarts?: number }>>,
@@ -139,12 +145,9 @@ export type ContractChecks = [
   Assert<Same<OfferInput<Peer['tools-item']>, { readonly plugin?: string }>>,
 ];
 
-// Whether the protocol of a point may declare a read is the catalogue's to say, placement by placement (`read`): the builder takes a point whose protocol declares one at exactly the view placements that have it, whichever they are.
-type ReadPointAt<At extends PlacementOf<'view'>> = Parameters<typeof definePoint<'owner', 'where', typeof neighbors.protocol, { readonly placement: At; readonly label: 'Where' }>>[3];
-export type ReadChecks = [
-  Assert<Same<{ [At in PlacementOf<'view'>]: [ReadPointAt<At>] extends [never] ? false : true }, { [At in PlacementOf<'view'>]: (typeof PLACEMENTS)[At]['read'] }>>,
-];
-
+export const linkedFeature = (input: OfferInput<Peer['relatedCard']>, linked: LinkedV2): OfferResult<Peer['relatedCard']> => ({
+  label: 'Linked', value: linked.state === 'ready' ? String(linked.rows.length + (input.used ?? 0)) : linked.state,
+});
 export const factFeature = (input: OfferInput<Peer['usage']>): OfferResult<Peer['usage']> => ({ label: 'Used', value: String(input.used ?? 'Unavailable') });
 export const infoFeature = (input: OfferInput<Peer['info']>): OfferResult<Peer['info']> => ({ text: input.kind ?? 'Unknown' });
 export const nodeFeature = (input: OfferInput<typeof measuring.offers.node>): OfferResult<typeof measuring.offers.node> => ({ label: 'Node', value: input.node ?? 'Not scheduled' });
@@ -175,8 +178,8 @@ export const watchAsCommand: ItemCommandV1<Peer['sweep-item']> = async (_input, 
   emit({ text: 'Swept' });
   return { ok: true };
 };
-export function presentation({ related: answer }: ViewProps<Peer['related']>) {
-  if (answer.state === 'ready') return answer.rows.map((row) => row.name);
+export function presentation({ linked: answer }: ViewProps<Peer['related']>) {
+  if (answer.state === 'ready') return answer.rows.map((row) => `${row.displayName} ${row.handle}`);
   // @ts-expect-error Data is absent while unavailable, loading or failed.
   return answer.rows;
 }
@@ -259,15 +262,8 @@ defineProtocol('owner/extra@1', extraDefinition);
 const openMap: Readonly<Record<string, 'string'>> = { name: 'string' };
 // @ts-expect-error Index signatures erase the contract's keys.
 defineProtocol('owner/wide@1', { kind: 'view', fields: openMap });
-// @ts-expect-error A fixed read must have at least one row key.
-defineRead('owner/empty@1', { row: {} });
-// @ts-expect-error Row schemas are scalar tag maps, not examples.
-defineRead('owner/wrong-row@1', { row: { x: 123 } });
-const extraRead = { row: { x: 'string' }, query: 'all' } as const;
-// @ts-expect-error Reads have no query member.
-defineRead('owner/query@1', extraRead);
-// @ts-expect-error A menu may not declare a read.
-defineProtocol('owner/menu-read@1', { kind: 'menu', fields: {}, read });
+// @ts-expect-error A view protocol declares no read of its own: what an offer reads is what the page's resource is linked to.
+defineProtocol('owner/read@1', { kind: 'view', fields: {}, read: { id: 'owner/read@1', row: { name: 'string' } } });
 const extraSchema = { label: 'string', value: 'string', hint: 'string' } as const;
 // @ts-expect-error Section results have exactly two string tags.
 defineProtocol('owner/schema@1', { kind: 'section', fields: {}, schema: extraSchema });
@@ -282,10 +278,6 @@ defineProtocol('owner/section-repeated@1', { kind: 'section', fields: { name: 's
 // @ts-expect-error Menus have one placement.
 definePoint('owner', 'wrong-place', menu.protocol, { placement: 'detail-tab', label: 'Tabs' });
 definePoint('owner', 'fact-sidebar', tabs.protocol, { placement: 'sidebar', label: 'Tools' });
-// @ts-expect-error A read row holds scalars; a list is a fact only.
-defineRead('owner/list-row@1', { row: { tags: 'list' } });
-// @ts-expect-error Sidebar views cannot have related reads.
-definePoint('owner', 'read-sidebar', neighbors.protocol, { placement: 'sidebar', label: 'Tools' });
 const extraPointOpts = { placement: 'detail-tab', label: 'Tabs', hint: 'overview' } as const;
 // @ts-expect-error Point options are closed, even via a variable.
 definePoint('owner', 'extra-tab', tabs.protocol, extraPointOpts);
@@ -299,8 +291,26 @@ defineViewOffer(tabs.protocol, { ...viewOpts, requests: ['uid'] });
 defineViewOffer(tabs.protocol, { ...viewOpts, targets: [] });
 // @ts-expect-error Different view protocol IDs do not match structurally.
 defineViewOffer(tabs.protocol, { ...viewOpts, targets: [neighbors] });
-// @ts-expect-error A protocol without a read cannot promise related props.
+// @ts-expect-error No offer asks for a read: it declares what it reads in `linked`.
 defineViewOffer(tabs.protocol, { ...viewOpts, requestRead: true });
+// @ts-expect-error A sidebar entry reads no links: the catalogue gives its placement none.
+defineViewOffer(sidebar.protocol, { label: 'Linked tool', requests: [], targets: [sidebar], linked: { kinds: ['groups'] } });
+// @ts-expect-error A menu reads no links.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info' }, linked: { kinds: ['groups'] } });
+// @ts-expect-error An item reads no links.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], linked: { kinds: ['groups'] } });
+// @ts-expect-error A linked read names at least one kind.
+defineViewOffer(tabs.protocol, { ...viewOpts, linked: { kinds: [] } });
+// @ts-expect-error What an offer reads through links is closed.
+defineViewOffer(tabs.protocol, { ...viewOpts, linked: { kinds: ['groups'], query: 'all' } });
+// Every placement's condition may hold on a link: a menu, a sidebar and an item among them, which read none.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info' }, targets: [{ point: menu, when: [{ field: 'kind', equals: 'Job' }, { linked: 'groups' }] }] });
+defineViewOffer(sidebar.protocol, { label: 'Gated tool', requests: [], targets: [{ point: sidebar, when: [{ linked: 'groups' }] }] });
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], when: [{ linked: 'groups' }] });
+// @ts-expect-error A condition on a link compares nothing.
+defineViewOffer(tabs.protocol, { ...viewOpts, targets: [{ point: tabs, when: [{ linked: 'groups', equals: 'x' }] }] });
+// @ts-expect-error One condition cannot ask for the same link twice.
+defineViewOffer(tabs.protocol, { ...viewOpts, targets: [{ point: tabs, when: [{ linked: 'groups' }, { linked: 'groups' }] }] });
 const extraOffer = { ...viewOpts, callback: () => 'secret' };
 // @ts-expect-error Options have no callback, even via a variable.
 defineViewOffer(tabs.protocol, extraOffer);
@@ -361,8 +371,8 @@ definePlugin(extraPlugin);
 export const tooNarrow: typeof infoFeature = (input: { kind: string }) => ({ text: input.kind });
 // @ts-expect-error A feature must accept the absence of a fact that its section may leave out.
 export const needsNode: typeof nodeFeature = (input: { node: string }) => ({ label: 'Node', value: input.node });
-// @ts-expect-error A read-free Body has no related prop at all.
-export const leakedRead = (props: ViewProps<typeof withoutRead>) => props.related;
+// @ts-expect-error A Body whose offer declares no linked has no linked prop at all.
+export const leakedRead = (props: ViewProps<typeof unlinked>) => props.linked;
 // @ts-expect-error A Body cannot take credentials or require a requested scalar.
 export const narrowBody: (props: ViewProps<typeof inspected>) => string = (props: { input: { count: number }; connection: string }) => props.connection;
 

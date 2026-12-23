@@ -87,9 +87,9 @@ if (problems.length === 0) {
 const CONTRACT = ['@omniviewdev/kit'] as const;
 const CONTRACT_TYPES = [...CONTRACT, '@omniviewdev/runtime/ui/pages/v1'] as const;
 for (const [subpath, source, sourceAllowed, scriptAllowed, commonjs] of [
-  ['ui/extensions/v1', 'ui/extensions/v1', [], [], true],
+  ['ui/extensions/v2', 'ui/extensions/v2', [], [], true],
   ['internal/bundle-v1', 'ui/bundle/imports', [], [], true],
-  ['internal/extensions-v1', 'ui/extensions/wire', [], [], true],
+  ['internal/extensions-v2', 'ui/extensions/wire', [], [], true],
   ['ui/testing', 'ui/testing', CONTRACT_TYPES, CONTRACT, false],
 ] as const) {
   const targets = manifest.exports[`./${subpath}`];

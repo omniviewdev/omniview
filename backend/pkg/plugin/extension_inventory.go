@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	extensionManifestFile  = "extensions.v1.json"
+	extensionManifestFile  = "extensions.v2.json"
 	extensionFeaturesFile  = "extensions.js"
 	extensionViewsFile     = "views.js"
 	extensionPageEntry     = "entry.js"
@@ -55,10 +55,6 @@ type extensionInstall struct {
 	// the digest from the renderer or pinning later bytes for an old load.
 	manifestDigest atomic.Pointer[[sha256.Size]byte]
 
-	readsOnce sync.Once
-	reads     map[string]declaredRead // local point ID -> declared read; decoded once per generation
-	readsErr  error
-
 	// The rules of the points the host declares, applied to the manifest this load pinned. The pin is one manifest for the life of the load, so they are applied once.
 	bindingsOnce sync.Once
 	bindingsErr  error
@@ -68,7 +64,7 @@ func newExtensionInstall(id string, machine *lifecycle.PluginStateMachine, snaps
 	life, cancel := context.WithCancel(context.Background())
 	return &extensionInstall{
 		id: id, machine: machine, generation: rand.Text(), life: life, cancel: cancel, snapshot: snapshot, devSource: devSource,
-		manifestDigest: atomic.Pointer[[sha256.Size]byte]{}, readsOnce: sync.Once{}, reads: nil, readsErr: nil, bindingsOnce: sync.Once{}, bindingsErr: nil,
+		manifestDigest: atomic.Pointer[[sha256.Size]byte]{}, bindingsOnce: sync.Once{}, bindingsErr: nil,
 	}
 }
 
@@ -277,10 +273,10 @@ func (s *extensionInstall) extensionSource(manifest []byte, err error) *pluginty
 	source := &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
 	switch {
 	case errors.Is(err, errExtensionTooLarge):
-		source.Error = "extensions.v1.json is larger than 256 KiB."
+		source.Error = "extensions.v2.json is larger than 256 KiB."
 	// Text that is not UTF-8 is not JSON, and no packager writes it. It would reach the window with its bytes replaced, as a manifest that nothing here had read.
 	case err != nil || !utf8.Valid(manifest):
-		source.Error = "extensions.v1.json could not be read."
+		source.Error = "extensions.v2.json could not be read."
 	case s.pinManifest(sha256.Sum256(manifest)):
 		s.bindingsOnce.Do(func() { s.bindingsErr = extplace.CheckHostBindings(manifest) })
 		if s.bindingsErr != nil {
@@ -289,7 +285,7 @@ func (s *extensionInstall) extensionSource(manifest []byte, err error) *pluginty
 			source.Manifest = string(manifest)
 		}
 	default:
-		source.Error = "extensions.v1.json changed. Reload the plugin to publish it."
+		source.Error = "extensions.v2.json changed. Reload the plugin to publish it."
 	}
 	return source
 }
