@@ -71,17 +71,17 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	if err = h.checkBulkProviderAccess(admitted, pluginID, requests, pin); err != nil {
 		return sdkactivity.Record{}, err
 	}
-	var counts []access.DependentCounts
+	var evidence []TargetEvidence
 	if asksDependents(admitted, first.ExpectedDescriptor) {
 		counting, stop := countingContext(admitted)
 		targets := make([]DependentTarget, len(requests))
 		for i := range requests {
 			targets[i] = DependentTarget{Route: requests[i].Route, Reference: requests[i].Reference}
 		}
-		counts = h.CountEach(counting, pluginID, targets)
+		evidence = h.EvidenceEach(counting, pluginID, targets)
 		stop()
 	}
-	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, displayName, requests, counts)
+	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, displayName, requests, evidence)
 	if err != nil {
 		return sdkactivity.Record{}, err
 	}
@@ -190,6 +190,8 @@ type batchConsentTarget struct {
 	Reference resourcev2.ResourceReference `json:"reference"`
 	// DependentCounts is what the graph counted of what depends on this target, for a destructive action. It is absent from the target of every other batch.
 	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
+	// LinkedEvidence is what keys link to this target, under the same rule.
+	LinkedEvidence *access.LinkedEvidence `json:"linkedEvidence,omitempty"`
 }
 
 type batchConsentArguments struct {
@@ -198,13 +200,13 @@ type batchConsentArguments struct {
 	Targets []batchConsentTarget   `json:"targets"`
 }
 
-func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName string, requests []resourcev2.ActionRequest, counts []access.DependentCounts) (access.Confirmation, error) {
+func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName string, requests []resourcev2.ActionRequest, evidence []TargetEvidence) (access.Confirmation, error) {
 	first := requests[0]
 	targets := make([]batchConsentTarget, len(requests))
 	for i, request := range requests {
-		targets[i] = batchConsentTarget{Reference: request.Reference, DependentCounts: nil}
-		if counts != nil {
-			targets[i].DependentCounts = &counts[i]
+		targets[i] = batchConsentTarget{Reference: request.Reference, DependentCounts: nil, LinkedEvidence: nil}
+		if evidence != nil {
+			targets[i].DependentCounts, targets[i].LinkedEvidence = &evidence[i].Counts, evidence[i].Linked
 		}
 	}
 	arguments, err := json.Marshal(batchConsentArguments{Route: first.Route, Input: first.Input, Targets: targets})
