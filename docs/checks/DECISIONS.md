@@ -250,7 +250,7 @@ What the engine of `backend/pkg/checks` (`engine.go`, `pass.go`, `scheduler.go`,
 | S9-14 | Is there a new setting? **(overrule)** | No. "Run checks in the background", off for a connection and off for a check cover signal reads |
 | S9-15 | What is kept on disk? | Nothing: readings and events are read again after a restart |
 | - | When is a list of events dated? | A judgement of a check of events alone rests on the last round that found its list whole, and is unproven before one. A list that a session's report makes whole brings the next round forward, to no sooner than 10 s after the last, and so does a retirement that names a saved source that was away |
-| - | When may a saved source be left out of a list? | Only one whose catalog was seen, while it was connected both when the round was planned and when it answered, described whole, with no live events signal, selected or alternative, or whose plugin serves no signals. A source never seen, or whose description failed, is waited for: its silence clears nothing |
+| - | When may a saved source be left out of a list? | While it is connected, one whose plugin serves no signals: it has none to report. While it is away, only one whose catalog was seen in this run, while it was connected both when the round was planned and when it answered, described whole, with no live events signal, selected or alternative. Any other source that is away is waited for, whether it was never seen, its description failed or its plugin served no signals: its silence clears nothing |
 
 ### Limits
 

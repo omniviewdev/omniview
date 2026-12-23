@@ -105,8 +105,9 @@ func BenchmarkRound(b *testing.B) {
 	for b.Loop() {
 		now = now.Add(time.Minute)
 		bench.binder.RoundNow(now)
-		bench.engine.Flush()
+		// The judging that the round asks for is BenchmarkRejudgeAfterARound's.
 		b.StopTimer()
+		bench.engine.Flush()
 		hub.set(func() { hub.calls = nil })
 		b.StartTimer()
 	}

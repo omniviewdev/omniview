@@ -74,3 +74,5 @@ The connection's coverage says which source keeps a check from its values:
 | `no-provider` | The plugin of the connection serves no signals |
 | `incomplete` | A list of events may lack some |
 | `not-connected` | A source that a person saved for the connection is not connected |
+
+What was refused is tried again. A metric signal is asked for in every round. A session of events that was refused, or whose source said that it failed, is opened again once a round, and one that ended on its own is opened again after a wait that grows. A source that itself says `denied` in what it sends is left until something changes: what the checks ask of it, or its connection.

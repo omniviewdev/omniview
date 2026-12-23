@@ -673,7 +673,7 @@ hub is a fake, whose own work is not timed.
 | --- | --- | --- | --- | --- | --- |
 | One binding read from memory, metric, 10,000 readings held | at most 1 ms | 80 ns | 4% | 48, 1 | `BenchmarkBindingReadOfAMetric` |
 | One binding read from memory, events, 10 of one object among 10,000 stored | at most 1 ms | 1.0 µs | 27% | 1,248, 8 | `BenchmarkBindingReadOfEvents` |
-| Plan and store one round of 12,288 subjects | none set | 53 ms | 10% | 68 MB, 456,000 | `BenchmarkRound` |
+| Plan and store one round of 12,288 subjects, without the judging it asks for | none set | 22 ms | 3% | 25 MB, 87,000 | `BenchmarkRound` |
 | Judge 10,000 subjects again after a round | none set | 30 ms | 3% | 35 MB, 300,000 | `BenchmarkRejudgeAfterARound` |
 | Memory held for 10,000 readings | none set | 2.23 MB (223 B a reading) | under 1% | n/a | `BenchmarkHeldReadings` |
 | Memory held for 10,000 stored events with messages of 100 bytes | none set | 5.00 MB (500 B an event) | 0% | n/a | `BenchmarkStoredEvents` |
