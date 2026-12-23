@@ -577,16 +577,26 @@ func (s *sourceSession) lockReaderTicket(rows, searchable bool, selection reader
 			s.mu.Unlock()
 			return ticket, false
 		}
-		if s.owners.Load() == ticket.owners && s.stampLocked().same(stamp) {
-			break
+		if s.owners.Load() != ticket.owners || !s.stampLocked().same(stamp) {
+			continue
 		}
-	}
-	if len(ticket.refused) != 0 && s.retireRefusedLocked(ticket.refused) {
+		if len(ticket.refused) == 0 {
+			return ticket, true
+		}
+		views, empty := s.retireRefusedLocked(ticket.refused)
+		if len(views) == 0 && !empty {
+			return ticket, true
+		}
+		// The refused readers are out of the session with the lock held, and are given nothing from here. Their views are closed under no lock of the session, which
+		// may move meanwhile, so the host is asked again.
 		s.mu.Unlock()
-		s.closeWithoutJoin()
-		return ticket, false
+		closeViews(views)
+		if empty {
+			s.closeWithoutJoin()
+			return ticket, false
+		}
+		s.mu.Lock()
 	}
-	return ticket, true
 }
 
 // unlockAdmitted lets go of the session's lock, and of the answers.
@@ -630,10 +640,10 @@ func (s *sourceSession) deliverSnapshotLocked(reason string) {
 	}
 }
 
-// retireRefusedLocked retires what the owners hold of the session: their views and the linked sources they keep open, with the interests that hold them. It says that
-// the session is left with no owner: it is then no longer the coordinator's, and the caller closes it. The caller holds the session's lock. It closes the views it took
-// out under that lock.
-func (s *sourceSession) retireRefusedLocked(owners []string) bool {
+// retireRefusedLocked retires what the owners hold of the session: their views and the linked sources they keep open, with the interests that hold them. It returns the
+// views it took out, which the caller closes once it holds no lock, and says that the session is left with no owner: it is then no longer the coordinator's, and the
+// caller closes it. The caller holds the session's lock.
+func (s *sourceSession) retireRefusedLocked(owners []string) ([]*sourceView, bool) {
 	sc := s.coordinator
 	sc.mu.Lock()
 	var interests []*sourceInterest
@@ -660,8 +670,7 @@ func (s *sourceSession) retireRefusedLocked(owners []string) bool {
 		sc.removeSessionLocked(s)
 	}
 	sc.mu.Unlock()
-	closeViews(views)
-	return empty
+	return views, empty
 }
 
 // refreshView refreshes the session for the reader of a view, who was admitted for the target that the session read then. The view is still the session's, and the

@@ -194,7 +194,9 @@ type reader struct {
 	ctx    context.Context
 	caller invocation.Principal
 	share  *share
-	routes map[access.Key]routes
+	// background is the request's (QueryRequest.Background).
+	background bool
+	routes     map[access.Key]routes
 	// preferences are those of this read, taken once.
 	preferences Preferences
 	serving     map[access.Key]signals.Provider
@@ -208,6 +210,10 @@ type reader struct {
 	aborted     chan struct{}
 	err         error
 }
+
+// cachesAsBackground says that what only this reader asked for is cached in the background share: its principal is a
+// background one, or its request says so.
+func (r *reader) cachesAsBackground() bool { return r.background || r.share.key.background() }
 
 func newReader(ctx context.Context, caller invocation.Principal, count int) *reader {
 	r := new(reader)

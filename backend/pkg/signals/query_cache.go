@@ -83,6 +83,8 @@ type cacheLRU struct {
 // detached as we go and spliced onto the two LRU tails once, even on an early return.
 type cacheRead struct {
 	*pairCache
+	// forBackground is the class of the reader whose pairs are looked up (reader.cachesAsBackground).
+	forBackground                bool
 	ordinaryHits, backgroundHits cacheChain
 }
 
@@ -127,10 +129,19 @@ func (q *cacheChain) append(tail cacheChain) {
 	q.newest = tail.newest
 }
 
+// touch makes a hit the most recently used of its class. A hit of an ordinary reader takes a background entry into the
+// ordinary class, where background inserts no longer evict it; no hit moves one the other way.
 func (c *cacheRead) touch(e *cachedPair) {
 	c.sequence++
 	e.used = c.sequence
 	c.class(e.background).unlink(e)
+	if e.background && !c.forBackground {
+		c.background.entries--
+		c.background.bytes -= e.charge
+		c.ordinary.entries++
+		c.ordinary.bytes += e.charge
+		e.background = false
+	}
 	hits := &c.ordinaryHits
 	if e.background {
 		hits = &c.backgroundHits

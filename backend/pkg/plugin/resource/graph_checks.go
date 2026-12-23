@@ -19,7 +19,7 @@ import (
 type graphChecks struct {
 	ingest   *GraphIngest
 	engine   *checks.Engine
-	feed     *graphCheckFeed
+	feed     *checkFeed
 	policy   *graphCheckPolicy
 	versions atomic.Uint64
 
@@ -40,7 +40,7 @@ func (g *GraphIngest) EnableChecks(ctx context.Context) *checks.Engine {
 	gc.ingest = g
 	gc.owners = make(map[ingestConnectionKey]*ingestConnection)
 	gc.policy = newGraphCheckPolicy(g)
-	gc.feed = newGraphCheckFeed()
+	gc.feed = newCheckFeed()
 	gc.feed.onDemand = gc.demand
 	gc.engine = checks.New(invocation.HostContext(ctx), checks.Ports{
 		Inputs: gc.feed, Settings: gc.policy, Redactor: gc.policy, Clock: g.clock, Sink: gc.policy,

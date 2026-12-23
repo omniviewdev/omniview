@@ -2,8 +2,6 @@ package resource
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -16,8 +14,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
-	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
@@ -503,49 +499,16 @@ const (
 
 // acquire opens the interest in the session of the type, as the host opens the interests of a connection's own policy.
 func (s *ingestSource) acquire() (*sourceInterest, error) {
-	c := s.conn.ingest.ctrl
-	pluginID := s.conn.key.pluginID
-	route := resourcev2.AccessRoute{Connection: s.conn.key.connection}
-	_, _, work, cleanup, err := c.operationGeneration(invocation.HostContext(s.ctx), pluginID, route)
-	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	admission, catalog, err := c.routeCatalog(work, pluginID, route)
-	if err != nil {
-		return nil, err
-	}
-	if catalog.Revision != s.revision {
-		return nil, errIngestCatalogChanged
-	}
-	authority, err := c.resolveAuthority(work, pluginID, route, catalog, admission, s.typ.typ)
-	if err != nil {
-		return nil, err
-	}
-	encoded, err := json.Marshal(catalog)
-	if err != nil {
-		return nil, err
-	}
-	target := s.typ.target
-	target.Route, target.Provider, target.Authority = route, catalog.Provider, authority.Authority
-	observed := WithObservation(work, Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil})
-	admitted, err := c.admit(observed, viewdata.OperationOpen, readTarget(pluginID, target))
-	if err != nil {
-		return nil, err
-	}
 	// A type that has a source of updates is followed through it. One that has none is listed: its session lists the type once and ends, and is asked for no updates.
 	updates := ingestUpdatesRequired
 	if s.typ.polled {
 		updates = ingestUpdatesNone
 	}
-	// History and key indexing consume facts, not styles. A viewer sharing this session supplies its own visual demand.
-	admitted = context.WithValue(admitted, skipVisualDemandKey{}, true)
-	interest, err := c.sources.acquire(admitted, pluginID, target, updates)
+	interest, catalog, err := s.conn.ingest.ctrl.followSource(s.ctx, sourceFollow{
+		pluginID: s.conn.key.pluginID, connection: s.conn.key.connection, typ: s.typ.typ, target: s.typ.target,
+		revision: s.revision, updates: updates,
+	})
 	if err != nil {
-		return nil, err
-	}
-	if err = c.sources.attachReadInterest(interest); err != nil {
-		c.sources.releaseInterest(interest)
 		return nil, err
 	}
 	if !s.typ.polled {
