@@ -96,17 +96,6 @@ export class LineBuffer {
     return old;
   }
 
-  /** Counts an entry that left the head as evicted. */
-  private lose(old: LogEntry): void {
-    this.gone += 1;
-    this.chars -= charsOf(old);
-    if (old.kind === 'line') {
-      this.goneLines += 1;
-    } else {
-      this.markers -= 1;
-    }
-  }
-
   /** Gives up the oldest entries while the lines held have more characters than the buffer's bound, but never the newest, and hands them back oldest first, as `resize` does. */
   trim(): readonly LogEntry[] {
     if (this.chars <= this.maxChars) {
@@ -181,5 +170,16 @@ export class LineBuffer {
   byOrdinal(n: number): LogEntry | undefined {
     const index = n - this.first;
     return index < 0 || index >= this.size ? undefined : this.at(index);
+  }
+
+  /** Counts an entry that left the head as evicted. */
+  private lose(old: LogEntry): void {
+    this.gone += 1;
+    this.chars -= charsOf(old);
+    if (old.kind === 'line') {
+      this.goneLines += 1;
+    } else {
+      this.markers -= 1;
+    }
   }
 }
