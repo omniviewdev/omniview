@@ -685,6 +685,32 @@ describe('the one life of a session', () => {
   });
 });
 
+describe('a session that is held', () => {
+  it('opens nothing when it is held as a retry says it is opening', async () => {
+    let openings = 0;
+    let session: ReturnType<typeof openSession> | undefined;
+    session = openSession({
+      kind: 'watch',
+      request: () => ({}),
+      onPayload: () => undefined,
+      onState: (state) => {
+        if (state.status === 'opening' && ++openings === 2) {
+          session?.hold(true);
+        }
+      },
+    });
+    await settle();
+    await answerCall();
+    await emit(ended(1, 'restarted'));
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+
+    expect(openings).toBe(2);
+    expect(host.watches).toHaveLength(1);
+    session.close();
+  });
+});
+
 describe('what a session acknowledges', () => {
   it('each answer of a watch, at once', async () => {
     await opened();

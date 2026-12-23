@@ -77,18 +77,18 @@ export function useShared<Snapshot>(key: string | undefined, initial: Snapshot, 
       changed();
     };
     // A reader that unmounts may be mounted again in the same commit, as StrictMode does; a load that has ended is not, and the next load must find nothing of it.
+    // The load is still listened to until the release: it may end in the turn between.
     const leave = (): void => {
-      ends?.removeEventListener('abort', ended);
       if (entry.listeners.delete(listener)) {
         queueMicrotask(() => {
+          ends?.removeEventListener('abort', ended);
           release(key, entry);
         });
       }
     };
     const ended = (): void => {
-      if (entry.listeners.delete(listener)) {
-        release(key, entry);
-      }
+      entry.listeners.delete(listener);
+      release(key, entry);
     };
 
     entry.listeners.add(listener);

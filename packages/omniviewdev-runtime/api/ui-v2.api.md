@@ -3269,7 +3269,6 @@ export interface SignalCatalog {
     readonly error: AppError | undefined;
     // (undocumented)
     readonly failures: readonly SignalFailure[];
-    // (undocumented)
     readonly phase: 'idle' | 'loading' | 'ready' | 'error';
     // (undocumented)
     readonly refresh: () => void;

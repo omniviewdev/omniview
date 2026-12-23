@@ -351,7 +351,7 @@ function openQuery(key: string, publish: (snapshot: QuerySnapshot) => void): Run
  *
  * ```ts
  * const series = resultOf(subject, 'cpu.usage')?.series ?? [];
- * <LineChart label="CPU" series={series.map((each, at) => ({ id: String(at), label: each.display ?? 'CPU', points: each.times.flatMap((time, row) => time === null ? [] : [{ timeMs: time / 1000, value: each.values[row] ?? null }]) }))} />
+ * <LineChart label="CPU" series={series.map((each, at) => ({ id: String(at), label: each.display ?? 'CPU', tone: 'info', points: each.times.flatMap((time, row) => time === null ? [] : [{ timeMs: time / 1000, value: each.values[row] ?? null }]) }))} />
  * ```
  *
  * The current value of a signal: `resultOf(subject, 'cpu.usage')?.series[0]?.values[0]`. Where there is none it is `null` or the result has no series, and `status` says why.

@@ -511,6 +511,8 @@ export function openSession(options: SessionOptions): Session {
   let letGo: (() => void) | undefined;
   // Set where the attempt that runs was ended by a hold, and not by anything of its own.
   let cut = false;
+  // Set once a watch has had an answer: what is refused after that can be a plugin that is down.
+  let answered = false;
 
   /** Waits until `wake` is called, or for `ms` where it is given. */
   const pause = async (ms: number | undefined): Promise<void> => new Promise((resolve) => {
@@ -538,15 +540,20 @@ export function openSession(options: SessionOptions): Session {
       asked = false;
       attempt = startAttempt(options, retrying, () => {
         waitMs = firstWaitMs;
+        answered = true;
       });
-      // The consumer is told of `opening` before the attempt is held here, and may close in answer.
+      // The consumer is told of `opening` before the attempt is held here, and may close or hold in answer.
       if (closed) {
+        attempt.end();
+      } else if (held) {
+        cut = true;
         attempt.end();
       }
 
       const again = await attempt.released;
       if (cut) {
-        // What the attempt that was cut was, the next one is.
+        // The next one is what the cut one was, and a retry where the watch had already had an answer.
+        retrying ||= answered;
         cut = false;
         continue;
       }

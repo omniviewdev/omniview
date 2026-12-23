@@ -241,6 +241,47 @@ describe('a watch and a window that is hidden', () => {
   });
 });
 
+describe('a window that comes back', () => {
+  it('holds a watch that starts while it is hidden', async () => {
+    await visibility(true);
+    watched();
+    await settle();
+    expect(host.watches).toHaveLength(0);
+
+    await visibility(false);
+
+    expect(host.watches).toHaveLength(1);
+  });
+
+  it('keeps watching where the plugin is down as it comes back, having had an answer', async () => {
+    const view = watched();
+    await settle();
+    await answer([golden('numeric')]);
+    await visibility(true);
+    host.watchError = failure('PROVIDER_ERROR');
+    await visibility(false);
+
+    expect(view.result.current).toMatchObject({ phase: 'loading', error: { code: 'PROVIDER_ERROR' } });
+    expect(view.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
+    host.watchError = undefined;
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await settle();
+    expect(host.watches).toHaveLength(3);
+  });
+
+  it('empties the values of a watch that is refused as it comes back', async () => {
+    const view = watched();
+    await settle();
+    await answer([golden('numeric')]);
+    await visibility(true);
+    host.watchError = failure('UNSUPPORTED');
+    await visibility(false);
+
+    expect(view.result.current.phase).toBe('error');
+    expect(view.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
+  });
+});
+
 describe('what a failure leaves', () => {
   it('shows that a refresh of a failed watch works', async () => {
     host.watchError = failure('RESOURCE_LIMIT');
@@ -317,6 +358,26 @@ describe('a load that has ended', () => {
     expect(next.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
     expect(host.watches).toHaveLength(2);
     view.unmount();
+  });
+});
+
+describe('a load that ends as its view goes', () => {
+  it('leaves nothing for the next load, without waiting a turn', async () => {
+    const load = new AbortController();
+    const view = renderHook(() => endingWith(load.signal, () => useSignalQuery({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 })));
+    await settle();
+    await answer([golden('numeric')]);
+
+    let next!: ReturnType<typeof watched>;
+    act(() => {
+      view.unmount();
+      load.abort();
+      next = watched();
+    });
+    await settle();
+
+    expect(next.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
+    expect(host.watches).toHaveLength(2);
   });
 });
 

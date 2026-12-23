@@ -39,6 +39,7 @@ export interface SignalFailure {
 }
 
 export interface SignalCatalog {
+  /** `idle` without a subject, `loading` while the host is asked, `ready` with its answer (with no signals where the subject's sources publish none), `error` where it could not be read: a subject that no provider serves answers `UNAVAILABLE`. */
   readonly phase: 'idle' | 'loading' | 'ready' | 'error';
   readonly error: AppError | undefined;
   readonly signals: readonly SignalClaim[];
@@ -58,7 +59,6 @@ const loading: CatalogSnapshot = { ...idle, phase: 'loading' };
 
 const keyPrefix = 'catalog ';
 
-/** The key holds the admitted subject whole. */
 /** The declared members of a claim, copied: what the host sends beside them is no part of the runtime's contract. */
 function claimOf({ kind, unit, display, stream, minIntervalMs, source, provider, status, message, dimensions, options }: SignalSourceClaim): SignalSourceClaim {
   const { pluginId, connectionId, providerId, native } = source;
@@ -79,6 +79,7 @@ function claimOf({ kind, unit, display, stream, minIntervalMs, source, provider,
 
 const signalOf = (claim: SignalClaim): SignalClaim => ({ ...claimOf(claim), id: claim.id, alternatives: claim.alternatives.map(claimOf), alternativesCut: claim.alternativesCut });
 
+/** The key holds the admitted subject whole. */
 function readCatalog(key: string, publish: (snapshot: CatalogSnapshot) => void): Running {
   const subject = JSON.parse(key.slice(keyPrefix.length)) as AdmittedSubject;
   let held = loading;
