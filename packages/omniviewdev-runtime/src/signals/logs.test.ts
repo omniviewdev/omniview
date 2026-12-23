@@ -85,7 +85,7 @@ const settle = async () => {
 const request: SignalLogRequest = { plugin: 'alpha', connection: 'a', signal: 'alpha.logs', subject: { reference: { address: { provider: 'alpha', authority: 'x', type: 'things', scope: [], id: 'one' } } } };
 
 /** A frame of lines, each of a source number, as the host writes one, with the entries of the sources new to the session. */
-function frame(lines: ReadonlyArray<{ n: number; text: string; at?: number; severity?: number; replay?: boolean }>, entries: ReadonlyArray<{ n: number; id: string }> = []) {
+function frame(lines: ReadonlyArray<{ n: number; text: string; at?: number; severity?: number; replay?: boolean }>, entries: ReadonlyArray<{ n: number; id: string; labels?: ReadonlyArray<readonly [string, string]> }> = []) {
   let before = 0;
   return {
     k: 'logs', v: [1, 0], r: lines.length,
@@ -105,7 +105,7 @@ function frame(lines: ReadonlyArray<{ n: number; text: string; at?: number; seve
       { n: 'origin', t: 'enum', v: lines.map(() => 1) },
       { n: 'replay', t: 'bool', v: lines.map(({ replay }) => replay ?? false) },
     ],
-    m: { status: 'ok', source: { pluginId: 'alpha', connectionId: 'a' }, sources: entries.map(({ n, id }) => ({ n, id, subject: 0 })), seq: 1 },
+    m: { status: 'ok', source: { pluginId: 'alpha', connectionId: 'a' }, sources: entries.map((entry) => ({ ...entry, subject: 0 })), seq: 1 },
   };
 }
 
@@ -200,6 +200,15 @@ describe('openSignalLogs', () => {
     await rows([frame([{ n: 1, text: 'aaaa' }, { n: 1, text: 'bbbb' }], [{ n: 1, id: 'main' }])]);
 
     expect(session.read(10)).toMatchObject({ lines: [{ text: 'bbbb' }], dropped: 1, droppedBySource: { main: 1 } });
+  });
+
+  it('lists a source that only its lines and the table of the session name with the labels of the table', async () => {
+    const { session, rows, answer } = await open();
+    await answer();
+    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main', labels: [['zone', 'a']] }])]);
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(session.getSnapshot().sources).toMatchObject([{ id: 'main', labels: { zone: 'a' } }]);
   });
 
   it('takes a retired source from the list and keeps its lines, with their source', async () => {

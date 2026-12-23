@@ -247,6 +247,15 @@ export function triggerText(summary: LogSummary | undefined, fallback: { readonl
   return parts.join(' · ');
 }
 
+/** How many sources the list leaves out, undefined when it leaves out none. */
+function unlistedText({ unlisted = 0 }: LogSummary): string | undefined {
+  if (unlisted <= 0) {
+    return undefined;
+  }
+
+  return unlisted === 1 ? '1 source is not listed' : `${n(unlisted)} sources are not listed`;
+}
+
 /** What the picker's footer starts with while the draft in the dialog is not what is applied. */
 export const NOT_APPLIED = 'Changes not applied';
 
@@ -275,8 +284,9 @@ export function footerText(summary: LogSummary, differs: boolean, failure?: LogF
     sentences.push(CATALOG_STOPPED);
   }
 
-  if ((summary.unlisted ?? 0) > 0) {
-    sentences.push(summary.unlisted === 1 ? '1 source is not listed' : `${n(summary.unlisted ?? 0)} sources are not listed`);
+  const left = unlistedText(summary);
+  if (left !== undefined) {
+    sentences.push(left);
   }
 
   return sentences.join('. ');
@@ -356,11 +366,17 @@ export function failureNote(error: unknown, outcome: 'unchanged' | 'restored' | 
  * following its catalog, since in chips mode nothing else tells a person that the list is no longer updated; and what became of a reading the reader asked for (`news`: that the log was read again, or why it was not), which goes after a while
  * and when the sources are changed. The feed's own facts outrank the news: it says nothing when every source the feed lists has ended and the session is live, so that the kit's strip says it in its own words ("Every source has ended"), as it
  * does for a feed that was not read again. Once the session is over: how it ended, in the feed's words, and nothing else: the person's news is over with the session, and a refusal that came before the end does not stand in front of it (the
- * words of an end that a running session holds are not said).
+ * words of an end that a running session holds are not said), and how many sources its list leaves out, since that list is still read.
  */
 export function statusNoteOf(note: string | undefined, status: Pick<LogFeedStatus, 'state' | 'endMessage' | 'summary' | 'sources'>, news?: string): string | undefined {
   if (isOver(status)) {
-    return status.state === 'ended' ? status.endMessage : undefined;
+    const end = status.state === 'ended' ? status.endMessage : undefined;
+    const left = status.summary === undefined ? undefined : unlistedText(status.summary);
+    if (left === undefined) {
+      return end;
+    }
+
+    return end === undefined ? `${left}.` : `${end} ${left}.`;
   }
 
   if (note !== undefined) {
