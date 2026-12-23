@@ -290,7 +290,8 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 			require.NoError(t, err)
 			request.ContributorGeneration = extensionGeneration(t, pm, "peer")
 			_, resolved := pm.ResolveExtensionCommand(request)
-			require.Equal(t, probe.resolves, resolved)
+			// A type test can never hold at a point a plugin declares: the offer is left out of the manifest.
+			require.Equal(t, probe.resolves && name != "type", resolved)
 		})
 	}
 }

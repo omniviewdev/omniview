@@ -24,6 +24,8 @@ type FeedOrigin = ShellOrigin & { readonly witnessOf: (root: ExtensionRootV1) =>
 export type ResourceShells = {
   readonly handle: (owner: string, connection: string) => NonNullable<PanelHostV1['terminal']> | undefined;
   readonly originOf: (feed: TerminalFeedHandle) => FeedOrigin | undefined;
+  /** `listener` is told the plugin and connection of every live shell, each time one comes or goes. One listener: the terminal's menu. */
+  readonly follow: (listener: (connections: ReadonlyArray<readonly [plugin: string, connection: string]>) => void) => void;
 };
 type Dependencies = {
   readonly plugins: PluginSource; readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'>; readonly sessions: TerminalSessions;
@@ -117,6 +119,8 @@ function fields(input: unknown, maximum: number): Readonly<Record<string, string
 export function createResourceShells({ plugins, connections, sessions, activated, contextOf, transport = resourceShellTransport }: Dependencies): ResourceShells {
   const origins = new WeakMap<TerminalFeedHandle, FeedOrigin>();
   const handles = new WeakMap<ShellOwner, Map<string, NonNullable<PanelHostV1['terminal']>>>();
+  const live_ = new Map<TerminalFeedHandle, readonly [plugin: string, connection: string]>();
+  let told: Parameters<ResourceShells['follow']>[0] | undefined;
   const ownerOf = (id: string) => plugins.getSnapshot().find(entry => entry.id === id);
   function connected(entry: ShellOwner, connection: string) {
     const state = connections.getSnapshot();
@@ -236,9 +240,13 @@ export function createResourceShells({ plugins, connections, sessions, activated
       };
 
       origins.set(feed, Object.freeze({ entry, route: locator, connection, extensionScopeKey: scope, current, verify, onRetire, witnessOf }));
+      live_.set(feed, [entry.id, connection]);
+      told?.([...live_.values()]);
       // A lost origin cannot reappear after a reconnect; only the producer/registry ends a shell. A binding change or check never clears a transcript.
       function withdraw() {
         live = false; origins.delete(feed);
+        live_.delete(feed);
+        told?.([...live_.values()]);
         for (const stop of stops.splice(0)) {
           stop();
         }
@@ -270,7 +278,10 @@ export function createResourceShells({ plugins, connections, sessions, activated
     }
   }
 
-  return { originOf: feed => origins.get(feed), handle(id, connection) {
+  return { originOf: feed => origins.get(feed), follow(listener) {
+    told = listener;
+    listener([...live_.values()]);
+  }, handle(id, connection) {
     const entry = ownerOf(id);
     if (entry?.phase !== 'ready' || !connection) {
       return undefined;

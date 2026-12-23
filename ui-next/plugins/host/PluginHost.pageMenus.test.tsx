@@ -655,6 +655,20 @@ it('asks of the only connection of a plugin for a page whose route names none, a
   });
 });
 
+it('asks for the page of the tab as the tab goes elsewhere', async () => {
+  const serves: ExtensionSource = { ...peer, manifest: manifest('peer', { offers, bindings: edges.map((edge) => edge.offer === 'always'
+    ? { ...edge, when: [{ serves: [{ provider: 'owner', type: '*' }] }] }
+    : edge) }) };
+  const { authority, tabs } = await mount('list', { contributing: serves, contributor: true });
+  await waitFor(() => {
+    expect(servedNeeds(authority)).toBe(JSON.stringify(['owner', 'west']));
+  });
+  act(() => {
+    tabs().open({ route: { plugin: 'cmd', contribution: 'widgets', params: { connection: 'west' } } }, { how: 'here' });
+  });
+  expect(servedNeeds(authority)).toBe('');
+});
+
 it('combines local and contributed items with ordered row actions, and keeps destructive actions last', async () => {
   serveRowActions(rowActions);
   const { notices } = await mount('list', { rows: ROWS.map(row => observedRow(row)), record: row => row.record, filterList: true });

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
+import { servedNeeds } from './servedNeeds';
 import { createPanelStore, HOST } from '../../shell/core/panel';
 import { makeNotices } from '../../shell/core/notices/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
@@ -201,6 +202,22 @@ it('says which plugin the menu of a session may add to, for the overlay of the p
   const w = await workspace();
   expect(w.menu.slot(w.first)).toBe(owner);
   expect(w.menu.slot('no-such-session')).toBeUndefined();
+});
+
+it('asks of the connection of an open shell with no page of it on screen, for as long as a shell lives there', async () => {
+  const w = await workspace();
+  const serves = [{ serves: [{ provider: 'acme', type: '*' }] }];
+  await w.authority.replaceSources([ownerRow, { ...peerRow, generation: 'peer-serves', manifest: JSON.stringify({ ...JSON.parse(peerRow.manifest) as Record<string, unknown>, bindings: [
+    { target: point, offer: 'describe', when: serves }, { target: point, offer: 'show' }, { target: detailPoint, offer: 'inspect' }] }) }]);
+  expect(servedNeeds(w.authority)).toBe(JSON.stringify([owner, connection]));
+  await act(async () => {
+    await w.sessions.feedOf(w.first)!.close();
+  });
+  expect(servedNeeds(w.authority)).toBe(JSON.stringify([owner, connection]));
+  await act(async () => {
+    await w.sessions.feedOf(w.second)!.close();
+  });
+  expect(servedNeeds(w.authority)).toBe('');
 });
 
 it('right-clicks the inactive same-title second shell without activating it; the peer gets only requested scalars', async () => {

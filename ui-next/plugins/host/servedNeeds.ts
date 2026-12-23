@@ -11,14 +11,13 @@ function neededBy([, , , , snapshot]: Asking, point: string, at: Parameters<NonN
 
 /**
  * The connections whose catalog a placement or a page asks something of, as one text that is the same while they are: a line for each, which `setServed` answers. A menu takes no newcomer once it is open, so a page that is on screen
- * asks what the menus of its owner's points do (`ExtensionAuthority.showPage`).
+ * asks what the menus of its owner's points do (`ExtensionAuthority.showPage`), and so does a live shell (`showShells`).
  */
 export function servedNeeds(authority: ExtensionAuthority): string {
   const asking = authority.asking();
-  const [leases, points, page] = asking;
+  const [leases, points, shown] = asking;
   const needs = [...leases.values()].flatMap(lease => neededBy(asking, lease.token.point, lease.outlet));
-  if (page) {
-    const [owner, connection] = page;
+  for (const [owner, connection] of shown) {
     for (const [point, published] of points) {
       if (published.source.row.id === owner && isPlacementOf('menu', published.point.info.declaration.placement)) {
         needs.push(...neededBy(asking, point, { owner, connection, context: undefined }));

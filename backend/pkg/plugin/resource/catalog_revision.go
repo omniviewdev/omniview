@@ -20,6 +20,9 @@ import (
 type catalogRechecks struct {
 	mu    sync.Mutex
 	again map[schemaRoute]bool
+	// missed are the routes whose facts arrived while their first catalog was still being read, with the life of their
+	// plugin: no window held it yet, so it is read once more when one does.
+	missed map[schemaRoute]context.Context //nolint:containedctx // It ends the read owed to the route.
 }
 
 // catalogRecheckPause is left between two reads of a route: a plugin may publish facts of a connection often.
@@ -54,8 +57,36 @@ func (c *controller) recheckCatalog(life context.Context, pluginID, connection s
 	delete(c.rechecks.again, at)
 }
 
+// oweRecheck notes facts of a route that no window holds, if a catalog is being read that they may be newer than.
+func (c *controller) oweRecheck(life context.Context, at schemaRoute) {
+	c.presentationMu.Lock()
+	reading := c.catalogReads > 0
+	c.presentationMu.Unlock()
+	if !reading {
+		return
+	}
+	c.rechecks.mu.Lock()
+	defer c.rechecks.mu.Unlock()
+	if c.rechecks.missed == nil {
+		c.rechecks.missed = map[schemaRoute]context.Context{}
+	}
+	c.rechecks.missed[at] = life
+}
+
+// payRecheck reads again a catalog that a window now holds, if facts of its route were missed.
+func (c *controller) payRecheck(at schemaRoute) {
+	c.rechecks.mu.Lock()
+	life := c.rechecks.missed[at]
+	delete(c.rechecks.missed, at)
+	c.rechecks.mu.Unlock()
+	if life != nil {
+		go c.recheckCatalog(life, at.pluginID, at.connection)
+	}
+}
+
 func (c *controller) tellServedRevision(life context.Context, at schemaRoute) {
 	if len(c.catalogWindows(at)) == 0 {
+		c.oweRecheck(life, at)
 		return
 	}
 	// A read that fails says nothing: the next facts of the connection ask again.
@@ -102,13 +133,20 @@ func (c *controller) catalogWindows(at schemaRoute) []application.Window {
 	return record.windows()
 }
 
-// toldRevision notes what the windows of a route were told, which a recheck is compared with.
-func (c *controller) toldRevision(at schemaRoute, revision string) {
+// toldRevision notes what the windows of a route are told, which a recheck is compared with, and answers whether they
+// were not told it already.
+func (c *controller) toldRevision(at schemaRoute, revision string) bool {
 	c.presentationMu.Lock()
 	defer c.presentationMu.Unlock()
-	if record := c.hintRoutes[at]; record != nil {
-		record.served = revision
+	record := c.hintRoutes[at]
+	if record == nil {
+		return true
 	}
+	if record.served == revision {
+		return false
+	}
+	record.served = revision
+	return true
 }
 
 // emitRevision tells the windows of a route's new revision. It is found under the controller's locks and delivery can

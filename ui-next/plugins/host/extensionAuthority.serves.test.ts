@@ -116,6 +116,44 @@ describe('what a connection serves', () => {
     expect(drawn()).toEqual([]);
   });
 
+  it('has a page on screen ask for the menu points of its own owner, and for no other point', async () => {
+    const offer = { id: 'peek', label: 'Peek', kind: 'menu', protocol: 'owner/info@1', fields: {}, requests: [], action: { kind: 'info' } } as const;
+    const tab = { id: 'side', label: 'Side', kind: 'view', protocol: 'owner/view@1', fields: {}, requests: [] } as const;
+    const point = (id: string, placement: string, of: { kind: string; protocol: string }) => ({
+      id, label: id, placement, kind: of.kind, protocol: of.protocol, fields: {}, contract: { package: '@unit/points', version: '1.0.0', export: id } });
+    const made = (id: string, parts: Record<string, unknown>): ExtensionSource => (
+      { id, generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [], bindings: [], ...parts }) });
+    for (const [bound, needs] of [['owner/menu', JSON.stringify(['owner', 'c1'])], ['owner/panels', ''], ['other/menu', '']] as const) {
+      const authority = new ExtensionAuthority();
+      await authority.replaceSources([
+        made('owner', { points: [point('menu', 'context-menu', offer), point('panels', 'detail-tab', tab)] }),
+        made('other', { points: [point('menu', 'context-menu', { kind: 'menu', protocol: 'other/info@1' })] }),
+        made('peer', { offers: [{ ...offer, protocol: bound === 'other/menu' ? 'other/info@1' : offer.protocol }, tab],
+          bindings: [{ offer: bound === 'owner/panels' ? 'side' : 'peek', target: bound, when: [widgets] }] }),
+      ]);
+      authority.showPage('owner', 'c1');
+      expect(servedNeeds(authority)).toBe(needs);
+    }
+  });
+
+  it('tells nothing for a catalog that is the one it had', async () => {
+    const { authority, drawn } = await rig();
+    drawn();
+    let told = 0;
+    authority.subscribePoint('host/status-bar', () => {
+      told++;
+    });
+    const same = catalog(['acme:widgets/Widget']);
+    setServed(authority, C1, same);
+    setServed(authority, C1, same);
+    expect(told).toBe(1);
+  });
+
+  it('says that nothing asks when a later manifest tests nothing of an outlet that is answered', async () => {
+    expect((await rig([{ label: 'tier' }])).authority.asks()).toBe(false);
+    expect((await rig()).authority.asks()).toBe(true);
+  });
+
   it('needs no catalog for a placement whose offers ask nothing of one', async () => {
     const { authority } = await rig([{ type: [{ provider: 'acme', type: '*' }] }]);
     expect(servedNeeds(authority)).toEqual('');

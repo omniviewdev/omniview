@@ -477,8 +477,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 	previous := state.revision
 	// A first binding replaces nothing that a window holds.
 	told := func() {
-		if previous != "" && previous != revision {
-			c.toldRevision(schemaRoute{pluginID: pluginID, connection: connection}, revision)
+		if previous != "" && previous != revision && c.toldRevision(schemaRoute{pluginID: pluginID, connection: connection}, revision) {
 			emitRevision(windows, CatalogRevisionChange{PluginID: pluginID, ConnectionID: connection, Revision: revision})
 		}
 	}
