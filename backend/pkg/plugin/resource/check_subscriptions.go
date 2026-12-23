@@ -191,11 +191,12 @@ func (f *checkFeed) join(p *checkPopulation, s *checkSubscription) {
 	f.mu.Unlock()
 	p.pass.Lock()
 	rows, listed := p.ordered()
+	part := p.part
 	p.pass.Unlock()
 	// One or the other is where the observation's delivery of the type starts.
 	s.deliver(nil, func(sink checks.InputSink) {
 		if listed {
-			sink.Snapshot(p.typ, rows)
+			deliverList(sink, p.typ, rows, part)
 		} else {
 			sink.Reset(p.typ)
 		}

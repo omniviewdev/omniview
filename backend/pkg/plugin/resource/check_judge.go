@@ -59,6 +59,9 @@ func (h *CheckHost) Judge(ctx context.Context, pluginID, connection, findingID s
 		case current != follower || follower.writer.population != population ||
 			h.feed.population(observed, finding.Type) != population || population.byKey == nil:
 			return nil, checks.JudgeReason(CheckCoverageWaiting)
+		case population.part:
+			// The rows of a part are out before the follower has said so: what they do not hold is not gone.
+			return nil, checks.JudgeReason(CheckCoverageIncomplete)
 		}
 		found, kept := h.engine.Finding(observed.ID, findingID)
 		if !kept {
