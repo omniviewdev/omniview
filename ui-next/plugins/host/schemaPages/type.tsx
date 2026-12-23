@@ -68,7 +68,7 @@ function useOpenedConnection(plugin: string, connection: string | undefined) {
     setAnswered(connection);
   }
 
-  // The connection this showing of the page has found started or stopped. Anything else, as a plugin that is starting says, is not yet a finding.
+  // The connection this showing of the page has found started, stopped or refused. Anything else, as a plugin that is starting says, is not yet a finding.
   const found = useRef<string>(undefined);
   // A page that is hidden has its effects stopped, and one shown again runs them again: it begins anew. What it last drew may be from before it was hidden, so it asks from the drawing that follows its being shown.
   const [shown, setShown] = useState(false);
@@ -88,7 +88,7 @@ function useOpenedConnection(plugin: string, connection: string | undefined) {
     };
   }, []);
   useEffect(() => {
-    if (!shown || connection === undefined || found.current === connection || (phase !== 'connected' && phase !== 'disconnected')) {
+    if (!shown || connection === undefined || found.current === connection || phase === 'checking' || phase === 'connecting' || phase === 'error') {
       return;
     }
 

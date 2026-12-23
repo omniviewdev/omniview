@@ -1435,6 +1435,17 @@ describe('a schema page of a connection that is not started', () => {
     expect(starts()).toBe(1);
   });
 
+  it.each(['UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND'])('is not started behind the person\'s disconnect on a page that opened %s', async (status) => {
+    wire.checked = status;
+    reopen({ one: at('pumps') }, 'one');
+    await screen.findByRole('button', { name: 'Retry' }, LONG);
+
+    await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
+    await settled();
+
+    expect(starts()).toBe(0);
+  });
+
   it('is not started again when it stops while the page is up', async () => {
     wire.checked = 'CONNECTED';
     reopen({ one: at('pumps') }, 'one');
