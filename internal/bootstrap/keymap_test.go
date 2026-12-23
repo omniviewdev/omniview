@@ -31,7 +31,7 @@ func TestKeymapCommitsReachTheMenu(t *testing.T) {
 	binding := &settingsservice.Binding{Service: service}
 
 	document := `{"version":2,"revision":1,"active":"mine","schemes":[{"id":"mine","title":"Mine","parent":"omniview","bindings":[{"command":"host.panel.toggle","chords":["Mod+Shift+Y"]},{"command":"host.search","chords":[]}]}]}`
-	result, err := binding.Commit(settingsservice.Scope{Kind: "host"}, map[string]any{coresettings.KeymapBindings: document})
+	result, err := binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{coresettings.KeymapBindings: document})
 	require.NoError(t, err)
 	require.True(t, result.Applied)
 	require.Len(t, told, 1)
@@ -42,7 +42,7 @@ func TestKeymapCommitsReachTheMenu(t *testing.T) {
 	require.Equal(t, "Mod+Shift+Y", chord)
 
 	// A window that was behind is refused by the guard, and the menu is not told.
-	_, err = binding.Commit(settingsservice.Scope{Kind: "host"}, map[string]any{coresettings.KeymapBindings: `{"version":2,"revision":1,"active":"omniview","schemes":[]}`})
+	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{coresettings.KeymapBindings: `{"version":2,"revision":1,"active":"omniview","schemes":[]}`})
 	require.Error(t, err)
 	require.Len(t, told, 1)
 }
@@ -70,7 +70,7 @@ func TestOnlyACommitOfTheKeymapBuildsTheMenuAgain(t *testing.T) {
 	host := settingsservice.Scope{Kind: "host"}
 	commit := func(values map[string]any) {
 		t.Helper()
-		result, commitErr := binding.Commit(host, values)
+		result, commitErr := binding.Commit(t.Context(), host, values)
 		require.NoError(t, commitErr)
 		require.True(t, result.Applied)
 	}
