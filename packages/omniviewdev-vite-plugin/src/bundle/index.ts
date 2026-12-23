@@ -2,10 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import { parse } from 'yaml';
-import { devPageBuildMarker } from '../extensions/dev';
 import { extensionsPreset } from '../extensions/vite';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
-import { configureWorkspaceOutput } from '../workspace';
 import { foldCssIntoLayer } from './css';
 import { noEvidence, uiFacts } from './facts';
 import { sealedImports } from './sealed';
@@ -61,11 +59,6 @@ export function omniviewBundleV1({ pluginId, entry = 'src/entry.ts', bundle = []
       // A dev server's own configuration is the project's: the page it serves is built by a build of its own.
       if (env.command !== 'build') {
         return;
-      }
-
-      // The host's managed build owns where the output goes. The dev server's build of the page writes to a directory of its own.
-      if (!user.plugins?.some(plugin => plugin && 'name' in plugin && plugin.name === devPageBuildMarker)) {
-        configureWorkspaceOutput(user);
       }
 
       const build = user.build ??= {}, rollup = build.rollupOptions ??= {};

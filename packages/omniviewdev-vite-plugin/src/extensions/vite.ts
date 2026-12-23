@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { OutputAsset, OutputBundle } from 'rollup';
 import type { Plugin, ResolvedConfig } from 'vite';
 import { noEvidence, type ExtensionEvidence } from '../bundle/facts';
+import { configureWorkspaceOutput } from '../workspace';
 import { attachExtensionDevServer, devPageBuildMarker } from './dev';
 
 const manifest = 'extensions.v1.json';
@@ -101,6 +102,11 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
       const cache = named !== undefined && named !== '' && user.cacheDir === undefined ? { cacheDir: named } : undefined;
       if (env.command !== 'build') {
         return cache;
+      }
+
+      // The host's managed build owns where the output goes, of every project: applied here, after the config of the project's own plugins, so none of them takes the build elsewhere. The dev server's build of the page writes to a directory of its own.
+      if (!user.plugins?.some(plugin => plugin && 'name' in plugin && plugin.name === devPageBuildMarker)) {
+        configureWorkspaceOutput(user);
       }
 
       const root = path.resolve(user.root ?? process.cwd());
