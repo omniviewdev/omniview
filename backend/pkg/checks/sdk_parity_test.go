@@ -159,32 +159,52 @@ func runChecktest(t *testing.T, wrong string, pack check.Pack, dir string) {
 // subjects. It runs before any evaluation on demand, which counts too.
 func tallied(t *testing.T, name string, pack check.Pack, f fed, engine *checks.Engine) {
 	t.Helper()
+	// A count is of one type, check and outcome, and for an unknown one of its reason too.
+	got := map[string]uint64{}
+	count := func(into map[string]uint64, typ, id string, outcome check.Outcome, reason check.Reason, n uint64) {
+		if n > 0 {
+			into[fmt.Sprintf("%s %s %s %s", typ, id, outcome, reason)] += n
+		}
+	}
+	for _, row := range engine.Coverage(f.connection.ID).Rows {
+		count(got, row.Type, row.Check, check.OutcomeFire, "", row.Fired)
+		count(got, row.Type, row.Check, check.OutcomeClear, "", row.Cleared)
+		for reason, n := range row.Unknown {
+			count(got, row.Type, row.Check, check.OutcomeUnknown, reason, n)
+		}
+	}
+	want := map[string]uint64{}
+	for _, e := range asChecktestAll(t, pack, f) {
+		reason := check.Reason("")
+		if e.Result.Outcome == check.OutcomeUnknown {
+			reason = e.Result.Reason
+		}
+		count(want, e.typ, e.Check, e.Result.Outcome, reason, 1)
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("%s: the pass counted\n %v\nand checktest gives\n %v", name, got, want)
+	}
+}
+
+// typed is an evaluation and the type of its subject.
+type typed struct {
+	eval.Evaluation
+	typ string
+}
+
+// asChecktestAll judges every subject of the fixture as checktest does.
+func asChecktestAll(t *testing.T, pack check.Pack, f fed) []typed {
+	t.Helper()
 	lib, issues := eval.Compile(sampleOwner, pack)
 	if len(issues) != 0 {
 		t.Fatal(issues)
 	}
-	type tally struct {
-		fired, cleared uint64
-		unknown        map[check.Reason]uint64
-	}
-	want := map[string]tally{}
+	var out []typed
 	for _, typ := range slices.Sorted(maps.Keys(f.envs)) {
 		err := f.inputs.Subjects(t.Context(), f.connection, typ, func(batch []checks.Subject) bool {
 			for i := range batch {
 				for _, e := range asChecktest(t, lib, f.envs[typ], f.fixture, batch[i]) {
-					row := want[typ+" "+e.Check]
-					switch e.Result.Outcome {
-					case check.OutcomeFire:
-						row.fired++
-					case check.OutcomeClear:
-						row.cleared++
-					case check.OutcomeUnknown:
-						if row.unknown == nil {
-							row.unknown = map[check.Reason]uint64{}
-						}
-						row.unknown[e.Result.Reason]++
-					}
-					want[typ+" "+e.Check] = row
+					out = append(out, typed{Evaluation: e, typ: typ})
 				}
 			}
 			return true
@@ -193,16 +213,7 @@ func tallied(t *testing.T, name string, pack check.Pack, f fed, engine *checks.E
 			t.Fatal(err)
 		}
 	}
-	got := map[string]tally{}
-	for _, row := range engine.Coverage(f.connection.ID).Rows {
-		if row.Evaluated > 0 {
-			got[row.Type+" "+row.Check] = tally{fired: row.Fired, cleared: row.Cleared, unknown: row.Unknown}
-		}
-	}
-	// fmt writes the keys of a map in order.
-	if g, w := fmt.Sprintf("%v", got), fmt.Sprintf("%v", want); g != w {
-		t.Errorf("%s: the pass counted\n %s\nand checktest gives\n %s", name, g, w)
-	}
+	return out
 }
 
 // split returns the checks of the pack that the engine loads, the fixtures they name, and the fixtures of the others,
