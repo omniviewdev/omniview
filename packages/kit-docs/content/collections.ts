@@ -27,7 +27,8 @@ export const entries = {
     summary: 'Follow a bounded stream of log lines with find, level filtering, and a status strip for stream state and dropped lines.',
     guidance: [
       'Give each session a distinct label and a stable LogFeed with one reader. Replacing the feed starts with an empty buffer.',
-      'Set maxLines to the history users need. The view evicts older lines at the cap and reports drops instead of implying the buffer is complete.',
+      'Set maxLines to the history users need. The view evicts older lines at the cap and reports drops instead of implying the buffer is complete. It also holds no more than 32 Mi characters of line text, whatever maxLines says, and counts what that drops the same way.',
+      'A feed that has a line\'s time as a number passes atUs, microseconds since the Unix epoch, and may leave timestamp empty: the view orders by the number, shows its clock and writes it in the tip.',
       'Use arrows, Page Up, Page Down, Home, and End to move through the focused list. In find, Enter and Shift+Enter move between matches.',
       'Use createLogViewControls for external follow, pause, clear, and copy commands. Use DataTable for structured records that need sorting instead of tailing.',
       'Use createPushLogFeed when the stream already exists elsewhere: the producer pushes lines with their own numbers and times, calls drop for the lines it lost and setState when the stream ended or failed, and the view reads at its own pace.',

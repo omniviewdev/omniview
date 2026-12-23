@@ -11,31 +11,6 @@ export type Read = {
 /** How a value is given: as the text itself, or as base64 of its bytes. */
 export type SensitiveValueEncoding = 'text' | 'base64';
 
-const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const;
-
-/** A size in bytes in the units of a computer's memory: whole bytes under a kibibyte, then one decimal that is dropped when it is zero ("32 B", "1.5 KiB", "1 MiB"). */
-export function bytesText(bytes: number): string {
-  if (bytes < 1024) {
-    return `${String(Math.trunc(bytes))} B`;
-  }
-
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-
-  // One decimal can round a number up to 1024, which the next unit writes as 1.
-  let shown = Math.round(value * 10) / 10;
-  if (shown >= 1024 && unit < UNITS.length - 1) {
-    shown = Math.round((shown / 1024) * 10) / 10;
-    unit += 1;
-  }
-
-  return `${String(shown)} ${UNITS[unit] ?? 'B'}`;
-}
-
 /** The bytes a base64 text stands for, or nothing when it is not base64. */
 function bytesOf(encoded: string): Uint8Array | undefined {
   try {

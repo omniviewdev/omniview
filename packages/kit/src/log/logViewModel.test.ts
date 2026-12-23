@@ -274,6 +274,45 @@ function setup(over: Partial<ViewModelOptions> = {}, { silent = false }: { reado
 
 const numbered = (count: number, from = 1, text = 'line') => Array.from({ length: count }, (_, index) => `${text} ${from + index}`);
 
+describe('a line whose time is a number', () => {
+  const atUs = (ms: number): number => Date.parse('2024-01-15T10:30:00.000Z') * 1000 + ms * 1000 + 7;
+
+  it('is ordered by it among the lines of other sources, shows its clock and copies it', () => {
+    const { frames, feed, model } = setup();
+    feed.pushRaw([
+      { seq: 1, source: 'a', timestamp: '', atUs: atUs(20), text: 'second', level: 'info' },
+      { seq: 2, source: 'b', timestamp: '', atUs: atUs(10), text: 'first', level: 'info' },
+    ]);
+    frames.settle();
+    model.settle();
+    model.selectAll();
+
+    expect(model.copyText('utc')?.split('\n')).toEqual(['10:30:00.010Z INFO  b  first', '10:30:00.020Z INFO  a  second']);
+  });
+
+  it('writes it in full where the line has no text of its time', () => {
+    const { frames, feed, model } = setup();
+    feed.pushRaw([{ seq: 1, source: '', timestamp: '', atUs: atUs(20), text: 'only', level: 'info' }]);
+    frames.settle();
+    model.settle();
+    model.selectAll();
+
+    expect(model.rows()?.read(0, 1)[0]?.time).toBe('2024-01-15T10:30:00.020007Z');
+  });
+});
+
+describe('the characters a view holds', () => {
+  it('drops the oldest lines past its cap and counts them', () => {
+    const { frames, feed, model } = setup();
+    const mebi = 'x'.repeat(4 * 1024 * 1024);
+    feed.push(Array.from({ length: 9 }, () => mebi));
+    frames.settle();
+    model.settle();
+
+    expect(model.getStats()).toMatchObject({ total: 8, dropped: 1 });
+  });
+});
+
 describe('reading the feed', () => {
   it('reads what the feed already holds on the first frame, and nothing before it', () => {
     const { frames, feed, model } = setup();

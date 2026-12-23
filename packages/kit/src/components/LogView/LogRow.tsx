@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { LEVEL_SEVERITY } from '../../log/level';
-import { formatStamp } from '../../log/time';
+import { formatStamp, lineInstant, timeText } from '../../log/time';
 import { matchRanges, rowRuns, type RowRun } from '../../log/runs';
 import type { SourceTag } from '../../log/sources';
 import type { LogEntry, LogLevel, LogTimestamps, PaintedRun } from '../../log/types';
@@ -89,7 +89,7 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
   }
 
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
-  const clock = formatStamp(entry.timestamp, timestamps);
+  const clock = formatStamp(lineInstant(entry), timestamps);
   return (
     <div
       role="row"
@@ -101,7 +101,7 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
       data-ov-level={entry.level}
       data-ov-current={current ? 'true' : undefined}
     >
-      <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : entry.timestamp}>
+      <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : timeText(entry)}>
         {clock}
       </span>
       <span role="gridcell" className={styles.level}>

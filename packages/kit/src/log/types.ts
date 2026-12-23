@@ -35,6 +35,10 @@ export type LogFeedLine = {
   readonly source: string;
   /** When the line was written, as the RFC 3339 text the backend sent; '' when it has no time for it. */
   readonly timestamp: string;
+  /**
+   * When the line was written, in microseconds since the Unix epoch, from a feed that has the number. It is then what the view orders the line by and what its clock says, and `timestamp` may be ''. Absent: the view reads `timestamp`.
+   */
+  readonly atUs?: number | undefined;
   /** The line as it was written, with its ANSI escapes. */
   readonly text: string;
   /** The level the source gave the line; undefined when it gave none. */
@@ -217,6 +221,7 @@ export type LineEntry = {
   readonly seq: number;
   readonly source: string;
   readonly timestamp: string;
+  readonly atUs?: number | undefined;
   /** The text with its escapes removed: what the view searches, copies and measures. */
   readonly text: string;
   readonly level: LogLevel | undefined;
