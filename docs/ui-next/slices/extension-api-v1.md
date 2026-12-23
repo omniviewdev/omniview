@@ -168,7 +168,9 @@ The same three states apply to a sidebar point's facts, which the owner's hook `
 
 A selector is `{ provider, type }`: one provider, with no wildcard, and a type that is exact, `<prefix>/*` (every type that begins with the prefix and a slash) or `*`, compared byte for byte. A list is 1 to 16 selectors of one provider and holds where one does; `types(selector)` names a selector once for several tests. `type` and `serves` come at most once in a condition, and each label once. The packager and both decoders refuse a test where it can never hold, such as `type` at a point a plugin declares. The manifest writes the selectors as a list.
 
-The host answers none of these yet: an offer with one is drawn nowhere and the Extensions page lists it as waiting.
+`type` and `serves` have three answers: yes, no and not known. `type` is not known where the page has no resource. `serves` is not known while the connection is not connected or its catalog is not read, and where no listed type matches and a selector of the catalog's `unread` overlaps the test. An offer whose answer is not known is not drawn; one that is already drawn stays until there is an answer. A connection that ends, or starts again, takes its answers with it. The catalog is read once for each connection that a drawn point asks about, again when the host tells a new catalog revision, and never for a connection that is not open.
+
+The host does not answer `label` yet: an offer with one is drawn nowhere and the Extensions page lists it as waiting.
 
 **A later version.** A host never refuses an installed plugin for what it does not know. A manifest made for a later Omniview loads as far as this one understands it: a point, offer or binding with an unknown member, word or test is left out, with what depends on it, and the Extensions page lists its place as "Needs a newer Omniview". So a new test is not there on an older host, and the rest of your plugin is. Omniview 0.37 is the first release that reads `extensions.v2.json`. What a later version may add is in [the contract](../../contract/extensions.md).
 

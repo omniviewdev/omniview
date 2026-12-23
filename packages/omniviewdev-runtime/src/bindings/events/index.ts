@@ -264,6 +264,11 @@ export const ResourceVisuals = "resource-visuals";
 export const ResourceCatalogPresentation = "resource/catalog/presentation";
 
 /**
+ * Name of the custom event "resource/catalog/revision".
+ */
+export const ResourceCatalogRevision = "resource/catalog/revision";
+
+/**
  * Name of the custom event "resource/connection/metadata".
  */
 export const ResourceConnectionMetadata = "resource/connection/metadata";

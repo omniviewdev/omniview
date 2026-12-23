@@ -149,6 +149,8 @@ export interface Catalog {
   types: readonly ResourceType[];
   revision: string;
   coverage: Coverage;
+  /** Selectors of types that the provider could not read: a type that is not listed and that one of them matches may be there. */
+  unread?: readonly string[];
 }
 export interface ReadTarget {
   route: AccessRoute;

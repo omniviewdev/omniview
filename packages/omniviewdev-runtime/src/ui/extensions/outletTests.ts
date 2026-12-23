@@ -4,7 +4,29 @@
 import { BOUNDS, MEMBERS } from './manifest.gen.js';
 import { AT_RESOURCE, IN_CONNECTION } from './outlets.gen.js';
 import { PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
-import { valid, type Selector } from './typeselect.js';
+import { matches, overlaps, valid, type Selector } from './typeselect.js';
+
+/** What the catalog of a connection says of what it serves: the types that are there, and the selectors of those that could not be read (`Catalog.Unread`). */
+export type Served = { readonly provider: string; readonly types: readonly string[]; readonly unread: readonly string[] };
+
+/** A list of unread selectors longer than this says nothing by itself: every type that is not listed is not known. */
+const UNREAD_LIMIT = 64;
+
+/**
+ * The answer of a `type` or `serves` test: yes, no, or nothing where it is not known. `resourceType` is the key of the resource the outlet is at (`type:<provider>/<type>`), and `served` what the catalog of its connection says; each is
+ * absent until the host holds it. A type that is listed is there, also where an unread selector matches it.
+ */
+export function answerOf(test: { readonly type?: readonly Selector[]; readonly serves?: readonly Selector[] }, resourceType: string | undefined, served: Served | undefined): boolean | undefined {
+  if (test.type) {
+    if (resourceType === undefined) return undefined;
+    return test.type.some(({ provider, type }) => resourceType.startsWith(`type:${provider}/`) && matches(type, resourceType.slice(`type:${provider}/`.length)));
+  }
+  if (!test.serves || !served) return undefined;
+  const asked = test.serves.filter((selector) => selector.provider === served.provider);
+  if (asked.some(({ type }) => served.types.some((listed) => matches(type, listed)))) return true;
+  const unread = served.unread.length > UNREAD_LIMIT ? ['*'] : served.unread;
+  return asked.some(({ type }) => unread.some((selector) => overlaps(type, selector))) ? undefined : false;
+}
 
 /** A test as it is written, whose members the shape of a comparison knows. */
 type Test = Readonly<Record<string, unknown>>;

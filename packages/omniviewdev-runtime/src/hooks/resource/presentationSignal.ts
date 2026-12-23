@@ -3,9 +3,12 @@ import type { Query, QueryClient } from '@tanstack/react-query';
 import { observeEventsLink } from '../../eventsReconnect';
 import { CatalogType } from '../../resource/v2/client';
 import type { AccessRoute, Catalog, ResourceType } from '../../resource/v2/domain';
+import { fenceCatalogRevision } from './useResourceCatalog';
 
 /** The host's signal that the presentation hints of a connection's types changed. It carries no hint. */
 const PRESENTATION_EVENT = 'resource/catalog/presentation';
+/** The host's signal that a connection's catalog has another revision: a type came or went. */
+const REVISION_EVENT = 'resource/catalog/revision';
 
 interface PresentationChange {
   /** Empty in what a page of a browser is told, which names nothing: every catalog may have changed. */
@@ -87,6 +90,17 @@ async function apply(client: QueryClient, change: PresentationChange) {
   await Promise.all([client.invalidateQueries(whole), ...reads]);
 }
 
+/** Another revision of a connection's catalog: what a screen shows of an older one is read again. A page of a browser is told no names, and reads whatever it shows. */
+function revised(client: QueryClient, change: { pluginId: string; connectionId: string; revision: string }) {
+  if (!change.pluginId) {
+    void client.invalidateQueries(catalogsOf(EVERY_CATALOG));
+    return;
+  }
+  for (const { queryKey } of client.getQueryCache().findAll(catalogsOf({ ...change, withdrawn: false }))) {
+    fenceCatalogRevision(client, change.pluginId, queryKey[3] as AccessRoute, queryKey[4] as number | undefined, change.revision);
+  }
+}
+
 /** What the window knows of its events connection, which is what says whether an answer's hints can be kept. */
 interface Delivery {
   /** Counts the times the connection went or came back. */
@@ -105,6 +119,9 @@ function follow(client: QueryClient): Delivery {
   const report = (error: unknown) => console.error('Failed to apply a resource presentation change', error);
   Events.On(PRESENTATION_EVENT, (event) => {
     void apply(client, event.data as PresentationChange).catch(report);
+  });
+  Events.On(REVISION_EVENT, (event) => {
+    revised(client, event.data as PresentationChange & { revision: string });
   });
   observeEventsLink((link) => {
     if (link === 'down' && delivery.connected) {

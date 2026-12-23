@@ -1,0 +1,90 @@
+import type { ExtensionManifest, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
+import { describe, expect, it } from 'vitest';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+
+const item = { id: 'pulse', label: 'Pulse', kind: 'item', protocol: 'host/status-item@1', requests: [] } as const satisfies ExtensionOffer;
+
+function source(id: string, when: ReadonlyArray<Record<string, unknown>>): ExtensionSource {
+  const manifest = { schemaVersion: 2, id, points: [], offers: [item], bindings: [{ offer: 'pulse', target: 'host/status-bar', when }] } as unknown as ExtensionManifest;
+  return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: true };
+}
+
+const widgets = { serves: [{ provider: 'acme', type: 'acme:widgets/*' }] };
+const catalog = (types: readonly string[], unread: readonly string[] = []) => ({ provider: 'acme', types, unread });
+
+async function rig(when: ReadonlyArray<Record<string, unknown>> = [widgets]) {
+  const authority = new ExtensionAuthority();
+  await authority.replaceSources([source('tested', when)]);
+  const visit = {};
+  const holder = {};
+  let facts: Record<string, string> = { plugin: 'owner', connection: 'c1' };
+  const place = () => authority.setPlacement(holder, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit, subject: 'host', context: facts })!;
+  let token = place();
+  return {
+    authority,
+    drawn: () => authority.eligible(token).map((binding) => binding.offer),
+    at: (next: Record<string, string>) => {
+      facts = next;
+      token = place();
+    },
+  };
+}
+
+const C1 = JSON.stringify(['owner', 'c1']);
+const C2 = JSON.stringify(['owner', 'c2']);
+
+describe('what a connection serves', () => {
+  it('draws an offer only where the answer is yes, and follows the catalog with the page open', async () => {
+    const { authority, drawn } = await rig();
+    expect(drawn()).toEqual([]);
+    expect(authority.servedNeeds()).toEqual(C1);
+
+    authority.setServed(C1, catalog(['acme:cogs/Cog']));
+    expect(drawn()).toEqual([]);
+    authority.setServed(C1, catalog(['acme:cogs/Cog', 'acme:widgets/Widget']));
+    expect(drawn()).toEqual(['tested/pulse']);
+    authority.setServed(C1, catalog(['acme:cogs/Cog']));
+    expect(drawn()).toEqual([]);
+  });
+
+  it('keeps what is drawn while the answer is not known, and draws nothing new then', async () => {
+    const { authority, drawn } = await rig();
+    authority.setServed(C1, catalog([], ['acme:widgets/*']));
+    expect(drawn()).toEqual([]);
+    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    expect(drawn()).toEqual(['tested/pulse']);
+    authority.setServed(C1, catalog([], ['acme:widgets/*']));
+    expect(drawn()).toEqual(['tested/pulse']);
+    authority.setServed(C1, catalog([]));
+    expect(drawn()).toEqual([]);
+  });
+
+  it('takes its answers with the connection, and never answers one connection for another', async () => {
+    const { authority, drawn, at } = await rig();
+    authority.setServed(C1, catalog(['acme:widgets/Widget']));
+    at({ plugin: 'owner', connection: 'c2' });
+    expect(drawn()).toEqual([]);
+    expect(authority.servedNeeds()).toEqual(C2);
+    at({ plugin: 'owner', connection: 'c1' });
+    expect(drawn()).toEqual(['tested/pulse']);
+
+    authority.setServed(C1, undefined);
+    expect(drawn()).toEqual([]);
+    authority.setServed(C1, catalog([], ['acme:widgets/*']));
+    expect(drawn()).toEqual([]);
+  });
+
+  it('needs no catalog for a placement whose offers ask nothing of one', async () => {
+    const { authority } = await rig([{ type: [{ provider: 'acme', type: '*' }] }]);
+    expect(authority.servedNeeds()).toEqual('');
+  });
+
+  it('answers the type of the resource the outlet is at, and nothing where the page has none', async () => {
+    const { drawn, at } = await rig([{ type: [{ provider: 'acme', type: 'acme:widgets/*' }] }]);
+    expect(drawn()).toEqual([]);
+    at({ plugin: 'owner', connection: 'c1', resourceType: 'type:acme/acme:widgets/Widget' });
+    expect(drawn()).toEqual(['tested/pulse']);
+    at({ plugin: 'owner', connection: 'c1', resourceType: 'type:other/acme:widgets/Widget' });
+    expect(drawn()).toEqual([]);
+  });
+});

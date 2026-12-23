@@ -4,7 +4,7 @@ import type { ReportCategory } from './palette';
 import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
@@ -43,6 +43,8 @@ import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { devPlugins } from '../../shell/dev-plugins-page';
+
+const ServesFollowers = lazy(async () => import('./ServesFollowers'));
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -334,8 +336,12 @@ export function PluginHostScreen() {
     }
   }, [plugins, withoutPage, store]);
 
+  // The catalogs that `serves` conditions ask about. Nothing is read, and the reader is not loaded, while no placement asks.
+  const servedNeeds = useSyncExternalStore(useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]), () => authority.servedNeeds());
+
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
+      {servedNeeds === '' ? null : <Suspense fallback={null}><ServesFollowers authority={authority} needs={servedNeeds} /></Suspense>}
       <ExtensionSettingsContext.Provider value={extensionSettings}>
         <ColumnLayoutsContext.Provider value={layouts}>
           <ActivityProvider>

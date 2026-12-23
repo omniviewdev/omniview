@@ -469,9 +469,18 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		return catalogBindingState{}, err
 	}
 	pluginID, connection := route.key.plugin, route.key.connection
+	// Read before the commit, which may retire the route and with it who holds its catalog.
+	windows := c.catalogWindows(schemaRoute{pluginID: pluginID, connection: connection})
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
 	state, err := c.catalogStateLocked(ctx, pluginID, admission.catalogAdmission, expected.revision)
+	previous := state.revision
+	// A first binding replaces nothing that a window holds.
+	told := func() {
+		if previous != "" && previous != revision {
+			emitRevision(windows, CatalogRevisionChange{PluginID: pluginID, ConnectionID: connection, Revision: revision})
+		}
+	}
 	if err == nil {
 		err = state.checkActionAuthority(expected.authorityChanges, false)
 	}
@@ -499,6 +508,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 			committed.observeObjectReads(objectTypes)
 			committed.read = max(committed.read, admission.read)
 			generation.catalogBindings[connection] = committed
+			told()
 		}
 		if err != nil {
 			return catalogBindingState{}, err
@@ -522,6 +532,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 	state.observeObjectReads(objectTypes)
 	state.read = max(state.read, admission.read)
 	generation.catalogBindings[connection] = state
+	told()
 	return state, nil
 }
 

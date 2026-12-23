@@ -1,0 +1,26 @@
+import { useEffect } from 'react';
+import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
+import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type { ExtensionAuthority } from './extensionAuthority';
+
+// The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
+// (`fenceCatalogRevision`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
+
+const served = (catalog: Catalog) => ({ provider: catalog.provider, types: catalog.types.map(type => type.type), unread: catalog.unread ?? [] });
+
+function Follow({ authority, need }: { readonly authority: ExtensionAuthority; readonly need: string }) {
+  const [plugin, connection] = JSON.parse(need) as [string, string];
+  const { data } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: served });
+  useEffect(() => {
+    authority.setServed(need, data);
+  }, [authority, need, data]);
+  useEffect(() => () => {
+    authority.setServed(need, undefined);
+  }, [authority, need]);
+  return null;
+}
+
+/** `needs` is `ExtensionAuthority.servedNeeds`: a line for each connection. */
+export default function ServesFollowers({ authority, needs }: { readonly authority: ExtensionAuthority; readonly needs: string }) {
+  return needs.split('\n').map(need => <Follow key={need} authority={authority} need={need} />);
+}

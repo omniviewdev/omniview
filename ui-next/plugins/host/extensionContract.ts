@@ -35,7 +35,7 @@ type Protocol = {
 };
 export type PreparedPoint = { readonly info: DeclaredExtensionPoint; readonly protocol: Protocol };
 /** `when` is the condition of the binding in the words a person reads; empty where there is none. */
-export type PreparedEdge = { readonly name: string; readonly offer: ExtensionOffer; readonly edge: ExtensionEdge; readonly protocol: Protocol; readonly when: string };
+export type PreparedEdge = { readonly name: string; readonly offer: ExtensionOffer; readonly edge: ExtensionEdge; readonly protocol: Protocol; readonly when: string; readonly answer?: OutletTests['answerOf'] };
 export type PreparedSource = {
   readonly points: readonly PreparedPoint[];
   readonly edges: readonly PreparedEdge[];
@@ -126,7 +126,7 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
 
   const edges = manifest.bindings.map(edge => {
     const offer = offers.get(edge.offer)!; // The canonical decoder resolved every local offer.
-    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules) };
+    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules), answer: newer?.rules.answerOf };
   });
   const points = manifest.points.map(declaration => {
     const info = Object.freeze({ point: `${source.id}/${declaration.id}`, declaration, sourceGeneration: source.generation });
