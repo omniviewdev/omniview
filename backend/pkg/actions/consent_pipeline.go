@@ -15,7 +15,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -455,7 +454,8 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 	return confirmation, nil
 }
 
-func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *preparedAction, presentation *sdkactivity.Presentation, parentID string, pending *actionReservation) (Recording, error) {
+//nolint:gocognit // The steps of one admission are read in the order they run.
+func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, pending *actionReservation) (Recording, error) {
 	original := action.Context
 	ctx := original
 	var err error

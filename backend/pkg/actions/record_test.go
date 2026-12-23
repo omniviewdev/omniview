@@ -137,7 +137,7 @@ func TestNativeRecorderSkippedChildSurvivesRejectedPresentation(t *testing.T) {
 	child := children[0]
 	initial := child.Current().Presentation
 
-	var invalid sdkactivity.Presentation
+	var invalid resourcev2.ActivityPresentation
 	skipBatchRecording(child, invalid)
 	notice := receiveConsentTest(t, notices)
 	require.Equal(t, child.ID(), notice.id)
@@ -428,8 +428,8 @@ func TestRetryRefusesAnotherPluginsOrAMissingAttemptBeforeAnyPluginCall(t *testi
 	}
 }
 
-func recorderTestPresentation(plugin string) sdkactivity.Presentation {
-	return sdkactivity.Presentation{
+func recorderTestPresentation(plugin string) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{
 		Title: "Work",
 		Actions: []resourcev2.ActivityAction{{
 			ID: "view", Kind: "navigate-resource", Label: "View resource",
@@ -452,7 +452,7 @@ func TestProviderUpdatesPreserveContextualNavigationThroughCompletion(t *testing
 	require.NoError(t, err)
 	result := &resourcev2.Value{Kind: "string", String: "private business result"}
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{
-		Type: sdkaction.EventProgress, Activity: &sdkactivity.Presentation{Title: "Provider phase"}, Data: result,
+		Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Provider phase"}, Data: result,
 	}})
 	recording.Observe(ActionSnapshot{Sequence: 2, Terminal: true, Event: ActionEventDTO{
 		Type: sdkaction.EventComplete, Data: result,
@@ -483,7 +483,7 @@ func TestForeignProviderPresentationCannotPoisonTerminalOutcome(t *testing.T) {
 	foreign := recorderTestPresentation("beta")
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventReady, Activity: &foreign}})
 	recording.Observe(ActionSnapshot{Sequence: 2, Event: ActionEventDTO{
-		Type: sdkaction.EventProgress, Activity: &sdkactivity.Presentation{Title: "Accepted phase"},
+		Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Accepted phase"},
 	}})
 	recording.Observe(ActionSnapshot{Sequence: 3, Event: ActionEventDTO{Type: sdkaction.EventProgress, Activity: &foreign}})
 	recording.Observe(ActionSnapshot{Sequence: 4, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete, Activity: &foreign}})
@@ -524,7 +524,7 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 		}
 	})
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{
-		Type: sdkaction.EventProgress, Activity: &sdkactivity.Presentation{Title: "Waiting for completion"},
+		Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Waiting for completion"},
 	}})
 	select {
 	case n := <-notices:

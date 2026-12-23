@@ -7,9 +7,11 @@ type WireProposalTarget = {
   typeTarget?: TypeActionTarget;
 };
 
+/** The members that hold one dispatch to what was read for it. A proposal carries none of them. */
+const dispatchPins = ['expectedDescriptor', 'operationId', 'expectedRevision'];
+
 function hasDispatchPin(request: ResourceActionProposal): boolean {
-  return Object.prototype.hasOwnProperty.call(request, 'expectedDescriptor') ||
-    Object.prototype.hasOwnProperty.call(request, 'operationId');
+  return dispatchPins.some(pin => Object.prototype.hasOwnProperty.call(request, pin));
 }
 
 function hasCanonicalTarget({ route, reference, typeTarget }: WireProposalTarget): boolean {
@@ -57,8 +59,7 @@ export function projectActivityPresentation(presentation: ActivityPresentation):
     if (!hasCanonicalTarget(action.intent.request)) return undefined;
     if (!hasDispatchPin(action.intent.request)) return action;
     const request = { ...action.intent.request };
-    Reflect.deleteProperty(request, 'expectedDescriptor');
-    Reflect.deleteProperty(request, 'operationId');
+    dispatchPins.forEach(pin => Reflect.deleteProperty(request, pin));
     return { ...action, intent: { ...action.intent, request } };
   });
   return actions === presentation.actions ? presentation : { ...presentation, actions };

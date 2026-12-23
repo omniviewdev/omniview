@@ -1044,8 +1044,7 @@ func (c *controller) stopNative(
 		Error:        nil,
 	})
 
-	conn.Name = c.displayedName(pluginID, connectionID, conn.Name)
-	return conn, nil
+	return c.shown(pluginID, conn), nil
 }
 
 func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID string) (_result types.ConnectionStatus, retErr error) {

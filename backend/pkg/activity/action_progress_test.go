@@ -91,7 +91,7 @@ func TestActionProgressPreservesFreshnessAndIndependentEdits(t *testing.T) {
 		const observed = "2026-01-01T00:00:05Z"
 		const stale = "2026-01-01T00:00:04Z"
 		progress := &resourcev2.ActivityProgress{Kind: "steps", Label: "Steps", Current: "4", Total: "5"}
-		report := sdk.ReportTaskRequest{ID: began.ID, ObservedAt: observed, Presentation: sdk.Presentation{Title: "work", Progress: progress}}
+		report := sdk.ReportTaskRequest{ID: began.ID, ObservedAt: observed, Presentation: resourcev2.ActivityPresentation{Title: "work", Progress: progress}}
 		queueActionProgress(t, s, report)
 		// An untimed update should not erase the freshest timestamp.
 		report.ObservedAt = ""
@@ -105,7 +105,7 @@ func TestActionProgressPreservesFreshnessAndIndependentEdits(t *testing.T) {
 		}
 		forged := report
 		forged.ObservedAt = ""
-		forged.Presentation = sdk.Presentation{}
+		forged.Presentation = resourcev2.ActivityPresentation{}
 		if _, err := s.ReportActionProgress(actionBaselineOwner, forged); !errors.Is(err, ErrTaskPresentation) {
 			t.Fatalf("invalid presentation was not rejected: %v", err)
 		}
@@ -126,7 +126,7 @@ func TestActionProgressPreservesFreshnessAndIndependentEdits(t *testing.T) {
 
 		report.ObservedAt = "2026-01-01T00:00:06Z"
 		queueActionProgress(t, s, report)
-		explicit := sdk.ReportTaskRequest{ID: began.ID, State: "paused", Presentation: sdk.Presentation{Title: "explicit"}}
+		explicit := sdk.ReportTaskRequest{ID: began.ID, State: "paused", Presentation: resourcev2.ActivityPresentation{Title: "explicit"}}
 		immediate, err := s.ReportOwnedTask(actionBaselineOwner, explicit)
 		mustRecord(t, immediate, err)
 		disk := actionBaselineRecord(t, readActionBaselineSnapshot(t, root), began.ID)
@@ -146,7 +146,7 @@ func TestActionProgressDoesNotDeferProducerReports(t *testing.T) {
 	reporter := s.Reporter("alpha", "progress")
 	began, beginErr := reporter.BeginTask(ctx, sdk.BeginTaskRequest{Spec: taskSpec("producer")})
 	mustRecord(t, began, beginErr)
-	req := sdk.ReportTaskRequest{ID: began.ID, Presentation: sdk.Presentation{Title: "explicit"}}
+	req := sdk.ReportTaskRequest{ID: began.ID, Presentation: resourcev2.ActivityPresentation{Title: "explicit"}}
 	if _, err := s.ReportActionProgress("plugin:alpha:progress", req); err == nil {
 		t.Fatal("plugin-owned task entered the native coalescer")
 	}
@@ -289,7 +289,7 @@ func TestActionProgressFailedTerminalKeepsPendingAndStopsTimer(t *testing.T) {
 			t.Fatal(err)
 		}
 		restore := obstructActionProgressStore(t, root)
-		presentation := sdk.Presentation{Title: "valid"}
+		presentation := resourcev2.ActivityPresentation{Title: "valid"}
 		finish := sdk.FinishTaskRequest{ID: run.id, State: "succeeded", Presentation: &presentation}
 		if _, err := s.FinishOwnedTask(actionBaselineOwner, finish); err == nil || errors.Is(err, ErrTaskPresentation) {
 			t.Fatalf("finish did not surface an I/O error: %v", err)

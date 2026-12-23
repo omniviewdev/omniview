@@ -906,6 +906,17 @@ export enum Feature {
     FeatureActionPreview = "actionPreview",
 
     /**
+     * FeatureActionRevision is stated by a plugin whose writes can be pinned to the
+     * revision of their preview. A host that reads preview revisions announces it with
+     * every call: a plugin states it, and puts revision in a preview, only for such a
+     * host, since an older one refuses a member it does not know. A host sends
+     * ExpectedRevision only to a plugin that states it, which writes nothing and answers
+     * CONFLICT when the object is no longer at that revision, checked atomically with the
+     * write. A provider of a Controller declares it with Registration.PinsRevision.
+     */
+    FeatureActionRevision = "actionRevision",
+
+    /**
      * FeatureActionAccess is stated by a plugin whose SDK answers the provider arm of
      * availability: whether the person's own credential allows an action. A host that
      * reads the answers announces it with every call, and a plugin states it only to a
@@ -942,6 +953,13 @@ export enum Feature {
      * that does not ignores the announcement.
      */
     FeatureConnectionKeys = "connectionKeys",
+
+    /**
+     * FeatureConnectionSignIn is announced by a host that reads how a connection signs
+     * in: types.Connection.SignIn. A plugin sends it only on calls that announce it, for
+     * the reason that FeatureConnectionKeys gives.
+     */
+    FeatureConnectionSignIn = "connectionSignIn",
 
     /**
      * FeaturePointReads is announced by a host that reads Dimension.SelectsID and

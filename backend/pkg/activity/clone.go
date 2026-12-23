@@ -121,11 +121,11 @@ func (s *Service) viewChangeLocked(principal invocation.Principal, records []*st
 	return out
 }
 
-func clonePresentation(presentation sdk.Presentation) sdk.Presentation {
+func clonePresentation(presentation resourcev2.ActivityPresentation) resourcev2.ActivityPresentation {
 	return cloneProjectedPresentation(presentation, false)
 }
 
-func cloneProjectedPresentation(presentation sdk.Presentation, omitProposals bool) sdk.Presentation {
+func cloneProjectedPresentation(presentation resourcev2.ActivityPresentation, omitProposals bool) resourcev2.ActivityPresentation {
 	if presentation.Progress != nil {
 		progress := *presentation.Progress
 		presentation.Progress = &progress

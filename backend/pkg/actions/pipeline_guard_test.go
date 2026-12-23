@@ -243,7 +243,7 @@ func TestTrackedStreamRequiresStreamAuthorityBeforeRecording(t *testing.T) {
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, authorizer)
 	service := usePipelineGuardRecorder(t, hub)
 	_, err := hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-		PluginID: pipelineGuardPlugin, Request: pipelineGuardRequest(fixture), Presentation: sdkactivity.Presentation{Title: "Change resource"},
+		PluginID: pipelineGuardPlugin, Request: pipelineGuardRequest(fixture), Presentation: resourcev2.ActivityPresentation{Title: "Change resource"},
 	})
 	requirePipelineCode(t, err, "FORBIDDEN")
 	require.Zero(t, provider.dispatches.Load())

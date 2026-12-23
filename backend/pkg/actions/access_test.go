@@ -451,7 +451,7 @@ func TestDeniedRunIsRefusedBeforeConsentRecordOrDispatchOnEveryLane(t *testing.T
 	_, err := r.hub.Action(ctx, pipelineGuardPlugin, r.request)
 	requirePipelineCode(t, err, "FORBIDDEN")
 	_, err = r.hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-		PluginID: pipelineGuardPlugin, Request: r.request, Presentation: sdkactivity.Presentation{Title: "Run action"},
+		PluginID: pipelineGuardPlugin, Request: r.request, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 	})
 	requirePipelineCode(t, err, "FORBIDDEN")
 	require.Zero(t, person.asked.Load())

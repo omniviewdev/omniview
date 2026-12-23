@@ -100,7 +100,7 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 func runConsentLane(ctx context.Context, hub *Hub, input resourcev2.ActionRequest, streaming, tracked bool) (sdkactivity.Record, error) {
 	if tracked {
 		return hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-			PluginID: pipelineGuardPlugin, Request: input, Presentation: sdkactivity.Presentation{Title: "Run action"},
+			PluginID: pipelineGuardPlugin, Request: input, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 		})
 	}
 	if streaming {

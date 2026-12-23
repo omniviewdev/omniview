@@ -272,7 +272,7 @@ func newTrackedStopFixture(t *testing.T, mode sdkaction.Cancellation, negotiated
 	}
 	f.hub = New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
 	f.request = sdkactivity.StartResourceActionRequest{
-		PluginID: pipelineGuardPlugin, Request: pipelineGuardRequest(catalog), Presentation: sdkactivity.Presentation{Title: "Run native stream"},
+		PluginID: pipelineGuardPlugin, Request: pipelineGuardRequest(catalog), Presentation: resourcev2.ActivityPresentation{Title: "Run native stream"},
 	}
 	service, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), func(_ string, change hostactivity.Change) {
 		f.changes <- change

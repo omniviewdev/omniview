@@ -219,7 +219,7 @@ func (h *Hub) commitHostRun(ctx context.Context, entry hostRunEntry, call HubCal
 	var run resourcev2.ActionRequest
 	run.Route.Connection, run.Action, run.Input.Kind = call.Connection, entry.descriptor.ID, valueKindNull
 	recording, err := h.recorder.Begin(context.WithValue(ctx, hostPinKey{}, entry.pin(run.Scope())), call.Plugin, run,
-		&sdkactivity.Presentation{Title: call.Title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil}, "")
+		&resourcev2.ActivityPresentation{Title: call.Title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil}, "")
 	if err != nil {
 		var none sdkactivity.Record
 		return none, err

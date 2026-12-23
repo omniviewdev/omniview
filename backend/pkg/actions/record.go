@@ -21,7 +21,7 @@ import (
 
 // Recorder commits a host-owned activity before a resource mutation can dispatch.
 type Recorder interface {
-	Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error)
+	Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string) (Recording, error)
 }
 
 // Recording observes a single accepted action independently of any UI attachment.
@@ -65,7 +65,8 @@ func (r *nativeRecorder) reportProgressError(owner, id string, err error) {
 	r.onError(strings.TrimPrefix(owner, nativeActionOwnerPrefix), id, err, lookupErr == nil && current.FinishedAt == "")
 }
 
-func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (_ Recording, retErr error) {
+//nolint:gocognit // One record is opened, step by step, with its deferred report.
+func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string) (_ Recording, retErr error) {
 	recordCtx, span, diagnostic := traceStageFilterFromContext(ctx).beginRecordStage(ctx)
 	defer func() { endActionStage(span, retErr) }()
 	if presentation == nil {
@@ -136,7 +137,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	return recording, nil
 }
 
-func (h *Hub) recordLostPreview(ctx context.Context, plugin string, action *preparedAction, presentation *sdkactivity.Presentation, parentID string, cause error) Recording {
+func (h *Hub) recordLostPreview(ctx context.Context, plugin string, action *preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, cause error) Recording {
 	recording := agentRecording(ctx)
 	if recording == nil {
 		var err error
@@ -200,7 +201,7 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 	}
 	owner := nativeActionOwnerPrefix + plugin
 	parent := sdkactivity.Spec{
-		Presentation: sdkactivity.Presentation{Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
+		Presentation: resourcev2.ActivityPresentation{Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: target.Connection, Resource: nil},
 		Severity:     "",
 		ParentID:     "",
@@ -269,8 +270,8 @@ func actionRecordTitle(input *resourcev2.ActionRequest) string {
 	return "Resource action"
 }
 
-func actionRecordPresentation(input *resourcev2.ActionRequest) sdkactivity.Presentation {
-	return sdkactivity.Presentation{Title: actionRecordTitle(input), Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil}
+func actionRecordPresentation(input *resourcev2.ActionRequest) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{Title: actionRecordTitle(input), Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil}
 }
 
 func recordedInstance(plugin string, input *resourcev2.ActionRequest) *resourcev2.ResourceNavigationIntent {
@@ -366,7 +367,7 @@ type nativeRecording struct {
 	onError      func(plugin, id string, err error, unavailable bool)
 	catalogReset func()
 
-	presentation sdkactivity.Presentation // Last accepted presentation, even if progress is queued.
+	presentation resourcev2.ActivityPresentation // Last accepted presentation, even if progress is queued.
 	contextual   []resourcev2.ActivityAction
 	running      bool
 }
@@ -407,7 +408,7 @@ func (r *nativeRecording) update(outcome sdkaction.Outcome, apply func() (bool, 
 	}
 	unavailable, err := apply()
 	if outcome != "" {
-		var empty sdkactivity.Presentation
+		var empty resourcev2.ActivityPresentation
 		r.presentation = empty
 		r.contextual = nil
 	}
@@ -418,7 +419,7 @@ func (r *nativeRecording) update(outcome sdkaction.Outcome, apply func() (bool, 
 }
 
 // Denial is a host outcome, not a provider stream event.
-func denyRecording(recording Recording, presentation *sdkactivity.Presentation) {
+func denyRecording(recording Recording, presentation *resourcev2.ActivityPresentation) {
 	switch r := recording.(type) {
 	case *AgentRun:
 		_ = r.Finish(sdkaction.OutcomeDenied)
@@ -433,7 +434,7 @@ func denyRecording(recording Recording, presentation *sdkactivity.Presentation) 
 }
 
 // Skipping is a host outcome: the child never reached provider dispatch.
-func skipBatchRecording(recording Recording, presentation sdkactivity.Presentation) {
+func skipBatchRecording(recording Recording, presentation resourcev2.ActivityPresentation) {
 	if r, ok := recording.(*nativeRecording); ok {
 		r.update(runOutcomeSkipped, func() (bool, error) { return r.finishSkipped(presentation) })
 		return
@@ -481,17 +482,17 @@ func snapshotOutcome(snapshot ActionSnapshot) sdkaction.Outcome {
 	return outcome
 }
 
-func (r *nativeRecording) finishSkipped(presentation sdkactivity.Presentation) (bool, error) {
+func (r *nativeRecording) finishSkipped(presentation resourcev2.ActivityPresentation) (bool, error) {
 	if presentation.Actions == nil {
 		presentation.Actions = r.contextual
 	}
-	return r.commitFinish(&presentation, func(update *sdkactivity.Presentation) (sdkactivity.Record, error) {
+	return r.commitFinish(&presentation, func(update *resourcev2.ActivityPresentation) (sdkactivity.Record, error) {
 		return r.service.FinishSkippedActionChild(r.owner, r.id, update)
 	})
 }
 
-func (r *ownedRecording) finish(outcome sdkaction.Outcome, presentation *sdkactivity.Presentation) (bool, error) {
-	return r.commitFinish(presentation, func(update *sdkactivity.Presentation) (sdkactivity.Record, error) {
+func (r *ownedRecording) finish(outcome sdkaction.Outcome, presentation *resourcev2.ActivityPresentation) (bool, error) {
+	return r.commitFinish(presentation, func(update *resourcev2.ActivityPresentation) (sdkactivity.Record, error) {
 		return r.service.FinishOwnedTask(r.owner, sdkactivity.FinishTaskRequest{
 			ID: r.id, State: string(outcome), Presentation: update, Data: nil,
 		})
@@ -500,7 +501,7 @@ func (r *ownedRecording) finish(outcome sdkaction.Outcome, presentation *sdkacti
 
 // The caller holds mu and has already reserved the terminal outcome. A
 // rejected presentation must not discard a known outcome.
-func (r *ownedRecording) commitFinish(presentation *sdkactivity.Presentation, commit func(*sdkactivity.Presentation) (sdkactivity.Record, error)) (bool, error) {
+func (r *ownedRecording) commitFinish(presentation *resourcev2.ActivityPresentation, commit func(*resourcev2.ActivityPresentation) (sdkactivity.Record, error)) (bool, error) {
 	record, err := commit(presentation)
 	unavailable := err != nil
 	if errors.Is(err, hostactivity.ErrTaskPresentation) {
@@ -515,7 +516,7 @@ func (r *ownedRecording) commitFinish(presentation *sdkactivity.Presentation, co
 	return unavailable, err
 }
 
-func (r *nativeRecording) progress(presentation sdkactivity.Presentation) (bool, error) {
+func (r *nativeRecording) progress(presentation resourcev2.ActivityPresentation) (bool, error) {
 	report := sdkactivity.ReportTaskRequest{
 		ID: r.id, State: "running", Presentation: presentation, ObservedAt: "", Data: nil,
 	}
@@ -538,7 +539,7 @@ func (r *nativeRecording) progress(presentation sdkactivity.Presentation) (bool,
 	return fallbackErr != nil, errors.Join(err, fallbackErr)
 }
 
-func mergeActivityPresentation(current sdkactivity.Presentation, update *sdkactivity.Presentation, contextual []resourcev2.ActivityAction) sdkactivity.Presentation {
+func mergeActivityPresentation(current resourcev2.ActivityPresentation, update *resourcev2.ActivityPresentation, contextual []resourcev2.ActivityAction) resourcev2.ActivityPresentation {
 	if update == nil {
 		return current
 	}

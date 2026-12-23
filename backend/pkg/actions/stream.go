@@ -15,7 +15,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -101,7 +100,8 @@ type bulkStreamAdmission struct {
 	settled   chan struct{}
 }
 
-func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (string, Recording, error) {
+//nolint:funlen // The reservation, its deferred release and the producer's start share one scope.
+func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (string, Recording, error) {
 	validators, err := compileActionEventValidators(action.Request.ExpectedDescriptor)
 	if err != nil {
 		return "", nil, err
@@ -178,7 +178,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	return handle.id, recording, nil
 }
 
-func (h *Hub) admitStreamExecution(ctx context.Context, pluginID string, action *preparedAction, presentation *sdkactivity.Presentation, parentID string, reservation *actionReservation, batch *bulkStreamAdmission) (Recording, *bulkChildProof, error) {
+func (h *Hub) admitStreamExecution(ctx context.Context, pluginID string, action *preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, reservation *actionReservation, batch *bulkStreamAdmission) (Recording, *bulkChildProof, error) {
 	if batch != nil {
 		return batch.recording, batch.proof, h.runs.beginRecord(reservation)
 	}
