@@ -35,3 +35,6 @@ export const NO_START = 'No start time';
 
 /** The glyph of Open: the mock's `LuExternalLink`, by name: the kit's registry has it since G3. */
 export const OPEN_ICON: IconName = 'external-link';
+
+/** What a run that a fix made says of where it came from, in the button that opens the finding. */
+export const ORIGIN_WORDS = { fix: 'Fix for a finding', rollback: 'Rollback for a finding' } as const;

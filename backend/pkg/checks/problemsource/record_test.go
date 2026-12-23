@@ -46,3 +46,19 @@ func TestAFindingsMarksAndEvidenceReachItsRecord(t *testing.T) {
 	other.Evidence = []check.EvidenceItem{{Name: "other"}}
 	assert.NotEqual(t, record.EvidenceDigest, s.finding(of, &other, checks.LoadedCheck{}).EvidenceDigest)
 }
+
+// A row offers a fix where the check declares one that runs: a fix that a person carries out is not one.
+func TestARecordSaysThatItsCheckHasAFixThatRuns(t *testing.T) {
+	s := New(Config{Host: names{}})
+	of := connection{plugin: "demo", id: "c1"}
+	found := checks.Finding{ID: "1", Check: "demo/widget", Type: "widget", Key: "one"}
+	declaring := func(fixes ...check.Fix) bool {
+		var loaded checks.LoadedCheck
+		loaded.Data.Fixes = fixes
+		return s.finding(of, &found, loaded).Fixable
+	}
+
+	assert.False(t, declaring())
+	assert.False(t, declaring(check.Fix{ID: "by-hand"}))
+	assert.True(t, declaring(check.Fix{ID: "by-hand"}, check.Fix{ID: "scale", Action: &check.ActionRef{Plugin: "demo"}}))
+}

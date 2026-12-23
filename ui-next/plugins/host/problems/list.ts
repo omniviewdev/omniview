@@ -67,7 +67,7 @@ export function createProblemsList(host: HostProblems): Problems {
   function conditionOf(row: Row, next: typeof made): Condition {
     const plugin = row.subject.plugin ?? '';
     const name = nameOf(row, plugin);
-    const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.subject, row.source, row.key]);
+    const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.subject, row.source, row.key, row.fixable]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const held = made.get(row.id);
     if (held?.said === said && sameFixes(held.fixes, fixes)) {
@@ -87,6 +87,7 @@ export function createProblemsList(host: HostProblems): Problems {
       state: STATES[row.state],
       ...(fixes === undefined ? {} : { fixes }),
       ...(finding === undefined ? {} : { finding }),
+      ...(row.fixable === true && finding !== undefined ? { fixable: true } : {}),
     };
     next.set(row.id, { said, fixes, condition });
     return condition;

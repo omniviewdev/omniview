@@ -1,5 +1,6 @@
 import type { ActivityFeed, ActivityRecordLike, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
+import type { FindingRef } from '../problems/types';
 import type { Subject } from '../subject';
 
 // What the Operations tool says of the host's tasks (ch16 S122: "an `H.dataView` over the record store"). The model turns the feed's records (`../activity`) into rows that already hold every word and every
@@ -53,6 +54,8 @@ export type Operation = {
   readonly unread: 'error' | 'warning' | undefined;
   /** Where the row goes (a connection when the window knows it, else the plugin); `undefined` for the host's own work, which has no page. */
   readonly subject: Subject | undefined;
+  /** Of a run that a fix of a finding made, or one that undoes it: the finding, which its sheet opens by. */
+  readonly origin?: { readonly kind: 'fix' | 'rollback'; readonly finding: FindingRef };
   /** What the producer says of the state (a failure's cause). */
   readonly message: string | undefined;
 };

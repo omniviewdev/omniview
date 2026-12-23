@@ -6,6 +6,7 @@ import type { Condition, FindingRef, Severity } from '../../../shell/panel/probl
 import type { OpenSubject, Subject } from '../../../shell/panel/subject';
 import type { HostProblems } from '../problems/store';
 import styles from './FindingDetail.module.css';
+import { FixSection } from './FixSection';
 import { NO_SUPPRESSION, SnoozeForm, snoozeInput, SuppressForm, suppressInput, type SuppressDraft } from './forms';
 import { createFindingView, type FindingSnapshot } from './store';
 import { ABSENT_WORDS, ACTIONS, causeWords, coverWords, evidenceText, REASONS, relistWords, resolvedWords, stepWords, timeWords } from './words';
@@ -15,7 +16,7 @@ import { ABSENT_WORDS, ACTIONS, causeWords, coverWords, evidenceText, REASONS, r
 // its consent window, and the sheet shows it only once the host says it holds.
 //
 // The sheet opens by the finding's ids. A row, where it was opened from one, says what is shown until the host answers, and when the host answers no more. The sections of the body keep their order: what became of
-// the finding, its sentence, its facts, its evidence, what the check says of itself, and its history. What may be done to mend it belongs after the facts and before the evidence.
+// the finding, its sentence, its facts, its fixes (`./FixSection`), its evidence, what the check says of itself, and its history.
 
 type Step = 'detail' | 'suppress' | 'snooze';
 
@@ -268,6 +269,7 @@ export function FindingDetail({ host, row, finding, open, close }: {
         {step !== 'detail' ? null : (
           <>
             <Facts row={row} snapshot={snapshot} />
+            <FixSection snapshot={snapshot} view={view} live={live} />
             <Read snapshot={snapshot} openLink={view.openLink} />
           </>
         )}

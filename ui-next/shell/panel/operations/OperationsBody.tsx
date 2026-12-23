@@ -1,7 +1,8 @@
 import { Chip, DataView, ErrorBody, IconButton, MissingValue, ProgressBar, Status, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
-import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
+import type { FindingRef } from '../problems/types';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
 import { ToolColumn } from '../ToolColumn';
@@ -9,7 +10,7 @@ import { ago, stampOf } from './ago';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE } from './tool';
 import type { BatchParent, Operation, Operations } from './types';
-import { CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, OPENING_RETRY, PARTIAL_FACE, SKIPPED_FACE, STATE_FACES, type StateFace } from './words';
+import { CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, OPENING_RETRY, ORIGIN_WORDS, PARTIAL_FACE, SKIPPED_FACE, STATE_FACES, type StateFace } from './words';
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, or what the window says when it could not read the activity service (the feed's error: a failed read holds no task either, and "No operations"
 // would say what the window does not know), or the table of the host's tasks, running first, with the footer's count. It draws what the model says (./model.ts) and decides nothing: the order, the words of progress, what Cancel may say
@@ -30,7 +31,7 @@ const READ_AFTER_MS = 1000;
 type Listing = { readonly ids: readonly string[] };
 
 /** The row has no callbacks. Commands come down by context. */
-type Commands = Pick<Operations, 'cancel' | 'retry'> & { readonly open: OpenSubject };
+type Commands = Pick<Operations, 'cancel' | 'retry'> & { readonly open: OpenSubject; readonly openFinding: (finding: FindingRef) => void };
 
 const CommandsContext = createContext<Commands | null>(null);
 
@@ -52,14 +53,28 @@ function Clipped({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function operationCell({ title, actorLabel, attempt, batch }: Operation): ReactNode {
+/** Says that a fix of a finding made the run, and opens the finding. It takes the focus as it is pressed, so that the sheet gives it back where a press does not focus a button. */
+function Origin({ origin, title }: { readonly origin: NonNullable<Operation['origin']>; readonly title: string }) {
+  const { openFinding } = useCommands();
+  return (
+    <button type="button" className={styles.origin} aria-label={`${ORIGIN_WORDS[origin.kind]}: ${title}`} onClick={(event) => {
+      event.currentTarget.focus();
+      openFinding(origin.finding);
+    }}>
+      {ORIGIN_WORDS[origin.kind]}
+    </button>
+  );
+}
+
+function operationCell({ title, actorLabel, attempt, batch, origin }: Operation): ReactNode {
   const retry = attempt !== undefined && attempt.number > 1;
-  if (actorLabel === undefined && batch === undefined && !retry) {
+  if (actorLabel === undefined && batch === undefined && !retry && origin === undefined) {
     return <Clipped>{title}</Clipped>;
   }
 
   return (
     <Clipped>
+      {origin === undefined ? null : <><Origin origin={origin} title={title} />{' '}</>}
       {batch === undefined ? null : <><Chip size="small" tone="muted">{batch.kind === 'parent' ? 'Batch' : 'Batch item'}</Chip>{' '}</>}
       {actorLabel === undefined ? null : (
         <>
@@ -223,7 +238,7 @@ function ActionsCell({ row }: { readonly row: Operation }) {
  * collapsed on a narrow table) and clips last. One list for the life of the module: the table's cells and its fit are made from it once.
  */
 const COLUMNS: ReadonlyArray<DataTableColumn<Operation>> = [
-  { id: 'operation', header: 'Operation', fit: 'id', text: (row) => row.actorLabel === undefined ? row.title : `${row.actorLabel} ${row.title}`, cell: operationCell },
+  { id: 'operation', header: 'Operation', fit: 'id', text: (row) => [row.origin === undefined ? '' : ORIGIN_WORDS[row.origin.kind], row.actorLabel ?? '', row.title].filter(Boolean).join(' '), cell: operationCell },
   { id: 'source', header: 'Source', fit: 'fixed', width: 128, cell: (row) => <Clipped>{row.source.name}</Clipped> },
   { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />) },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: stateCell },
@@ -238,9 +253,12 @@ export type OperationsBodyProps = {
   readonly operations: Operations;
   /** Opens where a row goes, in the way the click or key that chose it says (a background tab, a new tab): the host's. */
   readonly open: OpenSubject;
+  /** Draws the sheet of the finding that a row's fix was for: mounting is opening, and `close` takes it away. */
+  readonly finding: (finding: FindingRef, close: () => void) => ReactNode;
 };
 
-export function OperationsBody({ operations, open }: OperationsBodyProps): ReactElement {
+export function OperationsBody({ operations, open, finding }: OperationsBodyProps): ReactElement {
+  const [opened, setOpened] = useState<FindingRef | null>(null);
   const { rows, unread, unavailable } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
   const ids = unread.ids;
   const columns = useHostColumns(HOST_SCOPES.operations, COLUMNS, 'tools');
@@ -321,7 +339,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
 
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
   return (
-    <CommandsContext value={{ cancel: operations.cancel, retry: operations.retry, open }}>
+    <CommandsContext value={{ cancel: operations.cancel, retry: operations.retry, open, openFinding: setOpened }}>
       {frame(
         <div className={styles.view}>
           {columns.waiting ? null : (
@@ -333,6 +351,9 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
           )}
         </div>,
       )}
+      {opened === null ? null : finding(opened, () => {
+        setOpened(null);
+      })}
     </CommandsContext>
   );
 }

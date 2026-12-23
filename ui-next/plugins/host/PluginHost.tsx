@@ -2248,6 +2248,8 @@ function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
 
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
+/** The sheet of a finding, for the Operations tool: fetched when one is first opened from it. */
+const FindingDetail = lazy(async () => ({ default: (await import('./checks/FindingDetail')).FindingDetail }));
 
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
@@ -3016,7 +3018,15 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
         return toolId === OPERATIONS_TOOL_ID ? (
           <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title="Couldn't show Operations" onRetry={retry} />}>
-            <OperationsBody operations={host.operations} open={host.openers.operations} />
+            <OperationsBody
+              operations={host.operations}
+              open={host.openers.operations}
+              finding={(finding, close) => (
+                <Suspense fallback={null}>
+                  <FindingDetail host={host.problems} finding={finding} open={host.openers.operations} close={close} />
+                </Suspense>
+              )}
+            />
           </PlacementBoundary>
         ) : undefined;
       },

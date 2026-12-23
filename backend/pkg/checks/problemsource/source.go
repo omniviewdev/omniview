@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -329,6 +330,7 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		SourceName: of.plugin, TargetName: clean(f.Reference.Address.ID), ConnectionName: of.id,
 		TypeNames: s.config.Host.TypeNames(of.plugin, of.id, f.Type), Labels: labels, EvidenceDigest: digest,
 		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, Count: f.Count, State: state, Stale: f.Stale != nil,
+		Fixable: slices.ContainsFunc(loaded.Data.Fixes, func(one check.Fix) bool { return one.Action != nil }),
 	}
 }
 

@@ -307,7 +307,7 @@ function Looping(): ReactElement {
     };
   }, []);
 
-  return <OperationsBody operations={operations} open={open} />;
+  return <OperationsBody finding={() => null} operations={operations} open={open} />;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -324,7 +324,7 @@ const panel = staticPanel({
     }
 
     if (tool === OPERATIONS_TOOL_ID) {
-      return profiled('operations', CONTROL === 'render-loop' ? <Looping /> : <OperationsBody operations={operations} open={open} />);
+      return profiled('operations', CONTROL === 'render-loop' ? <Looping /> : <OperationsBody finding={() => null} operations={operations} open={open} />);
     }
 
     return undefined;
@@ -537,7 +537,7 @@ const api = {
             commits.push({ phase, actualDuration });
           }}
         >
-          {kind === 'problems' ? <ProblemsBody details={() => null} problems={problems} open={open} /> : <OperationsBody operations={operations} open={open} />}
+          {kind === 'problems' ? <ProblemsBody details={() => null} problems={problems} open={open} /> : <OperationsBody finding={() => null} operations={operations} open={open} />}
         </Profiler>
       </ThemeProvider>,
     );

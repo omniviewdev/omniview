@@ -22,10 +22,33 @@
     margin-block-start: var(--ov-spacing-8);
   }
 
-  .history {
+  .history,
+  .list {
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+  }
+
+  .fix {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  /* The words of a run and its command wrap in a narrow window rather than leave the sheet. */
+  .run {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
   }
 
   /* The commands wrap in a narrow window rather than leave the sheet. */

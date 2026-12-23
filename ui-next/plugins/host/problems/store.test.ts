@@ -461,3 +461,20 @@ describe('what bounds a read and a publication', () => {
     expect(body.rows).toHaveLength(500);
   });
 });
+
+describe('a row whose check has a fix', () => {
+  it('is said to have one, and is made again when that changes', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('a', { fixable: true }), row('b')]));
+    const [before] = store.getSnapshot().rows;
+    expect(store.getSnapshot().rows.map((one) => one.fixable)).toEqual([true, undefined]);
+
+    of.change();
+    await of.asked[1].reply(answer([row('a'), row('b')]));
+
+    expect(store.getSnapshot().rows[0]).not.toBe(before);
+    expect(store.getSnapshot().rows[0].fixable).toBeUndefined();
+  });
+});

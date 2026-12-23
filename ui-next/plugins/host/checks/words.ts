@@ -42,6 +42,49 @@ export function relistWords(reason: string | undefined): string {
   return Object.hasOwn(COVERAGE, reason) ? said(COVERAGE, reason) : `its type is not fully read (${reason})`;
 }
 
+/** Why the host cannot tell whether a finding still holds. */
+export const unprovenWords = (reason: string): string => said({
+  ...COVERAGE, off: 'checks are turned off', stopped: 'the connection is not checked', withdrawn: 'the check was withdrawn', quarantined: 'the check was stopped', undecided: 'the check could not decide',
+  'no-finding': 'the host holds no such finding',
+}, reason);
+
+const OFFER_REASONS = {
+  'not-firing': 'The check does not fire on the object now.',
+  unproven: 'Nothing can be said of the finding now.',
+  'action-missing': 'The object has no action for this fix.',
+  unsupported: 'This host does not run this kind of fix.',
+  'no-preview': 'What it would change cannot be previewed for this object.',
+  params: 'Its values cannot be made for this object.',
+  withheld: 'Not offered.',
+  running: 'A run of this finding is under way.',
+  unavailable: 'The actions of the object could not be read now.',
+  unpinned: 'Its plugin cannot hold the write to what was previewed.',
+};
+
+/** Why a fix cannot be run; `detail` is the host's own sentence about it. */
+export const offerReasonWords = (reason: string, detail: string | undefined): string => `${said(OFFER_REASONS, reason)}${detail === undefined || detail === '' ? '' : ` ${detail}`}`;
+
+/** What a fix does to the object, and whether it can be undone, which the check says. */
+export function effectWords({ effect, rollback, rollbackReason }: { readonly effect?: string; readonly rollback?: string; readonly rollbackReason?: string }): string {
+  const does = effect === undefined || effect === '' ? '' : `${said({ write: 'Writes to the object', destructive: 'Destroys something' }, effect)}. `;
+  if (rollback === 'none') {
+    return `${does}${rollbackReason === undefined || rollbackReason === '' ? 'Cannot be rolled back.' : `Cannot be rolled back: ${rollbackReason}`}`;
+  }
+
+  return rollback === 'bound' ? `${does}Can be rolled back.` : does.trim();
+}
+
+/** Where a run of a fix stands. A finding that cleared says only that: another's change gives the same answer. */
+const RUN_STATES = {
+  asking: 'Waiting for approval', running: 'Running', verifying: 'Waiting for the check to clear', cleared: 'The finding cleared', 'not-cleared': 'The check still fires', gone: 'The object is gone',
+  unproven: 'It can\'t be told whether the finding cleared', 'rolled-back': 'Rolled back', 'run-failed': 'The run failed or was canceled',
+};
+export const runWords = (state: string): string => said(RUN_STATES, state);
+
+export const FIXES_FORBIDDEN = 'Fixes can\'t be applied from this window.';
+export const OFFER_CHANGED = 'The offer changed, so nothing was run. Preview it again.';
+export const PREVIEW_STALE = 'The offer changed since this preview. Preview it again.';
+
 /** What a suppression hides, in the words of the choice that makes one. */
 export function coverWords({ scope, dimension, value }: { readonly scope: string; readonly dimension?: string; readonly value?: string }): string {
   return said({

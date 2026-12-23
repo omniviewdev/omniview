@@ -741,3 +741,23 @@ describe('the focus on a row\'s button when the row goes', () => {
     expect(screen.getByRole('searchbox')).toHaveFocus();
   });
 });
+
+describe('a row whose check has a fix', () => {
+  const FINDING = { plugin: 'alpha', connection: 'c-1', id: 'f-1' };
+
+  it('has a Fix button in place of the details button, which opens the finding\'s sheet and goes to no page', async () => {
+    const problems = createProblems();
+    const details = vi.fn(() => null);
+    const open = vi.fn<OpenSubject>();
+    problems.say('p', [{ ...ERROR, finding: FINDING, fixable: true }, { ...WARNING, finding: { ...FINDING, id: 'f-2' } }]);
+    render(<MenuHost><ProblemsBody details={details} problems={problems} open={open} /></MenuHost>);
+    const user = userEvent.setup();
+
+    expect(screen.queryByRole('button', { name: 'Details of Did not start (Alpha Cloud)' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Details of Needs sign-in (north)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fix Did not start (Alpha Cloud)' }));
+
+    expect(details).toHaveBeenCalledWith(expect.objectContaining({ key: 'e' }), FINDING, expect.any(Function));
+    expect(open).not.toHaveBeenCalled();
+  });
+});

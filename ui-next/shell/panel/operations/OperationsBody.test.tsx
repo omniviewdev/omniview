@@ -53,7 +53,7 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
         commits.phases.push(phase);
       }}
     >
-      <OperationsBody operations={operations} open={opener} />
+      <OperationsBody finding={() => null} operations={operations} open={opener} />
     </Profiler>
   );
   const wrap = (opener: OpenSubject) => (options.strict === true ? <StrictMode>{tree(opener)}</StrictMode> : tree(opener));
@@ -972,5 +972,30 @@ describe('the stylesheet of the tool', () => {
 
   it('fills the room the panel gives the body, as an item of a row that does not grow to its content', () => {
     expect(rule('.operations')).toMatchObject({ flex: '1 1 auto', 'min-inline-size': '0', 'min-block-size': '0' });
+  });
+});
+
+describe('an operation that a fix of a finding made', () => {
+  const origin = { kind: 'fix' as const, checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' };
+  const of = (id: string, kind: 'fix' | 'rollback') => ({ ...task(id, { source: { pluginID: 'alpha', connectionID: 'c-1' } }), origin: { ...origin, kind } });
+
+  it('says so and opens the finding, by the plugin, connection and id that the host recorded', async () => {
+    const finding = vi.fn(() => <p>the sheet</p>);
+    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+    const operations = createOperations({ feed: control.feed, resolve: names().resolve });
+    operations.attach();
+    control.push([of('a', 'fix'), of('b', 'rollback'), task('c')]);
+    const open = vi.fn<OpenSubject>();
+    render(<OperationsBody operations={operations} open={open} finding={finding} />);
+    const user = userEvent.setup();
+
+    expect(screen.getAllByRole('button', { name: /finding/ }).map((one) => one.textContent)).toEqual(['Fix for a finding', 'Rollback for a finding']);
+    const opener = screen.getByRole('button', { name: 'Fix for a finding: Task a' });
+    await user.click(opener);
+
+    expect(finding).toHaveBeenCalledWith({ plugin: 'alpha', connection: 'c-1', id: 'f-1' }, expect.any(Function));
+    expect(screen.getByText('the sheet')).toBeInTheDocument();
+    expect(open).not.toHaveBeenCalled();
+    expect(opener).toHaveFocus();
   });
 });

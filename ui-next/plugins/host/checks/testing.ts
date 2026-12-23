@@ -1,4 +1,5 @@
-import type { CoverageAnswer, Explanation, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { ApplyAnswer, CoverageAnswer, Explanation, FixOffer, FixRun, OffersAnswer, PreviewAnswer, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
 
@@ -23,6 +24,8 @@ export const explanationOf = (over: { finding?: Partial<Explanation['detail']['f
   }),
 });
 
+export const offerOf = (over: Partial<FixOffer> = {}): FixOffer => ({ id: 'scale', title: 'Set one replica', kind: 'action', effect: 'write', rollback: 'bound', offer: 'hash-1', verifySeconds: 120, ...over });
+
 export type Run = { readonly action: string; readonly input: Record<string, unknown> };
 
 export function fakeFindingService(initial: Explanation | Error = explanationOf()) {
@@ -41,6 +44,21 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const refusals: Error[] = [];
   const opened: string[] = [];
   const asked: string[] = [];
+  let offers: OffersAnswer | Error = { state: 'fires', fixes: [offerOf()] };
+  let preview: PreviewAnswer | Error = { fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }], warnings: [], blockers: [] };
+  let applied: ApplyAnswer | Error = { record: 'run-1' };
+  let fixRuns: readonly FixRun[] = [];
+  /** Each call of the fix methods, by its name, with what it sent. */
+  const calls: Array<readonly [string, unknown]> = [];
+  function answered<T>(name: string, encoded: string, answer: T | Error): T {
+    calls.push([name, JSON.parse(encoded)]);
+    if (answer instanceof Error) {
+      throw answer;
+    }
+
+    return answer;
+  }
+
   const changed = (): void => {
     for (const listener of [...listeners]) {
       listener();
@@ -90,6 +108,31 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
         await promise;
       }
     },
+    offers: async (encoded) => answered('offers', encoded, offers),
+    previewFix: async (encoded) => {
+      const answer = answered('previewFix', encoded, preview);
+      if (waits > 0) {
+        waits -= 1;
+        const { promise, resolve } = Promise.withResolvers<void>();
+        waiting.push(resolve);
+        await promise;
+      }
+
+      return answer;
+    },
+    applyFix: async (encoded) => {
+      const answer = answered('applyFix', encoded, applied);
+      if (waits > 0) {
+        waits -= 1;
+        const { promise, resolve } = Promise.withResolvers<void>();
+        waiting.push(resolve);
+        await promise;
+      }
+
+      return answer;
+    },
+    rollback: async (encoded) => answered('rollback', encoded, applied),
+    fixRuns: async (encoded) => answered('fixRuns', encoded, { runs: [...fixRuns] }),
     onChange: (listener) => {
       listeners.add(listener);
       return () => {
@@ -104,6 +147,21 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   return {
     api,
     runs,
+    calls,
+    offers: (next: OffersAnswer | Error): void => {
+      offers = next;
+    },
+    previews: (next: PreviewAnswer | Error): void => {
+      preview = next;
+    },
+    applies: (next: ApplyAnswer | Error): void => {
+      applied = next;
+    },
+    ran: (next: readonly FixRun[]): void => {
+      fixRuns = next;
+    },
+    /** The host says that findings changed. */
+    says: changed,
     opened,
     asked,
     listeners,

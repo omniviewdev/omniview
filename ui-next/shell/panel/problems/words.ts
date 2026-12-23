@@ -39,5 +39,10 @@ export const DETAILS_ICON = 'info';
 /** The name of the button that opens a finding's sheet: what is wrong, and with what. */
 export const detailsLabel = (condition: Condition): string => `Details of ${condition.label} (${condition.target ?? condition.source.name})`;
 
+export const FIX_ICON = 'wrench';
+
+/** The name of the button that opens the sheet of a finding with a fix: the fix is chosen there. */
+export const fixLabel = (condition: Condition): string => `Fix ${condition.label} (${condition.target ?? condition.source.name})`;
+
 /** The name of a row's open button: the action and its object (`Open north`), the object being what the row is about, else the plugin it is from. */
 export const openLabel = (condition: Condition): string => `Open ${condition.target ?? condition.source.name}`;

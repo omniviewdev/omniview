@@ -30,6 +30,8 @@ export type Condition = {
   readonly fixes?: Fixes | undefined;
   /** The finding the row is of, where it is one: it has a sheet. */
   readonly finding?: FindingRef | undefined;
+  /** The finding's check declares a fix that runs: its sheet says what it offers. */
+  readonly fixable?: boolean | undefined;
 };
 
 export type Fixes = ReadonlyArray<{

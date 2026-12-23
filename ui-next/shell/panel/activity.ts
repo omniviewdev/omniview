@@ -1,3 +1,4 @@
+import type { ActionOrigin } from '../../../packages/omniviewdev-runtime/src/action/types';
 import type { AccessRoute, ActionEffect, ActionScope, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import type { Subject } from './subject';
 
@@ -29,6 +30,8 @@ export type ActivityRecordLike = {
   };
   /** Immutable attribution from the host, not presentation supplied by a producer. */
   readonly actor?: { readonly kind: 'you' } | { readonly kind: 'agent' | 'automation'; readonly sessionLabel?: string | undefined } | undefined;
+  /** Of a run that the host made for a fix of a finding, or to undo one: which finding it is of. */
+  readonly origin?: ActionOrigin | undefined;
   /** Linked attempts share only a root, not an operation ID or a bulk parent. */
   readonly retryRootId?: string | undefined;
   readonly attempt?: number | undefined;

@@ -1,0 +1,358 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
+import { createHostProblems } from '../problems/store';
+import { fakeProblemsService } from '../problems/testing';
+import { FindingDetail } from './FindingDetail';
+import { explanationOf, fakeFindingService, hostError, offerOf } from './testing';
+
+// The fixes of a finding in its sheet, over a host that offers, previews and runs what the test says.
+
+// jsdom has no modal dialog.
+HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const AXE = readFileSync(createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../packages/kit/package.json')).resolve('axe-core/axe.min.js'), 'utf8');
+
+type Axe = { readonly run: (context: Element, options: Record<string, unknown>) => Promise<{ readonly violations: ReadonlyArray<{ readonly id: string }> }> };
+
+async function violationsOf(element: Element): Promise<string[]> {
+  if (!('axe' in window)) {
+    new Function(AXE).call(window);
+  }
+
+  // What axe-core puts on the window, which has no type of its own here.
+  const axe = Reflect.get(window, 'axe') as Axe;
+  const { violations } = await axe.run(element, { rules: { 'color-contrast': { enabled: false } } });
+  return violations.map((one) => one.id);
+}
+
+const WHERE = { plugin: 'alpha', connection: 'c-1', id: 'f-1' };
+const fixed = (over: Parameters<typeof explanationOf>[0] = {}) => explanationOf({ ...over, finding: { fixes: ['scale'], ...over.finding } });
+
+function mount(findings = fakeFindingService(fixed())) {
+  const service = fakeProblemsService(findings);
+  const problems = createHostProblems(service.api, () => 'Alpha Cloud', () => 'north');
+  problems.attach();
+  render(<FindingDetail host={problems} finding={WHERE} open={() => undefined} close={() => undefined} />);
+  return { findings, user: userEvent.setup() };
+}
+
+const section = async (): Promise<HTMLElement> => (await screen.findByRole('heading', { name: 'Fixes' })).parentElement!;
+const inSheet = (name: string | RegExp) => within(screen.getByRole('dialog')).queryByRole('button', { name });
+const named = (name: string) => findingsCalls.filter(([call]) => call === name).map(([, input]) => input);
+let findingsCalls: ReadonlyArray<readonly [string, unknown]> = [];
+
+describe('what is offered', () => {
+  it('says of each fix what it does, whether it can be undone, and why it cannot be run', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({
+      state: 'fires',
+      fixes: [
+        offerOf(),
+        offerOf({ id: 'drop', title: 'Delete the widget', effect: 'destructive', rollback: 'none', rollbackReason: 'A deleted widget is gone.', offer: '', reason: 'withheld', detail: 'It reads a value that may be a secret.' }),
+        offerOf({ id: 'hand', title: 'Add a replica by hand', kind: 'manual', effect: '', rollback: '', offer: '', verifySeconds: 0 }),
+      ],
+    });
+    mount(findings);
+    const fixes = await section();
+
+    expect(await within(fixes).findByText('Set one replica')).toBeInTheDocument();
+    expect(fixes).toHaveTextContent('Writes to the object. Can be rolled back.');
+    expect(fixes).toHaveTextContent('Destroys something. Cannot be rolled back: A deleted widget is gone.');
+    expect(fixes).toHaveTextContent('Not offered. It reads a value that may be a secret.');
+    expect(fixes).toHaveTextContent('Add a replica by hand');
+    expect(fixes).toHaveTextContent('To be done by hand.');
+    expect(within(fixes).getAllByRole('button', { name: /^Preview/ })).toHaveLength(1);
+    expect(within(fixes).getByRole('button', { name: 'Preview Set one replica' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['not-firing', 'The check does not fire on the object now.'],
+    ['action-missing', 'The object has no action for this fix.'],
+    ['unsupported', 'This host does not run this kind of fix.'],
+    ['no-preview', 'What it would change cannot be previewed for this object.'],
+    ['params', 'Its values cannot be made for this object.'],
+    ['running', 'A run of this finding is under way.'],
+    ['unavailable', 'The actions of the object could not be read now.'],
+    ['unpinned', 'Its plugin cannot hold the write to what was previewed.'],
+  ])('words the reason %s', async (reason, words) => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ offer: '', reason })] });
+    mount(findings);
+
+    expect(await within(await section()).findByText(words)).toBeInTheDocument();
+    expect(inSheet(/^Preview/)).toBeNull();
+  });
+
+  it.each([
+    ['unproven', 'off', 'Whether the finding still holds can\'t be told: checks are turned off.'],
+    ['unproven', 'denied', 'Whether the finding still holds can\'t be told: access to its type was refused.'],
+    ['clear', '', 'The check does not fire on the object now.'],
+    ['gone', '', 'The object is gone.'],
+  ])('says, of a finding the host judges %s (%s), only that', async (state, unproven, words) => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state, unproven, fixes: [] });
+    mount(findings);
+    const fixes = await section();
+
+    expect(await within(fixes).findByText(words)).toBeInTheDocument();
+    expect(fixes.textContent).not.toMatch(/cleared|fixed/i);
+  });
+
+  it('asks for no fix of a finding whose check declares none', async () => {
+    const { findings } = mount(fakeFindingService(explanationOf()));
+    await screen.findByRole('heading', { name: 'Evidence' });
+
+    expect(findings.calls).toEqual([]);
+    expect(screen.queryByRole('heading', { name: 'Fixes' })).toBeNull();
+  });
+
+  it('says the host\'s words when the fixes cannot be read, keeps the rest of the sheet, and reads again', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers(hostError('RESOURCE_LIMIT', 'There are too many runs or requests. Try again.'));
+    const { user } = mount(findings);
+    const fixes = await section();
+
+    expect(await within(fixes).findByText(/too many runs or requests/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Evidence' })).toBeInTheDocument();
+    findings.offers({ state: 'fires', fixes: [offerOf()] });
+    await user.click(within(fixes).getByRole('button', { name: 'Retry' }));
+
+    expect(await within(fixes).findByText('Set one replica')).toBeInTheDocument();
+  });
+
+  it('says that a window that may not ask cannot apply fixes', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers(hostError('FORBIDDEN', 'The call is not allowed.'));
+    mount(findings);
+
+    expect(await within(await section()).findByText('Fixes can\'t be applied from this window.')).toBeInTheDocument();
+  });
+});
+
+async function previewed(findings = fakeFindingService(fixed())) {
+  const mounted = mount(findings);
+  findingsCalls = findings.calls;
+  await mounted.user.click(await screen.findByRole('button', { name: 'Preview Set one replica' }));
+  await screen.findByRole('region', { name: 'Preview' });
+  return mounted;
+}
+
+describe('a preview and its apply', () => {
+  it('shows the changes, warnings and blockers as text, and applies nothing that is blocked', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.previews({ fix: offerOf(), changes: [{ op: ChangeOp.ChangeAdd, path: '/a', after: '<b>x</b>' }], warnings: ['Rolls <i>all</i>'], blockers: ['Quota'] });
+    const { user } = await previewed(findings);
+    const result = screen.getByRole('region', { name: 'Preview' });
+
+    expect(result).toHaveTextContent('<b>x</b>');
+    expect(result).toHaveTextContent('Rolls <i>all</i>');
+    expect(result).toHaveTextContent('Quota');
+    expect(result.querySelector('b, i')).toBeNull();
+    expect(inSheet('Apply Set one replica')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(inSheet('Apply Set one replica')!);
+    expect(named('applyFix')).toEqual([]);
+  });
+
+  it('sends the ids and the offer\'s hash, and nothing of what was read', async () => {
+    const { user } = await previewed();
+
+    await user.click(inSheet('Apply Set one replica')!);
+
+    expect(named('previewFix')).toEqual([{ ...WHERE, fix: 'scale' }]);
+    expect(named('applyFix')).toEqual([{ ...WHERE, fix: 'scale', offer: 'hash-1' }]);
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull();
+    });
+  });
+
+  it('shows the fresh offer of a refused apply, and asks for a new preview', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.applies({ fresh: { state: 'fires', fixes: [offerOf({ title: 'Set two replicas', offer: 'hash-2' })] } });
+    const { user } = await previewed(findings);
+    findings.offers({ state: 'fires', fixes: [offerOf({ title: 'Set two replicas', offer: 'hash-2' })] });
+
+    await user.click(inSheet('Apply Set one replica')!);
+
+    const fixes = await section();
+    expect(await within(fixes).findByText('The offer changed, so nothing was run. Preview it again.')).toBeInTheDocument();
+    expect(within(fixes).getByText('Set two replicas')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull();
+    expect(inSheet(/^Apply/)).toBeNull();
+  });
+
+  it('withdraws Apply when the offer changes while its preview is read', async () => {
+    const { findings } = await previewed();
+    findings.offers({ state: 'fires', fixes: [offerOf({ offer: 'hash-2' })] });
+
+    act(() => {
+      findings.says();
+    });
+
+    expect(await screen.findByText('The offer changed since this preview. Preview it again.')).toBeInTheDocument();
+    expect(inSheet(/^Apply/)).toBeNull();
+  });
+
+  it('offers no Apply where the preview says that the write cannot be held', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.previews({ fix: offerOf({ offer: '', reason: 'unpinned' }), changes: [], warnings: [], blockers: [] });
+    const mounted = mount(findings);
+
+    await mounted.user.click(await screen.findByRole('button', { name: 'Preview Set one replica' }));
+
+    expect(await screen.findByText('Its plugin cannot hold the write to what was previewed.')).toBeInTheDocument();
+    expect(inSheet(/^Apply/)).toBeNull();
+  });
+
+  it('says in the host\'s words why a preview or an apply was not made', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.previews(hostError('TIMEOUT', 'The cluster did not answer in time.'));
+    const { user } = mount(findings);
+
+    await user.click(await screen.findByRole('button', { name: 'Preview Set one replica' }));
+    expect(await screen.findByText('The cluster did not answer in time.')).toBeInTheDocument();
+    expect(inSheet(/^Apply/)).toBeNull();
+
+    findings.previews({ fix: offerOf(), changes: [], warnings: [], blockers: [] });
+    findings.applies(hostError('DECLINED', 'Nobody answered the question in time, so nothing was run.'));
+    await user.click(inSheet('Preview Set one replica')!);
+    await user.click(await screen.findByRole('button', { name: 'Apply Set one replica' }));
+
+    expect(await screen.findByText('Nobody answered the question in time, so nothing was run.')).toBeInTheDocument();
+  });
+
+  it('shows no answer to a preview that another has replaced', async () => {
+    const findings = fakeFindingService(fixed());
+    const restart = offerOf({ id: 'restart', title: 'Restart the widget', offer: 'hash-r' });
+    findings.offers({ state: 'fires', fixes: [offerOf(), restart] });
+    const { user } = mount(findings);
+    await screen.findByRole('button', { name: 'Preview Set one replica' });
+    const done = findings.waits();
+    await user.click(inSheet('Preview Set one replica')!);
+    findings.previews({ fix: restart, changes: [], warnings: [], blockers: [] });
+    await user.click(inSheet('Preview Restart the widget')!);
+    await screen.findByRole('button', { name: 'Apply Restart the widget' });
+
+    await act(async () => {
+      done();
+    });
+
+    expect(inSheet('Apply Restart the widget')).toBeInTheDocument();
+    expect(inSheet('Apply Set one replica')).toBeNull();
+  });
+
+  it('asks for no other change while an apply is out', async () => {
+    const findings = fakeFindingService(fixed());
+    const { user } = await previewed(findings);
+    const done = findings.waits();
+
+    await user.click(inSheet('Apply Set one replica')!);
+
+    expect(inSheet('Turn check off')).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => {
+      done();
+    });
+    await waitFor(() => {
+      expect(inSheet('Turn check off')).not.toHaveAttribute('aria-disabled');
+    });
+  });
+
+  it('shows a value of a preview only as the host sent it: in text, in no attribute and in no store of the window', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.previews({ fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/token', before: '[REDACTED]', after: 'canary-7f3a' }], warnings: [], blockers: [] });
+    const stored = vi.spyOn(Storage.prototype, 'setItem');
+    await previewed(findings);
+
+    expect(screen.getByRole('region', { name: 'Preview' })).toHaveTextContent('[REDACTED]→canary-7f3a');
+    const attributes = [...document.querySelectorAll('*')].flatMap((element) => [...element.attributes].map((one) => one.value));
+    expect(attributes.filter((value) => value.includes('canary'))).toEqual([]);
+    expect(stored.mock.calls.filter((call) => call.join().includes('canary'))).toEqual([]);
+    expect(window.location.href).not.toContain('canary');
+  });
+
+  it('reaches Preview and Apply by keyboard, and has no accessibility violation', async () => {
+    const { user } = await previewed();
+    const apply = inSheet('Apply Set one replica')!;
+
+    screen.getByRole('button', { name: 'Preview Set one replica' }).focus();
+    for (let step = 0; step < 8 && document.activeElement !== apply; step += 1) {
+      await user.tab();
+    }
+
+    expect(apply).toHaveFocus();
+    expect(await violationsOf(screen.getByRole('dialog'))).toEqual([]);
+  });
+});
+
+describe('the runs of a fix', () => {
+  it.each([
+    ['asking', 'Waiting for approval'],
+    ['running', 'Running'],
+    ['verifying', 'Waiting for the check to clear'],
+    ['cleared', 'The finding cleared'],
+    ['not-cleared', 'The check still fires'],
+    ['gone', 'The object is gone'],
+    ['unproven', 'It can\'t be told whether the finding cleared'],
+    ['rolled-back', 'Rolled back'],
+    ['run-failed', 'The run failed or was canceled'],
+  ])('says of a run that is %s: %s', async (state, words) => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([{ fix: 'scale', record: 'run-1', state, canRollBack: false }]);
+    mount(findings);
+    const runs = await screen.findByRole('list', { name: 'Runs' });
+
+    expect(within(runs).getByRole('listitem')).toHaveTextContent(`Set one replica: ${words}`);
+    expect(runs.textContent).not.toMatch(/worked/i);
+  });
+
+  it('rolls back the run that the host says can be, by its record', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([{ fix: 'scale', record: 'run-1', state: 'not-cleared', canRollBack: true }, { fix: 'scale', record: 'run-0', state: 'run-failed', canRollBack: false }]);
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+    await screen.findByRole('list', { name: 'Runs' });
+
+    expect(screen.getAllByRole('button', { name: /^Roll back/ })).toHaveLength(1);
+    await user.click(inSheet('Roll back Set one replica')!);
+
+    expect(named('rollback')).toEqual([{ plugin: 'alpha', connection: 'c-1', run: 'run-1' }]);
+  });
+
+  it('keeps the runs of a finding that cleared, offers nothing for it, and never says the fix did it', async () => {
+    const findings = fakeFindingService(fixed({ finding: { state: 'resolved', resolution: 'cleared' } }));
+    findings.ran([{ fix: 'scale', record: 'run-1', state: 'cleared', canRollBack: false }]);
+    mount(findings);
+
+    expect(await screen.findByText('The finding cleared.')).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Runs' })).toHaveTextContent('The finding cleared');
+    expect(inSheet(/^Preview/)).toBeNull();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/worked/i);
+  });
+
+  it('offers no roll back once the finding cannot be read', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([{ fix: 'scale', record: 'run-1', state: 'not-cleared', canRollBack: true }]);
+    mount(findings);
+    await screen.findByRole('button', { name: 'Roll back Set one replica' });
+
+    act(() => {
+      findings.holds(hostError('NOT_FOUND', 'The finding was not found.'));
+    });
+
+    await screen.findByText(/no longer holds this finding/);
+    expect(inSheet(/^Roll back/)).toBeNull();
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  });
+});

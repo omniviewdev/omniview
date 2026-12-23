@@ -61,6 +61,7 @@ const (
 )
 
 // Record is one row of the list. It holds no evidence, fix, link or group, and it is never changed once published.
+// Fixable says only that there is a fix to read elsewhere.
 type Record struct {
 	// Source and Key tell the record apart. A source sets Key; the registry sets Source.
 	Source   Source
@@ -89,6 +90,8 @@ type Record struct {
 	State               State
 	Stale, Unknown      bool
 	Flapping            bool
+	// Fixable says the check of a finding declares a fix that runs. What it offers is asked when the finding is opened.
+	Fixable bool
 	// Reason is a closed word of the host.
 	Reason string
 
@@ -267,6 +270,7 @@ func same(a, b *Record) bool {
 	return a.Severity == b.Severity && a.State == b.State && a.Title == b.Title && a.Label == b.Label &&
 		a.Category == b.Category && a.Class == b.Class && a.SourceName == b.SourceName && a.TargetName == b.TargetName &&
 		a.EvidenceDigest == b.EvidenceDigest && a.ConnectionName == b.ConnectionName && a.TypeNames == b.TypeNames && a.Reason == b.Reason && a.Stale == b.Stale && a.Unknown == b.Unknown &&
+		a.Fixable == b.Fixable &&
 		a.Count == b.Count && a.FirstSeen.Equal(b.FirstSeen) && a.LastSeen.Equal(b.LastSeen) && maps.Equal(a.Labels, b.Labels) &&
 		sameSubject(&a.Subject, &b.Subject)
 }
