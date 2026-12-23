@@ -20,7 +20,10 @@
 
 ## Costs
 
-- Refresh on the page of one object tells it again what the list that follows it holds, and asks the cluster nothing.
+- Refresh on the page of one object tells it again what the list that follows it holds, and asks the cluster nothing. If the watch ever missed a change, refreshing the list repairs both.
+- A window that opened only the page of an object finds that object in the inventory search, and no longer among the rows it holds.
+- The windows with such a page are told the visual changes (icons, status colors) of the whole list, and its linked sources stay open, as for a page of the list.
+- A point read stays open after its last page as a list does, within the 256 MiB of the idle sessions, and no longer ends with its window.
 
 - Refresh on a page of one namespace lists again what its session reads, which may be every namespace.
 - A page of one namespace keeps the wide list it reads alive after the page of that list is closed.

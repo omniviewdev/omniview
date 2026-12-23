@@ -230,6 +230,7 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 
 // sourcePart is what the reader of a view asked for of a session that reads more (joinWider): the rows of a scope, or one object. The host tells the reader that part alone, and its count.
 type sourcePart struct {
+	// scope is the scope of a list.
 	scope resourcev2.QueryScope
 	// object is the one object, with its phase in what the session holds, and nil for a list. The session's lock guards the phase.
 	object *sourceObject
@@ -283,9 +284,12 @@ func (v *sourceView) changesOfPartLocked(members []sourceMember, refs []resource
 		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !addressWithinScope(ref.Address, v.part.scope) })
 		return members, refs, len(members)+len(refs) != 0
 	}
-	address := object.reference.Address
 	refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool {
-		return ref.Address.ID != address.ID || !slices.Equal(ref.Address.Scope, address.Scope)
+		if ref.Address.ID != object.reference.Address.ID {
+			return true
+		}
+		key, err := sourceReferenceKey(ref)
+		return err != nil || key != object.key
 	})
 	at := slices.IndexFunc(members, func(member sourceMember) bool { return member.header.key == object.key })
 	if at < 0 && len(refs) == 0 {
@@ -312,8 +316,16 @@ func (v *sourceView) object() *sourceObject {
 	return v.session.object
 }
 
-// leaveLocked asks the reader of a part to open its binding again, because the session no longer reads the whole for it: the session failed, or the host refuses the reader all that the
-// session reads. The new view then reads a session of its own, which fails or is refused for what the reader asked and for nothing else. It does nothing for a view that reads
+// lostObjectLocked says that a list that was read again no longer holds the one object of the view, and says that rows are missing: it cannot tell whether the object is gone. The caller
+// holds the session's lock.
+func (v *sourceView) lostObjectLocked() bool {
+	s := v.session
+	return v.part.object != nil && s.status.State == sourceStateFollowing && s.members[v.part.object.key].header == nil &&
+		s.provenance != nil && s.provenance.coverage.Enumeration != resourcev2.EnumerationExhausted
+}
+
+// leaveLocked asks the reader of a part to open its binding again, because the session no longer reads the whole for it: the session failed or cannot tell of the object, or the host refuses
+// the reader all that the session reads. The new view then reads a session of its own, which fails or is refused for what the reader asked and for nothing else. It does nothing for a view that reads
 // all of its session. The caller holds the session's lock.
 func (v *sourceView) leaveLocked() {
 	if v.part == nil {
@@ -1069,7 +1081,7 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 }
 
 func (v *sourceView) syncLocked(reason string) {
-	if v.part != nil && v.session.status.State == sourceStateFailed {
+	if v.part != nil && (v.session.status.State == sourceStateFailed || v.lostObjectLocked()) {
 		v.leaveLocked()
 		return
 	}

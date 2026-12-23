@@ -161,10 +161,12 @@ func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceIn
 		if !usable || object == nil && scopeSame(target.Scope, want.target.Scope) || s.admitReader(context.WithoutCancel(interest.ctx), observedWatchOperation, target) != nil {
 			continue
 		}
+		// The interest is the session's from the join on, and what reads the interests of a session finds the part there.
+		interest.part = &sourcePart{scope: want.target.Scope, object: object}
 		if joined, err := sc.joinSession(opctx, s, key, interest, want.binding); joined || err != nil {
-			interest.part = &sourcePart{scope: want.target.Scope, object: object}
 			return joined, err
 		}
+		interest.part = nil
 	}
 	return false, nil
 }

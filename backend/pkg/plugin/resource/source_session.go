@@ -1200,7 +1200,6 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	for _, member := range s.staging {
 		member.stamp(provenance)
 	}
-	// The transaction is committed. Compare while both populations are still owned, before a partial replacement reuses the old table.
 	if exhausted {
 		releaseSourceMembers(s.members)
 		releaseSourceMembers(s.stale)

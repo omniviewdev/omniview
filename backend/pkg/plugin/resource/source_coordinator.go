@@ -920,7 +920,7 @@ func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *source
 	delete(s.views, v.id)
 	s.visualViewsLocked()
 	sc.mu.Unlock()
-	if !s.hasViewOfLocked(v.owner) {
+	if !s.hasListOfLocked(v.owner) {
 		s.closeSearchSourceLocked(v.owner)
 	}
 	s.mu.Unlock()
@@ -964,7 +964,7 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 	}
 	s.visualViewsLocked()
 	for _, owner := range owners {
-		if !s.hasViewOfLocked(owner) {
+		if !s.hasListOfLocked(owner) {
 			s.closeSearchSourceLocked(owner)
 		}
 	}
@@ -1026,7 +1026,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 			closing = append(closing, s)
 		}
 	}
-	closing = append(append(closing, sc.closeUnreachableLocked()...), sc.trimIdleLocked()...)
+	closing = append(closing, sc.trimIdleLocked()...)
 	sc.mu.Unlock()
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {

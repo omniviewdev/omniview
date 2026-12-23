@@ -385,3 +385,89 @@ func TestTheProjectionOfADetailInAListIsItsOwn(t *testing.T) {
 		}
 	})
 }
+
+// The reference of a page may name the dimensions of its object in another order than the plugin does.
+func TestADetailIsToldThatItsObjectIsGoneInWhateverOrderItIsNamed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog := canonicalTestCatalog("p1", "native::Pod")
+			descriptor := &catalog.Types[0]
+			descriptor.IdentityDimensions = []resourcev2.Dimension{{Name: "team"}, {Name: "region"}}
+			descriptor.QueryDimensions = descriptor.IdentityDimensions
+			descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Guarantee: resourcev2.ContinuityBestEffort})
+			for i := range descriptor.Capabilities {
+				descriptor.Capabilities[i].Scope = teamScope()
+			}
+			return catalog, nil
+		})
+		_, ctx := rig.window(t)
+		record := sourceTestRecord(rig.target.Target, "a", "")
+		record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "team", Value: "blue"}, {Dimension: "region", Value: "east"}}
+		_, open := rig.heldList(ctx, t, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)})
+		binding := objectBindingOf(rig.target, "a", "")
+		binding.Subject.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "region", Value: "east"}, {Dimension: "team", Value: "blue"}}
+		detail := openBinding(ctx, t, rig.ctrl, binding)
+		synctest.Wait()
+		require.Empty(t, rig.provider.opens)
+		require.Equal(t, viewdata.PhaseReady, rig.phase(t, detail))
+		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &record.Reference}}}})
+		synctest.Wait()
+		require.Equal(t, viewdata.PhaseNotFound, rig.phase(t, detail))
+		require.Empty(t, rig.rows(t, detail))
+	})
+}
+
+// A list that is read again and says that rows are missing cannot tell whether the object is gone. The page asks the plugin.
+func TestADetailLeavesAListThatCannotTellOfItsObject(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, ctx := rig.window(t)
+		list, _ := rig.heldList(ctx, t, coverageObservation(rig.target.Target, "a", "first", "1"))
+		detail := rig.openDetail(ctx, t, "a", "first")
+		require.NoError(t, rig.ctrl.ViewArm().Refresh(ctx, list.ViewID))
+		sourceSend(sourceNextOpen(t, rig.provider.scriptedSourceProvider).stream, sourceBoundary(resourcev2.EnumerationPartial))
+		synctest.Wait()
+		require.Equal(t, sourceResetReopen, rig.lastReset(t, detail))
+		again := rig.openDetail(ctx, t, "a", "first")
+		sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		require.NotNil(t, rig.sessionOf(again).object)
+	})
+}
+
+// A list goes on under a new authority. An object of the former one is not of it, and is not said to be gone.
+func TestADetailOfAnotherAuthorityThanItsListIsAskedToOpenAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		catalog := newBumpableCatalog(t)
+		rig := newAudienceRig(t, catalog.get)
+		_, ctx := rig.window(t)
+		rig.heldList(ctx, t, coverageObservation(rig.target.Target, "a", "first", "1"))
+		detail := rig.openDetail(ctx, t, "a", "first")
+		require.Empty(t, rig.provider.opens)
+		catalog.rebind(t, rig)
+		synctest.Wait()
+		require.Equal(t, sourceResetReopen, rig.lastReset(t, detail))
+		_, err := rig.ctrl.ViewArm().Open(ctx, objectBindingOf(rig.target, "a", "first"), viewdata.Reader{})
+		require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
+	})
+}
+
+// A window that closes its list keeps no search of its rows for the page of one of them.
+func TestTheSearchOfAListEndsWithTheListAndNotWithAPageInIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		window, ctx := rig.window(t)
+		list, _ := rig.heldList(ctx, t, coverageObservation(rig.target.Target, "a", "first", "1"))
+		detail := rig.openDetail(ctx, t, "a", "first")
+		session := rig.sessionOf(detail)
+		searches := func() bool {
+			session.mu.Lock()
+			defer session.mu.Unlock()
+			return session.searchActors[window.Principal().Owner()] != nil
+		}
+		require.True(t, searches())
+		require.NoError(t, rig.ctrl.ViewArm().Close(ctx, list.ViewID))
+		synctest.Wait()
+		require.False(t, searches())
+		require.True(t, rig.hasView(detail))
+	})
+}

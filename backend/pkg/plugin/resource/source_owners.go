@@ -11,7 +11,7 @@ import (
 )
 
 // Lists are shared by every owner of one audience: the windows of the person, the callers of one plugin, the calls of one agent session.
-// Object views also key by window, so only that window's own list may feed a detail. A reader of another audience never joins either session.
+// A reader of another audience never joins them.
 //
 // What a session keeps of the callers that read it is kept per owner: its views, its search actor, the owners the derived store routes visuals to. What it keeps of
 // the upstream is kept once. The session runs under a principal of its own, never under a reader's, which a window's close would end with the window.
@@ -148,10 +148,11 @@ func (s *sourceSession) forgetOwnerLocked(owner string) []*sourceView {
 	return views
 }
 
-// hasViewOfLocked says that the owner reads the session through a view. The caller holds the session's lock.
-func (s *sourceSession) hasViewOfLocked(owner string) bool {
+// hasListOfLocked says that a view of the owner reads the session for more than one object that a list holds: what the session holds is then searchable in its window. The caller holds the
+// session's lock.
+func (s *sourceSession) hasListOfLocked(owner string) bool {
 	for _, v := range s.views {
-		if v.owner == owner {
+		if v.owner == owner && (v.part == nil || v.part.object == nil) {
 			return true
 		}
 	}

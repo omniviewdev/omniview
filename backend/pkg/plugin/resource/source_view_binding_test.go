@@ -346,13 +346,7 @@ func TestObjectBindingKeysSurviveSourceRecovery(t *testing.T) {
 		require.Len(t, opens, len(bindings))
 		_, other := rig.window(t)
 		for i, binding := range bindings {
-			// Object sessions belong to one window across recovery. The
-			// collection is still shared by all windows of the audience.
-			owner := ctx
-			if _, collection := binding.(viewdata.ResourcesBinding); collection {
-				owner = other
-			}
-			view, err := arm.Open(owner, binding, viewdata.Reader{})
+			view, err := arm.Open(other, binding, viewdata.Reader{})
 			require.NoError(t, err)
 			require.Same(t, sessions[i], rig.sessionOf(view))
 		}
