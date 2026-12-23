@@ -945,7 +945,8 @@ func TestRegistryWarmsExecutionFeaturesOnlyForNormalDiscovery(t *testing.T) {
 	r := NewRegistry()
 	_, err := r.List(ctx, retained, registryTestPlugin, input.Route, input.TypeTarget.Type)
 	require.NoError(t, err)
-	require.Zero(t, provider.negotiations.Load())
+	// A retained listing negotiates to leave out what cannot run, and keeps none of it for a run.
+	require.EqualValues(t, 1, provider.negotiations.Load())
 
 	_, err = r.List(ctx, source, registryTestPlugin, input.Route, input.TypeTarget.Type)
 	require.NoError(t, err)
@@ -953,13 +954,13 @@ func TestRegistryWarmsExecutionFeaturesOnlyForNormalDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, initial.PreparedActions)
 	require.True(t, initial.ActionCancellation)
-	require.EqualValues(t, 1, provider.negotiations.Load())
+	require.EqualValues(t, 2, provider.negotiations.Load())
 
 	initial.Invalidate()
 	provider.features = resourcev2.FeatureSet{}
 	_, err = r.Resolve(ctx, source, registryTestPlugin, input, nil)
 	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err), "the new catalog's plugin stated no prepared dispatch")
-	require.EqualValues(t, 2, provider.negotiations.Load())
+	require.EqualValues(t, 3, provider.negotiations.Load())
 }
 
 func TestRegistryRequiresNegotiatedStreamingSupport(t *testing.T) {
@@ -988,6 +989,17 @@ func TestRegistryRequiresNegotiatedStreamingSupport(t *testing.T) {
 	require.True(t, plan.Request.ExpectedDescriptor.Streaming)
 }
 
+// preparedList is a catalog of descriptors of a plugin that stated prepared dispatch.
+type preparedList struct{ localActionCatalog }
+
+func (preparedList) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions}}, nil
+}
+
+func (preparedList) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
+	panic("registry dispatched a finite action")
+}
+
 func TestRegistryDiscoveryCannotWarmExecutionOrReplaceOtherOwners(t *testing.T) {
 	ctx := t.Context()
 	fixture := newRegistryFixture(t, 1, 1)
@@ -998,7 +1010,7 @@ func TestRegistryDiscoveryCannotWarmExecutionOrReplaceOtherOwners(t *testing.T) 
 	retained.Discovery = true
 	retainedList := localActionCatalog{fixture.list[0].Clone()}
 	retainedList[0].Label = "retained view"
-	retained.Provider = retainedList
+	retained.Provider = preparedList{retainedList}
 	retained.Load = func(context.Context, string) (Catalog, error) {
 		catalog := fixture.catalog
 		catalog.Authorities = nil

@@ -63,6 +63,61 @@ func TestAgentActivityKeepsPreciseHubOutcomeInOneRow(t *testing.T) {
 	}
 }
 
+// An agent's run that ends between its plan and its dispatch reaches no plugin and leaves one finished row.
+func TestAgentActivityRecordsOneRowWhenTheRunEndsAtTheDispatch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cancelled bool
+		reply     error
+		outcome   sdkaction.Outcome
+		sent      bool
+	}{
+		"cancelled after the plan": {cancelled: true, reply: nil, outcome: sdkaction.OutcomeCancelled, sent: false},
+		"the pin is refused":       {cancelled: false, reply: resourcev2.NewError("RESET_REQUIRED", "The action catalog changed."), outcome: sdkaction.OutcomeFailed, sent: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			fixture.list[0].Effect = sdkaction.EffectWrite
+			hub, provider, ctx := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+			provider.replyErr = tc.reply
+			service := usePipelineGuardRecorder(t, hub)
+			input := pipelineGuardRequest(fixture)
+			ctx = invocation.NewScope(invocation.KindAgent).Context(ctx)
+			history := newTestRunHistory()
+			ctx, run, err := NewAgentRecorder(service, history).Begin(ctx, access.Confirmation{
+				PluginID: pipelineGuardPlugin, ConnectionID: input.Route.Connection,
+				SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: input.Action},
+			})
+			require.NoError(t, err)
+			exact := input
+			exact.ExpectedDescriptor = &fixture.list[0]
+			run.BindEvidence(ctx, pipelineGuardPlugin, exact)
+			admitted, err := hub.admitActionPolicy(ctx, "resource.Action", invocation.Target{Provider: pipelineGuardPlugin, Connection: input.Route.Connection})
+			require.NoError(t, err)
+			streaming := false
+			action, cleanup, err := hub.resolve(admitted, pipelineGuardPlugin, input, &streaming)
+			require.NoError(t, err)
+			defer cleanup()
+			recording, err := hub.admitExecution(action.source.Lifetime, pipelineGuardPlugin, &action, nil, "", nil)
+			require.NoError(t, err)
+			executing, cancel := context.WithCancel(action.Context)
+			defer cancel()
+			if tc.cancelled {
+				cancel()
+			}
+
+			_, sent, err := hub.executePreparedAction(executing, pipelineGuardPlugin, action, recording, nil, nil)
+
+			require.Error(t, err)
+			require.Equal(t, tc.sent, sent)
+			require.EqualValues(t, map[bool]int{false: 0, true: 1}[tc.sent], provider.dispatches.Load())
+			require.NoError(t, run.Finish(sdkaction.OutcomeFailed))
+			records := service.Snapshot().Records
+			require.Len(t, records, 1)
+			require.Equal(t, string(tc.outcome), records[0].Task.State)
+		})
+	}
+}
+
 func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	service, err := hostactivity.NewService(root, nil)

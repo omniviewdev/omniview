@@ -330,7 +330,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	if ok {
 		admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, proof)
 	} else {
-		admissionErr = errCannotRunActions
+		admissionErr = ErrCannotRunActions
 	}
 	if admissionErr != nil {
 		if observation != nil {

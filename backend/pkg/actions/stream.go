@@ -202,7 +202,7 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	}
 	if recording != nil || observer != nil {
 		reservation.requestCancel = func() error {
-			// Interrupt legacy producers, but retain observation until a native
+			// Interrupt a producer that has no native stop, but retain observation until a native
 			// terminal reply, transport loss, or the execution deadline.
 			cancelCause(context.Canceled)
 			return nil
@@ -358,7 +358,7 @@ func (s *streamEstablishment) abort(cancel context.CancelFunc) bool {
 func selectStreamDispatch(action preparedAction) (preparedStreamingActioner, error) {
 	streamer, ok := action.source.Provider.(preparedStreamingActioner)
 	if !ok {
-		return nil, errCannotRunActions
+		return nil, ErrCannotRunActions
 	}
 	return streamer, nil
 }

@@ -64,7 +64,7 @@ func (r *Registry) listUnrecorded(ctx context.Context, source Source, plugin str
 		return nil, err
 	}
 	// Nothing here borrows: the SDK refuses an owner on the actions of a type.
-	return cloneDescriptors(list), nil
+	return runnableListing(ctx, source, key.route, catalog, list)
 }
 
 // listDescriptors is the read that records nothing, held to the rules at publishDescriptorReadLocked: it can retire or

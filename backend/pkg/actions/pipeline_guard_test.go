@@ -141,6 +141,83 @@ func TestAProviderThatDidNotStatePreparedDispatchPreviewsNothing(t *testing.T) {
 	require.Zero(t, r.provider.calls)
 }
 
+// preparedOnlyProvider implements the prepared methods and none of the ordinary ones, which the host calls no more.
+type preparedOnlyProvider struct{ base *registryTestProvider }
+
+func (p preparedOnlyProvider) Catalog(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return p.base.Catalog(ctx, request)
+}
+
+func (p preparedOnlyProvider) GetActions(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	return p.base.GetActions(ctx, route, typ)
+}
+
+func (preparedOnlyProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions, resourcev2.FeatureActionPreview}}, nil
+}
+
+func (preparedOnlyProvider) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
+	return resourcev2.Value{Kind: "null"}, nil
+}
+
+func (preparedOnlyProvider) StreamActionPrepared(_ context.Context, _ resourcev2.ActionRequest, _ resourcev2.ResourceType, out chan<- actionStreamEvent) error {
+	out <- actionStreamEvent{Type: sdkaction.EventReady}
+	out <- actionStreamEvent{Type: sdkaction.EventComplete}
+	return nil
+}
+
+func (preparedOnlyProvider) PreviewActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (sdkaction.Preview, error) {
+	return sdkaction.Preview{}, nil
+}
+
+func TestAProviderWithThePreparedMethodsAloneStreamsAndPreviews(t *testing.T) {
+	t.Run("stream", func(t *testing.T) {
+		fixture := newRegistryFixture(t, 1, 1)
+		fixture.list[0].Streaming = true
+		hub, _, ctx := newPipelineGuardHub(t, fixture, nil)
+		usePipelineProvider(t, hub, preparedOnlyProvider{base: &fixture.p})
+
+		_, err := hub.StreamAction(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture))
+
+		require.NoError(t, err)
+	})
+	t.Run("preview", func(t *testing.T) {
+		r := newPreviewRig(t, automationAuthorizer())
+		usePipelineProvider(t, r.hub, preparedOnlyProvider{base: r.provider.registryTestProvider})
+		r.request.ExpectedDescriptor = &r.list[0]
+
+		_, _, err := r.hub.Preview(previewWindow(t), pipelineGuardPlugin, r.request)
+
+		require.NoError(t, err)
+	})
+}
+
+func usePipelineProvider(t *testing.T, hub *Hub, provider any) {
+	t.Helper()
+	host, ok := hub.host.(diagnosticHost)
+	require.True(t, ok)
+	host.source.Provider = provider
+	hub.host = host
+}
+
+// A listing that takes no execution of the catalog, as an agent's grouped call reads it, is held to the same rule.
+func TestARetainedDiscoveryListsNoActionThatCannotRun(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 2)
+	source := fixture.source(t.Context())
+	source.Provider = &pipelineGuardProvider{registryTestProvider: &fixture.p, unprepared: true}
+	source.Discovery = true
+	request := fixture.request()
+	registry := NewRegistry()
+
+	retained, err := registry.List(t.Context(), source, registryTestPlugin, request.Route, request.TypeTarget.Type)
+	require.NoError(t, err)
+	unrecorded, err := registry.listUnrecorded(t.Context(), source, registryTestPlugin, request.Route, request.TypeTarget.Type)
+	require.NoError(t, err)
+
+	require.Empty(t, retained)
+	require.Empty(t, unrecorded)
+}
+
 func TestAProviderThatDidNotStatePreparedDispatchListsNoAction(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 2)
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)

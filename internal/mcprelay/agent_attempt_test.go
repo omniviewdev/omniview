@@ -336,6 +336,32 @@ func TestArmedActionIsAskedOfTheProviderBeforeExactConsentAndRecord(t *testing.T
 	}
 }
 
+// The hub's refusal of an action that a plugin cannot run reaches the agent as the host says it.
+func TestTheRefusalOfAPluginThatCannotRunActionsIsPassedOn(t *testing.T) {
+	result, err := toolResponse(t.Context(), nil, fmt.Errorf("dispatch: %w", actions.ErrCannotRunActions))
+
+	text, failed := toolText(t, result, err)
+
+	require.True(t, failed)
+	require.Equal(t, actions.CannotRunActions, text)
+}
+
+// An action of a plugin that did not state prepared dispatch is not offered, so nobody is asked about it and no run of it
+// reaches history. The call is kept as one failed operation, as any call that ended before its effect was known.
+func TestGroupedActionOfAPluginThatCannotRunActionsIsAskedOfNobody(t *testing.T) {
+	history := newRelayRunHistoryProbe()
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, unprepared: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}, history)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	text, failed := requireUnasked(t, h, asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall()))
+
+	require.True(t, failed)
+	require.Equal(t, "resource operation is not advertised for this connection and type", text)
+	requireAgentActivity(t, h, sdkaction.OutcomeFailed)
+	require.Empty(t, history.bound)
+	require.Zero(t, provider.completedActions())
+}
+
 func TestGroupedReadActionStaysQuietThroughExactConsent(t *testing.T) {
 	descriptor := groupChangeDescriptor()
 	descriptor.Scope, descriptor.Effect = sdkaction.ScopeInstance, sdkaction.EffectRead

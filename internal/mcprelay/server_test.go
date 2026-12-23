@@ -513,10 +513,14 @@ func (p *lazyCatalogProvider) ActionPrepared(ctx context.Context, req resourcev2
 }
 
 func (p *lazyCatalogProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
-	return preparedFeatures(ctx, struct {
+	features, err := preparedFeatures(ctx, struct {
 		*lazyCatalogProvider
 		noFeatures
 	}{lazyCatalogProvider: p})
+	if p.unprepared {
+		return withoutPrepared(features, err)
+	}
+	return features, err
 }
 
 // noFeatures beside a provider takes Features out of its method set, so that DetectFeatures reads its interfaces.

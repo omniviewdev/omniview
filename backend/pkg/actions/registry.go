@@ -326,7 +326,7 @@ func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, in
 	if streaming != nil {
 		stream = *streaming
 		if !supportsActionLane(source.Provider, stream) {
-			return Plan{}, errCannotRunActions
+			return Plan{}, ErrCannotRunActions
 		}
 	}
 	provider, advertised := source.Provider.(resourcev2.ActionCatalog)
@@ -458,7 +458,7 @@ func (e *descriptorSnapshot) resolve(ctx context.Context, provider any, input re
 		return nil, err
 	}
 	if descriptor != nil && !canRun(provider, e.features, stream) {
-		return nil, errCannotRunActions
+		return nil, ErrCannotRunActions
 	}
 	if descriptor == nil || stream && !e.features.streaming {
 		return nil, actionRegistryUnsupported()
@@ -740,8 +740,25 @@ func (r *Registry) listRetainedActions(ctx context.Context, source Source, provi
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	// A retained discovery negotiates no features, so nothing proves that an action that borrows a connection could run.
-	return withoutBorrowing(cloneDescriptors(list)), observed, nil
+	listed, err := runnableListing(ctx, source, key.route, catalog, list)
+	if err != nil {
+		return nil, ActionObservation{}, err
+	}
+	// Nothing here proves that the grant of an action that borrows a connection could be made.
+	return withoutBorrowing(listed), observed, nil
+}
+
+// runnableListing is an owned copy of a retained listing without the actions that the plugin cannot run, so that nobody,
+// an agent included, is asked about one. Nothing of what the plugin negotiates here is kept for a run.
+func runnableListing(ctx context.Context, source Source, route resourcev2.AccessRoute, catalog Catalog, list []sdkaction.Descriptor) ([]sdkaction.Descriptor, error) {
+	if len(list) == 0 {
+		return cloneDescriptors(list), nil
+	}
+	features, err := negotiateActionFeatures(ctx, source, route, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return runnable(cloneDescriptors(list), source.Provider, features), nil
 }
 
 // retainedCatalog loads the catalog a retained discovery lists under: its stamp is the one the load began at.
@@ -887,11 +904,10 @@ func negotiateActionFeatures(ctx context.Context, source Source, route resourcev
 	_, cancels := source.Provider.(resourcev2.ActionCanceller)
 	_, prepares := source.Provider.(preparedActioner)
 	_, preparesStream := source.Provider.(preparedStreamingActioner)
-	_, streams := source.Provider.(resourcev2.StreamingActioner)
-	_, previews := source.Provider.(resourcev2.ActionPreviewer)
+	_, previews := source.Provider.(preparedActionPreviewer)
 	_, accesses := source.Provider.(resourcev2.ActionAccessor)
-	if !negotiates || !cancels && !prepares && !preparesStream && !streams && !previews && !accesses {
-		return actionFeatures{prepared: false, cancellation: false, streaming: streams, preview: false, access: false}, nil
+	if !negotiates || !cancels && !prepares && !preparesStream && !previews && !accesses {
+		return actionFeatures{prepared: false, cancellation: false, streaming: false, preview: false, access: false}, nil
 	}
 	features, err := negotiator.Features(ctx)
 	if err != nil {
@@ -906,7 +922,7 @@ func negotiateActionFeatures(ctx context.Context, source Source, route resourcev
 	return actionFeatures{
 		prepared:     features.Has(resourcev2.FeaturePreparedActions),
 		cancellation: cancels && features.Has(resourcev2.FeatureActionCancellation),
-		streaming:    streams && features.Has(resourcev2.FeatureStreamingActions),
+		streaming:    preparesStream && features.Has(resourcev2.FeatureStreamingActions),
 		preview:      previews && features.Has(resourcev2.FeatureActionPreview),
 		access:       accesses && features.Has(resourcev2.FeatureActionAccess),
 	}, nil

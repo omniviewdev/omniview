@@ -461,6 +461,12 @@ func (source *generatedNativeSource) Features(ctx context.Context) (resourcev2.F
 	}{generatedNativeSource: source})
 }
 
+// withoutPrepared is the features of the same plugin as one that did not negotiate prepared dispatch.
+func withoutPrepared(features resourcev2.FeatureSet, err error) (resourcev2.FeatureSet, error) {
+	features.Traits = slices.DeleteFunc(features.Traits, func(f resourcev2.Feature) bool { return f == resourcev2.FeaturePreparedActions })
+	return features, err
+}
+
 func (source *generatedNativeSource) Action(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	source.actionCalls++
 	source.expectedAction = request.ExpectedDescriptor

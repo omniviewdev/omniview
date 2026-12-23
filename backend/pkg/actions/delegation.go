@@ -124,7 +124,11 @@ func admitBorrowingDescriptor(d *sdkaction.Descriptor) error {
 	return nil
 }
 
-var errCannotRunActions = resourcev2.NewError("UNSUPPORTED", "This plugin cannot run actions with this version of Omniview. Update the plugin.")
+// CannotRunActions is what a caller is told of an action of a plugin that did not state prepared dispatch.
+const CannotRunActions = "This plugin cannot run actions with this version of Omniview. Update the plugin."
+
+// ErrCannotRunActions refuses such an action.
+var ErrCannotRunActions = resourcev2.NewError("UNSUPPORTED", CannotRunActions)
 
 // canRun says that the plugin can run an action of the lane: it has the prepared method of that lane and stated prepared
 // dispatch, which is how it says that it verifies the descriptor's pin.
