@@ -695,6 +695,16 @@ func calls(file *ast.File) []string {
 	return names
 }
 
+// requireAllowedCalls refuses a call of a pinned name from a folder that is not one of its callers.
+func requireAllowedCalls(t *testing.T, calledBy map[string]map[string]bool, dir, path string, file *ast.File) {
+	t.Helper()
+	for _, name := range calls(file) {
+		if callers, pinned := calledBy[name]; pinned {
+			assert.True(t, callers[dir], "%s calls %s", path, name)
+		}
+	}
+}
+
 // The one door to the coordinator: a change that adds another importer adds it here, and says who it lets apply a fix.
 // The coordinator itself knows nothing of the resource host. A run that calls itself a fix is made by the coordinator
 // alone: RunFix is the hub's one way to it, and WithOrigin, which names the check on a run, is called by the hub.
@@ -725,11 +735,7 @@ func TestOnlyTheWindowServiceAppliesAFix(t *testing.T) {
 			return err
 		}
 		dir := filepath.ToSlash(filepath.Dir(strings.TrimPrefix(filepath.ToSlash(path), root+"/")))
-		for _, name := range calls(file) {
-			if callers, pinned := calledBy[name]; pinned {
-				assert.True(t, callers[dir], "%s calls %s", path, name)
-			}
-		}
+		requireAllowedCalls(t, calledBy, dir, path, file)
 		for _, imported := range file.Imports {
 			target := strings.TrimPrefix(strings.Trim(imported.Path.Value, `"`), module)
 			if dir == self {
