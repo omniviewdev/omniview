@@ -325,12 +325,84 @@ describe('useTableSignalDemand', () => {
     expect(cell(result.current, first)).toBe('loading');
   });
 
-  it('asks for 256 rows at most', async () => {
+  it('asks for 256 rows at most, and says of a row past them that it is not read', async () => {
     const bodies = Array.from({ length: 300 }, (_, at) => ({ at }));
     const { result } = table({ ...base, recordsByBody: members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)])) });
     await mount(result, ...bodies);
+    await answer(0.5);
 
     expect(asked().subjects).toHaveLength(256);
+    expect(cell(result.current, bodies[255]!)).toBe(0.5);
+    const past = result.current.metrics.get('m256')?.get('cpu');
+    expect(past).toMatchObject({ truncated: true, message: 'A table reads at most 256 rows at once.' });
+    expect(cell(result.current, bodies[256]!)).toBe('none');
+  });
+
+  it('drops the values of a watch that access ended for, though a new column comes in the same update, also through a retry', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await answer(0.5);
+    await act(async () => {
+      const { session } = asked();
+      host.topics.get(`signals/${session}`)?.({ data: JSON.stringify({ seq: 2, type: 'event', event: { kind: 'ended', cause: 'denied' } }) });
+      rerender({ ...base, signalIDs: ['cpu', 'memory'] });
+    });
+    await settle();
+
+    expect(cell(result.current, first)).not.toBe(0.5);
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await settle();
+    expect(cell(result.current, first)).not.toBe(0.5);
+  });
+
+  it('keeps a value through demands that all hold it, answered or not', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await answer(0.5);
+    rerender({ ...base, signalIDs: ['cpu', 'memory'] });
+    await settle();
+    rerender(base);
+    await settle();
+
+    expect(cell(result.current, first)).toBe(0.5);
+  });
+
+  it('never brings back the value of a cell that a demand did not hold: a hidden column, a row that left, another connection', async () => {
+    const { result, rerender } = table({ ...base, signalIDs: ['cpu', 'memory'] });
+    await mount(result, first);
+    await answer(0.5);
+
+    rerender({ ...base, signalIDs: ['memory'] });
+    await settle();
+    rerender({ ...base, signalIDs: ['cpu', 'memory'] });
+    await settle();
+    expect(cell(result.current, first, 'cpu')).toBe('loading');
+    expect(cell(result.current, first, 'memory')).toBe(0.5);
+
+    await answer(0.5);
+    rerender({ ...base, ownerConnectionID: 'other' });
+    await settle();
+    rerender(base);
+    await settle();
+    expect(cell(result.current, first)).not.toBe(0.5);
+  });
+
+  it('reads nothing again when its parent renders and nothing changed', async () => {
+    const bodies = Array.from({ length: 200 }, (_, at) => ({ at }));
+    const options = { ...base, signalIDs: ['cpu', 'memory'], recordsByBody: members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)])) };
+    const { result, rerender } = table(options);
+    await mount(result, ...bodies);
+    await answer(0.5);
+    const { metrics } = result.current;
+    const reads = vi.spyOn(Map.prototype, 'get');
+    rerender({ ...options });
+    const count = reads.mock.calls.length;
+    reads.mockRestore();
+
+    expect(result.current.metrics).toBe(metrics);
+    expect(count).toBeLessThan(100);
   });
 
   it('holds one timer at most through eight seconds of scrolling, and none after it leaves, also in StrictMode', async () => {

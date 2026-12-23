@@ -1,6 +1,9 @@
 /**
  * `useTableSignalDemand`: the signals of the rows of a table that are in view, watched as one request. Cells say which rows they are (`demand.ts` says when that is published); the request is `useSignalQuery`'s, so a new demand is a new watch
- * and a hidden document closes it. What the old watch answered stays on the rows that are still asked for until the new one answers.
+ * and a hidden document closes it.
+ *
+ * One rule keeps a value while a new watch has no answer: it belongs to a scope, a row's incarnation and a signal that every demand since its answer has held, under access that has not ended. Each demand keeps what it holds of them, and a
+ * watch that loses its values (it ended, or failed) empties what is kept as it says so.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -11,7 +14,7 @@ import {
   type AnsweredRequest, type CellInputs,
 } from './demand';
 import { maxSignals, maxSubjects, type SignalSubjectRequest } from './request';
-import { useSignalQuery, type SignalRange, type SignalResult } from './useSignalQuery';
+import { useHeardSignalQuery, type QuerySnapshot, type SignalRange, type SignalResult } from './useSignalQuery';
 
 /** How often a table's signals are read again where the caller says nothing: a drawer says 15 seconds. */
 const TABLE_INTERVAL_MS = 30_000;
@@ -57,18 +60,46 @@ export interface TableSignalDemand {
 type Values = ReadonlyMap<string, ReadonlyMap<string, SignalResult>>;
 const NO_VALUES: Values = new Map();
 
-/** What was answered last, and what it was asked as. */
-interface Held {
-  readonly key: string;
+/** The values that are kept, and what each was answered under. */
+interface Kept {
   readonly scope: string;
   readonly values: Values;
+  /** The incarnation of the row of each token. */
   readonly identities: ReadonlyMap<string, string>;
 }
+const NOTHING: Kept = { scope: '', values: NO_VALUES, identities: new Map() };
 
-const sameValues = (a: Values, b: Values): boolean => a.size === b.size && [...a].every(([token, signals]) => {
-  const other = b.get(token);
-  return other !== undefined && other.size === signals.size && [...signals].every(([id, result]) => other.get(id) === result);
-});
+/** What a demand holds of what is kept: `kept` itself where it holds all of it. */
+function heldBy(kept: Kept, scope: string, requested: ReadonlyMap<string, string>, selected: ReadonlySet<string>): Kept {
+  if (kept === NOTHING || kept.scope !== scope) {
+    return NOTHING;
+  }
+  let whole = true;
+  const values = new Map<string, ReadonlyMap<string, SignalResult>>();
+  for (const [token, signals] of kept.values) {
+    if (kept.identities.get(token) !== requested.get(token)) {
+      whole = false;
+      continue;
+    }
+    const held = [...signals].filter(([id]) => selected.has(id));
+    whole &&= held.length === signals.size;
+    values.set(token, held.length === signals.size ? signals : new Map(held));
+  }
+  return whole ? kept : { scope, values, identities: kept.identities };
+}
+
+/** What of an answer a demand still holds, by the same rule: `answered` itself where it holds all of it. One that holds less is the answer of no request. */
+function coveredBy(answered: AnsweredRequest | null, requested: ReadonlyMap<string, string>, selected: ReadonlySet<string>): AnsweredRequest | null {
+  if (answered === null) {
+    return null;
+  }
+  const rows = [...answered.requested].filter(([token, identity]) => requested.get(token) === identity);
+  const signals = [...answered.selected].filter((id) => selected.has(id));
+  return rows.length === answered.requested.size && signals.length === answered.selected.size ? answered : { key: '', scope: answered.scope, requested: new Map(rows), selected: new Set(signals) };
+}
+
+/** What is said of each signal of a row past the rows that one watch reads. */
+const PAST_THE_BOUND: SignalResult = Object.freeze({ status: 'missing', message: `A table reads at most ${String(maxSubjects)} rows at once.`, series: [], truncated: true });
 
 export function useTableSignalDemand(options: UseTableSignalDemandOptions): TableSignalDemand {
   const { ownerPluginID, ownerConnectionID, resourceKey, recordsByBody, signalIDs, loading, window: range, intervalMs } = options;
@@ -95,11 +126,22 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   })), [targets, ownerPluginID, ownerConnectionID]);
   const allowed = options.enabled !== false && !!ownerConnectionID && selected.size > 0;
   const enabled = allowed && !options.error && subjects.length > 0;
-  const query = useSignalQuery({ subjects, signals: [...selected], window: range, intervalMs: intervalMs ?? TABLE_INTERVAL_MS, enabled });
+  const [kept, setKept] = useState(NOTHING);
+  const heard = useCallback((snapshot: QuerySnapshot) => {
+    if (snapshot.data === undefined) {
+      setKept(NOTHING);
+    }
+  }, []);
+  const query = useHeardSignalQuery({ subjects, signals: [...selected], window: range, intervalMs: intervalMs ?? TABLE_INTERVAL_MS, enabled }, heard);
   const { resultOf, phase } = query;
+  // The rows that were sent: the rest are past what one watch reads, and are answered by nobody.
+  const sent = useMemo(() => (targets.length <= maxSubjects ? requested : new Map(subjects.map(({ token }) => [token, requested.get(token) as string]))), [targets, subjects, requested]);
+  const past = useMemo((): Values => (targets.length <= maxSubjects
+    ? NO_VALUES
+    : new Map(targets.slice(maxSubjects).map(({ token }) => [token, new Map([...selected].map((id) => [id, PAST_THE_BOUND]))]))), [targets, selected]);
 
   const scope = JSON.stringify([owner, range?.range.durationMs ?? null, range?.range.stepMs ?? null]);
-  const requestKey = JSON.stringify([scope, selectedKey, [...requested].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]);
+  const requestKey = useMemo(() => JSON.stringify([scope, selectedKey, [...sent].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]), [scope, selectedKey, sent]);
   const fresh = enabled && phase === 'ready';
   const read = useMemo((): Values => {
     if (!fresh) {
@@ -120,29 +162,24 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   }, [fresh, subjects, selected, resultOf]);
 
   const error = options.error ?? (phase === 'error' ? query.error : undefined);
-  const [held, setHeld] = useState<Held | null>(null);
-  if (fresh) {
-    if (held?.key !== requestKey || !sameValues(held.values, read)) {
-      setHeld({ key: requestKey, scope, values: read, identities: requested });
+  // What this demand holds of what is kept, or all of its own answer. A failure upstream ends what is kept, as a watch's does.
+  const holds = useMemo(() => {
+    if (error !== undefined) {
+      return NOTHING;
     }
-  } else if (held !== null && (error !== undefined || query.error !== undefined || held.key === requestKey)) {
-    // A watch that ended, or that lost its answer, takes its values with it: nothing of them comes back with a later demand.
-    setHeld(null);
+    return fresh ? { scope, values: read, identities: sent } : heldBy(kept, scope, requested, selected);
+  }, [error, fresh, scope, read, sent, kept, requested, selected]);
+  if (holds.values !== kept.values || (holds === NOTHING && kept !== NOTHING)) {
+    setKept(holds);
   }
-  // While a new demand has no answer, the rows that are still asked for keep what the last one answered.
-  const kept = useMemo((): Values => {
-    if (fresh || held === null || held.scope !== scope || held.key === requestKey || error !== undefined || query.error !== undefined) {
-      return NO_VALUES;
-    }
-    return new Map([...held.values].filter(([token]) => held.identities.get(token) === requested.get(token) && requested.has(token))
-      .map(([token, signals]) => [token, new Map([...signals].filter(([id]) => selected.has(id)))]));
-  }, [fresh, held, scope, requestKey, error, query.error, requested, selected]);
-  const metrics = fresh ? read : kept;
+  const metrics = useMemo((): Values => (past.size === 0 ? holds.values : new Map([...holds.values, ...past])), [holds.values, past]);
 
   const isFetching = enabled && phase === 'loading';
   const [answered, setAnswered] = useState<AnsweredRequest | null>(null);
-  if (fresh && answered?.key !== requestKey) setAnswered({ key: requestKey, scope, requested, selected });
-  const covering = answered?.scope === scope ? answered : null;
+  const holding = useMemo(() => coveredBy(answered, requested, selected), [answered, requested, selected]);
+  if (fresh && answered?.key !== requestKey) setAnswered({ key: requestKey, scope, requested: sent, selected });
+  else if (holding !== answered) setAnswered(holding);
+  const covering = holding?.scope === scope ? holding : null;
   const inputs = useMemo<CellInputs<SignalResult>>(() => ({ recordsByBody, requested, metrics, selected, allowed, loading: !!loading, answered: covering, error }),
     [recordsByBody, requested, metrics, selected, allowed, loading, covering, error]);
   // Replace accessors only when an answer they expose can change.
@@ -154,7 +191,7 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
     const record = inputs.recordsByBody.get(body);
     return !!record && isAwaiting(inputs, record, sampleOf(inputs, record, signalID) !== undefined, signalID);
   }, [inputs]);
-  const isLoading = !error && (!!loading || (allowed && targets.length > 0 && metrics.size === 0 && !answersAny(covering, requested, selected)));
+  const isLoading = !error && (!!loading || (allowed && targets.length > 0 && holds.values.size === 0 && !answersAny(covering, requested, selected)));
   const { refresh: again } = query;
   const refresh = useCallback(async () => { again(); }, [again]);
   return useMemo(() => ({ metrics, register: demand.register, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh }),

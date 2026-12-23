@@ -65,7 +65,7 @@ function release(key: string, entry: Entry): void {
 /**
  * The snapshot of the entry that `key` names, which `open` starts where there is none; `initial` without a key. A reader whose load has ended (`endingWith`) leaves then.
  */
-export function useShared<Snapshot>(key: string | undefined, initial: Snapshot, open: Open<Snapshot>): readonly [Snapshot, () => void] {
+export function useShared<Snapshot>(key: string | undefined, initial: Snapshot, open: Open<Snapshot>, heard?: (snapshot: Snapshot) => void): readonly [Snapshot, () => void] {
   const ends = endingSignal();
   const subscribe = useCallback((changed: () => void) => {
     if (key === undefined || ends?.aborted) {
@@ -74,6 +74,8 @@ export function useShared<Snapshot>(key: string | undefined, initial: Snapshot, 
 
     const entry = entries.get(key) ?? start(key, initial, open);
     const listener = (): void => {
+      // Told as it is published, before anything is rendered of it: a later demand may be rendered in its place.
+      heard?.(entry.snapshot as Snapshot);
       changed();
     };
     // A reader that unmounts may be mounted again in the same commit, as StrictMode does; a load that has ended is not, and the next load must find nothing of it.
@@ -94,7 +96,7 @@ export function useShared<Snapshot>(key: string | undefined, initial: Snapshot, 
     entry.listeners.add(listener);
     ends?.addEventListener('abort', ended, { once: true });
     return leave;
-  }, [key, ends, open, initial]);
+  }, [key, ends, open, initial, heard]);
   const snapshot = useSyncExternalStore(subscribe, () => ((key === undefined || ends?.aborted ? undefined : entries.get(key)?.snapshot) as Snapshot | undefined) ?? initial);
   const refresh = useCallback(() => {
     if (key !== undefined) {
