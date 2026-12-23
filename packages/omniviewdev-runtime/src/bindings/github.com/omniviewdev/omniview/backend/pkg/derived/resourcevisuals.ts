@@ -15,6 +15,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as visualassets$0 from "../visualassets/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as visuals$0 from "../../../../plugin-sdk/pkg/visuals/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -32,7 +35,7 @@ export function Catalog(): $CancellablePromise<$models.CatalogResult> {
 /**
  * Preview reports what a user rule draft would match and restyle. It changes nothing.
  */
-export function Preview(draft: $models.Rule): $CancellablePromise<$models.PreviewResult> {
+export function Preview(draft: visuals$0.Rule): $CancellablePromise<$models.PreviewResult> {
     return $Call.ByID(2253647403, draft).then(($result: any) => {
         return $$createType1($result);
     });

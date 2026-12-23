@@ -12,6 +12,8 @@ import (
 	"unicode"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // One surface from the SDK's schema/contract/index/v1.json, not a build index.
@@ -97,13 +99,13 @@ func (s *visualPackSurface) collect(typ reflect.Type, prefix string, includeGrap
 		case reflect.TypeFor[json.RawMessage]():
 			continue // Opaque author provenance is not consumed by the host.
 		case reflect.TypeFor[[]json.RawMessage]():
-			child = reflect.TypeFor[Rule]() // resourceRules calls decodeRule for each entry.
+			child = reflect.TypeFor[visuals.Rule]() // resourceRules calls decodeRule for each entry.
 		case reflect.TypeFor[graphSection]():
 			if !includeGraph {
 				continue
 			}
 			child = reflect.TypeFor[GraphHints]() // graphSection.UnmarshalJSON decodes this directly.
-		case reflect.TypeFor[*PluginTarget]():
+		case reflect.TypeFor[*visuals.PluginTarget]():
 			continue // Pack rules and graph hints only accept the resource form of Target.
 		}
 		key := prefix + name

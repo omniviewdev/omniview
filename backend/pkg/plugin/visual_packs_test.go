@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const visualPackOnlyMeta = `id: icons
@@ -104,7 +105,7 @@ func TestDevelopmentPacksReloadFromSourceAndExtraPacksAreReported(t *testing.T) 
 		}
 		return out
 	}
-	tone := func() derived.Tone {
+	tone := func() visuals.Tone {
 		if pack, ok := packs()["icons/p0"]; ok && len(pack.Rules) == 1 && pack.Rules[0].Style != nil {
 			return pack.Rules[0].Style.Tone
 		}
@@ -113,7 +114,7 @@ func TestDevelopmentPacksReloadFromSourceAndExtraPacksAreReported(t *testing.T) 
 
 	_, err := pm.LoadPlugin("icons", &LoadPluginOptions{DevMode: true, DevModePath: source})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return tone() == derived.ToneBlue }, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return tone() == visuals.ToneBlue }, 5*time.Second, 5*time.Millisecond)
 	extra, ok := packs()["icons:"+files[derived.MaxPluginPacks]]
 	require.True(t, ok, "the pack past the bound is reported")
 	require.Len(t, extra.Issues, 1)
@@ -122,5 +123,5 @@ func TestDevelopmentPacksReloadFromSourceAndExtraPacksAreReported(t *testing.T) 
 	writeBundleFile(t, source, files[0], pack("red"))
 	_, err = pm.ReloadPlugin("icons")
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return tone() == derived.ToneRed }, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return tone() == visuals.ToneRed }, 5*time.Second, 5*time.Millisecond)
 }

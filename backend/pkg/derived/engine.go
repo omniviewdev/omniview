@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // Visual key prefixes. Keys are built here and in the runtime helpers only.
@@ -568,7 +569,7 @@ func addressEnd(key string) int {
 
 func (e *Engine) artworkArrived(url string, asset visualassets.Asset) {
 	e.mu.Lock()
-	e.art[url] = &assetRef{id: asset.ID, url: asset.URL, mode: ModeImage}
+	e.art[url] = &assetRef{id: asset.ID, url: asset.URL, mode: visuals.ModeImage}
 	for release := range e.releases {
 		if release.usesArtwork(url) {
 			e.invalidateRelease(release)
@@ -589,7 +590,7 @@ func (e *Engine) artwork(url string) *assetRef {
 	if held := e.art[url]; held != nil && held.id == asset.ID {
 		return held
 	}
-	ref := &assetRef{id: asset.ID, url: asset.URL, mode: ModeImage}
+	ref := &assetRef{id: asset.ID, url: asset.URL, mode: visuals.ModeImage}
 	e.art[url] = ref
 	return ref
 }

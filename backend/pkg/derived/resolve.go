@@ -9,6 +9,8 @@ package derived
 // This is the runtime resolver's semantics (resourceVisuals/resolve.ts) moved
 // to the host, with type defaults added below release membership.
 
+import "github.com/omniviewdev/plugin-sdk/pkg/visuals"
+
 // pick is the rule that supplies one property and the entity it matched.
 type pick struct {
 	rule   *crule
@@ -168,7 +170,7 @@ func sameInherited(a, b *inherited) bool {
 type releaseLayer struct {
 	glyph    string
 	asset    *assetRef
-	tone     Tone
+	tone     visuals.Tone
 	identity string
 	release  *entity
 	// The rules that supplied each property (nil: the chart's name or artwork).
@@ -184,7 +186,7 @@ func (l *releaseLayer) hasIcon() bool { return l != nil && (l.glyph != "" || l.a
 type layerStyle struct {
 	glyph    string
 	asset    *assetRef
-	tone     Tone
+	tone     visuals.Tone
 	identity string
 
 	iconRule, toneRule, identityRule *crule
@@ -220,7 +222,7 @@ func firstPick(values ...pick) pick {
 type resolved struct {
 	glyph    string
 	asset    *assetRef
-	tone     Tone
+	tone     visuals.Tone
 	identity string
 	// Only a type binding carries graph advice, never an entity or its parts.
 	graph *GraphHints
@@ -280,7 +282,7 @@ func resolveDirect(user, pack *classified) resolved {
 type typeDefault struct {
 	glyph    string
 	asset    *assetRef
-	tone     Tone
+	tone     visuals.Tone
 	identity string
 }
 

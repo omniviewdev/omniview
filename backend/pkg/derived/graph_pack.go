@@ -12,6 +12,7 @@ import (
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const (
@@ -54,13 +55,13 @@ type GraphRelationHint struct {
 // GraphTypeHint applies when all its selectors match a recorded observation.
 // A missing tier leaves the rank alone; an explicit zero requests the first tier.
 type GraphTypeHint struct {
-	Target  Target          `json:"target"`
-	When    []Selector      `json:"when,omitempty"`
-	Tier    *int            `json:"tier,omitempty"`
-	Fold    *GraphFoldHint  `json:"fold,omitempty"`
-	Form    string          `json:"form,omitempty"`
-	GroupBy *GraphFactHint  `json:"groupBy,omitempty"`
-	Chips   []GraphChipHint `json:"chips,omitempty"`
+	Target  visuals.Target     `json:"target"`
+	When    []visuals.Selector `json:"when,omitempty"`
+	Tier    *int               `json:"tier,omitempty"`
+	Fold    *GraphFoldHint     `json:"fold,omitempty"`
+	Form    string             `json:"form,omitempty"`
+	GroupBy *GraphFactHint     `json:"groupBy,omitempty"`
+	Chips   []GraphChipHint    `json:"chips,omitempty"`
 }
 
 // GraphFoldHint sets the minimum sibling count for a stack.
@@ -289,7 +290,7 @@ func graphRole(role string) bool {
 }
 
 func (t *GraphTypeHint) validate(plugin string, facts map[string]bool) error {
-	if kind, err := validateTarget(t.Target); err != nil || kind != targetResource {
+	if !resourceTarget(t.Target) {
 		return errors.New("target must be a valid resource {provider, type}")
 	}
 	if err := t.validateWhen(plugin); err != nil {
@@ -371,9 +372,9 @@ type GraphBudget struct {
 	relations map[string]bool
 	lenses    map[string]bool
 	types     int
-	targets   map[Target]graphTargetBudget
+	targets   map[visuals.Target]graphTargetBudget
 	view      graphCost
-	exact     map[Target]graphCost
+	exact     map[visuals.Target]graphCost
 }
 
 type graphTargetBudget struct {
@@ -397,8 +398,8 @@ func (b *GraphBudget) Add(h *GraphHints) error {
 	}
 	pending := GraphBudget{
 		relations: make(map[string]bool, len(h.Relations)), lenses: make(map[string]bool, len(h.Lenses)),
-		types: len(h.Types), targets: make(map[Target]graphTargetBudget),
-		view: b.view, exact: make(map[Target]graphCost),
+		types: len(h.Types), targets: make(map[visuals.Target]graphTargetBudget),
+		view: b.view, exact: make(map[visuals.Target]graphCost),
 	}
 	for i := range h.Relations {
 		typ := h.Relations[i].Type
@@ -433,7 +434,7 @@ func (b *GraphBudget) Add(h *GraphHints) error {
 	return nil
 }
 
-func (b *GraphBudget) checkTargets(types []GraphTypeHint, pending map[Target]graphTargetBudget) error {
+func (b *GraphBudget) checkTargets(types []GraphTypeHint, pending map[visuals.Target]graphTargetBudget) error {
 	for i := range types {
 		hint := &types[i]
 		if len(hint.Chips) == 0 && hint.GroupBy == nil {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const fixtureProvider = "fixture"
@@ -143,7 +144,7 @@ func (b boundAuthorities) LinkAuthority(provider, typ string) (string, bool) {
 	return authority, ok
 }
 
-func newHarness(t *testing.T, packRules ...Rule) *harness {
+func newHarness(t *testing.T, packRules ...visuals.Rule) *harness {
 	t.Helper()
 	h := &harness{t: t, sink: &recorder{}, assets: &fakeAssets{}, art: &fakeArtwork{}}
 	h.engine = NewEngine(Options{Assets: h.assets, Artwork: h.art})
@@ -162,7 +163,7 @@ func (h *harness) packs(packs ...Pack) {
 		for j := range packs[i].Rules {
 			rule := &packs[i].Rules[j]
 			rule.ID = fullRuleID(packs[i].ID, rule.ID)
-			if err := validateRule(rule, ruleContext{assets: assetModes(packs[i].Assets)}); err != nil {
+			if err := visuals.ValidateRule(*rule, visuals.RuleContext{Assets: assetModes(packs[i].Assets)}); err != nil {
 				h.t.Fatalf("pack rule %s: %v", rule.ID, err)
 			}
 		}
@@ -171,21 +172,21 @@ func (h *harness) packs(packs ...Pack) {
 	h.settle()
 }
 
-func assetModes(assets []PackAsset) map[string]Mode {
-	out := map[string]Mode{}
+func assetModes(assets []PackAsset) map[string]visuals.Mode {
+	out := map[string]visuals.Mode{}
 	for _, asset := range assets {
 		out[asset.ID] = asset.Mode
 	}
 	return out
 }
 
-func (h *harness) userRules(rules ...Rule) {
+func (h *harness) userRules(rules ...visuals.Rule) {
 	h.t.Helper()
 	for i := range rules {
-		if !strings.HasPrefix(rules[i].ID, userRulePrefix) {
-			rules[i].ID = userRulePrefix + rules[i].ID
+		if !strings.HasPrefix(rules[i].ID, "user/") {
+			rules[i].ID = "user/" + rules[i].ID
 		}
-		if err := ValidateRule(rules[i]); err != nil {
+		if err := visuals.ValidateRule(rules[i], visuals.RuleContext{User: true}); err != nil {
 			h.t.Fatalf("user rule %s: %v", rules[i].ID, err)
 		}
 	}
@@ -323,22 +324,24 @@ func member(typ, id string, facts map[string]resourcev2.FactValue) resourcev2.De
 
 func str(value string) resourcev2.FactValue { return resourcev2.StringFact(value) }
 
-func eq(field string, value Scalar) Selector { return Selector{Field: field, Op: OpEq, Value: &value} }
-
-func keyed(field, key string, value string) Selector {
-	scalar := StringScalar(value)
-	return Selector{Field: field, Key: key, Op: OpEq, Value: &scalar}
+func eq(field string, value visuals.Scalar) visuals.Selector {
+	return visuals.Selector{Field: field, Op: visuals.OpEq, Value: &value}
 }
 
-func in(field string, values ...string) Selector {
-	out := Selector{Field: field, Op: OpIn}
+func keyed(field, key string, value string) visuals.Selector {
+	scalar := visuals.StringScalar(value)
+	return visuals.Selector{Field: field, Key: key, Op: visuals.OpEq, Value: &scalar}
+}
+
+func in(field string, values ...string) visuals.Selector {
+	out := visuals.Selector{Field: field, Op: visuals.OpIn}
 	for _, value := range values {
-		out.Values = append(out.Values, StringScalar(value))
+		out.Values = append(out.Values, visuals.StringScalar(value))
 	}
 	return out
 }
 
-func target(typ string) Target { return Target{Provider: fixtureProvider, Type: typ} }
+func target(typ string) visuals.Target { return visuals.Target{Provider: fixtureProvider, Type: typ} }
 
 func expectStyle(t *testing.T, got *VisualStyle, want VisualStyle) {
 	t.Helper()

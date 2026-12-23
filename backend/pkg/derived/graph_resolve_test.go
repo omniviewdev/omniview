@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 func observeGraphTestTypes(engine *Engine, provider string, types ...string) {
@@ -67,7 +68,7 @@ func TestGraphHintsResolveOnlyForApplicableTypes(t *testing.T) {
 		require.Len(t, style.Graph.Types, 1, kind)
 		hint := style.Graph.Types[0]
 		require.Equal(t, kind, hint.Target.Type)
-		require.Equal(t, []Selector{{Field: "pgo.cluster", Op: OpPresent}}, hint.When)
+		require.Equal(t, []visuals.Selector{{Field: "pgo.cluster", Op: visuals.OpPresent}}, hint.When)
 		if kind == pod {
 			require.Equal(t, &GraphFactHint{Fact: "pgo.role"}, hint.GroupBy)
 			require.Len(t, hint.Chips, 2)
@@ -178,7 +179,7 @@ func TestGraphHintsFollowPackLifecycleInVisualSnapshotsAndDeltas(t *testing.T) {
 	require.NotNil(t, workloadStyle.Graph)
 	require.NotNil(t, styledStyle)
 	require.Equal(t, "box", styledStyle.Icon)
-	require.Equal(t, ToneBlue, styledStyle.Tone)
+	require.Equal(t, visuals.ToneBlue, styledStyle.Tone)
 	require.ElementsMatch(t, []Binding{{Key: workloads, Style: workloadStyle}, {Key: styled, Style: styledStyle}}, added.Set)
 
 	encoded, err := json.Marshal(Binding{Key: workloads, Style: workloadStyle})
@@ -201,8 +202,8 @@ func TestGraphHintsFollowPackLifecycleInVisualSnapshotsAndDeltas(t *testing.T) {
 	require.NotEqual(t, workloadStyle.ID, updatedWorkload.ID)
 	require.Equal(t, styledStyle.ID, updated.Types[styled].ID)
 	require.Equal(t, []Binding{{Key: workloads, Style: updatedWorkload}}, changed.Set)
-	require.Equal(t, []Selector{eq("phase", StringScalar("ready"))}, workloadStyle.Graph.Types[0].When)
-	require.Equal(t, []Selector{eq("phase", StringScalar("waiting"))}, updatedWorkload.Graph.Types[0].When)
+	require.Equal(t, []visuals.Selector{eq("phase", visuals.StringScalar("ready"))}, workloadStyle.Graph.Types[0].When)
+	require.Equal(t, []visuals.Selector{eq("phase", visuals.StringScalar("waiting"))}, updatedWorkload.Graph.Types[0].When)
 
 	disabled := settings("fixture/graph")
 	require.NotNil(t, disabled)
@@ -217,7 +218,7 @@ func TestGraphHintsFollowPackLifecycleInVisualSnapshotsAndDeltas(t *testing.T) {
 	require.Empty(t, enabled.Clear)
 	restored := snapshot().Types
 	require.ElementsMatch(t, []Binding{{Key: workloads, Style: restored[workloads]}, {Key: styled, Style: restored[styled]}}, enabled.Set)
-	require.Equal(t, []Selector{eq("phase", StringScalar("latest"))}, restored[workloads].Graph.Types[0].When)
+	require.Equal(t, []visuals.Selector{eq("phase", visuals.StringScalar("latest"))}, restored[workloads].Graph.Types[0].When)
 
 	droppedGraph := load("")
 	require.NotNil(t, droppedGraph)
