@@ -73,12 +73,14 @@ export const RefreshConnectionMetadata = (pluginID: string, connectionID: string
   invoke<ConnectionMetadataEnvelope>('RefreshConnectionMetadata', pluginID, connectionID);
 /** A catalog as the host answers a window: what it found of the types' write-only values travels beside them. */
 interface WindowCatalog { catalog: CatalogResult; writeOnly?: { readonly [type: string]: WriteOnlyValues } }
+const withWriteOnly = ({ catalog, writeOnly }: WindowCatalog): CatalogResult => !writeOnly ? catalog : {
+  ...catalog,
+  types: catalog.types.map((type) => Object.hasOwn(writeOnly, type.type) ? { ...type, writeOnly: writeOnly[type.type] } : type),
+};
 /** The plugin's catalog as the host admits it, each type with what the host found of its write-only values. */
-export const Catalog = (pluginID: string, request: CatalogRequest) =>
-  invoke<WindowCatalog>('Catalog', pluginID, request).then(({ catalog, writeOnly }): CatalogResult => !writeOnly ? catalog : {
-    ...catalog,
-    types: catalog.types.map((type) => Object.hasOwn(writeOnly, type.type) ? { ...type, writeOnly: writeOnly[type.type] } : type),
-  });
+export const Catalog = (pluginID: string, request: CatalogRequest) => invoke<WindowCatalog>('Catalog', pluginID, request).then(withWriteOnly);
+/** The same catalog with no type but one, for a window that holds the others. */
+export const CatalogType = (pluginID: string, route: AccessRoute, type: string) => invoke<WindowCatalog>('CatalogType', pluginID, route, type).then(withWriteOnly);
 // A read's records hand their visuals to the window's store before its caller sees them; the cancellable promise itself is what is returned.
 const admitRecord = (record: HostRecord) => {
   visualStore.admit(record.addressKey, record.visuals);

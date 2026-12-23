@@ -216,6 +216,30 @@ func TestTheBlockCarriesWhereTheWriteOnlyValuesAre(t *testing.T) {
 	}
 }
 
+// A window that is told of one type reads that one, and is answered of it as the whole catalog says.
+func TestAWindowReadsOneTypeAsTheCatalogHasIt(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"))
+	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false), "plain": presentationSchema(false)},
+		presentedType("widgets", declared), presentedType("plain", nil))
+	f.readSchema(t, "widgets")
+	f.readSchema(t, "plain")
+	whole := f.answerTo(t, f.window, "conn-1")
+	ctx := context.WithValue(t.Context(), application.WindowKey, application.Window(f.window))
+
+	one, err := f.wrapper.CatalogType(ctx, "p1", resource.AccessRoute{Connection: "conn-1"}, "widgets")
+
+	require.NoError(t, err)
+	assert.Equal(t, whole.Catalog.Revision, one.Catalog.Revision)
+	assert.Equal(t, whole.Catalog.Types[:1], one.Catalog.Types)
+	assert.Equal(t, declared, one.Catalog.Types[0].Presentation)
+	assert.Equal(t, map[string]resourcecatalog.WriteOnly{"widgets": whole.WriteOnly["widgets"]}, one.WriteOnly)
+
+	none, err := f.wrapper.CatalogType(ctx, "p1", resource.AccessRoute{Connection: "conn-1"}, "gone")
+	require.NoError(t, err)
+	assert.Empty(t, none.Catalog.Types)
+	assert.Empty(t, none.WriteOnly)
+}
+
 func TestATypeOfAPluginThatResolvesNoSchemaHasNoWriteOnlyValue(t *testing.T) {
 	f := newPresentationFixture(t, nil, presentedType("widgets", nil))
 	registerMockPlugin(f.ctrl, "p1", &schemaless{f.provider})

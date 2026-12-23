@@ -33,7 +33,7 @@ import (
 // A window keeps a catalog until something tells it otherwise, so the host does: EventCatalogPresentation.
 
 // EventCatalogPresentation tells a window that the presentation hints of a connection's types changed. It carries no
-// hint: a window reads the catalog again for them.
+// hint: a window reads the type again for them (ServiceWrapper.CatalogType), or the catalog when no type is named.
 //
 // It names a plugin, a connection and a type, so it goes to the native windows that were served that connection's
 // catalog, each through its own, and to no other. A page of a browser cannot be addressed: Wails sends what is emitted
