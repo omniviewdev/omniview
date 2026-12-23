@@ -82,6 +82,8 @@ type graphAnswer struct {
 	notice *graphStateNotice
 	// badges names just the positive projections to recheck before handing the encoded answer to a window.
 	badges []graphBadgeGrant
+	// roots are the resources that the reader was admitted to and the answer is about, each held to its permission again before the answer is handed over.
+	roots []graphquery.Target
 }
 
 // graphVerbOf is the row of the verb, and false for a verb that the arm does not serve.
@@ -435,8 +437,31 @@ func (r linkedRead) targets() []graphquery.Target { return []graphquery.Target{r
 func (r linkedRead) feed() bool  { return false }
 func (r linkedRead) fixed() bool { return r.request.At != "" }
 
+// follow watches what the answer depends on, and no more: of the list's connection the types of its rows and the ones asked about, of every other the ones asked about. It follows nothing of what the host says of the history of the
+// connection, which is said again with every commit of any type of it (its size, its start): a connection that comes or goes, or is no longer recorded, is another reach, which the watch of the data tells.
 func (r linkedRead) follow(extra []graphquery.WatchConnection) graphquery.WatchRequest {
-	request := watchConnections(r.request.Target.PluginID, r.request.Target.Route.Connection, nil, extra, true)
+	own := slices.Clone(r.request.Types)
+	for i := range r.request.Roots {
+		own = append(own, r.request.Roots[i].Address.Type)
+	}
+	slices.Sort(own)
+	own = slices.Compact(own)
+	// More types than a watch names are followed as the whole connection.
+	if len(own) > graphquery.MaxWatchTargets {
+		own = nil
+	}
+	request := watchConnections(r.request.Target.PluginID, r.request.Target.Route.Connection, own, nil, false)
+	// Each type of each connection counts against what one watch names.
+	room := graphquery.MaxWatchTargets - max(1, len(own))
+	each := max(1, len(r.request.Types))
+	for _, one := range extra {
+		if room < each {
+			break
+		}
+		room -= each
+		one.Types = slices.Clone(r.request.Types)
+		request.Changes.Connections = append(request.Changes.Connections, one)
+	}
 	if followsWeakLinks(r.request.Links) {
 		return weakly(request)
 	}
@@ -486,6 +511,18 @@ func (r linkedRead) read(ctx context.Context, q *GraphQueryService, principal in
 		}
 		answer.linked = reached.connections()
 		answer.far.coverage(root, result.Coverage)
+		// The connections that could come to hold what is asked about, though no row of this answer reaches them.
+		declaring, declaringErr := q.hub.Declaring(ctx, principal, r.request.Types)
+		if declaringErr != nil {
+			return graphAnswer{}, declaringErr
+		}
+		for _, key := range declaring {
+			if (key.Plugin != root.PluginID || key.Connection != root.Route.Connection) && !slices.ContainsFunc(answer.linked, func(one graphquery.WatchConnection) bool {
+				return one.PluginID == key.Plugin && one.Connection == key.Connection
+			}) {
+				answer.linked = append(answer.linked, graphquery.WatchConnection{PluginID: key.Plugin, Connection: key.Connection, Types: nil, Scope: nil})
+			}
+		}
 	}
 	return answer, nil
 }

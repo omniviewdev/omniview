@@ -126,25 +126,24 @@ function linkedRows() {
     batches(): readonly Batch[] {
       const batches: Batch[] = [];
       for (const [type, rows] of drawn) {
-        const routes = new Map<string, Shown[][]>();
-        let size = 0;
+        const routes = new Map<string, { readonly chunks: Shown[][]; size: number }>();
         for (const [key, { subject }] of rows) {
           const route = JSON.stringify(subject.route);
-          const own = routes.get(route) ?? [];
+          const own = routes.get(route) ?? { chunks: [], size: 0 };
           routes.set(route, own);
           const text = JSON.stringify(subject.reference).length;
-          let last = own.at(-1);
-          if (last === undefined || last.length === BATCH || size + text > BATCH_TEXT) {
+          let last = own.chunks.at(-1);
+          if (last === undefined || last.length === BATCH || own.size + text > BATCH_TEXT) {
             last = [];
-            own.push(last);
-            size = 0;
+            own.chunks.push(last);
+            own.size = 0;
           }
 
           last.push({ key, subject });
-          size += text;
+          own.size += text;
         }
 
-        for (const [route, chunks] of routes) {
+        for (const [route, { chunks }] of routes) {
           chunks.forEach((chunk, index) => {
             batches.push({ id: `${type}\n${route}\n${String(index)}`, type, route: chunk[0].subject.route, rows: chunk });
           });
@@ -153,7 +152,7 @@ function linkedRows() {
 
       return batches;
     },
-    /** What the view of a batch says now: a failure says nothing of a row of which something is known already. */
+    /** What the view of a batch says now. */
     hear(type: string, rows: readonly Shown[], data: GraphLinked | undefined, phase: string) {
       const missing = missingBy(phase);
       rows.forEach(({ key }, index) => {
@@ -162,7 +161,8 @@ function linkedRows() {
         let next: Answer | undefined;
         if (data !== undefined && phase === 'ready') {
           next = countOf(data, index, type);
-        } else if (missing !== undefined && (before === undefined || 'missing' in before)) {
+        } else if (missing !== undefined && (phase === 'denied' || phase === 'unavailable' || before === undefined || 'missing' in before)) {
+          // Lost access and a lost connection take the count away; another failure says nothing of a count that was read.
           next = missing;
         }
 

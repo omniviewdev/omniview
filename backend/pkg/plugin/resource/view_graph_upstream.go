@@ -100,6 +100,7 @@ func (m graphMarks) merged(o graphMarks) graphMarks {
 // graphAdmission is immutable. Events from different views of the same picture share one decision at hand-off, even on a page retry.
 type graphAdmission struct {
 	up     *graphUpstream
+	roots  []graphquery.Target
 	far    graphDisclosures
 	notice *graphStateNotice
 	badges []graphBadgeGrant
@@ -219,7 +220,7 @@ func newGraphUpstream(
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "", reason: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
-	u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil, badges: nil}
+	u.pic.admission = &graphAdmission{up: u, roots: nil, far: nil, notice: nil, badges: nil}
 	u.pic.state = viewdata.StateOfGraph(key, u.observationLocked())
 	if verb.operation == graphquery.OperationNeighbourhood {
 		// Keep only the digest suffix for correlation. The key prefix identifies the audience.
@@ -295,7 +296,7 @@ func (g *graphAdmission) admitNotice(v *graphView) bool {
 		// Another view or an earlier offer already settled this notice. A retry still needs permission.
 		return allowed && notice.heard <= u.heard
 	}
-	u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil}
+	u.pic.admission = &graphAdmission{up: u, roots: nil, far: nil, notice: nil, badges: nil}
 	if allowed {
 		u.heard = notice.heard
 	} else {
@@ -961,6 +962,9 @@ func (u *graphUpstream) readOnce(read graphRead) (graphAnswer, error) {
 		}
 		var err error
 		answer, err = asked.read(ctx, q, principalOf(ctx), detail)
+		if rooted {
+			answer.roots = slices.DeleteFunc(slices.Clone(ends), func(end graphquery.Target) bool { return end.Reference == nil })
+		}
 		return err
 	})
 	if err != nil {
@@ -1104,7 +1108,7 @@ func (u *graphUpstream) discloseDeltaLocked(delta *graphquery.Delta) {
 	for key := range far {
 		if _, held := u.pic.admission.far[key]; !held {
 			maps.Copy(far, u.pic.admission.far)
-			u.pic.admission = &graphAdmission{up: u, far: far, notice: nil, badges: nil}
+			u.pic.admission = &graphAdmission{up: u, roots: u.pic.admission.roots, far: far, notice: nil, badges: nil}
 			return
 		}
 	}
@@ -1190,8 +1194,8 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, began string, fi
 // holdDeliveryLocked holds the delivery of an answer that the readers are told to what it discloses.
 func (u *graphUpstream) holdDeliveryLocked(answer graphAnswer) {
 	held := u.pic.admission
-	if held.notice != answer.notice || len(held.badges) != 0 || len(answer.badges) != 0 || !maps.Equal(held.far, answer.far) {
-		u.pic.admission = &graphAdmission{up: u, far: answer.far, notice: answer.notice, badges: answer.badges}
+	if held.notice != answer.notice || len(held.badges) != 0 || len(answer.badges) != 0 || !maps.Equal(held.far, answer.far) || !slices.Equal(held.roots, answer.roots) {
+		u.pic.admission = &graphAdmission{up: u, roots: answer.roots, far: answer.far, notice: answer.notice, badges: answer.badges}
 	}
 }
 
@@ -1252,8 +1256,8 @@ func (u *graphUpstream) withdrawLocked() {
 		return
 	}
 	u.pic.answer, u.pic.identity, u.pic.deltas, u.deltaBytes = nil, [sha256.Size]byte{}, nil, 0
-	if len(u.pic.admission.far) != 0 || u.pic.admission.notice != nil || len(u.pic.admission.badges) != 0 {
-		u.pic.admission = &graphAdmission{up: u, far: nil, notice: nil, badges: nil}
+	if len(u.pic.admission.roots) != 0 || len(u.pic.admission.far) != 0 || u.pic.admission.notice != nil || len(u.pic.admission.badges) != 0 {
+		u.pic.admission = &graphAdmission{up: u, roots: nil, far: nil, notice: nil, badges: nil}
 	}
 	u.pic.answerVersion++
 	u.answered, u.unavailable = false, false

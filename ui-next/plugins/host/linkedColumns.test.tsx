@@ -73,13 +73,21 @@ vi.mock('@omniviewdev/runtime/api', async (original) => {
 
 const catalog = vi.mocked(GraphQueryClient.Catalog);
 
-type Row = { readonly name: string };
+type Row = { readonly name: string; readonly connection?: string; readonly incarnation?: string; readonly broken?: true };
 const ROUTE = { connection: 'east', authority: 'a1' };
 // A record names no incarnation where its source has none, as an AWS resource's does not.
-const recordOf = (row: Row) => ({
-  route: ROUTE,
-  record: { reference: { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name } } },
-});
+const recordOf = (row: Row) => {
+  if (row.broken === true) {
+    throw new Error('The page cannot vouch for this row.');
+  }
+
+  return {
+    route: row.connection === undefined ? ROUTE : { connection: row.connection, authority: 'a1' },
+    record: {
+      reference: { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name }, ...(row.incarnation === undefined ? {} : { incarnation: row.incarnation }) },
+    },
+  };
+};
 const rowsOf = (from: number, to: number): readonly Row[] => Array.from({ length: to - from }, (_, i) => ({ name: `w${String(from + i)}` }));
 
 let weak = false;
@@ -109,8 +117,10 @@ function answered(root: Root = { found: true, n: 3 }, cold = false) {
 type Columns = NonNullable<ReturnType<typeof useLinkedColumns<Row>>>;
 let columns: Columns | undefined;
 
-function Harness({ rows, order = ['linked:gears'], hidden }: { readonly rows: readonly Row[]; readonly order?: readonly string[]; readonly hidden?: readonly string[] }) {
-  columns = useLinkedColumns(graph, 'acme', 'east', recordOf as never, rows);
+type HarnessProps = { readonly rows: readonly Row[]; readonly order?: readonly string[]; readonly hidden?: readonly string[]; readonly readIn?: string };
+
+function Harness({ rows, order = ['linked:gears'], hidden, readIn = 'east' }: HarnessProps) {
+  columns = useLinkedColumns(graph, 'acme', readIn, recordOf as never, rows);
   const drawn = columns?.columns({ order, ...(hidden === undefined ? {} : { hidden }) }).filter(({ id }) => hidden?.includes(id) !== true) ?? [];
   return (
     <>
@@ -327,4 +337,79 @@ it.each([
   await settle();
 
   expect(await offer()).toEqual(['linked:gears Linked: Gear']);
+});
+
+it('names no more of the roots in one read than a view takes, counted for each route apart', async () => {
+  // Rows of some 700 characters each, on two routes in turn: twelve of a route are within one read, and twenty-four of one are not.
+  const long = (from: number, to: number) => rowsOf(from, to).map(({ name }, i): Row => ({ name: name.padEnd(600, 'x'), connection: i % 2 === 0 ? 'east' : 'west' }));
+  const view = render(<Harness rows={long(0, 24)} />);
+  await settle();
+  expect(host.asked.map((request) => [request.target.route.connection, roots(request).length])).toEqual([['east', 12], ['west', 12]]);
+  view.unmount();
+  host.asked.length = 0;
+
+  render(<Harness rows={long(0, 40)} />);
+  await settle();
+  for (const request of host.asked) {
+    expect(JSON.stringify(request.roots).length).toBeLessThanOrEqual(12_100);
+  }
+
+  expect(host.asked.flatMap(roots)).toHaveLength(40);
+  expect(host.asked.length).toBeGreaterThan(2);
+});
+
+it.each([
+  { phase: 'denied', says: 'Not permitted.' },
+  { phase: 'unavailable', says: 'Not connected.' },
+])('takes a count away when the access to it is lost or the connection is gone ($phase)', async ({ phase, says }) => {
+  render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+  expect(text('w0')).toBe('3 · gear-1');
+
+  host.answer = () => ({ data: undefined, state: { phase } });
+  act(() => {
+    host.tell();
+  });
+  await settle();
+
+  expect(reason('w0')).toBe(says);
+});
+
+it('marks a column as indexing for its own type alone', async () => {
+  host.answer = (request) => {
+    const made = answered({ found: true, n: 0 }, true)(request);
+    return { ...made, data: { ...made.data, coverage: { ...made.data.coverage, indexing: [{ plugin: 'acme', connection: 'east', type: 'cogs', state: 'cold' }] } } as never };
+  };
+  render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+
+  expect(text('w0')).toBe('0');
+});
+
+it('reads the resource that took the place of a row, under the same address', async () => {
+  const view = render(<Harness rows={[{ name: 'w0', incarnation: 'one' }]} />);
+  await settle();
+  view.rerender(<Harness rows={[{ name: 'w0', incarnation: 'two' }]} />);
+  await settle();
+
+  expect(host.asked.map((request) => request.roots?.[0]?.incarnation)).toEqual(['one', 'two']);
+});
+
+it('leaves a row empty that its page cannot vouch for, and reads the others', async () => {
+  render(<Harness rows={[{ name: 'w0' }, { name: 'w1', broken: true }]} />);
+  await settle();
+
+  expect(text('w0')).toBe('3 · gear-1');
+  expect(text('w1')).toBe('');
+  expect(host.asked.map(roots)).toEqual([['w0']]);
+});
+
+it('reads through the connection the list is read in now, and no other', async () => {
+  const view = render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+
+  view.rerender(<Harness rows={[{ name: 'w9', connection: 'west' }]} readIn="west" />);
+  await settle();
+
+  expect([...host.open.values()].map((request) => [request.target.route.connection, roots(request)])).toEqual([['west', ['w9']]]);
 });
