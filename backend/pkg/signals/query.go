@@ -23,6 +23,10 @@ type QueryRequest struct {
 	// providers of the call and before it sends them anything about a subject, and on each read of an observation. An error ends the call as unavailable, which the caller may
 	// try again: it admits the subjects anew. It is a port, asked under no lock.
 	Current func() error
+	// Background says that no one waits for the answer: the caller reads on a schedule of its own. What only such callers asked
+	// for is cached as an agent's reads are, in at most half of the cache, and evicts nothing of the others. It changes nothing
+	// of when the read is made.
+	Background bool
 }
 
 // Answer holds only the requested pairs. Values and numeric row statuses identify their own subjects
@@ -56,7 +60,13 @@ func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, reques
 	if len(request.Subjects) == 0 || len(request.Signals) == 0 {
 		return nil, NewError(ClassInvalid)
 	}
-	return h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals))
+	r, err := h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals))
+	if err != nil {
+		return nil, err
+	}
+	// No pair of the reader is asked for yet, so nothing else reads this.
+	r.background = request.Background
+	return r, nil
 }
 
 func (h *Hub) query(ctx context.Context, caller invocation.Principal, request QueryRequest) (Answer, error) {
@@ -504,7 +514,7 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 			continue
 		}
 		keep = true
-		background = background && r.share.key.background()
+		background = background && r.cachesAsBackground()
 		done, err := h.receiveLocked(r, index, p, result, failure)
 		if err != nil {
 			h.abortLocked(r, err)

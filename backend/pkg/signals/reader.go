@@ -38,7 +38,7 @@ type ReadAnswer struct {
 
 // Summary describes one series, including its subject, source, labels and truncation. Rows
 // includes explicit gaps. Last and LastAt are the last non-null value and its grid or source
-// time, in microseconds. If Rows == Gaps there is no value and all five statistics are zero.
+// time, in microseconds. If Rows == Gaps there is no value, and every statistic and time is zero.
 type Summary struct {
 	Meta                 signals.Meta
 	Signal, Unit         string
@@ -46,11 +46,14 @@ type Summary struct {
 	Rows, Gaps           int
 	Min, Max, Mean, Last float64
 	LastAt               int64
+	// First and FirstAt are the first non-null value and its time, as Last and LastAt are the last.
+	First   float64
+	FirstAt int64
 }
 
-// Size charges the SDK's metadata and text plus seven eight-byte numbers.
+// Size charges the SDK's metadata and text plus nine eight-byte numbers.
 func (s *Summary) Size() int {
-	const numbers = 7 * 8
+	const numbers = 9 * 8
 	var frame signals.Frame
 	frame.Meta = s.Meta
 	size := frame.Size() + numbers + len(s.Signal) + len(s.Unit)
@@ -260,6 +263,9 @@ func summaryOf(frame *signals.Frame) Summary {
 			}
 		}
 		s.Last, s.LastAt = value, frame.Fields[seriesTimeField].TimeAt(i)
+		if n == 1 {
+			s.First, s.FirstAt = s.Last, s.LastAt
+		}
 	}
 	return s
 }
