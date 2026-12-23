@@ -75,6 +75,9 @@ func TestANarrowBindingQuestionSaysWhatItEndsAndWhatStays(t *testing.T) {
 	assert.Contains(t, got, "Only the shared datasources are asked about this connection's resources: this one, and those shared before:")
 	assert.Contains(t, lines(t, kept), `    datasource "ds-9"`)
 
+	kept.Binding.Names = map[string]string{"ds-9": "spare"}
+	assert.Contains(t, lines(t, kept), `    datasource "spare", its id "ds-9"`)
+
 	wide := bindQuestion()
 	wide.DatasourceID, wide.Datasource = "", ""
 	wide.Binding.Kept = []hubsignals.Binding{{Datasource: "ds-9"}}

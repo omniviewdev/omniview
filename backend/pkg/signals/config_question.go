@@ -43,6 +43,8 @@ type BindingQuestion struct {
 	// connections, which stay.
 	Replaces, Wide *Binding
 	Kept           []Binding
+	// Names are the names of the datasources of Told by their ids, for those that its plugin lists.
+	Names map[string]string
 }
 
 // MaxQuestionTextBytes is the most of one text of a request that a question holds.

@@ -120,6 +120,35 @@ func TestANarrowGrantServesADirectClaimOfOneDatasource(t *testing.T) {
 	})
 }
 
+// Grants that cover every datasource of the signal leave the provider nothing to read that was not shared.
+func TestNarrowGrantsOfEveryDatasourceOfASignalServeIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := recipeRouted(t, newDocuments())
+		second := signals.Datasource{ID: "ds-2", Name: "other", Values: settings("url", mainURL), CredentialSlot: "pinned"}
+		r.providers[beta] = settingsProvider{r.other, hubtest.NewConfigFake(settingsForm(), stored(), second)}
+		twoDatasources(t, r, "ds-1", "ds-2")
+		require.NoError(t, r.bind(t, bound()))
+		next := bound()
+		next.Datasource = "ds-2"
+		require.NoError(t, r.bind(t, next))
+
+		require.Equal(t, signals.StatusOK, readMemory(t, r).Meta.Status)
+	})
+}
+
+// A removal that names no connections is no removal.
+func TestARemovalIsHeldToTheShapeOfABinding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := recipeRouted(t, newDocuments())
+		binding := bound()
+		binding.Datasource = "a\nb"
+
+		err := r.hub.RemoveBinding(t.Context(), window(), binding)
+
+		require.Equal(t, hub.ClassInvalid, hub.ClassOf(err))
+	})
+}
+
 func TestANarrowGrantRefusesALiveOpenOfSeveralDatasources(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newDocuments()
@@ -181,6 +210,7 @@ func TestOtherNarrowBindingsStayAndAreNamed(t *testing.T) {
 		question := r.person.got[1].Binding
 		assert.Nil(t, question.Replaces)
 		assert.Equal(t, []hub.Binding{bound()}, question.Kept)
+		assert.Equal(t, "main", question.Names["ds-1"])
 		assert.Equal(t, []hub.Binding{bound(), next}, r.saved.Bindings(about()))
 
 		require.NoError(t, r.bind(t, every()))

@@ -254,6 +254,10 @@ func writeShared(out *questionLines, q *hubsignals.ConfigQuestion) {
 		}
 	}
 	for _, binding := range kept {
+		if name := q.Binding.Names[binding.Datasource]; name != "" {
+			out.addf("    datasource %s, its id %s", quoted(name), quoted(binding.Datasource))
+			continue
+		}
 		out.addf("    datasource %s", quoted(binding.Datasource))
 	}
 }

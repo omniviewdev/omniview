@@ -193,14 +193,15 @@ func btoi(b bool) int {
 }
 
 // sentenceOneDatasource is the host's words for a claim that cannot be kept to the datasource that was shared.
-const sentenceOneDatasource = "this source reads the signal from more than one datasource, and a query cannot say that only the shared one is meant"
+const sentenceOneDatasource = "this source reads the signal from more than one datasource, not all of them shared, and a query cannot say which is meant"
 
-// direct is a claim that a provider of the route serves itself. A query of it names no datasource, so that under a grant
-// of datasources a provider that claims the signal of more than one cannot be told which were shared, and is not asked.
+// direct is a claim that a provider of the route serves itself. A query of it names no datasource, so that a provider that
+// claims the signal of a datasource that was not shared, besides one that was, cannot be told which is meant, and is not
+// asked.
 func (r routes) direct(d *description, desc *signals.Descriptor, subject signals.QuerySubject) candidate {
 	c := candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
-	if c.failed == "" && r.narrowed(d.key) && slices.ContainsFunc(d.bySignal[desc.ID], func(other *signals.Descriptor) bool {
-		return other.Source.DatasourceUID != desc.Source.DatasourceUID && other.Applies.Covers(subject.Subject)
+	if c.failed == "" && slices.ContainsFunc(d.bySignal[desc.ID], func(other *signals.Descriptor) bool {
+		return !r.serves(d.key, other.Source.DatasourceUID) && other.Applies.Covers(subject.Subject)
 	}) {
 		c.failed, c.why = ClassUnsupported, sentenceOneDatasource
 	}

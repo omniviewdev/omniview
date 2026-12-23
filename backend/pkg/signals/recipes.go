@@ -200,21 +200,6 @@ func alternatives(options []candidate, selected int) ([]Claim, bool) {
 	return out, kept < len(others)
 }
 
-// narrowed says whether every binding of the provider names a datasource.
-func (r routes) narrowed(key access.Key) bool {
-	bound := false
-	for _, binding := range r.bound {
-		if binding.Provider != key {
-			continue
-		}
-		if binding.Datasource == "" {
-			return false
-		}
-		bound = true
-	}
-	return bound
-}
-
 // serves says whether a provider of the route may answer from the datasource. A binding that names one narrows its
 // provider to it, and a binding that names none is of all of them. No binding narrows the subject's own plugin.
 func (r routes) serves(key access.Key, datasource string) bool {

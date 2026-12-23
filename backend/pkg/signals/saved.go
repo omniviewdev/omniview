@@ -96,10 +96,12 @@ type Saved struct {
 	version, durable uint64
 	// erasures counts the erasures, and erasedAt the one that last removed a plugin (no connection) or a connection: a change that was admitted before it saves
 	// nothing of them. A removal of a binding takes its place in the same order, when it is asked: removedAt is the last one
-	// of each pair of connections, and an addition of the pair that was asked before it is dropped.
+	// of each pair of connections that an addition is under way for (adding counts them), and an addition that was asked
+	// before it is dropped. Both are forgotten when the pair's last addition ends.
 	erasures  uint64
 	erasedAt  map[erasure]uint64
 	removedAt map[pairOfConnections]uint64
+	adding    map[pairOfConnections]int
 }
 
 // pairOfConnections is the connection whose resources a binding names, and the one that is told of them.
@@ -178,7 +180,7 @@ type erasedJSON struct {
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
 		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
-		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{},
+		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{}, adding: map[pairOfConnections]int{},
 	}
 	set, err := s.loadRoutes()
 	var owed []erasure
@@ -321,8 +323,29 @@ func (b Binding) valid() bool {
 			return false
 		}
 	}
+	return b.routed()
+}
+
+// routed reports whether the binding names two connections and a datasource that can be saved.
+func (b Binding) routed() bool {
 	return savedKey(b.Subject) && savedKey(b.Provider) && b.Subject != b.Provider &&
 		(b.Datasource == "" || savedID(b.Datasource, signals.MaxDatasourceIDBytes))
+}
+
+// underWay says that an addition of the pair has begun, so that a removal of it from here on is kept for it, and returns
+// what says that it has ended.
+func (s *Saved) underWay(pair pairOfConnections) func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.adding[pair]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.adding[pair]--; s.adding[pair] == 0 {
+			delete(s.adding, pair)
+			delete(s.removedAt, pair)
+		}
+	}
 }
 
 // holdsCredential reports whether a value reads as a credential, or is named for one, as a preview refuses them.
@@ -627,8 +650,10 @@ func (s *Saved) remove(binding Binding) (bool, error) {
 		return false, NewError(ClassFailed)
 	}
 	// It takes its place in the order though the binding is not there yet: it may be being added.
-	s.erasures++
-	s.removedAt[pairOfConnections{binding.Subject, binding.Provider}] = s.erasures
+	if pair := (pairOfConnections{binding.Subject, binding.Provider}); s.adding[pair] != 0 {
+		s.erasures++
+		s.removedAt[pair] = s.erasures
+	}
 	at := slices.IndexFunc(s.set.bindings, binding.sameRoute)
 	if at < 0 {
 		return false, nil
@@ -752,6 +777,7 @@ func (h *Hub) addBinding(ctx context.Context, caller invocation.Principal, call 
 	var fence uint64
 	if h.saved != nil {
 		fence = h.saved.fence()
+		defer h.saved.underWay(pairOfConnections{binding.Subject, binding.Provider})()
 	}
 	if err := h.routesFor(caller, binding.Subject, binding.Provider); err != nil {
 		return err
@@ -817,24 +843,45 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 		return target, question, err
 	}
 	set, _ := h.saved.current()
-	question.Binding = &BindingQuestion{About: about, Told: told, Values: slices.Clone(binding.Values), Replaces: nil, Wide: nil, Kept: nil}
+	question.Binding = &BindingQuestion{About: about, Told: told, Values: slices.Clone(binding.Values), Replaces: nil, Wide: nil, Kept: nil, Names: nil}
 	question.Binding.Replaces, question.Binding.Wide, question.Binding.Kept = set.replaced(binding)
 	provider, found := h.providers.Provider(binding.Provider.Plugin)
 	if !found || provider == nil {
 		return target, question, NewError(ClassUnavailable)
 	}
 	target.provider = provider
+	settings, ok := provider.(signals.Configurer)
+	if ok {
+		target.settings = settings
+		if len(question.Binding.Kept) != 0 {
+			question.Binding.Names = h.datasourceNames(target)
+		}
+	}
 	if binding.Datasource == "" {
 		return target, question, nil
 	}
-	settings, ok := provider.(signals.Configurer)
 	if !ok {
 		return target, question, NewError(ClassUnsupported)
 	}
-	target.settings = settings
 	held, _, err := h.listed(target, binding.Datasource)
 	question.Datasource = held.Name
 	return target, question, err
+}
+
+// datasourceNames are the names of the provider's datasources by their ids, and none when its plugin cannot list them:
+// a question then says their ids alone.
+func (h *Hub) datasourceNames(target configTarget) map[string]string {
+	var ask signals.ConfigureRequest
+	ask.List = &signals.ListDatasources{}
+	response, err := h.lookUp(target, ask)
+	if err != nil {
+		return nil
+	}
+	names := make(map[string]string, len(response.List.Datasources))
+	for _, datasource := range response.List.Datasources {
+		names[datasource.ID] = datasource.Name
+	}
+	return names
 }
 
 // RemoveBinding removes a binding, which stops at once: the reads, watches and sessions of the subject's connection end. It asks no person, as it takes reach away, and
@@ -842,6 +889,9 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 func (h *Hub) RemoveBinding(_ context.Context, caller invocation.Principal, binding Binding) error {
 	if err := h.routesFor(caller, binding.Subject); err != nil {
 		return err
+	}
+	if !binding.routed() {
+		return NewError(ClassInvalid)
 	}
 	removed, err := h.saved.remove(binding)
 	if err != nil {
