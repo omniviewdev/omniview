@@ -149,9 +149,9 @@ func TestARetiredManifestKeyWithAValueIsRefusedWithItsSentence(t *testing.T) {
 	}
 }
 
-// The tools lane left the SDK, and `tools` is no capability: a manifest that lists it is refused at install and at load
-// with the sentence of any name that is not a capability.
-func TestAManifestThatListsToolsIsRefused(t *testing.T) {
+// The tools lane left the SDK, and `tools` is no capability: a package that lists it is refused at install with the
+// sentence of any name that is not a capability. One that is installed already is read without it (released_manifest_test.go).
+func TestAPackageThatListsToolsIsRefused(t *testing.T) {
 	pm := newTestManager(t)
 	reporting(pm, []capability.Capability{capability.Resource})
 	archive := writeTestTarball(t, []tarEntry{
@@ -160,10 +160,6 @@ func TestAManifestThatListsToolsIsRefused(t *testing.T) {
 	})
 	_, err := pm.InstallPluginFromPath(archive)
 	requireIncompatibleManifest(t, err, `unknown capability "tools"`)
-
-	installPluginFixture(t, pm, "other-plugin", []string{"resource", "tools"}, true)
-	_, err = pm.LoadPlugin("other-plugin", nil)
-	requireLoadRefusal(t, err, `unknown capability "tools"`)
 }
 
 // requireIncompatibleManifest asserts the host's refusal of a package whose manifest its SDK does not accept, with the

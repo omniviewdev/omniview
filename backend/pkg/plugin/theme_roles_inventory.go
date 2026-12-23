@@ -29,6 +29,9 @@ func (pm *pluginManager) installedMetadataForLoad(id string) (config.PluginMeta,
 		pm.logger.Debugw(ctx, "plugin manifest telemetry block rejected", "pluginID", id,
 			"reason", manifest.DroppedTelemetry.Error())
 	}
+	if err == nil && manifest.Retired {
+		pm.logger.Warnw(pm.lifecycleCtx(id), "plugin manifest is of an earlier host; it is read with `theme` as `accent` and without the capability `tools`", "pluginID", id)
+	}
 	return manifest.Meta, err
 }
 
@@ -38,7 +41,7 @@ func (pm *pluginManager) installedManifest(id string) (themepack.Manifest, error
 		return themepack.Manifest{}, err
 	}
 	defer root.Close()
-	manifest, err := themepack.ReadMetadataReporting(root)
+	manifest, err := themepack.ReadInstalled(root)
 	if err == nil && manifest.Meta.ID != id {
 		return themepack.Manifest{}, fmt.Errorf("installed metadata ID %q does not match %q", manifest.Meta.ID, id)
 	}
