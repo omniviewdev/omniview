@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // loadedPack is a pack with its assets stored.
@@ -28,7 +29,7 @@ type typeEntry struct {
 	spec     specificity
 	pack     string
 	index    int
-	style    Style
+	style    visuals.Style
 	asset    *assetRef
 }
 
@@ -49,7 +50,7 @@ type typeInfo struct {
 // namedEntity is a connection or a folder.
 type namedEntity struct {
 	key    string
-	kind   targetKind
+	kind   visuals.TargetKind
 	plugin string
 	id     string
 	name   string
@@ -102,7 +103,7 @@ func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 		var asset *assetRef
 		if rule.Style.Asset != "" && e.opts.Assets != nil {
 			if stored, ok := e.opts.Assets.Lookup(rule.Style.Asset); ok {
-				asset = &assetRef{id: stored.ID, url: stored.URL, mode: ModeImage}
+				asset = &assetRef{id: stored.ID, url: stored.URL, mode: visuals.ModeImage}
 			}
 		}
 		inputs = append(inputs, compiledRule{rule: rule, pack: "", asset: asset})
@@ -220,11 +221,11 @@ func (e *Engine) recompilePacks() {
 }
 
 func (p *Pack) ruleIndex(id string) int {
-	return slices.IndexFunc(p.Rules, func(rule Rule) bool { return rule.ID == id })
+	return slices.IndexFunc(p.Rules, func(rule visuals.Rule) bool { return rule.ID == id })
 }
 
 func (r Rules) indexOf(id string) int {
-	at := slices.IndexFunc(r.rules, func(rule Rule) bool { return rule.ID == id })
+	at := slices.IndexFunc(r.rules, func(rule visuals.Rule) bool { return rule.ID == id })
 	if at < 0 || at >= len(r.index) {
 		return -1
 	}
@@ -309,13 +310,13 @@ func (e *Engine) requeueChanged(n *entity, flag uint8, own, parts []*crule) {
 	}
 }
 
-func namedTarget(target Target, named *namedEntity) bool {
+func namedTarget(target visuals.Target, named *namedEntity) bool {
 	switch named.kind {
-	case targetConnection:
+	case visuals.TargetConnection:
 		return target.Connection != nil && target.Connection.Plugin == named.plugin
-	case targetFolder:
+	case visuals.TargetFolder:
 		return target.Folder != nil && target.Folder.Plugin == named.plugin
-	case targetResource:
+	case visuals.TargetResource:
 	}
 	return false
 }
@@ -505,7 +506,7 @@ func (e *Engine) ObserveCatalog(plugin, connection string, catalog resourcev2.Ca
 // plugin's connections also reads its folders (SetFolderSource).
 func (e *Engine) SetConnections(plugin string, connections []NamedInput) {
 	e.mu.Lock()
-	e.setNamedLocked(targetConnection, plugin, connections)
+	e.setNamedLocked(visuals.TargetConnection, plugin, connections)
 	e.mu.Unlock()
 	e.loadFoldersOnce(plugin)
 }
@@ -514,12 +515,12 @@ func (e *Engine) SetConnections(plugin string, connections []NamedInput) {
 func (e *Engine) SetFolders(plugin string, folders []NamedInput) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.setNamedLocked(targetFolder, plugin, folders)
+	e.setNamedLocked(visuals.TargetFolder, plugin, folders)
 }
 
-func (e *Engine) setNamedLocked(kind targetKind, plugin string, inputs []NamedInput) {
+func (e *Engine) setNamedLocked(kind visuals.TargetKind, plugin string, inputs []NamedInput) {
 	prefix := ConnectionKeyPrefix
-	if kind == targetFolder {
+	if kind == visuals.TargetFolder {
 		prefix = FolderKeyPrefix
 	}
 	present := make(map[string]bool, len(inputs))
@@ -552,7 +553,7 @@ func (e *Engine) setNamedLocked(kind targetKind, plugin string, inputs []NamedIn
 func (e *Engine) resolveNamed(named *namedEntity, reclassify bool) {
 	if reclassify {
 		user, pack := e.user.conns, e.pack.conns
-		if named.kind == targetFolder {
+		if named.kind == visuals.TargetFolder {
 			user, pack = e.user.folders, e.pack.folders
 		}
 		named.user = e.classify(single(user[named.plugin]), named, nil, named.user)

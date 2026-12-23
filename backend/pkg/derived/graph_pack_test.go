@@ -7,6 +7,8 @@ import (
 	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const pgoGraphExample = `{
@@ -52,31 +54,31 @@ func TestGraphPackPreservesExistingVisuals(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, pack.Graph)
 	require.Empty(t, pack.GraphWarnings)
-	require.Equal(t, []TypeStyle{{Target: Target{Provider: "pgo", Type: "clusters"}, Style: Style{Icon: "box", Tone: ToneBlue}}}, pack.Types)
+	require.Equal(t, []TypeStyle{{Target: visuals.Target{Provider: "pgo", Type: "clusters"}, Style: visuals.Style{Icon: "box", Tone: visuals.ToneBlue}}}, pack.Types)
 	require.Len(t, pack.Rules, 1)
 	require.Equal(t, "pgo/existing/active", pack.Rules[0].ID)
-	require.Equal(t, []Selector{eq("status", StringScalar("active"))}, pack.Rules[0].When)
-	require.Equal(t, ToneGreen, pack.Rules[0].Style.Tone)
+	require.Equal(t, []visuals.Selector{eq("status", visuals.StringScalar("active"))}, pack.Rules[0].When)
+	require.Equal(t, visuals.ToneGreen, pack.Rules[0].Style.Tone)
 }
 
 func TestGraphPackParsesPGOExample(t *testing.T) {
 	pack := mustGraphTestPack(t, "pgo", "operator", pgoGraphExample)
 	clusterTier, podTier, jobTier, lag := 0, 2, 3, 1000.0
-	when := []Selector{{Field: "pgo.cluster", Op: OpPresent}}
+	when := []visuals.Selector{{Field: "pgo.cluster", Op: visuals.OpPresent}}
 	require.Empty(t, pack.GraphWarnings)
 	require.NotNil(t, pack.Graph)
 	require.Equal(t, []GraphRelationHint{{Type: "pgo.replicates", Role: "flow", First: "source"}}, pack.Graph.Relations)
 	require.Equal(t, []GraphTypeHint{
-		{Target: Target{Provider: "pgo", Type: "pgo::v1::PostgresCluster"}, Tier: &clusterTier},
+		{Target: visuals.Target{Provider: "pgo", Type: "pgo::v1::PostgresCluster"}, Tier: &clusterTier},
 		{
-			Target: Target{Provider: "kubernetes", Type: "core::v1::Pod"}, When: when, Tier: &podTier,
+			Target: visuals.Target{Provider: "kubernetes", Type: "core::v1::Pod"}, When: when, Tier: &podTier,
 			GroupBy: &GraphFactHint{Fact: "pgo.role"},
 			Chips: []GraphChipHint{
 				{Fact: "pgo.role"},
 				{Fact: "pgo.lagMs", Format: "duration", AttentionAbove: &lag},
 			},
 		},
-		{Target: Target{Provider: "kubernetes", Type: "batch::v1::Job"}, When: when, Tier: &jobTier, Fold: &GraphFoldHint{AtLeast: 2}},
+		{Target: visuals.Target{Provider: "kubernetes", Type: "batch::v1::Job"}, When: when, Tier: &jobTier, Fold: &GraphFoldHint{AtLeast: 2}},
 	}, pack.Graph.Types)
 	require.Empty(t, pack.Graph.Lenses)
 }
@@ -159,7 +161,7 @@ func TestGraphPackRequiresOwnerNamespaceForForeignHints(t *testing.T) {
 	require.Len(t, pack.Graph.Types, 2)
 	require.Equal(t, "own", pack.Graph.Types[0].Target.Type)
 	require.Equal(t, "managed", pack.Graph.Types[1].Target.Type)
-	require.Equal(t, []Selector{in("pgo.cluster", "one", "two"), {Field: "status", Op: OpPresent}}, pack.Graph.Types[1].When)
+	require.Equal(t, []visuals.Selector{in("pgo.cluster", "one", "two"), {Field: "status", Op: visuals.OpPresent}}, pack.Graph.Types[1].When)
 	require.Empty(t, pack.GraphWarnings)
 
 	for _, relation := range []string{"other.foreign", "pgoish.lookalike", "pgo."} {
@@ -423,10 +425,10 @@ func TestGraphPackKeepsDistinctSelectorsForTheSameType(t *testing.T) {
 	require.Empty(t, pack.GraphWarnings)
 	require.Len(t, pack.Graph.Types, 2)
 	require.Equal(t, "phase", graphTestChipNames(pack.Graph.Types[0].Chips))
-	require.Equal(t, []Selector{eq("phase", StringScalar("active"))}, pack.Graph.Types[0].When)
+	require.Equal(t, []visuals.Selector{eq("phase", visuals.StringScalar("active"))}, pack.Graph.Types[0].When)
 	require.NotNil(t, pack.Graph.Types[0].Tier)
 	require.Equal(t, 1, *pack.Graph.Types[0].Tier)
-	require.Equal(t, []Selector{eq("phase", StringScalar("pending"))}, pack.Graph.Types[1].When)
+	require.Equal(t, []visuals.Selector{eq("phase", visuals.StringScalar("pending"))}, pack.Graph.Types[1].When)
 	require.NotNil(t, pack.Graph.Types[1].Tier)
 	require.Equal(t, 3, *pack.Graph.Types[1].Tier)
 }

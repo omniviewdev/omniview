@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // PackSchema is the schema a pack file declares.
@@ -38,14 +40,14 @@ const (
 type PackAsset struct {
 	ID   string
 	File string
-	Mode Mode
+	Mode visuals.Mode
 	Data []byte
 }
 
 // TypeStyle is a pack's default style for the resource types its target matches.
 type TypeStyle struct {
-	Target Target
-	Style  Style
+	Target visuals.Target
+	Style  visuals.Style
 }
 
 // Pack is a parsed, validated visual pack. Rule ids are full ("<packId>/<id>");
@@ -55,8 +57,8 @@ type Pack struct {
 	Plugin        string
 	Assets        []PackAsset
 	Types         []TypeStyle
-	Connections   []Rule
-	Rules         []Rule
+	Connections   []visuals.Rule
+	Rules         []visuals.Rule
 	Graph         *GraphHints
 	GraphWarnings []string
 }
@@ -74,9 +76,9 @@ type packDocument struct {
 }
 
 type packAssetJSON struct {
-	ID   string `json:"id"`
-	File string `json:"file"`
-	Mode Mode   `json:"mode"`
+	ID   string       `json:"id"`
+	File string       `json:"file"`
+	Mode visuals.Mode `json:"mode"`
 }
 
 type packTypeJSON struct {
@@ -84,7 +86,7 @@ type packTypeJSON struct {
 		Provider string `json:"provider"`
 		Type     string `json:"type"`
 	} `json:"target"`
-	Style Style `json:"style"`
+	Style visuals.Style `json:"style"`
 }
 
 type packConnJSON struct {
@@ -92,9 +94,9 @@ type packConnJSON struct {
 	Target struct {
 		Plugin string `json:"plugin"`
 	} `json:"target"`
-	When  []Selector `json:"when"`
-	Style Style      `json:"style"`
-	Order int64      `json:"order"`
+	When  []visuals.Selector `json:"when"`
+	Style visuals.Style      `json:"style"`
+	Order int64              `json:"order"`
 }
 
 // ParsePack reads and validates the pack at file (a path in fsys, the plugin
@@ -135,7 +137,7 @@ func (doc *packDocument) parse(pluginID, dir string, read func(string, int) ([]b
 	if doc.Schema != PackSchema {
 		return Pack{}, fmt.Errorf("schema is not %q", PackSchema)
 	}
-	if !validPackID(doc.ID) || !strings.HasPrefix(doc.ID, pluginID+"/") {
+	if !visuals.ValidPackID(doc.ID) || !strings.HasPrefix(doc.ID, pluginID+"/") {
 		return Pack{}, fmt.Errorf("id %q is not %q followed by a name", doc.ID, pluginID+"/")
 	}
 	if err := doc.checkCounts(); err != nil {
@@ -149,7 +151,7 @@ func (doc *packDocument) parse(pluginID, dir string, read func(string, int) ([]b
 	if err != nil {
 		return Pack{}, err
 	}
-	context := ruleContext{user: false, assets: modes}
+	context := visuals.RuleContext{User: false, Assets: modes}
 	types, err := doc.typeStyles(context)
 	if err != nil {
 		return Pack{}, err
@@ -184,9 +186,9 @@ func (doc *packDocument) checkCounts() error {
 }
 
 // readAssets reads the declared assets from dir, with their modes by id.
-func (doc *packDocument) readAssets(dir string, read func(string, int) ([]byte, error), strictPaths bool) ([]PackAsset, map[string]Mode, error) {
+func (doc *packDocument) readAssets(dir string, read func(string, int) ([]byte, error), strictPaths bool) ([]PackAsset, map[string]visuals.Mode, error) {
 	var assets []PackAsset
-	modes := make(map[string]Mode, len(doc.Assets))
+	modes := make(map[string]visuals.Mode, len(doc.Assets))
 	total := 0
 	for i, asset := range doc.Assets {
 		name, err := assetFile(i, asset, modes, dir)
@@ -211,14 +213,14 @@ func (doc *packDocument) readAssets(dir string, read func(string, int) ([]byte, 
 
 // assetFile checks the declaration of asset i, whose id must not be in modes
 // yet, and names its file in the bundle.
-func assetFile(i int, asset packAssetJSON, modes map[string]Mode, dir string) (string, error) {
+func assetFile(i int, asset packAssetJSON, modes map[string]visuals.Mode, dir string) (string, error) {
 	if asset.ID == "" || len(asset.ID) > maxPackAssetIDBytes || !idText(asset.ID) {
 		return "", fmt.Errorf("asset %d has an invalid id", i+1)
 	}
 	if _, dup := modes[asset.ID]; dup {
 		return "", fmt.Errorf("asset id %q is declared twice", asset.ID)
 	}
-	if asset.Mode != ModeMask && asset.Mode != ModeImage {
+	if asset.Mode != visuals.ModeMask && asset.Mode != visuals.ModeImage {
 		return "", fmt.Errorf("asset %q mode is not mask or image", asset.ID)
 	}
 	name := path.Join(dir, asset.File)
@@ -229,14 +231,14 @@ func assetFile(i int, asset packAssetJSON, modes map[string]Mode, dir string) (s
 	return name, nil
 }
 
-func (doc *packDocument) typeStyles(context ruleContext) ([]TypeStyle, error) {
+func (doc *packDocument) typeStyles(context visuals.RuleContext) ([]TypeStyle, error) {
 	var types []TypeStyle
 	for i, entry := range doc.Types {
-		target := Target{Provider: entry.Target.Provider, Type: entry.Target.Type, Connection: nil, Folder: nil}
-		if kind, err := validateTarget(target); err != nil || kind != targetResource {
+		target := visuals.Target{Provider: entry.Target.Provider, Type: entry.Target.Type, Connection: nil, Folder: nil}
+		if !resourceTarget(target) {
 			return nil, fmt.Errorf("type style %d: the target is {provider, type}", i+1)
 		}
-		if err := validateStyle(entry.Style, context); err != nil {
+		if err := validateStyle(entry.Style, context.Assets); err != nil {
 			return nil, fmt.Errorf("type style %d: %w", i+1, err)
 		}
 		types = append(types, TypeStyle{Target: target, Style: entry.Style})
@@ -245,17 +247,17 @@ func (doc *packDocument) typeStyles(context ruleContext) ([]TypeStyle, error) {
 }
 
 // connectionRules are the pack's connection rules; seen collects rule ids.
-func (doc *packDocument) connectionRules(context ruleContext, seen map[string]bool) ([]Rule, error) {
-	var rules []Rule
+func (doc *packDocument) connectionRules(context visuals.RuleContext, seen map[string]bool) ([]visuals.Rule, error) {
+	var rules []visuals.Rule
 	for i, entry := range doc.Connections {
 		id := entry.ID
 		if id == "" {
 			id = fmt.Sprintf("connections.%d", i+1)
 		}
-		rule := Rule{ID: fullRuleID(doc.ID, id), Label: "", Enabled: nil,
-			Target: Target{Provider: "", Type: "", Connection: &PluginTarget{Plugin: entry.Target.Plugin}, Folder: nil},
+		rule := visuals.Rule{ID: fullRuleID(doc.ID, id), Label: "", Enabled: nil,
+			Target: visuals.Target{Provider: "", Type: "", Connection: &visuals.PluginTarget{Plugin: entry.Target.Plugin}, Folder: nil},
 			When:   entry.When, Part: "", Style: entry.Style, Propagate: nil, Order: entry.Order}
-		if err := validateRule(&rule, context); err != nil {
+		if err := visuals.ValidateRule(rule, context); err != nil {
 			return nil, fmt.Errorf("connection rule %d: %w", i+1, err)
 		}
 		if seen[rule.ID] {
@@ -268,10 +270,10 @@ func (doc *packDocument) connectionRules(context ruleContext, seen map[string]bo
 }
 
 // resourceRules are the pack's resource rules; seen collects rule ids.
-func (doc *packDocument) resourceRules(context ruleContext, seen map[string]bool) ([]Rule, error) {
-	var rules []Rule
+func (doc *packDocument) resourceRules(context visuals.RuleContext, seen map[string]bool) ([]visuals.Rule, error) {
+	var rules []visuals.Rule
 	for i, raw := range doc.Rules {
-		rule, err := decodeRule(raw)
+		rule, err := visuals.DecodeRule(raw)
 		if err != nil {
 			return nil, fmt.Errorf("rule %d: %w", i+1, err)
 		}
@@ -280,10 +282,10 @@ func (doc *packDocument) resourceRules(context ruleContext, seen map[string]bool
 		}
 		local := rule.ID
 		rule.ID = fullRuleID(doc.ID, local)
-		if local == "" || len(local) > maxRuleIDBytes {
+		if local == "" || len(local) > visuals.MaxRuleIDBytes {
 			return nil, fmt.Errorf("rule %d: the id is not 1 to 128 characters", i+1)
 		}
-		if err = validateRule(&rule, context); err != nil {
+		if err = visuals.ValidateRule(rule, context); err != nil {
 			return nil, fmt.Errorf("rule %d (%s): %w", i+1, local, err)
 		}
 		if seen[rule.ID] {

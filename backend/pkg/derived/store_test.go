@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 func (h *harness) keyOf(i item) string {
@@ -30,7 +31,7 @@ func (h *harness) keyOf(i item) string {
 func TestLinksBindToTheirTargetTypesAuthority(t *testing.T) {
 	for _, bound := range []bool{false, true} {
 		t.Run(fmt.Sprintf("bound=%v", bound), func(t *testing.T) {
-			h := newHarness(t, Rule{ID: "owner", Target: target("deployment"), Style: Style{Identity: "owner"}})
+			h := newHarness(t, visuals.Rule{ID: "owner", Target: target("deployment"), Style: visuals.Style{Identity: "owner"}})
 			if bound {
 				h.links = boundAuthorities{"deployment": "local:deployments"}
 			}
@@ -54,7 +55,7 @@ func TestLinksBindToTheirTargetTypesAuthority(t *testing.T) {
 // changes: the record would otherwise show it again after the clear.
 func TestRemovedStyledPartLeavesTheRecord(t *testing.T) {
 	h := newHarness(t)
-	h.userRules(Rule{ID: "a", Target: target("pod"), Part: "container", When: []Selector{eq("name", StringScalar("a"))}, Style: Style{Icon: "web"}})
+	h.userRules(visuals.Rule{ID: "a", Target: target("pod"), Part: "container", When: []visuals.Selector{eq("name", visuals.StringScalar("a"))}, Style: visuals.Style{Icon: "web"}})
 	container := func(name string) resourcev2.DerivedPart {
 		return resourcev2.DerivedPart{Category: "container", Name: name, Facts: map[string]resourcev2.FactValue{"image": str(name)}}
 	}
@@ -122,7 +123,7 @@ func (w *serviceWindow) OnWindowEvent(events.WindowEventType, func(*application.
 // and reported, never failing the others.
 func TestWatchAnswersDefaultsAndSkipsWhatItCannotFollow(t *testing.T) {
 	h := newHarness(t)
-	h.userRules(Rule{ID: "a", Target: target("pod"), Part: "container", When: []Selector{eq("name", StringScalar("a"))}, Style: Style{Icon: "web"}})
+	h.userRules(visuals.Rule{ID: "a", Target: target("pod"), Part: "container", When: []visuals.Selector{eq("name", visuals.StringScalar("a"))}, Style: visuals.Style{Icon: "web"}})
 	service := NewResourceVisuals(h.engine, invocation.NewWindowRealm(nil), nil)
 	pod := item{typ: "pod", id: "p", parts: []resourcev2.DerivedPart{{Category: "container", Name: "a"}, {Category: "container", Name: "b"}}}
 	h.upsert(nil, pod)

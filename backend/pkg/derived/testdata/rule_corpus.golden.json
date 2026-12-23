@@ -1,0 +1,2460 @@
+[
+ {
+  "name": "sound",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"}}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "every member",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"label\":\"Ünï 界\",\"enabled\":false,\"propagate\":true,\"order\":-3,\"when\":[{\"field\":\"status\",\"op\":\"in\",\"values\":[\"a\",\"b\"]}]}",
+  "kept": [
+   {
+    "id": "user/a",
+    "label": "Ünï 界",
+    "enabled": false,
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "when": [
+     {
+      "field": "status",
+      "op": "in",
+      "values": [
+       "a",
+       "b"
+      ]
+     }
+    ],
+    "style": {
+     "tone": "red"
+    },
+    "propagate": true,
+    "order": -3
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "label": "Ünï 界",
+    "enabled": false,
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "when": [
+     {
+      "field": "status",
+      "op": "in",
+      "values": [
+       "a",
+       "b"
+      ]
+     }
+    ],
+    "style": {
+     "tone": "red"
+    },
+    "propagate": true,
+    "order": -3
+   }
+  ]
+ },
+ {
+  "name": "no id",
+  "rule": "{\"id\":\"\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/",
+    "message": "The id is not \"user/\" followed by letters, digits and . _ : / -."
+   },
+   {
+    "index": 2,
+    "rule": "user/",
+    "message": "The id is not \"user/\" followed by letters, digits and . _ : / -."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the id is not 1 to 128 characters"
+ },
+ {
+  "name": "id with a space",
+  "rule": "{\"id\":\"a b\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a b",
+    "message": "The id is not \"user/\" followed by letters, digits and . _ : / -."
+   },
+   {
+    "index": 2,
+    "rule": "user/a b",
+    "message": "The id is not \"user/\" followed by letters, digits and . _ : / -."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a b): the id is not 1 to 128 letters, digits and . _ : / -"
+ },
+ {
+  "name": "longest id",
+  "rule": "{\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"}}",
+  "kept": [
+   {
+    "id": "user/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa): the id is not 1 to 128 letters, digits and . _ : / -"
+ },
+ {
+  "name": "id over the longest",
+  "rule": "{\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "message": "The id is not \"user/\" followed by letters, digits and . _ : / -."
+   },
+   {
+    "index": 2,
+    "message": "The id is not \"user/\" followed by letters, digits and . _ : / -."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the id is not 1 to 128 characters"
+ },
+ {
+  "name": "longest label",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"label\":\"界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界\"}",
+  "kept": [
+   {
+    "id": "user/a",
+    "label": "界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "label": "界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "label over the longest",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"label\":\"界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界\"}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The label is longer than 128 characters or has control characters."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The label is longer than 128 characters or has control characters."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the label is longer than 128 characters or has control characters"
+ },
+ {
+  "name": "label with a control",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"label\":\"a\\u0007\"}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The label is longer than 128 characters or has control characters."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The label is longer than 128 characters or has control characters."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the label is longer than 128 characters or has control characters"
+ },
+ {
+  "name": "label with a direction override",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"label\":\"a\\u202eb\"}",
+  "kept": [
+   {
+    "id": "user/a",
+    "label": "a‮b",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "label": "a‮b",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "most conditions and values",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "when": [
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     }
+    ],
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "when": [
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     },
+     {
+      "field": "a",
+      "op": "in",
+      "values": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     }
+    ],
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "too many conditions",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "A rule has at most 8 conditions."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "A rule has at most 8 conditions."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): a rule has at most 8 conditions"
+ },
+ {
+  "name": "far too many conditions",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "A rule has at most 8 conditions."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "A rule has at most 8 conditions."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): a rule has at most 8 conditions"
+ },
+ {
+  "name": "too many values",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"in\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "Condition 1: in takes 1 to 32 values."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Condition 1: in takes 1 to 32 values."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): condition 1: in takes 1 to 32 values"
+ },
+ {
+  "name": "longest value",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"eq\",\"value\":\"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}]}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "when": [
+     {
+      "field": "a",
+      "op": "eq",
+      "value": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+     }
+    ],
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "when": [
+     {
+      "field": "a",
+      "op": "eq",
+      "value": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+     }
+    ],
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "value over the longest",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"eq\",\"value\":\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "Condition 1: a text value is longer than 256 bytes or is not UTF-8."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Condition 1: a text value is longer than 256 bytes or is not UTF-8."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): condition 1: a text value is longer than 256 bytes or is not UTF-8"
+ },
+ {
+  "name": "very long value",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"eq\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "Condition 1: a text value is longer than 256 bytes or is not UTF-8."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Condition 1: a text value is longer than 256 bytes or is not UTF-8."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): condition 1: a text value is longer than 256 bytes or is not UTF-8"
+ },
+ {
+  "name": "longest key",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"key\":\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\",\"op\":\"present\"}]}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "when": [
+     {
+      "field": "a",
+      "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+      "op": "present"
+     }
+    ],
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "when": [
+     {
+      "field": "a",
+      "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+      "op": "present"
+     }
+    ],
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "key over the longest",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"key\":\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\",\"op\":\"present\"}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "Condition 1: the key is longer than 256 bytes or has control characters."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Condition 1: the key is longer than 256 bytes or has control characters."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): condition 1: the key is longer than 256 bytes or has control characters"
+ },
+ {
+  "name": "mixed values",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"in\",\"values\":[1,\"a\"]}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "Condition 1: the values of in have one type."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Condition 1: the values of in have one type."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): condition 1: the values of in have one type"
+ },
+ {
+  "name": "number overflow",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"eq\",\"value\":1e999}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The rule is not well formed: a value has the wrong type."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The rule is not well formed: a value has the wrong type."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: a value has the wrong type"
+ },
+ {
+  "name": "null value",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"eq\",\"value\":null}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "Condition 1: eq takes one value."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Condition 1: eq takes one value."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): condition 1: eq takes one value"
+ },
+ {
+  "name": "nested value",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"eq\",\"value\":{\"a\":[1]}}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The rule is not well formed: a selector value is a string, a number or a boolean."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The rule is not well formed: a selector value is a string, a number or a boolean."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: a selector value is a string, a number or a boolean"
+ },
+ {
+  "name": "unknown operation",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"a\",\"op\":\"like\"}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "Condition 1: the operation is eq, in or present."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Condition 1: the operation is eq, in or present."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): condition 1: the operation is eq, in or present"
+ },
+ {
+  "name": "bad field",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"1a\",\"op\":\"present\"}]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "Condition 1: the field is not a fact name."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Condition 1: the field is not a fact name."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): condition 1: the field is not a fact name"
+ },
+ {
+  "name": "a list replaced",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"},{\"field\":\"name\",\"op\":\"present\"}],\"when\":[]}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "a bad entry replaced",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"when\":[\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\"],\"when\":[]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The rule is not well formed: when.0 has the wrong type."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The rule is not well formed: when.0 has the wrong type."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: when.0 has the wrong type"
+ },
+ {
+  "name": "a member twice",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"order\":\"x\",\"order\":1}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The rule is not well formed: order has the wrong type."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The rule is not well formed: order has the wrong type."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: order has the wrong type"
+ },
+ {
+  "name": "another case",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"Order\":4}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    },
+    "order": 4
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    },
+    "order": 4
+   }
+  ]
+ },
+ {
+  "name": "unknown field",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"script\":1}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The rule is not well formed: unknown field \"script\"."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The rule is not well formed: unknown field \"script\"."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: unknown field \"script\""
+ },
+ {
+  "name": "unknown field of 256 bytes",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\":1}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The rule is not well formed: unknown field \"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\"."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The rule is not well formed: unknown field \"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\"."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: unknown field \"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\""
+ },
+ {
+  "name": "wrong type",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"order\":\"1\"}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The rule is not well formed: order has the wrong type."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The rule is not well formed: order has the wrong type."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: order has the wrong type"
+ },
+ {
+  "name": "two targets",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"target\":{\"provider\":\"a\",\"type\":\"b\",\"folder\":{\"plugin\":\"k\"}}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The target is one of {provider, type}, {connection: {plugin}} or {folder: {plugin}}."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The target is one of {provider, type}, {connection: {plugin}} or {folder: {plugin}}."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: pack rules target {provider, type}; connections have their own section"
+ },
+ {
+  "name": "folder",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"target\":{\"folder\":{\"plugin\":\"k\"}}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The target is one of {provider, type}, {connection: {plugin}} or {folder: {plugin}}."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The target is one of {provider, type}, {connection: {plugin}} or {folder: {plugin}}."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: pack rules target {provider, type}; connections have their own section"
+ },
+ {
+  "name": "connection",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"target\":{\"connection\":{\"plugin\":\"k\"}}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The target is one of {provider, type}, {connection: {plugin}} or {folder: {plugin}}."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The target is one of {provider, type}, {connection: {plugin}} or {folder: {plugin}}."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: pack rules target {provider, type}; connections have their own section"
+ },
+ {
+  "name": "glob in the middle",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"target\":{\"provider\":\"a\",\"type\":\"a*/b\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The target's type is an exact type, \"\u003cprefix\u003e/*\" or \"*\"."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The target's type is an exact type, \"\u003cprefix\u003e/*\" or \"*\"."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the target's type is an exact type, \"\u003cprefix\u003e/*\" or \"*\""
+ },
+ {
+  "name": "longest type",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"target\":{\"provider\":\"a\",\"type\":\"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"}}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "a",
+     "type": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    },
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "a",
+     "type": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "type over the longest",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"target\":{\"provider\":\"a\",\"type\":\"ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The target's type is an exact type, \"\u003cprefix\u003e/*\" or \"*\"."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The target's type is an exact type, \"\u003cprefix\u003e/*\" or \"*\"."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the target's type is an exact type, \"\u003cprefix\u003e/*\" or \"*\""
+ },
+ {
+  "name": "unicode provider",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"target\":{\"provider\":\"界\",\"type\":\"*\"}}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "界",
+     "type": "*"
+    },
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "界",
+     "type": "*"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "part",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"part\":\"container\"}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "part": "container",
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "part": "container",
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "bad part",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"part\":\"A\"}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "A part is a category name of a resource rule."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "A part is a category name of a resource rule."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): a part is a category name of a resource rule"
+ },
+ {
+  "name": "empty style",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{}}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "declared asset",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"asset\":\"logo\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The asset is not an uploaded image id."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The asset is not an uploaded image id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "asset": "logo",
+     "tone": "red"
+    }
+   }
+  ]
+ },
+ {
+  "name": "uploaded image",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"asset\":\"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\"}}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "asset": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+     "tone": "red"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the asset \"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\" is not declared by the pack"
+ },
+ {
+  "name": "asset path",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"asset\":\"../../etc/passwd\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The asset is not an uploaded image id."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The asset is not an uploaded image id."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the asset \"../../etc/passwd\" is not declared by the pack"
+ },
+ {
+  "name": "asset of 256 bytes",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"asset\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The asset is not an uploaded image id."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The asset is not an uploaded image id."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the asset \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" is not declared by the pack"
+ },
+ {
+  "name": "bad tone",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"tone\":\"gold\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The tone is not one of neutral, orange, green, blue, purple, pink, red, teal."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The tone is not one of neutral, orange, green, blue, purple, pink, red, teal."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the tone is not one of neutral, orange, green, blue, purple, pink, red, teal"
+ },
+ {
+  "name": "bad icon",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"icon\":\"Box\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The icon is not a glyph name."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The icon is not a glyph name."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the icon is not a glyph name"
+ },
+ {
+  "name": "longest identity",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"identity\":\"iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii\"}}",
+  "kept": [
+   {
+    "id": "user/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red",
+     "identity": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+    }
+   },
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "Another rule has the same id."
+   }
+  ],
+  "pack": [
+   {
+    "id": "fixture/icons/a",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red",
+     "identity": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+    }
+   }
+  ]
+ },
+ {
+  "name": "identity over the longest",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"identity\":\"iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The identity is longer than 256 bytes or has control characters."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The identity is longer than 256 bytes or has control characters."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the identity is longer than 256 bytes or has control characters"
+ },
+ {
+  "name": "very long identity",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"style\":{\"identity\":\"iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii\"}}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The identity is longer than 256 bytes or has control characters."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The identity is longer than 256 bytes or has control characters."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1 (a): the identity is longer than 256 bytes or has control characters"
+ },
+ {
+  "name": "not a rule",
+  "rule": "[1]",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "message": "The rule is not well formed: a value has the wrong type."
+   },
+   {
+    "index": 2,
+    "message": "The rule is not well formed: a value has the wrong type."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: a value has the wrong type"
+ },
+ {
+  "name": "deeply nested",
+  "rule": "{\"id\":\"a\",\"target\":{\"provider\":\"fixture\",\"type\":\"pods\"},\"style\":{\"tone\":\"red\"},\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+  "kept": [
+   {
+    "id": "user/sound",
+    "target": {
+     "provider": "fixture",
+     "type": "pods"
+    },
+    "style": {
+     "tone": "red"
+    }
+   }
+  ],
+  "issues": [
+   {
+    "index": 0,
+    "rule": "user/a",
+    "message": "The rule is not well formed: unknown field \"x\"."
+   },
+   {
+    "index": 2,
+    "rule": "user/a",
+    "message": "The rule is not well formed: unknown field \"x\"."
+   }
+  ],
+  "packRefusal": "pack visuals/pack.json: rule 1: the rule is not well formed: unknown field \"x\""
+ }
+]

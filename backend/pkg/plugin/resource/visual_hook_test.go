@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const (
@@ -138,7 +139,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	gold := records["gold"]
 	require.NotNil(t, gold.Visuals)
 	require.NotNil(t, gold.Visuals.Self)
-	require.Equal(t, derived.ToneRed, gold.Visuals.Self.Tone)
+	require.Equal(t, visuals.ToneRed, gold.Visuals.Self.Tone)
 	require.Equal(t, "gold", gold.Visuals.Self.Identity)
 	require.Nil(t, records["hostile"].Visuals, "facts the type does not declare are dropped, so no rule reads them")
 	facts, ok := engine.Facts(records["hostile"].AddressKey)

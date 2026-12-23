@@ -22,17 +22,9 @@ export {
     GraphRelationHint,
     GraphTypeHint,
     Issue,
-    Mode,
-    Op,
-    PluginTarget,
     PreviewResult,
     PreviewSample,
     PreviewWinner,
-    Rule,
-    Selector,
-    Style,
-    Target,
-    Tone,
     TypesSnapshot,
     VisualStyle,
     Visuals,
@@ -43,6 +35,5 @@ export {
 export type {
     Binding,
     GraphLensRelations,
-    Scalar,
     Value
 } from "./models.js";

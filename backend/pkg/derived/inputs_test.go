@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 func userRule(id, extra string) string {
@@ -43,7 +44,7 @@ func TestParseUserRulesSkipsHostileRules(t *testing.T) {
 		{name: "negative revision", doc: `{"version":2,"revision":-1,"rules":[]}`, issues: []int{-1}},
 		{name: "unknown member", doc: `{"version":2,"extra":1,"rules":[` + userRule("user/a", "") + `]}`, kept: []string{"user/a"}, issues: []int{-1}},
 		{name: "id outside user", doc: userDocument(userRule("pack/a", "")), issues: []int{0}},
-		{name: "id too long", doc: userDocument(userRule("user/"+strings.Repeat("a", maxRuleIDBytes-4), "")), issues: []int{0}},
+		{name: "id too long", doc: userDocument(userRule("user/"+strings.Repeat("a", visuals.MaxRuleIDBytes-4), "")), issues: []int{0}},
 		{name: "id with spaces", doc: userDocument(userRule("user/a b", "")), issues: []int{0}},
 		{name: "duplicate id", doc: userDocument(userRule("user/a", ""), userRule("user/a", "")), kept: []string{"user/a"}, issues: []int{1}},
 		{name: "unknown rule member", doc: userDocument(userRule("user/a", `,"script":"x"`)), issues: []int{0}},
@@ -252,7 +253,7 @@ func TestFolderRulesResolveOnFolderKeys(t *testing.T) {
 		t.Fatal("folders were read before the plugin reported connections")
 	}
 	h.engine.SetConnections("kubernetes", []NamedInput{{ID: "cluster-a", Name: "Cluster A"}})
-	expectStyle(t, h.engine.Visual(prod), VisualStyle{Tone: ToneRed, Identity: "production"})
+	expectStyle(t, h.engine.Visual(prod), VisualStyle{Tone: visuals.ToneRed, Identity: "production"})
 	if h.engine.Visual(dev) != nil {
 		t.Fatal("a folder the rule does not select has a binding")
 	}
@@ -269,12 +270,12 @@ func TestFolderRulesResolveOnFolderKeys(t *testing.T) {
 	if h.engine.Visual(prod) != nil || h.sink.keyed(prod) != 1 {
 		t.Fatal("a removed folder kept its binding or was not cleared once")
 	}
-	expectStyle(t, h.engine.Visual(dev), VisualStyle{Tone: ToneRed, Identity: "production"})
+	expectStyle(t, h.engine.Visual(dev), VisualStyle{Tone: visuals.ToneRed, Identity: "production"})
 }
 
 func TestDescribeReadsHeldAndUnheldRecords(t *testing.T) {
-	h := newHarness(t, Rule{ID: "chart", Target: target("deployments"), When: []Selector{eq("chart", StringScalar("nginx"))}, Style: Style{Identity: "nginx"}})
-	h.userRules(Rule{ID: "app", Target: target("deployments"), Part: "container", When: []Selector{eq("image", StringScalar("nginx:1"))}, Style: Style{Identity: "web"}})
+	h := newHarness(t, visuals.Rule{ID: "chart", Target: target("deployments"), When: []visuals.Selector{eq("chart", visuals.StringScalar("nginx"))}, Style: visuals.Style{Identity: "nginx"}})
+	h.userRules(visuals.Rule{ID: "app", Target: target("deployments"), Part: "container", When: []visuals.Selector{eq("image", visuals.StringScalar("nginx:1"))}, Style: visuals.Style{Identity: "web"}})
 	deployment := item{typ: "deployments", id: "web", ns: "default", uid: "d1",
 		facts: map[string]resourcev2.FactValue{"chart": str("nginx")},
 		parts: []resourcev2.DerivedPart{{Category: "container", Name: "app", Facts: map[string]resourcev2.FactValue{"image": str("nginx:1")}}}}

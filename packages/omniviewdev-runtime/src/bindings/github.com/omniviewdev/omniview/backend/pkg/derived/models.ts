@@ -8,6 +8,9 @@ import { Create as $Create } from "@wailsio/runtime";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as visuals$0 from "../../../../plugin-sdk/pkg/visuals/models.js";
 
 /**
  * Binding is one key's current style, encoded as the tuple [key, style].
@@ -161,8 +164,8 @@ export class CatalogResult {
 export class CatalogRule {
     "id": string;
     "label"?: string;
-    "target": Target;
-    "when"?: Selector[];
+    "target": visuals$0.Target;
+    "when"?: visuals$0.Selector[];
     "part"?: string;
     "style": VisualStyle | null;
 
@@ -172,7 +175,7 @@ export class CatalogRule {
             this["id"] = "";
         }
         if (!("target" in $$source)) {
-            this["target"] = (new Target());
+            this["target"] = (new visuals$0.Target());
         }
         if (!("style" in $$source)) {
             this["style"] = null;
@@ -528,8 +531,8 @@ export class GraphRelationHint {
  * A missing tier leaves the rank alone; an explicit zero requests the first tier.
  */
 export class GraphTypeHint {
-    "target": Target;
-    "when"?: Selector[];
+    "target": visuals$0.Target;
+    "when"?: visuals$0.Selector[];
     "tier"?: number | null;
     "fold"?: GraphFoldHint | null;
     "form"?: string;
@@ -539,7 +542,7 @@ export class GraphTypeHint {
     /** Creates a new GraphTypeHint instance. */
     constructor($$source: Partial<GraphTypeHint> = {}) {
         if (!("target" in $$source)) {
-            this["target"] = (new Target());
+            this["target"] = (new visuals$0.Target());
         }
 
         Object.assign(this, $$source);
@@ -601,64 +604,6 @@ export class Issue {
     static createFrom($$source: any = {}): Issue {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Issue($$parsedSource as Partial<Issue>);
-    }
-}
-
-/**
- * Mode says how the UI draws an asset: a monochrome mask tinted by tone and
- * theme, or full-color art.
- */
-export enum Mode {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * The asset modes.
-     */
-    ModeMask = "mask",
-    ModeImage = "image",
-};
-
-/**
- * Op is a selector operation.
- */
-export enum Op {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * The selector operations. There are no expressions and no regular expressions.
-     */
-    OpEq = "eq",
-    OpIn = "in",
-    OpPresent = "present",
-};
-
-/**
- * PluginTarget names the plugin whose connections or folders a rule targets.
- */
-export class PluginTarget {
-    "plugin": string;
-
-    /** Creates a new PluginTarget instance. */
-    constructor($$source: Partial<PluginTarget> = {}) {
-        if (!("plugin" in $$source)) {
-            this["plugin"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PluginTarget instance from a string or object.
-     */
-    static createFrom($$source: any = {}): PluginTarget {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new PluginTarget($$parsedSource as Partial<PluginTarget>);
     }
 }
 
@@ -776,180 +721,6 @@ export class PreviewWinner {
 }
 
 /**
- * Rule maps the entities its target and selectors match to a style. A rule with
- * Part applies to the parts of that category instead of the entity.
- */
-export class Rule {
-    "id": string;
-    "label"?: string;
-    "enabled"?: boolean | null;
-    "target": Target;
-    "when"?: Selector[];
-    "part"?: string;
-    "style": Style;
-    "propagate"?: boolean | null;
-    "order"?: number;
-
-    /** Creates a new Rule instance. */
-    constructor($$source: Partial<Rule> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("target" in $$source)) {
-            this["target"] = (new Target());
-        }
-        if (!("style" in $$source)) {
-            this["style"] = (new Style());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Rule instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Rule {
-        const $$createField3_0 = $$createType10;
-        const $$createField4_0 = $$createType12;
-        const $$createField6_0 = $$createType37;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
-        }
-        if ("when" in $$parsedSource) {
-            $$parsedSource["when"] = $$createField4_0($$parsedSource["when"]);
-        }
-        if ("style" in $$parsedSource) {
-            $$parsedSource["style"] = $$createField6_0($$parsedSource["style"]);
-        }
-        return new Rule($$parsedSource as Partial<Rule>);
-    }
-}
-
-/**
- * Scalar is a selector value: a string, a finite number or a boolean. It is
- * comparable, so compiled rules index by it.
- */
-export type Scalar = any;
-
-/**
- * Selector tests one fact. A keyed test reads one key of a stringMap fact;
- * eq and in on a strings fact test any element. A rule's selectors all hold.
- */
-export class Selector {
-    "field": string;
-    "key"?: string;
-    "op": Op;
-    "value"?: Scalar | null;
-    "values"?: Scalar[];
-
-    /** Creates a new Selector instance. */
-    constructor($$source: Partial<Selector> = {}) {
-        if (!("field" in $$source)) {
-            this["field"] = "";
-        }
-        if (!("op" in $$source)) {
-            this["op"] = Op.$zero;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Selector instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Selector {
-        const $$createField4_0 = $$createType38;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("values" in $$parsedSource) {
-            $$parsedSource["values"] = $$createField4_0($$parsedSource["values"]);
-        }
-        return new Selector($$parsedSource as Partial<Selector>);
-    }
-}
-
-/**
- * Style is what a rule or type default sets: a kit glyph, an asset, a tone and
- * an identity, each resolved independently by precedence.
- */
-export class Style {
-    "icon"?: string;
-    "asset"?: string;
-    "tone"?: Tone;
-    "identity"?: string;
-
-    /** Creates a new Style instance. */
-    constructor($$source: Partial<Style> = {}) {
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Style instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Style {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new Style($$parsedSource as Partial<Style>);
-    }
-}
-
-/**
- * Target selects what a rule applies to: resources of one provider whose type is
- * exact, matches "<prefix>/*" or is any ("*"); or one plugin's connections or
- * folders. Exactly one form is set.
- */
-export class Target {
-    "provider"?: string;
-    "type"?: string;
-    "connection"?: PluginTarget | null;
-    "folder"?: PluginTarget | null;
-
-    /** Creates a new Target instance. */
-    constructor($$source: Partial<Target> = {}) {
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Target instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Target {
-        const $$createField2_0 = $$createType40;
-        const $$createField3_0 = $$createType40;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("connection" in $$parsedSource) {
-            $$parsedSource["connection"] = $$createField2_0($$parsedSource["connection"]);
-        }
-        if ("folder" in $$parsedSource) {
-            $$parsedSource["folder"] = $$createField3_0($$parsedSource["folder"]);
-        }
-        return new Target($$parsedSource as Partial<Target>);
-    }
-}
-
-/**
- * Tone is a theme color a style tints with.
- */
-export enum Tone {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * The tones the kit draws.
-     */
-    ToneNeutral = "neutral",
-    ToneOrange = "orange",
-    ToneGreen = "green",
-    ToneBlue = "blue",
-    TonePurple = "purple",
-    TonePink = "pink",
-    ToneRed = "red",
-    ToneTeal = "teal",
-};
-
-/**
  * TypesSnapshot is every type, connection and folder binding, with the epoch
  * and topic a window follows.
  */
@@ -977,7 +748,7 @@ export class TypesSnapshot {
      * Creates a new TypesSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): TypesSnapshot {
-        const $$createField2_0 = $$createType41;
+        const $$createField2_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
@@ -1000,8 +771,8 @@ export class VisualStyle {
     "id": number;
     "icon"?: string;
     "src"?: string;
-    "mode"?: Mode;
-    "tone"?: Tone;
+    "mode"?: visuals$0.Mode;
+    "tone"?: visuals$0.Tone;
     "identity"?: string;
     "graph"?: GraphHints | null;
 
@@ -1018,7 +789,7 @@ export class VisualStyle {
      * Creates a new VisualStyle instance from a string or object.
      */
     static createFrom($$source: any = {}): VisualStyle {
-        const $$createField6_0 = $$createType43;
+        const $$createField6_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("graph" in $$parsedSource) {
             $$parsedSource["graph"] = $$createField6_0($$parsedSource["graph"]);
@@ -1046,7 +817,7 @@ export class Visuals {
      */
     static createFrom($$source: any = {}): Visuals {
         const $$createField0_0 = $$createType14;
-        const $$createField1_0 = $$createType41;
+        const $$createField1_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("self" in $$parsedSource) {
             $$parsedSource["self"] = $$createField0_0($$parsedSource["self"]);
@@ -1080,7 +851,7 @@ export class VisualsEvent {
      * Creates a new VisualsEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): VisualsEvent {
-        const $$createField1_0 = $$createType44;
+        const $$createField1_0 = $$createType40;
         const $$createField2_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("set" in $$parsedSource) {
@@ -1117,7 +888,7 @@ export class WatchAnswer {
      * Creates a new WatchAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): WatchAnswer {
-        const $$createField0_0 = $$createType44;
+        const $$createField0_0 = $$createType40;
         const $$createField1_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("bindings" in $$parsedSource) {
@@ -1141,8 +912,8 @@ const $$createType6 = CatalogNamed.createFrom;
 const $$createType7 = $Create.Array($$createType6);
 const $$createType8 = CatalogPack.createFrom;
 const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = Target.createFrom;
-const $$createType11 = Selector.createFrom;
+const $$createType10 = visuals$0.Target.createFrom;
+const $$createType11 = visuals$0.Selector.createFrom;
 const $$createType12 = $Create.Array($$createType11);
 const $$createType13 = VisualStyle.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
@@ -1168,11 +939,7 @@ const $$createType33 = PreviewWinner.createFrom;
 const $$createType34 = $Create.Array($$createType33);
 const $$createType35 = PreviewSample.createFrom;
 const $$createType36 = $Create.Array($$createType35);
-const $$createType37 = Style.createFrom;
-const $$createType38 = $Create.Array($Create.Any);
-const $$createType39 = PluginTarget.createFrom;
-const $$createType40 = $Create.Nullable($$createType39);
-const $$createType41 = $Create.Map($Create.Any, $$createType14);
-const $$createType42 = GraphHints.createFrom;
-const $$createType43 = $Create.Nullable($$createType42);
-const $$createType44 = $Create.Array($Create.Any);
+const $$createType37 = $Create.Map($Create.Any, $$createType14);
+const $$createType38 = GraphHints.createFrom;
+const $$createType39 = $Create.Nullable($$createType38);
+const $$createType40 = $Create.Array($Create.Any);

@@ -78,7 +78,7 @@ func (r *GraphLensRelations) UnmarshalJSON(data []byte) error {
 }
 
 func (l *GraphLensHint) validate() error {
-	if err := validateRuleID(l.ID, false); err != nil {
+	if err := validLensID(l.ID); err != nil {
 		return err
 	}
 	switch l.ID {

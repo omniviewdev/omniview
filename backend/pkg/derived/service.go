@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // EventVisuals is the per-window topic of binding changes. The host emits it
@@ -254,7 +255,7 @@ func (s *ResourceVisuals) unwatchLocked(held *visualWindow, key string) {
 }
 
 // Preview reports what a user rule draft would match and restyle. It changes nothing.
-func (s *ResourceVisuals) Preview(ctx context.Context, draft Rule) (PreviewResult, error) {
+func (s *ResourceVisuals) Preview(ctx context.Context, draft visuals.Rule) (PreviewResult, error) {
 	if _, err := s.window(ctx); err != nil {
 		return PreviewResult{}, err
 	}

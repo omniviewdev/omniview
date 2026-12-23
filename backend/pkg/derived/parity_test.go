@@ -7,16 +7,17 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // These cases are the runtime resolver's (resourceVisuals/index.test.ts),
 // restated for address-keyed entities, member links and type targets.
 
-func matchesApp() []Selector { return []Selector{keyed("labels", "app", "dashboard")} }
+func matchesApp() []visuals.Selector { return []visuals.Selector{keyed("labels", "app", "dashboard")} }
 
-func dashboardRule() Rule {
-	return Rule{ID: "dashboard", Target: target("deployment"), When: matchesApp(),
-		Style: Style{Icon: "gauge", Tone: ToneOrange, Identity: "dashboard"}}
+func dashboardRule() visuals.Rule {
+	return visuals.Rule{ID: "dashboard", Target: target("deployment"), When: matchesApp(),
+		Style: visuals.Style{Icon: "gauge", Tone: visuals.ToneOrange, Identity: "dashboard"}}
 }
 
 func TestParityTypedSelectorsAndExactTargets(t *testing.T) {
@@ -29,12 +30,12 @@ func TestParityTypedSelectorsAndExactTargets(t *testing.T) {
 		item{typ: "deployment", id: "no-labels"},
 		item{typ: "pod", id: "pod", labels: map[string]string{"app": "dashboard"}},
 	)
-	expectStyle(t, h.style("deployment", "deployment"), VisualStyle{Icon: "gauge", Tone: ToneOrange, Identity: "dashboard"})
+	expectStyle(t, h.style("deployment", "deployment"), VisualStyle{Icon: "gauge", Tone: visuals.ToneOrange, Identity: "dashboard"})
 	expectDefault(t, h.style("pod", "pod"))
 
 	h.userRules(
-		Rule{ID: "typed", Target: target("deployment"), When: []Selector{eq("mode", NumberScalar(3))}, Style: Style{Icon: "box"}},
-		Rule{ID: "ready", Target: target("deployment"), When: []Selector{{Field: "labels", Key: "ready", Op: OpPresent}}, Style: Style{Identity: "ready"}},
+		visuals.Rule{ID: "typed", Target: target("deployment"), When: []visuals.Selector{eq("mode", visuals.NumberScalar(3))}, Style: visuals.Style{Icon: "box"}},
+		visuals.Rule{ID: "ready", Target: target("deployment"), When: []visuals.Selector{{Field: "labels", Key: "ready", Op: visuals.OpPresent}}, Style: visuals.Style{Identity: "ready"}},
 	)
 	expectDefault(t, h.style("deployment", "typed"))
 	expectStyle(t, h.style("deployment", "empty-ready"), VisualStyle{Identity: "ready"})
@@ -70,24 +71,24 @@ func TestParityInternedStyleAndNoMatchingOnUnusedFactChurn(t *testing.T) {
 }
 
 func TestParityPropertiesResolveIndependentlyWithInheritanceAndTies(t *testing.T) {
-	local := Rule{ID: "local", Target: target("pod"), When: []Selector{in("images", "quay.io/a/local", "registry.io/a/local")},
-		Style: Style{Icon: "local", Tone: ToneRed, Identity: "local"}}
+	local := visuals.Rule{ID: "local", Target: target("pod"), When: []visuals.Selector{in("images", "quay.io/a/local", "registry.io/a/local")},
+		Style: visuals.Style{Icon: "local", Tone: visuals.ToneRed, Identity: "local"}}
 	h := newHarness(t, dashboardRule(), local)
 	h.upsert(nil, item{typ: "pod", id: "pod", facts: map[string]resourcev2.FactValue{"images": resourcev2.StringsFact([]string{"registry.io/a/local"})},
 		links: []resourcev2.DerivedLink{controller("deployment", "deployment", "")}, parts: []resourcev2.DerivedPart{{Category: "init", Name: "setup"}}})
-	expectStyle(t, h.style("pod", "pod"), VisualStyle{Icon: "local", Tone: ToneRed, Identity: "local"})
+	expectStyle(t, h.style("pod", "pod"), VisualStyle{Icon: "local", Tone: visuals.ToneRed, Identity: "local"})
 
 	h.upsert(nil, item{typ: "deployment", id: "deployment", labels: map[string]string{"app": "dashboard"}})
 	h.userRules(
-		Rule{ID: "z", Target: target("deployment"), When: matchesApp(), Order: 1, Propagate: new(true), Style: Style{Icon: "other"}},
-		Rule{ID: "a", Target: target("deployment"), When: matchesApp(), Order: 1, Propagate: new(true), Style: Style{Icon: "inherited", Tone: ToneBlue}},
-		Rule{ID: "private", Target: target("deployment"), When: matchesApp(), Style: Style{Icon: "private"}},
-		Rule{ID: "tone", Target: target("pod"), Style: Style{Tone: TonePurple}},
+		visuals.Rule{ID: "z", Target: target("deployment"), When: matchesApp(), Order: 1, Propagate: new(true), Style: visuals.Style{Icon: "other"}},
+		visuals.Rule{ID: "a", Target: target("deployment"), When: matchesApp(), Order: 1, Propagate: new(true), Style: visuals.Style{Icon: "inherited", Tone: visuals.ToneBlue}},
+		visuals.Rule{ID: "private", Target: target("deployment"), When: matchesApp(), Style: visuals.Style{Icon: "private"}},
+		visuals.Rule{ID: "tone", Target: target("pod"), Style: visuals.Style{Tone: visuals.TonePurple}},
 	)
 	if got := h.style("deployment", "deployment"); got == nil || got.Icon != "private" {
 		t.Fatalf("deployment icon %+v, want private", got)
 	}
-	expectStyle(t, h.style("pod", "pod"), VisualStyle{Icon: "inherited", Tone: TonePurple, Identity: "local"})
+	expectStyle(t, h.style("pod", "pod"), VisualStyle{Icon: "inherited", Tone: visuals.TonePurple, Identity: "local"})
 	expectDefault(t, h.engine.Visual(ResourceKeyPrefix+h.key("pod", "pod")+"#init/setup"))
 
 	pod, deployment := h.entity("pod", "pod"), h.entity("deployment", "deployment")
@@ -119,21 +120,21 @@ func TestParityInheritedRuleOrderBeatsNearerController(t *testing.T) {
 		item{typ: "pod", id: "leaf", links: []resourcev2.DerivedLink{controller("pod", "middle", "")}},
 	)
 	h.userRules(
-		Rule{ID: "z", Target: target("pod"), Order: 1, When: []Selector{eq("mode", StringScalar("middle"))}, Propagate: new(true), Style: Style{Tone: ToneRed}},
-		Rule{ID: "a", Target: target("deployment"), Order: 1, When: []Selector{eq("mode", StringScalar("root"))}, Propagate: new(true), Style: Style{Tone: ToneBlue}},
+		visuals.Rule{ID: "z", Target: target("pod"), Order: 1, When: []visuals.Selector{eq("mode", visuals.StringScalar("middle"))}, Propagate: new(true), Style: visuals.Style{Tone: visuals.ToneRed}},
+		visuals.Rule{ID: "a", Target: target("deployment"), Order: 1, When: []visuals.Selector{eq("mode", visuals.StringScalar("root"))}, Propagate: new(true), Style: visuals.Style{Tone: visuals.ToneBlue}},
 	)
-	if got := h.style("pod", "middle"); got == nil || got.Tone != ToneRed {
+	if got := h.style("pod", "middle"); got == nil || got.Tone != visuals.ToneRed {
 		t.Fatalf("middle %+v, want red", got)
 	}
-	if got := h.style("pod", "leaf"); got == nil || got.Tone != ToneBlue {
+	if got := h.style("pod", "leaf"); got == nil || got.Tone != visuals.ToneBlue {
 		t.Fatalf("leaf %+v, want blue", got)
 	}
 }
 
 func TestParityReleaseMembershipDependentsAndLateParents(t *testing.T) {
 	h := newHarness(t,
-		Rule{ID: "root", Target: target("release"), When: []Selector{eq("chart", StringScalar("root"))}, Style: Style{Icon: "root"}},
-		Rule{ID: "child-chart", Target: target("release"), When: []Selector{eq("chart", StringScalar("root/subchart"))}, Style: Style{Icon: "child-chart"}},
+		visuals.Rule{ID: "root", Target: target("release"), When: []visuals.Selector{eq("chart", visuals.StringScalar("root"))}, Style: visuals.Style{Icon: "root"}},
+		visuals.Rule{ID: "child-chart", Target: target("release"), When: []visuals.Selector{eq("chart", visuals.StringScalar("root/subchart"))}, Style: visuals.Style{Icon: "child-chart"}},
 	)
 	childKey := ResourceKeyPrefix + h.key("pod", "child")
 	h.upsert(nil, item{typ: "pod", id: "child", links: []resourcev2.DerivedLink{controller("deployment", "one", "")}}, item{typ: "pod", id: "unrelated"})
@@ -172,7 +173,7 @@ func TestParityControllerCyclesBreakAndRemovalRetracts(t *testing.T) {
 		item{typ: "pod", id: "c", links: []resourcev2.DerivedLink{controller("pod", "b", "")}},
 	)
 	a := h.style("deployment", "a")
-	expectStyle(t, a, VisualStyle{Icon: "gauge", Tone: ToneOrange, Identity: "dashboard"})
+	expectStyle(t, a, VisualStyle{Icon: "gauge", Tone: visuals.ToneOrange, Identity: "dashboard"})
 	expectDefault(t, h.style("pod", "b"))
 	expectDefault(t, h.style("pod", "c"))
 
@@ -203,24 +204,24 @@ func TestParityAssetsResolveOnlyWhenStored(t *testing.T) {
 	h := newHarness(t, dashboardRule())
 	h.upsert(nil, item{typ: "deployment", id: "workload", labels: map[string]string{"app": "dashboard"}})
 	id := strings.Repeat("b", 64)
-	personal := Rule{ID: "personal", Target: target("deployment"), When: matchesApp(), Style: Style{Asset: id}}
+	personal := visuals.Rule{ID: "personal", Target: target("deployment"), When: matchesApp(), Style: visuals.Style{Asset: id}}
 	h.userRules(personal)
-	expectStyle(t, h.style("deployment", "workload"), VisualStyle{Icon: "gauge", Tone: ToneOrange, Identity: "dashboard"})
+	expectStyle(t, h.style("deployment", "workload"), VisualStyle{Icon: "gauge", Tone: visuals.ToneOrange, Identity: "dashboard"})
 
 	h.assets.add(id)
 	h.userRules(personal)
 	expectStyle(t, h.style("deployment", "workload"),
-		VisualStyle{Src: visualassets.URLPrefix + id + ".png", Mode: ModeImage, Tone: ToneOrange, Identity: "dashboard"})
+		VisualStyle{Src: visualassets.URLPrefix + id + ".png", Mode: visuals.ModeImage, Tone: visuals.ToneOrange, Identity: "dashboard"})
 }
 
 func TestParityFactKindChangeDoesNotReactivateARule(t *testing.T) {
 	h := newHarness(t)
 	h.upsert(nil, item{typ: "deployment", id: "one", facts: map[string]resourcev2.FactValue{"mode": str("test")}})
-	h.userRules(Rule{ID: "mode", Target: target("deployment"), When: []Selector{eq("mode", StringScalar("test"))}, Style: Style{Icon: "box"}})
+	h.userRules(visuals.Rule{ID: "mode", Target: target("deployment"), When: []visuals.Selector{eq("mode", visuals.StringScalar("test"))}, Style: visuals.Style{Icon: "box"}})
 	if got := h.style("deployment", "one"); got == nil || got.Icon != "box" {
 		t.Fatalf("got %+v, want box", got)
 	}
-	h.packs(Pack{ID: "fixture/another", Plugin: fixtureProvider, Rules: []Rule{dashboardRule()}})
+	h.packs(Pack{ID: "fixture/another", Plugin: fixtureProvider, Rules: []visuals.Rule{dashboardRule()}})
 	if got := h.style("deployment", "one"); got == nil || got.Icon != "box" {
 		t.Fatalf("a pack change lost the user rule: %+v", got)
 	}
@@ -232,8 +233,8 @@ func TestParityLateControllersFromIndependentSessions(t *testing.T) {
 	h := newHarness(t)
 	other := h.engine.NewHolder()
 	other.SetOwners([]string{"window"})
-	h.userRules(Rule{ID: "operator-user", Target: target("custom"), When: []Selector{eq("kind", StringScalar("custom"))},
-		Propagate: new(true), Style: Style{Tone: ToneTeal}})
+	h.userRules(visuals.Rule{ID: "operator-user", Target: target("custom"), When: []visuals.Selector{eq("kind", visuals.StringScalar("custom"))},
+		Propagate: new(true), Style: visuals.Style{Tone: visuals.ToneTeal}})
 	leafKey := ResourceKeyPrefix + h.key("pod", "leaf")
 	kind := func(value string) map[string]resourcev2.FactValue {
 		return map[string]resourcev2.FactValue{"kind": str(value)}
@@ -243,7 +244,7 @@ func TestParityLateControllersFromIndependentSessions(t *testing.T) {
 	expectDefault(t, h.style("pod", "leaf"))
 
 	h.upsert(other, item{typ: "statefulset", id: "middle", facts: kind("statefulset"), links: []resourcev2.DerivedLink{controller("custom", "root", "")}})
-	expectStyle(t, h.style("pod", "leaf"), VisualStyle{Tone: ToneTeal})
+	expectStyle(t, h.style("pod", "leaf"), VisualStyle{Tone: visuals.ToneTeal})
 	leaf := h.entity("pod", "leaf")
 	value := resolveEntity(leaf.user, leaf.pack, nil, leaf.parentInherited(), nil)
 	if value.toneFrom.rule.id != "user/operator-user" || value.toneFrom.origin != h.entity("custom", "root") {
@@ -274,15 +275,15 @@ func TestParityReleaseArtworkOnlyForTheLinkedMember(t *testing.T) {
 	art := visualassets.Asset{ID: strings.Repeat("c", 64), URL: visualassets.URLPrefix + strings.Repeat("c", 64) + ".png"}
 	h.art.deliver(icon, art)
 	h.settle()
-	expectStyle(t, h.style("deployment", "selected"), VisualStyle{Src: art.URL, Mode: ModeImage, Identity: "child"})
+	expectStyle(t, h.style("deployment", "selected"), VisualStyle{Src: art.URL, Mode: visuals.ModeImage, Identity: "child"})
 	expectDefault(t, h.style("deployment", "sibling"))
 }
 
 func TestTypeTargetSpecificityBeatsOrder(t *testing.T) {
 	h := newHarness(t,
-		Rule{ID: "any", Target: target("*"), Style: Style{Tone: ToneNeutral}},
-		Rule{ID: "group", Target: target("k8s:apps/*"), Order: -5, Style: Style{Tone: ToneGreen}},
-		Rule{ID: "exact", Target: target("k8s:apps/deployments"), Order: 9, Style: Style{Tone: ToneBlue}},
+		visuals.Rule{ID: "any", Target: target("*"), Style: visuals.Style{Tone: visuals.ToneNeutral}},
+		visuals.Rule{ID: "group", Target: target("k8s:apps/*"), Order: -5, Style: visuals.Style{Tone: visuals.ToneGreen}},
+		visuals.Rule{ID: "exact", Target: target("k8s:apps/deployments"), Order: 9, Style: visuals.Style{Tone: visuals.ToneBlue}},
 	)
 	h.upsert(nil,
 		item{typ: "k8s:apps/deployments", id: "d"},
@@ -292,8 +293,8 @@ func TestTypeTargetSpecificityBeatsOrder(t *testing.T) {
 	)
 	for _, tc := range []struct {
 		typ, id string
-		tone    Tone
-	}{{"k8s:apps/deployments", "d", ToneBlue}, {"k8s:apps/replicasets", "r", ToneGreen}, {"k8s:apps.example.io/widgets", "w", ToneNeutral}, {"k8s:/pods", "p", ToneNeutral}} {
+		tone    visuals.Tone
+	}{{"k8s:apps/deployments", "d", visuals.ToneBlue}, {"k8s:apps/replicasets", "r", visuals.ToneGreen}, {"k8s:apps.example.io/widgets", "w", visuals.ToneNeutral}, {"k8s:/pods", "p", visuals.ToneNeutral}} {
 		if got := h.style(tc.typ, tc.id); got == nil || got.Tone != tc.tone {
 			t.Errorf("%s: %+v, want %s", tc.typ, got, tc.tone)
 		}
@@ -303,51 +304,51 @@ func TestTypeTargetSpecificityBeatsOrder(t *testing.T) {
 func TestTypeDefaultsSitBelowRulesAndBindOnlyAboveThem(t *testing.T) {
 	h := newHarness(t)
 	h.packs(Pack{ID: "fixture/kinds", Plugin: fixtureProvider,
-		Assets: []PackAsset{{ID: "pod", File: "glyphs/pod.svg", Mode: ModeMask, Data: []byte("<svg/>")}},
+		Assets: []PackAsset{{ID: "pod", File: "glyphs/pod.svg", Mode: visuals.ModeMask, Data: []byte("<svg/>")}},
 		Types: []TypeStyle{
-			{Target: target("pods"), Style: Style{Asset: "pod", Tone: ToneBlue}},
-			{Target: target("*"), Style: Style{Icon: "box", Tone: ToneNeutral}},
+			{Target: target("pods"), Style: visuals.Style{Asset: "pod", Tone: visuals.ToneBlue}},
+			{Target: target("*"), Style: visuals.Style{Icon: "box", Tone: visuals.ToneNeutral}},
 		}})
 	h.upsert(nil, item{typ: "pods", id: "plain"}, item{typ: "pods", id: "red", labels: map[string]string{"tone": "red"}}, item{typ: "other", id: "x"})
-	h.userRules(Rule{ID: "red", Target: target("pods"), When: []Selector{keyed("labels", "tone", "red")}, Style: Style{Tone: ToneRed}})
+	h.userRules(visuals.Rule{ID: "red", Target: target("pods"), When: []visuals.Selector{keyed("labels", "tone", "red")}, Style: visuals.Style{Tone: visuals.ToneRed}})
 
 	types := h.engine.TypeStyles()
 	pods := types[TypeKeyPrefix+fixtureProvider+"/pods"]
-	if pods == nil || pods.Src == "" || pods.Mode != ModeMask || pods.Tone != ToneBlue || pods.Icon != "" {
+	if pods == nil || pods.Src == "" || pods.Mode != visuals.ModeMask || pods.Tone != visuals.ToneBlue || pods.Icon != "" {
 		t.Fatalf("pods type style %+v", pods)
 	}
-	if other := types[TypeKeyPrefix+fixtureProvider+"/other"]; other == nil || other.Icon != "box" || other.Tone != ToneNeutral {
+	if other := types[TypeKeyPrefix+fixtureProvider+"/other"]; other == nil || other.Icon != "box" || other.Tone != visuals.ToneNeutral {
 		t.Fatalf("other type style %+v", other)
 	}
 	expectDefault(t, h.style("pods", "plain"))
-	expectStyle(t, h.style("pods", "red"), VisualStyle{Src: pods.Src, Mode: ModeMask, Tone: ToneRed})
+	expectStyle(t, h.style("pods", "red"), VisualStyle{Src: pods.Src, Mode: visuals.ModeMask, Tone: visuals.ToneRed})
 }
 
 func TestPartsMatchTheirOwnFactsAndNeverInherit(t *testing.T) {
 	h := newHarness(t,
-		Rule{ID: "nginx", Target: target("*"), Part: "container", When: []Selector{in("image", "docker.io/library/nginx")}, Style: Style{Icon: "nginx"}},
-		Rule{ID: "named", Target: target("pod"), Part: "initContainer", When: []Selector{eq("name", StringScalar("setup"))}, Style: Style{Tone: TonePink}},
-		Rule{ID: "owner", Target: target("deployment"), Propagate: new(true), Style: Style{Icon: "owner", Identity: "owner"}},
+		visuals.Rule{ID: "nginx", Target: target("*"), Part: "container", When: []visuals.Selector{in("image", "docker.io/library/nginx")}, Style: visuals.Style{Icon: "nginx"}},
+		visuals.Rule{ID: "named", Target: target("pod"), Part: "initContainer", When: []visuals.Selector{eq("name", visuals.StringScalar("setup"))}, Style: visuals.Style{Tone: visuals.TonePink}},
+		visuals.Rule{ID: "owner", Target: target("deployment"), Propagate: new(true), Style: visuals.Style{Icon: "owner", Identity: "owner"}},
 	)
 	image := map[string]resourcev2.FactValue{"image": str("docker.io/library/nginx")}
 	h.upsert(nil, item{typ: "deployment", id: "d"}, item{typ: "pod", id: "p", links: []resourcev2.DerivedLink{controller("deployment", "d", "")},
 		parts: []resourcev2.DerivedPart{{Category: "container", Name: "web", Facts: image}, {Category: "initContainer", Name: "setup", Facts: image}}})
-	visuals := h.engine.VisualsOf(h.key("pod", "p"))
-	if visuals == nil || visuals.Self == nil || visuals.Self.Icon != "owner" {
-		t.Fatalf("pod visuals %+v", visuals)
+	got := h.engine.VisualsOf(h.key("pod", "p"))
+	if got == nil || got.Self == nil || got.Self.Icon != "owner" {
+		t.Fatalf("pod visuals %+v", got)
 	}
-	if web := visuals.Parts["container/web"]; web == nil || web.Icon != "nginx" || web.Identity != "" {
+	if web := got.Parts["container/web"]; web == nil || web.Icon != "nginx" || web.Identity != "" {
 		t.Fatalf("container part %+v, want the nginx rule only", web)
 	}
-	if setup := visuals.Parts["initContainer/setup"]; setup == nil || setup.Tone != TonePink || setup.Icon != "" {
+	if setup := got.Parts["initContainer/setup"]; setup == nil || setup.Tone != visuals.TonePink || setup.Icon != "" {
 		t.Fatalf("init part %+v, want the named rule only", setup)
 	}
 }
 
 func TestPackRulesPropagateOnlyWithAnIdentity(t *testing.T) {
 	h := newHarness(t,
-		Rule{ID: "glyph", Target: target("deployment"), When: []Selector{eq("kind", StringScalar("plain"))}, Propagate: new(true), Style: Style{Icon: "plain"}},
-		Rule{ID: "branded", Target: target("deployment"), When: []Selector{eq("kind", StringScalar("branded"))}, Style: Style{Icon: "brand", Identity: "brand"}},
+		visuals.Rule{ID: "glyph", Target: target("deployment"), When: []visuals.Selector{eq("kind", visuals.StringScalar("plain"))}, Propagate: new(true), Style: visuals.Style{Icon: "plain"}},
+		visuals.Rule{ID: "branded", Target: target("deployment"), When: []visuals.Selector{eq("kind", visuals.StringScalar("branded"))}, Style: visuals.Style{Icon: "brand", Identity: "brand"}},
 	)
 	kind := func(value string) map[string]resourcev2.FactValue {
 		return map[string]resourcev2.FactValue{"kind": str(value)}
@@ -363,7 +364,7 @@ func TestPackRulesPropagateOnlyWithAnIdentity(t *testing.T) {
 }
 
 func TestControllerUIDMustMatchTheParentIncarnation(t *testing.T) {
-	h := newHarness(t, Rule{ID: "owner", Target: target("deployment"), Style: Style{Identity: "owner"}})
+	h := newHarness(t, visuals.Rule{ID: "owner", Target: target("deployment"), Style: visuals.Style{Identity: "owner"}})
 	h.upsert(nil, item{typ: "deployment", id: "d", uid: "new"}, item{typ: "pod", id: "p", links: []resourcev2.DerivedLink{controller("deployment", "d", "old")}})
 	expectDefault(t, h.style("pod", "p"))
 	h.upsert(nil, item{typ: "deployment", id: "d", uid: "old"})
@@ -379,7 +380,7 @@ func TestRuleChangesRequeueOnlyMatchedEntities(t *testing.T) {
 	items = append(items, item{typ: "pod", id: "target", facts: map[string]resourcev2.FactValue{"app": str("web")}})
 	h.upsert(nil, items...)
 	pass := h.engine.pass
-	h.userRules(Rule{ID: "web", Target: target("pod"), When: []Selector{eq("app", StringScalar("web"))}, Style: Style{Icon: "web"}})
+	h.userRules(visuals.Rule{ID: "web", Target: target("pod"), When: []visuals.Selector{eq("app", visuals.StringScalar("web"))}, Style: visuals.Style{Icon: "web"}})
 	if got := h.engine.pass - pass; got != 1 {
 		t.Fatalf("a rule change classified %d entities, want only the one it matches", got)
 	}

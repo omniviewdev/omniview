@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // VisualsOf is the entity's bindings as a view record carries them, read when
@@ -315,16 +316,16 @@ type PreviewWinner struct {
 // against everything the store holds. It changes nothing. The entities of the
 // target's types are collected under the read lock and classified in chunks,
 // so one keystroke's preview never holds the store for a whole type.
-func (e *Engine) Preview(draft Rule) PreviewResult {
+func (e *Engine) Preview(draft visuals.Rule) PreviewResult {
 	out := PreviewResult{Matches: 0, Winners: []PreviewWinner{}, Samples: []PreviewSample{}, Issues: []Issue{}}
-	if err := ValidateRule(draft); err != nil {
-		out.Issues = append(out.Issues, Issue{Rule: -1, ID: boundedText(draft.ID, maxRuleIDBytes), Message: sentence(err)})
+	if err := visuals.ValidateRule(draft, visuals.RuleContext{User: true, Assets: nil}); err != nil {
+		out.Issues = append(out.Issues, Issue{Rule: -1, ID: boundedText(draft.ID, visuals.MaxRuleIDBytes), Message: sentence(err)})
 		return out
 	}
 	var asset *assetRef
 	if draft.Style.Asset != "" && e.opts.Assets != nil {
 		if stored, ok := e.opts.Assets.Lookup(draft.Style.Asset); ok {
-			asset = &assetRef{id: stored.ID, url: stored.URL, mode: ModeImage}
+			asset = &assetRef{id: stored.ID, url: stored.URL, mode: visuals.ModeImage}
 		}
 	}
 	rule := buildRule(compiledRule{rule: &draft, pack: "", asset: asset}, tierUser)
@@ -361,7 +362,7 @@ func (e *Engine) Preview(draft Rule) PreviewResult {
 }
 
 // named previews a connection or folder rule (write lock held).
-func (p *previewer) named(target Target) {
+func (p *previewer) named(target visuals.Target) {
 	e := p.e
 	named := make([]*namedEntity, 0)
 	for _, n := range e.named {
@@ -375,7 +376,7 @@ func (p *previewer) named(target Target) {
 			continue
 		}
 		buckets := e.user.conns
-		if n.kind == targetFolder {
+		if n.kind == visuals.TargetFolder {
 			buckets = e.user.folders
 		}
 		user := p.classify(single(buckets[n.plugin]), n, nil)
@@ -449,7 +450,7 @@ func (p *previewer) matched(key, label string, value resolved) {
 
 func styleOf(value resolved) *VisualStyle {
 	var src string
-	var mode Mode
+	var mode visuals.Mode
 	if value.asset != nil {
 		src, mode = value.asset.url, value.asset.mode
 	}
@@ -507,12 +508,12 @@ type CatalogPack struct {
 
 // CatalogRule is one pack rule with its resolved style (id 0: not interned).
 type CatalogRule struct {
-	ID     string       `json:"id"`
-	Label  string       `json:"label,omitempty"`
-	Target Target       `json:"target"`
-	When   []Selector   `json:"when,omitempty"`
-	Part   string       `json:"part,omitempty"`
-	Style  *VisualStyle `json:"style"`
+	ID     string             `json:"id"`
+	Label  string             `json:"label,omitempty"`
+	Target visuals.Target     `json:"target"`
+	When   []visuals.Selector `json:"when,omitempty"`
+	Part   string             `json:"part,omitempty"`
+	Style  *VisualStyle       `json:"style"`
 }
 
 // Catalog describes the store for the rule editor.
@@ -526,7 +527,7 @@ func (e *Engine) Catalog() CatalogResult {
 	}
 	for _, named := range e.named {
 		item := CatalogNamed{Plugin: named.plugin, ID: named.id, Name: named.name}
-		if named.kind == targetFolder {
+		if named.kind == visuals.TargetFolder {
 			out.Folders = append(out.Folders, item)
 		} else {
 			out.Connections = append(out.Connections, item)
@@ -575,7 +576,7 @@ func (e *Engine) catalogPack(plugin string, held *loadedPack) CatalogPack {
 	pack := held.pack
 	item := CatalogPack{ID: pack.ID, Plugin: plugin, Enabled: !slices.Contains(e.disabled, pack.ID), Rules: []CatalogRule{},
 		Issues: append([]Issue{}, held.issues...)}
-	for _, list := range [][]Rule{pack.Connections, pack.Rules} {
+	for _, list := range [][]visuals.Rule{pack.Connections, pack.Rules} {
 		for i := range list {
 			rule := &list[i]
 			var value resolved
