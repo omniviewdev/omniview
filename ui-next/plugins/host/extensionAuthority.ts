@@ -11,7 +11,7 @@ import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
-import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
+import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement };
@@ -978,6 +978,11 @@ export class ExtensionAuthority {
     return scopeKey ? { subject, scopeKey, ...(connection === undefined ? {} : { connection }) } : undefined;
   }
 
+  /** The types that the linked conditions of a binding name: what an item that opens what is linked lists. */
+  linkedKinds(binding: ExtensionBinding): readonly string[] {
+    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => test.linked ?? []) ?? [];
+  }
+
   /** The one read each contributor to the placements of a visit asks of the page's subject (`wantsOf`). */
   linkedWants(visit: Record<string, unknown>): LinkedWant[] {
     const uses: LinkedUse[] = [];
@@ -988,6 +993,10 @@ export class ExtensionAuthority {
 
       for (const row of this.#snapshot(lease.token.point).list) {
         const { declaration } = row.binding;
+        if (opensLinked(declaration)) {
+          continue;
+        }
+
         uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), when: row.rule.when });
       }
     }
@@ -1158,6 +1167,11 @@ export class ExtensionAuthority {
   #holds(lease: Lease, row: Row): ((kind: string) => boolean) | undefined {
     if (!row.rule.when?.some(test => test.linked !== undefined)) {
       return undefined;
+    }
+
+    // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
+    if (opensLinked(row.binding.declaration)) {
+      return () => true;
     }
 
     const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;

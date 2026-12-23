@@ -98,6 +98,59 @@ func (h *CheckHost) Watched() []CheckWatched {
 	})
 }
 
+// servedID is the id the engine knows a connection by, while its findings are served: it is connected, checks read it,
+// and the engine watches it.
+func (h *CheckHost) servedID(key ingestConnectionKey) (string, bool) {
+	id := ""
+	h.mu.Lock()
+	if c := h.liveLocked(key); c != nil && c.observed != nil {
+		id = c.observed.ID
+	}
+	h.mu.Unlock()
+	return id, id != "" && h.enabled(key)
+}
+
+// Serves says whether the findings of a connection are served: what Watched lists, of one connection.
+func (h *CheckHost) Serves(pluginID, connection string) bool {
+	_, served := h.servedID(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	return served
+}
+
+// Findings answers the findings of a connection that the query asks for, and none for a connection that is not served.
+// The connection of the query is the host's to say.
+func (h *CheckHost) Findings(pluginID, connection string, query checks.Query) checks.Snapshot {
+	id, served := h.servedID(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	if !served {
+		return checks.Snapshot{}
+	}
+	query.Connection = id
+	return h.engine.Findings(query)
+}
+
+// TypeNames are the names the catalog of a connected connection has for a type: the display name, then the first short
+// names. They are empty for what is not known.
+func (h *CheckHost) TypeNames(pluginID, connection, typ string) [3]string {
+	var names [3]string
+	var catalog *resourcev2.Catalog
+	h.mu.Lock()
+	if c := h.liveLocked(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
+		// A catalog that is held is never written to.
+		catalog = c.state.catalog
+	}
+	h.mu.Unlock()
+	if catalog == nil {
+		return names
+	}
+	for i := range catalog.Types {
+		if descriptor := &catalog.Types[i]; descriptor.Type == typ {
+			names[0] = descriptor.DisplayName
+			copy(names[1:], descriptor.ShortNames)
+			break
+		}
+	}
+	return names
+}
+
 // CheckSettings is what holds of each of the checks on a connection. While checks do not read the connection none is
 // enabled, and each keeps the severity and the parameters a person set.
 func (h *CheckHost) CheckSettings(pluginID, connection string, infos []checks.CheckInfo) []checks.CheckSettings {
@@ -132,24 +185,25 @@ func (f *checkFollower) say(change func()) {
 	after := f.saidLocked()
 	f.mu.Unlock()
 	if before != after {
-		f.conn.host.announceCoverage()
+		f.conn.host.announceCoverage(f.conn.key)
 	}
 }
 
-func (h *CheckHost) announceCoverage() {
+func (h *CheckHost) announceCoverage(key ingestConnectionKey) {
 	if h.covered != nil {
 		h.covered()
 	}
+	h.notify(key)
 }
 
-// announce tells that the coverage of the connection changed, if it did since it was last told: what is unread, which
-// types are followed and why the others are not. A follower tells of its own type. Only the connection's goroutine
-// calls it.
+// announce tells that the coverage of the connection changed, if it did since it was last told: whether it is watched,
+// what is unread, which types are followed and why the others are not. A follower tells of its own type. Only the
+// connection's goroutine calls it.
 func (c *checkConnection) announce() {
 	h := c.host
 	enabled := h.enabled(c.key)
 	h.mu.Lock()
-	table := []string{strconv.FormatBool(enabled), string(c.state.unread)}
+	table := []string{strconv.FormatBool(enabled) + " " + strconv.FormatBool(c.observed != nil), string(c.state.unread)}
 	for typ, entry := range c.table {
 		table = append(table, fmt.Sprintf("%q %s %p", typ, entry.reason, entry.follower))
 	}
@@ -157,7 +211,7 @@ func (c *checkConnection) announce() {
 	slices.Sort(table[2:])
 	if told := strings.Join(table, "\n"); told != c.told {
 		c.told = told
-		h.announceCoverage()
+		h.announceCoverage(c.key)
 	}
 }
 

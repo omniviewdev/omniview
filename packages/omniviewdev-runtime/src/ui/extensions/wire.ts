@@ -35,6 +35,7 @@ type Point = Named & { readonly contract: Locator } & (
 type Confirm = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
 type Action = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: string; readonly offer: string }
   | { readonly kind: 'command'; readonly confirm?: Confirm }
+  | { readonly kind: 'openLinked' }
   | MenuActionItemV1;
 type Offer = Named & { readonly requests: readonly string[] } & (
   | (Section & { readonly linked?: Linked })
@@ -78,6 +79,7 @@ export function extensionOfferRole(offer: Offer): 'features' | 'views' | undefin
         case 'command':
           return 'features';
         case 'openView':
+        case 'openLinked':
         case 'action':
           return undefined;
       }
@@ -281,6 +283,7 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
   record(value, at);
   switch (value.kind) {
     case 'info':
+    case 'openLinked':
       record(value, at, ['kind']);
       break;
     case 'openView':
@@ -298,7 +301,7 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
       if (typeof value.id !== 'string' || value.id.length === 0) fail(`${at}.id`, 'a nonempty SDK action ID');
       break;
     default:
-      fail(`${at}.kind`, 'info, openView, command or action');
+      fail(`${at}.kind`, 'info, openView, openLinked, command or action');
   }
 }
 
@@ -342,7 +345,7 @@ function offer(value: unknown, at: string): asserts value is Offer {
   else if (value.order !== undefined) fail(`order of offer "${value.id}"`, 'this member to be omitted: only an offer at a point the host declares has an order');
   if (value.kind === 'menu') {
     action(value.action, `${at}.action`, value.id);
-    if (value.action.kind === 'openView' || value.action.kind === 'action') return; // No executable export.
+    if (value.action.kind !== 'info' && value.action.kind !== 'command') return; // No executable export.
   } else if (value.kind === 'item') {
     if (value.action !== undefined) action(value.action, `${at}.action`, value.id);
   } else omitted(value, at, ['action']);
@@ -441,6 +444,10 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   // remember() already proved equal definitions when protocol IDs match inside this source.
   if (to && to.protocol !== offer.protocol) fail(`${at}.target`, 'the exact point protocol for this offer');
   if (value.when !== undefined) comparisons(value.when, offer);
+  // The linked conditions say which types the item opens: without one it would open nothing.
+  if (offer.kind === 'menu' && offer.action.kind === 'openLinked' && !(value.when as Binding['when'])?.some(test => test.linked)) {
+    fail(`${at}.when`, 'a linked condition');
+  }
   if ((offer.kind === 'view' || offer.kind === 'section') && offer.linked && to && !PLACEMENTS[to.placement].linked) {
     fail(`target of the binding of offer "${offer.id}"`, `a point whose placement reads links, which a ${to.placement} does not`);
   }

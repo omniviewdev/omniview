@@ -29,7 +29,7 @@ const KINDS = ['section', 'menu', 'view', 'item', 'cell'];
 const HOST_KINDS = ['item', 'cell'];
 const LOADS = ['idle-after-paint', 'visible', 'chosen'];
 /** The kinds an offer's `action` can have, and the kinds of offer that have an `action`. */
-const ACTIONS = ['info', 'openView', 'command', 'action'];
+const ACTIONS = ['info', 'openView', 'openLinked', 'command', 'action'];
 const CARRIES_ACTION = ['menu', 'item'];
 /** The tags of a fact a point supplies. */
 const FACT_TAGS = ['string', 'number', 'list'];

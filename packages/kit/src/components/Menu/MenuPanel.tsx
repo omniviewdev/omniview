@@ -20,7 +20,7 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
   const metadataIcon = typeof entry.metadata === 'object' ? entry.metadata.icon : undefined;
   const radio = row.role === 'menuitemradio';
   const intent = useIntent(entry.onIntent);
-  const description = [reason, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.count === undefined ? undefined : countText(entry.count), entry.shortcut];
+  const description = [reason ?? entry.tip, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.count === undefined ? undefined : countText(entry.count), entry.shortcut];
   for (const hint of entry.hints ?? []) {
     description.push(`${hint.spokenKeys ?? hint.keys}: ${hint.label}`);
   }
@@ -38,7 +38,7 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
       onFocus={intent?.onFocus}
       onBlur={intent?.onBlur}
       data-ov-destructive={entry.destructive === true ? '' : undefined}
-      data-ov-tip={reason}
+      data-ov-tip={reason ?? entry.tip}
       aria-label={entry.label}
       aria-description={described || undefined}
       aria-disabled={row.disabled || undefined}
@@ -207,7 +207,8 @@ function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElem
 /** Compute the tip once at the final width, before the button receives keyboard focus. */
 function describeClippedRows(popup: HTMLDivElement, level: MenuLevel) {
   for (const button of popup.querySelectorAll<HTMLButtonElement>('[data-ov-menu-item]')) {
-    let tip = rowAt(level, button)?.reason;
+    const row = rowAt(level, button);
+    let tip = row?.reason ?? row?.entry.tip;
     for (const part of button.querySelectorAll<HTMLElement>('[data-ov-menu-clip]')) {
       const text = part.textContent;
       if (text && part.scrollWidth > part.clientWidth + 1) {

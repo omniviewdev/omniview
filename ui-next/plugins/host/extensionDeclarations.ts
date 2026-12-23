@@ -50,6 +50,9 @@ export function commandActionOf(offer: ExtensionOffer): CommandAction | undefine
   return (offer.kind === 'menu' || offer.kind === 'item') && offer.action?.kind === 'command' ? offer.action : undefined;
 }
 
+/** Whether an offer is a menu item that opens what the menu's object is linked to. */
+export const opensLinked = (offer: ExtensionOffer): boolean => offer.kind === 'menu' && offer.action.kind === 'openLinked';
+
 /** A view to open, and the point it is bound to: what a menu item or an item of a bar does when it carries the `openView` action. */
 export type OpenViewAction = Extract<NonNullable<Extract<ExtensionOffer, { readonly kind: 'menu' | 'item' }>['action']>, { readonly kind: 'openView' }>;
 

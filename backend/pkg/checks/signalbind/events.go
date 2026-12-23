@@ -663,6 +663,12 @@ func (s *session) Report(event signals.SessionEvent) {
 	}
 	if event.Kind == signals.SessionReady || lacked != s.lacks() {
 		s.binder.noticeLocked(s.watch)
+		// A judgement rests on the age of a list, which a round gives it: one is brought forward for a list that the
+		// report made whole. What a round itself makes whole it dates as it ends.
+		if s.watch.unaged() {
+			s.binder.hurry = true
+			s.binder.wakeLocked()
+		}
 	}
 }
 
@@ -780,6 +786,16 @@ func (w *watch) state(from int64) Reason {
 		return ReasonIncomplete
 	}
 	return ""
+}
+
+// unaged says that the list of some check is whole and that no round has given it an age.
+func (w *watch) unaged() bool {
+	for checkID := range w.windows {
+		if told, known := w.told[checkID]; known && told.reason == "" && w.confirmed[checkID].IsZero() {
+			return true
+		}
+	}
+	return false
 }
 
 // stamp records since when the state of each check is what it is, and reports whether one is another.

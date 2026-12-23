@@ -128,6 +128,57 @@ export class ConnectionPolicyView {
     "preset": string;
     "effectivePreset": string;
 
+    /**
+     * InheritedFrom are the ids whose saved rules restrict the connection beside its own row, each cut for display, and
+     * InheritedReason says why they do: inheritedFormer or inheritedUnmatched, or "" with none. They are for the person's
+     * window alone: no agent is told a former id.
+     */
+    "inheritedFrom": string[];
+    "inheritedReason": string;
+
+    /**
+     * BlockAlsoBlocks are the former ids that a block of this connection is saved under too, each cut for display.
+     */
+    "blockAlsoBlocks": string[];
+
+    /**
+     * BlockedFrom and NoneFrom are the ids, cut for display, whose rules made the app block this row and set it to the preset
+     * none; each is empty once the person has chosen it.
+     */
+    "blockedFrom": string;
+    "noneFrom": string;
+
+    /**
+     * BlockedFromClaimed and NoneFromClaimed say that the connection claims that id itself: it had it before. Otherwise the
+     * two only share an earlier id, or nothing claims either any more.
+     */
+    "blockedFromClaimed": boolean;
+    "noneFromClaimed": boolean;
+
+    /**
+     * ReasonsTold says that this caller is told the reasons at all; without it an empty one means nothing.
+     */
+    "reasonsTold": boolean;
+
+    /**
+     * InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
+     * listed connection.
+     */
+    "inheritedBlockedBy": string[];
+    "inheritedUnmatched": string[];
+
+    /**
+     * BlockSavedFor and NoneSavedFor are the ids under which the person's own block, and preset none, of this connection are
+     * saved too.
+     */
+    "blockSavedFor": string[];
+    "noneSavedFor": string[];
+
+    /**
+     * Gone says that no listed connection has the id or claims it: the row is a saved rule alone, which the person can remove.
+     */
+    "gone": boolean;
+
     /** Creates a new ConnectionPolicyView instance. */
     constructor($$source: Partial<ConnectionPolicyView> = {}) {
         if (!("pluginID" in $$source)) {
@@ -160,6 +211,45 @@ export class ConnectionPolicyView {
         if (!("effectivePreset" in $$source)) {
             this["effectivePreset"] = "";
         }
+        if (!("inheritedFrom" in $$source)) {
+            this["inheritedFrom"] = [];
+        }
+        if (!("inheritedReason" in $$source)) {
+            this["inheritedReason"] = "";
+        }
+        if (!("blockAlsoBlocks" in $$source)) {
+            this["blockAlsoBlocks"] = [];
+        }
+        if (!("blockedFrom" in $$source)) {
+            this["blockedFrom"] = "";
+        }
+        if (!("noneFrom" in $$source)) {
+            this["noneFrom"] = "";
+        }
+        if (!("blockedFromClaimed" in $$source)) {
+            this["blockedFromClaimed"] = false;
+        }
+        if (!("noneFromClaimed" in $$source)) {
+            this["noneFromClaimed"] = false;
+        }
+        if (!("reasonsTold" in $$source)) {
+            this["reasonsTold"] = false;
+        }
+        if (!("inheritedBlockedBy" in $$source)) {
+            this["inheritedBlockedBy"] = [];
+        }
+        if (!("inheritedUnmatched" in $$source)) {
+            this["inheritedUnmatched"] = [];
+        }
+        if (!("blockSavedFor" in $$source)) {
+            this["blockSavedFor"] = [];
+        }
+        if (!("noneSavedFor" in $$source)) {
+            this["noneSavedFor"] = [];
+        }
+        if (!("gone" in $$source)) {
+            this["gone"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -168,7 +258,31 @@ export class ConnectionPolicyView {
      * Creates a new ConnectionPolicyView instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionPolicyView {
+        const $$createField10_0 = $$createType0;
+        const $$createField12_0 = $$createType0;
+        const $$createField18_0 = $$createType0;
+        const $$createField19_0 = $$createType0;
+        const $$createField20_0 = $$createType0;
+        const $$createField21_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("inheritedFrom" in $$parsedSource) {
+            $$parsedSource["inheritedFrom"] = $$createField10_0($$parsedSource["inheritedFrom"]);
+        }
+        if ("blockAlsoBlocks" in $$parsedSource) {
+            $$parsedSource["blockAlsoBlocks"] = $$createField12_0($$parsedSource["blockAlsoBlocks"]);
+        }
+        if ("inheritedBlockedBy" in $$parsedSource) {
+            $$parsedSource["inheritedBlockedBy"] = $$createField18_0($$parsedSource["inheritedBlockedBy"]);
+        }
+        if ("inheritedUnmatched" in $$parsedSource) {
+            $$parsedSource["inheritedUnmatched"] = $$createField19_0($$parsedSource["inheritedUnmatched"]);
+        }
+        if ("blockSavedFor" in $$parsedSource) {
+            $$parsedSource["blockSavedFor"] = $$createField20_0($$parsedSource["blockSavedFor"]);
+        }
+        if ("noneSavedFor" in $$parsedSource) {
+            $$parsedSource["noneSavedFor"] = $$createField21_0($$parsedSource["noneSavedFor"]);
+        }
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }
 }
@@ -385,7 +499,7 @@ export class ToolView {
     "confirm": boolean;
 
     /**
-     * required | override | global-override | default
+     * required | override | global-override | saved-rule | default
      */
     "confirmSource": string;
     "overrideEnabled": boolean | null;

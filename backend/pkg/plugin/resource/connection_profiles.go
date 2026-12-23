@@ -107,7 +107,7 @@ func validateDesiredConnections(state desiredConnectionState) error {
 		return errors.New("connection profiles: entry limit exceeded")
 	}
 	for _, profile := range state.Profiles {
-		if profile.Source != "manual" && profile.Source != "override" {
+		if profile.Source != profileSourceManual && profile.Source != profileSourceOverride {
 			return errors.New("connection profiles: invalid profile origin")
 		}
 		if profile.Configuration.ID == "" || !utf8.ValidString(profile.Configuration.ID) {
@@ -617,11 +617,11 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return ConnectionProfileResult{}, err
 	}
 	next := withoutDesiredConnection(previous, id)
-	origin := "manual"
+	origin := profileSourceManual
 	known := false
 	for _, item := range native {
 		if item.ID == id {
-			origin = "override"
+			origin = profileSourceOverride
 			known = true
 			break
 		}
@@ -635,7 +635,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	}
 	for _, disabled := range previous.DisabledIDs {
 		if disabled == id {
-			origin = "override"
+			origin = profileSourceOverride
 			known = true
 			break
 		}
@@ -692,7 +692,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 			}()
 		}
 	case "remove":
-		if origin == "override" {
+		if origin == profileSourceOverride {
 			next.DisabledIDs = append(next.DisabledIDs, id)
 		} else {
 			found := false

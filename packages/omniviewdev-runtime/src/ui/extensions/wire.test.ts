@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from './placements.js';
-import { commandExportOf, decodeExtensionManifest, offerExports } from './wire.js';
+import { commandExportOf, decodeExtensionManifest, extensionOfferRole, offerExports } from './wire.js';
 
 const locator = { package: '@owner/points', version: '2.0.0-rc.1+build.003', export: 'inspectTab' };
 const factDefinition = { kind: 'section', protocol: 'owner/fact@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } };
@@ -104,6 +104,25 @@ describe('backend action offers', () => {
     ['provider', 'owner'], ['target', 'owner/tools'], ['point', 'owner/tools'], ['offer', 'restart'],
   ])('rejects injected %s', (member, value) => {
     expect(() => decodeAction({ kind: 'action', id: 'restart', [member as string]: value })).toThrow(/action: expected only these members/);
+  });
+});
+
+describe('menu offers that open what is linked', () => {
+  const offer = { ...menu, id: 'open-linked', label: 'Open', requests: ['tag'], action: { kind: 'openLinked' } };
+  const bound = (changes: Record<string, unknown>) => decode({ id: 'peer', offers: [offer], bindings: [{ offer: offer.id, target: 'owner/tools', ...changes }] }, 'peer');
+
+  it('takes a binding that names what is linked, and needs no export', () => {
+    expect(bound({ when: [{ linked: 'widgets' }] }).offers[0]).toEqual(offer);
+    expect(extensionOfferRole(bound({ when: [{ linked: 'widgets' }] }).offers[0]!)).toBeUndefined();
+  });
+
+  it.each([['no condition', {}], ['a condition on a fact alone', { when: [{ field: 'tag', equals: 'a' }] }]])('refuses a binding with %s: it says which types to open', (_name, changes) => {
+    expect(() => bound(changes)).toThrow(/linked/);
+  });
+
+  it('refuses the action on an item, which has no resource to read links of', () => {
+    const item = { id: 'status', label: 'Status', kind: 'item', protocol: 'host/status-item@1', requests: [], action: { kind: 'openLinked' } };
+    expect(() => decode({ id: 'peer', offers: [item], bindings: [{ offer: 'status', target: 'host/status-bar' }] }, 'peer')).toThrow(/action of offer "status"/);
   });
 });
 
@@ -436,7 +455,7 @@ describe('offers at the points the host declares', () => {
   });
 
   it.each(hostEntries)('refuses an action that is not one: $placement', (entry) => {
-    expect(() => decodePeer(bindAt(entry, offerAt(entry, { action: { kind: 'execute' } })))).toThrow(/action\.kind: expected info, openView, command or action/);
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { action: { kind: 'execute' } })))).toThrow(/action\.kind: expected info, openView, openLinked, command or action/);
     expect(() => decodePeer(bindAt(entry, offerAt(entry, { action: null })))).toThrow(/action: expected an object/);
   });
 

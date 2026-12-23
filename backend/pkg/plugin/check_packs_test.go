@@ -62,7 +62,7 @@ func newPackEngineWithSettings(t *testing.T, pm *pluginManager, settings checks.
 		Key: "first", Durable: true, Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact("failed")},
 	})
 	require.NoError(t, engine.Observe(connection))
-	pm.SetCheckPacks(engine)
+	pm.SetCheckPacks(engine, nil)
 	return engine
 }
 
@@ -107,7 +107,7 @@ func TestCheckPacksFollowEnabledRuntimeAndRejectLateReads(t *testing.T) {
 	requirePackFindings(t, pm, engine, "rules/failed|first")
 
 	// A read started on the old runtime may finish after the replacement is live.
-	old, packs := pm.readCheckPacks("rules")
+	old, packs, report := pm.readCheckPacks("rules")
 	require.Len(t, packs, 1)
 	lateFailure := old.CollectForcedPhase(lifecycle.PhaseFailed, "old runtime failed")
 	writeBundleFile(t, dir, "checks/rules.yaml", strings.Replace(widgetCheckPack, "rules/failed", "rules/replaced", 1))
@@ -115,7 +115,7 @@ func TestCheckPacksFollowEnabledRuntimeAndRejectLateReads(t *testing.T) {
 	require.NoError(t, err)
 	requirePackFindings(t, pm, engine, "rules/replaced|first")
 	lateFailure.Notify()
-	pm.publishCheckPacks("rules", old, packs)
+	pm.publishCheckPacks("rules", old, packs, report)
 	requirePackFindings(t, pm, engine, "rules/replaced|first")
 
 	var notified bool
@@ -130,7 +130,7 @@ func TestCheckPacksFollowEnabledRuntimeAndRejectLateReads(t *testing.T) {
 	_, err = pm.SetPluginEnabled("rules", false)
 	require.NoError(t, err)
 	require.True(t, notified)
-	pm.publishCheckPacks("rules", old, packs)
+	pm.publishCheckPacks("rules", old, packs, report)
 	requirePackFindings(t, pm, engine)
 	pm.emitter = testNoopEmitter{}
 	_, err = pm.SetPluginEnabled("rules", true)

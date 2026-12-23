@@ -1,3 +1,4 @@
+import type { LinkedResource } from '@omniviewdev/kit';
 import { placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import { createContext, useLayoutEffect, useMemo, useState } from 'react';
 import { nameOf } from '../../page';
@@ -25,6 +26,8 @@ export type ExtensionMenuNavigation = {
   readonly onDetailReady: (tabId: TabId, origin: DetailOrigin | undefined) => void;
   /** A command asks to open a page of its OWN plugin in a new tab that does not take the focus (never the owner's, never a route it supplies), read in `connection` when it names one. False when the plugin has no such page. */
   readonly openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, connection: string | undefined) => boolean;
+  /** Whether the window has a page that shows a resource. */
+  readonly opensResource?: ((resource: LinkedResource) => boolean) | undefined;
 };
 
 export const ExtensionMenuNavigationContext = createContext<ExtensionMenuNavigation | null>(null);

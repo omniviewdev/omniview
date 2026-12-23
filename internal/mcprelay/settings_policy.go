@@ -35,6 +35,9 @@ func currentPreset(cfg *Config, scope Scope) string {
 	if scope.global() {
 		return cfg.Global.Preset
 	}
+	if cfg.inheritedNone(scope) {
+		return actions.PresetNone + ", by a saved rule"
+	}
 	if preset := cfg.scopedPolicy(scope).Preset; preset != "" {
 		return preset
 	}

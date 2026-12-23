@@ -67,7 +67,7 @@ type Config struct {
 	Saved  Saved
 	// Worded is told that the reasons of the sources of a connection of the engine changed, with no lock held. It may be
 	// nil, and does not block.
-	Worded func()
+	Worded func(connection string)
 }
 
 // groupKey names what one read serves: the checks of a type that read one signal over one window share its values.
@@ -283,6 +283,10 @@ func (b *Binder) retire(retired func(access.Key) bool) (Engine, map[string][]str
 	defer b.mu.Unlock()
 	judge := make(map[string][]string)
 	for id, c := range b.connections {
+		// A source that was away and is named may be back: what it holds is read without waiting for the next round.
+		for source := range c.unreached {
+			b.hurry = b.hurry || retired(source)
+		}
 		own := retired(c.route.Key)
 		var checkIDs []string
 		for _, g := range c.groups {
@@ -304,8 +308,8 @@ func (b *Binder) retire(retired func(access.Key) bool) (Engine, map[string][]str
 		judge[id] = checkIDs
 		b.changed[id] = true
 	}
-	if len(judge) > 0 {
-		b.hurry = true
+	b.hurry = b.hurry || len(judge) > 0
+	if b.hurry {
 		b.wakeLocked()
 	}
 	return b.engine, judge
@@ -386,18 +390,22 @@ func compareSources(a, b Source) int {
 	)
 }
 
-// reword tells the host when the reasons of the sources of some connection are not the ones it was told of.
+// reword tells the host of each connection whose reasons of the sources are not the ones it was told of.
 func (b *Binder) reword() {
-	if b.config.Worded != nil && b.reworded() {
-		b.config.Worded()
+	if b.config.Worded == nil {
+		return
+	}
+	for _, id := range b.reworded() {
+		b.config.Worded(id)
 	}
 }
 
-func (b *Binder) reworded() bool {
+// reworded are the connections whose reasons changed since it last answered.
+func (b *Binder) reworded() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	changed := false
-	for _, c := range b.connections {
+	var changed []string
+	for id, c := range b.connections {
 		var words strings.Builder
 		for _, s := range b.sourcesLocked(c) {
 			// A count that moves is no other reason.
@@ -407,7 +415,7 @@ func (b *Binder) reworded() bool {
 			}
 		}
 		if said := words.String(); said != c.words {
-			c.words, changed = said, true
+			c.words, changed = said, append(changed, id)
 		}
 	}
 	return changed

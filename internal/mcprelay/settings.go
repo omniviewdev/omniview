@@ -244,7 +244,13 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 			return false, err
 		}
 	}
+	if check, ok := ctx.Value(settingsLockedRecheckKey{}).(func() error); ok {
+		if err = check(); err != nil {
+			return false, err
+		}
+	}
 	next.ids = r.cfg.ids // The connections may have been read again while the person decided.
+	next.putRows(next.closedRows())
 	if err = r.save(next); err != nil {
 		return false, err
 	}

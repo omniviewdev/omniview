@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 4,
+  "revision": 5,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:be8db4224b811f962eece411ec191fea55f682919e48464919e16472ed792f94",
+  "digest": "sha256:9cc71f5ee4b1a52b192c0fb75dc472aa4b79f6c219595e83e5d291598f969111",
   "items": [
     {
       "key": "export:AccessChip",
@@ -10158,6 +10158,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuAction.tip",
+      "since": 5
+    },
+    {
       "key": "member:MenuAction.visual",
       "since": 0
     },
@@ -10218,6 +10222,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuCheckbox.tip",
+      "since": 5
+    },
+    {
       "key": "member:MenuCheckbox.visual",
       "since": 0
     },
@@ -10264,6 +10272,10 @@
     {
       "key": "member:MenuEntry.shortcut",
       "since": 0
+    },
+    {
+      "key": "member:MenuEntry.tip",
+      "since": 5
     },
     {
       "key": "member:MenuEntry.visual",
@@ -10378,6 +10390,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuItem.onOpen",
+      "since": 5
+    },
+    {
       "key": "member:MenuItem.onSelect",
       "since": 0
     },
@@ -10388,6 +10404,10 @@
     {
       "key": "member:MenuItem.shortcut",
       "since": 0
+    },
+    {
+      "key": "member:MenuItem.tip",
+      "since": 5
     },
     {
       "key": "member:MenuItem.value",
@@ -10486,6 +10506,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuRadioOption.tip",
+      "since": 5
+    },
+    {
       "key": "member:MenuRadioOption.visual",
       "since": 0
     },
@@ -10554,8 +10578,16 @@
       "since": 0
     },
     {
+      "key": "member:MenuSubmenu.onOpen",
+      "since": 5
+    },
+    {
       "key": "member:MenuSubmenu.shortcut",
       "since": 0
+    },
+    {
+      "key": "member:MenuSubmenu.tip",
+      "since": 5
     },
     {
       "key": "member:MenuSubmenu.visual",

@@ -165,7 +165,8 @@ func TestAnEventThatGrowsHasTheChecksJudgeOnceInTenSeconds(t *testing.T) {
 		c := w.listens("a")
 		s := w.session("one", happened)
 		s.ready()
-		pass(20 * time.Second)
+		// Past the round that dates the list, and past what may be asked after it.
+		pass(35 * time.Second)
 		w.engine.taken(c.ID)
 		judged := func(want int) {
 			t.Helper()
@@ -605,5 +606,43 @@ func TestTheLastRoundOfEventsIsOfARoundThatFoundThemWhole(t *testing.T) {
 		if ended := w.binder.LastRound(c.ID, restarts); !ended.IsZero() {
 			t.Errorf("a round at %v of a session that ended", ended)
 		}
+	})
+}
+
+// A round may be long. A list that becomes whole during one is as old as the round: nothing says what it held before the
+// round asked.
+func TestAListThatBecomesWholeDuringARoundIsDatedAtItsStart(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		w.hub.set(func() {
+			w.hub.descriptors = []signals.Descriptor{eventsSignal(happened), descriptor(usage, unit.Ratio, 0)}
+		})
+		start := time.Now()
+		c := w.connect("one", []checks.Read{avg(), seen(quarter, nil, nil)}, "a")
+		pass(time.Second)
+		// The next round, a minute after the first, waits half a minute for its values.
+		w.hub.set(func() { w.hub.delay = 30 * time.Second })
+		pass(69 * time.Second)
+		w.session("one", happened).ready()
+		pass(21 * time.Second)
+		if got := w.binder.LastRound(c.ID, restarts); !got.Equal(start.Add(time.Minute)) {
+			t.Errorf("the list is dated %v after the first round, want at the start of the round that found it, after 1m", got.Sub(start))
+		}
+	})
+}
+
+// What a session brought is its own. The one that takes its place sends what there is, and an event that it does not send
+// is gone.
+func TestAReplacedSessionDropsItsEvents(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		c := w.follows([]checks.Read{seen(quarter, []string{"BackOff"}, nil)}, "a")
+		s := w.session("one", happened)
+		s.send(event("e1", "a", time.Minute))
+		s.ready()
+		w.wantMessages(c, "a", seen(quarter, nil, nil), "it backed off")
+		// Every reason is asked now, which the session was not opened for.
+		w.change(c.ID, []checks.Read{seen(quarter, nil, nil)})
+		pass(time.Second)
+		w.session("one", happened).ready()
+		w.wantMessages(c, "a", seen(quarter, nil, nil))
 	})
 }

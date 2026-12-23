@@ -1,0 +1,124 @@
+package fix
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// ApplyFix applies one fix of the finding. offerHash is that of the offer the person read: the finding is judged again,
+// and anything else than that offer is refused with what it offers now. The action runs through the hub, which previews
+// and asks, and the finding is judged once more between the answer and the write. A window names the finding, the fix
+// and the offer and nothing else: the target and the params are made here.
+//
+// The hub previews the object as it is when the run starts, which nothing ties to the object that was judged: what the
+// run writes is the change the question shows, on the revision that was previewed.
+func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash string) (Applied, error) {
+	if err := admit(ctx, f, fixID); err != nil {
+		return Applied{}, err
+	}
+	if len(offerHash) != offerHashLength {
+		return Applied{}, resourcev2.NewError("INVALID_REQUEST", "An apply names the offer that was read.")
+	}
+	release, err := c.ledger.reserve(f)
+	if err != nil {
+		return Applied{}, err
+	}
+	// The run that has a record holds the reservation until it ends; everything else gives it back here.
+	handed := false
+	defer func() {
+		if !handed {
+			release()
+		}
+	}()
+	judged, listed, err := c.look(ctx, f)
+	if err != nil {
+		return Applied{}, err
+	}
+	at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == fixID })
+	var offer Offer
+	var made *call
+	if at >= 0 {
+		offer, made = build(f, judged, &judged.Declared[at], listed)
+	}
+	if made == nil || offer.Hash != offerHash {
+		fresh := answerOf(f, judged, listed)
+		//nolint:exhaustruct // Nothing ran.
+		return Applied{Fresh: &fresh}, resourcev2.NewError("CONFLICT", "The offer is not what it was. Read it again.")
+	}
+	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, actions.FixRun{
+		Origin: access.Origin{
+			Kind: "fix", CheckID: judged.Check, CheckVersion: judged.CheckVersion, FindingID: f.ID, FixID: fixID,
+			EvidenceHash: offerHash, OfRun: "",
+		},
+		Context: explain(judged),
+		Fence:   c.fence(f, fixID, offerHash, made),
+		Notes:   nil,
+	}, func(actions.ActionSnapshot) { release() })
+	handed = record != ""
+	return Applied{Record: record, Fresh: nil}, err
+}
+
+// fence judges the finding again after the person approved, and refuses the run unless it offers what was approved. It
+// asks no plugin: the hub itself holds the run to the descriptor.
+func (c *Coordinator) fence(f Finding, fixID, offerHash string, approved *call) func(context.Context) error {
+	return func(ctx context.Context) error {
+		judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == fixID })
+		if at >= 0 {
+			offer, made := build(f, judged, &judged.Declared[at], approved.listed)
+			if made != nil && offer.Hash == offerHash {
+				return nil
+			}
+		}
+		return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
+	}
+}
+
+// explain is what the question tells of the finding, cut to what the hub takes. Text is redacted before it is cut: a cut
+// through a credential can leave it without the shape that identifies it.
+func explain(judged checks.Judgement) access.RunContext {
+	//nolint:exhaustruct // The hub states the changes, warnings and notes.
+	told := access.RunContext{
+		CheckID:    judged.Check,
+		CheckTitle: cut(agentout.Redact(judged.CheckTitle), actions.MaxCheckTitleBytes),
+		Message:    cut(agentout.Redact(judged.Result.Message), actions.MaxFindingBytes),
+	}
+	for i, item := range judged.Result.Evidence[:min(len(judged.Result.Evidence), actions.MaxEvidenceRows)] {
+		value := string(item.Value)
+		if item.Reason != "" {
+			value = "not known: " + string(item.Reason)
+		}
+		label := item.Name
+		if label == "" {
+			label = strconv.Itoa(i)
+		}
+		told.Evidence = append(told.Evidence, access.EvidenceRow{
+			Label: cut(agentout.Redact(label), actions.MaxEvidenceLabelBytes),
+			Value: cut(agentout.Redact(value), actions.MaxEvidenceValueBytes),
+		})
+	}
+	return told
+}
+
+// cut is the text in at most limit bytes that are whole runes.
+func cut(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
+}

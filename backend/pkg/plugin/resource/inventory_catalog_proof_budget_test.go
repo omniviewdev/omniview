@@ -61,6 +61,8 @@ func TestTheMembersOfSDK059AreProvedWhenSet(t *testing.T) {
 		"agent values":       func(c *resourcev2.Catalog) { c.Types[0].AgentValues = resourcev2.AgentValuesHidden },
 		"presentation":       func(c *resourcev2.Catalog) { c.Types[0].Presentation = &resourcev2.TypePresentation{} },
 		"dropped":            func(c *resourcev2.Catalog) { c.Dropped.Presentation = 1 },
+		"unread":             func(c *resourcev2.Catalog) { c.Unread = []string{"*"} },
+		"empty unread":       func(c *resourcev2.Catalog) { c.Unread = []string{} },
 	} {
 		catalog := legacyMembersCatalog(1)
 		set(&catalog)

@@ -12,6 +12,23 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+// A profile that the host keeps over a connection is listed as the connection is now, without what it was called before.
+func TestAListedProfileOfAHostOverrideSaysNoFormerID(t *testing.T) {
+	signed := profileTestConnection("route", "A")
+	signed.FormerIDs = types.FormerIDs{"canary-former"}
+	state := emptyDesiredConnections()
+	state.Profiles = []desiredConnectionProfile{{Source: "override", Configuration: profileConfig(signed)}}
+	for _, listed := range [][]ConnectionProfile{
+		listConnectionProfiles(state, []types.Connection{signed}, []types.Connection{signed}, nil),
+		listConnectionProfiles(emptyDesiredConnections(), []types.Connection{signed}, []types.Connection{signed}, nil),
+	} {
+		encoded, err := json.Marshal(listed)
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		require.NotContains(t, string(encoded), "canary")
+	}
+}
+
 // A profile's name and a role's ARN are not a page's to read: no answer to a window says how a connection signs in, nor
 // what it was called before. The plugin's own contexts, which the host builds from GetConnection, keep both.
 func TestNoAnswerToAWindowSaysHowAConnectionSignsIn(t *testing.T) {

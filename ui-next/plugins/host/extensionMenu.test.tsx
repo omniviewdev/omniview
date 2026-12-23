@@ -1,8 +1,9 @@
 import { MenuHost, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { provideResourceOpener } from '@omniviewdev/runtime/api';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeNotices, type Fixture } from '../../shell/core/notices/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { createActionRunner } from './actions/run';
@@ -19,6 +20,12 @@ vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original 
 // The composition every menu shares, over the real authority and the kit's real menu: the owner's items, a separator, then the contributors' in the authority's order; what is chosen goes back to the surface's own acts.
 
 const locator = (name: string) => ({ package: '@unit/points', version: '1.0.0', export: name });
+const contribution = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Contribution: contribution,
+}));
+
 const menu = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' }, optional: ['tag'] } as const;
 const panel = { kind: 'view', protocol: 'owner/panels@1', fields: {} } as const;
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true,
@@ -684,5 +691,303 @@ describe('a command item', () => {
     stale.live = true;
     choose(opening(authority, acts), 'Run it');
     expect(run).toHaveBeenCalledOnce(); // The refused choice did not leave the item running.
+  });
+});
+
+describe('a menu item that opens what the subject is linked to', () => {
+  const offer = (id: string, ...kinds: readonly string[]) => ({ offer: { ...menu, id, label: 'Open', requests: [], action: { kind: 'openLinked' } }, binding: { offer: id, target: 'owner/actions', when: kinds.map(linked => ({ linked })) } });
+  const opener = (id: string, ...offers: ReadonlyArray<ReturnType<typeof offer>>): ExtensionSource => ({ id, generation: `${id}-life`, ordinaryReady: false,
+    manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: offers.map(one => one.offer), bindings: offers.map(one => one.binding) }) });
+  const alpha = opener('alpha', offer('open', 'widgets'));
+  const resource = (id: string, type = 'widgets', connection = 'north', scope: readonly string[] = []) => ({ pluginID: 'alpha', route: { connection }, reference: { address: { provider: 'alpha', authority: 'a', type, scope: scope.map(value => ({ dimension: 'ns', value })), id } } });
+  type Found = ReturnType<typeof resource>;
+  type Answered = { readonly linked: 'yes' | 'no' | 'unknown'; readonly nodes: readonly Found[]; readonly truncated?: boolean };
+  const answer = (of: (kind: string) => Answered) => async (_contributor: string, _subject: unknown, { asks }: { readonly asks: ReadonlyArray<{ readonly id: string; readonly kinds: readonly string[] }> }) =>
+    ({ asks: asks.map(({ id, kinds }) => {
+      const { linked, nodes, truncated = false } = of(kinds[0]);
+      return { id, linked, nodes: nodes.map(one => ({ resource: one })), truncated };
+    }) });
+  const found = (...nodes: readonly Found[]) => answer(() => ({ linked: nodes.length ? 'yes' : 'no', nodes }));
+  const named = (...ids: readonly string[]) => found(...ids.map(id => resource(id)));
+
+  const subjectReference = resource('subject').reference;
+  const object = { plugin: 'owner', connection: 'west', reference: () => subjectReference };
+  /** The object as a list's menu names it: by its row, with no page of its own on screen. */
+  const ofRow = (tab: () => string) => ({ ...object, tab });
+  const opened = vi.fn<(resource: unknown) => 'opened'>(() => 'opened');
+  let close: () => void = () => undefined;
+  beforeEach(() => {
+    close = provideResourceOpener(opened);
+    opened.mockClear();
+    contribution.mockReset();
+  });
+  afterEach(() => {
+    close();
+  });
+
+  const rows = (menuName?: string) => within(screen.getByRole('menu', menuName === undefined ? undefined : { name: menuName })).getAllByRole('menuitem').map(row => row.getAttribute('aria-label'));
+  const openLinked = async (user: ReturnType<typeof userEvent.setup>, row = screen.getByRole('menuitem', { name: 'Open linked' })) => {
+    act(() => {
+      row.focus();
+    });
+    await user.keyboard('{ArrowRight}');
+  };
+
+  const listed = async (answered: (...args: Parameters<ReturnType<typeof answer>>) => Promise<unknown>, expected: readonly string[], sources: readonly ExtensionSource[] = [alpha], linked: MenuActs['linked'] = object, opens?: MenuActs['opens']) => {
+    contribution.mockImplementation(answered);
+    const menuOf = await trigger(sources, surface({ linked, opens }).acts);
+    await menuOf.show();
+    await openLinked(menuOf.user);
+    await waitFor(() => {
+      expect(rows('Open linked')).toEqual(expected);
+    });
+    return menuOf;
+  };
+
+  it('holds one row for a contributor from the start, reads when its submenu opens, and never changes the menu it is in', async () => {
+    let deliver: (value: unknown) => void = () => undefined;
+    contribution.mockImplementation(async () => new Promise((resolve) => {
+      deliver = resolve;
+    }));
+    const { show, user } = await trigger([opener('alpha', offer('open', 'widgets'), offer('again', 'widgets'))], surface({ linked: object }).acts);
+    await show();
+    const before = rows();
+    expect(before).toEqual(['Copy name', 'Describe', 'Open linked']);
+    expect(screen.getByRole('menuitem', { name: 'Open linked' }).getAttribute('aria-description')).toContain('alpha');
+    expect(contribution).not.toHaveBeenCalled();
+
+    await openLinked(user);
+    expect(rows('Open linked')).toEqual(['Reading…']);
+    await waitFor(() => {
+      expect(contribution).toHaveBeenCalledOnce();
+    });
+    expect(contribution).toHaveBeenCalledWith('alpha', { pluginID: 'owner', route: { connection: 'west' }, reference: subjectReference }, { asks: [{ id: expect.any(String), kinds: ['widgets'] }] });
+    await act(async () => {
+      deliver(await named('w1', 'w2\u202e')('alpha', {}, { asks: [{ id: '0', kinds: ['widgets'] }] }));
+    });
+
+    await waitFor(() => {
+      expect(rows('Open linked')).toEqual(['Open w1', 'Open w2']);
+    });
+    expect(within(screen.getByRole('menu', { name: 'Actions' })).getAllByRole('menuitem').map(row => row.getAttribute('aria-label'))).toEqual(before);
+    await user.click(screen.getByRole('menuitem', { name: 'Open w2' }));
+    expect(opened.mock.calls.map(([one]) => one)).toEqual([{ plugin: 'alpha', connection: 'north', reference: resource('w2\u202e').reference }]);
+  });
+
+  it('lists five of a contributor, then how many more, which opens the object where the menu is not on its page', async () => {
+    const { user } = await listed(named('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7'), ['Open w1', 'Open w2', 'Open w3', 'Open w4', 'Open w5', '+2 more'], [alpha], ofRow(() => 'A'));
+    await user.click(screen.getByRole('menuitem', { name: '+2 more' }));
+    expect(opened.mock.calls.map(([one]) => one)).toEqual([{ plugin: 'owner', connection: 'west', reference: subjectReference }]);
+  });
+
+  it('says that there is more of a read that was cut, which it cannot count', async () => {
+    await listed(answer(() => ({ linked: 'yes', nodes: [resource('w1')], truncated: true })), ['Open w1', 'More…']);
+  });
+
+  it('tells apart two of one name, and shortens a long one in the middle with the whole of it in its tip', async () => {
+    const long = 'arn:aws:elasticloadbalancing:eu-west-1:123456789012:targetgroup/payments/0123456789abcdef';
+    await listed(found(resource('web', 'widgets', 'north', ['one']), resource('web', 'gadgets', 'south'), resource(long)), ['Open web', 'Open web', 'Open arn:aws:e…oup/payments/0123456789abcdef']);
+    const [first, second, third] = within(screen.getByRole('menu', { name: 'Open linked' })).getAllByRole('menuitem');
+    expect([first?.getAttribute('aria-description'), second?.getAttribute('aria-description')]).toEqual(['widgets · one · north', 'gadgets · south']);
+    expect(third?.getAttribute('data-ov-tip')).toBe(long);
+    // A name of its own says no more than itself.
+    expect(third?.getAttribute('aria-description')).toBe(long);
+  });
+
+  it('draws what the host has no page for as that, and not to be chosen', async () => {
+    await listed(named('w1', 'w2'), ['Open w1', 'Open w2'], [alpha], object, ({ reference }) => reference.address.id === 'w1');
+    expect(screen.getByRole('menuitem', { name: 'Open w1' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('menuitem', { name: 'Open w2' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Open w2' })).toHaveAttribute('data-ov-tip', 'No page shows it.');
+  });
+
+  it('says that nothing is linked unless every type that the item names is', async () => {
+    const both = opener('alpha', offer('open', 'widgets', 'gadgets'));
+    await listed(answer(kind => (kind === 'widgets' ? { linked: 'yes', nodes: [resource('w1')] } : { linked: 'no', nodes: [] })), ['Nothing linked'], [both]);
+  });
+
+  it('says that it could not be read of a read that failed, and that it is not read yet where the links are not known', async () => {
+    await listed(async () => Promise.reject(new Error('lost')), ['Could not be read']);
+    cleanup();
+    await listed(answer(() => ({ linked: 'unknown', nodes: [] })), ['Not read yet']);
+  });
+
+  it('is not offered for a menu whose object cannot be named, and reads nothing', async () => {
+    const { show } = await trigger([alpha], surface({ linked: { ...object, reference: () => undefined } }).acts);
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe']);
+    expect(contribution).not.toHaveBeenCalled();
+  });
+
+  it('reads once for an opening, however often its submenu is opened', async () => {
+    const { user } = await listed(named('w1'), ['Open w1']);
+    await user.keyboard('{ArrowLeft}');
+    await openLinked(user);
+    expect(rows('Open linked')).toEqual(['Open w1']);
+    expect(contribution).toHaveBeenCalledOnce();
+  });
+
+  it('ends the demand once it has opened what was chosen, and publishes nothing for an opening that is over', async () => {
+    contribution.mockImplementation(named('w1'));
+    const { authority, show, user } = await trigger([alpha], surface({ linked: object }).acts);
+    const end = vi.spyOn(authority, 'endDemand');
+    await show();
+    await openLinked(user);
+    await user.click(await screen.findByRole('menuitem', { name: 'Open w1' }));
+    expect(opened).toHaveBeenCalledOnce();
+    expect(end).toHaveBeenCalledOnce();
+
+    let deliver: (value: unknown) => void = () => undefined;
+    contribution.mockReset().mockImplementation(async () => new Promise((resolve) => {
+      deliver = resolve;
+    }));
+    const visit = {};
+    const made = contributedMenu(authority, own, { ...opening, visit }, surface({ linked: object }).acts)!;
+    const update = vi.fn<Parameters<Contributed['subscribe']>[0]>();
+    const closed = made.subscribe(update);
+    const row = made.items[0] as Extract<MenuItem, { readonly kind: 'submenu' }>;
+    act(() => {
+      row.onOpen?.();
+    });
+    await waitFor(() => {
+      expect(contribution).toHaveBeenCalledOnce();
+    });
+    // What the page itself reads of its object's links is for what it draws, and these read their own.
+    expect(authority.linkedWants(visit)).toEqual([]);
+    // The opening ends while the read is out, before the menu has put down what it follows.
+    act(() => {
+      made.retire();
+    });
+    await act(async () => {
+      deliver({ asks: [] });
+    });
+    expect(update.mock.calls).toEqual([[null]]);
+    closed();
+  });
+
+  it('opens a long name from what tells it: the end of a load balancer\'s, which holds its name', async () => {
+    const arn = 'arn:aws:elasticloadbalancing:eu-west-1:123456789012:loadbalancer/app/payments/50dc6c495c0c9188';
+    await listed(named(arn), ['Open arn:aws:e…app/payments/50dc6c495c0c9188']);
+  });
+
+  /** The page of a tab as the shell keeps it, with its Relationships section. */
+  const pages: HTMLElement[] = [];
+  const page = (tab: string) => {
+    const element = document.createElement('div');
+    element.setAttribute('data-page-slot', '');
+    element.setAttribute('data-tab-id', tab);
+    element.innerHTML = '<div data-detail-part="header"></div><section data-detail-section="host/relationships">Relationships</section>';
+    pages.push(element);
+    return element;
+  };
+
+  afterEach(() => {
+    act(() => {
+      fireEvent.pointerDown(document.body);
+    });
+    pages.splice(0).forEach(element => {
+      element.remove();
+    });
+  });
+  const sectionOf = (element: HTMLElement) => element.querySelector('section');
+  const many = named('w1', 'w2', 'w3', 'w4', 'w5', 'w6');
+
+  it('shows the section of the tab that has the object after a row opened it, when the page stops being held back and until the next press', async () => {
+    let active = 'A';
+    opened.mockImplementation(() => {
+      active = 'B';
+      return 'opened';
+    });
+    const elsewhere = page('A');
+    const there = page('B');
+    there.setAttribute('data-holding', '');
+    document.body.append(elsewhere, there);
+    const { user } = await listed(many, ['Open w1', 'Open w2', 'Open w3', 'Open w4', 'Open w5', '+1 more'], [alpha], ofRow(() => active));
+
+    await user.click(screen.getByRole('menuitem', { name: '+1 more' }));
+    expect(document.activeElement).not.toBe(sectionOf(there));
+    act(() => {
+      there.removeAttribute('data-holding');
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(sectionOf(there));
+    });
+
+    // The person does something else: a section drawn again is left alone.
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    const again = document.createElement('section');
+    again.setAttribute('data-detail-section', 'host/relationships');
+    act(() => {
+      sectionOf(there)?.replaceWith(again);
+    });
+    await act(async () => undefined);
+    expect(document.activeElement).not.toBe(again);
+  });
+
+  it('draws the rest of a row\'s links as that, where no page shows the object', async () => {
+    await listed(many, ['Open w1', 'Open w2', 'Open w3', 'Open w4', 'Open w5', '+1 more'], [alpha], ofRow(() => 'A'), ({ plugin }) => plugin !== 'owner');
+    const more = screen.getByRole('menuitem', { name: '+1 more' });
+    expect(more).toHaveAttribute('aria-disabled', 'true');
+    expect(more).toHaveAttribute('data-ov-tip', 'No page shows it.');
+  });
+
+  it('asks again whether it is offered when an entry is chosen', async () => {
+    const state = surface({ linked: object });
+    contribution.mockImplementation(named('w1'));
+    const { show, user } = await trigger([alpha], state.acts);
+    await show();
+    await openLinked(user);
+    const entry = await screen.findByRole('menuitem', { name: 'Open w1' });
+
+    // The scope ends and nothing has said so yet.
+    state.live = false;
+    await user.click(entry);
+
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('publishes its own items alone when a command redraws it: the owner\'s are the surface\'s to draw', async () => {
+    const run = opener('alpha', offer('open', 'widgets'));
+    contribution.mockImplementation(named('w1'));
+    const { authority } = await trigger([run], surface({ linked: object }).acts);
+    const made = contributedMenu(authority, own, opening, surface({ linked: object }).acts);
+    const update = vi.fn<Parameters<NonNullable<typeof made>['subscribe']>[0]>();
+    made?.subscribe(update);
+    const submenu = made?.items[0];
+    act(() => {
+      if (submenu?.kind === 'submenu') {
+        submenu.onOpen?.();
+      }
+    });
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    expect(update.mock.calls.flatMap(([items]) => items ?? []).map(one => ('label' in one ? one.label : ''))).not.toContain('Copy name');
+  });
+
+  it('publishes its own items alone when a command of another showing redraws it', async () => {
+    const source = contributor('beta', [{ id: 'task', label: 'Run it', command: true }]);
+    const acts = (authority: ExtensionAuthority): MenuActs => ({ ...surface().acts, command: { commands: commandsOf(authority), run: vi.fn() } });
+    let surfaceActs!: MenuActs;
+    const { authority } = await trigger([source], made => {
+      surfaceActs = acts(made);
+      return surfaceActs;
+    });
+    const update = vi.fn<Parameters<Contributed['subscribe']>[0]>();
+    contributedMenu(authority, own, { ...opening, visit: {} }, surfaceActs)!.subscribe(update);
+    const other = contributedMenu(authority, own, { ...opening, visit: {} }, surfaceActs)!;
+
+    act(() => {
+      (other.items[0] as Extract<MenuItem, { readonly kind: 'action' }>).onSelect();
+    });
+
+    expect(update.mock.calls.flatMap(([items]) => items ?? []).map(one => ('label' in one ? one.label : ''))).toEqual(['Run it']);
+  });
+
+  it('is not offered where the surface has no object to read links of', async () => {
+    const { show } = await trigger([alpha], surface().acts);
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe']);
   });
 });
