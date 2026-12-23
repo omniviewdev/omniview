@@ -839,6 +839,33 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
     expect(admission.ok && admission.contribution).toEqual(before);
   });
 
+  // The object of a custom page is a minor addition too: what names the object of a detail page, for a page the plugin draws.
+  const object = (patch: Loose = {}): Loose => ({ kind: 'Order', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'orders', label: 'Orders' }, ...patch });
+  const withObject = (definition: unknown, patch: Loose = {}): Loose => contribution({ pages: { widgets: page(), orders: customPage({ scope: 'connection' }), order: customPage({ scope: 'connection', definition, ...patch }) } });
+
+  it('admits a custom page of one object whose list is a custom page or a list page, and keeps the object in the host\'s copy', () => {
+    expect(problemsOf(withObject(object()))).toEqual([]);
+    expect(problemsOf(withObject(object({ list: { page: 'widgets', label: 'Widgets' } })))).toEqual([]);
+    const admission = admit(exportsOf(withObject(object())));
+    expect(admission.ok && admission.contribution.pages.order).toMatchObject({ definition: object() });
+  });
+
+  it.each([
+    ['an object without the parameter that names it', withObject(object({ identity: {} })), 'pages.order.definition.identity needs a name'],
+    ['an object without a kind', withObject(object({ kind: '' })), 'pages.order.definition.kind is not a non-empty string'],
+    ['an object of a page read in no connection', withObject(object(), { scope: 'plugin' }), 'pages.order.definition names the object of a page of scope "connection"'],
+    ['a list that is no page', withObject(object({ list: { page: 'nothing', label: 'x' } })), 'pages.order.definition.list.page "nothing" is not a list page of this contribution'],
+    ['a list that is the page of an object itself', withObject(object({ list: { page: 'order', label: 'x' } })), 'pages.order.definition.list.page "order" is not a list page of this contribution'],
+  ])('refuses %s', (_name, value, expected) => {
+    expect(problemsOf(value).some((problem) => problem.startsWith(expected))).toBe(true);
+  });
+
+  it('refuses a home and a sidebar entry that open a custom page of one object: the window has no object for them', () => {
+    const value = { ...withObject(object()), home: 'order', sidebar: { label: 'Acme', title: 'Acme', nodes: [{ id: 'order', label: 'Order', icon: 'box' }] } };
+    expect(problemsOf(value)).toEqual(expect.arrayContaining([
+      'the sidebar entry "order" opens a custom page of one object, which needs an object', 'home "order" is a custom page of one object, which needs an object: the window could not open it']));
+  });
+
   it.each([
     ['a custom page of a scope this version does not have', customPage({ scope: 'window' }), 'pages.landing.scope is "window", and a custom page is read in the "plugin" or in a "connection"'],
     ['a custom page without a title', customPage({ title: ' ' }), 'pages.landing.title is not a non-empty string'],

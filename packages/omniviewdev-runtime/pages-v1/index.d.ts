@@ -315,6 +315,11 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // (1) Nothing that exists is removed, renamed or given another meaning: the six kinds of section that were there are what they were. (2) Every bundle written before them is admitted and drawn as before: admission reads no section
 // (`DetailPage.sections.test.tsx` keeps the sections it had). (3) Rule (3) turns round, as for `stats` and `bar`: the kinds are in no artifact, so a host that predates them leaves out a section of a kind it does not know (`hasContent`:
 // nothing to show, not a crash), never a wrong figure. The host that ships them draws a `chart` or a `donut` section in the kit's section card, as it draws the others, in either column, and leaves out one with no series or no parts.
+//
+// The object of a custom page is minor, on the terms of the subject of a page (LH8): `CustomPageV1` gains ONE NEW optional member, `definition`, the `kind`, `tile`, `identity` and `list` of a detail page's definition, for a page of scope `connection` that the plugin draws itself and that is the page of ONE object. (1) Nothing that exists is removed, renamed or given another meaning: a page that declares none is described by its `title` and `icon` as it was.
+// (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `subject`: admission never refused a member it does not know, so a host that predates it admits the page and calls each of its tabs by `title`, which is why `title` and `icon` stay required. A host that has it gives the page what a detail page has from its route: the tab `{name} · {Kind}` with the
+// shortest qualifier and the type's glyph, the path with a link to the list, and the list's entry current in the sidebar; a connection chosen on the tab opens the list there, because the object is the old connection's. The Body, its layout, `setParams` and the page's key are as they were: a change of the parameters that `identity` does not name changes nothing the host says. `list.page` may name a custom page of scope `connection` that names no object. The page
+// claims no resource type (`resourceType` stays a detail page's), and has no typed sections, contributed tabs or Relationships.
 // A chart's points are the runtime's prepared metric points as they are (`PreparedMetricPoint`, `{ timeMs, value }`, a `null` a gap), so a page passes a range result's `points` without a copy.
 //
 // The rows of a key-value, list and table section are cells (V4 PR 4) and the one contract break of this version that is NOT given a `contributionV2`: the owner decided (Roadmap 2026, V4-11) that until the contract is snapshotted a break that moves every caller in one effort is allowed, with an entry in
@@ -901,6 +906,11 @@ export type CustomPageV1 = {
   readonly layout?: 'document' | 'pane' | 'frame' | undefined;
   /** For a page of scope `plugin` (LH8, the paragraph at the head of this file): the name of the route parameter that holds the key of the one connection of THIS plugin the page is about. The host says that connection by its name in the page's tabs, so two tabs of the page differ, and follows a rename by itself. Ignored on a page of scope `connection`. */
   readonly subject?: string | undefined;
+  /**
+   * For a page of scope `connection` that is the page of ONE object: the words a detail page's definition names its object with. The host then gives the tab what it gives a detail page's, from the route and this alone, before the Body has run:
+   * the title `{name} · {Kind}` with the shortest qualifier, the type's visual, the path with a link to the list, and the list's entry current in the sidebar. `list.page` may be a custom page of scope `connection`. Absent, or a host that predates it: the page is called by its `title`.
+   */
+  readonly definition?: Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined;
   readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
   readonly usePrefetch?: ((context: ContextV1) => void) | undefined;

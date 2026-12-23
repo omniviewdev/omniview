@@ -76,6 +76,16 @@ const detail = {
   }),
 } satisfies PagesV1.DetailPageV1;
 
+// A custom page of one object is named by the members of a detail page's definition that name one.
+const sheet = {
+  kind: 'custom',
+  scope: 'connection',
+  title: 'Item',
+  icon: 'box',
+  definition: { kind: 'Item', tile: { icon: 'box', type: typeVisualKey('items', 'items::v1::Item') }, identity: { name: 'name' }, list: { page: 'items', label: 'Items' } },
+  Body: ({ context }) => context.route.params.name ?? null,
+} satisfies PagesV1.CustomPageV1;
+
 // A custom page that draws its own table follows the person's choices of its columns where the host keeps them, and draws what it declares where the context has no store.
 const board = {
   kind: 'custom',
@@ -102,6 +112,6 @@ const board = {
 export const contributionV1 = {
   plugin: { name: 'Items', accent: 'blue' },
   sidebar: { label: 'Workspace navigation', title: 'Workspace', nodes: [node] },
-  pages: { items: list, item: detail, board },
+  pages: { items: list, item: detail, sheet, board },
   home: 'items',
 } satisfies PagesV1.ContributionV1;
