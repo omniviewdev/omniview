@@ -6,7 +6,7 @@ import { FIRST_READ_MS, SAVE_DELAY_MS } from '../../../page/columnLayout';
 import { hostWindow } from '../../../page/columnLayout/testing';
 import { ColumnLayoutsContext } from '../../../page/columnLayout/useColumnLayout';
 import type { OpenSubject } from '../subject';
-import { createProblems } from './model';
+import { createProblems } from './testing';
 import { ProblemsBody } from './ProblemsBody';
 import type { Condition } from './types';
 
@@ -73,7 +73,7 @@ function mount(rows: readonly Condition[], { document, answered = true, provided
   const { backend, layouts } = hostWindow(document, { answered });
   const problems = createProblems();
   if (rows.length > 0) {
-    problems.set('p', rows);
+    problems.say('p', rows);
   }
 
   const commits: string[] = [];
@@ -183,7 +183,7 @@ describe('the columns the host holds for the Problems tool', () => {
     commits.length = 0;
 
     act(() => {
-      problems.set('p', rows.map((row, index) => (index === 1 ? { ...row, label: 'Another label' } : row)));
+      problems.say('p', rows.map((row, index) => (index === 1 ? { ...row, label: 'Another label' } : row)));
     });
 
     expect(commits).toEqual(['update']);

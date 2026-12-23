@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
@@ -744,13 +743,11 @@ func (pm *pluginManager) installArchiveCandidate(
 	if err = checkCodeConsent(verification.requireDataOnly, metadata); err != nil {
 		return false, err
 	}
-	if version != "" {
-		// Registry verification already authenticated the downloaded archive.
-		// Change only the private extracted metadata, never the signed archive.
-		if err = persistArchiveVersion(filepath.Join(pm.pluginsRoot.ResolvePath(candidate), pluginMetaFile), version); err != nil {
-			return false, apperror.Internal(err, "Failed to persist registry plugin version")
-		}
-		metadata.Version = version
+	// The signature covers the archive, not the version the registry lists it
+	// under: without this an old signed release could be served as a new one.
+	if version != "" && metadata.Version != version {
+		return false, packageVerificationError(nil,
+			fmt.Sprintf("The registry offered version %q, but the signed archive contains version %q.", version, metadata.Version))
 	}
 	pm.emitter.Emit(EventInstallStarted, metadata)
 	families, err := pm.preflightArchive(*metadata, candidate, &themeEntries)
@@ -876,45 +873,4 @@ func (pm *pluginManager) installArchiveCandidate(
 		return true, pm.archivePublicationFailure(recovery, err)
 	}
 	return true, nil
-}
-
-// Preserve comments, layout and key order while making the registry version durable
-// before the candidate can replace the canonical installation.
-func persistArchiveVersion(path, version string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var document yaml.Node
-	if err = yaml.Unmarshal(data, &document); err != nil {
-		return err
-	}
-	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
-		return errors.New("plugin metadata must be a mapping")
-	}
-	mapping := document.Content[0]
-	found := false
-	for i := 0; i < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == "version" {
-			mapping.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: version}
-			found = true
-			break
-		}
-	}
-	if !found {
-		mapping.Content = append(mapping.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "version"},
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: version})
-	}
-	data, err = yaml.Marshal(&document)
-	if err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return err
-	}
-	_, writeErr := file.Write(data)
-	syncErr := file.Sync()
-	return errors.Join(writeErr, syncErr, file.Close())
 }

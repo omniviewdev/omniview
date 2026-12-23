@@ -3,10 +3,14 @@ package plugin
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -269,7 +273,7 @@ func TestHostChannelUserInstallRequiresConfirmedRelease(t *testing.T) {
 	const host = "feature-ui-next"
 	const release = "1.0.1-feature-ui-next.4.1"
 	const id = "sample"
-	data, checksum, signature, key := signedArtifact(t, extensionPackage(t, id, ""))
+	data, checksum, signature, key := signedArtifact(t, extensionRelease(t, id, release, ""))
 	var requests, downloads atomic.Int32
 	var published atomic.Bool
 	var trusted atomic.Bool
@@ -358,7 +362,7 @@ func TestHostChannelUserInstallRequiresConfirmedRelease(t *testing.T) {
 func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	const version = "1.0.1-feature-abc.1.1"
 	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 1.0.0\ncapabilities: [ui]\n"},
+		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: " + version + "\ncapabilities: [ui]\n"},
 		{name: "assets/", mode: 0755, dir: true},
 		{name: "assets/entry.js", mode: 0644, body: "feature bundle"},
 	})
@@ -472,26 +476,31 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 	const feature = "1.0.1-feature-abc.1.1"
 	const stable = "1.0.0"
-	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 1.0.0\ncapabilities: [ui]\n"},
-		{name: "assets/", mode: 0755, dir: true},
-		{name: "assets/entry.js", mode: 0644, body: "bundle"},
-	})
-	data, checksum, signature, key := signedArtifact(t, archive)
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	releases := map[string]integrityRelease{}
+	for _, version := range []string{feature, stable} {
+		data, checksum, signature := signTestArchive(t, writeTestTarball(t, []tarEntry{
+			{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: " + version + "\ncapabilities: [ui]\n"},
+			{name: "assets/", mode: 0755, dir: true},
+			{name: "assets/entry.js", mode: 0644, body: "bundle"},
+		}), privateKey)
+		releases[version] = integrityRelease{data, checksum, signature}
+	}
 	syncWaiting, releaseSync := make(chan struct{}), make(chan struct{})
 	installWaiting, releaseInstall := make(chan struct{}), make(chan struct{})
 	var downloads atomic.Int32
 	var server *httptest.Server
 	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.URL.Path == "/artifact":
+		case strings.HasPrefix(r.URL.Path, "/artifact/"):
 			if downloads.Add(1) == 1 {
 				close(installWaiting)
 				<-releaseInstall
 			}
-			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(data))
+			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(releases[path.Base(r.URL.Path)].data))
 		case strings.Contains(r.URL.Path, "/download/"):
-			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
+			http.Redirect(w, r, server.URL+"/artifact/"+path.Base(path.Dir(r.URL.Path)), http.StatusFound)
 		case strings.HasSuffix(r.URL.Path, "/channels"):
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
 		case strings.HasSuffix(r.URL.Path, "/latest-version"):
@@ -502,20 +511,13 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 				"data": map[string]any{
 					"version": feature, "channel": "feature-abc",
 					"artifacts": map[string]any{
-						regclient.CurrentPlatform(): map[string]string{"checksum": checksum},
+						regclient.CurrentPlatform(): map[string]string{"checksum": releases[feature].checksum},
 					},
 				},
 			})
 		default:
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"success": true,
-				"data": map[string]any{
-					"version": stable,
-					"artifacts": map[string]any{
-						regclient.CurrentPlatform(): map[string]string{"checksum": checksum, "signature": signature},
-					},
-				},
-			})
+			version := path.Base(r.URL.Path)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": releases[version].metadata(version)})
 		}
 	}))
 	defer server.Close()
@@ -535,10 +537,10 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
 	setUpdateMode(pm, "automatic")
-	pm.registryClient.Configure(server.URL, key)
+	pm.registryClient.Configure(server.URL, hex.EncodeToString(publicKey))
 	installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 	require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))
-	_, err := pm.LoadPlugin("flux", nil)
+	_, err = pm.LoadPlugin("flux", nil)
 	require.NoError(t, err)
 
 	syncDone := make(chan struct{})

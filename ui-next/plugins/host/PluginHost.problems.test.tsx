@@ -9,6 +9,10 @@ import type { ConnectionsApi } from './connections';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
+import { fakeProblemsService } from './problems/testing';
+// The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
+import './problems/ProblemsTool';
+import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { NO_ROUTE } from './route';
 
 // Choosing a row of the Problems tool through the real window (PT1; CodeRabbit on #706, `panelTools.ts` `subjectOpener`): the host, the shell, the panel, the connection store and its actions, the toast layer and the notices
@@ -51,6 +55,13 @@ const orphan: ActivityRecordLike = {
   visibility: { read: false },
 };
 
+/** The row the host's registry makes of an alert: about its connection where it names one, else about its plugin. */
+const rowOf = ({ id, source, presentation }: ActivityRecordLike): Row => ({
+  id, source: 'alerts', key: `alert:${id}`, severity: 'warning', label: presentation.title, title: presentation.title, state: 'open',
+  targetName: source.connectionID === undefined ? '' : 'north', firstSeen: '', lastSeen: '', count: 1,
+  subject: source.connectionID === undefined ? { kind: 'plugin', plugin: source.pluginID } : { kind: 'connection', plugin: source.pluginID, connection: source.connectionID },
+});
+
 /** The host's connection API: one connection of Acme, `north`, which the host says is connected. */
 const api: ConnectionsApi = {
   ...unusedVerbs,
@@ -73,13 +84,15 @@ function mount() {
     },
   };
   const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
-  render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={createPanelStore()} connections={api} activity={control.feed} />);
+  const service = fakeProblemsService();
+  render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={createPanelStore()} connections={api} activity={control.feed} problemsService={service.api} />);
   return {
     user: userEvent.setup(),
     /** The activity service says what the plugin reports. */
     report: (...records: readonly ActivityRecordLike[]) => {
       act(() => {
         control.push(records);
+        service.holds(records.map(rowOf));
       });
     },
     /** The activity service cannot be observed: the provider holds no record, and says why. */

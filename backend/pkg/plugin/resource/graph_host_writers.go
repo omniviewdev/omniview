@@ -267,10 +267,28 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 			continue
 		}
 		total, recorded := g.recordedConnections(pluginID, limit, recording, prepare)
+		g.bindConnections(pluginID, recorded)
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: total, Connections: recorded, Removed: false})
 	}
 	g.followConfiguredKeys(topic, recording)
 	return listed
+}
+
+// bindConnections puts on each connection of a plugin what the host knows of the credentials bound to its slots. While the
+// facts are not known a connection is listed as it last was, so that a store that cannot be read for a moment writes no
+// connection, and uses up none of the updates that the next binding needs. Nothing is put on them before the first read that
+// was answered.
+func (g *GraphIngest) bindConnections(pluginID string, connections []hostgraph.Connection) {
+	read := g.lastKnownFacts(g.ctx)
+	if read == nil {
+		return
+	}
+	for i := range connections {
+		id := connections[i].ID
+		connections[i].Bindings = read.bindings[boundConnection{plugin: pluginID, connection: id}]
+		connections[i].BindingsKnown = true
+		connections[i].DamagedBinding = read.damaged != nil && read.damaged(pluginID, id)
+	}
 }
 
 // connectionPlugins returns the plugins whose connections the host knows, and the plugins that are gone for good, that the topic names: all of them when it is empty. The

@@ -105,7 +105,7 @@ func TestListPluginUpdatesOnFeatureHostFallsBackToStable(t *testing.T) {
 
 func TestListPluginUpdatesReportsSyncResults(t *testing.T) {
 	const next = "1.0.1-feature-abc.1.1"
-	data, checksum, signature, key := signedArtifact(t, extensionPackage(t, "good", ""))
+	data, checksum, signature, key := signedArtifact(t, extensionRelease(t, "good", next, ""))
 	var offline atomic.Bool
 	var server *httptest.Server
 	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {

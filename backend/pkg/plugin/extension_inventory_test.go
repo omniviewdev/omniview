@@ -42,11 +42,18 @@ func extensionViewsFor(id string) string { return extensionTestViews + "\n/* " +
 // stands for the plugin's standard one.
 func extensionPackage(t *testing.T, id, manifest string, additional ...tarEntry) string {
 	t.Helper()
+	return extensionRelease(t, id, "0.3.0", manifest, additional...)
+}
+
+// extensionRelease is extensionPackage at a version: the host refuses a registry archive that names another version than
+// the release.
+func extensionRelease(t *testing.T, id, version, manifest string, additional ...tarEntry) string {
+	t.Helper()
 	if manifest == "" {
 		manifest = extensionManifestFor(id)
 	}
 	entries := []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: strings.Replace(uiOnlyYaml, "id: flux", "id: "+id, 1)},
+		{name: "plugin.yaml", mode: 0644, body: "id: " + id + "\nversion: " + version + "\ncapabilities:\n  - ui\n"},
 		{name: "assets/extensions.v2.json", mode: 0644, body: manifest},
 		{name: "assets/extensions.js", mode: 0644, body: extensionTestFeatures},
 		{name: "assets/views.js", mode: 0644, body: extensionViewsFor(id)},
@@ -145,7 +152,7 @@ func TestExtensionSourceFromRegistryAndArchiveInstalls(t *testing.T) {
 	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
 	pm := newTestManager(t)
 	// The registry: the download's signature and checksum are verified, and so is the extracted archive.
-	installSignedExtension(t, pm, "from-registry", extensionPackage(t, "from-registry", ""))
+	installSignedExtension(t, pm, "from-registry", extensionRelease(t, "from-registry", "1.0.0", ""))
 	// A local archive carries no signature and no digest.
 	archive := extensionPackage(t, "from-archive", "")
 	_, err := pm.InstallPluginFromPath(archive)
