@@ -173,9 +173,10 @@ function useSchemaRows(spec: ListSpec, context: ContextV1): ListPageViewV1<HostR
   // Only the dimension the lane shows narrows the list: a choice the page does not say must not take rows away.
   const narrowed = context.scope?.find((one): one is Narrowed => one.match === 'oneOf' && one.dimension === dimension?.dimension);
   const { data, state, refresh } = useBinding({ source: 'resources', plugin, connection, type, ...(narrowed === undefined ? {} : { scope: [narrowed] }) }, projection);
-  // The rows last read of this narrowing: drawn while a view of the same records opens again, as when the fields of its columns are known.
+  // The rows last read of this narrowing: drawn while a view of the same records opens again, as when the fields of its columns are known. Rows of a list that is still read are not kept: the host may take them back.
   const [last, setLast] = useState<{ readonly narrowed: Narrowed | undefined; readonly rows: readonly HostRecord[] }>();
-  if (data.length > 0 && (last?.rows !== data || last.narrowed !== narrowed)) {
+  const some = state.phase === 'loading' && state.coverage === 'partial';
+  if (data.length > 0 && !some && (last?.rows !== data || last.narrowed !== narrowed)) {
     setLast({ narrowed, rows: data });
   }
 

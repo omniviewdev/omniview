@@ -252,16 +252,16 @@ describe('what the host is asked', () => {
     expect(Object.keys(asked).sort()).toEqual(['binding', 'projection']);
   });
 
-  it('asks for the early first page in the binding, gives the rows of the page as the data while the snapshot is read, as some of the rows, and the snapshot\'s in their place', async () => {
-    const early: DataState = { phase: 'loading', freshness: 'stale', coverage: 'partial', truncated: 'limit', asOf: '2026-12-20T09:00:00Z', source: live.source };
-    const view = renderHook(() => useBinding({ ...binding, first: 'page' }), { wrapper });
+  it('gives the rows of a source that is still read as some of the rows, and all of them when its snapshot ends', async () => {
+    const some: DataState = { phase: 'loading', freshness: 'stale', coverage: 'partial', source: live.source };
+    const view = renderHook(() => useBinding(binding), { wrapper });
     await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
-    expect(JSON.parse((mocks.open.mock.calls[0] as [{ binding: string }])[0].binding)).toMatchObject({ source: 'resources', first: 'page' });
-    await tell({ viewGeneration: 'page', sequence: '1', kind: 'page', records: [row('a'), row('b')], status: { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } }, state: early });
+    await tell({ viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [row('a'), row('b')], status: { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } }, state: some });
     expect(view.result.current.data.map((record) => record.key)).toEqual(['a', 'b']);
-    expect(view.result.current.state).toEqual(early);
-    await snapshot('one', [row('a'), row('c')]);
-    expect(view.result.current.data.map((record) => record.key)).toEqual(['a', 'c']);
+    expect(view.result.current.state).toEqual(some);
+    await tell({ viewGeneration: 'one', sequence: '2', kind: 'snapshot', records: [row('c')] });
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'snapshotEnd', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '3' } }, state: live });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a', 'b', 'c']);
     expect(view.result.current.state).toEqual(live);
   });
 
@@ -446,13 +446,14 @@ describe('the publication of the rows', () => {
     expect(view.result.current[0].publication).not.toBe(publication);
   });
 
-  it('is absent before a snapshot, for an early first page, while a snapshot is awaited again, and once access lapsed', async () => {
-    const view = renderHook(() => useBinding({ ...binding, first: 'page' }), { wrapper });
+  it('is absent before a snapshot, for rows of one that is still read, while a snapshot is awaited again, and once access lapsed', async () => {
+    const view = renderHook(() => useBinding(binding), { wrapper });
     expect(view.result.current.publication).toBeUndefined();
     await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
-    await tell({ viewGeneration: 'page', sequence: '1', kind: 'page', records: [row('a')], status: { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } }, state: { phase: 'loading', freshness: 'stale', coverage: 'partial', source: live.source } });
+    await tell({ viewGeneration: 'zero', sequence: '1', kind: 'snapshot', records: [row('a')], status: { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } }, state: { phase: 'loading', freshness: 'stale', coverage: 'partial', source: live.source } });
     expect(view.result.current.data).toHaveLength(1);
     expect(view.result.current.publication).toBeUndefined();
+    await tell({ viewGeneration: 'zero', sequence: '2', kind: 'reset', reset: { reason: 'sourceReset', message: '' } });
     await snapshot('one', [row('a')]);
     expect(view.result.current.publication).toEqual(expect.any(String));
     await tell({ viewGeneration: 'one', sequence: '9', kind: 'changes' });

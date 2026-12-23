@@ -502,7 +502,7 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 		ctrl.SetViewWindows(realm)
 		direct := context.WithValue(t.Context(), application.WindowKey, page)
 		ctx := invocation.WithPage(direct, page.ClientID())
-		binding, err := json.Marshal(viewdata.ResourcesBinding{Plugin: "p1", Connection: target.Target.Route.Connection, Type: target.Target.Type, Scope: target.Target.Scope, Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone})
+		binding, err := json.Marshal(viewdata.ResourcesBinding{Plugin: "p1", Connection: target.Target.Route.Connection, Type: target.Target.Type, Scope: target.Target.Scope, Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported})
 		require.NoError(t, err)
 		request := viewdata.OpenRequest{Binding: string(binding), TargetID: target.TargetID}
 		stale := "old"

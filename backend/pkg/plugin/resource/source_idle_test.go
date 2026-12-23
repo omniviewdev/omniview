@@ -324,8 +324,8 @@ func TestAReaderThatIsRevokedWhileASessionIsIdleIsRefusedAndTheSessionStaysForTh
 	})
 }
 
-// A reader that joins a session while the session is still taking its snapshot is given the snapshot whole, when it is whole, and never a tail of it: nothing of the rows is told to it
-// before the end of the snapshot, and what is told then is every row, as a snapshot, and not as changes to rows it was not given.
+// A reader that joins a session while the session is still taking its snapshot is given the snapshot whole and never a tail of it: it is told the rows so far, and what comes after them until
+// the end, as rows of a snapshot and not as changes to rows it was not given.
 func TestAReaderThatJoinsASessionMidSnapshotIsGivenTheWholeSnapshotAndNeverATail(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, events, provider, target := sourceTestFixture(t)
@@ -338,7 +338,7 @@ func TestAReaderThatJoinsASessionMidSnapshotIsGivenTheWholeSnapshotAndNeverATail
 		joined := sourceTestOpen(t, ctrl, target)
 		synctest.Wait()
 		require.Empty(t, provider.opens, "the late reader joined the session that is taking its snapshot")
-		require.Empty(t, rowIDs(t, events, joined.ViewID), "it is given no row of a snapshot that is not whole")
+		require.Equal(t, []string{"pod-1"}, rowIDs(t, events, joined.ViewID), "it is told the rows so far, as rows of a snapshot that is still read")
 
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observationsOf(open.request.Target, "pod-2")}})
 		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))

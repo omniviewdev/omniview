@@ -46,17 +46,6 @@ const (
 	UpdatesNone Updates = "none"
 )
 
-// First says whether a collection is given an early first page while its snapshot is read.
-type First string
-
-// The values of First. They are declared together, in one block of one file.
-const (
-	// FirstNone gives no early page: the rows come with the snapshot.
-	FirstNone First = "none"
-	// FirstPage asks for the first staged rows of the snapshot, replaced by the snapshot when it ends (see [KindPage]).
-	FirstPage First = "page"
-)
-
 // Binding is one decoded binding: a value of one of the arm types [ResourcesBinding], [ObjectBinding], [GraphBinding], [ReadBinding], [SchemaBinding] and [CountsBinding]. It is
 // plain data, copied by value, and never changed after [Decode] returns it. MarshalJSON writes the canonical wire form, including reader choices. Use it directly
 // or use encoding/json/v2: encoding/json.Marshal adds HTML escaping that can take a binding over its byte cap.
@@ -87,8 +76,6 @@ type ResourcesBinding struct {
 	Representation string
 	// Updates says whether the collection follows its source. It is part of the upstream's key: a collection that follows and one that does not read different sessions.
 	Updates Updates
-	// First says whether the collection is given an early first page. A reader chooses it for itself: it is not part of the key.
-	First First
 }
 
 // ObjectBinding is one resource, named by the subject that the host names every resource by.
@@ -217,7 +204,6 @@ type resourcesWire struct {
 	Scope          resourcev2.QueryScope `json:"scope,omitempty"`
 	Representation string                `json:"representation,omitempty"`
 	Updates        Updates               `json:"updates"`
-	First          *First                `json:"first,omitempty"`
 }
 
 type objectWire struct {
@@ -264,11 +250,11 @@ type countsWire struct {
 	Scope      resourcev2.QueryScope `json:"scope,omitempty"`
 }
 
-func (b ResourcesBinding) wire(first *First) resourcesWire {
+func (b ResourcesBinding) wire() resourcesWire {
 	var w resourcesWire
 	w.Binding, w.Source = BindingVersion, SourceResources
 	w.Plugin, w.Connection, w.Type, w.Scope, w.Representation = b.Plugin, b.Connection, b.Type, b.Scope, b.Representation
-	w.Updates, w.First = b.Updates, first
+	w.Updates = b.Updates
 	return w
 }
 
@@ -352,7 +338,7 @@ func (b ResourcesBinding) checked() (Binding, []byte, error) {
 	if err := b.validate(); err != nil {
 		return nil, nil, err
 	}
-	return checkedWire(b, b.wire(&b.First))
+	return checkedWire(b, b.wire())
 }
 
 func (b ObjectBinding) checked() (Binding, []byte, error) {

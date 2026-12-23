@@ -24,7 +24,6 @@ export interface ResourcesBinding {
   readonly scope?: QueryScope;
   readonly representation?: string;
   readonly updates?: 'ifSupported' | 'none';
-  readonly first?: 'none' | 'page';
 }
 
 /**
