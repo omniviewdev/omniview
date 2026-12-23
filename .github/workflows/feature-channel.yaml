@@ -202,7 +202,7 @@ jobs:
           gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
 
   publish-npm:
-    needs: [resolve, build]
+    needs: resolve
     if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.ui_sha == '' && needs.resolve.outputs.sdk_sha == ''
     permissions:
       contents: read
