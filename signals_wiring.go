@@ -33,6 +33,7 @@ type hostSignals struct {
 	controller plugintypes.Controller
 	// service is what a window reaches of the hub.
 	service *signalsdesktop.Service
+	log     logging.Logger
 	// uninstalls erases what was saved of a plugin that is uninstalled. The plugin manager is told of it.
 	uninstalls plugin.UninstallObserver
 	// close stops the hub and its diagnostics.
@@ -42,6 +43,7 @@ type hostSignals struct {
 // connectionChanges is what the resource controller tells of its connections.
 type connectionChanges interface {
 	SetConnectionChangeHook(begin func(pluginID, connectionID string) func())
+	OnConnectionRemoved(callback func(pluginID, connectionID string))
 	OnCatalogRetired(callback func(pluginID, connectionID string)) func()
 }
 
@@ -52,6 +54,13 @@ type connectionChanges interface {
 func (s *hostSignals) retireOnConnectionChanges(resources connectionChanges, begin func(pluginID, connectionID string) func()) {
 	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, s.hub.Retire))
 	stop := resources.OnCatalogRetired(s.hub.Retire)
+	// A connection that is made again under a removed one's id is told to nobody that was allowed to hear of the removed one.
+	resources.OnConnectionRemoved(func(pluginID, connectionID string) {
+		if err := s.hub.EraseConnection(pluginID, connectionID); err != nil {
+			s.log.Errorw(context.Background(), "the saved signal connections of a removed connection were not erased from the store",
+				"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+		}
+	})
 	closeHub := s.close
 	s.close = func() {
 		stop()
@@ -75,8 +84,20 @@ func (s *hostSignals) payloads(next http.Handler) http.Handler {
 type savedUninstalls struct{ hub *hubsignals.Hub }
 
 func (s savedUninstalls) OnPluginUninstalled(_ context.Context, pluginID string) error {
-	return s.hub.EraseSaved(pluginID)
+	if err := s.hub.EraseSaved(pluginID); err != nil {
+		return savedEraseError{err}
+	}
+	return nil
 }
+
+// savedEraseError is an erasure of saved signal connections that failed, which an uninstall names as what it is (plugin.UninstallObserver).
+type savedEraseError struct{ error }
+
+func (savedEraseError) UninstallSubject() string {
+	return "the signal connections that were saved about it"
+}
+
+func (e savedEraseError) Unwrap() error { return e.error }
 
 // connectionNames says what a person knows a connection and its plugin by, as the window that asks is told them. A connection that is not listed has no name, and a
 // binding to it is refused.
@@ -131,6 +152,7 @@ func newHostSignals(
 	})
 	return hostSignals{
 		hub:        hub,
+		log:        log,
 		controller: signalsprovider.Retiring(providers, hub.Retire),
 		service:    service,
 		uninstalls: savedUninstalls{hub},

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -9,7 +10,10 @@ import (
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 )
 
-const sentenceNamesTooLong = "The names of these connections are too long to show whole in a question, so nothing was bound."
+const (
+	sentenceNamesTooLong = "The names of these connections are too long to show whole in a question, so nothing was bound."
+	sentenceNoSignals    = "This connection's plugin serves no signals, so sharing its names with another plugin would do nothing."
+)
 
 // SavedConnection is a connection of a plugin.
 type SavedConnection struct {
@@ -51,10 +55,11 @@ type bindingRequest struct {
 }
 
 type preferenceRequest struct {
-	About      connectionRequest  `json:"about"`
-	Signal     string             `json:"signal"`
-	Source     *connectionRequest `json:"source"`
-	Datasource string             `json:"datasource"`
+	About  connectionRequest `json:"about"`
+	Signal string            `json:"signal"`
+	// Source is a connection, or null to remove the choice. It is kept as it was written, so that a member that is absent is not taken for null.
+	Source     json.RawMessage `json:"source"`
+	Datasource string          `json:"datasource"`
 }
 
 func (c connectionRequest) key() access.Key {
@@ -121,6 +126,8 @@ func (s *Service) AddBinding(ctx context.Context, request string) error {
 		return nil
 	case errors.Is(err, hub.ErrQuestionTooLong):
 		return sessionError(hub.ClassTooLarge, sentenceNamesTooLong)
+	case errors.Is(err, hub.ErrNoSignals):
+		return sessionError(hub.ClassUnsupported, sentenceNoSignals)
 	}
 	return datasourceError(err)
 }
@@ -166,8 +173,15 @@ func (s *Service) SetPreference(ctx context.Context, request string) error {
 		return err
 	}
 	preference := hub.Preference{Subject: in.About.key(), Signal: in.Signal, Source: access.Key{Plugin: "", Connection: ""}, Datasource: ""}
-	if in.Source != nil {
-		preference.Source, preference.Datasource = in.Source.key(), in.Datasource
+	if string(in.Source) != "null" {
+		var source connectionRequest
+		if err = decode(string(in.Source), &source); err != nil {
+			return err
+		}
+		if source.PluginID == "" || source.Connection == "" {
+			return classError(hub.ClassInvalid)
+		}
+		preference.Source, preference.Datasource = source.key(), in.Datasource
 	}
 	if err = s.config.Hub.SetPreference(ctx, caller, preference); err != nil {
 		return appError(err)

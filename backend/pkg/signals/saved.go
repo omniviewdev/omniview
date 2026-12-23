@@ -17,8 +17,8 @@ import (
 )
 
 // The saved routes are what a person chose about the signals of a connection: which other plugins are told of its resources (bindings), and which source serves a
-// signal that two claim (preferences). Both name connections by their ids, as the access rules do, so a connection that is renamed keeps them and one that is made
-// again under the same id has them.
+// signal that two claim (preferences). Both name connections by their ids, as the access rules do, so a connection that is renamed keeps them. A connection that is
+// removed, and a plugin that is uninstalled, take every record that names them with them, so that one made again under the id starts with none.
 
 const (
 	// MaxBindingsPerConnection is the most bindings of one connection's resources.
@@ -34,7 +34,7 @@ const (
 // The documents of the saved routes, by the names that they are stored under.
 const (
 	routesDocument = "routes"
-	// erasedDocument names the plugins whose erasure is owed: they were removed while the routes could not be read.
+	// erasedDocument names the plugins and connections whose erasure is owed: they were removed while the routes could not be read or written.
 	erasedDocument = "erased"
 	savedVersion   = 1
 )
@@ -64,15 +64,36 @@ type SavedStore interface {
 
 // Saved holds the bindings and preferences in memory, over the store that keeps them. Its reads, which the hub makes for every read of signals, do no I/O.
 //
+// A change that adds is saved and then serves. A change that takes away serves at once and is then saved, so that memory can be ahead of the store: nothing succeeds
+// until the store has caught up.
+//
 // A document that cannot be read gives no bindings and no preferences, is reported by [NewSaved] and is never written over.
 type Saved struct {
 	store SavedStore
-	// write is held across each change, the store's write included, so that changes are saved in the order that they are made.
-	write sync.Mutex
+	// writing is held across each write of the store, so that writes are made in the order of what they hold. It is a channel so that a wait for it is one that a test's
+	// bubble sees. owedClear is its holder's: the erasures that are owed on the store have been made, and are to be taken off it.
+	writing   chan struct{}
+	owedClear bool
 	// mu guards what is below, and is never held across the store.
 	mu      sync.RWMutex
 	set     routeSet
 	damaged bool
+	// version counts the changes of set, and durable is the one that the store holds.
+	version, durable uint64
+	// erasures counts the erasures, and erasedAt the one that last removed a plugin (no connection) or a connection: a change that was admitted before it saves
+	// nothing of them.
+	erasures uint64
+	erasedAt map[erasure]uint64
+}
+
+// erasure names what is erased: a plugin, or one connection of it.
+type erasure struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+}
+
+func (e erasure) names(key access.Key) bool {
+	return e.Plugin == key.Plugin && (e.Connection == "" || e.Connection == key.Connection)
 }
 
 type routeSet struct {
@@ -84,14 +105,11 @@ func (s routeSet) clone() routeSet {
 	return routeSet{bindings: slices.Clone(s.bindings), preferences: slices.Clone(s.preferences)}
 }
 
-// without is the set with every record that names the plugin, on either side, left out, and the connections that lost one.
-func (s routeSet) without(plugins []string) (routeSet, []access.Key) {
-	named := func(keys ...access.Key) bool {
-		return slices.ContainsFunc(keys, func(key access.Key) bool { return slices.Contains(plugins, key.Plugin) })
-	}
+// without is the set with every record that names what is erased, on either side, left out, and the connections that lost one.
+func (s routeSet) without(erased []erasure) (routeSet, []access.Key) {
 	var lost []access.Key
 	drop := func(subject, other access.Key) bool {
-		if !named(subject, other) {
+		if !slices.ContainsFunc(erased, func(e erasure) bool { return e.names(subject) || e.names(other) }) {
 			return false
 		}
 		if !slices.Contains(lost, subject) {
@@ -130,32 +148,34 @@ type routesJSON struct {
 }
 
 type erasedJSON struct {
-	Version int      `json:"version"`
-	Plugins []string `json:"plugins"`
+	Version int       `json:"version"`
+	Erased  []erasure `json:"erased"`
 }
 
 // NewSaved reads the saved routes. It always answers a usable value: an error says that a document could not be read, or that an erasure that was owed could not be
 // saved, and is the host's to report.
 func NewSaved(store SavedStore) (*Saved, error) {
-	s := &Saved{store: store, write: sync.Mutex{}, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false}
+	s := &Saved{
+		store: store, writing: make(chan struct{}, 1), owedClear: false, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
+		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{},
+	}
 	set, err := s.loadRoutes()
-	var owed []string
+	var owed []erasure
 	if err == nil {
 		owed, err = s.loadErased()
 	}
-	switch {
-	case err != nil:
+	if err != nil {
 		s.damaged = true
 		return s, err
-	case len(owed) == 0:
-		s.set = set
+	}
+	s.set = set
+	if len(owed) == 0 {
 		return s, nil
 	}
+	// What is owed is made before anything serves; while it cannot be saved, nothing else is.
 	s.set, _ = set.without(owed)
-	if err = s.save(s.set); err != nil {
-		return s, err
-	}
-	return s, s.saveErased(nil)
+	s.version, s.owedClear = 1, true
+	return s, s.flush()
 }
 
 // decodeExact reads a document that is exactly what the host writes: anything else, a member that it does not know or knows twice among it, is damage.
@@ -208,7 +228,7 @@ func (s *Saved) loadRoutes() (routeSet, error) {
 	return set, nil
 }
 
-func (s *Saved) loadErased() ([]string, error) {
+func (s *Saved) loadErased() ([]erasure, error) {
 	document, err := s.load(erasedDocument)
 	if err != nil || document == nil {
 		return nil, err
@@ -220,11 +240,11 @@ func (s *Saved) loadErased() ([]string, error) {
 	if in.Version != savedVersion {
 		return nil, errSavedUnreadable
 	}
-	return in.Plugins, nil
+	return in.Erased, nil
 }
 
-func (s *Saved) saveErased(plugins []string) error {
-	return s.write1(erasedDocument, erasedJSON{Version: savedVersion, Plugins: plugins})
+func (s *Saved) saveErased(erased []erasure) error {
+	return s.write1(erasedDocument, erasedJSON{Version: savedVersion, Erased: erased})
 }
 
 func (s *Saved) save(set routeSet) error {
@@ -327,15 +347,27 @@ func (s *Saved) preferences(subject access.Key) []Preference {
 	return out
 }
 
-// Prefer answers the candidate that the person's preference names, and none when there is no preference or its source is not among them.
-func (s *Saved) Prefer(subject access.Key, signal string, candidates []signals.Source) int {
+// Snapshot is the preferences as they are, which a later change does not alter.
+func (s *Saved) Snapshot() Preferences {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	at := slices.IndexFunc(s.set.preferences, Preference{Subject: subject, Signal: signal, Source: access.Key{Plugin: "", Connection: ""}, Datasource: ""}.sameSignal)
+	return preferenceSnapshot(s.set.preferences)
+}
+
+// Prefer answers the candidate that the person's preference names, and none when there is no preference or its source is not among them.
+func (s *Saved) Prefer(subject access.Key, signal string, candidates []signals.Source) int {
+	return s.Snapshot().Prefer(subject, signal, candidates)
+}
+
+// preferenceSnapshot is the preferences of one moment. A change of the saved set makes a new list and leaves this one.
+type preferenceSnapshot []Preference
+
+func (p preferenceSnapshot) Prefer(subject access.Key, signal string, candidates []signals.Source) int {
+	at := slices.IndexFunc(p, Preference{Subject: subject, Signal: signal, Source: access.Key{Plugin: "", Connection: ""}, Datasource: ""}.sameSignal)
 	if at < 0 {
 		return -1
 	}
-	chosen := s.set.preferences[at]
+	chosen := p[at]
 	return slices.IndexFunc(candidates, func(c signals.Source) bool {
 		return c.PluginID == chosen.Source.Plugin && c.ConnectionID == chosen.Source.Connection && c.DatasourceUID == chosen.Datasource
 	})
@@ -347,10 +379,98 @@ func (s *Saved) current() (routeSet, bool) {
 	return s.set, s.damaged
 }
 
-func (s *Saved) apply(set routeSet) {
+func (s *Saved) lockWriting() func() {
+	s.writing <- struct{}{}
+	return func() { <-s.writing }
+}
+
+// flush has the store catch up with memory. The caller holds writing.
+func (s *Saved) flush() error {
+	s.mu.RLock()
+	set, version, durable := s.set, s.version, s.durable
+	s.mu.RUnlock()
+	if version != durable {
+		if err := s.save(set); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.durable = version
+		s.mu.Unlock()
+	}
+	if s.owedClear {
+		if err := s.saveErased(nil); err != nil {
+			return err
+		}
+		s.owedClear = false
+	}
+	return nil
+}
+
+func (s *Saved) persist() error {
+	defer s.lockWriting()()
+	return s.flush()
+}
+
+// fence marks what has been erased so far, for [Saved.erasedSince].
+func (s *Saved) fence() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.erasures
+}
+
+// erasedSinceLocked reports whether one of the connections or its plugin was erased after the fence. The caller holds mu.
+func (s *Saved) erasedSinceLocked(fence uint64, keys ...access.Key) bool {
+	return slices.ContainsFunc(keys, func(key access.Key) bool {
+		return s.erasedAt[erasure{Plugin: key.Plugin, Connection: ""}] > fence || s.erasedAt[erasure{Plugin: key.Plugin, Connection: key.Connection}] > fence
+	})
+}
+
+// commit saves what change makes of the set and then has it serve. change answers false when there is nothing to do, and is asked again of the set as it is after the
+// save, which a removal may have changed. What was erased after the fence is not saved. The caller holds writing.
+func (s *Saved) commit(fence uint64, keys []access.Key, change func(routeSet) (routeSet, bool, error)) error {
+	if err := s.flush(); err != nil {
+		return err
+	}
+	s.mu.RLock()
+	set, version, damaged, erased := s.set, s.version, s.damaged, s.erasedSinceLocked(fence, keys...)
+	s.mu.RUnlock()
+	switch {
+	case damaged:
+		return NewError(ClassFailed)
+	case erased:
+		return NewError(ClassUnavailable)
+	}
+	next, changes, err := change(set)
+	if err != nil || !changes {
+		return err
+	}
+	if err = s.save(next); err != nil {
+		return err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.set = set
+	erased = s.erasedSinceLocked(fence, keys...)
+	if !erased {
+		unchanged := s.version == version
+		if !unchanged {
+			next, _, _ = change(s.set)
+		}
+		s.set = next
+		s.version++
+		if unchanged {
+			s.durable = s.version
+		}
+	} else {
+		// The store holds what memory does not.
+		s.version++
+	}
+	s.mu.Unlock()
+	if erased {
+		if err = s.flush(); err != nil {
+			return err
+		}
+		return NewError(ClassUnavailable)
+	}
+	return nil
 }
 
 // holds reports whether the binding is saved, and otherwise whether there is room for it.
@@ -364,102 +484,116 @@ func (s routeSet) holds(binding Binding) (bool, error) {
 	return false, nil
 }
 
-// add saves a binding and then has it serve. still is asked with the change held, so that an erasure that comes after it removes what this adds.
-func (s *Saved) add(binding Binding, still func() error) error {
-	s.write.Lock()
-	defer s.write.Unlock()
+// add saves a binding and then has it serve. still is asked with the write held, so that a retirement that the question's answer did not see is seen.
+func (s *Saved) add(fence uint64, binding Binding, still func() error) error {
+	defer s.lockWriting()()
 	if err := still(); err != nil {
 		return err
 	}
-	set, damaged := s.current()
-	if damaged {
-		return NewError(ClassFailed)
-	}
-	held, err := set.holds(binding)
-	if held || err != nil {
-		return err
-	}
-	next := set.clone()
-	next.bindings = append(next.bindings, binding)
-	if err = s.save(next); err != nil {
-		return err
-	}
-	s.apply(next)
-	return nil
+	return s.commit(fence, []access.Key{binding.Subject, binding.Provider}, func(set routeSet) (routeSet, bool, error) {
+		held, err := set.holds(binding)
+		if held || err != nil {
+			return set, false, err
+		}
+		next := set.clone()
+		next.bindings = append(next.bindings, binding)
+		return next, true, nil
+	})
 }
 
-// remove stops the binding first and saves that it did, so that it stops also when it cannot be saved. It answers whether the binding was there.
+// remove stops the binding, and answers whether it was there. [Saved.persist] saves that it did.
 func (s *Saved) remove(binding Binding) (bool, error) {
-	s.write.Lock()
-	defer s.write.Unlock()
-	set, damaged := s.current()
-	if damaged {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.damaged {
 		return false, NewError(ClassFailed)
 	}
-	at := slices.Index(set.bindings, binding)
+	at := slices.Index(s.set.bindings, binding)
 	if at < 0 {
 		return false, nil
 	}
-	next := set.clone()
+	next := s.set.clone()
 	next.bindings = slices.Delete(next.bindings, at, at+1)
-	s.apply(next)
-	return true, s.save(next)
-}
-
-// prefer saves a preference, or with no source removes that of the signal. It answers whether anything changed.
-func (s *Saved) prefer(preference Preference) (bool, error) {
-	s.write.Lock()
-	defer s.write.Unlock()
-	set, damaged := s.current()
-	if damaged {
-		return false, NewError(ClassFailed)
-	}
-	next := set.clone()
-	at := slices.IndexFunc(next.preferences, preference.sameSignal)
-	switch {
-	case preference.Source == (access.Key{Plugin: "", Connection: ""}):
-		if at < 0 {
-			return false, nil
-		}
-		next.preferences = slices.Delete(next.preferences, at, at+1)
-	case at >= 0:
-		if next.preferences[at] == preference {
-			return false, nil
-		}
-		next.preferences[at] = preference
-	case len(next.preferences) >= MaxPreferences:
-		return false, NewError(ClassTooLarge)
-	default:
-		next.preferences = append(next.preferences, preference)
-	}
-	if err := s.save(next); err != nil {
-		return false, err
-	}
-	s.apply(next)
+	s.set = next
+	s.version++
 	return true, nil
 }
 
-// erase removes every record that names the plugin, and answers the connections that lost one. While the routes cannot be read, it saves that the erasure is owed.
-func (s *Saved) erase(plugin string) ([]access.Key, error) {
-	s.write.Lock()
-	defer s.write.Unlock()
-	set, damaged := s.current()
+// prefer saves a preference, or with no source removes that of the signal.
+func (s *Saved) prefer(fence uint64, preference Preference) error {
+	defer s.lockWriting()()
+	clearing := preference.Source == (access.Key{Plugin: "", Connection: ""})
+	keys := []access.Key{preference.Subject}
+	if !clearing {
+		keys = append(keys, preference.Source)
+	}
+	return s.commit(fence, keys, func(set routeSet) (routeSet, bool, error) {
+		at := slices.IndexFunc(set.preferences, preference.sameSignal)
+		switch {
+		case clearing && at < 0, !clearing && at >= 0 && set.preferences[at] == preference:
+			return set, false, nil
+		case !clearing && at < 0 && len(set.preferences) >= MaxPreferences:
+			return set, false, NewError(ClassTooLarge)
+		}
+		next := set.clone()
+		switch {
+		case clearing:
+			next.preferences = slices.Delete(next.preferences, at, at+1)
+		case at >= 0:
+			next.preferences[at] = preference
+		default:
+			next.preferences = append(next.preferences, preference)
+		}
+		return next, true, nil
+	})
+}
+
+// erase takes every record that names what is erased out of memory, and answers the connections that lost one. [Saved.persistErasure] saves that it did.
+func (s *Saved) erase(erased erasure) []access.Key {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.erasures++
+	s.erasedAt[erased] = s.erasures
+	next, lost := s.set.without([]erasure{erased})
+	if len(lost) != 0 {
+		s.set = next
+		s.version++
+	}
+	return lost
+}
+
+// persistErasure saves an erasure. While the routes cannot be read or written, the store is told that it is owed, so that it is made before anything of them is used.
+func (s *Saved) persistErasure(erased erasure) error {
+	defer s.lockWriting()()
+	_, damaged := s.current()
+	var err error
+	if !damaged {
+		if err = s.flush(); err == nil {
+			return nil
+		}
+	}
+	owed, loadErr := s.loadErased()
+	if loadErr != nil {
+		return loadErr
+	}
+	if !slices.Contains(owed, erased) {
+		if saveErr := s.saveErased(append(owed, erased)); saveErr != nil {
+			return saveErr
+		}
+	}
 	if damaged {
-		owed, err := s.loadErased()
-		if err != nil {
-			return nil, err
-		}
-		if slices.Contains(owed, plugin) {
-			return nil, nil
-		}
-		return nil, s.saveErased(append(owed, plugin))
+		return nil
 	}
-	next, lost := set.without([]string{plugin})
-	if len(lost) == 0 {
-		return nil, nil
-	}
-	s.apply(next)
-	return lost, s.save(next)
+	s.owedClear = true
+	return err
+}
+
+// ErrNoSignals is a binding that could do nothing: the subject's own plugin serves no signals, and the hub reaches further sources through it.
+var ErrNoSignals = errors.New("signals: the connection's plugin serves no signals")
+
+// PreferenceSnapshots are preferences that change while the hub reads: each read takes one snapshot and asks that alone.
+type PreferenceSnapshots interface {
+	Snapshot() Preferences
 }
 
 // ConnectionNames are the names that a person knows a connection and its plugin by. It fails for a connection that there is not.
@@ -506,11 +640,20 @@ func (h *Hub) AddBinding(ctx context.Context, caller invocation.Principal, call 
 
 func (h *Hub) addBinding(ctx context.Context, caller invocation.Principal, call BindCall) error {
 	binding := call.Binding
+	// Taken before the caller is admitted: what is erased from here on is not saved.
+	var fence uint64
+	if h.saved != nil {
+		fence = h.saved.fence()
+	}
 	if err := h.routesFor(caller, binding.Subject, binding.Provider); err != nil {
 		return err
 	}
 	if !binding.valid() || call.Names == nil || call.Current == nil {
 		return NewError(ClassInvalid)
+	}
+	// Nothing succeeds while the store is behind.
+	if err := h.saved.persist(); err != nil {
+		return err
 	}
 	set, _ := h.saved.current()
 	if held, err := set.holds(binding); held || err != nil {
@@ -532,7 +675,7 @@ func (h *Hub) addBinding(ctx context.Context, caller invocation.Principal, call 
 	if !h.policy.Permits(caller, binding.Subject) {
 		return denied()
 	}
-	if err = h.saved.add(binding, func() error { return h.configGone(op) }); err != nil {
+	if err = h.saved.add(fence, binding, func() error { return h.configGone(op) }); err != nil {
 		return err
 	}
 	h.Retire(binding.Subject.Plugin, binding.Subject.Connection)
@@ -553,6 +696,9 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 			return NamedConnection{Plugin: "", PluginName: "", Connection: "", ConnectionName: ""}, NewError(ClassNotFound)
 		}
 		return NamedConnection{Plugin: key.Plugin, PluginName: plugin, Connection: key.Connection, ConnectionName: connection}, nil
+	}
+	if _, found := h.providers.Provider(binding.Subject.Plugin); !found {
+		return target, question, &Error{Class: ClassUnsupported, cause: ErrNoSignals}
 	}
 	about, err := named(binding.Subject)
 	if err != nil {
@@ -588,10 +734,14 @@ func (h *Hub) RemoveBinding(_ context.Context, caller invocation.Principal, bind
 		return err
 	}
 	removed, err := h.saved.remove(binding)
+	if err != nil {
+		return err
+	}
+	// Before the store is written, which may be slow or fail.
 	if removed {
 		h.Retire(binding.Subject.Plugin, binding.Subject.Connection)
 	}
-	return err
+	return h.saved.persist()
 }
 
 // ListBindings are the bindings of the subject's connection whose provider the caller may read.
@@ -602,8 +752,13 @@ func (h *Hub) ListBindings(caller invocation.Principal, subject access.Key) ([]B
 	return slices.DeleteFunc(h.saved.Bindings(subject), func(b Binding) bool { return !h.policy.Permits(caller, b.Provider) }), nil
 }
 
-// SetPreference saves which source serves a signal of the subject's connection, or with no source removes that choice. It asks no person: it adds no reach.
+// SetPreference saves which source serves a signal of the subject's connection, or with no source removes that choice. It asks no person: it adds no reach. It takes
+// effect at the next read or watch, and ends nothing that runs.
 func (h *Hub) SetPreference(_ context.Context, caller invocation.Principal, preference Preference) error {
+	var fence uint64
+	if h.saved != nil {
+		fence = h.saved.fence()
+	}
 	clearing := preference.Source == (access.Key{Plugin: "", Connection: ""})
 	var others []access.Key
 	if !clearing {
@@ -620,11 +775,7 @@ func (h *Hub) SetPreference(_ context.Context, caller invocation.Principal, pref
 	} else if !preference.valid() {
 		return NewError(ClassInvalid)
 	}
-	changed, err := h.saved.prefer(preference)
-	if changed {
-		h.Retire(preference.Subject.Plugin, preference.Subject.Connection)
-	}
-	return err
+	return h.saved.prefer(fence, preference)
 }
 
 // ListPreferences are the preferences of the subject's connection whose source the caller may read.
@@ -638,13 +789,28 @@ func (h *Hub) ListPreferences(caller invocation.Principal, subject access.Key) (
 // EraseSaved removes every saved record that names the plugin, on either side, for a plugin that is uninstalled: a new plugin under the same id inherits nothing. A
 // question about it that stands ends first. An error says that the erasure is not saved, and is to be tried again.
 func (h *Hub) EraseSaved(plugin string) error {
-	h.Retire(plugin, "")
-	if h.saved == nil || plugin == "" {
+	return h.erase(erasure{Plugin: plugin, Connection: ""})
+}
+
+// EraseConnection is [Hub.EraseSaved] for one connection of a plugin that was removed.
+func (h *Hub) EraseConnection(plugin, connection string) error {
+	if connection == "" {
 		return nil
 	}
-	lost, err := h.saved.erase(plugin)
-	for _, subject := range lost {
+	return h.erase(erasure{Plugin: plugin, Connection: connection})
+}
+
+func (h *Hub) erase(erased erasure) error {
+	if erased.Plugin == "" {
+		return nil
+	}
+	h.Retire(erased.Plugin, erased.Connection)
+	if h.saved == nil {
+		return nil
+	}
+	// What reads a connection that lost a record ends before the store is written.
+	for _, subject := range h.saved.erase(erased) {
 		h.Retire(subject.Plugin, subject.Connection)
 	}
-	return err
+	return h.saved.persistErasure(erased)
 }

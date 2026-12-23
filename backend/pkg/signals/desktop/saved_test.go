@@ -163,6 +163,32 @@ func TestABindingRefusalIsTheHostsSentence(t *testing.T) {
 	assert.Empty(t, documents, "a window that closed while the question stood saves nothing")
 }
 
+func TestOnlyANullSourceClearsAPreference(t *testing.T) {
+	w := newRoutesWindow(t, settingsDocuments{})
+	ctx, _ := w.windows.window(t)
+	require.NoError(t, w.service.SetPreference(ctx, `{`+aboutAlpha+`,"signal":"cpu",`+toBeta+`}`))
+	for name, source := range map[string]string{
+		"an empty object": `,"source":{}`, "no plugin": `,"source":{"connection":"b"}`, "no connection": `,"source":{"pluginId":"beta"}`, "no member": ``,
+	} {
+		err := w.service.SetPreference(ctx, `{`+aboutAlpha+`,"signal":"cpu"`+source+`}`)
+		require.Error(t, err, name)
+		code, _ := problem(t, err)
+		assert.Equal(t, "INVALID_REQUEST", code, name)
+	}
+	assert.Contains(t, listed(ctx, t, w, "ListPreferences"), `"cpu"`)
+}
+
+func TestAConnectionWithNoSignalsIsToldSoAndNotAsked(t *testing.T) {
+	w := newRoutesWindow(t, settingsDocuments{})
+	ctx, _ := w.windows.window(t)
+	err := w.service.AddBinding(ctx, `{"about":{"pluginId":"gamma","connection":"a"},`+toldBeta+`}`)
+	require.Error(t, err)
+	code, detail := problem(t, err)
+	assert.Equal(t, "UNSUPPORTED", code)
+	assert.Equal(t, "This connection's plugin serves no signals, so sharing its names with another plugin would do nothing.", detail)
+	assert.Empty(t, w.person.asked)
+}
+
 func TestARouteRequestIsHeldToItsBounds(t *testing.T) {
 	w := newRoutesWindow(t, settingsDocuments{})
 	ctx, _ := w.windows.window(t)

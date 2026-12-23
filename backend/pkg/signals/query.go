@@ -330,7 +330,7 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string) (
 		var none candidate
 		return none, false, failure
 	}
-	return options[h.choose(owner, signal, options)], true, failure
+	return options[choose(r.preferences, owner, signal, options)], true, failure
 }
 
 func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {

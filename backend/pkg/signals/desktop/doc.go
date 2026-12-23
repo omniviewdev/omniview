@@ -263,11 +263,17 @@
 //	SetPreference                    "signal": "…", "source": {"pluginId": "…", "connection": "…"} or null to remove the choice, "datasource": "…"
 //
 // AddBinding alone asks the person. A window needs its rules' permission for every connection that it names, except that RemoveBinding needs the "about" connection's
-// alone; a list holds only the records whose other connection the window may read. A change ends the watches and sessions of the "about" connection, which a window then
-// opens again. Removing what is not there succeeds.
+// alone; a list holds only the records whose other connection the window may read. Adding or removing a binding ends the watches and sessions of the "about"
+// connection, which a window then opens again; a preference takes effect at the next read or watch and ends nothing. A source of a preference is a whole connection,
+// and only null removes the choice. Removing what is not there succeeds. A change that could not be saved fails, and so does every change until the store has caught
+// up; what it removed has stopped all the same.
 //
-// Both sides are named by connection ids: a renamed connection keeps its records, and one that is made again under the same id has them. Uninstalling a plugin removes
-// every record that names it. A binding is consulted only for a connection whose own plugin serves signals.
+// Both sides are named by connection ids: a renamed connection keeps its records. Removing a connection, and uninstalling its plugin, remove every record that names it
+// on either side, so that one made again under the id starts with none.
+//
+// Limits. A binding is consulted only for a connection whose own plugin serves signals, and one for any other connection is refused without a question. A source file
+// that is edited so that an id it holds points somewhere else is not noticed: the connection keeps its records. So does a removal that the host did not live to erase,
+// between the controller's commit of it and the write here.
 //
 // # A session and its queue
 //

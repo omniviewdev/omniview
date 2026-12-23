@@ -298,8 +298,20 @@ func (h *Hub) providerFor(r *reader, key access.Key) (signals.Provider, error) {
 // Prefer returns the index of the candidate that serves a signal of a connection when more than one source claims it: the preferences' choice, and [NativeFirst] when they
 // make none that is one of the candidates. It is called with at least two candidates.
 func (h *Hub) Prefer(key access.Key, signal string, candidates []signals.Source) int {
-	if chosen := h.preferences.Prefer(key, signal, candidates); chosen >= 0 && chosen < len(candidates) {
+	return preferred(h.preferences, key, signal, candidates)
+}
+
+func preferred(preferences Preferences, key access.Key, signal string, candidates []signals.Source) int {
+	if chosen := preferences.Prefer(key, signal, candidates); chosen >= 0 && chosen < len(candidates) {
 		return chosen
 	}
 	return NativeFirst{}.Prefer(key, signal, candidates)
+}
+
+// preferencesNow is what one read asks which source serves a signal: the same for each signal of it.
+func (h *Hub) preferencesNow() Preferences {
+	if changing, ok := h.preferences.(PreferenceSnapshots); ok {
+		return changing.Snapshot()
+	}
+	return h.preferences
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -18,11 +20,32 @@ import (
 // attached for errors.Is and errors.As.
 type uninstallCleanupError struct {
 	cause error
+	// subjects is what could not be erased.
+	subjects []string
 }
 
 func (e *uninstallCleanupError) Error() string {
-	return "the plugin's files are removed, but the host could not erase the credential state it stored for it (" +
+	return "the plugin's files are removed, but the host could not erase " + strings.Join(e.subjects, " or ") + " (" +
 		telemetryutil.ErrorClass(e.cause) + "); it retries at the next start, and uninstalling the plugin again retries now"
+}
+
+// defaultSubject is what an observer's failure is taken to have left, unless its error says otherwise with UninstallSubject.
+const defaultSubject = "the credential state it stored for it"
+
+// uninstallSubjects are what the failures say they left, each once.
+func uninstallSubjects(errs []error) []string {
+	var out []string
+	for _, err := range errs {
+		subject := defaultSubject
+		var named interface{ UninstallSubject() string }
+		if errors.As(err, &named) {
+			subject = named.UninstallSubject()
+		}
+		if !slices.Contains(out, subject) {
+			out = append(out, subject)
+		}
+	}
+	return out
 }
 
 func (e *uninstallCleanupError) Unwrap() error { return e.cause }
@@ -109,7 +132,7 @@ func (pm *pluginManager) notifyUninstalled(ctx context.Context, id string) error
 	}
 	pm.installLogger().Errorw(ctx, "plugin uninstall left stored credential state behind",
 		"pluginID", id, "errorClass", telemetryutil.ErrorClass(err))
-	return &uninstallCleanupError{cause: err}
+	return &uninstallCleanupError{cause: err, subjects: uninstallSubjects(errs)}
 }
 
 // observeUninstalled calls the controller's PluginUninstallObserver hook, if it has one.

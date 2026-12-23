@@ -744,7 +744,15 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		// the change began does not outrank the removal.
 		c.names.forget(pluginID, id)
 		flushNames = true
-		forgetBindings = c.forgettingCredentialBindings(ctx, pluginID, id)
+		forget := c.forgettingCredentialBindings(ctx, pluginID, id)
+		forgetBindings = func() {
+			if forget != nil {
+				forget()
+			}
+			if c.connectionRemovedHook != nil {
+				c.connectionRemovedHook(pluginID, id)
+			}
+		}
 	}
 	if err = c.publishListedConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err

@@ -60,8 +60,13 @@
 // # Saved routes
 //
 // [Saved] holds what a person saved: bindings, which give a connection further sources, and preferences, which choose among them. It reads its two documents once, and
-// its reads do no I/O. [Hub.AddBinding] asks a person first, as the settings do, and holds both connections while the question stands. A change retires the connection that it
-// is about. A document that cannot be read gives nothing and is not written over; an uninstall that comes then is owed, and made when it can be read.
+// its reads do no I/O. [Hub.AddBinding] asks a person first, as the settings do, and holds both connections while the question stands. A binding that is added or removed
+// retires the connection that it is about; a preference retires nothing, and each read takes one snapshot of them. An uninstall ([Hub.EraseSaved]) and the removal of a
+// connection ([Hub.EraseConnection]) take every record that names it. A document that cannot be read gives nothing and is not written over; an erasure that comes then,
+// or that cannot be written, is owed, and is made before anything of the document is used.
+//
+// A binding is consulted only for a connection whose own plugin serves signals: the hub reaches that provider first and adds sources to it. Bindings for other
+// connections are refused ([ErrNoSignals]); routing them across plugins is not built.
 //
 // # Lifetime and diagnostics
 //

@@ -36,6 +36,8 @@ type documents struct {
 	held   map[string][]byte
 	writes int
 	fail   error
+	// failName fails the writes of one document.
+	failName string
 }
 
 func newDocuments() *documents { return &documents{held: map[string][]byte{}} }
@@ -54,6 +56,9 @@ func (d *documents) Save(name string, document []byte) error {
 	defer d.mu.Unlock()
 	if d.fail != nil {
 		return d.fail
+	}
+	if name == d.failName {
+		return errors.New("disk")
 	}
 	d.writes++
 	d.held[name] = slices.Clone(document)
@@ -80,6 +85,7 @@ type routed struct {
 	person       *person
 	policy       *rules
 	names        map[access.Key][2]string
+	providers    hubtest.Providers
 }
 
 // newRouted is a hub over a plugin that has the subjects, alpha, and another that can be bound to them, beta, over the store.
@@ -100,12 +106,8 @@ func newRouted(t *testing.T, store *documents) *routed {
 	r.saved, err = hub.NewSaved(store)
 	require.NoError(t, err)
 	r.names = map[access.Key][2]string{about(): {"Alpha", "first"}, told(): {"Beta", "metrics"}}
-	r.hub = configured(t, hub.Config{
-		Providers: hubtest.Providers{
-			hubtest.Alpha: r.alpha, beta: settingsProvider{r.other, hubtest.NewConfigFake(settingsForm(), stored())},
-		},
-		Policy: r.policy, Approver: r.person, Saved: r.saved,
-	})
+	r.providers = hubtest.Providers{hubtest.Alpha: r.alpha, beta: settingsProvider{r.other, hubtest.NewConfigFake(settingsForm(), stored())}}
+	r.hub = configured(t, hub.Config{Providers: r.providers, Policy: r.policy, Approver: r.person, Saved: r.saved})
 	return r
 }
 
@@ -335,24 +337,19 @@ func TestARemovedBindingStopsAtOnce(t *testing.T) {
 	})
 }
 
-// Every change ends what reads the subject's connection, which a window then opens again.
+// A binding ends what reads the subject's connection, which a window then opens again.
 func TestAChangeEndsTheWatchesOfTheConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRouted(t, newDocuments())
-		for name, change := range map[string]func() error{
-			"a binding":    func() error { return r.bind(t, bound()) },
-			"a preference": func() error { return r.hub.SetPreference(t.Context(), window(), preferred()) },
-		} {
-			watch, err := r.hub.Observe(window(), hub.ObserveRequest{QueryRequest: ofThing("cpu")}, func(context.Context, hub.Answer) {})
-			require.NoError(t, err)
-			advance(time.Second)
-			require.NoError(t, change(), name)
-			synctest.Wait()
-			select {
-			case <-watch.Done():
-			default:
-				t.Fatalf("%s: the watch goes on", name)
-			}
+		watch, err := r.hub.Observe(window(), hub.ObserveRequest{QueryRequest: ofThing("cpu")}, func(context.Context, hub.Answer) {})
+		require.NoError(t, err)
+		advance(time.Second)
+		require.NoError(t, r.bind(t, bound()))
+		synctest.Wait()
+		select {
+		case <-watch.Done():
+		default:
+			t.Fatal("the watch goes on")
 		}
 	})
 }

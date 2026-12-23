@@ -218,14 +218,15 @@ func questionTitle(q *hubsignals.ConfigQuestion) (string, string) {
 
 // writeBinding says who is told of whose resources: what leaves, before any name, and then each side by its names and ids.
 func writeBinding(out *questionLines, q *hubsignals.ConfigQuestion) {
-	out.addf("If you allow it, the names, kinds and scopes of its resources leave one connection and are told to another plugin, until it is removed.")
+	out.addf("If you allow it, the names, kinds and scopes of its resources leave one connection and are told to another plugin, until you remove this sharing.")
+	out.addf("That plugin may pass the names on to its own server, and its answers appear as this connection's signals.")
 	side := func(label string, c hubsignals.NamedConnection) {
 		out.addf("%s: plugin %s", label, quoted(c.PluginName))
 		out.addf("  its id %s", quoted(c.Plugin))
 		out.addf("  connection %s", quoted(c.ConnectionName))
 		out.addf("  its id %s", quoted(c.Connection))
 	}
-	side("Told", q.Binding.Told)
+	side("Receives the names", q.Binding.Told)
 	if q.DatasourceID == "" {
 		out.addf("  Datasource: none named")
 	} else {
@@ -233,7 +234,7 @@ func writeBinding(out *questionLines, q *hubsignals.ConfigQuestion) {
 		out.addf("  its id %s", quoted(q.DatasourceID))
 	}
 	out.addf("  The plugin is told whichever datasource it reads.")
-	side("About", q.Binding.About)
+	side("Whose names", q.Binding.About)
 }
 
 // writeRemoval says which datasource is removed, and nothing that could keep it from being asked: a removal sends nothing.
