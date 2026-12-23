@@ -163,7 +163,7 @@ func (c *controller) bindExtensionRootMemberLocked(v *sourceView, window invocat
 	member := s.members[key]
 	if member.header == nil || member.ref == nil || member.admission == nil || member.admission != s.admission ||
 		s.admissionContext != s.ctx || member.admission.generation != s.generation || member.header.key != key || member.header.memberRevision != memberRevision ||
-		!exactRootReference(member.header.reference, proof.Reference) {
+		!exactRootReference(member.header.reference, proof.Reference) || !v.holds(member.header.reference.Address) {
 		return zero, unavailableExtensionRoot()
 	}
 	admission := captureCatalogAdmission(s.ctx, s.pluginGeneration)

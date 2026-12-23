@@ -9,8 +9,14 @@
 
 - 2026-12-23, scopes: a list that asks for less than a session of its audience follows and holds joins that session (`joinWider` in `source_cover.go`). Its view keeps what it asked for (`sourceView.scope`) and is told those rows alone, in snapshots and changes, and their own count.
 - 2026-12-23: the rules of admission are as they were. The session asks about the target it reads, at every frame. So a reader joins only when the host admits it for all of that target, and a reader who may see one namespace reads that namespace in a session of its own.
-- 2026-12-23: a wide list that fails must not take a narrower one with it, which could still be read. The next sync or refresh of such a view answers that the view is gone, and the page opens its list again (`admitSourceView`).
+- 2026-12-23: a wide list that fails, or that the host stops showing a reader, must not take a narrower one with it, which could still be read. The host asks the page to open its binding again (a reset with the reason `reopen`, `leaveLocked`), and the new view reads a session of its own.
+- 2026-12-23: an independent review (rule 36) found no way to be told a row, a removal or a count of another namespace. It found that a watch of the graph joined wider lists too, with no view to filter them; that a page stayed on the failure of the wide list until someone pressed Refresh; that a reader refused the wide list was closed; and that a list with rows missing served narrower ones. All are fixed, each with a test.
 - What a plugin picks itself (a dimension that is not part of an object's identity) is not in the row, so a list narrowed by it still asks the plugin.
+
+## Costs
+
+- Refresh on a page of one namespace lists again what its session reads, which may be every namespace.
+- A page of one namespace keeps the wide list it reads alive after the page of that list is closed.
 
 ## Measured
 

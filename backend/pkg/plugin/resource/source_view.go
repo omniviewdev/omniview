@@ -25,6 +25,9 @@ import (
 // sourceResetClosed is the reason of the reset that tells a window that a view was closed.
 const sourceResetClosed = "closed"
 
+// sourceResetReopen is the reason of the reset that asks a window to open its binding again: the view tells it nothing more, and what it asked for may still be read.
+const sourceResetReopen = "reopen"
+
 type queuedSourceViewEvent struct {
 	event viewdata.Event
 	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
@@ -109,7 +112,7 @@ type sourceView struct {
 	hidden *viewdata.Hidden
 	// scope is what the reader asked for of a session that reads more (joinWider), and nil when the session reads just that. It does not change after publication.
 	scope resourcev2.QueryScope
-	// quiet says that the host closes the view for a reader whose panel is hidden (hiddenView): the reader is told nothing, not even that the view closed. The mu guards it.
+	// quiet says that the reader is not told that the view closed: its panel is hidden (hiddenView), or it was asked to open its binding again (leaveLocked). The mu guards it.
 	quiet bool
 	// A binding's listener is installed between Open and Sync. Under session.mu,
 	// hold its first successful delivery until the listener is ready.
@@ -226,6 +229,19 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 // holds says that the row is one the reader asked for.
 func (v *sourceView) holds(address resourcev2.ResourceAddress) bool {
 	return v.scope == nil || addressWithinScope(address, v.scope)
+}
+
+// leaveLocked asks the reader of a part to open its binding again, because the session no longer reads the whole for it: the session failed, or the host refuses the reader all that the
+// session reads. The new view then reads a session of its own, which fails or is refused for what the reader asked and for nothing else. It does nothing for a view that reads
+// all of its session. The caller holds the session's lock.
+func (v *sourceView) leaveLocked() {
+	if v.scope == nil {
+		return
+	}
+	v.resetLocked(sourceResetReopen, "The source of this view reads more than it, and ended.")
+	v.mu.Lock()
+	v.quiet = true
+	v.mu.Unlock()
 }
 
 // statusNowLocked is the status of the session as the reader is told it: with the budget of its window, and the count of the rows it asked for. The caller holds the session's lock.
@@ -973,6 +989,10 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 }
 
 func (v *sourceView) syncLocked(reason string) {
+	if v.scope != nil && v.session.status.State == sourceStateFailed {
+		v.leaveLocked()
+		return
+	}
 	// No source membership is authoritative before the first snapshot boundary.
 	// Keep an established snapshot available while a refresh is in progress.
 	if !v.session.hasSnapshot && v.session.status.State != "failed" && v.session.status.State != "finished" {
@@ -1104,9 +1124,10 @@ func (v *sourceView) statusLocked() {
 		v.mu.Unlock()
 		return
 	}
-	if !v.synced {
+	failed := v.session.status.State == sourceStateFailed
+	if !v.synced || v.scope != nil && failed {
 		v.mu.Unlock()
-		if v.session.status.State == "failed" {
+		if failed {
 			v.syncLocked("")
 		}
 		return

@@ -106,7 +106,8 @@ export interface HostSourceStatus {
 }
 export interface HostRecordRemoval { key: string; addressKey: string }
 export interface HostSourceViewReset {
-  reason: 'overflow' | 'sourceReset' | 'resync' | 'closed';
+  /** `reopen`: the view tells nothing more, and its binding is to be opened again. */
+  reason: 'overflow' | 'sourceReset' | 'resync' | 'closed' | 'reopen';
   message: string;
   /** New opened identity on authority replacement, with the event's route and targetId. */
   provider?: string;

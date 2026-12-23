@@ -462,7 +462,7 @@ type sourceJoinPolicy uint8
 
 const (
 	joinSameKey sourceJoinPolicy = iota
-	// joinHeldList is a page's list: it reads the rows of a wider list that the host holds, and a session of its own key otherwise.
+	// joinHeldList is the list of a view, which tells its reader only what it asked for: it reads a wider list that the host holds, and a session of its own key otherwise.
 	joinHeldList
 	joinExactCover
 	joinNoSession
@@ -470,11 +470,7 @@ const (
 
 // acquireBinding acquires the session of a binding. point says that an object binding is read as a point read (see sourceObject).
 func (sc *sourceCoordinator) acquireBinding(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding, point bool) (*sourceInterest, error) {
-	policy := joinSameKey
-	if _, list := viewBinding.(viewdata.ResourcesBinding); list {
-		policy = joinHeldList
-	}
-	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, point, policy)
+	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, point, joinSameKey)
 }
 
 // A fresh query must start its own enumeration, not even join another
@@ -949,6 +945,7 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 		interest.retired.Store(true)
 		for id, v := range s.views {
 			if sc.viewInterests[id] == interest {
+				v.leaveLocked()
 				sc.detachViewLocked(v)
 				delete(s.views, id)
 				views = append(views, v)
@@ -1118,7 +1115,11 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	if err := validateTargetLabel(request.TargetID); err != nil {
 		return viewdata.Opened{}, err
 	}
-	interest, err := c.sources.acquireBinding(ctx, pluginID, request.Target, request.Updates, request.binding, request.point)
+	policy := joinSameKey
+	if _, list := request.binding.(viewdata.ResourcesBinding); list {
+		policy = joinHeldList
+	}
+	interest, err := c.sources.acquireInterestFor(ctx, pluginID, request.Target, request.Updates, request.binding, request.point, policy)
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
@@ -1280,12 +1281,13 @@ func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operatio
 	v.session.mu.Lock()
 	target, failed := v.session.target, v.session.status.State == sourceStateFailed
 	v.session.mu.Unlock()
-	if failed && v.scope != nil {
-		// What the reader asked for may still be read, though all that the session read may not: the reader opens its binding again, and reads a session of its own.
+	_, err := c.admit(ctx, operation, sourceAccess(pluginID, target, v.session.object))
+	if v.scope != nil && (failed || err != nil) {
+		// The part that the reader asked for may still be read: it is told that the view is gone, and opens its binding again (leaveLocked).
 		c.sources.hiddenView(v)
 		return nil, none, nil
 	}
-	if _, err := c.admit(ctx, operation, sourceAccess(pluginID, target, v.session.object)); err != nil {
+	if err != nil {
 		return nil, none, err
 	}
 	return v, target, nil

@@ -156,7 +156,9 @@ func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceIn
 	for _, s := range sc.coverCandidates(want, nil) {
 		s.mu.Lock()
 		sc.mu.Lock()
-		key, target, usable := s.key, s.target, sc.coverUsableLocked(s, want)
+		// A list that says that rows are missing may miss those that the reader asks for.
+		whole := !s.superseded && s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
+		key, target, usable := s.key, s.target, whole && sc.coverUsableLocked(s, want)
 		sc.mu.Unlock()
 		s.mu.Unlock()
 		if !usable || scopeSame(target.Scope, want.target.Scope) || s.admitReader(context.WithoutCancel(interest.ctx), observedWatchOperation, target) != nil {
