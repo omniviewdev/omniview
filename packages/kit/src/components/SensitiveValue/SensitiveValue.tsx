@@ -6,7 +6,11 @@ import { IconButton } from '../IconButton';
 import { MissingValue } from '../MissingValue';
 import { tip } from '../TooltipHost';
 import styles from './SensitiveValue.module.css';
-import { bytesText, readValue, type Read, type SensitiveValueEncoding } from './value';
+import { formatUnit } from '../../signals/formatUnit';
+import { readValue, type Read, type SensitiveValueEncoding } from './value';
+
+/** A size as the kit says every amount of bytes, to one decimal. */
+const sizeOf = (bytes: number): string => formatUnit(bytes, 'bytes', { precision: 1 });
 
 export type SensitiveValueProps = {
   /** The name of what is stored ("DB_PASSWORD"): the names of Reveal, Hide and Copy are built from it, and it names the field that holds the value once it is shown. */
@@ -84,7 +88,7 @@ function Shown({ label, read, size, fieldRef, rootRef }: ShownProps) {
   }
 
   const bytes = read.bytes ?? size;
-  const text = read.text ?? (bytes === undefined || !Number.isFinite(bytes) || bytes < 0 ? 'binary' : `binary · ${bytesText(bytes)}`);
+  const text = read.text ?? (bytes === undefined || !Number.isFinite(bytes) || bytes < 0 ? 'binary' : `binary · ${sizeOf(bytes)}`);
   return (
     <span ref={fieldRef} className={styles.value} role="textbox" aria-readonly="true" aria-multiline={text.includes('\n') ? 'true' : undefined} aria-label={label} tabIndex={0} data-ov-part="value" data-ov-selectable="">
       {text}
@@ -156,7 +160,7 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
   const shown = held?.label === label && held.key === resetKey ? held.read : undefined;
   const revealed = shown !== undefined;
   const reason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
-  const sizeText = size !== undefined && Number.isFinite(size) && size >= 0 ? bytesText(size) : undefined;
+  const sizeText = size !== undefined && Number.isFinite(size) && size >= 0 ? sizeOf(size) : undefined;
 
   const toggle = () => {
     if (revealed) {

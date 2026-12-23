@@ -30,7 +30,7 @@ import { OrderStage, type StageSink } from './orderStage';
 import { matchRanges } from './runs';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, NO_VALUES, type SourceMemory, type SourceTag } from './sources';
-import { formatStamp } from './time';
+import { formatStamp, lineInstant, timeText } from './time';
 import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
 import { WrapLayout, type RowShape, type WrapMetrics } from './wrapLayout';
@@ -190,6 +190,8 @@ export type StatsSnapshot = {
   readonly unread: number;
   /** The most lines the view keeps, for the note that says what `dropped` is made of. */
   readonly capacity: number;
+  /** The most characters of line text the view holds, where that bound and not `capacity` is what last pushed lines out; for the same note. */
+  readonly charBound: number | undefined;
 };
 
 /** A move of the active line: by rows, by a page, or to an end. */
@@ -284,7 +286,8 @@ function sameStats(a: StatsSnapshot, b: StatsSnapshot): boolean {
     a.unseen === b.unseen &&
     a.dropped === b.dropped &&
     a.unread === b.unread &&
-    a.capacity === b.capacity
+    a.capacity === b.capacity &&
+    a.charBound === b.charBound
   );
 }
 
@@ -302,7 +305,7 @@ export function entryText(entry: LogEntry, label?: string, timestamps: LogTimest
     return `-- ${entry.text} --`;
   }
 
-  const clock = formatStamp(entry.timestamp, timestamps);
+  const clock = formatStamp(lineInstant(entry), timestamps);
   if (label !== undefined && label !== '') {
     return `${clock === '' ? '' : `${clock} `}${(entry.level?.toUpperCase() ?? '').padEnd(5)} ${label}  ${entry.text}`;
   }
@@ -1080,7 +1083,7 @@ export class LogViewModel {
       const source = sources.get(id);
       const named = { source: id, label: source?.label ?? id, labels: source?.labels ?? NO_VALUES };
       return entry.kind === 'line'
-        ? { time: entry.timestamp, level: entry.level, ...named, text: entry.text, system: entry.system === true }
+        ? { time: timeText(entry), level: entry.level, ...named, text: entry.text, system: entry.system === true }
         : { time: '', level: undefined, ...named, text: entry.text, system: true };
     };
 
@@ -1599,13 +1602,35 @@ export class LogViewModel {
 
     const layout = this.layout;
     if (layout === undefined) {
-      return this.view.pushed(entry, evicted);
+      return this.view.pushed(entry, evicted) + this.trim();
     }
 
     // A list that wraps keeps a row of its index for each entry of the buffer, and counts what left its head in px: a marker that became the lead is one row that did not leave (as in `LineView.pushed`).
     const lead = this.view.hasLead;
     const rows = this.view.pushed(entry, evicted);
     this.shiftedPx += layout.append(entry, shows, evicted) - (!lead && this.view.hasLead ? layout.markerHeight : 0);
+    return rows + this.trim();
+  }
+
+  /** Gives up the oldest entries past the buffer's bound of characters, as a smaller capacity does; returns how many rows left the head of the view. */
+  private trim(): number {
+    const lost = this.buffer.trim();
+    if (lost.length === 0) {
+      return 0;
+    }
+
+    for (const entry of lost) {
+      if (entry.kind === 'line') {
+        this.counters.evict((entry.sourceIndex ?? -1) + 1);
+      }
+    }
+
+    const lead = this.view.hasLead;
+    const rows = this.view.shrunk(lost);
+    if (this.layout !== undefined) {
+      this.shiftedPx += this.layout.evict(lost) - (!lead && this.view.hasLead ? this.layout.markerHeight : 0);
+    }
+
     return rows;
   }
 
@@ -2115,6 +2140,7 @@ export class LogViewModel {
       dropped: this.buffer.evictedLines + this.unread,
       unread: this.unread,
       capacity: this.buffer.capacity,
+      charBound: this.buffer.actingCharBound,
     };
   }
 

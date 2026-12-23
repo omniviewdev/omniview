@@ -2974,6 +2974,7 @@ export type LogFeedLine = {
     readonly seq: number;
     readonly source: string;
     readonly timestamp: string;
+    readonly atUs?: number | undefined;
     readonly text: string;
     readonly level: LogFeedLevel | undefined;
     readonly replay?: boolean | undefined;
