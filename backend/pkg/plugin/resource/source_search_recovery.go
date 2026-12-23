@@ -80,12 +80,22 @@ func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 			if s.recordedLocked() {
 				// The stream goes on under the same contract, so the members it holds are evidence under this catalog too.
 				s.searchCatalog = refresh.stamp
+				named := s.searchNamed
 				s.describeSearchLocked(descriptor)
+				if named != s.searchNamed {
+					// The views hold rows as they were told before: they are told all of them again.
+					for _, v := range s.views {
+						v.resetLocked("sourceReset", "Source refreshed.")
+					}
+					s.deliverSnapshotLocked("")
+				}
 				s.coordinator.ctrl.pluginsMu.RLock()
 				s.publishSearchSnapshotLocked(s.ctx, s.ticket.search, false, nil)
 				s.coordinator.ctrl.pluginsMu.RUnlock()
 				return
 			}
+			// The rows that are held are told again before the new stream opens: by the new descriptor, not the old one.
+			s.describeSearchLocked(descriptor)
 			if err := s.refreshLocked(s.ctx, &sourceSearchRefresh{catalog: refresh.stamp, descriptor: descriptor}); err != nil {
 				// The old attempt is gone. Publish that loss without making the
 				// watch ineligible for a later, compatible catalog.

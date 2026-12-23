@@ -41,8 +41,11 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		},
 		"readmitLocked": {"(*windowQueue).tell", "(*Delivery).Pull"},
 		// The session builds its views from the snapshot it holds, or from the changes it applied.
-		"deliverSnapshotLocked": {"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked"},
-		"deliverChangesLocked":  {"(*sourceSession).applyLocked"},
+		"deliverSnapshotLocked": {
+			"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked",
+			"(*sourceSession).refreshSearchCatalog", // lockAdmitted: a new catalog changed what the rows may be named by
+		},
+		"deliverChangesLocked": {"(*sourceSession).applyLocked"},
 		// The search stores of the windows are fed.
 		"publishSearchSnapshotLocked": {"(*controller).openAdmitted", "(*sourceSession).observeSearchSnapshotLocked", "(*sourceSession).refreshSearchCatalog"},
 		"observeSearchSnapshotLocked": {"(*sourceSession).commitSnapshotLocked"},

@@ -131,10 +131,12 @@ type sourceSession struct {
 	visualDemandSeen   bool
 	// Search retains only admitted names and exact references, not source rows. Each window that reads the session has a store of its own, an actor, and the
 	// session publishes what it observes to each of them, by owner.
-	searchActors     map[string]*observedSearchActor
-	searchCatalog    observedSearchCatalog
-	searchKindName   string
-	searchSensitive  bool
+	searchActors   map[string]*observedSearchActor
+	searchCatalog  observedSearchCatalog
+	searchKindName string
+	// searchNamed says that the type's descriptor was read and is not sensitive: until then a member is told by its id and not
+	// by the name the plugin chose.
+	searchNamed      bool
 	searchResnapshot bool
 	// ticket is what the host answered of the owners of the session, for the critical section that took the lock with lockAdmitted (source_readers.go).
 	ticket readerTicket

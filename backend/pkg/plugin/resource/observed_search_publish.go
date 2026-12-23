@@ -251,8 +251,14 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 
 // describeSearchLocked takes what the search stores are told of the type from its descriptor.
 func (s *sourceSession) describeSearchLocked(descriptor resourcev2.ResourceType) {
-	s.searchSensitive = SensitiveType(&descriptor)
+	named := !SensitiveType(&descriptor)
+	changed := named != s.searchNamed
+	s.searchNamed = named
 	s.searchKindName = descriptor.DisplayName
+	if changed {
+		// What the derived store was given of the members is given again, by the names they may now be told by.
+		s.visualRenameLocked()
+	}
 }
 
 // Caller holds the session and provider generation locks.
@@ -418,7 +424,7 @@ func (st *observedSearchStore) removeObservedMemberLocked(actor *observedSearchA
 
 func (s *sourceSession) observeSearchMemberLocked(st *observedSearchStore, actor *observedSearchActor, scope *observedSearchScope, now time.Time, h *sourceMemberHeader) {
 	proof := observedSearchEvidence{
-		scope: scope, name: observedSearchName(h.reference, h.displayName, s.searchSensitive), representation: h.representation.ID, source: s.generation,
+		scope: scope, name: observedSearchName(h.reference, h.displayName, s.searchNamed), representation: h.representation.ID, source: s.generation,
 	}
 	st.upsertLocked(actor, proof, now, s.mode == resourcev2.SourceModeSnapshotAndUpdates, h.key, h.reference)
 }

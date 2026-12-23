@@ -38,8 +38,8 @@ type queuedSourceViewEvent struct {
 	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
 	fields     sourceFieldMask
 	projection viewdata.Projection
-	// Capture sensitivity with the binding under the session lock so sizing and delivery agree.
-	sensitive  bool
+	// Capture whether names are told with the binding under the session lock so sizing and delivery agree.
+	named      bool
 	bytes      int
 	transient  int
 	members    []sourceMember
@@ -121,7 +121,7 @@ type sourceView struct {
 	snapshotStatus      *sourceViewSnapshotStatus
 	snapshotTarget      resourcev2.ReadTarget
 	snapshotBinding     resourcev2.Representation
-	snapshotSensitive   bool
+	snapshotNamed       bool
 	snapshotGeneration  string
 	retryCancel         chan struct{}
 	snapshotMode        string
@@ -1069,7 +1069,7 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 		return 0, false
 	}
 	output += facts
-	name := h.toldName(v.projection, v.session.searchSensitive)
+	name := h.toldName(v.projection, v.session.searchNamed)
 	output += h.output + (len(binding.ID)+len(binding.Revision)+len(name))*jsonByteExpansion
 	return output, output <= limit
 }
@@ -1173,7 +1173,7 @@ func (v *sourceView) syncLocked(reason string) {
 	}
 	v.snapshot = make([]sourceMember, 0, count)
 	v.snapshotTarget = v.session.target
-	v.snapshotSensitive = v.session.searchSensitive
+	v.snapshotNamed = v.session.searchNamed
 	v.snapshotGeneration = v.session.pluginGeneration.generationID
 	if len(v.session.members) > 0 {
 		v.snapshotBinding = v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
@@ -1455,7 +1455,7 @@ func (v *sourceView) queueChangesLocked(members []sourceMember, refs []resourcev
 	binding, _ := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	var queued queuedSourceViewEvent
 	queued.event, queued.bytes, queued.transient, queued.members = event, size, transient, slices.Clone(members[:told])
-	queued.sensitive, queued.generation = v.session.searchSensitive, v.session.pluginGeneration.generationID
+	queued.named, queued.generation = v.session.searchNamed, v.session.pluginGeneration.generationID
 	queued.target, queued.binding = v.session.target, binding.Representation
 	v.queue = append(v.queue, queued)
 	v.bytes += size
@@ -1578,7 +1578,7 @@ func (v *sourceView) emitLoop() {
 					awaitEnd = len(v.snapshotChunks) == 1
 					item.transient, item.bytes = chunk.transient, chunk.bytes
 					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
-					item.sensitive = v.snapshotSensitive
+					item.named = v.snapshotNamed
 					// Transfer references into a bounded chunk. A concurrent reset
 					// cannot release these handles or retain the full snapshot array.
 					members := v.snapshot[v.snapshotOffset:chunk.end]
