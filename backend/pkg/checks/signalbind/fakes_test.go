@@ -508,7 +508,7 @@ func worldUnstarted(t *testing.T, hub signalbind.Hub) *world {
 	}
 	w.binder = signalbind.New(t.Context(), signalbind.Config{
 		Hub: hub, Inputs: listed{Inputs: w.inputs, listing: &w.listing}, Clock: checks.SystemClock(), Host: w.host, Saved: savedBindings{w: w},
-		Worded: func() { w.worded.Add(1) },
+		Worded: func(string) { w.worded.Add(1) },
 	})
 	t.Cleanup(func() {
 		w.binder.Close()

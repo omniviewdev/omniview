@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -17,23 +19,44 @@ import (
 // runtime, not a plugin ID or package revision: a reload can reuse both.
 type checkPacks struct {
 	engine *checks.Engine
-	owners map[string]*checkPackOwner // recordsMu
+	// changed is told that the checks of a plugin were loaded or unloaded. It may be nil, and does not block.
+	changed func(pluginID string)
+	owners  map[string]*checkPackOwner // recordsMu
 }
 
 type checkPackOwner struct {
 	machine *lifecycle.PluginStateMachine
 	loaded  chan struct{}
 	retire  sync.Once
+	report  CheckPackReport // recordsMu
+}
+
+func (p *checkPacks) tell(pluginID string) {
+	if p.changed != nil {
+		p.changed(pluginID)
+	}
 }
 
 // SetCheckPacks connects declared packs to the checks engine before plugin
 // operations begin. Native composition only; the caller owns the engine.
-func (pm *pluginManager) SetCheckPacks(engine *checks.Engine) {
+func (pm *pluginManager) SetCheckPacks(engine *checks.Engine, changed func(pluginID string)) {
 	if engine == nil {
 		pm.checkPacks = nil
 		return
 	}
-	pm.checkPacks = &checkPacks{engine: engine, owners: make(map[string]*checkPackOwner)}
+	pm.checkPacks = &checkPacks{engine: engine, changed: changed, owners: make(map[string]*checkPackOwner)}
+}
+
+// CheckPackReport answers what loading the check packs of a plugin left besides its checks: nothing once they are
+// unloaded.
+func (pm *pluginManager) CheckPackReport(id string) CheckPackReport {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	if pm.checkPacks == nil || pm.checkPacks.owners[id] == nil {
+		var none CheckPackReport
+		return none
+	}
+	return pm.checkPacks.owners[id].report
 }
 
 func runningCheckSource(record *plugintypes.PluginRecord) bool {
@@ -48,7 +71,8 @@ func runningCheckSource(record *plugintypes.PluginRecord) bool {
 // the next transaction can replace it. No record lock is held across I/O.
 // A pack that would take the plugin past maxChecksPerPlugin checks is refused
 // whole, like one that fails to parse, and the packs after it that fit are kept.
-func (pm *pluginManager) readCheckPacks(id string) (*lifecycle.PluginStateMachine, []check.Pack) {
+func (pm *pluginManager) readCheckPacks(id string) (*lifecycle.PluginStateMachine, []check.Pack, CheckPackReport) {
+	var report CheckPackReport
 	install := pm.installOpsLock(id)
 	install.Lock()
 	defer install.Unlock()
@@ -57,7 +81,7 @@ func (pm *pluginManager) readCheckPacks(id string) (*lifecycle.PluginStateMachin
 	record := pm.records[id]
 	if !runningCheckSource(record) || len(record.Metadata.Checks.Packs) > config.MaxCheckPacks {
 		pm.recordsMu.RUnlock()
-		return nil, nil
+		return nil, nil, report
 	}
 	machine := record.StateMachine
 	files := slices.Clone(record.Metadata.Checks.Packs)
@@ -66,30 +90,41 @@ func (pm *pluginManager) readCheckPacks(id string) (*lifecycle.PluginStateMachin
 
 	root, err := pm.openPluginBundleRoot(id, source, linked)
 	if err != nil {
+		// Nothing is kept, so that the next read of this runtime tries again.
 		pm.warnCheckPacks(id, len(files), 0)
-		return nil, nil
+		return nil, nil, report
 	}
 	defer root.Close()
 	packs := make([]check.Pack, 0, len(files))
+	docs := checkDocs{bundle: root, read: nil, used: 0}
 	held := 0
-	for _, file := range files {
+	for i, file := range files {
 		pack, parseErr := parseCheckPack(id, root, file)
-		if parseErr == nil && held+len(pack.Checks) <= maxChecksPerPlugin {
+		var undecoded checkPackDecodeError
+		switch {
+		case errors.As(parseErr, &undecoded):
+			report.refuse("", fmt.Sprintf("packs[%d]", i), checkPackDecodeWords)
+		case parseErr != nil:
+			report.refuse("", fmt.Sprintf("packs[%d]", i), parseErr.Error())
+		case held+len(pack.Checks) > maxChecksPerPlugin:
+			report.refuse("", fmt.Sprintf("packs[%d]", i), fmt.Sprintf("a plugin declares at most %d checks", maxChecksPerPlugin))
+		default:
 			held += len(pack.Checks)
 			packs = append(packs, pack)
+			docs.add(pack, &report)
 		}
 	}
 	if len(packs) != len(files) {
 		pm.warnCheckPacks(id, len(files)-len(packs), 0)
 	}
-	return machine, packs
+	return machine, packs, report
 }
 
 // Claim publication against stop only after reading. A stop that won the race
 // invalidates the read; a stop that follows waits for this one publication and
 // withdraws it. Compilation and engine callbacks hold no manager locks.
-func (pm *pluginManager) publishCheckPacks(id string, machine *lifecycle.PluginStateMachine, packs []check.Pack) {
-	if len(packs) == 0 {
+func (pm *pluginManager) publishCheckPacks(id string, machine *lifecycle.PluginStateMachine, packs []check.Pack, report CheckPackReport) {
+	if len(packs) == 0 && len(report.Refusals) == 0 {
 		return
 	}
 	ops := pm.pluginOpsLock(id)
@@ -101,23 +136,32 @@ func (pm *pluginManager) publishCheckPacks(id string, machine *lifecycle.PluginS
 		ops.Unlock()
 		return
 	}
-	owner := &checkPackOwner{machine: machine, loaded: make(chan struct{}), retire: sync.Once{}}
+	//nolint:exhaustruct // The report is what the load answers.
+	owner := &checkPackOwner{machine: machine, loaded: make(chan struct{})}
 	pm.checkPacks.owners[id] = owner
 	pm.recordsMu.Unlock()
 	ops.Unlock()
 
-	issues := pm.checkPacks.engine.LoadPacks(id, packs)
-	close(owner.loaded)
+	var issues []check.Issue
+	if len(packs) != 0 {
+		issues = pm.checkPacks.engine.LoadPacks(id, packs)
+	}
 	// Advice about a check that was loaded is for its author, not a refusal.
 	refusals := 0
 	for _, issue := range issues {
 		if !issue.AuthorOnly {
 			refusals++
+			report.refuse(issue.Check, issue.Field, issue.Message)
 		}
 	}
+	pm.recordsMu.Lock()
+	owner.report = report
+	pm.recordsMu.Unlock()
+	close(owner.loaded)
 	if refusals != 0 {
 		pm.warnCheckPacks(id, 0, refusals)
 	}
+	pm.checkPacks.tell(id)
 }
 
 // Retire before controller teardown, or on a failure transition without a
@@ -140,6 +184,7 @@ func (pm *pluginManager) retireCheckPacks(id string, machine *lifecycle.PluginSt
 		pm.recordsMu.Lock()
 		delete(pm.checkPacks.owners, id)
 		pm.recordsMu.Unlock()
+		pm.checkPacks.tell(id)
 	})
 }
 

@@ -102,8 +102,8 @@ func (pm *pluginManager) runPacks() {
 		delete(q.queued, id)
 		q.mu.Unlock()
 		if pm.checkPacks != nil {
-			machine, packs := pm.readCheckPacks(id)
-			pm.publishCheckPacks(id, machine, packs)
+			machine, packs, report := pm.readCheckPacks(id)
+			pm.publishCheckPacks(id, machine, packs, report)
 		}
 		if pm.visualPacks != nil {
 			pm.visualPacks.load(id)

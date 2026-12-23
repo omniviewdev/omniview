@@ -155,8 +155,9 @@ func (c *controller) resolveCheckSchema(ctx context.Context, pluginID string, re
 }
 
 func (f *checkFollower) newAdmissions() *checkAdmissions {
+	host, key := f.conn.host, f.conn.key
 	//nolint:exhaustruct // Nothing is counted yet.
-	return &checkAdmissions{changed: f.conn.host.announceCoverage}
+	return &checkAdmissions{changed: func() { host.announceCoverage(key) }}
 }
 
 // reread asks for the schema of the type to be read, under the catalog of a revision, in place of one asked for before

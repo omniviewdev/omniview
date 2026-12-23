@@ -72,7 +72,9 @@ type CheckHost struct {
 	// unserved holds the ids of the checks of each plugin that warnUnserved has warned of.
 	unserved map[string]map[string]bool
 	changed  func(connection string)
-	closed   bool
+	// subscribers hear of every change of what a connection serves. They are called with no lock held.
+	subscribers []*func(pluginID, connection string)
+	closed      bool
 }
 
 // CheckHostOptions is what a CheckHost is built from.
@@ -129,7 +131,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	if signals := options.Signals; signals.Hub != nil {
 		h.binder = signalbind.New(h.ctx, signalbind.Config{
 			Hub: signals.Hub, Inputs: h.feed, Clock: options.Clock, Host: signalHost{CheckHost: h, signals: signals},
-			Saved: signals.Saved, Worded: h.announceCoverage,
+			Saved: signals.Saved, Worded: h.sourcesReworded,
 		})
 		signals.OnRetired(h.binder.Retired)
 		bindings = h.binder
@@ -176,6 +178,67 @@ func (h *CheckHost) enabled(key ingestConnectionKey) bool {
 func (h *CheckHost) findingsChanged(key ingestConnectionKey) {
 	if h.wake != nil {
 		h.wake(key.pluginID, key.connection)
+	}
+	h.notify(key)
+}
+
+// sourcesReworded says that why the signals of a connection of the engine are not read changed.
+func (h *CheckHost) sourcesReworded(id string) {
+	h.mu.Lock()
+	key, known := h.ids[id]
+	h.mu.Unlock()
+	if known {
+		h.announceCoverage(key)
+	}
+}
+
+// OnChange tells subscriber of every change of the findings of a connection, of what of it is read and why the rest is
+// not, of its settings and of its plugin's packs, until what it returns is called. The subscriber is called with no
+// lock held, from any goroutine, the one that made the change among them: it reads what it needs and does not block.
+// It must not call the controller, which tells of a stop of a plugin under its lifecycle lock and of a removed
+// connection under its profiles lock. It is called once for each finding of a burst, which it groups itself, and one
+// call that was under way may arrive after it has left.
+func (h *CheckHost) OnChange(subscriber func(pluginID, connection string)) func() {
+	held := &subscriber
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.subscribers = append(h.subscribers, held)
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.subscribers = slices.DeleteFunc(h.subscribers, func(one *func(string, string)) bool { return one == held })
+	}
+}
+
+// notify calls the subscribers. No lock is held by the caller.
+func (h *CheckHost) notify(key ingestConnectionKey) {
+	h.mu.Lock()
+	var subscribers []*func(string, string)
+	if !h.closed {
+		subscribers = slices.Clone(h.subscribers)
+	}
+	h.mu.Unlock()
+	for _, subscriber := range subscribers {
+		(*subscriber)(key.pluginID, key.connection)
+	}
+}
+
+// PacksChanged says that the checks of a plugin were loaded or unloaded. It is told of each connection of the plugin,
+// and with no connection when none is held.
+func (h *CheckHost) PacksChanged(pluginID string) {
+	var keys []ingestConnectionKey
+	h.mu.Lock()
+	for key := range h.connections {
+		if key.pluginID == pluginID {
+			keys = append(keys, key)
+		}
+	}
+	h.mu.Unlock()
+	if len(keys) == 0 {
+		keys = []ingestConnectionKey{{pluginID: pluginID, connection: ""}}
+	}
+	for _, key := range keys {
+		h.announceCoverage(key)
 	}
 }
 
@@ -229,10 +292,15 @@ func (h *CheckHost) connectionStopped(pluginID, connection string) {
 	if h == nil {
 		return
 	}
+	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if c := h.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]; c != nil {
+	c := h.connections[key]
+	if c != nil {
 		h.retireLocked(c)
+	}
+	h.mu.Unlock()
+	if c != nil {
+		h.notify(key)
 	}
 }
 
@@ -241,13 +309,18 @@ func (h *CheckHost) pluginStopped(pluginID string) {
 	if h == nil {
 		return
 	}
+	var retired []ingestConnectionKey
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	delete(h.unserved, pluginID)
 	for key, c := range h.connections {
 		if key.pluginID == pluginID {
 			h.retireLocked(c)
+			retired = append(retired, key)
 		}
+	}
+	h.mu.Unlock()
+	for _, key := range retired {
+		h.notify(key)
 	}
 }
 
@@ -367,6 +440,9 @@ func (h *CheckHost) settingsOf(pluginID, connection string) {
 		for _, id := range ids {
 			changed(id)
 		}
+	}
+	for _, c := range held {
+		h.notify(c.key)
 	}
 }
 
