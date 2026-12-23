@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -253,4 +255,61 @@ func TestPullIsAnsweredOnlyForAnAuthenticatedWindow(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 	require.Empty(t, puller.asked, "a call that no authenticated window made reads no events")
+}
+
+// A window that cancels the open of a view when the answer is already on its way never learns the id to close, so the host closes the view itself.
+func TestAViewThatItsWindowNeverAsksForIsClosedAfterThePause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		arm := newFakeArm(SourceResources)
+		windows, ctx := serviceCaller(t)
+		service := NewService(windows, &fakePuller{}, newFakeArm(SourceSchema), arm)
+		open := func() string {
+			opened, err := service.Open(ctx, OpenRequest{Binding: encode(t, resourcesBinding())})
+			require.NoError(t, err)
+			return opened.ViewID
+		}
+
+		id := open()
+		time.Sleep(HiddenPause)
+		synctest.Wait()
+		require.Equal(t, []string{"open", "close " + id}, arm.calls)
+		require.Empty(t, service.unasked)
+
+		arm.calls = nil
+		late := open()
+		time.Sleep(HiddenPause - time.Millisecond)
+		require.NoError(t, service.Sync(ctx, late))
+		require.NoError(t, service.Close(ctx, open()))
+		time.Sleep(2 * HiddenPause)
+		synctest.Wait()
+		require.Equal(t, []string{"open", "sync " + id, "open", "close " + id}, arm.calls, "a view that was asked for or closed is not closed again")
+		require.Empty(t, service.unasked)
+	})
+}
+
+// slowClose is an arm whose closes wait.
+type slowClose struct {
+	*fakeArm
+	closing chan struct{}
+}
+
+func (a slowClose) Close(context.Context, string) error {
+	<-a.closing
+	return nil
+}
+
+func TestAViewWhosePauseEndedIsNotFoundThoughItsArmStillHoldsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		arm := slowClose{fakeArm: newFakeArm(SourceResources), closing: make(chan struct{})}
+		windows, ctx := serviceCaller(t)
+		service := NewService(windows, &fakePuller{}, newFakeArm(SourceSchema), arm)
+		opened, err := service.Open(ctx, OpenRequest{Binding: encode(t, resourcesBinding())})
+		require.NoError(t, err)
+		time.Sleep(HiddenPause)
+		synctest.Wait()
+		require.Equal(t, codeNotFound, resourcev2.ErrorCode(service.Sync(ctx, opened.ViewID)), "its window opens it again, and is not left on a view that is closing")
+		require.Equal(t, []string{"open"}, arm.calls)
+		close(arm.closing)
+		synctest.Wait()
+	})
 }

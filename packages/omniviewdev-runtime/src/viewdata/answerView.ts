@@ -40,9 +40,9 @@ function rootedAnswer(answer: SchemaAnswer): SchemaAnswer {
 }
 
 /** Opens the host's view of the binding. A refusal of the caller is told as the runtime tells every refusal to read. */
-async function openHostView(request: ViewData.OpenRequest): Promise<ViewDataOpened> {
+async function openHostView(request: ViewData.OpenRequest, signal?: AbortSignal): Promise<ViewDataOpened> {
   try {
-    return await ViewData.Open(request);
+    return await ViewData.Open(request, signal);
   } catch (error) {
     throw openSourceDenial(error) ?? error;
   }
@@ -54,8 +54,8 @@ async function openHostView(request: ViewData.OpenRequest): Promise<ViewDataOpen
  * nothing (the answer and the state are the same objects, and nothing renders), unless the view was not steadily `ready` since its last fresh answer: then an equal answer is fresh (`answers`) and tells the readers. It shares the store's one
  * listener for the window's topic, and its reopen after a reconnect.
  */
-export async function openAnswerView({ request }: ViewOpen, source: AnswerSource): Promise<SourceViewClient> {
-  let opened = await openHostView(request);
+export async function openAnswerView({ request }: ViewOpen, source: AnswerSource, signal?: AbortSignal): Promise<SourceViewClient> {
+  let opened = await openHostView(request, signal);
   let snapshot: SourceViewSnapshot = { records: new Map(), complete: false, state: loadingState, answers: 0 };
   const fresh = freshAnswers();
   /** What the host last said of the binding. */
@@ -197,7 +197,7 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
       let replacement: ViewDataOpened | undefined;
       try {
         // The replacement must admit the original read, not adopt an old handle.
-        replacement = await ViewData.Open(request);
+        replacement = await ViewData.Open(request, signal);
         if (closed) {
           void closeHostView(replacement);
           return;

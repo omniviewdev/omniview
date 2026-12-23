@@ -10,7 +10,7 @@ import { useGraphBinding } from './useGraphBinding';
 // The host's hook for a graph binding, against a client of the view that is a double: when it opens the view (once for a binding, and not for a window that is hidden), what it gives while the view is on its way, what a binding that changed or a view that went
 // away leaves behind, and how a Retry opens the view again when it could not be opened.
 
-const graph = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string }, read: string) => Promise<unknown>>() }));
+const graph = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string }, read: string, signal: AbortSignal) => Promise<unknown>>() }));
 vi.mock('./graph', () => ({ openGraphView: graph.open }));
 
 const READY: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'k' } };
@@ -189,7 +189,9 @@ describe('useGraphBinding', () => {
     await waitFor(() => {
       expect(graph.open).toHaveBeenCalledTimes(2);
     });
+    expect(graph.open.mock.calls[1]?.[2].aborted).toBe(false);
     second.unmount();
+    expect(graph.open.mock.calls[1]?.[2].aborted, 'the host stops what it does for it').toBe(true);
     await act(async () => {
       resolve(late);
       await tick();

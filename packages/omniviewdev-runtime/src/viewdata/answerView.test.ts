@@ -48,7 +48,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe('a schema view', () => {
   it('asks the host for the binding, listens before it syncs, and holds nothing until the host tells it', async () => {
     const view = await openAnswerView(open, 'schema');
-    expect(mocks.open).toHaveBeenCalledExactlyOnceWith(open.request);
+    expect(mocks.open).toHaveBeenCalledExactlyOnceWith(open.request, undefined);
     expect(mocks.on.mock.invocationCallOrder[0]).toBeLessThan(mocks.sync.mock.invocationCallOrder[0]);
     expect(mocks.sync).toHaveBeenCalledExactlyOnceWith('view');
     expect(view.getSnapshot().answer).toBeUndefined();

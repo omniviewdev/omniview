@@ -103,6 +103,9 @@
 // last reader for one that returns, for as long as the host has the memory for it. The runtime keeps the rows of a view that its page
 // released for its own linger (300 s) and counts the released view as hidden; that is its own clock and this package does not change it.
 //
+// A reader that leaves before its view has told it anything closes the view, or cancels the open that has not answered ([Service.Open]). A view whose window never asks to sync it is closed after the
+// same pause.
+//
 // The pause is one timer for each view whose panel is hidden, on the clock of the arm, and none for a view whose panel is shown ([Hidden]): a host with 1,000 idle bindings holds no timer. A
 // timer ends with its view on every path that closes it (the reader's close, a retirement, a refusal, the window's end), so none outlives its subject.
 //

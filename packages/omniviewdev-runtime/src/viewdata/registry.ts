@@ -8,7 +8,8 @@ import { openWhenFree } from './retry';
 import type { SourceViewClient } from './store';
 
 /**
- * The views of one window, shared by `useBinding` and `useResources`. A view that its last observer left lingers within shared bounds, unless its source failed or was denied. A `read` view never lingers: it holds a
+ * The views of one window, shared by `useBinding` and `useResources`. A view that its last observer left lingers within shared bounds, unless it has told nothing yet, or its source failed or was denied: it closes then, and an
+ * open that the host has not answered is cancelled. A `read` view never lingers: it holds a
  * slot of the window at the host and may keep running an action, so it closes as soon as its last observer leaves.
  */
 
@@ -16,7 +17,8 @@ import type { SourceViewClient } from './store';
 export interface ViewSpec {
   readonly pluginID: string;
   readonly connectionID: string;
-  readonly open: () => Promise<SourceViewClient>;
+  /** `signal` ends the open, and every open again of the view after it, once the registry closes the view. */
+  readonly open: (signal: AbortSignal) => Promise<SourceViewClient>;
   /** What the binding is, by the key its readers share: the count of fresh answers carries on from the view of an earlier connection generation of the same binding. A reader that holds no binding (`useResources`) names none. */
   readonly bindingKey?: string;
 }
@@ -26,6 +28,8 @@ export type ViewAttempt = {
   client: Promise<SourceViewClient>;
   /** The last time the host was asked: a busy host is asked again. */
   opening: Promise<SourceViewClient>;
+  /** Ends what the attempt asks of the host. */
+  stop: AbortController;
   state: 'pending' | 'opened' | 'failed';
   view?: SourceViewClient;
 };
@@ -91,22 +95,16 @@ export function registryFor(client: QueryClient): ViewRegistry {
 
 function openViewAttempt(registry: ViewRegistry, key: string, spec: ViewSpec): ViewAttempt {
   let opening!: Promise<SourceViewClient>;
-  const client = openWhenFree(() => opening = spec.open(), () => registry.views.get(key)?.attempt === attempt);
-  const attempt: ViewAttempt = { client, get opening() { return opening; }, state: 'pending' };
+  const stop = new AbortController();
+  const client = openWhenFree(() => opening = spec.open(stop.signal), stop.signal);
+  const attempt: ViewAttempt = { client, get opening() { return opening; }, stop, state: 'pending' };
   void attempt.client.then((client) => {
     attempt.state = 'opened';
     attempt.view = client;
-    // The host opens every view shown: one whose readers left or hid while it opened is told so now.
+    // The host opens every view shown: one whose readers hid while it opened is told so now.
     const held = registry.views.get(key);
     if (held?.attempt === attempt) syncShown(held);
-    const entry = registry.lingering.get(key);
-    if (entry?.attempt === attempt) watchLinger(registry, key, entry);
-  }, () => {
-    attempt.state = 'failed';
-    // A failed open leaves nothing to return to: a released entry holding it must not linger.
-    const entry = registry.views.get(key);
-    if (entry?.refs === 0 && entry.attempt === attempt) closeView(registry, key, entry);
-  });
+  }, () => { attempt.state = 'failed'; });
   return attempt;
 }
 
@@ -178,7 +176,7 @@ function stopLingering(registry: ViewRegistry, key: string, entry: ViewEntry) {
   if (registry.lingering.get(key) === entry) registry.lingering.delete(key);
 }
 
-/** Retire a view nobody observes. Its client closes exactly once, however late its open settles. */
+/** Retire a view nobody observes. An open that the host has not answered is cancelled, and one that it has answered closes its view, exactly once. */
 function closeView(registry: ViewRegistry, key: string, entry: ViewEntry) {
   entry.syncQueued = false;
   stopLingering(registry, key, entry);
@@ -187,6 +185,7 @@ function closeView(registry: ViewRegistry, key: string, entry: ViewEntry) {
   if (entry.bindingKey !== undefined && registry.readers.has(entry.bindingKey) && !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation)) {
     registry.carried.set(entry.bindingKey, entry.base + (entry.attempt.view?.getSnapshot().answers ?? 0));
   }
+  entry.attempt.stop.abort();
   if (entry.attempt.view) void entry.attempt.view.close();
   else void entry.attempt.client.then((client) => client.close(), () => {});
 }
@@ -199,11 +198,11 @@ function isSourceDown(entry: ViewEntry): boolean {
   return phase === 'failed' || phase === 'denied' || phase === 'unavailable';
 }
 
-// A schema can fail after its last reader left, even while the open was settling.
+// A schema can fail after its last reader left.
 // Source sessions have their own status and need no subscription to each record update.
 function watchLinger(registry: ViewRegistry, key: string, entry: ViewEntry) {
-  const view = entry.attempt.view;
-  if (!view || view.getSnapshot().status) return;
+  const view = entry.attempt.view!;
+  if (view.getSnapshot().status) return;
   const check = () => {
     if (registry.lingering.get(key) === entry && isSourceDown(entry)) closeView(registry, key, entry);
   };
@@ -236,6 +235,13 @@ export function releaseView(registry: ViewRegistry, key: string, panel: ViewObse
     closeView(registry, key, entry);
     return;
   }
+  // One that has told its readers nothing leaves nothing to return to either, and the host stops what it does for it. A reader that takes it up in the same commit keeps it.
+  if (!entry.attempt.view?.getSnapshot().complete) {
+    queueMicrotask(() => {
+      if (registry.views.get(key) === entry && entry.refs === 0) closeView(registry, key, entry);
+    });
+    return;
+  }
   // A released view counts as hidden: the host closes it after 5 s and keeps its upstream for as long as it has the memory, while the runtime keeps the rows for its own linger.
   syncShown(entry);
   // Keep applying source updates while released, so a quick remount can use the current snapshot.
@@ -251,14 +257,14 @@ export function releaseView(registry: ViewRegistry, key: string, panel: ViewObse
   // that lingers 30 s must not cost a list the person left its 300 s. Records are counted now (a lingering view keeps following its
   // source), by `recordCount`: a snapshot read would make the next change to every one of these views copy all its records.
   let records = 0;
-  for (const held of registry.lingering.values()) records += held.attempt.view?.recordCount() ?? 0;
+  for (const held of registry.lingering.values()) records += held.attempt.view!.recordCount();
   const exceeded = () => registry.lingering.size > MAX_LINGERING_VIEWS || records > MAX_LINGERING_RECORDS;
   for (const speculative of EVICTED_FIRST) {
     if (entry.speculative && !speculative) break;
     for (const [oldestKey, oldest] of registry.lingering) {
       if (!exceeded()) return;
       if (oldest === entry || oldest.speculative !== speculative) continue;
-      records -= oldest.attempt.view?.recordCount() ?? 0;
+      records -= oldest.attempt.view!.recordCount();
       closeView(registry, oldestKey, oldest);
     }
   }
@@ -278,7 +284,10 @@ export async function refreshView(registry: ViewRegistry, key: string, expected:
     entry.attempt = attempt;
     for (const observe of entry.listeners) observe(attempt);
   }
-  const client = await attempt.client;
+  const client = await attempt.client.catch((error: unknown) => {
+    // A view that closed while it opened was cancelled: that is no failure to tell a reader.
+    throw current() ? error : new CancelledError({ revert: true });
+  });
   if (!current()) throw new CancelledError({ revert: true });
   if (refreshOpened) {
     await client.refresh();

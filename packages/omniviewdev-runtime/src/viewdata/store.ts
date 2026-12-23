@@ -485,8 +485,8 @@ export interface ViewOpen {
  * open for another provider or authority than the reader resolved (`RESET_REQUIRED`), and the reply is checked as well, so that a view of another authority's target, which would give the page that authority's rows under the
  * label of the target it holds, is closed and refused the same way before any row of it is read.
  */
-async function openViewOf(request: ViewData.OpenRequest, span: SyncSpan): Promise<ViewDataOpened> {
-  const opened = await span.call('Open', () => ViewData.Open(request));
+async function openViewOf(request: ViewData.OpenRequest, span: SyncSpan, signal?: AbortSignal): Promise<ViewDataOpened> {
+  const opened = await span.call('Open', () => ViewData.Open(request, signal));
   const { expectedProvider, expectedAuthority } = request;
   if ((expectedProvider !== undefined || expectedAuthority !== undefined)
     && (opened.target.provider !== expectedProvider || opened.target.authority !== expectedAuthority)) {
@@ -496,19 +496,20 @@ async function openViewOf(request: ViewData.OpenRequest, span: SyncSpan): Promis
   return opened;
 }
 
-export function openView(spec: ViewOpen): Promise<SourceViewClient> {
+/** Opens a view. `signal` ends an open that the host has not answered, the first and any open again after it: a view that has opened is closed with `close`. */
+export function openView(spec: ViewOpen, signal?: AbortSignal): Promise<SourceViewClient> {
   const initial = sourceSpan(spec.pluginID, spec.resourceType, 'snapshot', 'initial');
-  const opening = startView(spec, initial);
+  const opening = startView(spec, initial, signal);
   if (initial.traceId) openingTraces.set(opening, initial.traceId);
   return opening;
 }
 
-async function startView({ request: asked, pluginID, resourceType, connection, readAction }: ViewOpen, initial: SyncSpan): Promise<SourceViewClient> {
+async function startView({ request: asked, pluginID, resourceType, connection, readAction }: ViewOpen, initial: SyncSpan, signal?: AbortSignal): Promise<SourceViewClient> {
   // Reconnects preserve a resolved target's pin. Only the host's admitted replacement of this view can renew it.
   let request = asked;
   let opened: ViewDataOpened;
   try {
-    opened = await openViewOf(request, initial);
+    opened = await openViewOf(request, initial, signal);
   } catch (error) {
     initial.end('open', rejection(error));
     throw openSourceDenial(error) ?? error;
@@ -1002,7 +1003,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
         try {
           // The replacement must admit the original read, not adopt an old handle.
           const sync = pending ?? beginSync('reset', 'reconnect', attempt + 1);
-          const view = await openViewOf(request, sync);
+          const view = await openViewOf(request, sync, signal);
           replacement = view;
           if (closed || version !== reconnectVersion) {
             void closeHostView(replacement);

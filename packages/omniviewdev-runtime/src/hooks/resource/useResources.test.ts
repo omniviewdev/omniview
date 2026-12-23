@@ -237,10 +237,12 @@ const requestOn = (connection: string): HostEnumerateRequest => ({
   request: { ...request.request, target: { ...request.request.target, route: { connection } } },
 });
 /** Every open yields a new view. The returned list holds the views in the order they were opened. */
+/** Every open answers a view of its own, which holds a complete snapshot. */
 function openFreshViews() {
   const opened: Array<ReturnType<typeof source>> = [];
   native.open.mockImplementation(async () => {
     const view = source();
+    view.publish(complete());
     opened.push(view);
     return view;
   });
@@ -310,7 +312,7 @@ it('waits for a complete collection snapshot, then applies source changes', asyn
     targetId: 'target',
     target: request.request.target,
     updates: 'ifSupported',
-  });
+  }, expect.any(AbortSignal));
   expect(hook.result.current.resources.isPending).toBe(true);
   expect(native.enumerate).not.toHaveBeenCalled();
   act(() =>
@@ -478,34 +480,40 @@ it('surfaces a failed source view open as a query error', async () => {
   client.clear();
 });
 
-it('closes a view that opens while it lingers once its linger ends', async () => {
+it('cancels an open that the host has not answered when its last observer leaves, and closes a view that opened all the same', async () => {
   const pending = Promise.withResolvers<ReturnType<typeof source>>();
   native.open.mockReturnValue(pending.promise);
   const { client, wrapper } = setup();
-  const hook = mountCollection(wrapper);
+  const first = mountCollection(wrapper);
+  const second = mountCollection(wrapper);
   await waitFor(() => expect(native.open).toHaveBeenCalledTimes(1));
-  hook.unmount();
+  const signal = native.open.mock.calls[0][2] as AbortSignal;
+  first.unmount();
+  await settle();
+  expect(signal.aborted, 'another observer still waits for it').toBe(false);
+  second.unmount();
+  await settle();
+  expect(signal.aborted).toBe(true);
+  // The host had answered already: its view is closed, and no page is told of it.
   const view = source();
   pending.resolve(view);
   await settle();
-  expect(view.close).not.toHaveBeenCalled();
-  await advance(VIEW_LINGER_MS);
   expect(view.close).toHaveBeenCalledTimes(1);
   client.clear();
 });
 
-it('closes a view that opens after its linger ended as soon as it opens', async () => {
-  const pending = Promise.withResolvers<ReturnType<typeof source>>();
-  native.open.mockReturnValue(pending.promise);
+it('closes a view that has told nothing yet as soon as its last observer leaves, and opens afresh on return', async () => {
+  const opened = openFreshViews();
   const { client, wrapper } = setup();
   const hook = mountCollection(wrapper);
-  await waitFor(() => expect(native.open).toHaveBeenCalledTimes(1));
-  hook.unmount();
-  await advance(VIEW_LINGER_MS);
-  const view = source();
-  pending.resolve(view);
   await settle();
-  expect(view.close).toHaveBeenCalledTimes(1);
+  act(() => opened[0].publish({ records: new Map(), status: status('opening'), complete: false }));
+  hook.unmount();
+  await settle();
+  expect(opened[0].close).toHaveBeenCalledTimes(1);
+  mountCollection(wrapper);
+  await settle();
+  expect(opened).toHaveLength(2);
   client.clear();
 });
 
@@ -760,28 +768,10 @@ it('does not keep a failed open for a later mount', async () => {
   client.clear();
 });
 
-it('drops a lingering open that fails, so a later mount opens afresh', async () => {
-  const pending = Promise.withResolvers<ReturnType<typeof source>>();
-  const view = source();
-  native.open.mockReturnValueOnce(pending.promise).mockResolvedValue(view);
-  const { client, wrapper } = setup();
-  const first = mountCollection(wrapper);
-  await waitFor(() => expect(native.open).toHaveBeenCalledTimes(1));
-  first.unmount();
-  pending.reject(new Error('Plugin does not support source sessions.'));
-  await settle();
-  const second = mountCollection(wrapper);
-  await waitFor(() => expect(native.open).toHaveBeenCalledTimes(2));
-  act(() => view.publish(complete()));
-  await waitFor(() => expect(second.result.current.acquired?.page.records).toEqual([row]));
-  expect(second.result.current.resources.isError).toBe(false);
-  second.unmount();
-  client.clear();
-});
-
 it('closes a view at once when it is released after its connection generation changed', async () => {
   const first = source();
   const second = source();
+  second.publish(complete());
   native.open.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
   const { client, wrapper } = setup();
   const hook = mountCollection(wrapper);

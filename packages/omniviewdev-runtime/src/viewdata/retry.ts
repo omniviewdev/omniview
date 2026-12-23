@@ -25,17 +25,17 @@ export function retryWait(error: unknown, attempt: number, gone = false): number
   return attempt < UNREACHED && (gone || mayPass(error)) ? WAITS[attempt] : undefined;
 }
 
-/** Opens a view, and asks again while the host is busy and somebody wants the view. */
-export async function openWhenFree<T>(open: () => Promise<T>, wanted: () => boolean): Promise<T> {
+/** Opens a view, and asks again while the host is busy, until `signal` says that nobody wants the view. */
+export async function openWhenFree<T>(open: () => Promise<T>, signal: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await open();
     } catch (error) {
       const wait = parseAppError(error).class === 'busy' ? busyWait(attempt) : undefined;
-      if (wait === undefined || !wanted()) throw error;
+      if (wait === undefined || signal.aborted) throw error;
       // The runtime targets ES2020, which does not have Promise.withResolvers.
       await new Promise<void>((resolve) => { setTimeout(resolve, wait); });
-      if (!wanted()) throw error;
+      if (signal.aborted) throw error;
     }
   }
 }

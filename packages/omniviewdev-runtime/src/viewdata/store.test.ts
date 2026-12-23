@@ -21,7 +21,7 @@ import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry
 
 const request = { targetId: 'target', target: { provider: 'provider', authority: 'authority' }, updates: 'ifSupported' } as HostSourceViewRequest;
 /** What the view asks the host to open, for a plugin and a request: the binding that the request says, the label of its records, and the provider and authority it holds. */
-const opens = (plugin = 'plugin', asked: HostSourceViewRequest = request) => [resourcesOpenRequest(plugin, asked)];
+const opens = (plugin = 'plugin', asked: HostSourceViewRequest = request) => [resourcesOpenRequest(plugin, asked), undefined];
 const status = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } } as const;
 const record = (key: string) => ({ key }) as HostRecord;
 let emit: (event: { data: ViewDataBatch }) => void;
@@ -922,6 +922,16 @@ describe('source views', () => {
     expect(mocks.offReconnect).toHaveBeenCalledOnce();
   });
 
+  it('hands the signal of its opener to the first open and to one after a reconnect, so that closing the view ends either', async () => {
+    const { signal } = new AbortController();
+    const view = await openSourceView('plugin', request, signal);
+    mocks.open.mockReturnValueOnce(new Promise(() => {}));
+    reconnect();
+    await vi.waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(mocks.open.mock.calls.map(([, given]) => given)).toEqual([signal, signal]);
+    view.close();
+  });
+
   it('reopens a missing view when a manual refresh discovers its retirement', async () => {
     const view = await openSourceView('plugin', request);
     mocks.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
@@ -986,7 +996,7 @@ describe('source views', () => {
         binding: JSON.stringify({ binding: 'omniview.binding/v1', source: 'resources', plugin: 'plugin', connection: 'west', type: 'core::v1::Pod', scope: [], representation: 'native', updates: 'ifSupported' }),
         targetId: 'held-target', expectedProvider: 'api', expectedAuthority: 'old-authority',
       };
-      expect(mocks.open.mock.calls).toEqual([[asked], [asked]]);
+      expect(mocks.open.mock.calls).toEqual([[asked, undefined], [asked, undefined]]);
       expect(mocks.sync.mock.calls).toEqual([['view'], ['reopened']]);
       await view.close();
     });

@@ -555,6 +555,7 @@ describe('the schema page of one object', () => {
       expect(schemaCalls()).toHaveLength(1);
     }, LONG);
     expect(schemaCalls()[0]?.binding).toEqual(expect.objectContaining({ plugin: 'acme', connection: 'north', type: 'pumps' }));
+    await answerSchema(SCHEMA);
 
     await user.click(screen.getByRole('tab', { name: 'Overview' }));
     await user.click(screen.getByRole('tab', { name: 'Raw' }));

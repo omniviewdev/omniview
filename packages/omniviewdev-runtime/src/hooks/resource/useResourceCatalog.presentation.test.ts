@@ -133,7 +133,11 @@ describe('a signal about the presentation of a catalog', () => {
     await signal({ type: 'widgets', withdrawn: false });
 
     await signal(later);
-    await act(async () => early.resolve(only(hinted)));
+    await act(async () => {
+      early.resolve(only(hinted));
+      // Everything that the answer sets off has run by the next task.
+      await new Promise((next) => setTimeout(next));
+    });
 
     // What the cache holds, which the answer writes as it arrives: a screen is told later, on the query client's own timer.
     expect(client.getQueriesData<Catalog>({})[0]?.[1]?.types[0]?.presentation).toEqual(status);

@@ -36,8 +36,15 @@ export interface OpenRequest {
   expectedAuthority?: string;
 }
 
-/** Opens a view of a binding. The events of the view come on the window's topic, once it is asked to sync. */
-export const Open = (request: OpenRequest) => invoke<ViewDataOpened>('Open', request);
+/**
+ * Opens a view of a binding. The events of the view come on the window's topic, once it is asked to sync. `signal` ends the call at the host too: the host stops what it does for it, and an answer that was already on its way
+ * is lost with it, so the host closes a view that nobody asks to sync.
+ */
+export function Open(request: OpenRequest, signal?: AbortSignal): Promise<ViewDataOpened> {
+  const call = invoke<ViewDataOpened>('Open', request);
+  signal?.addEventListener('abort', () => { void call.cancel(); }, { once: true });
+  return call;
+}
 /** Asks the host to tell the window the snapshot of one of its views again. */
 export const Sync = (viewId: string) => invoke<void>('Sync', viewId);
 /** Reads the upstream of one of the window's views again, once for every reader of it. */

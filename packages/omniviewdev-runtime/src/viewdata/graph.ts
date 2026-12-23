@@ -48,10 +48,10 @@ const withholds = (state: DataState): boolean => state.phase === 'denied' || sta
  * events come on the one topic of the window, told apart by the id of the view, through the one listener of the window (`listenToView`). What a state of the host withholds (a denial, a subject that is gone) clears what the view holds, and the
  * panel's visibility is told to the host (`Visible`): the host closes the view of a window that stays hidden for 5 s, and the view is opened again when the window is shown.
  */
-export async function openGraphView(request: ViewData.OpenRequest, read: GraphRead): Promise<GraphViewClient> {
+export async function openGraphView(request: ViewData.OpenRequest, read: GraphRead, signal: AbortSignal): Promise<GraphViewClient> {
   const feed = read === 'changes' || read === 'history';
   const asking: ViewData.OpenRequest = { ...request, document: ViewData.DOCUMENT };
-  let opened: ViewDataOpened = await ViewData.Open(asking);
+  let opened: ViewDataOpened = await ViewData.Open(asking, signal);
   let unsubscribe: (() => void) | undefined;
   let closed = false;
   let failed = false;
@@ -245,7 +245,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
         if (visibility.deferWhileHidden(explicit)) return;
         let replacement: ViewDataOpened | undefined;
         try {
-          replacement = await ViewData.Open(asking);
+          replacement = await ViewData.Open(asking, signal);
           if (closed) {
             void closeHostView(replacement);
             return;
