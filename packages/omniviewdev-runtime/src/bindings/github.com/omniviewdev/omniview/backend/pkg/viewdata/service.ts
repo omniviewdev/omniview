@@ -28,6 +28,9 @@ export function Close(id: string): $CancellablePromise<void> {
  * Open opens one view of a binding for the calling window. The binding is read strictly: a member it does not define, a member of another source, a value over a cap is refused as
  * INVALID_REQUEST naming the field, and a source that no arm serves (or that the format only reserves) is refused as UNSUPPORTED. A projection that names fields for a source that
  * delivers no records is refused too.
+ * 
+ * A window that no longer wants the view cancels the call, which ends ctx: the arm stops what it does for it. An answer that was already on its way is lost with the call, and the window never
+ * learns the id to close: a view that its window has not asked to sync within [HiddenPause] is closed, as that of a hidden panel is.
  */
 export function Open(request: $models.OpenRequest): $CancellablePromise<$models.Opened> {
     return $Call.ByID(2345572845, request).then(($result: any) => {
