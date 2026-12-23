@@ -1138,8 +1138,8 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, began string, fi
 			u.pic.walk = walk
 		}
 	}
-	if changed && (u.pic.admission.notice != encoded.answer.notice || len(u.pic.admission.badges) != 0 || len(encoded.answer.badges) != 0 || !maps.Equal(u.pic.admission.far, encoded.answer.far)) {
-		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far, notice: encoded.answer.notice, badges: encoded.answer.badges}
+	if changed {
+		u.holdDeliveryLocked(encoded.answer)
 	}
 	u.setStateLocked(changed)
 	if err != nil && asked {
@@ -1152,6 +1152,14 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, began string, fi
 		v.signal()
 	}
 	return true
+}
+
+// holdDeliveryLocked holds the delivery of an answer that the readers are told to what it discloses.
+func (u *graphUpstream) holdDeliveryLocked(answer graphAnswer) {
+	held := u.pic.admission
+	if held.notice != answer.notice || len(held.badges) != 0 || len(answer.badges) != 0 || !maps.Equal(held.far, answer.far) {
+		u.pic.admission = &graphAdmission{up: u, far: answer.far, notice: answer.notice, badges: answer.badges}
+	}
 }
 
 // fail records the error of a read that could not be made, and tells the readers.
