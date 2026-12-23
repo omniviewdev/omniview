@@ -72,18 +72,9 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	}
 	verified := descriptor
 	privacy := newApplyScope(ctx, schema)
-	var writeOnly resourcecatalog.WriteOnly
-	switch {
-	case schema != nil:
-		writeOnly = schema.WriteOnly(ctx)
-	case withheld:
-		// A schema that cannot be read now takes back nothing of what an earlier reading of it marked. With no such
-		// reading of the type as it is now, what the write may touch cannot be said, and it is not asked about.
-		var known bool
-		writeOnly, known = c.lastWriteOnly(pluginID, request.Route.Connection, request.Reference.Address.Type, stored.Representation)
-		if !known && c.resolvesSchemas(ctx, pluginID) {
-			return actions.ApplyPlan{}, resourcev2.NewError("UNAVAILABLE", "The schema could not be read, so this write cannot be checked. Try again.")
-		}
+	writeOnly, err := c.writeOnlyOf(ctx, pluginID, request, stored.Representation, schema, withheld)
+	if err != nil {
+		return actions.ApplyPlan{}, err
 	}
 	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
@@ -121,6 +112,24 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 		}
 	}
 	return plan, nil
+}
+
+// writeOnlyOf is where a write of the object may touch a write-only value, as the schema that was read says (see
+// [controller.applySchema]). A schema that cannot be read now takes back nothing of what an earlier reading of it marked.
+// With no such reading of the type as it is now, what a write may touch cannot be said, and the write is refused.
+func (c *controller) writeOnlyOf(ctx context.Context, pluginID string, request resourcev2.MutationRequest, representation resourcev2.Representation, schema *resourcecatalog.Schema, withheld bool) (resourcecatalog.WriteOnly, error) {
+	var none resourcecatalog.WriteOnly
+	switch {
+	case schema != nil:
+		return schema.WriteOnly(ctx), nil
+	case withheld:
+		writeOnly, known := c.lastWriteOnly(pluginID, request.Route.Connection, request.Reference.Address.Type, representation)
+		if !known && c.resolvesSchemas(ctx, pluginID) {
+			return none, resourcev2.NewError("UNAVAILABLE", "The schema could not be read, so this write cannot be checked. Try again.")
+		}
+		return writeOnly, nil
+	}
+	return none, nil
 }
 
 // applyWriteModes is how a plugin takes one update beyond a whole-object write.
@@ -326,7 +335,7 @@ func (c *controller) readApplyBase(ctx context.Context, source actionCatalogSour
 	if stored.SourceRevision == nil {
 		return none, resourcev2.NewError("UNSUPPORTED", "Apply needs a resource that reports its revision.")
 	}
-	if *stored.SourceRevision != *mutation.ExpectedRevision {
+	if mutation.ExpectedRevision != nil && *stored.SourceRevision != *mutation.ExpectedRevision {
 		return none, resourcev2.NewError("CONFLICT", "The resource changed since it was read.")
 	}
 	return stored, nil

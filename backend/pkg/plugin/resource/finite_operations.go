@@ -620,6 +620,11 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 			return _result, err
 		}
 	}
+	if request.Operation == mutationUpdate {
+		if request, err = c.guardWriteOnly(ctx, source, generation, descriptor, request); err != nil {
+			return _result, err
+		}
+	}
 	if err = c.commitMutation(ctx, source, proof, human, consent); err != nil {
 		return _result, err
 	}
