@@ -346,12 +346,12 @@ func TestParityIncrementalEqualsFull(t *testing.T) {
 	}
 }
 
-// The same over 100 seeds of 200 steps and 200 subjects.
+// The same over 100 seeds of 150 steps and 200 subjects, fewer under the race detector (paritySeeds).
 func TestParityIncrementalEqualsFullLong(t *testing.T) {
 	if testing.Short() {
-		t.Skip("slow: 20,000 steps, each builds a fresh engine")
+		t.Skip("slow: 15,000 steps, each builds a fresh engine")
 	}
-	for seed := range uint64(100) {
+	for seed := range uint64(paritySeeds) {
 		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) { runParity(t, seed, 150, 200) })
 	}
 }
