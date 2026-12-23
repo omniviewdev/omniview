@@ -11,6 +11,7 @@ import type { OpenSubject } from '../../../shell/panel/subject';
 import ProblemsTool from '../problems/ProblemsTool';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
+import { FindingDetail } from './FindingDetail';
 import { explanationOf, fakeFindingService, hostError } from './testing';
 
 // The sheet of one finding, through the Problems tool that opens it, over a host that holds what the test says. jsdom lays nothing out, so the table's region gets the size a browser would give it.
@@ -59,9 +60,12 @@ const row = (over: Partial<Row> = {}): Row => ({
 
 const OTHER = row({ id: 'r-2', key: 'f:f-2', label: 'Gadget is late', title: 'gadget g-1 is late.', targetName: 'g-1' });
 
-function mount(rows: Row[] = [row()], findings = fakeFindingService()) {
+const hostOf = (api: ReturnType<typeof fakeProblemsService>['api'], connections: (plugin: string, key: string) => string | undefined = () => undefined) =>
+  createHostProblems(api, (plugin) => (plugin === 'alpha' ? 'Alpha Cloud' : plugin), connections);
+
+function mount(rows: Row[] = [row()], findings = fakeFindingService(), connections?: (plugin: string, key: string) => string | undefined) {
   const service = fakeProblemsService(findings);
-  const problems = createHostProblems(service.api, (plugin) => (plugin === 'alpha' ? 'Alpha Cloud' : plugin));
+  const problems = hostOf(service.api, connections);
   const open = vi.fn<OpenSubject>();
   service.holds(rows);
   problems.attach();
@@ -72,6 +76,7 @@ function mount(rows: Row[] = [row()], findings = fakeFindingService()) {
   );
   return {
     view,
+    problems,
     open,
     findings,
     /** The host's list is now these rows. */
@@ -493,5 +498,219 @@ describe('a finding that changes while its sheet is open', () => {
 
     expect(await within(sheet).findByText('A widget with no replica serves nothing.')).toBeInTheDocument();
     expect(within(sheet).queryByText('Couldn\'t read the finding')).toBeNull();
+  });
+});
+
+/** The labels and values of a list of the sheet. */
+const facts = (sheet: HTMLElement): Array<[string | null, string | null | undefined]> => [...sheet.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+
+const shownAt = (at: string): string => new Date(at).toLocaleString();
+
+describe('what is said of the object and its times', () => {
+  it('names the connection as the window does, not by its id', async () => {
+    const { user } = mount([row()], fakeFindingService(), (plugin, key) => (plugin === 'alpha' && key === 'c-1' ? 'north' : undefined));
+    const sheet = await openSheet(user);
+
+    expect(facts(sheet)).toContainEqual(['Connection', 'north']);
+  });
+
+  it('gives the id of a connection that the window has no name for', async () => {
+    const { user } = mount();
+    const sheet = await openSheet(user);
+
+    expect(facts(sheet)).toContainEqual(['Connection', 'c-1']);
+  });
+
+  it('says when it was first and last seen, how often it opened, and which part of the object', async () => {
+    const { user } = mount([row()], fakeFindingService(explanationOf({ finding: { part: { kind: 'container', name: 'app' } } })));
+    const sheet = await openSheet(user);
+
+    expect(facts(sheet)).toEqual(expect.arrayContaining([
+      ['First seen', shownAt('2026-12-01T10:00:00Z')], ['Last seen', shownAt('2026-12-02T10:00:00Z')], ['Times opened', '3'], ['Part', 'container app'],
+    ]));
+  });
+
+  it.each([
+    ['incomplete', 'only part of its type was listed'],
+    ['unavailable', 'its type could not be read'],
+    ['denied', 'access to its type was refused'],
+    ['waiting', 'its type is being listed again'],
+    ['over-limit', 'the host reads no more types in the background'],
+    [undefined, 'its type was listed again, and it has not been checked since'],
+  ])('says of a finding that a relist left unconfirmed, with its type %s, that %s', async (reason, words) => {
+    const findings = fakeFindingService(explanationOf({ finding: { staleCause: 'relist' } }));
+    findings.covers({ types: reason === undefined ? [] : [{ type: 'group::v1::Other', reason: 'denied' }, { type: 'group::v1::Widget', reason }] });
+    const { user } = mount([row()], findings);
+    const sheet = await openSheet(user);
+
+    expect(await within(sheet).findByText(`Not confirmed: ${words}. The last answer stands.`)).toBeInTheDocument();
+  });
+});
+
+describe('what hides a finding', () => {
+  it.each([
+    [{ scope: 'finding' }, 'this finding'],
+    [{ scope: 'subject' }, 'every finding on this object'],
+    [{ scope: 'check', check: 'fixture/check' }, 'this check on this connection'],
+    [{ scope: 'check-in', dimension: 'area', value: 'north' }, 'this check where area is north'],
+    [{ scope: 'connection' }, 'every finding on this connection'],
+  ])('says what the suppression %o covers, and when it ends', async (covers, words) => {
+    const findings = fakeFindingService(explanationOf({ finding: { state: 'suppressed', suppressedBy: 's-1' } }));
+    findings.suppressed([{ id: 's-1', created: '2026-12-01T10:00:00Z', expires: '2026-12-31T10:00:00Z', ...covers }]);
+    const { user } = mount([row()], findings);
+    const sheet = await openSheet(user);
+
+    expect(await within(sheet).findByText(`Hidden by a suppression of ${words}, until ${shownAt('2026-12-31T10:00:00Z')}.`)).toBeInTheDocument();
+  });
+
+  it('says that the problem is snoozed, and follows the list to know it', async () => {
+    const { user, findings, lists } = mount();
+    const sheet = await openSheet(user);
+
+    findings.lists({ state: 'snoozed' });
+    lists([row(), OTHER]);
+
+    expect(await within(sheet).findByText('Snoozed: hidden from the list.')).toBeInTheDocument();
+    expect(button('Show again')).toBeInTheDocument();
+  });
+});
+
+describe('one change at a time', () => {
+  it('asks for no other change while one is out, and reads again when it is done', async () => {
+    const { user, findings } = mount();
+    const sheet = await openSheet(user);
+    await within(sheet).findByRole('button', { name: 'Snooze' });
+    const done = findings.waits();
+
+    await user.click(button('Turn check off')!);
+    await user.click(button('Snooze')!);
+    await user.click(button('Turn check off')!);
+
+    expect(findings.runs).toHaveLength(1);
+    expect(button('Snooze')).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).queryByRole('combobox', { name: 'Ends' })).toBeNull();
+    findings.holdsQuietly(explanationOf({ check: { enabled: false } }));
+    await act(async () => {
+      done();
+    });
+
+    await waitFor(() => {
+      expect(button('Turn check off')).toBeNull();
+    });
+  });
+});
+
+describe('a form and a finding that comes and goes', () => {
+  it('forgets the form when the finding it was for clears', async () => {
+    const { user, findings } = mount();
+    const sheet = await openSheet(user);
+    await user.click(button('Suppress')!);
+    await user.type(within(sheet).getByRole('textbox', { name: 'Note' }), 'Old');
+
+    act(() => {
+      findings.holds(explanationOf({ finding: { state: 'resolved', resolution: 'cleared' } }));
+    });
+    await within(sheet).findByText('The finding cleared.');
+    act(() => {
+      findings.holds(explanationOf({ finding: { count: 4 } }));
+    });
+    await waitFor(() => {
+      expect(button('Suppress')).toBeInTheDocument();
+    });
+
+    expect(within(sheet).queryByRole('textbox', { name: 'Note' })).toBeNull();
+    await user.click(button('Suppress')!);
+    expect(within(sheet).getByRole('textbox', { name: 'Note' })).toHaveValue('');
+  });
+
+  it('keeps what was read, and not only what the row said, when the finding cannot be read any more', async () => {
+    const { user, findings } = mount();
+    const sheet = await openSheet(user);
+
+    act(() => {
+      findings.holds(hostError('NOT_FOUND', 'The finding was not found.'));
+    });
+    await within(sheet).findByText(/no longer holds this finding/);
+
+    expect(within(sheet).getByRole('heading', { name: 'Evidence' })).toBeInTheDocument();
+    expect(within(sheet).getByText('A widget with no replica serves nothing.')).toBeInTheDocument();
+  });
+});
+
+describe('the focus after a pointer', () => {
+  it('returns to the row\'s details button after a press that did not focus it, as a Mac browser\'s', async () => {
+    const { user } = mount();
+    const opener = await detailsButton();
+    act(() => {
+      screen.getByRole('searchbox').focus();
+    });
+
+    fireEvent.click(opener);
+    await within(await screen.findByRole('dialog')).findByRole('heading', { name: 'Evidence' });
+    escape();
+
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+    await user.tab();
+  });
+
+  it('returns to the row\'s details button after a sheet opened by the row', async () => {
+    const { user } = mount();
+    const opener = await detailsButton();
+
+    await user.click(screen.getByRole('cell', { name: 'w-1' }));
+    await screen.findByRole('dialog');
+    escape();
+
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+  });
+});
+
+describe('a sheet opened by a finding\'s ids alone', () => {
+  function mountById(findings = fakeFindingService(), finding = { plugin: 'alpha', connection: 'c-1', id: 'f-1' }) {
+    const service = fakeProblemsService(findings);
+    const problems = hostOf(service.api, () => 'north');
+    problems.attach();
+    const open = vi.fn<OpenSubject>();
+    const close = vi.fn();
+    render(<FindingDetail host={problems} finding={finding} open={open} close={close} />);
+    return { findings, open, close, user: userEvent.setup() };
+  }
+
+  it('says everything the host says, finds the row of the list and offers what a row\'s sheet offers', async () => {
+    const { findings, open, user } = mountById();
+    const sheet = await screen.findByRole('dialog', { name: 'Widget without replicas' });
+
+    await user.click(await within(sheet).findByRole('button', { name: 'Snooze' }));
+    await user.click(button('Snooze')!);
+
+    expect(findings.searched[0]).toBe('source:checks plugin:"alpha" connection:"c-1" check:"fixture/check"');
+    expect(findings.runs).toEqual([{ action: 'omniview/problems.snooze.v1', input: { id: 'r-1' } }]);
+    expect(sheet).toHaveTextContent('Alpha Cloud \u00b7 w-1');
+    expect(sheet).toHaveTextContent('widget w-1 has no replica.');
+    await user.click(await within(sheet).findByRole('button', { name: 'Open resource' }));
+    expect(open).toHaveBeenCalledWith({ kind: 'resource', plugin: 'alpha', connection: 'c-1', address }, expect.anything());
+  });
+
+  it('finds a row that is on a later page, and quotes what it searches by', async () => {
+    const findings = fakeFindingService(explanationOf({ finding: { connection: 'c "1' } }));
+    findings.listsAfter([[{ id: 'other', source: 'checks', key: 'f:other' }]]);
+    mountById(findings, { plugin: 'alpha', connection: 'c "1', id: 'f-1' });
+
+    const sheet = await screen.findByRole('dialog');
+    expect(await within(sheet).findByRole('button', { name: 'Snooze' })).toBeInTheDocument();
+    expect(findings.searched).toEqual(Array(2).fill('source:checks plugin:"alpha" connection:"c \\"1" check:"fixture/check"'));
+  });
+
+  it('says only why, when the host holds nothing to show', async () => {
+    mountById(fakeFindingService(hostError('NOT_FOUND', 'The finding was not found.')));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Finding' });
+
+    expect(await within(sheet).findByText('The host no longer holds this finding.')).toBeInTheDocument();
+    expect(button('Open resource')).toBeNull();
   });
 });

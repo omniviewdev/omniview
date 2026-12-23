@@ -4,6 +4,7 @@ import { HOST_SOURCE } from '../../../shell/panel/activity';
 import { badgeOf, NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
 import type { Condition, FacetCount, FindingRef, Fixes, Problems, ProblemsSnapshot, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
+import { FINDING_KEY } from '../checks/words';
 import { reading } from './reading';
 import type { HostProblems } from './store';
 
@@ -32,7 +33,7 @@ function subjectOf({ subject }: Row): Subject | undefined {
 
 /** The finding a row of the checks is of. The other rows of the checks say what was not checked. */
 function findingOf({ source, key, subject: { plugin = '', connection = '' } }: Row): FindingRef | undefined {
-  return source === 'checks' && key.startsWith('f:') ? { plugin, connection, id: key.slice('f:'.length) } : undefined;
+  return source === 'checks' && key.startsWith(FINDING_KEY) ? { plugin, connection, id: key.slice(FINDING_KEY.length) } : undefined;
 }
 
 const STATES: Readonly<Record<string, Condition['state']>> = { resolving: 'resolving', suppressed: 'suppressed', snoozed: 'snoozed' };

@@ -3,21 +3,24 @@ import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/s
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactNode } from 'react';
 import { ROLE_OF } from '../../../shell/panel/problems/words';
 import type { Condition, FindingRef, Severity } from '../../../shell/panel/problems/types';
-import type { OpenSubject } from '../../../shell/panel/subject';
+import type { OpenSubject, Subject } from '../../../shell/panel/subject';
 import type { HostProblems } from '../problems/store';
 import styles from './FindingDetail.module.css';
 import { NO_SUPPRESSION, SnoozeForm, snoozeInput, SuppressForm, suppressInput, type SuppressDraft } from './forms';
 import { createFindingView, type FindingSnapshot } from './store';
-import { ABSENT_WORDS, ACTIONS, causeWords, evidenceText, REASONS, resolvedWords, stepWords, timeWords } from './words';
+import { ABSENT_WORDS, ACTIONS, causeWords, coverWords, evidenceText, REASONS, relistWords, resolvedWords, stepWords, timeWords } from './words';
 
 // The sheet of one finding: what is wrong, the evidence, what the check says of itself, what happened to it, and what a person may do about it. Every text of a finding and of a check is drawn as text; a check's
 // documentation is Markdown through the kit's part, which runs nothing and fetches nothing. The sheet stays while the finding leaves the list, and says what became of it. What a person does is asked by the host in
 // its consent window, and the sheet shows it only once the host says it holds.
+//
+// The sheet opens by the finding's ids. A row, where it was opened from one, says what is shown until the host answers, and when the host answers no more. The sections of the body keep their order: what became of
+// the finding, its sentence, its facts, its evidence, what the check says of itself, and its history. What may be done to mend it belongs after the facts and before the evidence.
 
 type Step = 'detail' | 'suppress' | 'snooze';
 
-function Banners({ snapshot, retry }: { readonly snapshot: FindingSnapshot; readonly retry: () => void }) {
-  const { explanation, absent, problem, suppression, failed, refused } = snapshot;
+function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnapshot; readonly fromRow: boolean; readonly retry: () => void }) {
+  const { explanation, absent, problem, suppression, typeUnread, failed, refused } = snapshot;
   const finding = explanation?.detail.finding;
   const notices: ReactNode[] = [];
   const notice = (key: string, tone: 'info' | 'success' | 'warning', words: string): void => {
@@ -33,20 +36,21 @@ function Banners({ snapshot, retry }: { readonly snapshot: FindingSnapshot; read
   }
 
   if (absent !== undefined) {
-    notice('absent', 'warning', `${ABSENT_WORDS[absent]} ${explanation === undefined ? 'What is shown is what its row said.' : 'What is shown is what was read before.'}`);
+    const shown = explanation !== undefined ? ' What is shown is what was read before.' : fromRow ? ' What is shown is what its row said.' : '';
+    notice('absent', 'warning', `${ABSENT_WORDS[absent]}${shown}`);
   } else if (finding !== undefined) {
     if (finding.state === 'resolved') {
       notice('resolved', 'success', resolvedWords(finding.resolution ?? ''));
     } else if (finding.staleCause !== undefined && finding.staleCause !== '') {
       const since = timeWords(finding.staleAt);
-      notice('stale', 'warning', `Not confirmed: ${causeWords(finding.staleCause)}. The last answer stands${since === undefined ? '' : `, unconfirmed since ${since}`}.`);
+      notice('stale', 'warning', `Not confirmed: ${finding.staleCause === 'relist' ? relistWords(typeUnread) : causeWords(finding.staleCause)}. The last answer stands${since === undefined ? '' : `, unconfirmed since ${since}`}.`);
     }
 
     if (finding.state === 'suppressed') {
       const reason = REASONS.find((one) => one.value !== '' && one.value === suppression?.reason);
       const until = timeWords(suppression?.expires);
-      notice('suppressed', 'info', ['Hidden by a suppression', reason === undefined ? '' : `: ${reason.label.toLowerCase()}`, until === undefined ? '' : `, until ${until}`, '.',
-        suppression?.note === undefined || suppression.note === '' ? '' : ` ${suppression.note}`].join(''));
+      notice('suppressed', 'info', ['Hidden by a suppression', suppression === undefined ? '' : ` of ${coverWords(suppression)}`, reason === undefined ? '' : `: ${reason.label.toLowerCase()}`,
+        until === undefined ? '' : `, until ${until}`, '.', suppression?.note === undefined || suppression.note === '' ? '' : ` ${suppression.note}`].join(''));
     }
 
     if (problem?.state === 'snoozed') {
@@ -57,26 +61,28 @@ function Banners({ snapshot, retry }: { readonly snapshot: FindingSnapshot; read
   return notices;
 }
 
-function Facts({ condition, finding, snapshot }: { readonly condition: Condition; readonly finding: FindingRef; readonly snapshot: FindingSnapshot }) {
-  const { explanation } = snapshot;
+function Facts({ row, snapshot }: { readonly row: Condition | undefined; readonly snapshot: FindingSnapshot }) {
+  const { explanation, connectionName } = snapshot;
   const now = explanation?.detail.finding;
   const address: ResourceAddress | undefined = explanation?.detail.subject.reference.address;
-  const severity = now?.severity ?? condition.severity;
+  const severity = now?.severity ?? row?.severity;
   const declared = now?.declaredSeverity;
   const part = now?.part;
   return (
     <>
-      <Status role={ROLE_OF[severity as Severity] ?? 'info'}>{declared === undefined || declared === '' || declared === severity ? severity : `${severity}, declared ${declared}`}</Status>
+      {severity === undefined ? null : (
+        <Status role={ROLE_OF[severity as Severity] ?? 'info'}>{declared === undefined || declared === '' || declared === severity ? severity : `${severity}, declared ${declared}`}</Status>
+      )}
       {now === undefined || address === undefined ? null : (
         <KeyValue rows={[
           { label: 'Category', value: explanation?.check?.category },
           { label: 'Object', value: `${address.type} ${address.id}`, mono: true },
           ...(address.scope ?? []).map((one) => ({ id: `scope:${one.dimension}`, label: 'Scope', value: `${one.dimension} ${one.value}` })),
           ...(part === undefined || part === null ? [] : [{ label: 'Part', value: `${part.kind} ${part.name}` }]),
-          { label: 'Connection', value: finding.connection },
+          { label: 'Connection', value: connectionName },
           { label: 'First seen', value: timeWords(now.firstSeen) },
           { label: 'Last seen', value: timeWords(now.lastSeen) },
-          { label: 'Times seen', value: String(now.count) },
+          { label: 'Times opened', value: String(now.count) },
         ]} />
       )}
     </>
@@ -117,17 +123,17 @@ function Read({ snapshot, openLink }: { readonly snapshot: FindingSnapshot; read
   );
 }
 
-export function FindingDetail({ host, condition, finding, open, close }: {
+export function FindingDetail({ host, row, finding, open, close }: {
   readonly host: HostProblems;
-  /** The row the sheet was opened from, as it was then: what is shown until the host answers, and when it answers no more. */
-  readonly condition: Condition;
+  /** The row the sheet was opened from, as it was then, where it was opened from one. */
+  readonly row?: Condition | undefined;
   readonly finding: FindingRef;
   readonly open: OpenSubject;
   readonly close: () => void;
 }) {
-  const [view] = useState(() => createFindingView(host, finding, condition.key));
+  const [view] = useState(() => createFindingView(host, finding, row?.key));
   const snapshot = useSyncExternalStore(view.subscribe, view.getSnapshot);
-  const { explanation, absent, problem, running } = snapshot;
+  const { explanation, absent, problem, running, pluginName } = snapshot;
   const [asked, setStep] = useState<Step>('detail');
   const [draft, setDraft] = useState<SuppressDraft>(NO_SUPPRESSION);
   const [snoozeEnds, setSnoozeEnds] = useState('');
@@ -135,8 +141,11 @@ export function FindingDetail({ host, condition, finding, open, close }: {
   const now = absent === undefined ? explanation?.detail.finding : undefined;
   const live = now !== undefined && now.state !== 'resolved';
   const snoozed = problem?.state === 'snoozed';
-  // A form is left with what it was for.
   const step: Step = (asked === 'suppress' && live && now.state === 'open') || (asked === 'snooze' && live && problem !== undefined && !snoozed) ? asked : 'detail';
+  // A form closes with what it was for, and does not come back by itself.
+  if (asked !== step) {
+    setStep('detail');
+  }
 
   /** The command that opened the form that was last left, which has the focus again. */
   const [returnTo, setReturnTo] = useState<Step | null>(null);
@@ -163,6 +172,8 @@ export function FindingDetail({ host, condition, finding, open, close }: {
   });
 
   const enter = (form: Step): void => {
+    setDraft(NO_SUPPRESSION);
+    setSnoozeEnds('');
     setReturnTo(null);
     setStep(form);
   };
@@ -198,16 +209,18 @@ export function FindingDetail({ host, condition, finding, open, close }: {
       ];
     }
 
-    if (step === 'snooze') {
+    if (step === 'snooze' && problem !== undefined) {
       return [
         command('cancel', 'Cancel', undefined, leave),
         command('submit', 'Snooze', ACTIONS.snooze, () => {
-          void run(ACTIONS.snooze, snoozeInput(condition.key, snoozeEnds));
+          void run(ACTIONS.snooze, snoozeInput(problem.id, snoozeEnds));
         }, 'primary'),
       ];
     }
 
-    const { subject } = condition;
+    const reference = explanation?.detail.subject.reference;
+    const address: ResourceAddress | undefined = reference?.address;
+    const subject: Subject | undefined = address === undefined ? row?.subject : { kind: 'resource', plugin: finding.plugin, connection: finding.connection, address: { ...address, scope: address.scope ?? [] } };
     const suppressedBy = now?.suppressedBy;
     const check = explanation?.check;
     return [
@@ -225,7 +238,7 @@ export function FindingDetail({ host, condition, finding, open, close }: {
       !live || suppressedBy === undefined || suppressedBy === '' ? null : command('unsuppress', 'Unsuppress', ACTIONS.unsuppress,
         press(ACTIONS.unsuppress, { plugin: finding.plugin, connection: finding.connection, suppression: suppressedBy })),
       !live || problem === undefined ? null : snoozed
-        ? command('unsnooze', 'Show again', ACTIONS.snooze, press(ACTIONS.snooze, { id: condition.key, clear: true }))
+        ? command('unsnooze', 'Show again', ACTIONS.snooze, press(ACTIONS.snooze, { id: problem.id, clear: true }))
         : command('snooze', 'Snooze', undefined, () => {
           enter('snooze');
         }),
@@ -234,22 +247,27 @@ export function FindingDetail({ host, condition, finding, open, close }: {
     ];
   };
 
+  const address: ResourceAddress | undefined = explanation?.detail.subject.reference.address;
+  const target = row === undefined ? address?.id : row.target;
+  const source = row?.source.name ?? pluginName;
+  const sentence = explanation?.detail.finding.message ?? row?.title;
+
   return (
     <Sheet
-      title={explanation?.check?.title ?? condition.label}
-      meta={condition.target === undefined ? condition.source.name : `${condition.source.name} · ${condition.target}`}
+      title={explanation?.check?.title ?? row?.label ?? 'Finding'}
+      meta={target === undefined ? source : `${source} · ${target}`}
       data-ov-form={step === 'detail' ? undefined : step}
       onClose={close}
       footer={<div className={styles.commands} onFocus={hold}>{commands()}</div>}
     >
       <div ref={content} className={styles.content} role="region" aria-label="Finding" tabIndex={0} data-ov-scroll-region="" onFocus={hold}>
-        <Banners snapshot={snapshot} retry={view.retry} />
-        <p data-ov-selectable="">{explanation?.detail.finding.message ?? condition.title}</p>
+        <Banners snapshot={snapshot} fromRow={row !== undefined} retry={view.retry} />
+        {sentence === undefined ? null : <p data-ov-selectable="">{sentence}</p>}
         {step === 'suppress' ? <SuppressForm draft={draft} scope={(explanation?.detail.subject.reference.address as ResourceAddress | undefined)?.scope ?? []} onChange={setDraft} /> : null}
         {step === 'snooze' ? <SnoozeForm ends={snoozeEnds} onChange={setSnoozeEnds} /> : null}
         {step !== 'detail' ? null : (
           <>
-            <Facts condition={condition} finding={finding} snapshot={snapshot} />
+            <Facts row={row} snapshot={snapshot} />
             <Read snapshot={snapshot} openLink={view.openLink} />
           </>
         )}

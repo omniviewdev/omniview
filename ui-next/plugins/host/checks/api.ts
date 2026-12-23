@@ -2,7 +2,7 @@ import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { runAction } from '../../../../packages/omniviewdev-runtime/src/action/service';
 import type { CoverageAnswer, Explanation, SuppressionsAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import * as checks from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
-import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import * as problems from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/service';
 import { openExternal } from '../openExternal';
 
@@ -18,6 +18,8 @@ export type FindingApi = {
   readonly suppressions: (encoded: string) => PromiseLike<SuppressionsAnswer | null>;
   /** The row of the list of problems, which alone says that it is snoozed. */
   readonly problem: (encoded: string) => PromiseLike<Row | null>;
+  /** One page of a search of that list, for the row of a finding that no row was opened from. */
+  readonly search: (encoded: string) => PromiseLike<SearchAnswer | null>;
   /** Runs an action of the host: the host asks the person before it changes anything. */
   readonly run: (encoded: string) => PromiseLike<unknown>;
   /** Calls `changed` when findings may be others, the window reaching its host again among them. Answers the function that stops it. */
@@ -31,6 +33,7 @@ export const productionFindingApi: FindingApi = {
   coverage: async (encoded) => checks.Coverage(encoded),
   suppressions: async (encoded) => checks.Suppressions(encoded),
   problem: async (encoded) => problems.Get(encoded),
+  search: async (encoded) => problems.Search(encoded),
   run: async (encoded) => runAction(HOST, 'host', encoded),
   onChange: (changed) => {
     const stops = [Events.On('checks:findings', () => {

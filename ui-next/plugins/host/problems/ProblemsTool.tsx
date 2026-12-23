@@ -21,7 +21,7 @@ export default function ProblemsTool({ problems, open }: { readonly problems: Ho
     <ProblemsBody
       problems={list}
       open={open}
-      details={(condition, finding, close) => <FindingDetail key={condition.key} host={problems} condition={condition} finding={finding} open={open} close={close} />}
+      details={(condition, finding, close) => <FindingDetail key={condition.key} host={problems} row={condition} finding={finding} open={open} close={close} />}
     />
   );
 }

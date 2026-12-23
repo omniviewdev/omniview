@@ -10,10 +10,12 @@ export const ACTIONS = {
   snooze: 'omniview/problems.snooze.v1',
 } as const;
 
+/** What begins the key of a row of the checks that is a finding: the others say what was not checked. */
+export const FINDING_KEY = 'f:';
+
 const said = (words: Readonly<Record<string, string>>, word: string): string => (Object.hasOwn(words, word) ? words[word] : word);
 
 const CAUSES = {
-  relist: 'its type is being listed again',
   missing: 'a value it reads is missing',
   forbidden: 'reading it is not allowed',
   'over-budget': 'the check took too much',
@@ -21,6 +23,32 @@ const CAUSES = {
   invalid: 'what it reads is not valid',
 };
 export const causeWords = (cause: string): string => said(CAUSES, cause);
+
+const COVERAGE = {
+  waiting: 'its type is being listed again',
+  incomplete: 'only part of its type was listed',
+  unavailable: 'its type could not be read',
+  denied: 'access to its type was refused',
+  'over-limit': 'the host reads no more types in the background',
+  unsupported: 'the host does not follow its type',
+};
+
+/** Why a finding that a relist left is not confirmed: what the coverage of its type says now, and no coverage says that the type is read and the finding not checked since. */
+export function relistWords(reason: string | undefined): string {
+  if (reason === undefined) {
+    return 'its type was listed again, and it has not been checked since';
+  }
+
+  return Object.hasOwn(COVERAGE, reason) ? said(COVERAGE, reason) : `its type is not fully read (${reason})`;
+}
+
+/** What a suppression hides, in the words of the choice that makes one. */
+export function coverWords({ scope, dimension, value }: { readonly scope: string; readonly dimension?: string; readonly value?: string }): string {
+  return said({
+    finding: 'this finding', subject: 'every finding on this object', check: 'this check on this connection', 'check-in': `this check where ${dimension ?? ''} is ${value ?? ''}`,
+    connection: 'every finding on this connection',
+  }, scope);
+}
 
 const NO_VALUES = { missing: 'not found', forbidden: 'not allowed', 'over-budget': 'over the limit', unavailable: 'not available', invalid: 'not valid' };
 

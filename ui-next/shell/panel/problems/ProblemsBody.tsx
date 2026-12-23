@@ -320,6 +320,11 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
   }, [opened]);
 
   const showDetails = (condition: Condition): void => {
+    // The row's button takes the focus before the sheet opens, so that it is what the sheet gives it back to: a press does not focus a button in every engine, and a press on the row focuses the table.
+    if (body.current !== null) {
+      commandsOf(body.current, 'details').find((one) => one.dataset.problem === condition.key)?.focus({ preventScroll: true });
+    }
+
     openedFrom.current = focusOf('details', condition.key, null);
     setOpened(condition);
   };

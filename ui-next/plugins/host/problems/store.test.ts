@@ -100,7 +100,7 @@ function host() {
 
 /** A window's problems with its tool on screen: what the window holds from its start, and the list its body reads. */
 function problems(of: ReturnType<typeof host>, nameOfPlugin = (id: string) => (id === '' ? 'Omniview' : `The ${id}`)) {
-  const window = createHostProblems(of.api, nameOfPlugin);
+  const window = createHostProblems(of.api, nameOfPlugin, () => undefined);
   const list = createProblemsList(window);
   return {
     ...list,
@@ -409,7 +409,7 @@ describe('a publication that is out too long, or across a reconnect', () => {
 describe('what bounds a read and a publication', () => {
   it('reads nothing more once nobody looks at the list', async () => {
     const of = host();
-    const window = createHostProblems(of.api, (id) => id);
+    const window = createHostProblems(of.api, (id) => id, () => undefined);
     window.attach();
     const stop = createProblemsList(window).subscribe(() => undefined);
     of.change();

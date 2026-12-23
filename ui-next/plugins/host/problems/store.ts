@@ -33,12 +33,14 @@ export type HostProblems = {
   readonly publish: (source: WindowSource, rows: readonly Published[]) => void;
   /** The commands offered for firing alerts, by the id of each alert's record. */
   readonly fixes: (byRecord: ReadonlyMap<string, Fixes>) => void;
-  /** A plugin's name changed: the rows that name one are made again. */
+  /** A name changed, of a plugin or a connection: what names one is made again. */
   readonly renamed: () => void;
 
   // What the list is made from.
   readonly api: ProblemsApi | undefined;
   readonly nameOfPlugin: (plugin: string) => string;
+  /** What the window calls a connection, or nothing where it has no name for it. */
+  readonly nameOfConnection: (plugin: string, connection: string) => string | undefined;
   readonly offered: () => ReadonlyMap<string, Fixes>;
   /** Calls `changed` when the host's list may be another, and `made` when only what the window adds to its rows is. */
   readonly follow: (changed: () => void, made: () => void) => () => void;
@@ -81,7 +83,7 @@ export function publication(source: WindowSource, rows: readonly Published[]): s
 }
 
 /** With no `api` the window has no problems service: nothing is read or told, and the tool says nothing. */
-export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string): HostProblems {
+export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string, nameOfConnection: HostProblems['nameOfConnection']): HostProblems {
   const listeners = new Set<() => void>();
   const followers = new Set<{ readonly changed: () => void; readonly made: () => void }>();
   let snapshot: { readonly badge: ToolBadge | undefined } = { badge: undefined };
@@ -200,6 +202,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     renamed: made,
     api,
     nameOfPlugin,
+    nameOfConnection,
     offered: () => offered,
     follow: (onChanged, onMade) => {
       const follower = { changed: onChanged, made: onMade };

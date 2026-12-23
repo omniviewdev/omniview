@@ -1,5 +1,5 @@
 import type { CoverageAnswer, Explanation, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
-import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
 
 // The host's checks, as the tests of a finding's sheet need them: it says what a test says it holds, refuses what a test says it refuses, and records what it was asked to run.
@@ -30,7 +30,13 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   let explanation = initial;
   let coverage: Partial<CoverageAnswer> = {};
   let suppressions: readonly Suppression[] = [];
-  let problem: Partial<Row> | undefined = { state: 'open' };
+  let problem: Partial<Row> | undefined = { id: 'r-1', source: 'checks', key: 'f:f-1', state: 'open' };
+  /** Pages of other rows that a search answers before the finding's own. */
+  let before: ReadonlyArray<ReadonlyArray<Partial<Row>>> = [];
+  const searched: string[] = [];
+  /** Runs of actions that are out until a test ends them. */
+  const waiting: Array<() => void> = [];
+  let waits = 0;
   const runs: Run[] = [];
   const refusals: Error[] = [];
   const opened: string[] = [];
@@ -59,11 +65,29 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
 
       return problem as Row;
     },
+    search: async (encoded) => {
+      const { query, cursor } = JSON.parse(encoded) as { query: string; cursor: string };
+      searched.push(query);
+      const page = Number(cursor === '' ? '0' : cursor);
+      const rows = page < before.length ? before[page] : problem === undefined ? [] : [problem];
+      const answer: SearchAnswer = {
+        rows: rows as Row[], cursor: page < before.length ? String(page + 1) : '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, badge: 0, warnings: 0, leftOut: 0,
+        revision: 1,
+      };
+      return answer;
+    },
     run: async (encoded) => {
       runs.push(JSON.parse(encoded) as Run);
       const refused = refusals.shift();
       if (refused !== undefined) {
         throw refused;
+      }
+
+      if (waits > 0) {
+        waits -= 1;
+        const { promise, resolve } = Promise.withResolvers<void>();
+        waiting.push(resolve);
+        await promise;
       }
     },
     onChange: (listener) => {
@@ -95,7 +119,23 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       suppressions = next;
     },
     lists: (next: Partial<Row> | undefined): void => {
-      problem = next;
+      problem = next === undefined ? undefined : { ...problem, ...next };
+    },
+    /** A search answers these pages of rows first. */
+    listsAfter: (pages: ReadonlyArray<ReadonlyArray<Partial<Row>>>): void => {
+      before = pages;
+    },
+    searched,
+    /** The host answers this from now, and says nothing. */
+    holdsQuietly: (next: Explanation): void => {
+      explanation = next;
+    },
+    /** The next run of an action is out until the function this answers is called. */
+    waits: (): (() => void) => {
+      waits += 1;
+      return () => {
+        waiting.shift()?.();
+      };
     },
     /** The next run of an action is refused with this. */
     refuses: (error: Error): void => {
