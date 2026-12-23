@@ -43,7 +43,7 @@ type hostSignals struct {
 // connectionChanges is what the resource controller tells of its connections.
 type connectionChanges interface {
 	SetConnectionChangeHook(begin func(pluginID, connectionID string) func())
-	OnConnectionRemoved(callback func(pluginID, connectionID string))
+	OnConnectionRemoved(callback func(pluginID, connectionID string) func() error)
 	OnCatalogRetired(callback func(pluginID, connectionID string)) func()
 }
 
@@ -54,11 +54,17 @@ type connectionChanges interface {
 func (s *hostSignals) retireOnConnectionChanges(resources connectionChanges, begin func(pluginID, connectionID string) func()) {
 	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, s.hub.Retire))
 	stop := resources.OnCatalogRetired(s.hub.Retire)
-	// A connection that is made again under a removed one's id is told to nobody that was allowed to hear of the removed one.
-	resources.OnConnectionRemoved(func(pluginID, connectionID string) {
-		if err := s.hub.EraseConnection(pluginID, connectionID); err != nil {
-			s.log.Errorw(context.Background(), "the saved signal connections of a removed connection were not erased from the store",
-				"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	// A connection that is made again under a removed one's id is told to nobody that was allowed to hear of the removed one: what is shared of it ends in memory before
+	// the id can be used again, and is written afterwards.
+	resources.OnConnectionRemoved(func(pluginID, connectionID string) func() error {
+		persist := s.hub.ForgetConnection(pluginID, connectionID)
+		return func() error {
+			err := persist()
+			if err != nil {
+				s.log.Errorw(context.Background(), "the saved signal connections of a removed connection were not erased from the store",
+					"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+			}
+			return err
 		}
 	})
 	closeHub := s.close
@@ -158,6 +164,9 @@ func newHostSignals(
 		uninstalls: savedUninstalls{hub},
 		close: func() {
 			unregister()
+			if flushErr := hub.FlushSaved(); flushErr != nil {
+				log.Errorw(context.Background(), "the saved signal connections could not be written at close", "errorClass", telemetryutil.ErrorClass(flushErr))
+			}
 			hub.Close()
 		},
 	}, nil

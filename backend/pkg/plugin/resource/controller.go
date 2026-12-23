@@ -126,7 +126,7 @@ type Controller interface {
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
 	// OnConnectionRemoved registers who is told of the removal of a connection, which a rename is not (connection_change.go).
-	OnConnectionRemoved(func(pluginID, connectionID string))
+	OnConnectionRemoved(func(pluginID, connectionID string) func() error)
 	// OnCatalogRetired subscribes to the retirements of a connection, or of a plugin, for cause, which no change hook
 	// surrounds (retirement_notifications.go).
 	OnCatalogRetired(callback func(plugin, connection string)) func()
@@ -250,7 +250,7 @@ type controller struct {
 	profileNative        map[string][]types.Connection
 	connectionChangeHook func(pluginID, connectionID string) func()
 	// connectionRemovedHook is told of each connection that is removed (OnConnectionRemoved).
-	connectionRemovedHook func(pluginID, connectionID string)
+	connectionRemovedHook func(pluginID, connectionID string) func() error
 	connectionRetireHook  func(pluginID, connectionID string)
 	// retirements carries every source retirement to connectionRetireHook outside the resource locks (connection_change.go).
 	retirements routeRetirements

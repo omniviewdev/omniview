@@ -169,6 +169,44 @@ func TestARemovedConnectionIsOwedWhileTheDocumentCannotBeRead(t *testing.T) {
 	assert.Empty(t, reload(t, r.store).Bindings(about()))
 }
 
+func TestARemovedConnectionIsGoneFromMemoryBeforeItIsWritten(t *testing.T) {
+	r := newRouted(t, newDocuments())
+	require.NoError(t, r.bind(t, bound()))
+	written := r.store.writes
+	persist := r.hub.ForgetConnection(told().Plugin, told().Connection)
+	assert.Empty(t, r.saved.Sources(about()))
+	assert.Equal(t, written, r.store.writes, "nothing is written until it is asked")
+	require.NoError(t, persist())
+	assert.Empty(t, reload(t, r.store).Bindings(about()))
+}
+
+// Where neither the routes nor the owed erasure can be written, the erasure is kept and made at the next change or flush.
+func TestAnErasureThatNothingCouldWriteIsKept(t *testing.T) {
+	for name, damaged := range map[string]bool{"a readable document": false, "a damaged document": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newRouted(t, newDocuments())
+			require.NoError(t, r.bind(t, bound()))
+			written := r.store.all()["routes"]
+			h := r.hub
+			if damaged {
+				r.store.held["routes"] = []byte("{")
+				saved, err := hub.NewSaved(r.store)
+				require.Error(t, err)
+				h = configured(t, hub.Config{Providers: r.providers, Policy: r.policy, Saved: saved})
+			}
+			r.store.fail = errors.New("disk")
+			require.Error(t, h.ForgetConnection(told().Plugin, told().Connection)())
+			require.Error(t, h.FlushSaved())
+			r.store.fail = nil
+			require.NoError(t, h.FlushSaved())
+			if damaged {
+				r.store.held["routes"] = written // A later host reads it again.
+			}
+			assert.Empty(t, reload(t, r.store).Bindings(about()))
+		})
+	}
+}
+
 func TestAPreferenceTakesEffectAtTheNextReadAndEndsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRouted(t, newDocuments())

@@ -24,7 +24,7 @@ import (
 type toldConnections struct {
 	begin   func(string, string) func()
 	retired func(string, string)
-	removed func(string, string)
+	removed func(string, string) func() error
 	stopped int
 }
 
@@ -32,7 +32,7 @@ func (c *toldConnections) SetConnectionChangeHook(begin func(string, string) fun
 	c.begin = begin
 }
 
-func (c *toldConnections) OnConnectionRemoved(removed func(string, string)) {
+func (c *toldConnections) OnConnectionRemoved(removed func(string, string) func() error) {
 	c.removed = removed
 }
 
@@ -81,7 +81,22 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 	resources := &toldConnections{}
 	signals.retireOnConnectionChanges(resources, func(string, string) func() { return nil })
 	require.NotNil(t, resources.removed, "nothing hears of removals")
-	resources.removed("beta", "b")
+	require.NoError(t, resources.removed("beta", "b")())
+	assert.NotContains(t, string(documents.held["routes"]), "beta")
+
+	// What neither write could keep is written when the host closes.
+	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
+	closing, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), accesstest.NewWindows(),
+		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+			return ctx, nil
+		},
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil)
+	require.NoError(t, err)
+	told := &toldConnections{}
+	closing.retireOnConnectionChanges(told, func(string, string) func() { return nil })
+	require.Error(t, told.removed("beta", "b")())
+	documents.fail = nil
+	closing.close()
 	assert.NotContains(t, string(documents.held["routes"]), "beta")
 
 	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")

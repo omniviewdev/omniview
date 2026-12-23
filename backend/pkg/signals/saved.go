@@ -74,6 +74,8 @@ type Saved struct {
 	// bubble sees. owedClear is its holder's: the erasures that are owed on the store have been made, and are to be taken off it.
 	writing   chan struct{}
 	owedClear bool
+	// pending, the writer's too, are erasures that the store has not been told of: neither the routes nor the owed erasures could be written.
+	pending []erasure
 	// mu guards what is below, and is never held across the store.
 	mu      sync.RWMutex
 	set     routeSet
@@ -156,7 +158,7 @@ type erasedJSON struct {
 // saved, and is the host's to report.
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
-		store: store, writing: make(chan struct{}, 1), owedClear: false, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
+		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
 		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{},
 	}
 	set, err := s.loadRoutes()
@@ -384,19 +386,48 @@ func (s *Saved) lockWriting() func() {
 	return func() { <-s.writing }
 }
 
-// flush has the store catch up with memory. The caller holds writing.
+// owe tells the store of the erasures that it has not been told of, as owed.
+func (s *Saved) owe() error {
+	if len(s.pending) == 0 {
+		return nil
+	}
+	owed, err := s.loadErased()
+	if err != nil {
+		return err
+	}
+	for _, erased := range s.pending {
+		if !slices.Contains(owed, erased) {
+			owed = append(owed, erased)
+		}
+	}
+	if err = s.saveErased(owed); err != nil {
+		return err
+	}
+	s.pending = nil
+	return nil
+}
+
+// flush has the store catch up with memory. While the routes cannot be read or written, the store is told that an erasure is owed, so that it is made before anything
+// of them is used. The caller holds writing.
 func (s *Saved) flush() error {
 	s.mu.RLock()
-	set, version, durable := s.set, s.version, s.durable
+	set, version, durable, damaged := s.set, s.version, s.durable, s.damaged
 	s.mu.RUnlock()
+	if damaged {
+		return s.owe()
+	}
 	if version != durable {
 		if err := s.save(set); err != nil {
+			if len(s.pending) != 0 && s.owe() == nil {
+				s.owedClear = true
+			}
 			return err
 		}
 		s.mu.Lock()
 		s.durable = version
 		s.mu.Unlock()
 	}
+	s.pending = nil
 	if s.owedClear {
 		if err := s.saveErased(nil); err != nil {
 			return err
@@ -548,7 +579,7 @@ func (s *Saved) prefer(fence uint64, preference Preference) error {
 	})
 }
 
-// erase takes every record that names what is erased out of memory, and answers the connections that lost one. [Saved.persistErasure] saves that it did.
+// erase takes every record that names what is erased out of memory, and answers the connections that lost one. It does no I/O; [Saved.persistErasure] saves that it did.
 func (s *Saved) erase(erased erasure) []access.Key {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -562,30 +593,11 @@ func (s *Saved) erase(erased erasure) []access.Key {
 	return lost
 }
 
-// persistErasure saves an erasure. While the routes cannot be read or written, the store is told that it is owed, so that it is made before anything of them is used.
+// persistErasure saves an erasure. One that cannot be written at all is kept, and written at the next change or [Hub.FlushSaved].
 func (s *Saved) persistErasure(erased erasure) error {
 	defer s.lockWriting()()
-	_, damaged := s.current()
-	var err error
-	if !damaged {
-		if err = s.flush(); err == nil {
-			return nil
-		}
-	}
-	owed, loadErr := s.loadErased()
-	if loadErr != nil {
-		return loadErr
-	}
-	if !slices.Contains(owed, erased) {
-		if saveErr := s.saveErased(append(owed, erased)); saveErr != nil {
-			return saveErr
-		}
-	}
-	if damaged {
-		return nil
-	}
-	s.owedClear = true
-	return err
+	s.pending = append(s.pending, erased)
+	return s.flush()
 }
 
 // ErrNoSignals is a binding that could do nothing: the subject's own plugin serves no signals, and the hub reaches further sources through it.
@@ -621,6 +633,8 @@ func (h *Hub) routesFor(caller invocation.Principal, subject access.Key, others 
 		return NewError(ClassUnsupported)
 	}
 	if _, damaged := h.saved.current(); damaged {
+		// An erasure that could not be written is tried again at each change.
+		_ = h.saved.persist()
 		return NewError(ClassFailed)
 	}
 	return nil
@@ -789,28 +803,43 @@ func (h *Hub) ListPreferences(caller invocation.Principal, subject access.Key) (
 // EraseSaved removes every saved record that names the plugin, on either side, for a plugin that is uninstalled: a new plugin under the same id inherits nothing. A
 // question about it that stands ends first. An error says that the erasure is not saved, and is to be tried again.
 func (h *Hub) EraseSaved(plugin string) error {
-	return h.erase(erasure{Plugin: plugin, Connection: ""})
+	return h.forget(erasure{Plugin: plugin, Connection: ""})()
 }
 
-// EraseConnection is [Hub.EraseSaved] for one connection of a plugin that was removed.
-func (h *Hub) EraseConnection(plugin, connection string) error {
+// ForgetConnection takes every record that names a removed connection out of memory and ends what read through them, and answers what saves that it did. It does no
+// I/O, so that it can be called before the id of the connection can be used again; what it answers writes the store, and is called with no lock of a caller held.
+func (h *Hub) ForgetConnection(plugin, connection string) func() error {
 	if connection == "" {
+		return func() error { return nil }
+	}
+	return h.forget(erasure{Plugin: plugin, Connection: connection})
+}
+
+// EraseConnection is [Hub.ForgetConnection] and the write of it.
+func (h *Hub) EraseConnection(plugin, connection string) error {
+	return h.ForgetConnection(plugin, connection)()
+}
+
+// FlushSaved writes what the store has not caught up with, and is called when the host closes.
+func (h *Hub) FlushSaved() error {
+	if h.saved == nil {
 		return nil
 	}
-	return h.erase(erasure{Plugin: plugin, Connection: connection})
+	return h.saved.persist()
 }
 
-func (h *Hub) erase(erased erasure) error {
+func (h *Hub) forget(erased erasure) func() error {
+	nothing := func() error { return nil }
 	if erased.Plugin == "" {
-		return nil
+		return nothing
 	}
 	h.Retire(erased.Plugin, erased.Connection)
 	if h.saved == nil {
-		return nil
+		return nothing
 	}
 	// What reads a connection that lost a record ends before the store is written.
 	for _, subject := range h.saved.erase(erased) {
 		h.Retire(subject.Plugin, subject.Connection)
 	}
-	return h.saved.persistErasure(erased)
+	return func() error { return h.saved.persistErasure(erased) }
 }

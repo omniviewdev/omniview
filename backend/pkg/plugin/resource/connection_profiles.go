@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"unicode/utf8"
 
@@ -574,6 +575,16 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 			forgetBindings()
 		}
 	}()
+	// What is kept of a removed connection outside the controller is written once the lock is let go, and before the credential cleanup, which may wait for a person.
+	var writeRemoval func() error
+	defer func() {
+		if writeRemoval == nil {
+			return
+		}
+		if err := writeRemoval(); err != nil && retErr == nil {
+			retErr = resourcev2.NewError("RESET_REQUIRED", "Connection profile changed but what was shared about it could not be removed from the disk. The host tries again.")
+		}
+	}()
 	if id == "" || !utf8.ValidString(id) {
 		return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "An explicit UTF-8 connection ID is required.")
 	}
@@ -744,15 +755,14 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		// the change began does not outrank the removal.
 		c.names.forget(pluginID, id)
 		flushNames = true
-		forget := c.forgettingCredentialBindings(ctx, pluginID, id)
-		forgetBindings = func() {
-			if forget != nil {
-				forget()
-			}
-			if c.connectionRemovedHook != nil {
-				c.connectionRemovedHook(pluginID, id)
-			}
-		}
+		forgetBindings = c.forgettingCredentialBindings(ctx, pluginID, id)
+	}
+	listedUnder := func(connections []types.Connection) bool {
+		return slices.ContainsFunc(connections, func(connection types.Connection) bool { return connection.ID == id })
+	}
+	// Told under the lock: a connection that is made under the id from here on is another one.
+	if c.connectionRemovedHook != nil && (operation == "remove" || operation == "reset" && !listedUnder(native) && !listedUnder(effective)) {
+		writeRemoval = c.connectionRemovedHook(pluginID, id)
 	}
 	if err = c.publishListedConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err
@@ -831,11 +841,12 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 	// The name a window says of the connection is read before the removal takes it out of the list: the record keeps it for the history the connection leaves.
 	ingest, name := c.graphIngest.Load(), c.connectionNameOf(pluginID, connectionID)
 	ingest.connectionRemoving(pluginID, connectionID)
-	_, err = c.changeConnectionProfile(ctx, pluginID, connectionID, "remove", nil, nil)
-	if err != nil {
+	result, err := c.changeConnectionProfile(ctx, pluginID, connectionID, "remove", nil, nil)
+	// An error beside a removal that was made says what of its cleanup is left.
+	if err != nil && !result.Applied {
 		ingest.connectionKept(pluginID, connectionID)
 		return err
 	}
 	ingest.connectionRemoved(pluginID, connectionID, name)
-	return nil
+	return err
 }
