@@ -86,6 +86,16 @@ func TestAThemeBundleTakesNoOtherShapeOfFacts(t *testing.T) {
 	}
 }
 
+// Windows reads environment names without their case, so another spelling there is the same variable; elsewhere it is
+// another one.
+func TestTheDescribeVariableIsReadAsTheSystemReadsNames(t *testing.T) {
+	require.True(t, asksToDescribe("windows", "omniview_Describe"))
+	require.True(t, asksToDescribe("windows", "OMNIVIEW_DESCRIBE"))
+	require.True(t, asksToDescribe("linux", "OMNIVIEW_DESCRIBE"))
+	require.False(t, asksToDescribe("linux", "omniview_Describe"))
+	require.False(t, asksToDescribe("darwin", "omniview_Describe"))
+}
+
 func TestPluginLaunchEnvNeverAsksAPluginToDescribeItself(t *testing.T) {
 	env := pluginLaunchEnv([]string{"PATH=/bin", "OMNIVIEW_DESCRIBE=1", "OMNIVIEW_DESCRIBE="}, nil)
 	require.Equal(t, []string{"PATH=/bin", "OMNIVIEW_PLUGIN_LOG_FORMAT=json"}, env)

@@ -154,6 +154,9 @@ func neededFiles() map[string]string {
 		"plugins/p1/plugin.yaml":                  "id: p1\n",
 		"plugins/p1/bin/plugin":                   "binary",
 		"plugins/p1/assets/a.js":                  "export {}",
+		"plugins/p1/contract.json":                `{"uses":[]}`,
+		"plugins/p1/themes/dark.json":             `{"name":"dark"}`,
+		"plugins/p1/checks/ready.yaml":            "id: ready\n",
 		"plugins/p1/data/recent.json":             `["kind-kind"]`,
 		"plugins/p1/store/connection-profiles-v1": `{"profiles":[]}`,
 		credentialFile:                            "live-credential",
@@ -233,7 +236,8 @@ func TestSwitchSeedCarriesExactlyWhatAProfileNeeds(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the new profile holds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	wantDirs := "builtin\nbuiltin/grafana\nmetrics\nplugins\nplugins/p1\nplugins/p1/assets\nplugins/p1/bin\nplugins/p1/data\nplugins/p1/store"
+	wantDirs := "builtin\nbuiltin/grafana\nmetrics\nplugins\nplugins/p1\nplugins/p1/assets\nplugins/p1/bin\nplugins/p1/checks\n" +
+		"plugins/p1/data\nplugins/p1/store\nplugins/p1/themes"
 	if gotDirs := strings.Join(directories(t, target), "\n"); gotDirs != wantDirs {
 		t.Fatalf("the new profile holds the directories\n%s\nwant\n%s", gotDirs, wantDirs)
 	}
