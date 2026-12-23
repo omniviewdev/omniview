@@ -4,6 +4,12 @@
     display: contents;
   }
 
+  .heading {
+    margin: 0;
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+  }
+
   .page {
     padding: var(--ov-spacing-16);
   }

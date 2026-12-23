@@ -18,10 +18,11 @@ export type Binding = { readonly provider: { readonly pluginId: string; readonly
 /** Which source a person chose for a signal of a connection. */
 export type Preference = { readonly signal: string; readonly source: { readonly pluginId: string; readonly connection: string }; readonly datasource: string };
 
-export type Source = { readonly pluginId: string; readonly connectionId: string; readonly datasourceUid: string };
+/** One claim on a signal: the provider's connection that answers, and the datasource its data comes from (empty: its own). The source's connection may be left out by a provider, so a choice names the provider's. */
+export type Claim = { readonly provider: { readonly pluginId: string; readonly connectionId: string }; readonly source: { readonly datasourceUid: string } };
 
-/** A signal of a connection with the source of the claim its reads use and of every other claim on it. */
-export type CatalogSignal = { readonly id: string; readonly display: string; readonly source: Source; readonly alternatives: ReadonlyArray<{ readonly source: Source }> };
+/** A signal of a connection with the claim its reads use and every other claim on it, over every kind of subject. */
+export type CatalogSignal = Claim & { readonly id: string; readonly display: string; readonly alternatives: readonly Claim[] };
 
 export type DatasourcesClient = {
   readonly bindings: (about: Target) => Promise<readonly Binding[]>;

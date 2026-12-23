@@ -20,7 +20,7 @@ export const datasourcesClient: DatasourcesClient = {
   setPreference: async (target, signal, source, datasource) => {
     await SignalService.SetPreference(about(target, { signal, source: source === null ? null : named(source), datasource }));
   },
-  signals: async (target) => (await SignalService.Catalog(JSON.stringify({ subject: { pluginId: target.plugin, route: { connection: target.connection } } })))?.signals ?? [],
+  signals: async (target) => (await SignalService.ConnectionCatalog(request(target)))?.signals ?? [],
   providers: async () => (await SignalService.Providers())?.providers ?? [],
   settings: async (target) => await SignalService.Settings(request(target)) ?? { fields: [], credentialSlots: [] },
   list: async (target) => await SignalService.ListDatasources(request(target)) ?? { datasources: [], droppedValues: 0 },

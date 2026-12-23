@@ -171,7 +171,11 @@ function Editor({ client, target, form, saved, busy, run, listed, saving, reread
 
   /** What an issue says: a credential that was not sent was not refused. */
   const wordsOf = (code: string): string => {
-    if (code === 'unauthorized' && (tested?.unsaved === true || !hasCredential(id, slot))) {
+    if (code === 'unauthorized' && tested?.unsaved === true) {
+      return 'The credential is tested after you save.';
+    }
+
+    if (code === 'unauthorized' && !hasCredential(id, slot)) {
       return 'No credential is bound.';
     }
 
@@ -306,8 +310,15 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
     try {
       form = await client.settings({ plugin, connection });
     } catch (error) {
-      // Only a plugin that serves no datasources has none to show: every other failure may pass.
-      setState(parseAppError(error).code === 'UNSUPPORTED' ? { kind: 'hidden' } : { kind: 'failed', sentence: sentenceOf(error) });
+      // Only a plugin that serves no datasources has none to show: every other failure may pass. A form that was answered before stays, with what a person typed in it.
+      if (parseAppError(error).code === 'UNSUPPORTED') {
+        setState({ kind: 'hidden' });
+        return;
+      }
+
+      const sentence = sentenceOf(error);
+      setState((before) => (before.kind === 'ready' ? before : { kind: 'failed', sentence }));
+      setUnread(sentence);
       return;
     }
 
@@ -409,9 +420,11 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
     const pins = form.credentialSlots.find((candidate) => candidate.name === slot)?.origins ?? [];
     const takes = declared?.slots.find((candidate) => candidate.name === slot);
     const none = takes !== undefined && credentialsFor(snapshot.rows, plugin, takes).length === 0;
+    const sent = destinations(form, binding.datasource);
     note = (
       <Stack gap={8}>
-        {destinations(form, binding.datasource).map((line) => <Text key={line}>{line}</Text>)}
+        {sent.map((line) => <Text key={line}>{line}</Text>)}
+        {sent.length === 0 && pins.length === 0 ? <Text>Where it is sent cannot be read from these settings.</Text> : null}
         {pins.length === 0 ? null : <Text>{`It goes only to ${pins.map((pin) => plain(pin, BOUNDS.label)).join(', ')}.`}</Text>}
         {fixed ? null : <Text>{`Every data source on ${connectionName} that uses this slot gets the credential.`}</Text>}
         {none && openCredentials !== undefined ? <Button onClick={openCredentials}>Open Credentials</Button> : null}
@@ -439,8 +452,8 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
           const name = nameOf(datasource.name);
           const slot = datasource.credentialSlot;
           const held = slot === '' ? undefined : heldBy(datasource.id, slot);
-          // Said once the plugin's credentials have been read: before that, nobody knows.
-          const known = slot !== '' && declared !== undefined;
+          // Said once the plugin's credentials and bindings were read without a problem: before that, nobody knows.
+          const known = slot !== '' && declared !== undefined && !snapshot.statusFailed && !snapshot.problems.some((problem) => problem.plugin === plugin);
           return (
             <div key={datasource.id} className={styles.row}>
               <span className={styles.name}>{name}</span>

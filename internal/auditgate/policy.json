@@ -351,6 +351,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.AddBinding", "decision": "deny", "reason": "lets another plugin be told of a connection's resources; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.Catalog", "decision": "deny", "reason": "asks plugins what signals a subject has; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.Close", "decision": "deny", "reason": "ends a signal session of a window; the audit gateway serves no signals"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.ConnectionCatalog", "decision": "deny", "reason": "asks plugins what signals a connection has and from where; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.DeleteDatasource", "decision": "deny", "reason": "removes saved datasource settings through a plugin; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.DiscoverLabels", "decision": "deny", "reason": "sends a credential to a datasource and reads label values; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.ListBindings", "decision": "deny", "reason": "lists which plugins are told of a connection's resources; the audit gateway serves no signals"},

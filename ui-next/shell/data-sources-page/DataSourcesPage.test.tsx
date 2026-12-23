@@ -334,6 +334,76 @@ describe('the Data sources page', () => {
     expect(client.test.mock.calls.map(([, asked]) => asked.id)).toEqual(['ds-1', '']);
   });
 
+  it('keeps an open form and its text when the settings are not read again', async () => {
+    const { client } = world({ saved: [SAVED] });
+    let broken = false;
+    client.settings = async () => {
+      if (broken) {
+        throw refusal('omniview:signals/refused', 'UNAVAILABLE', 503, 'The plugin is not running.');
+      }
+
+      return FORM;
+    };
+
+    await open(client);
+    await press('Edit Main');
+    fireEvent.change(sheet().getByRole('textbox', { name: 'URL' }), { target: { value: 'https://typed.example' } });
+    broken = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }));
+    await flush();
+
+    expect(sheet().getByRole('textbox', { name: 'URL' })).toHaveValue('https://typed.example');
+    expect(screen.getByRole('region', { name: /Built in/, hidden: true })).toHaveTextContent('The plugin is not running.');
+  });
+
+  it('says of unsaved values that were refused that the credential is tested after the save', async () => {
+    const { client } = world();
+    client.test.mockImplementation(async () => ({ ok: false, issues: [{ field: '', code: 'unauthorized' }] }));
+    await open(client);
+    await press('Add data source');
+    await fill('Mine', 'https://a.example');
+    await press('Test', sheet());
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('The credential is tested after you save.');
+  });
+
+  it('says nothing of a credential while the bindings could not be read', async () => {
+    const twin = credentialWorld('alpha', 'ds-1');
+    twin.fail('bindings', 'alpha', refusal('omniview:plugin/failed', 'UNAVAILABLE', 503, 'No.'));
+    twin.fail('allBindings', undefined, refusal('omniview:plugin/failed', 'UNAVAILABLE', 503, 'No.'));
+    const { client } = world({ saved: [SAVED] });
+    await open(client, twin);
+
+    expect(region(/Built in/).queryByText('No credential')).toBeNull();
+  });
+
+  it('says when no address can be read from the settings', async () => {
+    const { client } = world({ saved: [{ ...SAVED, settings: [{ name: 'url', value: 'not an address' }] }] });
+    await open(client, credentialWorld('alpha'));
+    await press('Credential for Main');
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('Where it is sent cannot be read from these settings.');
+  });
+
+  it('runs no other call while one runs, reads the cards again on Refresh, and keeps the focus on the card after a delete', async () => {
+    const { client, calls } = world({ saved: [SAVED] });
+    await open(client);
+    calls.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await flush();
+    expect(calls).toEqual(['list']);
+
+    // Two presses before the page is drawn again: the second finds the first running.
+    const button = screen.getByRole('button', { name: 'Delete Main' });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await flush();
+    expect(client.remove).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('region', { name: /Built in/ }).contains(document.activeElement)).toBe(true);
+  });
+
   it('says what a test found at its field, and deletes only through the host', async () => {
     const { client } = world({ saved: [SAVED] });
     await open(client);

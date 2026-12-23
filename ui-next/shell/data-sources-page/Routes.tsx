@@ -1,179 +1,297 @@
-import { Button, Field, Notice, SectionCard, Select, Stack, Text } from '@omniviewdev/kit';
+import { Button, ConfirmDialog, Field, Notice, SectionCard, Select, Stack, Text } from '@omniviewdev/kit';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostConnection } from '../../plugins/host/connections';
+import { BOUNDS, plain } from '../credentials-page/core/text';
 import styles from './DataSourcesPage.module.css';
-import type { Binding, CatalogSignal, Datasource, DatasourcesClient, Preference, Provider, Source, Target } from './types';
+import type { Binding, CatalogSignal, Claim, Datasource, DatasourcesClient, Preference, Provider, Target } from './types';
 import { sentenceOf } from './words';
 
 // The saved routes of a connection: the providers' connections that are bound to it, so that they can answer for its resources, and which source serves a signal that more than one can. A binding tells the other plugin of the connection's resources, so the host asks a
-// person before it adds one; it is added from a press and from nowhere else. Nothing is shown as bound or chosen until the list says so.
+// person before it adds one; it is added from a press and from nowhere else. Removing one takes reach away at once, and with it values that cannot be entered here again, so the page asks. Nothing is shown as bound or chosen until the list says so, and a route that
+// is bound is not offered again: binding it anew would save it without its values.
 
 /** A connection of a provider, by what a person reads. */
 export type NamedTarget = { readonly target: Target; readonly title: string };
 
 const AUTOMATIC = 'automatic';
-const NO_DATASOURCE = 'none';
+const EVERY = 'every';
+const EVERY_WORDS = 'Every data source, also ones added later';
 const NO_SIGNALS = 'This connection\'s plugin serves no signals, so nothing can be bound to it.';
+const REMOVAL = 'It stops at once and ends open watches that read through it. Values saved with it are discarded and cannot be entered again here.';
 const keyOf = (plugin: string, connection: string, datasource = ''): string => JSON.stringify([plugin, connection, datasource]);
+const nameOf = (text: string): string => plain(text, BOUNDS.label);
+
+type Names = ReadonlyMap<string, ReadonlyMap<string, string>>;
+type Held = { readonly bindings: readonly Binding[]; readonly preferences: readonly Preference[]; readonly signals: readonly CatalogSignal[]; readonly names: Names; readonly unread: string | undefined };
+/** The data sources of the chosen source, or why they were not read. `of` is the source and the try they were asked for. */
+type Listed = { readonly of: string; readonly datasources?: readonly Datasource[]; readonly unread?: string };
 
 type RoutesProps = {
   readonly client: DatasourcesClient;
   readonly about: Target;
   /** The connections of providers that can be bound. */
   readonly providers: readonly NamedTarget[];
-  readonly nameOf: (plugin: string, connection: string) => string;
+  readonly serving: readonly Provider[];
+  readonly titleOf: (plugin: string, connection: string) => string;
   /** Moves when the person asks for everything again. */
   readonly turn: number;
 };
 
-type Held = { readonly bindings: readonly Binding[]; readonly preferences: readonly Preference[]; readonly signals: readonly CatalogSignal[] };
+const claimsOf = (signal: CatalogSignal): readonly Claim[] => [signal, ...signal.alternatives];
+const claimKey = ({ provider, source }: Claim): string => keyOf(provider.pluginId, provider.connectionId, source.datasourceUid);
 
-/** The sources that claim a signal, each once. */
-function sourcesOf(signal: CatalogSignal): readonly Source[] {
-  const found = new Map<string, Source>();
-  for (const source of [signal.source, ...signal.alternatives.map((other) => other.source)]) {
-    found.set(keyOf(source.pluginId, source.connectionId, source.datasourceUid), source);
-  }
-
-  return [...found.values()];
-}
-
-function Routes({ client, about, providers, nameOf, turn }: RoutesProps) {
+function Routes({ client, about, providers, serving, titleOf, turn }: RoutesProps) {
   const [held, setHeld] = useState<Held | undefined>(undefined);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const [chosen, setChosen] = useState('');
-  const [datasources, setDatasources] = useState<readonly Datasource[]>([]);
-  const [datasource, setDatasource] = useState(NO_DATASOURCE);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [listed, setListed] = useState<Listed | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const [removing, setRemoving] = useState<{ readonly binding: Binding; readonly title: string } | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const running = useRef(false);
+  // Moves each time the calls that were asked for are done, however they were batched with what they changed.
+  const [settled, setSettled] = useState(0);
+  const pending = useRef(0);
+  const chain = useRef(Promise.resolve());
+  const own = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
   const { plugin, connection } = about;
 
-  const run = useCallback((call: () => Promise<void>): void => {
-    if (running.current) {
-      return;
-    }
-
-    running.current = true;
-    setBusy(true);
-    void call().finally(() => {
-      running.current = false;
-      setBusy(false);
-    });
+  // One after the other, and none is dropped: a Refresh that comes while a change runs is read after it.
+  const queue = useCallback((call: () => Promise<void>): void => {
+    pending.current += 1;
+    chain.current = chain.current
+      .then(async () => {
+        setBusy(true);
+        await call();
+      })
+      .finally(() => {
+        pending.current -= 1;
+        if (pending.current === 0) {
+          setBusy(false);
+          setSettled((before) => before + 1);
+        }
+      });
   }, []);
+
   const relist = useCallback(async (): Promise<void> => {
     const of = { plugin, connection };
     try {
       const bindings = await client.bindings(of);
       const preferences = await client.preferences(of);
-      // The bound sources are listed whether or not the catalog answers.
-      const signals = await client.signals(of).catch(() => []);
-      setHeld({ bindings, preferences, signals });
+      // What is bound and chosen is shown whether or not the catalogue answers.
+      let unread: string | undefined;
+      const signals = await client.signals(of).catch((error: unknown) => {
+        unread = sentenceOf(error);
+        return [];
+      });
+      const named = [
+        ...bindings.map((binding) => ({ plugin: binding.provider.pluginId, connection: binding.provider.connection })),
+        ...preferences.map((preference) => ({ plugin: preference.source.pluginId, connection: preference.source.connection })),
+        ...signals.flatMap((signal) => claimsOf(signal).flatMap((claim) => (claim.source.datasourceUid === '' ? [] : [{ plugin: claim.provider.pluginId, connection: claim.provider.connectionId }]))),
+      ];
+      const names = new Map<string, ReadonlyMap<string, string>>();
+      for (const target of new Map(named.map((target) => [keyOf(target.plugin, target.connection), target])).values()) {
+        // A data source whose name is not known is said by its id.
+        const answer = await client.list(target).catch(() => undefined);
+        names.set(keyOf(target.plugin, target.connection), new Map(answer?.datasources.map((each) => [each.id, each.name])));
+      }
+
+      setHeld({ bindings, preferences, signals, names, unread });
+      setFailed(undefined);
     } catch (error) {
       setHeld(undefined);
-      setRefused(sentenceOf(error));
+      setFailed(sentenceOf(error));
     }
   }, [client, plugin, connection]);
 
   useEffect(() => {
-    run(relist);
-  }, [run, relist, turn]);
+    queue(relist);
+  }, [queue, relist, turn]);
+
+  const provider = providers.find((candidate) => keyOf(candidate.target.plugin, candidate.target.connection) === chosen);
+  const target = provider?.target;
+  const targetPlugin = target?.plugin;
+  const targetConnection = target?.connection;
+  const asked = `${chosen}\n${String(attempt)}\n${String(turn)}`;
+  useEffect(() => {
+    if (targetPlugin === undefined || targetConnection === undefined) {
+      return undefined;
+    }
+
+    // An answer for a source that is no longer chosen is dropped.
+    let live = true;
+    client.list({ plugin: targetPlugin, connection: targetConnection }).then(
+      (answer) => {
+        if (live) {
+          setListed({ of: asked, datasources: answer.datasources });
+        }
+      },
+      (error: unknown) => {
+        if (live) {
+          setListed({ of: asked, unread: sentenceOf(error) });
+        }
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, targetPlugin, targetConnection, asked]);
+
+  useEffect(() => {
+    if (refocus.current) {
+      refocus.current = false;
+      own.current?.querySelector('select')?.focus();
+    }
+  }, [settled]);
 
   /** Makes a change, and then shows what the lists say of it, whatever the host answered. */
   const change = (call: () => Promise<void>): void => {
-    run(async () => {
+    refocus.current = true;
+    queue(async () => {
       setRefused(undefined);
-      let failed: string | undefined;
+      let why: string | undefined;
       try {
         await call();
       } catch (error) {
-        failed = sentenceOf(error);
+        why = sentenceOf(error);
       }
 
       await relist();
-      if (failed !== undefined) {
-        setRefused(failed);
-      }
+      setRefused(why);
     });
   };
 
-  const provider = providers.find((candidate) => keyOf(candidate.target.plugin, candidate.target.connection) === chosen);
-  const choose = (next: string): void => {
-    setChosen(next);
-    setDatasource(NO_DATASOURCE);
-    setDatasources([]);
-    const of = providers.find((candidate) => keyOf(candidate.target.plugin, candidate.target.connection) === next);
-    if (of !== undefined) {
-      run(async () => {
-        // A provider with no datasources to name is bound as a whole.
-        setDatasources((await client.list(of.target).catch(() => undefined))?.datasources ?? []);
-      });
-    }
-  };
-
+  const current = listed?.of === asked ? listed : undefined;
+  const boundRoutes = new Set(held?.bindings.map((binding) => keyOf(binding.provider.pluginId, binding.provider.connection, binding.datasource)));
+  const options = target === undefined || current?.datasources === undefined
+    ? []
+    : [{ id: '', name: EVERY_WORDS }, ...current.datasources.map((each) => ({ id: each.id, name: nameOf(each.name) }))]
+      .filter((each) => !boundRoutes.has(keyOf(target.plugin, target.connection, each.id)))
+      .map((each) => ({ value: each.id === '' ? EVERY : each.id, label: each.name }));
+  const datasource = options.find((option) => option.value === picked)?.value ?? options[0]?.value;
   const bind = (): void => {
-    if (provider !== undefined) {
-      change(async () => client.addBinding(about, provider.target, datasource === NO_DATASOURCE ? '' : datasource));
+    if (target !== undefined && datasource !== undefined) {
+      change(async () => client.addBinding(about, target, datasource === EVERY ? '' : datasource));
     }
   };
 
-  const working = busy ? 'Working' : undefined;
+  const sourceWords = (of: string, at: string, uid: string): string => {
+    const title = titleOf(of, at);
+    return uid === '' ? title : `${title}, ${nameOf(held?.names.get(keyOf(of, at))?.get(uid) ?? uid)}`;
+  };
+
+  const told = target === undefined ? 'the other plugin' : nameOf(serving.find((each) => each.pluginId === target.plugin)?.name ?? target.plugin);
+  const blocked = busy ? 'Working' : target === undefined ? 'Choose a source.' : current === undefined ? 'Reading the data sources.' : current.unread !== undefined ? 'The data sources were not read.' : datasource === undefined ? 'Everything of this source is bound.' : undefined;
+  // Every signal that has a choice to make, and every saved choice, whatever the catalogue answers.
+  const choices = held === undefined ? [] : [...new Set([...held.signals.map((signal) => signal.id), ...held.preferences.map((preference) => preference.signal)])].flatMap((id) => {
+    const signal = held.signals.find((each) => each.id === id);
+    const claims = new Map((signal === undefined ? [] : claimsOf(signal)).map((claim) => [claimKey(claim), claim]));
+    const preference = held.preferences.find((each) => each.signal === id);
+    return claims.size < 2 && preference === undefined ? [] : [{ id, label: nameOf(signal?.display ?? '') || nameOf(id), claims, preference }];
+  });
 
   return (
-    <Stack gap={12}>
-      {held?.bindings.length === 0 ? <Text tone="muted">Nothing is bound to this connection.</Text> : null}
-      {held?.bindings.map((binding) => {
-        const of = { plugin: binding.provider.pluginId, connection: binding.provider.connection };
-        const title = `${nameOf(of.plugin, of.connection)}${binding.datasource === '' ? '' : ` (${binding.datasource})`}`;
-        return (
-          <div key={keyOf(of.plugin, of.connection, binding.datasource)} className={styles.row}>
-            <span className={styles.name}>{[title, ...binding.values.map((value) => `${value.name}=${value.value}`)].join(' · ')}</span>
-            <Button variant="ghost" size="compact" tone="danger" disabledReason={working} onClick={() => {
-              change(async () => client.removeBinding(about, of, binding.datasource)); 
-            }}>{`Remove ${title}`}</Button>
-          </div>
-        );
-      })}
-      <Field label="Bind to">
-        <Select
-          value={chosen}
-          onValueChange={choose}
-          options={providers.filter(({ target }) => target.plugin !== plugin || target.connection !== connection).map(({ target, title }) => ({ value: keyOf(target.plugin, target.connection), label: title }))}
-          placeholder="Choose a source"
-        />
-      </Field>
-      {datasources.length === 0 ? null : (
-        <Field label="Data source">
-          <Select value={datasource} onValueChange={setDatasource} options={[{ value: NO_DATASOURCE, label: 'Any' }, ...datasources.map((each) => ({ value: each.id, label: each.name }))]} />
-        </Field>
-      )}
-      <Text tone="muted">A binding tells the other plugin the names, kinds and scopes of this connection&apos;s resources.</Text>
-      <Button disabledReason={working ?? (provider === undefined ? 'Choose a source.' : undefined)} onClick={bind}>Bind</Button>
-      {held?.signals.map((signal) => {
-        const sources = sourcesOf(signal);
-        const preference = held.preferences.find((each) => each.signal === signal.id);
-        if (sources.length < 2 && preference === undefined) {
-          return null;
-        }
-
-        const value = preference === undefined ? AUTOMATIC : keyOf(preference.source.pluginId, preference.source.connection, preference.datasource);
-        return (
-          <Field key={signal.id} label={signal.display || signal.id}>
+    <div ref={own}>
+      <Stack gap={12}>
+        <Text tone="muted">You need this only when another plugin should answer for this connection.</Text>
+        {held === undefined && failed === undefined ? <Text tone="muted">Reading…</Text> : null}
+        {failed === undefined ? null : <Notice tone="error" live="alert">{failed}</Notice>}
+        {held?.bindings.length === 0 ? <Text tone="muted">Nothing is bound to this connection.</Text> : null}
+        {held?.bindings.map((binding) => {
+          const title = sourceWords(binding.provider.pluginId, binding.provider.connection, binding.datasource);
+          return (
+            <div key={keyOf(binding.provider.pluginId, binding.provider.connection, binding.datasource)} className={styles.row}>
+              <span className={styles.name}>{[title, ...binding.values.map((value) => `${nameOf(value.name)}=${nameOf(value.value)}`)].join(' · ')}</span>
+              <Button variant="ghost" size="compact" tone="danger" disabledReason={busy ? 'Working' : undefined} onClick={() => {
+                setRemoving({ binding, title });
+              }}>{`Remove ${title}`}</Button>
+            </div>
+          );
+        })}
+        <fieldset className={styles.fields} disabled={busy}>
+          <Field label="Bind to">
             <Select
-              value={value}
+              value={chosen}
               onValueChange={(next) => {
-                const source = sources.find((each) => keyOf(each.pluginId, each.connectionId, each.datasourceUid) === next);
-                change(async () => client.setPreference(about, signal.id, source === undefined ? null : { plugin: source.pluginId, connection: source.connectionId }, source?.datasourceUid ?? ''));
+                setChosen(next);
+                setPicked(undefined);
               }}
-              options={[
-                { value: AUTOMATIC, label: 'Automatic' },
-                ...sources.map((each) => ({ value: keyOf(each.pluginId, each.connectionId, each.datasourceUid), label: `${nameOf(each.pluginId, each.connectionId)}${each.datasourceUid === '' ? '' : ` (${each.datasourceUid})`}` })),
-              ]}
+              options={providers.filter(({ target: each }) => each.plugin !== plugin || each.connection !== connection).map(({ target: each, title }) => ({ value: keyOf(each.plugin, each.connection), label: title }))}
+              placeholder="Choose a source"
             />
           </Field>
-        );
-      })}
-      {refused === undefined ? null : <Notice tone="error" live="alert">{refused}</Notice>}
-    </Stack>
+          {options.length === 0 ? null : (
+            <Field label="Data source">
+              <Select value={datasource ?? EVERY} onValueChange={setPicked} options={options} />
+            </Field>
+          )}
+        </fieldset>
+        {current?.unread === undefined ? null : (
+          <Stack gap={8}>
+            <Notice tone="error" live="alert">{current.unread}</Notice>
+            <Button onClick={() => {
+              setAttempt((before) => before + 1);
+            }}>Try again</Button>
+          </Stack>
+        )}
+        <Text tone="muted">{`A binding tells ${told} the names, kinds and scopes of this connection's resources.`}</Text>
+        <Button disabledReason={blocked} onClick={bind}>Bind</Button>
+        {refused === undefined ? null : <Notice tone="error" live="alert">{refused}</Notice>}
+        {held?.unread === undefined ? null : <Notice tone="error" live="alert">{held.unread}</Notice>}
+        {choices.length === 0 ? null : (
+          <>
+            <h3 className={styles.heading}>Read signals from</h3>
+            <Text tone="muted">Automatic lets Omniview choose. A choice applies from the next read.</Text>
+            <fieldset className={styles.fields} disabled={busy}>
+              {choices.map(({ id, label, claims, preference }) => {
+                const saved = preference === undefined ? undefined : keyOf(preference.source.pluginId, preference.source.connection, preference.datasource);
+                return (
+                  <Field key={id} label={label}>
+                    <Select
+                      value={saved ?? AUTOMATIC}
+                      onValueChange={(next) => {
+                        const claim = claims.get(next);
+                        if (next === AUTOMATIC) {
+                          change(async () => client.setPreference(about, id, null, ''));
+                        } else if (claim !== undefined) {
+                          change(async () => client.setPreference(about, id, { plugin: claim.provider.pluginId, connection: claim.provider.connectionId }, claim.source.datasourceUid));
+                        }
+                      }}
+                      options={[
+                        { value: AUTOMATIC, label: 'Automatic' },
+                        ...[...claims].map(([value, claim]) => ({ value, label: sourceWords(claim.provider.pluginId, claim.provider.connectionId, claim.source.datasourceUid) })),
+                        // A saved source that claims nothing now is still the one that is saved.
+                        ...(preference === undefined || saved === undefined || claims.has(saved) ? [] : [{ value: saved, label: sourceWords(preference.source.pluginId, preference.source.connection, preference.datasource) }]),
+                      ]}
+                    />
+                  </Field>
+                );
+              })}
+            </fieldset>
+          </>
+        )}
+      </Stack>
+      {removing === undefined ? null : (
+        <ConfirmDialog
+          title="Remove this binding?"
+          icon="unplug"
+          tier="plain"
+          message={`${removing.title}. ${REMOVAL}`}
+          confirmLabel="Remove"
+          tone="danger"
+          onCancel={() => {
+            setRemoving(undefined);
+          }}
+          onConfirm={() => {
+            const { provider: from, datasource: at } = removing.binding;
+            setRemoving(undefined);
+            change(async () => client.removeBinding(about, { plugin: from.pluginId, connection: from.connection }, at));
+          }}
+        />
+      )}
+    </div>
   );
 }
 
@@ -189,9 +307,9 @@ type SectionProps = {
 export function RoutesSection({ client, serving, connections, providers, turn }: SectionProps) {
   const [chosen, setChosen] = useState('');
   const about = connections.find((candidate) => keyOf(candidate.plugin, candidate.key) === chosen);
-  const nameOf = (plugin: string, connection: string): string => {
+  const titleOf = (plugin: string, connection: string): string => {
     const provided = providers.find(({ target }) => target.plugin === plugin && target.connection === connection);
-    return provided?.title ?? connections.find((candidate) => candidate.plugin === plugin && candidate.key === connection)?.name ?? plugin;
+    return provided?.title ?? nameOf(connections.find((candidate) => candidate.plugin === plugin && candidate.key === connection)?.name ?? plugin);
   };
 
   const serves = about !== undefined && serving.some((provider) => provider.pluginId === about.plugin);
@@ -204,12 +322,12 @@ export function RoutesSection({ client, serving, connections, providers, turn }:
             <Select
               value={chosen}
               onValueChange={setChosen}
-              options={connections.map((candidate) => ({ value: keyOf(candidate.plugin, candidate.key), label: `${candidate.name} \u00b7 ${serving.find((provider) => provider.pluginId === candidate.plugin)?.name ?? candidate.plugin}` }))}
+              options={connections.map((candidate) => ({ value: keyOf(candidate.plugin, candidate.key), label: `${nameOf(candidate.name)} \u00b7 ${nameOf(serving.find((provider) => provider.pluginId === candidate.plugin)?.name ?? candidate.plugin)}` }))}
               placeholder="Choose a connection"
             />
           </Field>
           {about !== undefined && !serves ? <Text tone="muted">{NO_SIGNALS}</Text> : null}
-          {about !== undefined && serves ? <Routes key={chosen} client={client} about={{ plugin: about.plugin, connection: about.key }} providers={providers} nameOf={nameOf} turn={turn} /> : null}
+          {about !== undefined && serves ? <Routes key={chosen} client={client} about={{ plugin: about.plugin, connection: about.key }} providers={providers} serving={serving} titleOf={titleOf} turn={turn} /> : null}
         </Stack>
       </SectionCard>
     </section>
