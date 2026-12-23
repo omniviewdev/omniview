@@ -579,3 +579,52 @@ func TestAPageHandleOfAnotherPluginsResourceDoesNotOpen(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, "NOT_FOUND", codeOf(err))
 }
+
+func TestALinkedResourceIsAheadOfTheSubjectOrBehindItAsTheEdgeReads(t *testing.T) {
+	w := shared(t, 1, 0, false)
+
+	for _, one := range []struct {
+		contributor, subject, kind string
+		depth                      int
+	}{
+		// The ingress uses the certificate: from the ingress it is ahead, and from the certificate the ingress is behind.
+		{"aws", "kubernetes/ingresses/web", "certificates", 1},
+		{"kubernetes", "aws/certificates/z000", "ingresses", -1},
+	} {
+		got := w.asked(t, one.contributor, one.subject, LinkedAsk{ID: "linked", Kinds: []string{one.kind}})
+
+		require.Len(t, got.Asks[0].Nodes, 1, one.subject)
+		assert.Equal(t, one.depth, got.Asks[0].Nodes[0].Depth, one.subject)
+	}
+}
+
+func TestARowThatAStrongAndAWeakRuleJoinNamesTheStrongOne(t *testing.T) {
+	// The weak rule's key is of a kind that comes before the strong one's.
+	keys := func(relationship string) []linktest.Key {
+		return []linktest.Key{
+			{Key: link.Key{Kind: "alias", Value: "one", Relationship: relationship}, From: 0, Until: 0},
+			{Key: link.Key{Kind: "arn", Value: "one", Relationship: relationship}, From: 0, Until: 0},
+		}
+	}
+	rules := []linktest.Rule{
+		{Name: "uses-alias", Join: linktest.RuleReference, Kind: "alias", With: "", Agree: nil, Relationship: "uses", Sense: linktest.SenseForward, Strength: link.Weak},
+		{Name: "uses-arn", Join: linktest.RuleReference, Kind: "arn", With: "", Agree: nil, Relationship: "uses", Sense: linktest.SenseForward, Strength: link.Strong},
+	}
+	w := newHubWorld(t, rules, nil, []linktest.Resource{
+		{ID: "kubernetes/ingresses/web", Plugin: "kubernetes", Environment: "kubernetes-env", Type: "ingresses", Scope: "", Name: "web", Keys: keys("uses"), Live: true, RecordedFrom: 0, Outside: false},
+		{ID: "aws/certificates/one", Plugin: "aws", Environment: "aws-env", Type: "certificates", Scope: "", Name: "one", Keys: keys(""), Live: true, RecordedFrom: 0, Outside: false},
+	}, 0)
+	w.wholly()
+	window := invocation.ForWindow(nil, "", nil)
+	subject := w.byID("kubernetes/ingresses/web")
+	principal, ctx := w.callerFor(OperationLinked, window, subject)
+
+	got, err := w.hub.Contributed(ctx, principal, invocation.ForPluginUI("aws", principal).Principal(), w.target(subject),
+		ContributionRequest{Links: LinksAll, Asks: []LinkedAsk{{ID: "linked", Kinds: []string{"certificates"}, Weak: true}}})
+
+	require.NoError(t, err)
+	require.Len(t, got.Asks[0].Edges, 1)
+	require.NotNil(t, got.Asks[0].Edges[0].Via)
+	assert.Equal(t, "uses-arn", got.Asks[0].Edges[0].Via.Rule)
+	assert.Equal(t, "strong", got.Asks[0].Edges[0].Via.Strength)
+}

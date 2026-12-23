@@ -141,7 +141,8 @@ type heldState struct {
 
 // ContributorMayRead says whether a plugin that contributes to a page may be told of a resource type of a plugin: of its own alone. The type is empty where the question is of a connection of the
 // plugin and no type of it. Everything that keeps what a contributor is told asks here. To widen it is not enough on its own: the policy's Permits for a plugin's UI, the page's admission
-// (`PluginGraphService.admitPage`), the window's refusal of another plugin's name (`namesAnother`) and `useBinding`'s opened handle also hold a contributor to its own plugin.
+// (`PluginGraphService.admitPage`), the window's refusal of another plugin's name (`namesAnother`) and `useBinding`'s opened handle also hold a contributor to its own plugin. A handle has no second guard: what
+// [Hub.OpenPageHandle] opens is held by this rule alone.
 func ContributorMayRead(contributor, plugin, _ string) bool {
 	return plugin == contributor
 }
@@ -667,8 +668,9 @@ func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) er
 			out.Truncated = true
 			break
 		}
-		out.Nodes = append(out.Nodes, Node{Resource: named, Depth: 1, State: NodeLive, Unresolved: false, Stub: nil, Attributes: nil, Findings: nil})
-		out.Edges = append(out.Edges, askEdge(len(out.Nodes), j.of.self, far, by))
+		edge := askEdge(len(out.Nodes)+1, j.of.self, far, by)
+		out.Nodes = append(out.Nodes, Node{Resource: named, Depth: depthOfFar(&edge), State: NodeLive, Unresolved: false, Stub: nil, Attributes: nil, Findings: nil})
+		out.Edges = append(out.Edges, edge)
 	}
 	out.Coverage.Indexing = j.have.pending(ask.Kinds)
 	out.Coverage.Skipped = append(out.Coverage.Skipped, j.have.unplanned...)
@@ -684,18 +686,25 @@ func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) er
 	return nil
 }
 
-// ruleOf is the first rule by which an end answers an ask, if it does.
+// ruleOf is the rule by which an end answers an ask, if it does: a strong one where one does, whichever of the keys each joins by, and else the first weak one.
 func (j *askJoin) ruleOf(ask *LinkedAsk, far links.Resource) (*keyedBy, bool) {
 	if !slices.Contains(ask.Kinds, far.Type) {
 		return nil, false
 	}
-	n := slices.IndexFunc(j.ends[far].by, func(one keyedBy) bool {
-		return (len(ask.Relationships) == 0 || slices.Contains(ask.Relationships, one.rule.Relationship)) && (one.rule.Strength != graphhistory.KeyWeak || ask.Weak && j.probable)
-	})
-	if n < 0 {
-		return nil, false
+	var probable *keyedBy
+	for i := range j.ends[far].by {
+		one := &j.ends[far].by[i]
+		if len(ask.Relationships) > 0 && !slices.Contains(ask.Relationships, one.rule.Relationship) {
+			continue
+		}
+		if one.rule.Strength != graphhistory.KeyWeak {
+			return one, true
+		}
+		if probable == nil && ask.Weak && j.probable {
+			probable = one
+		}
 	}
-	return &j.ends[far].by[n], true
+	return probable, probable != nil
 }
 
 // namedEnd is an end as it was named for a join.
@@ -747,6 +756,14 @@ func compareBool(a, b bool) int {
 	case a == b:
 		return 0
 	case b:
+		return -1
+	}
+	return 1
+}
+
+// depthOfFar is [Node.Depth] of the resource at the other end of the subject's edge (position zero): behind it when the edge reads to the subject. An edge that reads both ways counts as ahead.
+func depthOfFar(edge *Edge) int {
+	if edge.Sense != SenseSymmetric && edge.Target == 0 {
 		return -1
 	}
 	return 1

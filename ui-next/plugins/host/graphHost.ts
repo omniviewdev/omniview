@@ -1,9 +1,10 @@
-import { PluginGraphClient, ResourceClient, withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryReads } from '@omniviewdev/runtime/api';
-import type { GraphAnchorV1, GraphHandleTargetV1, GraphHostV1, GraphLinkedByHandleV1, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1, GraphTarget, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { PluginGraphClient, ResourceClient, type AuthorityClient, type Cancellable, type GraphHistoryReads } from '@omniviewdev/runtime/api';
+import type { GraphAnchorV1, GraphHostV1, GraphShowRequestV1, GraphShowResultV1, GraphTarget, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import { recordsConnection, type RecordedState, type RecordedStore } from '../../shell/settings/model/recordedConnections';
+import type { GraphReads } from './graphReads';
 import type { RelationshipsSource } from './relationships/port';
 
 // The host's side of the graph that a plugin's pages read (`ContextV1.graph`): one handle for each plugin, over the host's `PluginGraphService`, which holds every read to the connections of the plugin it names. The handle names its own plugin in every
@@ -43,14 +44,14 @@ export const ANCHOR: GraphAnchorV1 = Object.freeze({ anchor: 'page' });
 export type PageGraphSource = {
   readonly reads: {
     readonly info: Asked<Reads['Info']>;
-    readonly neighbourhood: Anchorable<Reads['Neighbourhood']>;
+    readonly neighbourhood: Asked<Reads['Neighbourhood']>;
     readonly linked: Anchorable<Reads['Linked']>;
     readonly history: Asked<Reads['History']>;
     readonly changes: Asked<Reads['Changes']>;
     readonly find: Asked<Reads['Find']>;
     readonly path: Asked<Reads['Path']>;
     readonly diff: Asked<Reads['Diff']>;
-    readonly explain: Anchorable<Reads['Explain']>;
+    readonly explain: Asked<Reads['Explain']>;
     readonly dependents: Asked<Reads['Dependents']>;
     readonly coverage: Asked<Reads['Coverage']>;
     readonly catalog: Asked<Reads['Catalog']>;
@@ -83,9 +84,6 @@ export type Graphs = {
 /** Shows the Graph page with the parameters of a route (`{ plugin: 'host', contribution: 'graph', params }`) in a new tab, and answers why not when the tab model refuses. */
 export type OpenGraph = (route: { readonly contribution: string; readonly params: Params }) => GraphShowResultV1;
 
-/** The rejection of a read whose page ended it: a cancellation, as `isCancelledError` reads it. */
-const cancelled = (): Error => Object.assign(new Error('The read was cancelled.'), { name: 'AbortError' });
-
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
 /** Whether a value is a reference to a resource: an address with a provider, a type and an id, a scope and an authority. Whether the resource exists, and whether it is one of the plugin's, is for the host to say. */
@@ -99,148 +97,34 @@ function isReference(value: unknown): value is ResourceReference {
     && isText(address.provider) && isText(address.type) && isText(address.id) && Array.isArray(address.scope) && typeof address.authority === 'string';
 }
 
-/**
- * A call as a promise the page can end: its signal ends the call that was made and the promise rejects as a cancellation, whether or not the host stopped the work in time, and a signal that is aborted already makes no call.
- * Whatever the call rejects with is the page's to read (`parseAppError`).
- */
-async function ended<Answer>(start: () => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> {
-  const signal = options?.signal;
-  if (signal?.aborted === true) {
-    throw cancelled();
-  }
-
-  const { promise, resolve, reject } = Promise.withResolvers<Answer>();
-  const call = start();
-  const onAbort = (): void => {
-    call.cancel();
-    reject(cancelled());
-  };
-
-  signal?.addEventListener('abort', onAbort, { once: true });
-  call.then(
-    (answer) => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(answer);
-    },
-    (error: unknown) => {
-      signal?.removeEventListener('abort', onAbort);
-      reject(error);
-    },
-  );
-  return promise;
-}
-
-/**
- * Whether what a request names as whose it is (the request itself, its target or its two ends, the connections it lists) is of another plugin than the page's. Every other value of a request is the plugin's own words (a label may be called
- * `pluginID`) and says nothing of whose it is.
- */
-const namesAnother = (plugin: string, request: Readonly<Record<string, unknown>>): boolean => {
-  const { target, from, to, connections } = request;
-  return [request, target, from, to, ...(Array.isArray(connections) ? (connections as unknown[]) : [])]
-    .some((value) => typeof value === 'object' && value !== null && 'pluginID' in value && value.pluginID !== plugin);
-};
-
-/** What the host says of a request that names another plugin, said here before anything is asked: neither the authority's answer nor its time may tell whether what was named exists. */
-const refusal = (): Error => Object.assign(new Error('A page reads only the connections of its own plugin.'), { code: 'INVALID_REQUEST', title: 'Invalid request' });
-
-const isAnchor = (value: unknown): value is GraphAnchorV1 => typeof value === 'object' && value !== null && 'anchor' in value;
-
-/** A request whose targets are resources: what is left of a request of a page once every handle in it is opened. */
-type Plain<Request> = { [Member in keyof Request]: Exclude<Request[Member], GraphHandleTargetV1 | GraphAnchorV1> };
-
 /** What a handle of a view on the page of a resource reads that resource by: whether the page still shows it, and whether the person has the probable links on. */
-type Rooted = { readonly subject?: GraphTarget | undefined; readonly shown?: (() => boolean) | undefined; readonly weak?: (() => boolean) | undefined };
+export type Rooted = { readonly subject?: GraphTarget | undefined; readonly shown?: (() => boolean) | undefined; readonly weak?: (() => boolean) | undefined };
 
-/** What `ctx.graph` is for one plugin. */
-function handleFor(plugin: string, { reads, authority }: PageGraphSource, open: OpenGraph, { subject, shown = () => true, weak = () => false }: Rooted): GraphHostV1 {
-  // The reads that name one resource are made with the authority that is current for its kind.
-  const named = withCurrentAuthority<GraphHistoryReads>({
-    info: (request) => reads.info(plugin, request),
-    neighbourhood: (request) => reads.neighbourhood(plugin, request),
-    history: (request) => reads.history(plugin, request),
-    changes: (request) => reads.changes(plugin, request),
-    coverage: (request) => reads.coverage(plugin, request),
-    actionRuns: (request) => reads.actionRuns(plugin, request),
-    find: (request) => reads.find(plugin, request),
-  }, authority);
-
-  // The subject as it can be read now. The address the page has carries the authority of when it was saved, which a restart or a reconnect replaces, so its owner is asked for the current one; the
-  // view is told nothing of that answer, nor of why there is none.
-  const subjectNow = async ({ pluginID, route, reference }: GraphTarget, options: GraphReadOptionsV1 | undefined): Promise<GraphTarget> => {
-    try {
-      const { target } = await ended(() => authority.resolve(pluginID, { route, type: reference!.address.type }), options);
-      return { pluginID, route, reference: { ...reference!, address: { ...reference!.address, authority: target.authority } } };
-    } catch (error) {
-      if (options?.signal?.aborted === true) {
-        throw error;
-      }
-
-      throw Object.assign(new Error('The resource of this page cannot be read now.'), { code: 'UNAVAILABLE', title: 'Unavailable' });
-    }
-  };
-
-  // A target that names the handle of a row is the resource that the host says the handle names, to the plugin the row was given to. The page's resource is read from by `linked` alone.
-  const resolved = async <Request>(request: Request, options: GraphReadOptionsV1 | undefined): Promise<Request> => {
-    const opened = { ...(request as Record<string, unknown>) };
-    for (const member of ['target', 'from', 'to']) {
-      const value = opened[member];
-      if (isAnchor(value)) {
-        throw Object.assign(new Error('This read is not offered from a page’s subject: read what is linked to it.'), { code: 'INVALID_REQUEST', title: 'Invalid request' });
-      }
-
-      const handle = (value as { readonly handle?: string } | undefined)?.handle;
-      if (handle !== undefined) {
-        opened[member] = await ended(() => reads.open(plugin, handle), options);
-      }
-    }
-
-    return opened as Request;
-  };
-
-  // Every read is refused here for another plugin, and then made.
-  const own = async <Request, Answer>(asked: Request, start: (request: Plain<Request>) => Cancellable<Answer>, options: GraphReadOptionsV1 | undefined): Promise<Answer> => {
-    if (namesAnother(plugin, asked as Record<string, unknown>)) {
-      throw refusal();
-    }
-
-    const request = await resolved(asked, options) as Plain<Request>;
-    return ended(() => start(request), options);
-  };
-
-  // What is linked to the resource of the page, for as long as the page shows it. The probable links are followed from it only where the person has them on.
-  const fromSubject = async ({ target: _anchor, ...asked }: GraphLinkedByHandleV1, options: GraphReadOptionsV1 | undefined) => {
-    const gone = (): Error => Object.assign(new Error('The page of this view is no longer shown.'), { code: 'UNAVAILABLE', title: 'Unavailable' });
-    if (namesAnother(plugin, asked)) {
-      throw refusal();
-    }
-
-    if (!subject || !shown()) {
-      throw gone();
-    }
-
-    const target = await subjectNow(subject, options);
-    if (!shown()) {
-      throw gone();
-    }
-
-    const request = { ...asked, target, ...(asked.links === 'all' && !weak() ? { links: 'strong' as const } : {}) };
-    return ended(() => reads.linked(plugin, request as Plain<GraphLinkedByHandleV1>, target), options);
-  };
-
+/** What `ctx.graph` is for one plugin. Every read of it is asynchronous, so the code that makes them (`graphReads.ts`) is loaded by a handle's first one: the entry of the window holds none of it. */
+function handleFor(plugin: string, source: PageGraphSource, open: OpenGraph, rooted: Rooted): GraphHostV1 {
+  let loaded: Promise<GraphReads> | undefined;
+  // A load that failed is not kept: the next read asks for the code again.
+  const reads = async (): Promise<GraphReads> => (loaded ??= import('./graphReads').then(
+    ({ graphReadsOf }) => graphReadsOf(plugin, source, rooted),
+    (error: unknown) => {
+      loaded = undefined;
+      throw error;
+    },
+  ));
   return Object.freeze({
-    info: async (request, options) => own(request, (r) => named.info(r), options),
-    neighbourhood: async (request, options) => own(request, (r) => named.neighbourhood(r), options),
-    linked: async (request, options) => (isAnchor(request.target) ? fromSubject(request, options) : own(request, (r) => reads.linked(plugin, r), options)),
-    history: async (request, options) => own(request, (r) => named.history(r), options),
-    changes: async (request, options) => own(request, (r) => named.changes(r), options),
-    find: async (request, options) => own(request, (r) => named.find(r), options),
-    path: async (request, options) => own(request, (r) => reads.path(plugin, r), options),
-    diff: async (request, options) => own(request, (r) => reads.diff(plugin, r), options),
-    explain: async (request, options) => own(request, (r) => reads.explain(plugin, r), options),
-    dependents: async (request, options) => own(request, (r) => reads.dependents(plugin, r), options),
-    coverage: async (request, options) => own(request, (r) => named.coverage(r), options),
-    catalog: async (request, options) => own(request, (r) => reads.catalog(plugin, r), options),
-    actionRuns: async (request, options) => own(request, (r) => named.actionRuns(r), options),
+    info: async (request, options) => (await reads()).info(request, options),
+    neighbourhood: async (request, options) => (await reads()).neighbourhood(request, options),
+    linked: async (request, options) => (await reads()).linked(request, options),
+    history: async (request, options) => (await reads()).history(request, options),
+    changes: async (request, options) => (await reads()).changes(request, options),
+    find: async (request, options) => (await reads()).find(request, options),
+    path: async (request, options) => (await reads()).path(request, options),
+    diff: async (request, options) => (await reads()).diff(request, options),
+    explain: async (request, options) => (await reads()).explain(request, options),
+    dependents: async (request, options) => (await reads()).dependents(request, options),
+    coverage: async (request, options) => (await reads()).coverage(request, options),
+    catalog: async (request, options) => (await reads()).catalog(request, options),
+    actionRuns: async (request, options) => (await reads()).actionRuns(request, options),
     show: ({ target, at }: GraphShowRequestV1): GraphShowResultV1 => {
       const connection = target.route.connection;
       if (target.pluginID !== plugin || !isText(connection) || !isReference(target.reference)) {

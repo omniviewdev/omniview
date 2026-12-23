@@ -86,7 +86,10 @@ export type GraphHostV1 = {
   readonly info: (request: GraphByHandleV1<GraphHistoryInfoRequest>, options?: GraphReadOptionsV1) => Promise<GraphPageInfo>;
   /** The resources around one resource, and the relationships between them, as of an instant. */
   readonly neighbourhood: (request: GraphByHandleV1<GraphNeighbourhoodRequest>, options?: GraphReadOptionsV1) => Promise<GraphNeighbourhood>;
-  /** The resources one declared relationship away from each of up to 50 resources of one connection. A page is told no link that keys make, whatever `links` says. */
+  /**
+   * The resources one declared relationship away from each of up to 50 resources of one connection. A page is told no link that keys make, whatever `links` says, except from the page's resource
+   * ([GraphAnchorV1]), where it is told the plugin's own resources that keys link to it, and nothing else.
+   */
   readonly linked: (request: GraphLinkedByHandleV1, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
   /** The versions of one resource, newest first. */
   readonly history: (request: GraphByHandleV1<GraphHistoryRequest>, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;

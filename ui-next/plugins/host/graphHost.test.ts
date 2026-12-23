@@ -175,6 +175,31 @@ describe('the graph of a view on the page of a resource', () => {
     expect(linked).toHaveBeenCalledOnce();
   });
 
+  it('asks nothing for a call that was still loading when the visit of its page ended', async () => {
+    const linked = linkedReads();
+    const resolve = owners();
+    let shown = true;
+    const call = made(linked, resolve, undefined, () => shown).linked({ target: ANCHOR, types: ['widgets'] });
+    shown = false;
+
+    const refusal = await call.then(() => undefined, (error: unknown) => error);
+
+    expect(parseAppError(refusal)).toMatchObject({ code: 'UNAVAILABLE' });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(linked).not.toHaveBeenCalled();
+  });
+
+  it('says one thing of a subject that cannot be read, whatever the read answers, and passes on only a request that is wrong', async () => {
+    const answers = (code: string) => vi.fn<PageGraphSource['reads']['linked']>(() => Object.assign(Promise.reject(Object.assign(new Error(`owner: ${code} things/t1`), { code, title: code })), { cancel: () => undefined }));
+    const said = async (code: string) => parseAppError(await made(answers(code)).linked({ target: ANCHOR, types: ['widgets'] }).then(() => undefined, (error: unknown) => error));
+
+    for (const code of ['NOT_FOUND', 'RESET_REQUIRED', 'FORBIDDEN', 'INTERNAL']) {
+      expect(await said(code)).toMatchObject({ code: 'UNAVAILABLE', detail: 'The resource of this page cannot be read now.' });
+    }
+
+    expect(await said('INVALID_REQUEST')).toMatchObject({ code: 'INVALID_REQUEST', detail: 'owner: INVALID_REQUEST things/t1' });
+  });
+
   it('refuses the subject written out, as any other resource of another plugin', async () => {
     const asked = vi.fn<() => Cancellable<never>>();
     const reads = new Proxy({} as PageGraphSource['reads'], { get: () => asked });
