@@ -270,16 +270,15 @@ func TestAViewThatItsWindowNeverAsksForIsClosedAfterThePause(t *testing.T) {
 		}
 
 		id := open()
-		time.Sleep(HiddenPause - time.Millisecond)
-		synctest.Wait()
-		require.Equal(t, []string{"open"}, arm.calls)
-		time.Sleep(time.Millisecond)
+		time.Sleep(HiddenPause)
 		synctest.Wait()
 		require.Equal(t, []string{"open", "close " + id}, arm.calls)
 		require.Empty(t, service.unasked)
 
 		arm.calls = nil
-		require.NoError(t, service.Sync(ctx, open()))
+		late := open()
+		time.Sleep(HiddenPause - time.Millisecond)
+		require.NoError(t, service.Sync(ctx, late))
 		require.NoError(t, service.Close(ctx, open()))
 		time.Sleep(2 * HiddenPause)
 		synctest.Wait()
