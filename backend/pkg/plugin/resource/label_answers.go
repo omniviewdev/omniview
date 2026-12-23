@@ -102,7 +102,7 @@ func (c *controller) labelAnswersFor(
 	if len(tests) == 0 || len(tests) > maxLabelTests || key == "" || len(key) > maxLabelKeyBytes {
 		return nil, errLabelLimit()
 	}
-	ctx, err := c.admit(ctx, "resource.LabelAnswers", invocation.Target{Provider: pluginID, Connection: connection})
+	ctx, err := c.admit(ctx, "resource.LabelAnswers", invocation.Target{Provider: pluginID, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil})
 	if err != nil {
 		return nil, err
 	}

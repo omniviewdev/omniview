@@ -271,8 +271,8 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 		condition map[string]any
 		resolves  bool
 	}{
-		"serves": {condition: map[string]any{"serves": selectors}, resolves: true},
-		"type":   {condition: map[string]any{"type": selectors}, resolves: true},
+		"serves":       {condition: map[string]any{"serves": selectors}, resolves: true},
+		"type":         {condition: map[string]any{"type": selectors}, resolves: true},
 		"label":        {condition: map[string]any{"label": "app"}, resolves: true},
 		"label equals": {condition: map[string]any{"label": "app", "equals": "web"}, resolves: true},
 	} {

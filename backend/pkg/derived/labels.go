@@ -8,7 +8,7 @@ type labelWatch struct{ changed func() }
 
 // Labels are the labels held of the resource at key, with its provider and type; known is false while the engine holds
 // none of it. The map is the member's own: it is read and never written.
-func (e *Engine) Labels(key string) (provider, typ string, labels map[string]string, known bool) {
+func (e *Engine) Labels(key string) (string, string, map[string]string, bool) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	n := e.entities[key]
@@ -20,7 +20,7 @@ func (e *Engine) Labels(key string) (provider, typ string, labels map[string]str
 
 // WatchLabels tells changed, on a goroutine of its own, each time the labels of the resource at key may have changed:
 // it appeared, went, or was relabelled. The release it returns ends the watch.
-func (e *Engine) WatchLabels(key string, changed func()) (release func()) {
+func (e *Engine) WatchLabels(key string, changed func()) func() {
 	watch := &labelWatch{changed: changed}
 	e.mu.Lock()
 	defer e.mu.Unlock()
