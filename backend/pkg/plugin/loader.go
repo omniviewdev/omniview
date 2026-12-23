@@ -614,7 +614,18 @@ func (pm *pluginManager) createBackend(
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		backend, err := entry.NewBackend(ctx)
+		build := entry.NewBackend
+		if entry.Credentials != nil {
+			port := pm.declareBuiltinCredentials(id, entry.Credentials.Declarations)
+			build = func(ctx context.Context) (plugintypes.PluginBackend, error) {
+				return entry.Credentials.NewBackend(ctx, port)
+			}
+		}
+		backend, err := build(ctx)
+		if entry.Credentials != nil && (err != nil || backend == nil) {
+			// The activation that the port was made for does not come to be.
+			pm.retireCredential(id)
+		}
 		if err != nil && backend != nil {
 			err = errors.Join(err, backend.Stop())
 			backend.Kill()

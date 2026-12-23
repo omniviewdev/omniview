@@ -391,11 +391,13 @@ func (pm *pluginManager) unchangedBinding(
 }
 
 // underConnectionCall runs change under the registration of the plugin's connection, and says whether the host takes the
-// connection to be running when it is done. A manager that has no controller runs it as it is, and takes nothing to run.
+// connection to be running when it is done. A manager that has no controller runs it as it is, and takes nothing to run; so
+// does a change for a built-in, whose ids are its datasources': no connection is started again for it, and its port reads
+// the binding at the next request.
 func (pm *pluginManager) underConnectionCall(
 	ctx context.Context, pluginID, connectionID string, change func(context.Context) error,
 ) (bool, error) {
-	if changes := pm.credentialBinds.changes; changes != nil {
+	if changes := pm.credentialBinds.changes; changes != nil && !pm.takesBuiltinCredentials(pluginID) {
 		return changes.ChangeConnectionCredentials(ctx, pluginID, connectionID, change)
 	}
 	return false, change(ctx)
