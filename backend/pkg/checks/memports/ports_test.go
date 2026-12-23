@@ -54,7 +54,7 @@ func TestInputsDeliverWhatChangedAndKeepTheVersionWhenOnlyTheBodyDid(t *testing.
 	in := memports.NewInputs()
 	in.Replace(conn(), "t", obj("a", "ok"), obj("b", "ok"))
 	sink := new(recorder)
-	stop, err := in.Observe(context.Background(), conn(), []string{"t"}, sink)
+	stop, err := in.Observe(context.Background(), conn(), []checks.Want{{Type: "t", Body: false}}, sink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestInputsDeliverWhatChangedAndKeepTheVersionWhenOnlyTheBodyDid(t *testing.
 func TestInputsFindWhatTheEngineChanged(t *testing.T) {
 	in := memports.NewInputs()
 	sink := &recorder{mutate: true}
-	if _, err := in.Observe(context.Background(), conn(), []string{"*"}, sink); err != nil {
+	if _, err := in.Observe(context.Background(), conn(), []checks.Want{{Type: "*", Body: false}}, sink); err != nil {
 		t.Fatal(err)
 	}
 	in.Put(conn(), "t", obj("a", "ok"))

@@ -88,37 +88,6 @@ func TestAPluginWhoseFindingsFillItsBudgetOnAConnectionIsStoppedWhole(t *testing
 	})
 }
 
-func TestTheResolvedFindingsOfAPluginCountAgainstItsBudget(t *testing.T) {
-	inBubble(t, checks.Options{PluginFindings: 4}, func(t *testing.T, r *rig) {
-		r.load(t, widgetCheck())
-		r.inputs.Replace(connA(), widgetType, objects("w", 3, failAll)...)
-		r.observe(t, connA())
-		// The objects go. The store keeps their findings resolved, for Retention.
-		r.inputs.Remove(connA(), widgetType, "w-0", "w-1", "w-2")
-		r.settle()
-		if stats := r.engine.Stats(); stats.Open != 0 || stats.Resolved != 3 {
-			t.Fatalf("stats = %+v, want three resolved findings kept", stats)
-		}
-		if got := quarantines(r); len(got) != 0 {
-			t.Fatalf("quarantined within the budget: %+v", got)
-		}
-
-		// There is room for one more finding, and two objects fire: the store refuses the second.
-		r.inputs.Put(connA(), widgetType, objects("n", 2, failAll)...)
-		r.settle()
-		live := r.live("conn-a")
-		if len(live) != 1 || !strings.HasSuffix(live[0], "|stale:over-budget") {
-			t.Fatalf("live findings = %v, want the one that fitted, stale", live)
-		}
-		if stats := r.engine.Stats(); stats.Resolved != 3 {
-			t.Fatalf("stats = %+v, want the resolved findings still held", stats)
-		}
-		if got := quarantines(r); len(got) != 1 || got[0].Cause != checks.QuarantineBudget {
-			t.Fatalf("quarantines = %+v, want the one check of the plugin, for its budget", got)
-		}
-	})
-}
-
 func TestAnEngineThatDropsResolvedFindingsKeepsOnlyWhatIsLive(t *testing.T) {
 	inBubble(t, checks.Options{PluginFindings: 3, DropResolved: true}, func(t *testing.T, r *rig) {
 		r.load(t, widgetCheck())

@@ -126,12 +126,14 @@ type replyFrame struct {
 	declarations bool
 	// identifies says which strings of the value are ids that a caller sends back, which stay as they are (see [agentout.RedactListing]).
 	identifies func(member, value string) bool
+	// ruled says which bodies of records the rule for members that name a credential has been applied to (see [keptNames]).
+	ruled func(body []byte) bool
 }
 
 // newReplyFrame makes the frame of a reply of plugin's, of this kind, from this connection. The size is the person's, which
 // dispatch put in ctx; a context that holds none is the least size (see [agentout.ResponseBytesFrom]).
 func newReplyFrame(ctx context.Context, plugin, kind, connection string) replyFrame {
-	return replyFrame{source: agentout.Source{Plugin: boundedID(plugin), Kind: kind, Connection: boundedID(connection)}, size: agentout.ResponseBytesFrom(ctx), declarations: false, identifies: nil}
+	return replyFrame{source: agentout.Source{Plugin: boundedID(plugin), Kind: kind, Connection: boundedID(connection)}, size: agentout.ResponseBytesFrom(ctx), declarations: false, identifies: nil, ruled: nil}
 }
 
 // result is the reply of text, which is quoted already, with structured as its structured content when there is some.
@@ -164,7 +166,7 @@ func (f replyFrame) assemble(v any) (*mcp.CallToolResult, int, error) {
 	if err := encodeJSON(&buf, v); err != nil {
 		return nil, 0, err
 	}
-	body := agentout.RedactListing(buf.Bytes(), f.declarations, f.identifies)
+	body := agentout.RedactListing(buf.Bytes(), f.declarations, f.identifies, f.ruled)
 	result := f.result(agentout.Quote(f.source, string(body)), body)
 	size, err := encodedSize(result)
 	return result, size, err
@@ -277,17 +279,26 @@ func encodeJSON(buf *bytes.Buffer, v any) error {
 func encodeEntry(v any) (json.RawMessage, error) {
 	var declarations bool
 	var identifies func(member, value string) bool
+	var ruled func(body []byte) bool
 	switch entry := v.(type) {
 	case declaration:
 		v, declarations, identifies = entry.value, true, catalogIdentifier
 	case identified:
 		v, identifies = entry.value, entry.identifies
+	case ruledRecord:
+		v, ruled = entry.value, entry.ruled
 	}
 	var buf bytes.Buffer
 	if err := encodeJSON(&buf, v); err != nil {
 		return nil, err
 	}
-	return agentout.RedactListing(buf.Bytes(), declarations, identifies), nil
+	return agentout.RedactListing(buf.Bytes(), declarations, identifies, ruled), nil
+}
+
+// ruledRecord is a record of a list whose body the rule for members that name a credential has been applied to.
+type ruledRecord struct {
+	value any
+	ruled func(body []byte) bool
 }
 
 // declaration is a tool of the catalog: its schema is not data to redact by key, and it holds identifiers.
@@ -411,10 +422,13 @@ func resourceReply(ctx context.Context, tool ToolInfo, value any) (*mcp.CallTool
 		kind = kindMetrics
 	}
 	frame := newReplyFrame(ctx, tool.PluginID, kind, binding.Route.Connection)
+	kept := keptNames{}
+	value = kept.readable(value)
+	frame.ruled = kept.has
 	var plan cutPlan[json.RawMessage]
 	switch v := value.(type) {
 	case ResourceCollection:
-		plan = collectionPlan(v)
+		plan = collectionPlan(v, kept.has)
 	case ResourceLogsResult:
 		plan = logsPlan(v)
 	case ResourceEventsResult:
@@ -446,8 +460,9 @@ func resourceReply(ctx context.Context, tool ToolInfo, value any) (*mcp.CallTool
 }
 
 // collectionPlan keeps whole records from the start. A collection that was cut has no continuation, and says how many records it shows.
-func collectionPlan(v ResourceCollection) cutPlan[json.RawMessage] {
-	return listPlan(v.Records, false, askSmallerLimit, nil, func(kept []json.RawMessage, cut *cutNotice) any {
+func collectionPlan(v ResourceCollection, ruled func(body []byte) bool) cutPlan[json.RawMessage] {
+	entry := func(record *ResourceRecord) any { return ruledRecord{value: record, ruled: ruled} }
+	return listPlan(v.Records, false, askSmallerLimit, entry, func(kept []json.RawMessage, cut *cutNotice) any {
 		out := collectionDoc{ResourceCollection: v, Records: kept}
 		out.ResourceCollection.Records = nil
 		if cut != nil {

@@ -251,7 +251,7 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 
 // describeSearchLocked takes what the search stores are told of the type from its descriptor.
 func (s *sourceSession) describeSearchLocked(descriptor resourcev2.ResourceType) {
-	s.searchSensitive = descriptor.History != nil && descriptor.History.Sensitive
+	s.searchSensitive = SensitiveType(&descriptor)
 	s.searchKindName = descriptor.DisplayName
 }
 

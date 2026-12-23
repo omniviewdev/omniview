@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+
+	"github.com/omniviewdev/omniview/internal/devdiag"
 )
 
-// redactedText is what replaces a string that is under a key that names a credential.
-const redactedText = "[REDACTED]"
+// Redacted is what stands in a reply for a value that the host does not show: what an agent sends back with it in is not the
+// value that was there.
+const Redacted = devdiag.Placeholder
 
 // RedactJSON removes the credentials from the data in doc: see [RedactDocument].
 func RedactJSON(doc []byte) []byte { return RedactDocument(doc, false) }
@@ -20,21 +23,25 @@ func RedactJSON(doc []byte) []byte { return RedactDocument(doc, false) }
 // as JSON) is redacted as a document, one level deep. A document of declarations (schemas) has no credential keys: a property that is
 // called password declares one, and is not one; its strings are redacted as a log's.
 func RedactDocument(doc []byte, declarations bool) []byte {
-	return redactDocument(doc, declarations, true, nil)
+	return redactDocument(doc, declarations, true, nil, nil)
 }
 
 // RedactListing is [RedactDocument] for a listing that holds identifiers that a caller sends back: a string that identifies
 // answers for, by the name of the member that it is the value of, or is listed under, stays as it is. An identifier is not
 // a credential. One under a member whose key names a credential is hidden as any string there is.
-func RedactListing(doc []byte, declarations bool, identifies func(member, value string) bool) []byte {
-	return redactDocument(doc, declarations, true, identifies)
+//
+// ruled is asked of the value of each member called body, as it is written. True says that the caller has applied the rule
+// for keys that name a credential to it, so the rule is not applied again within it; its strings are still redacted for the
+// shapes of credentials. ruled may be nil, and is not asked of a document that a string holds.
+func RedactListing(doc []byte, declarations bool, identifies func(member, value string) bool, ruled func(body []byte) bool) []byte {
+	return redactDocument(doc, declarations, true, identifies, ruled)
 }
 
 // redactDocument is [RedactDocument]; nested says whether a string that holds JSON is read as JSON, which the strings of that JSON
 // are not: the work is bounded by the size of the document, whatever the strings hold.
-func redactDocument(doc []byte, declarations, nested bool, identifies func(member, value string) bool) []byte {
+func redactDocument(doc []byte, declarations, nested bool, identifies func(member, value string) bool, ruled func(body []byte) bool) []byte {
 	edit := redaction{doc: doc, out: nil, copied: 0}
-	spanEnd := 0                 // the strings before this index are under a key that names a credential
+	spanEnd, ruledEnd := 0, 0    // the strings before spanEnd are under a key that names a credential; no key before ruledEnd is asked
 	lastKey, lastValue := "", -1 // the last key that was read, and where its value starts
 	for i := 0; i < len(doc); {
 		if doc[i] != '"' {
@@ -48,8 +55,8 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 			// not hide its value.
 			shown := clean(text)
 			lastKey, lastValue = shown, start
-			if !declarations && i >= spanEnd && SecretKey(strings.Map(dropFormat, shown)) && start < len(doc) {
-				spanEnd = valueEnd(doc, start)
+			if !declarations && i >= spanEnd && i >= ruledEnd {
+				spanEnd, ruledEnd = openSpan(doc, start, shown, ruled)
 			}
 			i = end
 			continue
@@ -61,7 +68,7 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 		after := redactString(text, nested)
 		isTag := lastKey == "kind" && i == lastValue && isValueTag(text)
 		if i < spanEnd && !isTag {
-			after = redactedText
+			after = Redacted
 		}
 		if after != text {
 			edit.replace(i, end, appendString(nil, after))
@@ -71,13 +78,34 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 	return edit.bytes()
 }
 
+// CredentialKey says whether a member of a document, as it is written, names a credential: a character that hides in the
+// name does not hide it.
+func CredentialKey(name string) bool { return SecretKey(strings.Map(dropFormat, clean(name))) }
+
+// openSpan looks at the value of the member called key, which starts at start. It answers where what stands under a name of a
+// credential ends, and where a body that ruled answers for ends; 0 for each that the member is not.
+func openSpan(doc []byte, start int, key string, ruled func(body []byte) bool) (int, int) {
+	if start >= len(doc) {
+		return 0, 0
+	}
+	if ruled != nil && key == "body" {
+		if end := valueEnd(doc, start); ruled(doc[start:end]) {
+			return 0, end
+		}
+	}
+	if !SecretKey(strings.Map(dropFormat, key)) {
+		return 0, 0
+	}
+	return valueEnd(doc, start), 0
+}
+
 // redactString is a string of a document, redacted as [RedactShown] says. A string that is a JSON object or array is a document of its own,
 // when nested says that it may be read as one: it is parsed as it was given, before anything is cleaned (a line separator inside one of its
 // strings is valid there), and each string of it is redacted in turn. It is written back as JSON, with no pattern run over its text, which
 // would change its structure.
 func redactString(text string, nested bool) string {
 	if nested && isDocument(text) {
-		return string(redactDocument([]byte(text), false, false, nil))
+		return string(redactDocument([]byte(text), false, false, nil, nil))
 	}
 	return RedactShown(text)
 }

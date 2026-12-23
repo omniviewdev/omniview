@@ -31,6 +31,8 @@ type agentAttempt struct {
 	hostOutcome sdkaction.Outcome
 	unresolved  bool
 	dispatched  bool
+	// written are the arguments of an action that is not yet known to read or to write.
+	written []byte
 }
 
 // connectionID is the id of the connection the call acts on, or "" for a call that acts on none.
@@ -44,9 +46,17 @@ func (a *agentAttempt) connectionID() string {
 func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktypes.Connection, args []byte) (*mcp.CallToolResult, error) {
 	call, _ := ctx.Value(authorityContextKey{}).(*authorityCall) // Bind succeeded before the handler entered.
 	defer call.cancel()
-	attempt := &agentAttempt{connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false}
+	attempt := &agentAttempt{connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
+	}
+	// A value the host hid is not one to write. It is refused before anyone is asked; the arguments are what is dispatched.
+	// An action is checked once it is known to write (see [Relay.dispatchResolvedResource]).
+	if !tool.ReadOnly && !attempt.unresolved {
+		if refusal := r.refusedHidden(args); refusal != nil {
+			r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
+			return refusal, toolResultError{code: codeInvalidRequest}
+		}
 	}
 	confirm, authErr := r.authority.Confirm(ctx)
 	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, nil, confirm, r.authority.Approve)
@@ -71,6 +81,15 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	}
 	r.finishAgentAttempt(ctx, attempt, err)
 	return result, err
+}
+
+// refusedHidden is the refusal of a write whose arguments hold the placeholder of a hidden value, nil for any other.
+func (r *Relay) refusedHidden(args []byte) *mcp.CallToolResult {
+	held, ok := hiddenWritten(args)
+	if !ok {
+		return nil
+	}
+	return r.refusalResult(hiddenRefusal(actions.FieldPointer(held)))
 }
 
 func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, err error) {

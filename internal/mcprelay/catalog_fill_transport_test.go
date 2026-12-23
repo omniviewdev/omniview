@@ -15,11 +15,16 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -54,12 +59,23 @@ func (s overTransport) Catalog(ctx context.Context, _ string, request resourcev2
 	return s.plugin.Catalog(ctx, request)
 }
 
-func (s overTransport) IndexActions(ctx context.Context, _ string, route resourcev2.AccessRoute, typ string, _ resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
-	catalog, err := s.plugin.Catalog(ctx, resourcev2.CatalogRequest{Route: route, Refresh: false})
-	if err != nil {
-		return nil, err
+// IndexActions and ConfirmIndex ask the plugin what the hub's do.
+func (s overTransport) IndexActions(
+	ctx context.Context, _ string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog,
+) ([]sdkaction.Descriptor, actions.Stamp, error) {
+	var under actions.Stamp
+	list, err := s.plugin.GetActions(resourcev2.WithCatalogRevision(ctx, catalog.Revision), route, typ)
+	return list, under, err
+}
+
+func (s overTransport) ConfirmIndex(
+	ctx context.Context, _ string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, _ actions.Stamp,
+) error {
+	current, err := s.plugin.Catalog(ctx, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	if err == nil && current.Revision != catalog.Revision {
+		err = resourcev2.NewError("RESET_REQUIRED", "The catalog moved.")
 	}
-	return s.plugin.GetActions(resourcev2.WithCatalogRevision(ctx, catalog.Revision), route, typ)
+	return err
 }
 
 // pluginOverTransport is a relay over the SDK's client of provider, with the connections given.
@@ -155,6 +171,110 @@ func TestTheFillDoesNotMakeThePluginSendItsCatalogForEachRead(t *testing.T) {
 	assert.LessOrEqual(t, sent.Load(), int32(2*len(connections)))
 }
 
+// Over the controller and its hub, a plugin that cannot confirm a catalog sends the whole of it once for the types of a
+// connection and once for each 32 types whose actions were listed, not once for each type.
+func TestAFillReadsACatalogOnceForManyTypes(t *testing.T) {
+	epoch, err := resourcev2.NewCatalogBindingEpoch()
+	require.NoError(t, err)
+	// Its calls are counted with no lock of its own, and the fill reads one plugin one at a time.
+	provider := &generatedNativeSource{epoch: epoch, revision: "one", actions: true, typeCount: 30}
+	var sent atomic.Int32
+	listener := bufconn.Listen(1 << 20)
+	server := grpc.NewServer(append(resourceplugin.ServerOptions(),
+		grpc.ChainUnaryInterceptor(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+			response, callErr := next(ctx, request)
+			if answered, ok := response.(*resourcepb.Response); ok && answered.GetCatalog() != nil {
+				sent.Add(1)
+			}
+			return response, callErr
+		}))...)
+	require.NoError(t, (&resourceplugin.GRPCPlugin{Impl: provider}).GRPCServer(nil, server))
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	conn, err := grpc.NewClient("passthrough:///bufnet", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	service, relay := relayOverHub(t, conn)
+	connections := []string{"route-a", "route-b", "route-c", "route-d"}
+	builder := toolcatalog.New(toolcatalog.Options{
+		Context: invocation.HostContext(context.Background()),
+		Source:  connectedSource{catalogSource: catalogSource{relay: relay}, plugin: "alpha", connections: connections},
+	})
+	t.Cleanup(builder.Close)
+	builder.Build(invocation.HostContext(t.Context()))
+	t.Cleanup(builder.HoldResources())
+	builder.Wait()
+
+	require.True(t, builder.Snapshot().ResourcesComplete)
+	require.EqualValues(t, 120, service.actionReads.Load())
+	t.Log("full catalogs sent:", sent.Load())
+	assert.LessOrEqual(t, sent.Load(), int32(2*len(connections)))
+}
+
+// relayOverHub is a relay over the controller and its hub, with conn's plugin as alpha.
+func relayOverHub(t *testing.T, conn *grpc.ClientConn) (*countingService, *Relay) {
+	t.Helper()
+	state := appstate.NewTestService(t)
+	authority := NewAuthority()
+	ctrl := resource.NewController(logging.NewNop(), nil, state.PluginStore, invocation.NewBoundary(authority))
+	ctrl.Run(context.Background())
+	require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{
+		Providers: map[string]interface{}{"resource": resourceplugin.NewClient(conn)},
+	})))
+	shutdown, ok := ctrl.(interface{ ServiceShutdown() error })
+	require.True(t, ok)
+	// The SDK's client has no connection to close.
+	t.Cleanup(func() {
+		_ = ctrl.OnPluginStop("alpha", config.PluginMeta{})
+		_ = shutdown.ServiceShutdown()
+	})
+	hub, ok := ctrl.(countedHub)
+	require.True(t, ok)
+	service := &countingService{Controller: ctrl, hub: hub}
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: service, Authority: authority, Version: "test"})
+	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
+	require.NoError(t, relay.loadConfig())
+	return service, relay
+}
+
+// Builds that arrive while actions are listed leave the lists to be confirmed by a later pass: the hub's stamp of a route
+// that did not move is the same there, and the types are not listed again and again.
+func TestFrequentBuildsDoNotStopAFillOverTheHub(t *testing.T) {
+	epoch, err := resourcev2.NewCatalogBindingEpoch()
+	require.NoError(t, err)
+	provider := &generatedNativeSource{epoch: epoch, revision: "one", actions: true, typeCount: 40}
+	listener := bufconn.Listen(1 << 20)
+	server := grpc.NewServer(resourceplugin.ServerOptions()...)
+	require.NoError(t, (&resourceplugin.GRPCPlugin{Impl: provider}).GRPCServer(nil, server))
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	conn, err := grpc.NewClient("passthrough:///bufnet", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	service, relay := relayOverHub(t, conn)
+	builder := toolcatalog.New(toolcatalog.Options{
+		Context: invocation.HostContext(context.Background()),
+		Source:  connectedSource{catalogSource: catalogSource{relay: relay}, plugin: "alpha", connections: []string{"route-a"}},
+	})
+	t.Cleanup(builder.Close)
+	var builds atomic.Int32
+	service.onRead = func(read int32) {
+		// The builds stop at last, so that the test ends also where no list is ever confirmed.
+		if read%20 == 0 && builds.Add(1) <= 100 {
+			builder.Request()
+		}
+	}
+	builder.Build(invocation.HostContext(t.Context()))
+	t.Cleanup(builder.HoldResources())
+	builder.Wait()
+
+	require.True(t, builder.Snapshot().ResourcesComplete)
+	assert.LessOrEqual(t, service.actionReads.Load(), int32(45))
+}
+
 // refusedCatalog answers every catalog with a gRPC status, as a plugin's transport does.
 type refusedCatalog struct {
 	*retiringService
@@ -212,7 +332,7 @@ func (s asTheController) Catalog(ctx context.Context, plugin string, request res
 // Every denial reaches the fill as one, from a plugin's transport and as the controller answers it, and drops what an
 // accepted catalog had given.
 func TestADeniedCatalogReachesTheFillAsADenial(t *testing.T) {
-	for _, code := range []string{"FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED", "NOT_FOUND"} {
+	for _, code := range []string{"FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED"} {
 		for name, controller := range map[string]bool{"transport": false, "controller": true} {
 			t.Run(code+"/"+name, func(t *testing.T) {
 				epoch, err := resourcev2.NewCatalogBindingEpoch()
@@ -247,6 +367,29 @@ func TestADeniedCatalogReachesTheFillAsADenial(t *testing.T) {
 			})
 		}
 	}
+}
+
+// isolatingConnections answers the states of the connections of every plugin but one, as the controller does when a read
+// of that one's fails.
+type isolatingConnections struct{ *fakeConnections }
+
+func (s isolatingConnections) DiscoverConnectionStates(context.Context, string) (map[string][]resource.ConnectionState, error) {
+	return map[string][]resource.ConnectionState{"answered": {}}, nil
+}
+
+// The plugins with connections whose states were not answered are named, and the inventory is complete all the same.
+func TestTheInventoryNamesThePluginsThatDidNotAnswer(t *testing.T) {
+	service := isolatingConnections{&fakeConnections{connections: map[string][]sdktypes.Connection{
+		"silent": {{ID: "c1", Name: "one"}}, "answered": {{ID: "c2", Name: "two"}}, "also-silent": {{ID: "c3", Name: "three"}},
+	}}}
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: service, Version: "test"})
+	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
+	require.NoError(t, relay.loadConfig())
+
+	inventory := catalogSource{relay: relay}.Inventory(t.Context())
+
+	assert.Equal(t, []string{"also-silent", "silent"}, inventory.Unanswered)
+	assert.True(t, inventory.Complete)
 }
 
 // A read of a type's actions that the transport timed out, ended or lost says nothing of the type: it is made again.

@@ -20,6 +20,70 @@ import (
 	sdksignals "github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
+// lockedSink is a sink whose end needs the lock that the profile path of the resource controller holds.
+type lockedSink struct {
+	profile chan struct{}
+	ends    chan hubsignals.EndCause
+}
+
+func (lockedSink) Frame(sdksignals.Frame)         {}
+func (lockedSink) Report(sdksignals.SessionEvent) {}
+
+func (s lockedSink) End(cause hubsignals.EndCause) {
+	s.profile <- struct{}{}
+	<-s.profile
+	s.ends <- cause
+}
+
+// The controller tells a connection change under its profile lock, so nothing that the hook does may wait for a sink.
+func TestAConnectionChangeRunsNoSinkUnderTheProfileLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		windows := accesstest.NewWindows()
+		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), windows,
+			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+				return ctx, nil
+			},
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil)
+		require.NoError(t, err)
+		defer signals.close()
+		provider := hubtest.NewStreamFake()
+		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{
+			ID: "lines", Kind: sdksignals.KindLogs, Source: hubtest.Source(hubtest.Alpha), Stream: true,
+			Applies: sdksignals.Applies{Targets: []sdksignals.Target{{Provider: hubtest.Alpha, Type: "*"}}},
+		}}})
+		require.NoError(t, signals.controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
+		resources := &toldConnections{}
+		signals.retireOnConnectionChanges(resources, func(string, string) func() { return nil })
+
+		sink := lockedSink{profile: make(chan struct{}, 1), ends: make(chan hubsignals.EndCause, 1)}
+		_, err = signals.hub.Open(t.Context(), windows.Principal(), hubsignals.LiveRequest{
+			Origin: hubtest.Subject(hubtest.Alpha, "a", "box", "one"), Signal: "lines",
+			Selection: sdksignals.DefaultSelection(), Follow: true,
+		}, sink)
+		require.NoError(t, err)
+		session := provider.Sessions()[0]
+
+		sink.profile <- struct{}{} // The controller takes its profile lock.
+		changed := make(chan struct{})
+		go func() {
+			defer close(changed)
+			resources.begin(hubtest.Alpha, "a")()
+		}()
+		synctest.Wait()
+		select {
+		case <-changed:
+		default:
+			t.Error("the change waits for a sink that waits for the lock of the change")
+		}
+		assert.Empty(t, sink.ends)
+		frame := hubtest.LogsFrame(hubtest.Source(hubtest.Alpha), session.Sink.Next(), session.Request.Origin, "source-1", "after")
+		require.ErrorIs(t, session.Sink.Send(t.Context(), frame), sdksignals.ErrSessionEnded)
+		<-sink.profile
+		assert.Equal(t, hubsignals.EndReconfigured, <-sink.ends)
+		<-changed
+	})
+}
+
 // toldConnections keeps what the host registers with the resource controller, to say what the controller says.
 type toldConnections struct {
 	begin   func(string, string) func()

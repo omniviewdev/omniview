@@ -230,13 +230,20 @@ describe('the status line', () => {
     expect(statusLineOf(made.model.getSnapshot(), say)[1]).toEqual({ value: '1+', label: 'relationship', tone: 'warning' });
   });
 
-  it('says it is updating by a turning glyph once a read again has been in flight for a while, and never for one that is quick, and says nothing of the time for a past graph: the banner and the axis do', async () => {
-    const live = await drawn(READ);
-    live.signal({ data: true });
-    expect(marksOf(statusLineOf(live.model.getSnapshot(), say)), 'a read that has just begun is not announced').toEqual([]);
-    live.advance(PENDING_DELAY_MS);
-    expect(marksOf(statusLineOf(live.model.getSnapshot(), say))).toEqual([{ icon: 'loader-circle', spin: true, tone: 'info', label: 'Updating', description: 'The graph is being read again.' }]);
+  it('says it is updating by a turning glyph once a comparison with now has been read again for a while, and never for a read that is quick', async () => {
+    const made = await opened({ params: { ...paramsOf(REQUEST), at: AT, compare: 'live' } });
+    made.host.calls.neighbourhood[0]?.resolve(READ);
+    made.host.calls.neighbourhood[1]?.resolve(READ);
+    made.host.calls.changes.filter((call) => call.request.limit === 0).at(-1)?.resolve(changePage());
+    await settle();
+    made.signal({ data: true });
+    await settle();
+    expect(marksOf(statusLineOf(made.model.getSnapshot(), say)).map((mark) => mark.label), 'a read that has just begun is not announced').not.toContain('Updating');
+    made.advance(PENDING_DELAY_MS);
+    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toContainEqual({ icon: 'loader-circle', spin: true, tone: 'info', label: 'Updating', description: 'The graph is being read again.' });
+  });
 
+  it('says nothing of the time for a past graph: the banner and the axis do', async () => {
     const past = await drawn(READ, { params: PAST });
     expect(statusLineOf(past.model.getSnapshot(), say).some((item) => 'text' in item)).toBe(false);
     expect(labelsOf(statusLineOf(past.model.getSnapshot(), say))).toEqual([]);

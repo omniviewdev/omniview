@@ -43,9 +43,12 @@ type Options struct {
 	// Turn is the most evaluations that a worker makes before it gives its place to another pass. Zero means DefaultTurn. A
 	// check with Each is evaluated once for each part of a subject, and each part counts.
 	Turn int
-	// PluginFindings is how many findings, live and resolved, the checks of one plugin may hold on one connection. Zero means
+	// PluginFindings is how many live findings the checks of one plugin may hold on one connection. Zero means
 	// MaxPluginFindings.
 	PluginFindings int
+	// MinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step is judged
+	// at this one, and still reads now rounded to its own. Zero means no floor beyond what the check format sets.
+	MinClockStep time.Duration
 	// DropResolved says the engine keeps no resolved finding: the sink hears that a finding resolved, and the store forgets
 	// it at once, so that it never holds more than the live findings. A host that only counts the findings that are open has
 	// no use for the history that Retention keeps. Without it a resolved finding is kept for Retention.
@@ -74,7 +77,9 @@ type Engine struct {
 	store  *Store
 	sched  *scheduler
 	turn   int
-	seeds  seeds
+	// minStep is Options.MinClockStep.
+	minStep time.Duration
+	seeds   seeds
 	// evaluations counts the evaluations of a check on a subject, and prefiltered the ones that an anchor of the check decided
 	// without a run of CEL.
 	evaluations atomic.Uint64
@@ -124,6 +129,7 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	if workers <= 0 {
 		workers = min(MaxWorkers, max(1, runtime.GOMAXPROCS(0)/coresPerWorker))
 	}
+	e.minStep = options.MinClockStep
 	e.turn = options.Turn
 	if e.turn <= 0 {
 		e.turn = DefaultTurn
@@ -374,17 +380,55 @@ type feed struct {
 	c *connState
 	// live says the observation has not been stopped.
 	live atomic.Bool
+	// replaces is the observation that this one takes over from, while it is being set up. From the first list, event or
+	// reset of a type that this one delivers, that one is muted for the type, so that one observation at a time delivers it.
+	// A type this one has not joined yet is still heard from that one.
+	replaces atomic.Pointer[feed]
+	// mu guards muted, the types another observation took over.
+	mu    sync.Mutex
+	muted map[string]bool
 }
 
 var _ InputSink = (*feed)(nil)
 
-func (f *feed) enter() bool { return f.live.Load() && f.e.enter(f.c, false) }
+// enter admits a delivery of a type and, with takesOver set, takes the type over from the observation this one replaces.
+func (f *feed) enter(typ string, takesOver bool) bool {
+	if !f.live.Load() || f.isMuted(typ) {
+		return false
+	}
+	if old := f.replaces.Load(); old != nil && takesOver {
+		old.mute(typ)
+	}
+	return f.e.enter(f.c, false)
+}
+
+func (f *feed) isMuted(typ string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.muted[typ]
+}
+
+func (f *feed) mute(typ string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.muted == nil {
+		f.muted = make(map[string]bool)
+	}
+	f.muted[typ] = true
+}
+
+// unmute gives the observation back what one that failed to be set up had taken over.
+func (f *feed) unmute() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.muted)
+}
 
 func (f *feed) leave() { f.e.leave(f.c) }
 
 // Upsert implements InputSink.
 func (f *feed) Upsert(typ string, subjects []Subject) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -398,7 +442,7 @@ func (f *feed) Upsert(typ string, subjects []Subject) {
 
 // Remove implements InputSink.
 func (f *feed) Remove(typ string, keys []string) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -417,7 +461,7 @@ func (f *feed) Remove(typ string, keys []string) {
 
 // Snapshot implements InputSink.
 func (f *feed) Snapshot(typ string, subjects []Subject) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -435,7 +479,7 @@ func (f *feed) Snapshot(typ string, subjects []Subject) {
 
 // Reset implements InputSink.
 func (f *feed) Reset(typ string) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -451,7 +495,8 @@ func (f *feed) Reset(typ string) {
 
 // Schema implements InputSink.
 func (f *feed) Schema(typ string) {
-	if !f.enter() {
+	// A schema says nothing of what the observation lists: it takes nothing over.
+	if !f.enter(typ, false) {
 		return
 	}
 	defer f.leave()
@@ -479,6 +524,7 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	if ts.relisting {
 		p.restale = p.relistStale()
 	}
+	p.removeAbsent(subjects)
 	ts.mu.Unlock()
 	if first {
 		for _, run := range runs {
@@ -552,6 +598,26 @@ func (p *pass) complete() {
 	}
 	p.e.store.PassDone(p.c.conn.ID)
 	p.finish()
+}
+
+// removeAbsent resolves the findings on the subjects of the type that a whole list does not name, before an object of
+// the list is judged: what is gone takes no room of a budget from what replaced it. ts.mu is held.
+func (p *pass) removeAbsent(subjects []Subject) {
+	keys := p.e.store.liveSubjects(p.c.conn.ID, p.ts.typ)
+	if len(keys) == 0 {
+		return
+	}
+	absent := make(map[digest]string, len(keys))
+	for _, key := range keys {
+		absent[p.e.seeds.key(key)] = key
+	}
+	for i := range subjects {
+		delete(absent, p.e.seeds.key(subjects[i].Key))
+	}
+	for _, key := range slices.Sorted(maps.Values(absent)) {
+		delete(p.ts.table, p.e.seeds.key(key))
+		p.e.store.Gone(p.c.conn.ID, key)
+	}
 }
 
 // connectionQuery asks for the live findings of one connection.
@@ -725,7 +791,7 @@ type plan struct {
 	retired  []*checkRun
 	withdraw []string
 	scan     []*checkRun
-	patterns []string
+	wants    []Want
 }
 
 // reconcile brings a connection to what the settings and the loaded packs say. reconcileMu is held. The error is the one
@@ -733,20 +799,16 @@ type plan struct {
 func (e *Engine) reconcile(c *connState) error {
 	desired := e.desiredRuns(c)
 	suppressions, suppressionsErr := e.ports.Settings.Suppressions(e.ctx, c.conn.ID)
-	// The types whose objects the engine may have judged without a check that is new: the ones that are listed after the
-	// install are judged with it.
-	known := c.typeStates()
-	pl := e.install(c, desired)
-	e.retire(c, pl)
+	pl, known := e.publish(c, desired)
 	if suppressionsErr == nil {
 		e.suppress(c, suppressions)
 	}
-	err := e.observe(c, pl.patterns)
+	err := e.observe(c, pl.wants)
 	e.dropTypes(c)
 	for _, run := range pl.scan {
 		for _, ts := range known {
 			if run.c.Matches(c.conn.Provider, ts.typ) {
-				e.requestScan(c, ts.typ, run.fc.ID)
+				e.request(c, ts.typ, true, run.fc.ID)
 			}
 		}
 	}
@@ -758,20 +820,49 @@ func (e *Engine) reconcile(c *connState) error {
 	return err
 }
 
-// retire stops the runs that were replaced or turned off, and withdraws the findings of the checks that are gone. It waits for
-// the turns that are recording what they found, so that none of them records a result of a run after it was withdrawn. The
-// runs stop first: a turn that is under way judges no further object with them, so that the wait is for the evaluation it is
-// in and not for the rest of its turn, with the locks of whoever turns a plugin off held. A connection that retires none waits
-// for no turn: every load of a pack visits every connection, and what one plugin's checks do on theirs is no business of
-// another's.
-func (e *Engine) retire(c *connState, pl plan) {
-	if len(pl.retired) == 0 {
-		return
+// publish makes the desired runs the ones of the connection: it stops the runs that were replaced or turned off, withdraws the
+// findings of the checks that are gone, and starts the counts of the new ones. It returns what that asks of the connection,
+// and the types whose objects may have been judged without a new check: the ones listed afterwards are judged with it.
+//
+// It waits for the turns that are recording what they found, so that none of them records a result of a run after it was
+// withdrawn, and none reads a new run before its counts have started. The runs that stop do so first: a turn that is under way
+// judges no further object with them, so that the wait is for the evaluation it is in and not for the rest of its turn, with
+// the locks of whoever turns a plugin off held. A connection whose runs do not change waits for no turn: every load of a pack
+// visits every connection, and what one plugin's checks do on theirs is no business of another's.
+func (e *Engine) publish(c *connState, desired map[string]*checkRun) (plan, []*typeState) {
+	var stopping []*checkRun
+	c.mu.Lock()
+	changes := len(desired) != len(c.runs)
+	for id, run := range c.runs {
+		if desired[id] != run {
+			stopping, changes = append(stopping, run), true
+		}
 	}
-	for _, run := range pl.retired {
+	c.mu.Unlock()
+	if !changes {
+		return e.install(c, desired), c.typeStates()
+	}
+	for _, run := range stopping {
 		run.retired.Store(true)
 	}
 	c.turns.Lock()
+	known := c.typeStates()
+	pl := e.install(c, desired)
+	e.withdraw(c, pl)
+	for _, run := range pl.scan {
+		for _, ts := range known {
+			if run.c.Matches(c.conn.Provider, ts.typ) {
+				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+			}
+		}
+	}
+	c.turns.Unlock()
+	e.forgetBreaches(c.conn.ID, pl.retired)
+	return pl, known
+}
+
+// withdraw takes back what the runs that stopped hold. c.turns is held for writing.
+func (e *Engine) withdraw(c *connState, pl plan) {
 	for _, run := range pl.retired {
 		if run.quarantined.Load() {
 			e.store.Release(c.conn.ID, run.fc.ID)
@@ -780,8 +871,6 @@ func (e *Engine) retire(c *connState, pl plan) {
 	for _, id := range pl.withdraw {
 		e.store.Withdraw(c.conn.ID, id)
 	}
-	c.turns.Unlock()
-	e.forgetBreaches(c.conn.ID, pl.retired)
 }
 
 // desiredRuns returns the runs that the loaded checks and the settings ask for on a connection.
@@ -858,13 +947,14 @@ func (e *Engine) install(c *connState, desired map[string]*checkRun) plan {
 			pl.withdraw = append(pl.withdraw, id)
 		}
 	}
-	patterns := make(map[string]struct{})
+	patterns := make(map[string]bool)
 	for _, id := range slices.Sorted(maps.Keys(desired)) {
 		next := desired[id]
 		if c.runs[id] != next {
 			pl.scan = append(pl.scan, next)
 		}
-		patterns[next.c.Data().Target.Type] = struct{}{}
+		pattern := next.c.Data().Target.Type
+		patterns[pattern] = patterns[pattern] || next.c.NeedsBody()
 	}
 	if len(pl.scan) > 0 {
 		c.epoch++
@@ -872,7 +962,9 @@ func (e *Engine) install(c *connState, desired map[string]*checkRun) plan {
 			run.since.Store(c.epoch)
 		}
 	}
-	pl.patterns = slices.Sorted(maps.Keys(patterns))
+	for _, pattern := range slices.Sorted(maps.Keys(patterns)) {
+		pl.wants = append(pl.wants, Want{Type: pattern, Body: patterns[pattern]})
+	}
 	c.runs = desired
 	c.byType = make(map[string][]*checkRun)
 	return pl
@@ -917,29 +1009,38 @@ func (e *Engine) refreshExpiry() {
 	e.armLocked()
 }
 
-// observe asks the adapter for the types the checks of the connection target, if they are not the ones it observes. The new
+// observe asks the adapter for what the checks of the connection read, if it is not what it observes. The new
 // observation starts before the old one stops, so that what the two share is not listed again for nothing.
-func (e *Engine) observe(c *connState, patterns []string) error {
+func (e *Engine) observe(c *connState, wants []Want) error {
 	c.mu.Lock()
-	same := slices.Equal(c.patterns, patterns)
+	same := slices.Equal(c.wants, wants)
 	c.mu.Unlock()
 	if same {
 		return nil
 	}
 	var next *feed
 	var stop func()
-	if len(patterns) > 0 {
-		next = &feed{e: e, c: c, live: atomic.Bool{}}
+	if len(wants) > 0 {
+		next = &feed{e: e, c: c, live: atomic.Bool{}, replaces: atomic.Pointer[feed]{}, mu: sync.Mutex{}, muted: nil}
 		next.live.Store(true)
+		c.mu.Lock()
+		old := c.feed
+		c.mu.Unlock()
+		next.replaces.Store(old)
 		var err error
-		if stop, err = e.ports.Inputs.Observe(e.ctx, c.conn, patterns, next); err != nil {
+		stop, err = e.ports.Inputs.Observe(e.ctx, c.conn, wants, next)
+		next.replaces.Store(nil)
+		if err != nil {
 			next.live.Store(false)
+			if old != nil {
+				old.unmute()
+			}
 			return err
 		}
 	}
 	c.mu.Lock()
 	previous, previousStop := c.feed, c.stop
-	c.feed, c.stop, c.patterns = next, stop, patterns
+	c.feed, c.stop, c.wants = next, stop, wants
 	c.mu.Unlock()
 	if previous != nil {
 		previous.live.Store(false)
@@ -994,6 +1095,12 @@ func (e *Engine) scanSchema(c *connState, typ string, changed schemaChange) {
 // requestScan asks for the objects of a type to be judged again with checks. The checks that are asked for while a scan of the
 // type runs join the next one, so a burst of changes is one scan and a type has at most one goroutine.
 func (e *Engine) requestScan(c *connState, typ string, ids ...string) {
+	e.request(c, typ, false, ids...)
+}
+
+// request is requestScan, or with join the scan of checks that joined the type, which leaves out what they have judged
+// since. A check that is also asked for without it judges every object.
+func (e *Engine) request(c *connState, typ string, join bool, ids ...string) {
 	if len(ids) == 0 {
 		return
 	}
@@ -1004,7 +1111,9 @@ func (e *Engine) requestScan(c *connState, typ string, ids ...string) {
 		return
 	}
 	for _, id := range ids {
-		ts.pending[id] = struct{}{}
+		if was, waits := ts.pending[id]; !waits || was {
+			ts.pending[id] = join
+		}
 	}
 	start := !ts.scanning
 	ts.scanning = true
@@ -1027,47 +1136,49 @@ func (e *Engine) scanLoop(c *connState, ts *typeState) {
 	defer e.scans.Done()
 	defer e.leave(c)
 	for {
-		runs := e.takePending(c, ts)
+		runs, join := e.takePending(c, ts)
 		if runs == nil {
 			return
 		}
-		e.scan(c, ts, runs)
+		e.scan(c, ts, runs, join)
 	}
 }
 
 // takePending returns the runs that wait for a scan of a type, ordered by check id, and clears the wait. It returns nil, and
 // ends the scanning, when none is left or the engine is closing.
-func (e *Engine) takePending(c *connState, ts *typeState) []*checkRun {
+func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*checkRun]bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for len(ts.pending) > 0 && e.ctx.Err() == nil && !c.closing.Load() {
 		var runs []*checkRun
+		join := make(map[*checkRun]bool)
 		for _, id := range slices.Sorted(maps.Keys(ts.pending)) {
 			if run := c.runs[id]; run != nil && !run.retired.Load() {
 				runs = append(runs, run)
+				join[run] = ts.pending[id]
 			}
 		}
 		clear(ts.pending)
 		if len(runs) > 0 {
-			return runs
+			return runs, join
 		}
 	}
 	ts.scanning = false
 	clear(ts.pending)
-	return nil
+	return nil, nil
 }
 
 // scan is one pass over the objects of a type with some checks: the objects are asked of the adapter, and the checks start
 // their counts over.
-func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun) {
+func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*checkRun]bool) {
 	p := e.newPass(c, ts, classBackground, modeScan)
-	p.scan = runs
+	p.scan, p.join = runs, join
 	ts.mu.Lock()
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(ts.table))
 	ts.mu.Unlock()
 	for _, run := range runs {
-		if !run.retired.Load() {
+		if !run.retired.Load() && !join[run] {
 			e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
 		}
 	}
@@ -1080,6 +1191,16 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun) {
 	p.finish()
 }
 
+// cadenceOf is how often a check is judged again for the sake of its clock: its step, but no more often than the floor
+// of the engine. It is zero for a check that reads no clock.
+func (e *Engine) cadenceOf(c *eval.Check) time.Duration {
+	step := c.ClockStep()
+	if step <= 0 {
+		return 0
+	}
+	return max(step, e.minStep)
+}
+
 // rebuildCadences makes the cadences the distinct steps of the clock checks that run. A step that is new starts at the
 // current one. e.mu is held.
 func (e *Engine) rebuildCadences(now time.Time) {
@@ -1087,7 +1208,7 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	for _, c := range e.conns {
 		c.mu.Lock()
 		for _, run := range c.runs {
-			if step := run.c.ClockStep(); step > 0 {
+			if step := e.cadenceOf(run.c); step > 0 {
 				steps[step] = struct{}{}
 			}
 		}
@@ -1183,7 +1304,7 @@ func (e *Engine) tick(step time.Duration) {
 		for _, ts := range c.typeStates() {
 			var ids []string
 			for _, run := range c.runsFor(ts.typ) {
-				if run.c.ClockStep() == step && !run.quarantined.Load() {
+				if e.cadenceOf(run.c) == step && !run.quarantined.Load() {
 					ids = append(ids, run.fc.ID)
 				}
 			}

@@ -195,7 +195,7 @@ func said(snapshot Snapshot) []string {
 		out = append(out, fmt.Sprintf("%s %v +%d indexed=%t", entry.ID, entry.Connections, entry.MoreConnections,
 			entry.Resource == nil || entry.Resource.ActionsIndexed))
 	}
-	return append(out, fmt.Sprintf("omitted %d", snapshot.Omitted[fixturePlugin]))
+	return append(out, fmt.Sprintf("omitted %d, complete %t", snapshot.Omitted[fixturePlugin], snapshot.ResourcesComplete))
 }
 
 // Whatever happened before, what is published is what a builder that starts now publishes.

@@ -43,7 +43,7 @@ func (r retiring) OnPluginShutdown(pluginID string, meta config.PluginMeta) erro
 // RetiringConnection returns the connection change hook of the resource controller: begin's own hook, with the
 // connection retired when its change begins and again when it is released, so that nothing read while the connection was
 // changing is served after it. The hook may be called under the resource controller's profile lock, so retire must not
-// call back into it.
+// call back into it, and must run no sink of a session on its caller: see the hub's RetireOffLock.
 func RetiringConnection(
 	begin func(pluginID, connectionID string) func(), retire func(pluginID, connectionID string),
 ) func(pluginID, connectionID string) func() {

@@ -2,12 +2,12 @@ package toolcatalog
 
 import (
 	"context"
+	"crypto/sha256"
 	"maps"
 	"reflect"
 	"slices"
 	"sync"
 
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -26,8 +26,12 @@ import (
 const (
 	// fillReads is how many reads of a pass are under way at once, each of another plugin.
 	fillReads = 2
+	// confirmEvery is how many lists of actions of a connection wait for one read of the catalog to confirm them.
+	confirmEvery = 32
 	// failuresInARow is how many reads of a connection that may succeed later, one after another, end its reads for the pass.
 	failuresInARow = 3
+	// coverageComplete is what a catalog says of itself when it is a whole one.
+	coverageComplete = "complete"
 	// maxMarks is the most connections that are marked apart. Past it, everything is marked.
 	maxMarks = 1024
 	// The codes of a read that may succeed later: it says nothing of the type.
@@ -51,6 +55,8 @@ type fillState struct {
 	routes map[resourceRoute]*routeState
 	// failed are the connections whose last read did not answer.
 	failed map[resourceRoute]bool
+	// carried are the lists that a pass ended before it could confirm (fill.go).
+	carried map[resourceRoute]carriedLists
 	// failures counts the reads of actions that may succeed later, so that the types they were of are read last.
 	failures uint64
 }
@@ -59,8 +65,9 @@ type fillState struct {
 type fillStamp struct{ hold, signals, commits, marks uint64 }
 
 // HoldResources asks for the resource entries: the fill reads them until every hold is released. The release drops them
-// and ends the reads under way, and returns without waiting for them. It is safe to call more than once. It takes the
-// builder's locks and tells its subscribers, so a caller must hold no lock that a subscriber takes.
+// from the published snapshot and ends the reads under way, and returns without waiting for those reads or for the
+// subscribers, which are told on a goroutine of the builder's. It is safe to call more than once. It takes the builder's
+// locks.
 func (b *Builder) HoldResources() func() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -69,6 +76,8 @@ func (b *Builder) HoldResources() func() {
 	}
 	if b.holds++; b.holds == 1 {
 		b.holdEpoch++
+		// The published snapshot stands until the fill commits, which a build under way delays.
+		b.snapshot.ResourcesReading = true
 		b.fillCtx, b.fillStop = context.WithCancel(b.ctx)
 		b.wakeFillLocked(true)
 	}
@@ -77,7 +86,8 @@ func (b *Builder) HoldResources() func() {
 
 func (b *Builder) releaseResources() {
 	b.mu.Lock()
-	if b.holds--; b.holds > 0 || b.closed {
+	// A closed builder drops them too: nobody is told, but nothing stays published.
+	if b.holds--; b.holds > 0 {
 		b.mu.Unlock()
 		return
 	}
@@ -86,19 +96,23 @@ func (b *Builder) releaseResources() {
 	b.marks = nil
 	b.busy++
 	b.mu.Unlock()
-	defer b.leave()
 	b.dropResources(hold)
+	// The caller may hold a lock that a subscriber takes.
+	go func() {
+		defer b.leave()
+		b.deliver()
+	}()
 }
 
-// dropResources drops what was read under hold. A hold that was taken since keeps what its own fill read.
+// dropResources drops what was read under hold and publishes what is left, for deliver to tell of. A hold that was taken
+// since keeps what its own fill read; the publication is made all the same, for that fill may not have published yet.
 func (b *Builder) dropResources(hold uint64) {
 	b.publish.Lock()
+	defer b.publish.Unlock()
 	if b.fill.hold == hold {
-		b.fill = fillState{hold: 0, routes: nil, failed: nil, failures: 0}
-		b.publishResources()
+		b.fill = fillState{hold: 0, routes: nil, failed: nil, carried: nil, failures: 0}
 	}
-	b.publish.Unlock()
-	b.deliver()
+	b.publishResources()
 }
 
 // Invalidate says that what was read of a connection, of every connection of a plugin (connection ""), or of all of them
@@ -176,6 +190,8 @@ func (b *Builder) current(ctx context.Context, stamp fillStamp, route resourceRo
 type outcome struct {
 	// kept says that the answer was kept, over that the pass ended, and failed that the read may succeed later.
 	kept, over, failed bool
+	// listed is a list of actions that waits for its confirm.
+	listed *listing
 }
 
 // connectionWork is what a pass has left to read of one connection.
@@ -183,6 +199,11 @@ type connectionWork struct {
 	route resourceRoute
 	types bool // its types are to be read
 	tasks []actionTask
+	// held are the lists of actions that wait for the catalog to confirm them, under the header of from.
+	held []listing
+	from actionTask
+	// unconfirmed is how many confirms did not answer in a row.
+	unconfirmed int
 	// failed says that the last read of it, in this pass or before, did not answer, and failures how many did not in a row.
 	failed   bool
 	failures int
@@ -192,15 +213,31 @@ type connectionWork struct {
 
 // actionTask is one read of the actions of a type.
 type actionTask struct {
-	typ                string
+	typ, face string
+	// digest and opsKey are the type's as it was listed, which a carried list is held to.
+	digest             [sha256.Size]byte
+	opsKey             string
 	provider, revision string
 }
 
-// readJob is one read that a worker took: of the connection's types, or of a task's actions.
+// listing is what one read of a type's actions answered, admitted and not yet confirmed.
+type listing struct {
+	typ, face string
+	digest    [sha256.Size]byte
+	opsKey    string
+	listed    any // what the list was read under
+	actions   []actionFact
+	left      omissions
+	cut       bool
+}
+
+// readJob is one read that a worker took: of the connection's types, of a task's actions, or of the catalog that confirms
+// the lists held.
 type readJob struct {
 	work    *connectionWork
 	task    actionTask
 	actions bool
+	confirm []listing // the lists a confirm is for
 }
 
 // fillWork is the reads of one pass, which fillReads goroutines take in turns, one at a time of each plugin.
@@ -238,7 +275,7 @@ func (c *connectionWork) rank() int {
 func (w *fillWork) pick() int {
 	pick := -1
 	for at, c := range w.turns {
-		if (!c.types && len(c.tasks) == 0) || w.busy[c.route.plugin] {
+		if (!c.types && len(c.tasks) == 0 && len(c.held) == 0) || w.busy[c.route.plugin] {
 			continue
 		}
 		if pick < 0 || c.rank() < w.turns[pick].rank() {
@@ -256,11 +293,15 @@ func (w *fillWork) next() (readJob, bool) {
 		if at := w.pick(); at >= 0 {
 			c := w.turns[at]
 			w.busy[c.route.plugin] = true
-			job := readJob{work: c, task: actionTask{typ: "", provider: "", revision: ""}, actions: !c.types}
-			if c.types {
+			job := readJob{work: c, task: actionTask{typ: "", face: "", digest: [sha256.Size]byte{}, opsKey: "", provider: "", revision: ""}, actions: false, confirm: nil}
+			switch {
+			case c.types:
 				c.types = false
-			} else {
-				job.task, c.tasks = c.tasks[0], c.tasks[1:]
+			case len(c.held) >= confirmEvery || len(c.tasks) == 0:
+				job.task, job.confirm, c.held = c.from, c.held, nil
+			default:
+				job.task, job.actions, c.tasks = c.tasks[0], true, c.tasks[1:]
+				c.from = job.task
 			}
 			return job, true
 		}
@@ -269,7 +310,7 @@ func (w *fillWork) next() (readJob, bool) {
 		}
 		w.changed.Wait()
 	}
-	return readJob{work: nil, task: actionTask{typ: "", provider: "", revision: ""}, actions: false}, false
+	return readJob{work: nil, task: actionTask{typ: "", face: "", digest: [sha256.Size]byte{}, opsKey: "", provider: "", revision: ""}, actions: false, confirm: nil}, false
 }
 
 // done takes what a read came to, and says whether that was the connection's last with answers to publish.
@@ -281,17 +322,37 @@ func (w *fillWork) done(job readJob, got outcome, more []actionTask) bool {
 	delete(w.busy, c.route.plugin)
 	w.over = w.over || got.over
 	c.tasks = append(c.tasks, more...)
+	// A confirm that the end of the pass kept from being applied leaves its lists to the next one.
+	if got.over && !got.failed {
+		c.held = append(c.held, job.confirm...)
+	}
 	switch {
 	case got.failed:
 		c.failed = true
-		if c.failures++; c.failures >= failuresInARow {
+		// A list that is answered does not excuse a catalog that keeps failing to confirm: they are counted apart.
+		if job.confirm != nil {
+			c.unconfirmed++
+		} else {
+			c.failures++
+		}
+		// Listing stops after either, and what was listed before is still confirmed, unless the confirms are what fail.
+		if c.failures >= failuresInARow {
 			c.tasks, c.types = nil, false
 		}
+		if c.unconfirmed >= failuresInARow {
+			c.tasks, c.held, c.types = nil, nil, false
+		}
+	case got.listed != nil:
+		c.held = append(c.held, *got.listed)
+		c.failed, c.failures = false, 0
 	case got.kept:
 		c.failed, c.failures = false, 0
-		c.kept = c.kept || job.actions
+		if job.confirm != nil {
+			c.unconfirmed = 0
+		}
+		c.kept = c.kept || job.actions || job.confirm != nil
 	}
-	last := c.kept && len(c.tasks) == 0
+	last := c.kept && len(c.tasks) == 0 && len(c.held) == 0
 	if last {
 		c.kept = false
 	}
@@ -310,7 +371,10 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 	w.turns = make([]*connectionWork, 0, len(routes))
 	w.busy = map[string]bool{}
 	for i, route := range routes {
-		w.turns = append(w.turns, &connectionWork{route: route, types: true, tasks: nil, failed: failed[i], failures: 0, kept: false})
+		w.turns = append(w.turns, &connectionWork{
+			route: route, types: true, tasks: nil, held: nil, from: actionTask{typ: "", face: "", digest: [sha256.Size]byte{}, opsKey: "", provider: "", revision: ""},
+			unconfirmed: 0, failed: failed[i], failures: 0, kept: false,
+		})
 	}
 	var group sync.WaitGroup
 	for range min(fillReads, len(routes)*maxIndexedTypes) {
@@ -322,10 +386,17 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 				b.mu.Unlock()
 				var got outcome
 				var more []actionTask
-				if job.actions {
+				switch {
+				case job.confirm != nil:
+					got = b.confirm(ctx, stamp, route, job.task, job.confirm)
+				case job.actions:
 					got = b.readType(ctx, stamp, route, job.task)
-				} else if got = b.readTypes(ctx, stamp, route); got.kept {
-					more = b.actionTasks(stamp, route)
+				default:
+					if got = b.readTypes(ctx, stamp, route); got.kept {
+						var carried carriedLists
+						more, carried = b.actionTasks(stamp, route)
+						w.resume(job.work, carried)
+					}
 				}
 				if w.done(job, got, more) {
 					b.publishFill(ctx, stamp)
@@ -334,6 +405,36 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 		})
 	}
 	group.Wait()
+	b.carry(stamp, w.turns)
+}
+
+// carriedLists are the lists of one connection that a pass ended before it could confirm: the header they were listed
+// under, and the last mark that was seen when they were.
+type carriedLists struct {
+	lists []listing
+	under actionTask
+	marks uint64
+}
+
+// resume gives a connection the lists that an earlier pass left to be confirmed.
+func (w *fillWork) resume(c *connectionWork, carried carriedLists) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	c.held, c.from = carried.lists, carried.under
+}
+
+// carry keeps what a pass leaves unconfirmed for the next one of its hold, but not of a connection that was lost.
+func (b *Builder) carry(stamp fillStamp, turns []*connectionWork) {
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	if b.fill.hold != stamp.hold {
+		return
+	}
+	for _, c := range turns {
+		if state := b.fill.routes[c.route]; len(c.held) > 0 && state != nil && !state.lost {
+			b.fill.carried[c.route] = carriedLists{lists: c.held, under: c.from, marks: stamp.marks}
+		}
+	}
 }
 
 // publishFill publishes what the fill holds, if that differs from what is published and the pass is not over.
@@ -372,7 +473,7 @@ func (b *Builder) fillRoutes(stamp fillStamp, all bool) ([]resourceRoute, []bool
 	defer b.publish.Unlock()
 	if b.fill.hold != stamp.hold {
 		b.fill = fillState{
-			hold: stamp.hold, routes: map[resourceRoute]*routeState{}, failed: map[resourceRoute]bool{}, failures: 0,
+			hold: stamp.hold, routes: map[resourceRoute]*routeState{}, failed: map[resourceRoute]bool{}, carried: map[resourceRoute]carriedLists{}, failures: 0,
 		}
 	}
 	if b.inventory.Unread {
@@ -400,7 +501,7 @@ func (b *Builder) fillRoutes(stamp fillStamp, all bool) ([]resourceRoute, []bool
 // readTypes reads the types of one connection and publishes their operations.
 func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resourceRoute) outcome {
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
 	readCtx, cancel := b.bound(ctx)
 	defer cancel()
@@ -409,15 +510,18 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	// what was read of it.
 	if err != nil && !denied(err) {
 		b.unanswered(stamp, route)
+		// What is published may no longer be all there is.
+		b.publishFill(ctx, stamp)
 		_, pass := b.current(ctx, stamp, route)
-		return outcome{kept: false, over: !pass, failed: true}
+		return outcome{kept: false, over: !pass, failed: true, listed: nil}
 	}
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
-	// A denial is an answer: the connection has nothing.
+	// A denial is an answer: the connection has nothing, and that is all of it.
 	if err != nil {
 		var nothing ResourceTypes
+		nothing.Catalog.Coverage.Kind = coverageComplete
 		answer = nothing
 	}
 	next := admitTypes(route.plugin, answer, b.limits)
@@ -425,15 +529,15 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	// Asked again with publish held: no build publishes from here on, so what is kept is of the last one's inventory.
 	if read, pass := b.current(ctx, stamp, route); !read {
 		b.publish.Unlock()
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
 	delete(b.fill.failed, route)
-	if b.apply(route, next, stamp) {
+	if b.apply(route, next, stamp) || b.completenessMoved() {
 		b.publishResources()
 	}
 	b.publish.Unlock()
 	b.deliver()
-	return outcome{kept: true, over: false, failed: false}
+	return outcome{kept: true, over: false, failed: false, listed: nil}
 }
 
 // apply keeps what was read of route, and says whether it differs from what was held. The actions of a type that did not
@@ -485,63 +589,164 @@ func cutActions(state *routeState) bool {
 	return slices.ContainsFunc(state.types, func(t *typeState) bool { return t.cut })
 }
 
-// actionTasks are the reads of actions that route has pending: what failed last goes last.
-func (b *Builder) actionTasks(stamp fillStamp, route resourceRoute) []actionTask {
+// actionTasks are the reads of actions that route has pending, what failed last going last, and the lists carried from an
+// earlier pass, whose types are not read again. A carried list is dropped when the connection was marked or lost since, its
+// catalog moved, or its type is described otherwise; the confirm decides about the rest.
+func (b *Builder) actionTasks(stamp fillStamp, route resourceRoute) ([]actionTask, carriedLists) {
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	state := b.fill.routes[route]
+	var none carriedLists
 	if b.fill.hold != stamp.hold || state == nil {
-		return nil
+		return nil, none
+	}
+	carried := b.stillCarried(route, state)
+	listed := make(map[string]bool, len(carried.lists))
+	for i := range carried.lists {
+		listed[carried.lists[i].typ] = true
 	}
 	var pending []*typeState
 	for _, t := range state.types {
-		if t.pending {
+		if t.pending && !listed[t.id] {
 			pending = append(pending, t)
 		}
 	}
 	slices.SortStableFunc(pending, func(x, y *typeState) int { return compareFailed(x.failed, y.failed) })
 	tasks := make([]actionTask, len(pending))
 	for i, t := range pending {
-		tasks[i] = actionTask{typ: t.id, provider: state.provider, revision: state.revision}
+		tasks[i] = actionTask{
+			typ: t.id, face: t.face, digest: t.digest, opsKey: t.opsKey, provider: state.provider, revision: state.revision,
+		}
 	}
-	return tasks
+	return tasks, carried
 }
 
-// readType reads the actions of one type.
+// stillCarried takes the lists carried for route that are still of what state says. publish is held.
+func (b *Builder) stillCarried(route resourceRoute, state *routeState) carriedLists {
+	var none carriedLists
+	carried, ok := b.fill.carried[route]
+	if !ok {
+		return none
+	}
+	delete(b.fill.carried, route)
+	b.mu.Lock()
+	marked := b.markOf(route) > carried.marks
+	b.mu.Unlock()
+	if marked || carried.under.provider != state.provider || carried.under.revision != state.revision {
+		return none
+	}
+	carried.lists = slices.DeleteFunc(carried.lists, func(l listing) bool {
+		at, found := slices.BinarySearchFunc(state.types, l.typ, compareTypeID)
+		if !found || !state.types[at].pending {
+			return true
+		}
+		t := state.types[at]
+		return t.face != l.face || t.digest != l.digest || t.opsKey != l.opsKey
+	})
+	return carried
+}
+
+// header is the catalog that a task's reads are under.
+func (t actionTask) header() resourcev2.Catalog {
+	var catalog resourcev2.Catalog
+	catalog.Provider, catalog.Revision = t.provider, t.revision
+	return catalog
+}
+
+// readType reads the actions of one type. A list is admitted and held for its confirm; a read that answers no list says
+// so of the type at once.
 func (b *Builder) readType(ctx context.Context, stamp fillStamp, route resourceRoute, task actionTask) outcome {
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
-	var catalog resourcev2.Catalog
-	catalog.Provider, catalog.Revision = task.provider, task.revision
+	catalog := task.header()
 	catalog.Types = make([]resourcev2.ResourceType, 1)
 	catalog.Types[0].Type = task.typ
 	readCtx, cancel := b.bound(ctx)
 	defer cancel()
-	list, err := b.source.TypeActions(readCtx, route.plugin, route.connection, task.typ, catalog)
+	list, listed, err := b.source.TypeActions(readCtx, route.plugin, route.connection, task.typ, catalog)
 	again := err != nil && retryable(err)
 	if again {
 		b.unanswered(stamp, route)
 	}
-	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: again}
+	read, pass := b.current(ctx, stamp, route)
+	// A list answered as the pass ended is held like the others: the confirm decides.
+	if !read && (pass || err != nil) {
+		return outcome{kept: false, over: !pass, failed: again, listed: nil}
+	}
+	if err == nil {
+		out := &listing{
+			typ: task.typ, face: task.face, digest: task.digest, opsKey: task.opsKey, listed: listed,
+			actions: nil, left: omissions{keys: nil, more: 0}, cut: false,
+		}
+		var of typeState
+		of.id, of.face = task.typ, task.face
+		out.actions, out.left, out.cut = admitActions(route.plugin, &of, list, b.limits.perPlugin)
+		return outcome{kept: false, over: !pass, failed: false, listed: out}
 	}
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
 	}
-	b.applyActions(route, task.typ, list, err, again)
-	if !again {
+	if again {
+		b.readLast(route, task.typ)
+	} else if state := b.fill.routes[route]; state != nil {
+		b.applyActions(state, task.typ, nil)
 		delete(b.fill.failed, route)
 	}
-	return outcome{kept: !again, over: false, failed: again}
+	return outcome{kept: !again, over: false, failed: again, listed: nil}
+}
+
+// confirm reads the catalog once for the lists held, and keeps them if they are of it. One that fails or differs keeps
+// none: their types stay pending, and it counts as a read of the connection that did not answer.
+func (b *Builder) confirm(ctx context.Context, stamp fillStamp, route resourceRoute, under actionTask, held []listing) outcome {
+	if read, pass := b.current(ctx, stamp, route); !read {
+		return outcome{kept: false, over: !pass, failed: false, listed: nil}
+	}
+	readCtx, cancel := b.bound(ctx)
+	defer cancel()
+	var err error
+	if slices.ContainsFunc(held, func(l listing) bool { return l.listed != held[0].listed }) {
+		err = resourcev2.NewError(codeResetRequired, "The route moved between the lists.")
+	} else {
+		err = b.source.ConfirmTypes(readCtx, route.plugin, route.connection, under.header(), held[0].listed)
+	}
+	if err != nil {
+		b.unanswered(stamp, route)
+	}
+	if read, pass := b.current(ctx, stamp, route); !read {
+		return outcome{kept: false, over: !pass, failed: err != nil, listed: nil}
+	}
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	if read, pass := b.current(ctx, stamp, route); !read {
+		return outcome{kept: false, over: !pass, failed: err != nil, listed: nil}
+	}
+	state := b.fill.routes[route]
+	if state == nil {
+		return outcome{kept: false, over: false, failed: false, listed: nil}
+	}
+	for i := range held {
+		if err != nil {
+			b.readLast(route, held[i].typ)
+			continue
+		}
+		b.applyActions(state, held[i].typ, &held[i])
+	}
+	if err != nil {
+		return outcome{kept: false, over: false, failed: true, listed: nil}
+	}
+	// The room is applied once for the lists confirmed together.
+	connectionRoom(route.plugin, state, b.limits.perPlugin)
+	delete(b.fill.failed, route)
+	return outcome{kept: true, over: false, failed: false, listed: nil}
 }
 
 // denied says that a catalog is refused for good, so that nothing read of its connection before holds.
 func denied(err error) bool {
 	switch resourcev2.ErrorCode(err) {
-	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED", "NOT_FOUND":
+	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED":
 		return true
 	}
 	return false
@@ -565,9 +770,9 @@ func retryable(err error) bool {
 	return false
 }
 
-// applyActions keeps the actions of one type, that they cannot be read, or, of a read that may succeed later, only that it
-// failed. publish is held.
-func (b *Builder) applyActions(route resourceRoute, typ string, list []sdkaction.Descriptor, err error, again bool) {
+// readLast keeps what is held of a type whose actions are still to be read, and has it read after the others. publish is
+// held.
+func (b *Builder) readLast(route resourceRoute, typ string) {
 	state := b.fill.routes[route]
 	if state == nil {
 		return
@@ -577,20 +782,24 @@ func (b *Builder) applyActions(route resourceRoute, typ string, list []sdkaction
 		return
 	}
 	t := *state.types[at]
-	if again {
-		b.fill.failures++
-		t.failed = b.fill.failures
-		state.types[at] = &t
+	b.fill.failures++
+	t.failed = b.fill.failures
+	state.types[at] = &t
+}
+
+// applyActions keeps the actions of one type as listed, or, with no list, that they cannot be read. publish is held.
+func (b *Builder) applyActions(state *routeState, typ string, got *listing) {
+	at, found := slices.BinarySearchFunc(state.types, typ, compareTypeID)
+	if !found {
 		return
 	}
-	t.pending, t.failed, t.cut, t.indexed = false, 0, false, err == nil
+	t := *state.types[at]
+	t.pending, t.failed, t.cut, t.indexed = false, 0, false, false
 	t.actions, t.left = nil, omissions{keys: nil, more: 0}
-	if err == nil {
-		t.actions, t.left, t.cut = admitActions(route.plugin, &t, list, b.limits.perPlugin)
-		t.indexed = !t.cut
+	if got != nil {
+		t.actions, t.left, t.cut, t.indexed = got.actions, got.left, got.cut, !got.cut
 	}
 	state.types[at] = &t
-	connectionRoom(route.plugin, state, b.limits.perPlugin)
 }
 
 // scopeKey is the key of the one operation of a plugin that has no type.

@@ -115,7 +115,7 @@ describe('the focus of the Graph page', () => {
     expect(focusNow(made)).toMatchObject({ kind: 'resource', label: 's1' });
   });
 
-  it('is none while the host does not keep the page told, and not at once when it does again: only with a read that answers after', async () => {
+  it('is none while the host does not keep the page told, and is there again when it does', async () => {
     const made = await drawn(neighbourhood([CENTRE, node('sprockets', 's1', 1)], [edge(0, 1)]));
     made.model.select({ kind: 'node', id: keyOf(address('sprockets', 's1')) });
     expect(made.model.getSnapshot().following).toBe(true);
@@ -125,10 +125,6 @@ describe('the focus of the Graph page', () => {
     expect(focusNow(made)).toBeUndefined();
     made.bindings.live(true);
     expect(made.model.getSnapshot().following, 'told again').toBe(true);
-    expect(focusNow(made), 'what is drawn is what was read before it was lost').toBeUndefined();
-
-    made.host.calls.neighbourhood.at(-1)?.resolve(neighbourhood([CENTRE, node('sprockets', 's1', 1)], [edge(0, 1)]));
-    await settle();
     expect(focusNow(made)).toMatchObject({ kind: 'resource', label: 's1' });
   });
 

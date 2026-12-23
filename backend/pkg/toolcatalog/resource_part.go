@@ -144,16 +144,71 @@ func (d *declarations) choose(keys []declarationKey, connections []string, limit
 	return chosen
 }
 
-// selectionStamp is the hold and the marks that a selection was made under.
-type selectionStamp struct{ hold, marks uint64 }
+// selectionStamp is the hold and the marks that a selection was made under, and what it proves
+// (Snapshot.ResourcesComplete and Snapshot.ResourcesReading).
+type selectionStamp struct {
+	hold, marks       uint64
+	complete, reading bool
+}
+
+// proveLocked says whether the resource entries over inventory are all there is, and whether more is still to be read.
+// It is the one proof of both, and what it does not prove is incomplete: a hold runs, the inventory was read in full, every
+// running plugin with connections answered for them, every connected one was read since it connected and was marked, its
+// catalog is a whole one, and every type of it is proven. Reading is what waiting can bring: not a type past the types
+// whose actions are read, nor what was refused. publish and mu are held.
+func (b *Builder) proveLocked(inventory Inventory, names map[string]string) (bool, bool) {
+	if b.holds == 0 {
+		return false, false
+	}
+	if b.fill.hold != b.holdEpoch || inventory.Unread || names == nil {
+		return false, true
+	}
+	complete, reading := inventory.Complete, !inventory.Complete
+	for _, plugin := range inventory.Unanswered {
+		if _, running := names[plugin]; running {
+			complete, reading = false, true
+		}
+	}
+	for plugin := range names {
+		for _, connection := range inventory.Connected[plugin] {
+			route := resourceRoute{plugin, connection}
+			state := b.fill.routes[route]
+			if state == nil || state.lost || b.fill.failed[route] || b.markOf(route) > state.seen {
+				complete, reading = false, true
+				continue
+			}
+			complete = complete && !state.partial
+			for _, t := range state.types {
+				complete = complete && t.proven()
+				reading = reading || t.pending
+			}
+		}
+	}
+	return complete, reading
+}
+
+// proven says that nothing of the type's actions is missing without being counted: they were all read, it declares none, or
+// those left out were counted against the connection's room. A read that answered no list proves nothing.
+func (t *typeState) proven() bool {
+	return !t.pending && (t.indexed || !t.actionable || t.cut)
+}
+
+// completenessMoved says that the published snapshot no longer says rightly whether it is all there is. publish is held.
+func (b *Builder) completenessMoved() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	complete, reading := b.proveLocked(confirmedOnly(b.inventory, b.confirmed), b.names)
+	return complete != b.snapshot.ResourcesComplete || reading != b.snapshot.ResourcesReading
+}
 
 // selectionInput reads under one hold of mu what a selection is made under: its stamp, whether what the fill holds is of
 // the running hold, and the connections of routes that contribute. A connection contributes what it declared only while
 // that was read since it last connected and since it was marked; a denial leaves it nothing to contribute. publish is held.
-func (b *Builder) selectionInput(inventory Inventory, routes map[string][]resourceRoute) (selectionStamp, bool) {
+func (b *Builder) selectionInput(inventory Inventory, names map[string]string, routes map[string][]resourceRoute) (selectionStamp, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq}
+	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq, complete: false, reading: false}
+	stamp.complete, stamp.reading = b.proveLocked(inventory, names)
 	if b.holds == 0 || b.fill.hold != b.holdEpoch {
 		return stamp, false
 	}
@@ -200,7 +255,7 @@ func (b *Builder) heldRoutes(inventory Inventory, names map[string]string) map[s
 // nothing of the fill. publish is held.
 func (b *Builder) resourceParts(inventory Inventory, names map[string]string, plugins map[string]part, number uint64) (map[string]part, selectionStamp) {
 	routes := b.heldRoutes(inventory, names)
-	stamp, held := b.selectionInput(inventory, routes)
+	stamp, held := b.selectionInput(inventory, names, routes)
 	if !held || len(routes) == 0 {
 		return nil, stamp
 	}

@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { deltaOf } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
 import { address, edge, HOST_FACTS, info, keyOf, neighbourhood, node, nodeChange, opened, REQUEST, settle, STATUS_SINCE, world, type World } from '../testing';
-import { FACTS_GAP_MS } from './model';
 
 // The host's setting `graph.liveStatus` decides whether a page asks for the status of the resources it shows and draws it. It is off until a person turns it on. Off, the page asks for no status fact and draws none: nothing of
 // live status runs. On, the page reads the current graph with `status` and `statusRole`, draws only what that read said, and never moves a node for it. A flow asks for the facts that the host says as chips of its own (`HOST_FACTS`) whatever the setting says, and for the
@@ -53,7 +52,6 @@ describe('live graph status', () => {
     expect(statusOf(made)).toBeUndefined();
     expect(made.model.getSnapshot().scene?.byId.get(SUBJECT)?.attributes, 'nor do the details of the resource hold what was not asked for').toEqual({ team: 'East' });
     made.bindings.more(deltaOf({ nodes: [modified(2_000)] }));
-    made.advance(FACTS_GAP_MS);
     expect(calls.every(({ request }) => request.attributes === undefined), 'no read asked for it').toBe(true);
   });
 
@@ -62,26 +60,23 @@ describe('live graph status', () => {
     const calls = made.host.calls.neighbourhood;
     calls[0]?.resolve(answer(1_000, 'error'));
     await settle();
-    // The feed is bound once the graph is read, and its first page is covered by no read that began before it.
-    calls[1]?.resolve(answer(1_000, 'error'));
-    await settle();
 
     made.model.setLiveStatus(true);
-    expect(calls, 'a read of facts that nothing draws is cost for nothing').toHaveLength(2);
+    expect(calls, 'a read of facts that nothing draws is cost for nothing').toHaveLength(1);
     expect(statusOf(made)).toBeUndefined();
 
     made.model.setProjection(undefined, false, 'flow');
-    expect(calls[2]?.request.attributes).toEqual(ASKED);
-    calls[2]?.resolve(answer(2_000, 'error'));
+    expect(calls[1]?.request.attributes).toEqual(ASKED);
+    calls[1]?.resolve(answer(2_000, 'error'));
     await settle();
     expect(statusOf(made)).toEqual({ role: 'error', label: WORD });
 
     made.model.setProjection(undefined, false, 'rings');
-    expect(calls[3]?.request, 'and for none when it draws rings again').not.toHaveProperty('attributes');
-    calls[3]?.resolve(answer(3_000, 'error'));
+    expect(calls[2]?.request, 'and for none when it draws rings again').not.toHaveProperty('attributes');
+    calls[2]?.resolve(answer(3_000, 'error'));
     await settle();
     expect(statusOf(made)).toBeUndefined();
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(3);
   });
 
   it('reads the current graph again when the setting is turned on, draws the word and its role, and moves nothing', async () => {
@@ -89,46 +84,37 @@ describe('live graph status', () => {
     const calls = made.host.calls.neighbourhood;
     calls[0]?.resolve(answer(1_000));
     await settle();
-    calls[1]?.resolve(answer(1_000));
-    await settle();
     made.model.setProjection(undefined, false, 'flow');
-    expect(calls[2]?.request.attributes, 'a flow asks for the facts of the host alone while the setting is off').toEqual(HOST_FACTS);
+    expect(calls[1]?.request.attributes, 'a flow asks for the facts of the host alone while the setting is off').toEqual(HOST_FACTS);
     const before = made.model.getSnapshot().scene;
     expect(statusOf(made)).toBeUndefined();
 
     made.model.setLiveStatus(true);
-    expect(calls[2]?.cancelled(), 'and the read that asks for the status replaces it').toBe(true);
-    expect(calls[3]?.request.attributes).toEqual(ASKED);
-    calls[3]?.resolve(answer(2_000, 'attention'));
+    expect(calls[1]?.cancelled(), 'and the binding that asks for the status replaces it').toBe(true);
+    expect(calls[2]?.request.attributes).toEqual(ASKED);
+    calls[2]?.resolve(answer(2_000, 'attention'));
     await settle();
 
     const after = made.model.getSnapshot().scene;
     expect(statusOf(made)).toEqual({ role: 'attention', label: WORD });
     expect(after?.nodes.map(({ id }) => id)).toEqual(before?.nodes.map(({ id }) => id));
     expect(after).toMatchObject({ centreId: before?.centreId, direction: before?.direction, groups: before?.groups, edges: before?.edges });
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(3);
   });
 
-  it('reads a newer modification once for a burst, and a word with no role is the word alone', async () => {
+  it('draws what the host reads for a change, and a word with no role is the word alone', async () => {
     const made = await live();
     const calls = made.host.calls.neighbourhood;
     calls[0]?.resolve(answer(1_000, 'attention'));
     await settle();
-    made.advance(FACTS_GAP_MS);
     expect(statusOf(made)).toEqual({ role: 'attention', label: WORD });
 
     made.bindings.more(deltaOf({ nodes: [modified(2_000)] }));
-    expect(calls).toHaveLength(2);
-    expect(calls[1]?.request.attributes).toEqual(ASKED);
-    made.bindings.more(deltaOf({ nodes: [modified(2_100)] }));
-    made.bindings.more(deltaOf({ nodes: [modified(2_200)] }));
-    expect(calls, 'what comes within the gap waits for it').toHaveLength(2);
     calls[1]?.resolve(answer(2_000, undefined));
     await settle();
     expect(statusOf(made), 'the read said no word, so none is drawn').toBeUndefined();
 
-    made.advance(FACTS_GAP_MS);
-    expect(calls, 'and is one read when the gap ends').toHaveLength(3);
+    made.bindings.more(deltaOf({ nodes: [modified(3_000)] }));
     calls[2]?.resolve({ ...answer(3_000), nodes: answer(3_000, 'info', 'Pinned').nodes });
     await settle();
     expect(statusOf(made)).toEqual({ role: 'info', label: 'Pinned' });
@@ -139,24 +125,21 @@ describe('live graph status', () => {
     const calls = made.host.calls.neighbourhood;
     calls[0]?.resolve(answer(1_000));
     await settle();
-    calls[1]?.resolve(answer(1_000));
-    await settle();
 
     made.model.setProjection(undefined, false, 'flow');
     made.model.setLiveStatus(true);
-    calls[3]?.resolve(answer(2_000, 'attention'));
+    calls[2]?.resolve(answer(2_000, 'attention'));
     await settle();
-    made.advance(FACTS_GAP_MS);
     expect(statusOf(made)).toEqual({ role: 'attention', label: WORD });
 
     made.bindings.more(deltaOf({ nodes: [modified(3_000)] }));
-    const held = calls[4];
+    const held = calls[3];
     expect(held?.request.attributes).toEqual(ASKED);
     made.model.setLiveStatus(false);
     expect(held?.cancelled()).toBe(true);
     expect(statusOf(made), 'nothing is drawn from the read that was answered before').toBeUndefined();
-    expect(calls[5]?.request.attributes, 'and the read that replaces it asks for the status of none').toEqual(HOST_FACTS);
-    calls[5]?.resolve(answer(4_000));
+    expect(calls[4]?.request.attributes, 'and the binding that replaces it asks for the status of none').toEqual(HOST_FACTS);
+    calls[4]?.resolve(answer(4_000));
     await settle();
 
     held?.resolve(answer(5_000, 'error'));
@@ -186,9 +169,6 @@ describe('live graph status', () => {
     const made = await live();
     const calls = made.host.calls.neighbourhood;
     calls[0]?.resolve(answer(1_000, 'attention'));
-    await settle();
-    made.advance(FACTS_GAP_MS);
-    calls[1]?.resolve(answer(1_000, 'attention'));
     await settle();
     expect(statusOf(made)).toEqual({ role: 'attention', label: WORD });
 

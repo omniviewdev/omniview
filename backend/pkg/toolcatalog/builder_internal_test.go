@@ -44,6 +44,9 @@ type fakeSource struct {
 	typeActions map[string][]sdkaction.Descriptor
 	// onTypes and onTypeActions, when set, are called in each read, after it is counted: a failure is what they answer.
 	onTypes       func(ctx context.Context, route string) error
+	confirms      []string
+	stamp         int // what the lists are read under
+	onConfirm     func(ctx context.Context, route string) error
 	onTypeActions func(ctx context.Context, route, typ string) error
 	typeReads     []string // the routes whose types were read
 	actionReads   []string // plugin/connection/type of each read of actions of a type

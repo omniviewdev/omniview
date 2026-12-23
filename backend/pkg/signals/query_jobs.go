@@ -16,9 +16,15 @@ const DrainTimeout = 5 * time.Second
 // drain waits, for at most [DrainTimeout], until no call of the hub is inside a provider or a sink. A closed hub starts
 // no other. A provider that ignores its cancellation is left behind, so that it cannot hold the host's shutdown.
 func (h *Hub) drain() {
+	h.mu.Lock()
+	idle := h.idle
+	h.mu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		h.work.Wait()
+		if idle != nil {
+			<-idle
+		}
 		close(done)
 	}()
 	bound := time.NewTimer(DrainTimeout)
