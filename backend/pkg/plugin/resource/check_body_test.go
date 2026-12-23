@@ -44,7 +44,7 @@ func bodyCheck(name, when string, evidence map[string]string) check.Check {
 	}
 }
 
-func loadChecks(t *testing.T, r *checkRig, list ...check.Check) {
+func loadChecks(t testing.TB, r *checkRig, list ...check.Check) {
 	t.Helper()
 	require.Empty(t, r.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: list}}))
 }
