@@ -391,7 +391,7 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	defer c.ingest.stateChangedOf(c.key)
 	c.mu.Lock()
-	wasOutdated := c.outdated
+	first, wasOutdated := c.revision == "", c.outdated
 	// The plan is published with its rules in force, in one step: a connection that is read as planned adds no rule later, which a read takes as proof that nothing it did not join is linked.
 	c.ingest.ruleSet.set(c.key, plan.contribution)
 	c.revision, c.outdated = plan.revision, false
@@ -402,6 +402,10 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		held[typ] = source
 	}
 	c.mu.Unlock()
+	if views := c.ingest.views.Load(); views != nil && (first || wasOutdated) {
+		// Once its sources are begun, below.
+		defer views.connectionReady()
+	}
 	if wasOutdated {
 		// A commit of what the connection's sources wrote may have been heard while the plan was outdated, when the connection observed nothing and the
 		// notice reached nobody. A plan that keeps every source lists nothing again, and changes no type or scope, so nothing else tells the windows that

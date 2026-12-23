@@ -347,6 +347,16 @@ func linkedConnections(result graphquery.Neighbourhood, root graphquery.Target) 
 	return reached.connections()
 }
 
+// alsoFollowed adds a connection to those a watch names beside the root's, unless it is the root's or named already.
+func alsoFollowed(linked []graphquery.WatchConnection, root graphquery.Target, key access.Key) []graphquery.WatchConnection {
+	if key.Plugin == root.PluginID && key.Connection == root.Route.Connection || slices.ContainsFunc(linked, func(one graphquery.WatchConnection) bool {
+		return one.PluginID == key.Plugin && one.Connection == key.Connection
+	}) {
+		return linked
+	}
+	return append(linked, graphquery.WatchConnection{PluginID: key.Plugin, Connection: key.Connection, Types: nil, Scope: nil})
+}
+
 // followsLinks says that a read crosses the links that keys make, which a watch of a root follows when they are the strong ones. A request that names no mode follows the strong links.
 func followsLinks(mode graphquery.LinkMode) bool { return mode != graphquery.LinksOff }
 
@@ -414,6 +424,10 @@ func (r neighbourhoodRead) read(ctx context.Context, q *GraphQueryService, princ
 	answer.badges = badges
 	if followsLinks(r.request.Links) {
 		answer.linked = linkedConnections(result, r.request.Target)
+		// A connection whose keys are being listed may come to hold the far end of a link: it is followed after the ones the answer reaches.
+		for _, entry := range result.Coverage.Indexing {
+			answer.linked = alsoFollowed(answer.linked, r.request.Target, access.Key{Plugin: entry.Plugin, Connection: entry.Connection})
+		}
 		for i := range result.Nodes {
 			if node := &result.Nodes[i]; node.Stub == nil {
 				answer.far.resource(r.request.Target, node.Resource)
@@ -451,7 +465,8 @@ func (r linkedRead) follow(extra []graphquery.WatchConnection) graphquery.WatchR
 		own = nil
 	}
 	request := watchConnections(r.request.Target.PluginID, r.request.Target.Route.Connection, own, nil, false)
-	// Each type of each connection counts against what one watch names.
+	// Each type of each connection counts against what one watch names. The connections that are left over past [graphquery.MaxWatchTargets] are not followed: a change in one of them is read with the next read that something else
+	// brings.
 	room := graphquery.MaxWatchTargets - max(1, len(own))
 	each := max(1, len(r.request.Types))
 	for _, one := range extra {
@@ -517,11 +532,7 @@ func (r linkedRead) read(ctx context.Context, q *GraphQueryService, principal in
 			return graphAnswer{}, declaringErr
 		}
 		for _, key := range declaring {
-			if (key.Plugin != root.PluginID || key.Connection != root.Route.Connection) && !slices.ContainsFunc(answer.linked, func(one graphquery.WatchConnection) bool {
-				return one.PluginID == key.Plugin && one.Connection == key.Connection
-			}) {
-				answer.linked = append(answer.linked, graphquery.WatchConnection{PluginID: key.Plugin, Connection: key.Connection, Types: nil, Scope: nil})
-			}
+			answer.linked = alsoFollowed(answer.linked, root, key)
 		}
 	}
 	return answer, nil

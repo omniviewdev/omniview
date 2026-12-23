@@ -8,7 +8,7 @@ import type { WindowGraph } from './graphHost';
 
 /** The host's side of the graph views: what is open, and what each is told. */
 const host = vi.hoisted(() => {
-  type Snapshot = { readonly data: unknown; readonly state: { readonly phase: string } };
+  type Snapshot = { readonly data: unknown; readonly state: { readonly phase: string; readonly error?: { readonly reason: string; readonly message: string } } };
   const LOADING: Snapshot = { data: undefined, state: { phase: 'loading' } };
   const listeners = new Set<() => void>();
   const open = new Map<string, GraphLinkedRequest>();
@@ -360,20 +360,37 @@ it('names no more of the roots in one read than a view takes, counted for each r
 });
 
 it.each([
-  { phase: 'denied', says: 'Not permitted.' },
-  { phase: 'unavailable', says: 'Not connected.' },
-])('takes a count away when the access to it is lost or the connection is gone ($phase)', async ({ phase, says }) => {
+  { state: { phase: 'denied' }, says: 'Not permitted.' },
+  { state: { phase: 'unavailable', error: { reason: 'not_connected', message: 'The source is unavailable.' } }, says: 'Not connected.' },
+  { state: { phase: 'unavailable', error: { reason: 'not_recorded', message: 'The source is unavailable.' } }, says: 'Not recorded.' },
+])('takes a count away when nothing of the row may be read any more ($says)', async ({ state, says }) => {
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
   expect(text('w0')).toBe('3 · gear-1');
 
-  host.answer = () => ({ data: undefined, state: { phase } });
+  host.answer = () => ({ data: undefined, state });
   act(() => {
     host.tell();
   });
   await settle();
 
   expect(reason('w0')).toBe(says);
+});
+
+it('says of another failure what the host says of it, and keeps a count that was read', async () => {
+  const state = { phase: 'unavailable', error: { reason: 'observation_timeout', message: 'The request timed out.' } };
+  const view = render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+  host.answer = () => ({ data: undefined, state });
+  act(() => {
+    host.tell();
+  });
+  await settle();
+  expect(text('w0')).toBe('3 · gear-1');
+
+  view.rerender(<Harness rows={rowsOf(1, 2)} />);
+  await settle();
+  expect(reason('w1')).toBe('The request timed out.');
 });
 
 it('marks a column as indexing for its own type alone', async () => {
