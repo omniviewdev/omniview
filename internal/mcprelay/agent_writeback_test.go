@@ -226,6 +226,10 @@ func (s *recordingService) Enumerate(context.Context, string, resource.HostEnume
 	return page, nil
 }
 
+func (s *recordingService) NativeQuery(ctx context.Context, pluginID string, _ resource.HostNativeQueryRequest) (resource.HostSourcePage, error) {
+	return s.Enumerate(ctx, pluginID, resource.HostEnumerateRequest{})
+}
+
 func (s *recordingService) Mutate(_ context.Context, _ string, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 	if s.sent != nil {
 		s.sent <- request
@@ -240,7 +244,7 @@ func (s *recordingService) Action(context.Context, string, resourcev2.ActionRequ
 // requireSensitiveReply requires every name of sensitiveObject in the reply, and its values exactly when they are not withheld.
 func requireSensitiveReply(t *testing.T, value any, withheld bool, call string) {
 	t.Helper()
-	const withheldSentence = "The type is sensitive: the values of this answer are withheld."
+	const withheldSentence = "Agents may not read the values of this type: they are withheld."
 	if operation, answered := value.(ResourceOperationResult); answered && operation.Value != nil {
 		encoded, err := json.Marshal(value)
 		require.NoError(t, err)

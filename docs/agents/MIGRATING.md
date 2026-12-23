@@ -223,5 +223,15 @@ Before, the relay withheld every value of a type that was sensitive, which is al
 
 - **What decides now.** What the plugin declares of the type (`ResourceType.AgentValues`, SDK v0.65.0): `hidden` withholds every value, as the sections above say of a sensitive type, and `readable` answers the object as any other. A type that says nothing follows its history declaration, as before.
 - **ConfigMaps come back with the Kubernetes plugin's declaration.** Until a plugin that declares a type `readable` is installed, an agent reads of it what it read before.
-- **A type that is not sensitive can be hidden.** Its objects read as those of a sensitive type do, with the same `withheld` sentence on an action's answer. What history records of it, its facts, labels and keys, is still read through the graph tools.
+- **A type that is not sensitive can be hidden.** Its objects read as those of a sensitive type do. What history records of it, its facts, labels and keys, is still read through the graph tools.
+- **What the `withheld` member of an action's answer says** is now `Agents may not read the values of this type: they are withheld.` Before, it said that the type is sensitive.
 - **What a client does now.** Nothing: the shapes are unchanged.
+
+## Compressed data is not shown to an agent
+
+Before, an agent read a compressed text as it was stored. Redaction is by pattern and cannot see inside it: Helm's `configmap` storage driver keeps a release, its values and rendered Secrets included, in a ConfigMap as gzip in base64.
+
+- **What an agent reads now.** In every text of a reply that goes through the relay's redaction, a run of base64 that begins gzip data is `[REDACTED]`, with the lines that wrap it: gzip in base64 once, twice or three times, in either alphabet, padded or not, also when the text was cut. It is one rule for every plugin and every read.
+- **What is not covered.** Data that is compressed in another way, or not written in base64. A Helm release that was stored without gzip, as Helm before 3 could, is read as any text.
+- **A write that holds `[REDACTED]` is refused**, so an agent cannot store the placeholder over a release.
+- **What a person sees is unchanged:** their window, their previews of a change, and the host's logs.

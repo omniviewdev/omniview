@@ -125,8 +125,9 @@ const verbUpdate = "update"
 // replacesWhole is what an agent is told of an update, where it is offered and where one is refused.
 const replacesWhole = "An update replaces the whole object, so a field left out is removed."
 
-// answerWithheld is what the answer of an action of a sensitive type says, so that the placeholder is not read as the answer.
-const answerWithheld = "The type is sensitive: the values of this answer are withheld."
+// answerWithheld is what the answer of an action of a type that agents may not read says, so that the placeholder is not read
+// as the answer.
+const answerWithheld = "Agents may not read the values of this type: they are withheld."
 
 // hiddenRefusal is the answer to a call that would write the placeholder at the field.
 func hiddenRefusal(field string) string {
