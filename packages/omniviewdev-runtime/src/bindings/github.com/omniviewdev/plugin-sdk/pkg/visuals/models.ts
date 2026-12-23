@@ -6,6 +6,333 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * GraphChipHint displays a fact in a registered unit, or a duration in
+ * milliseconds. AttentionAbove compares the unformatted number, including zero.
+ */
+export class GraphChipHint {
+    "fact": string;
+    "format"?: string;
+    "attentionAbove"?: number | null;
+
+    /** Creates a new GraphChipHint instance. */
+    constructor($$source: Partial<GraphChipHint> = {}) {
+        if (!("fact" in $$source)) {
+            this["fact"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphChipHint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphChipHint {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GraphChipHint($$parsedSource as Partial<GraphChipHint>);
+    }
+}
+
+/**
+ * GraphFactHint names a recorded grouping fact.
+ */
+export class GraphFactHint {
+    "fact": string;
+
+    /** Creates a new GraphFactHint instance. */
+    constructor($$source: Partial<GraphFactHint> = {}) {
+        if (!("fact" in $$source)) {
+            this["fact"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphFactHint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphFactHint {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GraphFactHint($$parsedSource as Partial<GraphFactHint>);
+    }
+}
+
+/**
+ * GraphFoldHint sets the minimum sibling count for a stack.
+ */
+export class GraphFoldHint {
+    "atLeast": number;
+
+    /** Creates a new GraphFoldHint instance. */
+    constructor($$source: Partial<GraphFoldHint> = {}) {
+        if (!("atLeast" in $$source)) {
+            this["atLeast"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphFoldHint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphFoldHint {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GraphFoldHint($$parsedSource as Partial<GraphFoldHint>);
+    }
+}
+
+/**
+ * GraphGroupBy describes one frame or boundary. An empty scope dimension
+ * selects the full scope and must survive serialization as an empty string.
+ */
+export class GraphGroupBy {
+    "by": string;
+    "dimension"?: string | null;
+    "name"?: string;
+    "type"?: string;
+
+    /** Creates a new GraphGroupBy instance. */
+    constructor($$source: Partial<GraphGroupBy> = {}) {
+        if (!("by" in $$source)) {
+            this["by"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphGroupBy instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphGroupBy {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GraphGroupBy($$parsedSource as Partial<GraphGroupBy>);
+    }
+}
+
+/**
+ * GraphHints is the data a visual pack contributes to the graph. Declaration
+ * order determines which facts are requested first. Treat loaded hints as immutable.
+ */
+export class GraphHints {
+    "relations"?: GraphRelationHint[];
+    "types"?: GraphTypeHint[];
+    "lenses"?: GraphLensHint[];
+
+    /** Creates a new GraphHints instance. */
+    constructor($$source: Partial<GraphHints> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphHints instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphHints {
+        const $$createField0_0 = $$createType1;
+        const $$createField1_0 = $$createType3;
+        const $$createField2_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("relations" in $$parsedSource) {
+            $$parsedSource["relations"] = $$createField0_0($$parsedSource["relations"]);
+        }
+        if ("types" in $$parsedSource) {
+            $$parsedSource["types"] = $$createField1_0($$parsedSource["types"]);
+        }
+        if ("lenses" in $$parsedSource) {
+            $$parsedSource["lenses"] = $$createField2_0($$parsedSource["lenses"]);
+        }
+        return new GraphHints($$parsedSource as Partial<GraphHints>);
+    }
+}
+
+/**
+ * GraphLensFold selects docking and the sibling count that starts a stack.
+ */
+export class GraphLensFold {
+    "dock": boolean;
+    "stackAt": number;
+
+    /** Creates a new GraphLensFold instance. */
+    constructor($$source: Partial<GraphLensFold> = {}) {
+        if (!("dock" in $$source)) {
+            this["dock"] = false;
+        }
+        if (!("stackAt" in $$source)) {
+            this["stackAt"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphLensFold instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphLensFold {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GraphLensFold($$parsedSource as Partial<GraphLensFold>);
+    }
+}
+
+/**
+ * GraphLensHint is a plugin preset for the runtime's GraphLens. Spine and
+ * GroupBy are required arrays: packing without a spine or frames is valid.
+ */
+export class GraphLensHint {
+    "id": string;
+    "label": string;
+    "spine": string[];
+    "groupBy": GraphGroupBy[];
+    "boundaries"?: GraphGroupBy[];
+    "keepTogether"?: boolean;
+    "lanes": boolean;
+    "direction": string;
+    "fold": GraphLensFold;
+    "relations": GraphLensRelations;
+
+    /** Creates a new GraphLensHint instance. */
+    constructor($$source: Partial<GraphLensHint> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("spine" in $$source)) {
+            this["spine"] = [];
+        }
+        if (!("groupBy" in $$source)) {
+            this["groupBy"] = [];
+        }
+        if (!("lanes" in $$source)) {
+            this["lanes"] = false;
+        }
+        if (!("direction" in $$source)) {
+            this["direction"] = "";
+        }
+        if (!("fold" in $$source)) {
+            this["fold"] = (new GraphLensFold());
+        }
+        if (!("relations" in $$source)) {
+            this["relations"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphLensHint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphLensHint {
+        const $$createField2_0 = $$createType6;
+        const $$createField3_0 = $$createType8;
+        const $$createField4_0 = $$createType8;
+        const $$createField8_0 = $$createType9;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("spine" in $$parsedSource) {
+            $$parsedSource["spine"] = $$createField2_0($$parsedSource["spine"]);
+        }
+        if ("groupBy" in $$parsedSource) {
+            $$parsedSource["groupBy"] = $$createField3_0($$parsedSource["groupBy"]);
+        }
+        if ("boundaries" in $$parsedSource) {
+            $$parsedSource["boundaries"] = $$createField4_0($$parsedSource["boundaries"]);
+        }
+        if ("fold" in $$parsedSource) {
+            $$parsedSource["fold"] = $$createField8_0($$parsedSource["fold"]);
+        }
+        return new GraphLensHint($$parsedSource as Partial<GraphLensHint>);
+    }
+}
+
+/**
+ * GraphLensRelations is the lens's relationship filter. Nil means all; an
+ * explicit empty list means no relations, not the unrestricted filter.
+ */
+export type GraphLensRelations = any;
+
+/**
+ * GraphRelationHint sets the drawing role and order of a plugin's own relation.
+ */
+export class GraphRelationHint {
+    "type": string;
+    "role": string;
+    "first": string;
+
+    /** Creates a new GraphRelationHint instance. */
+    constructor($$source: Partial<GraphRelationHint> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("role" in $$source)) {
+            this["role"] = "";
+        }
+        if (!("first" in $$source)) {
+            this["first"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphRelationHint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphRelationHint {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GraphRelationHint($$parsedSource as Partial<GraphRelationHint>);
+    }
+}
+
+/**
+ * GraphTypeHint applies when all its selectors match a recorded observation.
+ * A missing tier leaves the rank alone; an explicit zero requests the first tier.
+ */
+export class GraphTypeHint {
+    "target": Target;
+    "when"?: Selector[];
+    "tier"?: number | null;
+    "fold"?: GraphFoldHint | null;
+    "form"?: string;
+    "groupBy"?: GraphFactHint | null;
+    "chips"?: GraphChipHint[];
+
+    /** Creates a new GraphTypeHint instance. */
+    constructor($$source: Partial<GraphTypeHint> = {}) {
+        if (!("target" in $$source)) {
+            this["target"] = (new Target());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphTypeHint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphTypeHint {
+        const $$createField0_0 = $$createType10;
+        const $$createField1_0 = $$createType12;
+        const $$createField3_0 = $$createType14;
+        const $$createField5_0 = $$createType16;
+        const $$createField6_0 = $$createType18;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
+        }
+        if ("when" in $$parsedSource) {
+            $$parsedSource["when"] = $$createField1_0($$parsedSource["when"]);
+        }
+        if ("fold" in $$parsedSource) {
+            $$parsedSource["fold"] = $$createField3_0($$parsedSource["fold"]);
+        }
+        if ("groupBy" in $$parsedSource) {
+            $$parsedSource["groupBy"] = $$createField5_0($$parsedSource["groupBy"]);
+        }
+        if ("chips" in $$parsedSource) {
+            $$parsedSource["chips"] = $$createField6_0($$parsedSource["chips"]);
+        }
+        return new GraphTypeHint($$parsedSource as Partial<GraphTypeHint>);
+    }
+}
+
+/**
  * Mode says how the UI draws an asset: a monochrome mask tinted by tone and
  * theme, or full-color art.
  */
@@ -97,9 +424,9 @@ export class Rule {
      * Creates a new Rule instance from a string or object.
      */
     static createFrom($$source: any = {}): Rule {
-        const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType2;
-        const $$createField6_0 = $$createType3;
+        const $$createField3_0 = $$createType10;
+        const $$createField4_0 = $$createType12;
+        const $$createField6_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -147,7 +474,7 @@ export class Selector {
      * Creates a new Selector instance from a string or object.
      */
     static createFrom($$source: any = {}): Selector {
-        const $$createField4_0 = $$createType4;
+        const $$createField4_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("values" in $$parsedSource) {
             $$parsedSource["values"] = $$createField4_0($$parsedSource["values"]);
@@ -202,8 +529,8 @@ export class Target {
      * Creates a new Target instance from a string or object.
      */
     static createFrom($$source: any = {}): Target {
-        const $$createField2_0 = $$createType6;
-        const $$createField3_0 = $$createType6;
+        const $$createField2_0 = $$createType22;
+        const $$createField3_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField2_0($$parsedSource["connection"]);
@@ -238,10 +565,26 @@ export enum Tone {
 };
 
 // Private type creation functions
-const $$createType0 = Target.createFrom;
-const $$createType1 = Selector.createFrom;
-const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = Style.createFrom;
-const $$createType4 = $Create.Array($Create.Any);
-const $$createType5 = PluginTarget.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
+const $$createType0 = GraphRelationHint.createFrom;
+const $$createType1 = $Create.Array($$createType0);
+const $$createType2 = GraphTypeHint.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = GraphLensHint.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Array($Create.Any);
+const $$createType7 = GraphGroupBy.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = GraphLensFold.createFrom;
+const $$createType10 = Target.createFrom;
+const $$createType11 = Selector.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = GraphFoldHint.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = GraphFactHint.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = GraphChipHint.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = Style.createFrom;
+const $$createType20 = $Create.Array($Create.Any);
+const $$createType21 = PluginTarget.createFrom;
+const $$createType22 = $Create.Nullable($$createType21);

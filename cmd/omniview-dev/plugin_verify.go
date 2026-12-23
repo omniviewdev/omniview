@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const (
@@ -50,7 +51,7 @@ func newPluginVerifyCommand() *cobra.Command {
 			}
 			result := struct {
 				Scope string `json:"scope"`
-				derived.DataPackReport
+				visuals.Report
 			}{visualPackScope, report}
 			if err = json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
 				return commandExit(verifyExitOutput)
@@ -63,8 +64,8 @@ func newPluginVerifyCommand() *cobra.Command {
 	return cmd
 }
 
-func verifyPluginVisuals(dir string) (derived.DataPackReport, error) {
-	var empty derived.DataPackReport
+func verifyPluginVisuals(dir string) (visuals.Report, error) {
+	var empty visuals.Report
 	dir = filepath.Clean(dir)
 	before, err := os.Lstat(dir)
 	if err != nil || !before.IsDir() {
@@ -91,11 +92,11 @@ func verifyPluginVisuals(dir string) (derived.DataPackReport, error) {
 	if err != nil || meta.Validate() != nil {
 		return empty, devcontract.Fail(verifyExitInvalid, "invalid_manifest", "plugin.yaml must contain one valid plugin declaration")
 	}
-	report, err := derived.ValidateDataPacksWithReport(meta, visualPackReader(root, len(raw)))
+	report, err := visuals.ValidateDeclared(meta, visualPackReader(root, len(raw)))
 	if err != nil {
 		// Parser and filesystem errors can contain arbitrary file contents or paths.
 		// Only graph diagnostics and errors from our own bounded reader are public.
-		var hint *derived.GraphHintError
+		var hint *visuals.GraphHintError
 		var read *devcontract.Error
 		var failure *devcontract.Error
 		switch {

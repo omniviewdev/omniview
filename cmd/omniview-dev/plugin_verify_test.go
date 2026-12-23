@@ -122,6 +122,27 @@ func TestPluginVerifyRejectsIncompleteOrInvalidChecks(t *testing.T) {
 	}
 }
 
+// A selector value too long to keep still weighs whole on the style budget, which is what refuses the pack.
+func TestPluginVerifyNamesTheStyleBudgetForAnOverLongSelectorValue(t *testing.T) {
+	dir := t.TempDir()
+	writeVerifyFixture(t, dir, "plugin.yaml", verifyManifest)
+	writeVerifyFixture(t, dir, "visuals/one.json", `{"schema":"omniview.visuals/v1","id":"sample/one","graph":{"types":[`+
+		`{"target":{"provider":"sample","type":"item"},"when":[{"field":"name","op":"eq","value":"`+strings.Repeat("a", 33_000)+`"}],"tier":1}]}}`)
+
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"plugin", "verify", "--path", dir, "--json"}, &out, &diagnostics)
+	var failure struct {
+		Error devcontract.Error `json:"error"`
+	}
+	if code == 0 || json.Unmarshal(out.Bytes(), &failure) != nil {
+		t.Fatalf("exit %d: %s", code, &out)
+	}
+	want := `visuals.packs[0]: graph.types: at most 296 declarations and 32768 bytes of hints in the style of the type "item"`
+	if failure.Error.Message != want {
+		t.Fatalf("message %q, want %q", failure.Error.Message, want)
+	}
+}
+
 // verify holds the plugin id to the rule that an install holds it to, and says the loader's sentence: the rule the id breaks, never the id.
 func TestPluginVerifyRefusesAPluginIDThatBreaksTheRule(t *testing.T) {
 	if testing.Short() {

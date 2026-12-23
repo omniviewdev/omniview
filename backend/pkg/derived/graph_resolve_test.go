@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -36,7 +37,7 @@ func TestGraphHintsResolveOnlyForApplicableTypes(t *testing.T) {
 	graph := strings.Replace(pgoGraphExample, `"lenses": []`, `"lenses": [`+fmt.Sprintf(graphTestLens, "operator")+`]`, 1)
 	pack := mustGraphTestPack(t, "pgo", "operator", graph)
 	require.Empty(t, pack.GraphWarnings)
-	engine.SetPluginPacks(t.Context(), "pgo", []Pack{pack}, nil)
+	engine.SetPluginPacks(t.Context(), "pgo", []visuals.Pack{pack}, nil)
 	observeGraphTestTypes(engine, "pgo", cluster, "pgo::v1::Backup")
 
 	types := engine.TypeStyles()
@@ -47,7 +48,7 @@ func TestGraphHintsResolveOnlyForApplicableTypes(t *testing.T) {
 	require.Equal(t, cluster, owner.Graph.Types[0].Target.Type)
 	require.NotNil(t, owner.Graph.Types[0].Tier)
 	require.Zero(t, *owner.Graph.Types[0].Tier)
-	require.Equal(t, []GraphRelationHint{{Type: "pgo.replicates", Role: "flow", First: "source"}}, owner.Graph.Relations)
+	require.Equal(t, []visuals.GraphRelationHint{{Type: "pgo.replicates", Role: "flow", First: "source"}}, owner.Graph.Relations)
 	require.Len(t, owner.Graph.Lenses, 1)
 	lensJSON, err := json.Marshal(owner.Graph.Lenses[0])
 	require.NoError(t, err)
@@ -70,14 +71,14 @@ func TestGraphHintsResolveOnlyForApplicableTypes(t *testing.T) {
 		require.Equal(t, kind, hint.Target.Type)
 		require.Equal(t, []visuals.Selector{{Field: "pgo.cluster", Op: visuals.OpPresent}}, hint.When)
 		if kind == pod {
-			require.Equal(t, &GraphFactHint{Fact: "pgo.role"}, hint.GroupBy)
+			require.Equal(t, &visuals.GraphFactHint{Fact: "pgo.role"}, hint.GroupBy)
 			require.Len(t, hint.Chips, 2)
 			require.Equal(t, "pgo.lagMs", hint.Chips[1].Fact)
 			require.Equal(t, "duration", hint.Chips[1].Format)
 			require.NotNil(t, hint.Chips[1].AttentionAbove)
 			require.InDelta(t, 1000, *hint.Chips[1].AttentionAbove, 0)
 		} else {
-			require.Equal(t, &GraphFoldHint{AtLeast: 2}, hint.Fold)
+			require.Equal(t, &visuals.GraphFoldHint{AtLeast: 2}, hint.Fold)
 		}
 	}
 	require.NotContains(t, types, "type:kubernetes/core::v1::Service")
@@ -121,7 +122,7 @@ func graphTestFlush(t *testing.T, service *ResourceVisuals, held *visualWindow, 
 	return &delta
 }
 
-func graphTestLifecyclePack(t *testing.T, phase string) Pack {
+func graphTestLifecyclePack(t *testing.T, phase string) visuals.Pack {
 	t.Helper()
 	const types = `,"types":[{"target":{"provider":"fixture","type":"styled"},"style":{"icon":"box","tone":"blue"}}]`
 	members := types
@@ -162,7 +163,7 @@ func TestGraphHintsFollowPackLifecycleInVisualSnapshotsAndDeltas(t *testing.T) {
 	flush := func(change func()) *VisualsEvent { return graphTestFlush(t, service, held, window, change) }
 	load := func(phase string) *VisualsEvent {
 		pack := graphTestLifecyclePack(t, phase)
-		return flush(func() { engine.SetPluginPacks(ctx, "fixture", []Pack{pack}, nil) })
+		return flush(func() { engine.SetPluginPacks(ctx, "fixture", []visuals.Pack{pack}, nil) })
 	}
 	settings := func(disabled ...string) *VisualsEvent {
 		return flush(func() { engine.SetUserRules(Rules{disabled: disabled}, nil) })
@@ -246,7 +247,7 @@ func TestGraphHintsInternEqualStylesButSeparateGraphDifferences(t *testing.T) {
 		{"target":{"provider":"fixture","type":"*"},"form":"dot"},
 		{"target":{"provider":"fixture","type":"three"},"tier":3}
 	]}`)
-	engine.SetPluginPacks(t.Context(), "fixture", []Pack{pack}, nil)
+	engine.SetPluginPacks(t.Context(), "fixture", []visuals.Pack{pack}, nil)
 
 	styles := engine.TypeStyles()
 	one, two, three := styles["type:fixture/one"], styles["type:fixture/two"], styles["type:fixture/three"]
@@ -275,8 +276,8 @@ func TestGraphHintsBoundLensesAcrossPacksByPlugin(t *testing.T) {
 		"types":[{"target":{"provider":"fixture","type":"items"},"style":{"icon":"box"}}]`)
 	require.NoError(t, err)
 	other := mustGraphTestPack(t, "other", "a", lenses("a1"))
-	engine.SetPluginPacks(t.Context(), "fixture", []Pack{excess, second, first}, nil)
-	engine.SetPluginPacks(t.Context(), "other", []Pack{other}, nil)
+	engine.SetPluginPacks(t.Context(), "fixture", []visuals.Pack{excess, second, first}, nil)
+	engine.SetPluginPacks(t.Context(), "other", []visuals.Pack{other}, nil)
 
 	styles := engine.TypeStyles()
 	fixtureStyle, otherStyle := styles["type:fixture/items"], styles["type:other/items"]
@@ -292,4 +293,94 @@ func TestGraphHintsBoundLensesAcrossPacksByPlugin(t *testing.T) {
 	require.NotNil(t, otherStyle.Graph)
 	require.Len(t, otherStyle.Graph.Lenses, 1)
 	require.Equal(t, "a1", otherStyle.Graph.Lenses[0].ID)
+}
+
+const pgoGraphExample = `{
+  "relations": [
+    { "type": "pgo.replicates", "role": "flow", "first": "source" }
+  ],
+  "types": [
+    { "target": { "provider": "pgo", "type": "pgo::v1::PostgresCluster" }, "tier": 0 },
+    { "target": { "provider": "kubernetes", "type": "core::v1::Pod" },
+      "when": [{ "field": "pgo.cluster", "op": "present" }],
+      "tier": 2,
+      "groupBy": { "fact": "pgo.role" },
+      "chips": [
+        { "fact": "pgo.role" },
+        { "fact": "pgo.lagMs", "format": "duration", "attentionAbove": 1000 }
+      ] },
+    { "target": { "provider": "kubernetes", "type": "batch::v1::Job" },
+      "when": [{ "field": "pgo.cluster", "op": "present" }],
+      "tier": 3, "fold": { "atLeast": 2 } }
+  ],
+  "lenses": []
+}`
+
+const graphTestLens = `{"id":"%s","label":"Groups","spine":["flow"],"groupBy":[{"by":"connection"}],"boundaries":[{"by":"kind"}],"lanes":true,"direction":"right","fold":{"dock":true,"stackAt":4},"relations":"all"}`
+
+func readGraphTestPack(owner, name, members string) (visuals.Pack, error) {
+	const path = "visuals/test.json"
+	doc := fmt.Sprintf(`{"schema":"omniview.visuals/v1","id":%q%s}`, owner+"/"+name, members)
+	return visuals.ParsePack(owner, fstest.MapFS{path: {Data: []byte(doc)}}, path)
+}
+
+func mustGraphTestPack(t *testing.T, owner, name, graph string) visuals.Pack {
+	t.Helper()
+	pack, err := readGraphTestPack(owner, name, `,"graph":`+graph)
+	require.NoError(t, err)
+	return pack
+}
+
+func graphTestHints(prefix, typ string, count, selectors int) string {
+	types := make([]string, count)
+	for i := range types {
+		when := make([]string, selectors)
+		for j := range when {
+			when[j] = fmt.Sprintf(`{"field":"pgo.%s%dx%d","op":"present"}`, prefix, i, j)
+		}
+		types[i] = fmt.Sprintf(`{"target":{"provider":"kubernetes","type":%q},"when":[%s],"tier":1}`, typ, strings.Join(when, ","))
+	}
+	return `{"types":[` + strings.Join(types, ",") + `]}`
+}
+
+// The style of every type that a wildcard hint matches carries it, in each snapshot and delta of the window's visuals, and the style of a
+// type carries the hints that name it: the packs of one plugin share the cap on what a style carries, and the one that goes over it loses its hints.
+func TestGraphBudgetCapsWhatAStyleCarries(t *testing.T) {
+	const (
+		selectors    = 8        // the most a hint has
+		declarations = 296      // of the hints a style carries
+		bytes        = 32 << 10 // of those hints
+	)
+	heavy := len(graphTestHints("a", "*", 1, selectors))
+	load := func(t *testing.T, first, second string) []*loadedPack {
+		t.Helper()
+		a, b := mustGraphTestPack(t, "pgo", "a", first), mustGraphTestPack(t, "pgo", "b", second)
+		loaded := []*loadedPack{
+			{pack: &a, assets: nil, issues: nil, failure: "", file: ""},
+			{pack: &b, assets: nil, issues: nil, failure: "", file: ""},
+		}
+		applyGraphBudget(loaded)
+		return loaded
+	}
+	for _, tc := range []struct{ name, first, second, message string }{
+		{"wildcard declarations", graphTestHints("a", "*", declarations/2, 1), graphTestHints("b", "*", declarations/2+1, 1), "wildcard type hints"},
+		{"wildcard bytes", graphTestHints("a", "*", bytes*6/10/heavy, selectors), graphTestHints("b", "*", bytes*6/10/heavy, selectors), "wildcard type hints"},
+		{"declarations of one type", graphTestHints("a", "core::v1::Pod", declarations/2, 1), graphTestHints("b", "core::v1::Pod", declarations/2+1, 1), "the type"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loaded := load(t, tc.first, tc.second)
+			require.NotNil(t, loaded[0].pack.Graph)
+			require.Empty(t, loaded[0].issues)
+			require.Nil(t, loaded[1].pack.Graph, "the hints of the pack that goes over the cap are dropped")
+			require.Len(t, loaded[1].issues, 1)
+			require.Contains(t, loaded[1].issues[0].Message, "Graph hints ignored: graph")
+			require.Contains(t, loaded[1].issues[0].Message, tc.message)
+		})
+	}
+	t.Run("hints within the cap stay", func(t *testing.T) {
+		for _, held := range load(t, graphTestHints("a", "*", 16, 1), graphTestHints("b", "core::v1::Pod", 16, 1)) {
+			require.NotNil(t, held.pack.Graph)
+			require.Empty(t, held.issues)
+		}
+	})
 }

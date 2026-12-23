@@ -5,40 +5,43 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
-	"slices"
 	"strings"
 	"syscall"
-	"unicode"
-
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
 	// MaxDataPackArchiveEntries and MaxDataPackArchiveBytes bound a compound data archive.
 	MaxDataPackArchiveEntries = 4096
-	MaxDataPackArchiveBytes   = 64 * mib
+	MaxDataPackArchiveBytes   = 64 << 20
 )
 
-// DataPackMemberLimit returns the maximum bytes for a possible visual pack
-// member. A caller must separately require its declaration in the file graph.
-func DataPackMemberLimit(name string) int {
-	if !strings.HasPrefix(name, "visuals/") || !validDataPath(name) {
-		return 0
+// BundleFS is a plugin's folder as the pack decoder reads it: nothing outside root is reached, and opening does not
+// wait, so a file swapped for a pipe between the decoder's look and its open cannot block the read.
+func BundleFS(root *os.Root) fs.FS { return bundleFS{root: root} }
+
+type bundleFS struct{ root *os.Root }
+
+// A backslash separates directories on some systems, so no name in a bundle holds one.
+func bundleName(name string) bool { return fs.ValidPath(name) && !strings.Contains(name, `\`) }
+
+// Stat implements fs.StatFS, so a look at a file opens nothing.
+func (b bundleFS) Stat(name string) (fs.FileInfo, error) {
+	if !bundleName(name) {
+		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrInvalid}
 	}
-	switch path.Ext(name) {
-	case ".json":
-		return maxPackBytes
-	case ".svg", ".png":
-		return maxPackAssetBytes
-	default:
-		return 0
-	}
+	return b.root.Stat(name)
 }
 
-func validDataPath(name string) bool {
-	return len(name) <= maxPackFilePathBytes && fs.ValidPath(name) && name != "." &&
-		!strings.ContainsAny(name, `\:`) && strings.IndexFunc(name, unicode.IsControl) < 0
+// Open implements fs.FS.
+func (b bundleFS) Open(name string) (fs.File, error) {
+	if !bundleName(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	file, err := b.root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	return file, nil
 }
 
 // ReadDataPackMember reads a bounded regular file without following links.
@@ -109,89 +112,4 @@ func openDataPackParent(root *os.Root, name, part string) (*os.Root, error) {
 		return nil, fmt.Errorf("%s: %q changed while opening", name, part)
 	}
 	return dir, nil
-}
-
-// ValidateDataPacks checks declared visual packs and reads only the pack files
-// and their canonical relative SVG or PNG sidecars. The caller must bound and
-// confine each read; reading a file also proves it belongs to the archive.
-func ValidateDataPacks(meta config.PluginMeta, read func(string, int) ([]byte, error)) error {
-	return validateDataPacks(meta, read, nil)
-}
-
-// DataPackReport counts accepted packs and their graph hints in manifest order.
-// WarningCount includes warnings beyond the bounded sample in Warnings.
-type DataPackReport struct {
-	Packs        int      `json:"packs"`
-	Relations    int      `json:"relations"`
-	Types        int      `json:"types"`
-	Lenses       int      `json:"lenses"`
-	WarningCount int      `json:"warningCount"`
-	Warnings     []string `json:"warnings"`
-}
-
-// ValidateDataPacksWithReport runs the archive validator with diagnostics.
-// On failure the report covers only packs accepted before the failure.
-func ValidateDataPacksWithReport(meta config.PluginMeta, read func(string, int) ([]byte, error)) (DataPackReport, error) {
-	report := DataPackReport{
-		Packs: 0, Relations: 0, Types: 0, Lenses: 0,
-		WarningCount: 0, Warnings: []string{},
-	}
-	err := validateDataPacks(meta, read, &report)
-	return report, err
-}
-
-func (r *DataPackReport) record(pack *Pack) {
-	const maxWarnings = 64
-	if graph := pack.Graph; graph != nil {
-		r.Relations += len(graph.Relations)
-		r.Types += len(graph.Types)
-		r.Lenses += len(graph.Lenses)
-	}
-	r.WarningCount += len(pack.GraphWarnings)
-	for _, warning := range pack.GraphWarnings {
-		if len(r.Warnings) == maxWarnings {
-			break
-		}
-		r.Warnings = append(r.Warnings, fmt.Sprintf("visuals.packs[%d]: %s", r.Packs, warning))
-	}
-	r.Packs++
-}
-
-func validateDataPacks(meta config.PluginMeta, read func(string, int) ([]byte, error), report *DataPackReport) error {
-	declared := slices.Contains(meta.Capabilities, "visuals")
-	if !declared && meta.Visuals == nil {
-		return nil
-	}
-	if !declared || meta.Visuals == nil || len(meta.Visuals.Packs) == 0 || len(meta.Visuals.Packs) > MaxPluginPacks {
-		return fmt.Errorf("visuals capability requires a visuals.packs list of 1 to %d files and vice versa", MaxPluginPacks)
-	}
-	files := meta.Visuals.Packs
-	paths := make(map[string]bool, len(files))
-	ids := make(map[string]bool, len(files))
-	var budget GraphBudget
-	for _, file := range files {
-		if DataPackMemberLimit(file) != maxPackBytes {
-			return fmt.Errorf("invalid visual pack path %q", file)
-		}
-		canonical := strings.ToLower(file)
-		if paths[canonical] {
-			return fmt.Errorf("duplicate visual pack path %q", file)
-		}
-		paths[canonical] = true
-		pack, err := parsePack(meta.ID, file, read, true)
-		if err != nil {
-			return err
-		}
-		if err = budget.Add(pack.Graph); err != nil {
-			return fmt.Errorf("pack %s: %w", file, err)
-		}
-		if ids[pack.ID] {
-			return fmt.Errorf("%s: duplicate visual pack ID %q", file, pack.ID)
-		}
-		ids[pack.ID] = true
-		if report != nil {
-			report.record(&pack)
-		}
-	}
-	return nil
 }

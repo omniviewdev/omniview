@@ -72,11 +72,11 @@ func (s *visualPackSurface) encode(t *testing.T) []byte {
 func visualPackSnapshot(includeGraph bool) visualPackSurface {
 	s := visualPackSurface{
 		ID:        "sdk/visuals@1",
-		Native:    strings.TrimPrefix(PackSchema, "omniview."),
+		Native:    strings.TrimPrefix(visuals.PackSchema, "omniview."),
 		Kind:      []string{"wire-json"},
 		Direction: "produced",
 	}
-	s.collect(reflect.TypeFor[packDocument](), "json:", includeGraph)
+	s.collect(reflect.TypeFor[visuals.Document](), "json:", includeGraph)
 	slices.SortFunc(s.Items, func(a, b visualPackItem) int { return strings.Compare(a.Key, b.Key) })
 	return s
 }
@@ -100,11 +100,11 @@ func (s *visualPackSurface) collect(typ reflect.Type, prefix string, includeGrap
 			continue // Opaque author provenance is not consumed by the host.
 		case reflect.TypeFor[[]json.RawMessage]():
 			child = reflect.TypeFor[visuals.Rule]() // resourceRules calls decodeRule for each entry.
-		case reflect.TypeFor[graphSection]():
+		case reflect.TypeFor[visuals.GraphSection]():
 			if !includeGraph {
 				continue
 			}
-			child = reflect.TypeFor[GraphHints]() // graphSection.UnmarshalJSON decodes this directly.
+			child = reflect.TypeFor[visuals.GraphHints]() // graphSection.UnmarshalJSON decodes this directly.
 		case reflect.TypeFor[*visuals.PluginTarget]():
 			continue // Pack rules and graph hints only accept the resource form of Target.
 		}
