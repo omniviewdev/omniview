@@ -70,7 +70,7 @@ func listed(t *testing.T, service *checksdesktop.Service, state checks.State) []
 func windowService(t *testing.T, proof resource.SignalProof) *checksdesktop.Service {
 	t.Helper()
 	service, err := checksdesktop.New(checksdesktop.Config{
-		Engine: proof.Host().Engine(), Host: proof.Host(), Windows: anyWindow{}, Events: checksdesktop.NewEvents(func(string, string) {}),
+		Engine: proof.Host().Engine(), Host: proof.Host(), Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: checksdesktop.NewEvents(func(string, string) {}),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, service.ServiceShutdown()) })
