@@ -6,8 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
+	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
 const (
@@ -17,61 +16,12 @@ const (
 	maxLimit      = 100
 )
 
-func fold(s string) string {
-	s = strings.TrimSpace(s)
-	if isASCII(s) {
-		return strings.ToLower(s)
-	}
-	return norm.NFC.String(cases.Fold().String(norm.NFC.String(s)))
-}
-
-func isASCII(s string) bool {
-	for i := range len(s) {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
-}
-
 // Tokenization uses letter/number boundaries and case transitions, but does
 // not change the punctuation-preserving text used for literal matching.
 func tokenize(s string) []string {
 	var terms []string
-	visitTerms(s, func(term string) { terms = append(terms, term) })
+	textfold.VisitTerms(s, func(term string) { terms = append(terms, term) })
 	return terms
-}
-
-func visitTerms(s string, visit func(string)) {
-	s = norm.NFC.String(s)
-	start := -1
-	var previous rune
-	for at, r := range s {
-		if unicode.IsMark(r) && start >= 0 {
-			continue
-		}
-		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
-			if start >= 0 {
-				visit(fold(s[start:at]))
-				start = -1
-			}
-			continue
-		}
-		if start < 0 {
-			start = at
-		} else if unicode.IsUpper(r) {
-			next, _ := utf8.DecodeRuneInString(s[at+utf8.RuneLen(r):])
-			if unicode.IsLower(previous) || unicode.IsNumber(previous) ||
-				unicode.IsUpper(previous) && unicode.IsLower(next) {
-				visit(fold(s[start:at]))
-				start = at
-			}
-		}
-		previous = r
-	}
-	if start >= 0 {
-		visit(fold(s[start:]))
-	}
 }
 
 type needle struct {
@@ -82,7 +32,7 @@ type needle struct {
 
 func makeNeedle(text string) (needle, bool) {
 	var n needle
-	n.literal, n.terms = fold(text), tokenize(text)
+	n.literal, n.terms = textfold.Fold(text), tokenize(text)
 	if len(n.terms) > maxTerms {
 		n.terms = nil
 		return n, true
@@ -152,7 +102,7 @@ func compileQueryScoped(q Query, scoped bool) queryPlan {
 		var limited bool
 		p.alternate, limited = makeNeedle(parsed.text[len(parsed.leading):])
 		if p.alternate.literal != "" {
-			p.implied = fold(parsed.leading)
+			p.implied = textfold.Fold(parsed.leading)
 		}
 		p.limited = p.limited || limited
 	}
@@ -209,7 +159,7 @@ func parseText(text string) (parsedText, bool) {
 			return parsed, false
 		}
 		if atom.filter {
-			if !parsed.setFacet(atom.field, fold(atom.value)) {
+			if !parsed.setFacet(atom.field, textfold.Fold(atom.value)) {
 				return parsed, false
 			}
 			name.afterFilter = true
