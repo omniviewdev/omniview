@@ -35,6 +35,12 @@ import type {
 // A read is a snapshot. To follow what changes, bind it: `useBinding({ source: 'graph', read: 'history' | 'changes' | 'info', request })` is followed by the host and delivered when it changes, and a page reads again what it shows when its binding moves.
 
 /** How a read is ended: abort the signal and the read is cancelled, its promise rejects as a cancellation (`isCancelledError`) and the host stops the work. */
+/**
+ * What a page is told of the history of a connection: whether it can be read and why not, since when, how many steps around a resource a view shows to begin with, and what is recorded. The host tells a page no other field, through `ctx.graph` or a
+ * binding.
+ */
+export type GraphPageInfo = Pick<GraphHistoryInfo, 'available' | 'reason' | 'historyStart' | 'neighbourhoodDepth' | 'recording'>;
+
 export type GraphReadOptionsV1 = { readonly signal?: AbortSignal | undefined };
 
 /** What `show` is asked: the resource, and the instant to show it as of (now when left out). */
@@ -50,7 +56,7 @@ export type GraphShowResultV1 = { readonly ok: true } | { readonly ok: false; re
  */
 export type GraphHostV1 = {
   /** Whether the history can serve a connection, and what the host records of it. */
-  readonly info: (request: GraphHistoryInfoRequest, options?: GraphReadOptionsV1) => Promise<GraphHistoryInfo>;
+  readonly info: (request: GraphHistoryInfoRequest, options?: GraphReadOptionsV1) => Promise<GraphPageInfo>;
   /** The resources around one resource, and the relationships between them, as of an instant. */
   readonly neighbourhood: (request: GraphNeighbourhoodRequest, options?: GraphReadOptionsV1) => Promise<GraphNeighbourhood>;
   /** The resources one relationship away from each of up to 50 resources of one connection. */

@@ -34,7 +34,7 @@ func NewPluginGraphService(queries *GraphQueryService, shows func(plugin string)
 // Info says whether the history of one connection of the plugin can be read, and what the host records of it. See [GraphQueryService.Info]: the page is told no size.
 func (s *PluginGraphService) Info(ctx context.Context, caller PluginGraphCaller, request graphquery.InfoRequest) (GraphQueryInfo, error) {
 	var result GraphQueryInfo
-	read, err := narrowed(ctx, s, caller, infoRead{request: request})
+	read, err := narrowed(ctx, s, caller, infoRead{request: request, page: false})
 	if err != nil {
 		return result, err
 	}

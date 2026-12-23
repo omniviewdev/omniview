@@ -77,6 +77,9 @@ func narrowToPage(plugin string, read graphRead) (graphRead, error) {
 		}
 	}
 	switch r := read.(type) {
+	case infoRead:
+		r.page = true
+		return r, nil
 	case neighbourhoodRead:
 		r.request.Links = graphquery.LinksOff
 		return r, nil

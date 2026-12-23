@@ -107,7 +107,7 @@ func graphVerbOf(read string) (graphVerb, bool) {
 		}}, true
 	case "info":
 		return graphVerb{operation: graphquery.OperationInfo, decode: func(b viewdata.GraphBinding) (graphRead, error) {
-			return decodeGraphRead(b, func(r graphquery.InfoRequest) (graphRead, error) { return infoRead{request: r}, nil })
+			return decodeGraphRead(b, func(r graphquery.InfoRequest) (graphRead, error) { return infoRead{request: r, page: false}, nil })
 		}}, true
 	case "path":
 		return graphVerb{operation: graphquery.OperationPath, decode: func(b viewdata.GraphBinding) (graphRead, error) {
@@ -481,7 +481,11 @@ func (r coverageRead) read(ctx context.Context, q *GraphQueryService, principal 
 	return pagedAnswer(result, func(c *graphquery.CoverageResult) *graphquery.Page { return &c.Page }), nil
 }
 
-type infoRead struct{ request graphquery.InfoRequest }
+type infoRead struct {
+	request graphquery.InfoRequest
+	// page is set when a plugin's page asks: it is told the fields of [pageInfo] and no other.
+	page bool
+}
 
 func (r infoRead) targets() []graphquery.Target {
 	var target graphquery.Target
@@ -522,7 +526,23 @@ func (r infoRead) read(ctx context.Context, q *GraphQueryService, principal invo
 	answer.observed.Unavailable = !info.Available
 	// A connection that the request names and the hub did not read is not read for the answer either: it says so in the coverage of the state.
 	answer.observed.Coverage.Skipped = info.Skipped
+	if r.page {
+		answer.value = pageInfo(result)
+	}
 	return answer, nil
+}
+
+// pageInfo is what a plugin's page is told of the history of a connection: whether it can be read and why not, since when, how far a view walks to begin with, and what is recorded. A field more is a
+// decision, made here.
+func pageInfo(info GraphQueryInfo) GraphQueryInfo {
+	return GraphQueryInfo{
+		Info: graphquery.Info{
+			Available: info.Available, Reason: info.Reason, HistoryStart: info.HistoryStart, NeighbourhoodDepth: info.NeighbourhoodDepth,
+			Settings: []graphquery.Setting{}, Skipped: []graphquery.Skipped{},
+		},
+		Recording: info.Recording,
+		Heard:     0,
+	}
 }
 
 type pathRead struct{ request graphquery.PathRequest }

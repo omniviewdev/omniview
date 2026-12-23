@@ -233,6 +233,47 @@ func TestPluginGraphRefusesBeforeAnythingIsRead(t *testing.T) {
 	})
 }
 
+// A page reads the connections of its own plugin, and of no other: a request that names a second plugin's connection beside its own is refused by the host.
+func TestPluginGraphRefusesAnotherPluginsConnectionBesideItsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, own, reads := pluginGraphRig(t)
+		caller := PluginGraphCaller{Plugin: "p1"}
+		other := reads.busy
+		other.PluginID = "p2"
+
+		_, err := reads.service.Path(own.ctx, caller, graphquery.PathRequest{From: reads.busy, To: other, Direction: graphquery.PathAny})
+		assert.Equal(t, "INVALID_REQUEST", classOf(err), "path: %v", err)
+		_, err = reads.service.Explain(own.ctx, caller, graphquery.ExplainRequest{From: other, To: reads.busy})
+		assert.Equal(t, "INVALID_REQUEST", classOf(err), "explain: %v", err)
+		_, err = reads.service.Changes(own.ctx, caller, graphquery.ChangesRequest{Target: reads.busy, Connections: []graphquery.WatchConnection{{PluginID: "p2", Connection: "busy"}}})
+		assert.Equal(t, "INVALID_REQUEST", classOf(err), "changes: %v", err)
+	})
+}
+
+// A page is told of its connection's history what its history views use, field by field. A field more is a decision.
+func TestPluginGraphInfoTellsAPageTheFieldsItUses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, own, reads := pluginGraphRig(t)
+		request := graphquery.InfoRequest{PluginID: "p1", Route: reads.busy.Route}
+		window, err := reads.queries.Info(own.ctx, request)
+		require.NoError(t, err)
+		require.NotEmpty(t, window.Promptness, "the window is told more than a page")
+		require.NotNil(t, window.Recording)
+
+		page, err := reads.service.Info(own.ctx, PluginGraphCaller{Plugin: "p1"}, request)
+		require.NoError(t, err)
+
+		assert.Equal(t, GraphQueryInfo{
+			Info: graphquery.Info{
+				Available: window.Available, Reason: window.Reason, HistoryStart: window.HistoryStart, NeighbourhoodDepth: window.NeighbourhoodDepth,
+				Settings: []graphquery.Setting{}, Skipped: []graphquery.Skipped{},
+			},
+			Recording: window.Recording,
+			Heard:     0,
+		}, page)
+	})
+}
+
 // The feeds and the runs of a page are of one resource, as its history always was.
 func TestPluginGraphReadsChangesAndRunsOfOneResource(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
