@@ -19,13 +19,15 @@ type Atom struct {
 // Next reads the first atom of text, past any white space, and answers what stands after it. known says which labels are
 // keys: any other "a:b" stays one word. A key ends at the first ":". A value that starts with a quote ends at the closing
 // one, which white space or the end must follow, and `\"` and `\\` in it stand for the second character. With negation,
-// a "-" before anything else negates the atom. ok is false where text holds no atom, or its quote is not closed so.
+// a "-" before anything else negates the atom. The last result is false where text holds no atom, or its
+// quote is not closed so.
 //
 // The value of an atom with no escape in it is a part of text. Next does not bound text: the caller does.
-func Next(text string, known func(label string) bool, negation bool) (atom Atom, rest string, ok bool) {
+func Next(text string, known func(label string) bool, negation bool) (Atom, string, bool) {
+	atom := Atom{Key: "", Value: "", Quoted: false, Negated: false}
 	text = strings.TrimLeftFunc(text, unicode.IsSpace)
 	if text == "" {
-		return Atom{}, "", false
+		return atom, "", false
 	}
 	word, rest := cutWord(text)
 	if negation && len(word) > 1 && word[0] == '-' {
@@ -39,9 +41,11 @@ func Next(text string, known func(label string) bool, negation bool) (atom Atom,
 		return atom, rest, true
 	}
 	atom.Quoted = true
-	if atom.Value, rest, ok = quoted(text); !ok {
-		return Atom{}, "", false
+	value, rest, ok := quoted(text)
+	if !ok {
+		return Atom{Key: "", Value: "", Quoted: false, Negated: false}, "", false
 	}
+	atom.Value = value
 	return atom, rest, true
 }
 
