@@ -362,10 +362,7 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 		}
 	}
 	options = append(options, r.recipeClaims(owner, subject, signal)...)
-	able := func(option candidate) bool { return takes(option.desc) }
-	if slices.ContainsFunc(options, able) {
-		options = slices.DeleteFunc(options, func(option candidate) bool { return !able(option) })
-	}
+	options = taking(options, takes)
 	// A claim that cannot be read under the grant is chosen only when no other can be.
 	if slices.ContainsFunc(options, candidate.readable) {
 		options = slices.DeleteFunc(options, func(option candidate) bool { return !option.readable() })
