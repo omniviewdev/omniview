@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -257,5 +258,101 @@ func TestAStandbyWatchIsKeptNarrowAndEnds(t *testing.T) {
 			defer up.mu.Unlock()
 			assert.Empty(t, up.watch.token, "and no watch is held for it")
 		})
+	})
+}
+
+// lostTaps is the routing of the hub's nudges, held once after the hub has given a watch and before its notices are routed: what the hub says of the watch until then reaches nobody.
+type lostTaps struct {
+	graphNudgeTaps
+	step  *heldStep
+	token *string
+}
+
+func (l lostTaps) tap(owner, token string, tell func(graphquery.Nudge)) func() {
+	l.step.once.Do(func() {
+		*l.token = token
+		close(l.step.reached)
+		<-l.step.release
+	})
+	return l.graphNudgeTaps.tap(owner, token, tell)
+}
+
+// A watch that the hub let go of before its notices were routed is dead though nothing says so: held, the feed would stay ready and live and never be told another change.
+func TestAWatchTheHubLetGoUnheardIsNotHeld(t *testing.T) {
+	for _, read := range []string{"changes", "history"} {
+		t.Run(read, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				host := newHostWindowRealm()
+				rig := newGraphArmRigOver(t, &host)
+				own := rig.hostReader(host)
+				step, token := newHeldStep(), ""
+				rig.arm.taps = lostTaps{graphNudgeTaps: rig.arm.taps, step: step, token: &token}
+				incarnation := *rig.podTarget("busy").Reference.Incarnation
+				decoded, err := viewdata.Decode([]byte(asPage(graphBindingText(read, map[string]any{"target": rig.podTarget("busy")}), "p1")))
+				require.NoError(t, err)
+				opened, err := rig.arm.Open(own.ctx, decoded, viewdata.Reader{})
+				require.NoError(t, err)
+				<-step.reached
+
+				up := rig.upstreamOf(own)
+				dead := noWatch()
+				dead.token = token
+				up.release(dead)
+				close(step.release)
+				require.NoError(t, rig.arm.Sync(own.ctx, opened.ViewID))
+				rig.settle()
+				require.Equal(t, viewdata.PhaseReady, lastSaid(own, opened).Phase)
+				require.Equal(t, viewdata.FreshnessLive, lastSaid(own, opened).Freshness)
+				told := len(own.window.told(opened.ViewID))
+
+				rig.replacePod("busy", rig.busy, "pod-busy", incarnation)
+				rig.settle()
+				rig.settle()
+
+				assert.Greater(t, len(own.window.told(opened.ViewID)), told, "a change of the resource is told")
+				assert.NotEqual(t, token, up.token(), "by a watch the hub holds")
+			})
+		})
+	}
+}
+
+// swollenRead is a read whose answer no window is told, and whose smaller page is held once after the hub answered it.
+type swollenRead struct {
+	graphRead
+	step *heldStep
+}
+
+func (r swollenRead) read(ctx context.Context, q *GraphQueryService, principal invocation.Principal, detail graphquery.Detail) (graphAnswer, error) {
+	answer, err := r.graphRead.read(ctx, q, principal, detail)
+	answer.value = strings.Repeat("x", maxGraphAnswerBytes)
+	return answer, err
+}
+
+func (r swollenRead) smaller() (graphRead, bool) { return heldRead(r), true }
+
+// A reader that asks again is given the page its binding asks for. A read that was cut to a smaller page and is still out when the reader asks does not take that back.
+func TestAReadCutToASmallerPageDoesNotUndoARefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
+		own := rig.hostReader(host)
+		rig.open(own, asPage(graphBindingText("history", map[string]any{"target": rig.podTarget("busy")}), "p1"))
+		rig.settle()
+		up := rig.upstreamOf(own)
+		step := newHeldStep()
+		up.mu.Lock()
+		up.current = swollenRead{graphRead: up.current, step: step}
+		up.needFirst, up.owed = true, true
+		up.startLocked()
+		up.mu.Unlock()
+		<-step.reached
+
+		up.refresh()
+		close(step.release)
+		rig.settle()
+
+		up.mu.Lock()
+		defer up.mu.Unlock()
+		assert.IsType(t, up.read, up.current, "the next read is of the binding's own page")
 	})
 }

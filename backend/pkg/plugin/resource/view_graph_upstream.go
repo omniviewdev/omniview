@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -363,10 +364,14 @@ func (u *graphUpstream) nudged(n graphquery.Nudge) {
 	}
 }
 
-// lostLocked is what the end of a watch of the read asks of the upstream: a feed is read again from its first page, and no other watch is taken unless it ended because its resource was replaced.
+// endUnheard is the end of a watch whose notice nobody heard: why the hub let go of it is not known, so another is asked for.
+const endUnheard graphquery.EndCause = "unheard"
+
+// lostLocked is what the end of a watch of the read asks of the upstream: a feed is read again from its first page, and no other watch is taken unless it ended because its resource was replaced
+// or nobody heard why.
 func (u *graphUpstream) lostLocked(cause graphquery.EndCause) {
 	u.needFirst = u.needFirst || u.feed
-	u.unwatched = u.unwatched || cause != graphquery.EndReplaced
+	u.unwatched = u.unwatched || cause != graphquery.EndReplaced && cause != endUnheard
 }
 
 // countsState says that the read is an info that names no connection, which holds neither what a connection records nor its record: what the hub tells of them is counted (heard).
@@ -707,6 +712,7 @@ func (u *graphUpstream) takeWatch(request graphquery.WatchRequest, extra []graph
 		request.Changes.Recorded = true
 	}
 	var watched graphquery.Watch
+	var holder invocation.Principal
 	var empty graphquery.Target
 	err := q.serveWith(u.ctx, q.realm, graphquery.OperationWatch, empty, nil, q.readTimeout, false, requireWindow, func(ctx context.Context, call *graphHistoryCall) error {
 		asked := GraphWatchRequest{Changes: request.Changes, State: request.State, Load: "", Replaces: "", Cursor: ""}
@@ -727,7 +733,8 @@ func (u *graphUpstream) takeWatch(request graphquery.WatchRequest, extra []graph
 		var err error
 		request.Load = u.document
 		request.Findings = u.followsFindings(ctx)
-		watched, err = q.hub.Watch(ctx, principalOf(ctx), request, graphquery.DetailTrimmed)
+		holder = principalOf(ctx)
+		watched, err = q.hub.Watch(ctx, holder, request, graphquery.DetailTrimmed)
 		if err == nil && request.State != nil {
 			feed.state.touch()
 		}
@@ -745,7 +752,20 @@ func (u *graphUpstream) takeWatch(request graphquery.WatchRequest, extra []graph
 		}
 		u.nudged(n)
 	})
+	u.checkHeard(holder, watched.Token, end)
 	return graphWatch{token: watched.Token, cursor: watched.Cursor, extra: slices.Clone(extra), untap: untap, standby: false, end: end}, nil
+}
+
+// checkHeard marks a watch that the hub let go of before its notices were routed: what it said of it until then reached nobody, so the watch is dead though nothing will say so.
+func (u *graphUpstream) checkHeard(holder invocation.Principal, token string, end *graphquery.EndCause) {
+	if u.arm.queries.hub.Watching(holder, token) {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if *end == "" {
+		*end = endUnheard
+	}
 }
 
 // release lets the hub go of a watch, and stops the routing of its nudges. It is told on a context of the window that has not ended, since the upstream's own may have.
@@ -855,7 +875,11 @@ func (u *graphUpstream) followLinks(linked []graphquery.WatchConnection) {
 		return
 	}
 	if *watch.end != "" {
-		u.shed = text
+		if *watch.end == endUnheard {
+			u.owed = true
+		} else {
+			u.shed = text
+		}
 		u.mu.Unlock()
 		watch.untap()
 		return
@@ -896,7 +920,8 @@ func (u *graphUpstream) readHub() (graphEncoded, error) {
 		}
 		if len(encoded.raw) <= maxGraphAnswerBytes {
 			u.mu.Lock()
-			if !u.closed {
+			// A reader that asked while the read was out has been given the binding's own page again, which this one does not take back.
+			if !u.closed && !u.asked {
 				u.current = read
 			}
 			u.mu.Unlock()

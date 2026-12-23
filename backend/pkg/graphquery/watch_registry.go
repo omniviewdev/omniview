@@ -1779,6 +1779,12 @@ func (r *registry) find(principal invocation.Principal, token string) (*watch, e
 	return w, nil
 }
 
+// Watching says that the principal holds the watch of the token: one that was let go of, it does not.
+func (h *Hub) Watching(principal invocation.Principal, token string) bool {
+	_, err := h.watches.find(principal, token)
+	return err == nil
+}
+
 func unknownWatch() error { return resourcev2.NewError("NOT_FOUND", "No such graph watch.") }
 
 func watchLimit() error {
