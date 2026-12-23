@@ -16,6 +16,7 @@ export function ActionDialogs({ runner, pluginName }: { readonly runner: ActionR
       <ActionParameters
         key={dialog.id}
         item={dialog.item}
+        subject={dialog.subject}
         pluginName={pluginName?.(dialog.item.ref.target.pluginID)}
         validateInput={dialog.validateInput}
         preview={dialog.preview?.ask}

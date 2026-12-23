@@ -104,7 +104,7 @@ func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, 
 	var judged Judged
 	judged.Version, judged.Params = run.fc.Version, paramsOf(run)
 	for _, binding := range run.c.Data().Bind {
-		judged.Signals = judged.Signals || binding.Metric != nil
+		judged.Signals = judged.Signals || binding.Metric != nil || binding.Events != nil
 	}
 	if rounds, ok := e.ports.Bindings.(Rounds); ok && judged.Signals {
 		// Read before the judgement, which then reads data that is no older.

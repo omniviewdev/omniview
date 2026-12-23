@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,6 +65,9 @@ type Config struct {
 	Clock  checks.Clock
 	Host   Host
 	Saved  Saved
+	// Worded is told that the reasons of the sources of a connection of the engine changed, with no lock held. It may be
+	// nil, and does not block.
+	Worded func()
 }
 
 // groupKey names what one read serves: the checks of a type that read one signal over one window share its values.
@@ -130,6 +134,8 @@ type connection struct {
 	unreached map[access.Key]time.Time
 	// slow says that a catalog of the connection was not answered in time, which puts it last in a round.
 	slow bool
+	// words are the reasons of the sources that the host was last told of.
+	words string
 }
 
 // Binder is a checks.Bindings for metric and events bindings.
@@ -150,6 +156,9 @@ type Binder struct {
 	changed map[string]bool
 	// stopped are the connections of the engine that were stopped since the loop last took them as changed.
 	stopped map[string]bool
+	// quiet says of each saved source whose catalog was seen whether it had no live events signal: one that had none
+	// reports none while it is away, and one that was never seen may.
+	quiet map[savedSource]bool
 	// hurry brings the next round forward for readings that were let go of.
 	hurry           bool
 	running, closed bool
@@ -157,7 +166,10 @@ type Binder struct {
 	lastRound, lastRead time.Time
 }
 
-var _ checks.Bindings = (*Binder)(nil)
+var (
+	_ checks.Bindings = (*Binder)(nil)
+	_ checks.Rounds   = (*Binder)(nil)
+)
 
 // New returns a binder over the ports of config, which reads as the host until ctx ends or it is closed. It reads
 // nothing before Start gives it the engine.
@@ -171,6 +183,7 @@ func New(ctx context.Context, config Config) *Binder {
 	b.connections = make(map[string]*connection)
 	b.changed = make(map[string]bool)
 	b.stopped = make(map[string]bool)
+	b.quiet = make(map[savedSource]bool)
 	return b
 }
 
@@ -253,31 +266,33 @@ func (b *Binder) Binding(_ context.Context, subject *checks.Subject, request eva
 	return held.answer(metric.Aggregate, request.Now), nil
 }
 
-// Retired drops what was read from the connections of a plugin, or from a source that it served, and has the checks
-// judge without it until it is read again. It is for a plugin whose sessions the hub lets go of.
-func (b *Binder) Retired(pluginID string) {
-	engine, judge := b.retire(pluginID)
+// Retired drops what was read from a connection, or from a source that it served, and has the checks judge without it
+// until it is read again. It takes the words of the hub: no connection is every one of the plugin, and no plugin is every
+// plugin.
+func (b *Binder) Retired(pluginID, connection string) {
+	engine, judge := b.retire(func(key access.Key) bool {
+		return (pluginID == "" || key.Plugin == pluginID) && (connection == "" || key.Connection == connection)
+	})
 	for id, checkIDs := range judge {
 		engine.Rejudge(id, checkIDs)
 	}
 }
 
-func (b *Binder) retire(pluginID string) (Engine, map[string][]string) {
+func (b *Binder) retire(retired func(access.Key) bool) (Engine, map[string][]string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	judge := make(map[string][]string)
 	for id, c := range b.connections {
-		own := c.route.Key.Plugin == pluginID
+		own := retired(c.route.Key)
 		var checkIDs []string
 		for _, g := range c.groups {
-			if !own && g.source.Plugin != pluginID {
+			if !own && !retired(g.source) {
 				continue
 			}
 			g.forget()
 			checkIDs = appendChecks(checkIDs, g.uses)
 		}
-		if w := c.events; w != nil && (own || w.servedBy(pluginID)) {
-			w.forget()
+		if w := c.events; w != nil && w.retire(own, retired) {
 			checkIDs = appendChecks(checkIDs, w.uses)
 		}
 		if len(checkIDs) == 0 {
@@ -294,6 +309,20 @@ func (b *Binder) retire(pluginID string) (Engine, map[string][]string) {
 		b.wakeLocked()
 	}
 	return b.engine, judge
+}
+
+// retire ends the sessions that a retirement names, all of them where it names the connection itself, and reports
+// whether there is one. Each is held as an ended one, so that the list is not whole until it is open again. The binder's
+// lock is held.
+func (w *watch) retire(own bool, retired func(access.Key) bool) bool {
+	ended := false
+	for _, s := range w.sessions {
+		if own || retired(s.source) {
+			s.endLocked("")
+			ended = true
+		}
+	}
+	return ended
 }
 
 func appendChecks(ids []string, uses []use) []string {
@@ -314,6 +343,10 @@ func (b *Binder) Sources(connection string) []Source {
 	if c == nil {
 		return nil
 	}
+	return b.sourcesLocked(c)
+}
+
+func (b *Binder) sourcesLocked(c *connection) []Source {
 	var out []Source
 	// A saved source says nothing of the signals that it serves: it is of the kind that the connection's checks read.
 	kind := check.KindMetric
@@ -351,6 +384,33 @@ func compareSources(a, b Source) int {
 		cmp.Compare(a.Check, b.Check), cmp.Compare(a.Binding, b.Binding), cmp.Compare(a.Reason, b.Reason),
 		cmp.Compare(a.Source.Plugin, b.Source.Plugin), cmp.Compare(a.Source.Connection, b.Source.Connection),
 	)
+}
+
+// reword tells the host when the reasons of the sources of some connection are not the ones it was told of.
+func (b *Binder) reword() {
+	if b.config.Worded != nil && b.reworded() {
+		b.config.Worded()
+	}
+}
+
+func (b *Binder) reworded() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	changed := false
+	for _, c := range b.connections {
+		var words strings.Builder
+		for _, s := range b.sourcesLocked(c) {
+			// A count that moves is no other reason.
+			for _, word := range [...]string{s.Check, s.Binding, string(s.Reason), s.Source.Plugin, s.Source.Connection} {
+				words.WriteString(word)
+				words.WriteByte(0)
+			}
+		}
+		if said := words.String(); said != c.words {
+			c.words, changed = said, true
+		}
+	}
+	return changed
 }
 
 // Stopped drops what is held of a connection of the engine, and ends the calls made for it, before it returns: nothing

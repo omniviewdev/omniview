@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -319,7 +320,7 @@ func TestAnAnswerHoldsNoEngineID(t *testing.T) {
 		r := newRig(t, nil)
 		r.connect(t, "one", 2)
 		r.host.coverage = resource.CheckConnectionCoverage{
-			Off: false, Unread: "", Skipped: nil,
+			Off: false, Unread: "", Skipped: nil, Sources: nil,
 			Types:  []resource.CheckTypeCoverage{{Type: "gadget", Reason: resource.CheckCoverageDenied}},
 			Engine: r.engine.Coverage(connectionID("one")),
 		}
@@ -423,5 +424,37 @@ func TestChangesAreToldAtMostOnceInAHundredMillisecondsAndTheLastAlways(t *testi
 		r.events.Changed()
 		time.Sleep(time.Second)
 		require.Len(t, sent(), 2, "nothing is told after a shutdown")
+	})
+}
+
+// What keeps a source of signals from the checks is told in closed words and ids, and a count of objects to the
+// application's own window alone.
+func TestCoverageSaysWhatKeepsTheSourcesOfSignals(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.connect(t, "one", 1)
+		since := time.Date(2001, time.February, 3, 4, 5, 6, 0, time.UTC)
+		r.host.coverage.Sources = []resource.CheckSourceCoverage{
+			{Kind: check.KindMetric, Reason: resource.CheckCoverageNotConnected, Since: since, Plugin: "other", Connection: "metrics"},
+			{Check: "demo/high", Binding: "cpu", Kind: check.KindMetric, Reason: resource.CheckCoverageDenied, Subjects: 7, Since: since},
+		}
+		const of = `{"plugin":"demo","connection":"one"}`
+		page := context.WithValue(t.Context(), application.WindowKey, application.Window(browserPage{}))
+
+		local, err := r.service.Coverage(t.Context(), of)
+		require.NoError(t, err)
+		covered, err := r.service.Coverage(page, of)
+		require.NoError(t, err)
+
+		assert.JSONEq(t, `[
+			{"kind":"metric","reason":"not-connected","since":"2001-02-03T04:05:06Z","plugin":"other","connection":"metrics"},
+			{"check":"demo/high","binding":"cpu","kind":"metric","reason":"denied","subjects":7,"since":"2001-02-03T04:05:06Z"}
+		]`, request(t, local.Sources))
+		assert.NotContains(t, request(t, covered.Sources), `"subjects"`)
+		// A page may not list the saved sources of a connection, so it is not told which one a source is.
+		assert.NotContains(t, request(t, covered.Sources), "metrics\"")
+		assert.NotContains(t, request(t, covered.Sources), `"plugin"`)
+		assert.Contains(t, request(t, covered.Sources), `"not-connected"`)
+		require.Len(t, covered.Sources, 2)
 	})
 }

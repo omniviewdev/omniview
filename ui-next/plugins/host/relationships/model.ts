@@ -96,6 +96,11 @@ export type Row = {
   readonly states: readonly RowState[];
   /** It is not there: its name is struck. */
   readonly removed: boolean;
+  /**
+   * The row offers the resource's own actions: what ties it to the resource names one object. That is a sure key link, or a declared relationship whose reference names one incarnation, and no key link of it is in conflict.
+   * Never for a resource that is gone, or one that only evidence ties to it.
+   */
+  readonly acts: boolean;
 };
 
 /** The resources related to this one by one relationship, read one way. */
@@ -504,6 +509,8 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
           probable: !held.declared && links.length > 0 && links.every((one) => one.strength === 'weak'),
           states: statesOf(node, missing.holds(address), unchecked),
           removed,
+          acts: !removed && node.state !== 'historical' && links.every((one) => !one.conflict)
+            && (links.some((one) => one.strength === 'strong') || (held.declared && incarnation !== undefined)),
         };
       });
       return { id, type, reading, label: relationshipName(type, reading), count: rows.length, rows };

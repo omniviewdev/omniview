@@ -89,7 +89,7 @@ func TestARetiredSourceResetsTheReadsThatItCancels(t *testing.T) {
 		w.hub.set(func() { w.hub.delay = 5 * time.Second })
 		c := w.connect("one", []checks.Read{avg(), slow(widgets)}, "a")
 		pass(time.Second)
-		w.binder.Retired("source-plugin")
+		w.binder.Retired("source-plugin", "")
 		pass(90 * time.Second)
 		w.wantValue(c, "a", avg(), 0.5)
 	})

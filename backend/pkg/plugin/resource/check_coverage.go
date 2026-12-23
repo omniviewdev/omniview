@@ -31,6 +31,10 @@ const (
 	CheckCoverageNoBody CheckCoverageReason = "no-body"
 	// CheckCoverageWithheld says the type withholds label values, which its bodies would tell: they are not read.
 	CheckCoverageWithheld CheckCoverageReason = "withheld-labels"
+	// CheckCoverageNoProvider says the plugin of the connection serves no signals.
+	CheckCoverageNoProvider CheckCoverageReason = "no-provider"
+	// CheckCoverageNotConnected says a source that a person saved for the connection is not connected.
+	CheckCoverageNotConnected CheckCoverageReason = "not-connected"
 )
 
 // CheckTypeCoverage is a type that checks read and that is not fully read.
@@ -62,6 +66,8 @@ type CheckConnectionCoverage struct {
 	Types []CheckTypeCoverage
 	// Skipped are ordered by type, and the checks of each by id.
 	Skipped []CheckTypeSkip
+	// Sources are the sources of signals that keep something from the checks, ordered by check, binding and reason.
+	Sources []CheckSourceCoverage
 	// Engine is what the engine counted: nothing for a connection it does not watch.
 	Engine checks.Coverage
 }
@@ -179,6 +185,7 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	// What the engine counted stands only beside the table it was counted under.
 	if held.applied && held.observed != nil {
 		coverage.Engine = h.engine.Coverage(held.observed.ID)
+		coverage.Sources = h.sourcesOf(held.observed.ID)
 	}
 	if coverage.Unread != "" {
 		// An empty list would read as all covered.

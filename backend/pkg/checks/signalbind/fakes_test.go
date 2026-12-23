@@ -461,6 +461,8 @@ type world struct {
 	inputs *memports.Inputs
 	engine *stubEngine
 	saved  []hubsignals.Binding
+	// worded counts how often the binder said that the reasons of a connection changed.
+	worded atomic.Int32
 	binder *signalbind.Binder
 	// listing is called at each listing of subjects, and fails it.
 	listing atomic.Pointer[listing]
@@ -500,6 +502,7 @@ func worldUnstarted(t *testing.T, hub signalbind.Hub) *world {
 	}
 	w.binder = signalbind.New(t.Context(), signalbind.Config{
 		Hub: hub, Inputs: listed{Inputs: w.inputs, listing: &w.listing}, Clock: checks.SystemClock(), Host: w.host, Saved: savedBindings{w: w},
+		Worded: func() { w.worded.Add(1) },
 	})
 	t.Cleanup(func() {
 		w.binder.Close()

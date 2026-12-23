@@ -130,7 +130,7 @@ func TestTheClaimThatAnswersTheWindowSaysTheUnitAndTheSource(t *testing.T) {
 		if got := w.ask(c, "a", avg()); got.Metric.Unit != "ratio" {
 			t.Errorf("unit %q of the claim that answered", got.Metric.Unit)
 		}
-		w.binder.Retired(other)
+		w.binder.Retired(other, "")
 		w.wantReason(c, "a", avg(), check.ReasonUnavailable)
 	})
 }

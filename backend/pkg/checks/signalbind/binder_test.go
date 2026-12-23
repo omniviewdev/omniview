@@ -492,7 +492,7 @@ func TestARetiredPluginsReadingsAreDroppedAndReadAgain(t *testing.T) {
 				w.wantValue(c, "a", avg(), 0.5)
 				w.engine.taken(c.ID)
 				w.hub.set(func() { w.hub.sample = func(string, string) sample { return sample{value: 0.7} } })
-				w.binder.Retired(retired)
+				w.binder.Retired(retired, "")
 				w.wantReason(c, "a", avg(), check.ReasonUnavailable)
 				if got := w.engine.taken(c.ID); !slices.Equal(got, []string{busy}) {
 					t.Errorf("judged again %v", got)
@@ -509,7 +509,7 @@ func TestAnotherPluginRetiredKeepsTheReadings(t *testing.T) {
 	inWorld(t, func(_ *testing.T, w *world) {
 		c := w.connect("one", []checks.Read{avg()}, "a")
 		pass(time.Second)
-		w.binder.Retired("source-plugin")
+		w.binder.Retired("source-plugin", "")
 		w.wantValue(c, "a", avg(), 0.5)
 	})
 }
@@ -626,7 +626,7 @@ func TestChangesAndQuestionsAtOnce(t *testing.T) {
 		var wg sync.WaitGroup
 		for _, work := range []func(int){
 			func(int) { w.binder.Changed(c.ID) },
-			func(int) { w.binder.Retired(plugin) },
+			func(int) { w.binder.Retired(plugin, "") },
 			func(int) { w.ask(c, "w-00001", avg()) },
 			func(int) { _ = w.binder.Sources(c.ID) },
 			func(i int) {

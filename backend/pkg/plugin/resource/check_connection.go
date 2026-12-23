@@ -248,6 +248,7 @@ func (c *checkConnection) failedLocked(reason CheckCoverageReason, denied bool) 
 
 // offLocked narrows a connection that checks no longer read, and lets go of its catalog. host.mu is held.
 func (c *checkConnection) offLocked() {
+	c.host.dropSignalsLocked(c)
 	c.narrowLocked()
 	c.state, c.stale = checkCatalog{catalog: nil, unread: "", denied: false, retry: false, applied: false}, true
 }
@@ -409,6 +410,9 @@ func (c *checkConnection) withdraw() {
 	if observed == nil {
 		return
 	}
+	if h.binder != nil {
+		h.binder.Stopped(observed.ID)
+	}
 	h.feed.drop(*observed)
 	h.engine.Forget(observed.ID)
 	h.feed.undescribe(*observed)
@@ -459,6 +463,11 @@ func (c *checkConnection) tell(connection checks.Connection, catalog *resourcev2
 	if !first {
 		for _, typ := range changed {
 			h.feed.redescribed(connection, typ)
+		}
+		// The catalog was read again: of a connection that was off and is on again, or that was connected again. The
+		// signals are read again too, and a source that refused is asked again.
+		if h.binder != nil {
+			h.binder.Changed(connection.ID)
 		}
 		return true
 	}

@@ -141,6 +141,10 @@ func (s *Service) Coverage(ctx context.Context, request string) (*CoverageAnswer
 	}
 	answer := coverageAnswer(s.config.Host.Coverage(in.Plugin, in.Connection))
 	if browserPage(ctx) {
+		// Nor which saved source it is, which a page may not list.
+		for i := range answer.Sources {
+			answer.Sources[i].Subjects, answer.Sources[i].Plugin, answer.Sources[i].Connection = 0, "", ""
+		}
 		for i := range answer.Rows {
 			answer.Rows[i].Evaluated, answer.Rows[i].Fired = 0, 0
 		}
@@ -268,6 +272,14 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 		Skipped:     make([]SkippedType, len(coverage.Skipped)),
 		Rows:        make([]CoverageRow, len(engine.Rows)),
 		Quarantines: make([]Quarantine, len(engine.Quarantines)),
+		Sources:     make([]SourceCoverage, len(coverage.Sources)),
+	}
+	for i := range coverage.Sources {
+		source := &coverage.Sources[i]
+		answer.Sources[i] = SourceCoverage{
+			Check: source.Check, Binding: source.Binding, Kind: string(source.Kind), Reason: string(source.Reason),
+			Subjects: source.Subjects, Since: source.Since, Plugin: source.Plugin, Connection: source.Connection,
+		}
 	}
 	for i, typ := range coverage.Types {
 		answer.Types[i] = TypeCoverage{Type: typ.Type, Reason: string(typ.Reason)}

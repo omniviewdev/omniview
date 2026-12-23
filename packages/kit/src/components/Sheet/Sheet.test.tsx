@@ -388,6 +388,16 @@ describe('Sheet: unmounting is closing', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('hands the focus it owes to a sheet that takes its place in the same commit', async () => {
+    const button = opener();
+    const view = render(<Sheet key="form" title="Form" onClose={() => undefined}><input aria-label="Name" /></Sheet>);
+    view.rerender(<Sheet key="failed" title="Failed" onClose={() => undefined}><input aria-label="Detail" /></Sheet>);
+    await settle();
+    view.unmount();
+    await settle();
+    expect(document.activeElement).toBe(button);
+  });
+
   it('remembers nothing when nothing had the focus, and gives nothing back', async () => {
     const other = document.createElement('button');
     document.body.append(other);
