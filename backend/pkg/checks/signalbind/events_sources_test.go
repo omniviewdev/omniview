@@ -177,3 +177,81 @@ func TestASourceThatLeavesWhileTheCatalogIsAskedKeepsTheEventsUnknown(t *testing
 		w.wantUnknown(c, "a")
 	})
 }
+
+// What was not seen of a saved source says nothing of what it reports: once it is away, the list is not known.
+func TestASavedSourceThatWasNotSeenToReportNoEventsIsWaitedFor(t *testing.T) {
+	for name, meanwhile := range map[string]func(w *world, watcher access.Key){
+		"its description failed": func(w *world, watcher access.Key) {
+			w.hub.set(func() {
+				w.hub.failures = []hubsignals.CatalogFailure{{Provider: watcher, Class: hubsignals.ClassUnavailable}}
+			})
+		},
+		"its plugin served nothing": func(w *world, watcher access.Key) {
+			w.host.set(func() { w.host.silent[watcher.Plugin] = true })
+		},
+		"it claimed events only as an alternative": func(w *world, watcher access.Key) {
+			w.hub.set(func() { w.hub.alternatives = map[string]access.Key{happened: watcher} })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inWorld(t, func(_ *testing.T, w *world) {
+				watcher := saving(w, eventsSignal(happened))
+				meanwhile(w, watcher)
+				c := w.reading()
+				w.host.set(func() { w.host.off[watcher] = true })
+				w.hub.set(func() { w.hub.failures, w.hub.alternatives = nil, nil })
+				pass(2 * time.Minute)
+				w.session("one", happened).ready()
+				w.wantUnknown(c, "a")
+			})
+		})
+	}
+}
+
+// The catalog was asked while the source was away, so it says nothing of the source, though it is back once it answers.
+func TestASourceThatWasAwayWhenTheRoundWasPlannedIsNotSeen(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		watcher := saving(w, eventsSignal(happened))
+		w.host.set(func() { w.host.off[watcher] = true })
+		held := make(chan struct{})
+		w.hub.set(func() { w.hub.held = held })
+		c := w.reading()
+		w.host.set(func() { w.host.off[watcher] = false })
+		w.hub.set(func() { w.hub.held = nil })
+		close(held)
+		synctest.Wait()
+		w.host.set(func() { w.host.off[watcher] = true })
+		pass(2 * time.Minute)
+		w.session("one", happened).ready()
+		w.wantUnknown(c, "a")
+	})
+}
+
+// A judgement rests on the age of the list, which a round gives it: one is brought forward for a list that has none.
+func TestAListThatBecomesWholeIsGivenItsAgeSoon(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		c := w.listens("a")
+		w.session("one", happened).ready()
+		pass(10 * time.Second)
+		if got := w.binder.LastRound(c.ID, restarts); got.IsZero() {
+			t.Error("a list that is whole has no age")
+		}
+	})
+}
+
+func TestASourceThatConnectsIsReadSoon(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		watcher := saving(w, eventsSignal(happened))
+		w.host.set(func() { w.host.off[watcher] = true })
+		c := w.reading()
+		w.session("one", happened).ready()
+		pass(20 * time.Second)
+		w.host.set(func() { w.host.off[watcher] = false })
+		w.hub.set(func() { w.hub.descriptors = []signals.Descriptor{eventsSignal(happened), eventsSignal(elsewhere)} })
+		w.binder.Retired(watcher.Plugin, watcher.Connection)
+		pass(10 * time.Second)
+		w.session("one", happened).ready()
+		w.session("one", elsewhere).ready()
+		w.wantMessages(c, "a", seen(quarter, nil, nil))
+	})
+}

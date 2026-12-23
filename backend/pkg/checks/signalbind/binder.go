@@ -283,6 +283,10 @@ func (b *Binder) retire(retired func(access.Key) bool) (Engine, map[string][]str
 	defer b.mu.Unlock()
 	judge := make(map[string][]string)
 	for id, c := range b.connections {
+		// A source that was away and is named may be back: what it holds is read without waiting for the next round.
+		for source := range c.unreached {
+			b.hurry = b.hurry || retired(source)
+		}
 		own := retired(c.route.Key)
 		var checkIDs []string
 		for _, g := range c.groups {
@@ -304,8 +308,8 @@ func (b *Binder) retire(retired func(access.Key) bool) (Engine, map[string][]str
 		judge[id] = checkIDs
 		b.changed[id] = true
 	}
-	if len(judge) > 0 {
-		b.hurry = true
+	b.hurry = b.hurry || len(judge) > 0
+	if b.hurry {
 		b.wakeLocked()
 	}
 	return b.engine, judge
