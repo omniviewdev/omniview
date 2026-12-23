@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { dataAttributes } from '../../shared/dataAttributes';
+import { usePendingVisible } from '../../shared/pending';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
 import { countText } from '../Count/Count';
@@ -65,8 +66,6 @@ const DETAIL_MIN_SCALE = 0.4;
 /** The fit tool is offered when the picture has drifted from a whole layout: when more than this many nodes, and more than a quarter of them, were put in place one at a time or have left since it was made. */
 const DRIFT_FLOOR = 12;
 const DRIFT_SHARE = 4;
-/** A read that is quick shows no placeholder: the shapes of a graph appear only after this long (ms). */
-const LOADING_SHAPES_DELAY = 250;
 /** A wheel has no end: the viewport is reported once it has been still this long (ms). */
 const WHEEL_SETTLE = 150;
 /** A press that moves less than this many pixels is a click, not a pan. */
@@ -198,15 +197,7 @@ function keyCovers(nodes: readonly PlacedNode[], viewport: GraphViewport, rect: 
 }
 
 function LoadingBody({ label }: { readonly label: string }) {
-  const [shapes, setShapes] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setShapes(true);
-    }, LOADING_SHAPES_DELAY);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, []);
+  const shapes = usePendingVisible(true);
   return (
     <div className={styles.loading} role="group" aria-label={label} aria-busy="true">
       <div className={styles.bar}>

@@ -1,4 +1,4 @@
-import { Button, KeyValue, PENDING_DELAY_MS, SectionCard, SLOW_PENDING_MS } from '@omniviewdev/kit';
+import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
@@ -18,7 +18,8 @@ function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: D
   const { authority } = scope;
   const { demand, settled } = invocation;
   const [result, setResult] = useState<Result>();
-  const [waiting, setWaiting] = useState('');
+  const announced = usePendingVisible(result === undefined, { minVisibleMs: 0 });
+  const slow = usePendingVisible(result === undefined, { delayMs: SLOW_PENDING_MS, minVisibleMs: 0 });
   const subscribe = useCallback((notify: () => void) => {
     demand.signal.addEventListener('abort', notify);
     return () => {
@@ -33,27 +34,13 @@ function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: D
       return;
     }
 
-    const announce = setTimeout(() => {
-      if (current()) {
-        setWaiting('Loading…');
-      }
-    }, PENDING_DELAY_MS);
-    const slow = setTimeout(() => {
-      if (current()) {
-        setWaiting('Still loading…');
-      }
-    }, SLOW_PENDING_MS);
     void settled.then(result => {
-      clearTimeout(announce);
-      clearTimeout(slow);
       if (current()) {
         setResult(result);
       }
     });
     return () => {
       mounted = false;
-      clearTimeout(announce);
-      clearTimeout(slow);
     };
   }, [authority, scope, demand, settled]);
   if (aborted || !scope.current() || !authority.current(demand)) {
@@ -64,7 +51,7 @@ function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: D
     <div role="group" aria-label={label} aria-busy={result === undefined}>
       {result !== undefined && result !== 'failed' && 'value' in result && <KeyValue rows={[{ label: result.label, value: result.value }]} />}
     </div>
-    <span role="status" aria-label={label} aria-atomic="true">{result === undefined ? waiting : result === 'failed' ? 'Information unavailable.' : ''}</span>
+    <span role="status" aria-label={label} aria-atomic="true">{result === undefined ? (slow ? 'Still loading…' : announced ? 'Loading…' : '') : result === 'failed' ? 'Information unavailable.' : ''}</span>
     {result === 'failed' && onRetry && <Button size="compact" onClick={onRetry}>Retry</Button>}
   </div>;
 }

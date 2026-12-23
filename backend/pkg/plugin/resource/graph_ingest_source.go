@@ -150,7 +150,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		conn: conn, typ: t, env: environment, revision: revision, origins: origins, claimed: claimed, ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), relist: make(chan struct{}, 1), revisited: make(chan struct{}, 1), revisiting: sync.Mutex{}, revisits: nil, mu: sync.Mutex{}, stopReason: "",
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
-		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
+		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, writing: nil, whole: false, action: graphActionSource{interest: nil, binding: "", identity: nil}}, leftOut: 0,
 		refused: atomic.Bool{}, cut: ingestCut{edges: 0, facts: 0}, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
 		session: conn.sourceSession(), listing: atomic.Bool{}, pollRetry: time.Time{}, pollDelay: 0,
 		checked: graphCheckObservation{lease: nil, attempt: "", authority: "", positions: nil}, pendingChecks: nil,
@@ -330,7 +330,7 @@ func (s *ingestSource) covers(population graphhistory.Population) bool {
 	}
 	s.watching.Lock()
 	defer s.watching.Unlock()
-	return len(s.observed.units) == 0 || slices.Contains(s.observed.units, population.Scope)
+	return len(s.observed.units) == 0 || slices.Contains(s.observed.units, population.Scope) || slices.Contains(s.observed.writing, population.Scope)
 }
 
 // relistSoon asks the source to list the type again as soon as it can, because the history asked. It never waits. What the
@@ -370,6 +370,9 @@ type ingestObserved struct {
 	// read for. None when the listing was not complete: a session that could not enumerate everything says so, and a
 	// scope a source did not list is a scope it does not observe.
 	units []string
+	// writing are the scopes of the listing that is being written, or was last: the history may ask for one that the members
+	// name first and no listing before held.
+	writing []string
 	// whole says that the session enumerated everything it was asked to and no row it listed was uncertain: the listing is not
 	// partial. A source that follows its type from a listing that was partial observes none of it.
 	whole bool
@@ -690,6 +693,10 @@ func (l *ingestListing) begin(unit string) error {
 		return nil
 	}
 	s := l.source
+	// Before the history is given the scope, so that what it asks of it is asked of this source.
+	s.watching.Lock()
+	s.observed.writing = append(s.observed.writing, unit)
+	s.watching.Unlock()
 	if s.typ.recorded() {
 		if err := s.sinkError(s.conn.ingest.sink.BeginSnapshot(s.population(unit))); err != nil {
 			return err
@@ -770,6 +777,9 @@ func keyMemberOf(upsert *graphhistory.Upsert) graphextract.KeyMember {
 // uncertain: a row the session kept as stale is not part of what it listed.
 func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
 	asked := s.requested()
+	s.watching.Lock()
+	s.observed.writing = nil
+	s.watching.Unlock()
 	// A listing reads every member, so the members that were to be recorded again are recorded by it.
 	s.takeRevisits()
 	if s.typ.indexed() {

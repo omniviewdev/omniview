@@ -47,6 +47,10 @@ func (g graphHostGate) Live(ctx context.Context, environment graphhistory.Enviro
 	return g.ingest.liveScopes(ctx, environment, typ)
 }
 
+func (g graphHostGate) Holds(ctx context.Context, population graphhistory.Population, fence graphhistory.Instant) (bool, bool, error) {
+	return g.ingest.holdsPopulation(ctx, population, fence)
+}
+
 func (g graphHostGate) Observing() { g.ingest.watchHostReach() }
 
 func (g graphHostGate) Failed(err error) { g.ingest.fail(err) }
@@ -119,6 +123,36 @@ func (g *GraphIngest) liveScopes(ctx context.Context, environment graphhistory.E
 		}
 		query.Cursor = result.Next
 	}
+}
+
+// holdsPopulation is [hostgraph.Gate.Holds] over the history's own read, of the one population.
+func (g *GraphIngest) holdsPopulation(ctx context.Context, population graphhistory.Population, fence graphhistory.Instant) (bool, bool, error) {
+	result, err := g.sink.Find(ctx, graphhistory.FindQuery{
+		Environment: population.Environment, Type: population.Type, Scope: population.Scope, Prefix: "", Name: "", Labels: nil,
+		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: "", Attributes: nil, Limit: 1, Cursor: "", Allow: []graphhistory.Population{population},
+		IncludeRemoved: false,
+	})
+	if errors.Is(err, graphhistory.ErrNotFound) {
+		return true, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	answered, err := completeUpTo(result.Settled, fence)
+	return answered, len(result.Matches) > 0, err
+}
+
+// completeUpTo says whether an answer complete up to settled is complete up to fence.
+func completeUpTo(settled, fence graphhistory.Instant) (bool, error) {
+	to, err := settled.Micros()
+	if err != nil {
+		return false, err
+	}
+	at, err := fence.Micros()
+	if err != nil {
+		return false, err
+	}
+	return to >= at, nil
 }
 
 // PluginsInstalled tells the host environment which plugins are installed, once the plugin system has initialized them. Until it has, the host cannot say that a plugin that does not

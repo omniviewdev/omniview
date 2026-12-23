@@ -6,6 +6,7 @@ import { Button } from '../Button';
 import { EmptyState } from '../EmptyState';
 import type { IconName } from '../Icon';
 import { Notice } from '../Notice';
+import reveal from '../../shared/reveal.module.css';
 import styles from './TimelineList.module.css';
 import type { HistoryAction, HistoryEmptyReason } from './types';
 import { DETAILS, GAPS, RETRY, failedTitle, loadingName, type Nouns } from './words';
@@ -20,7 +21,7 @@ const BARS = [78, 62, 70, 54] as const;
  */
 export function LoadingBody({ nouns }: { readonly nouns: Nouns }) {
   return (
-    <div className={styles.skeleton} role="status" aria-busy="true" aria-label={loadingName(nouns)} data-ov-part="loading">
+    <div className={`${styles.skeleton} ${reveal.reveal}`} role="status" aria-busy="true" aria-label={loadingName(nouns)} data-ov-part="loading">
       {BARS.map((width, row) => (
         <div key={row} className={styles.skeletonRow}>
           <span className={styles.skeletonTime}>

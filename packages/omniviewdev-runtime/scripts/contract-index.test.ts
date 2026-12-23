@@ -163,10 +163,10 @@ describe('the host contract index', { timeout: 120_000 }, () => {
     });
     expect(() => generate(main((snapshot) => snapshot))).not.toThrow();
     // Main is ahead: this branch adds nothing to it.
-    expect(() => generate(main((snapshot) => ({ ...snapshot, revision: 1, digest: 'sha256:other' })))).not.toThrow();
+    expect(() => generate(main((snapshot) => ({ ...snapshot, revision: snapshot.revision + 1, digest: 'sha256:other' })))).not.toThrow();
     // Main took the same revision for other items.
     expect(() => generate(main((snapshot) => ({ ...snapshot, items: snapshot.items.slice(1), digest: 'sha256:other' }))))
-      .toThrow('main already has revision 0 of host/kit@0 with other content. Rebase onto main, take its backend/internal/contractindex/snapshots/host__kit@0.json unchanged, run api:update, then contract:update; the result has the next revision.');
+      .toThrow(`main already has revision ${String(committed('host/kit@0').revision)} of host/kit@0 with other content. Rebase onto main, take its backend/internal/contractindex/snapshots/host__kit@0.json unchanged, run api:update, then contract:update; the result has the next revision.`);
   });
 
   it('refuses a new required member of the manifest schema', () => {
