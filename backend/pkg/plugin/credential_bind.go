@@ -194,6 +194,9 @@ type credentialProcess struct {
 	attached     map[string]credentialAttachment
 	// agreed is the features that the plugin and the host agreed on when the bind was made (Negotiate).
 	agreed []protocol.Feature
+	// inProcess says that it is what a built-in declared (credential_builtin.go): it has no client, no registry and no
+	// process to stop, and no connection is attached.
+	inProcess bool
 }
 
 // credentialBinds holds the bind of every plugin process that has one. Its mutex guards the map and is never held
@@ -535,11 +538,14 @@ func (pm *pluginManager) recoveringLostBind(id string) bool {
 // host or the plugin. What this run remembers of the plugin's grants that a target rejected ends with the bind: what the plugin reads next
 // it reads through the references of a bind that is new (StoredCredentials.forgetGrants).
 func (pm *pluginManager) endCredential(id string, process credentialProcess) {
+	if stored := pm.credentialBinds.stored; stored != nil {
+		defer stored.forgetGrants(id)
+	}
+	if process.inProcess {
+		return
+	}
 	process.client.Fence()
 	process.credentials.Close()
-	if stored := pm.credentialBinds.stored; stored != nil {
-		stored.forgetGrants(id)
-	}
 	pm.credentialBinds.stopping.Add(1)
 	go func() {
 		defer pm.credentialBinds.stopping.Done()

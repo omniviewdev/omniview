@@ -53,6 +53,9 @@ type WatchChanges struct {
 	// Links is which links the read that the watch serves crosses, a host-only choice and no wire option: with [LinksAll] a change of the live key index is matched against the weak rules
 	// as well as the strong ones. Any other value follows the strong rules.
 	Links LinkMode `json:"-"`
+	// Recorded says that the watch follows what the history records and nothing else, a host-only choice and no wire option: it takes no live interest, so no source is opened for a population that
+	// the history does not record. A watch of a root tells the runs that touched its neighbourhood too, which the history records. The host sets it for the feeds that a plugin's page binds.
+	Recorded bool `json:"-"`
 }
 
 // WatchConnection names a connection of a plugin, and may narrow it to some of its resource types, and to some of their scopes. Each type counts as a connection against MaxWatchTargets.
@@ -487,6 +490,11 @@ func (c *WatchChanges) key(rk reachKey, detail Detail, findings bool) string {
 		count(0)
 	}
 	if c.Links == LinksAll {
+		count(1)
+	} else {
+		count(0)
+	}
+	if c.Recorded {
 		count(1)
 	} else {
 		count(0)

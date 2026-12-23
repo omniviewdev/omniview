@@ -1508,7 +1508,7 @@ func (r *registry) addStateLocked(w *watch) {
 
 // cloneChanges copies what a request follows, so that the registry holds nothing the caller may change.
 func cloneChanges(changes *WatchChanges) WatchChanges {
-	clone := WatchChanges{Connections: make([]WatchConnection, len(changes.Connections)), Root: nil, Links: changes.Links}
+	clone := WatchChanges{Connections: make([]WatchConnection, len(changes.Connections)), Root: nil, Links: changes.Links, Recorded: changes.Recorded}
 	for i := range changes.Connections {
 		clone.Connections[i] = WatchConnection{
 			PluginID: changes.Connections[i].PluginID, Connection: changes.Connections[i].Connection, Types: slices.Clone(changes.Connections[i].Types),
@@ -1777,6 +1777,12 @@ func (r *registry) find(principal invocation.Principal, token string) (*watch, e
 		return nil, unknownWatch()
 	}
 	return w, nil
+}
+
+// Watching says that the principal holds the watch of the token: one that was let go of, it does not.
+func (h *Hub) Watching(principal invocation.Principal, token string) bool {
+	_, err := h.watches.find(principal, token)
+	return err == nil
 }
 
 func unknownWatch() error { return resourcev2.NewError("NOT_FOUND", "No such graph watch.") }

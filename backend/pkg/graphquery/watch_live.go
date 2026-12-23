@@ -142,7 +142,7 @@ func (h *Hub) provesLive(ctx context.Context, operation string, pop *LivePopulat
 // below belong to the entry's immutable copy of the request.
 func (h *Hub) liveDemandOf(ctx context.Context, operation string, e *entry, reach access.Reach) []liveWant {
 	changes := &e.changes
-	if h.wholePopulation == nil || !permitsRoot(ctx, e.admission, changes.Root) {
+	if changes.Recorded || h.wholePopulation == nil || !permitsRoot(ctx, e.admission, changes.Root) {
 		return nil
 	}
 	var want []liveWant

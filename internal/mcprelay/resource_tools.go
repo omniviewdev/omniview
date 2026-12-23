@@ -1069,7 +1069,7 @@ func dispatchResourceAction(ctx context.Context, service resource.Service, bindi
 	if err != nil {
 		return nil, err
 	}
-	// What an action of a sensitive type answers may be the object itself, or a part of it.
+	// What an action of a type that agents may not read answers may be the object itself, or a part of it.
 	var withheld string
 	if declared := binding.declared(args); withholdsValues(&declared) {
 		value, withheld = withheldBody(value, identityOf(args.Reference)), answerWithheld

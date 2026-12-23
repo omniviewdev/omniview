@@ -233,6 +233,31 @@ func TestPluginRootWatchWakesForRunsAndShowsOnlyNeighbourhoodLinks(t *testing.T)
 	assert.True(t, rig.next(plugin, ctx, held, delta.Cursor).quiet(), "unrelated runs in the same population stay private")
 }
 
+// A root watch that follows recorded state is a page's feed of one resource: a run that touched the resource and changed nothing of it wakes it, as it woke the page's history before.
+func TestRecordedRootWatchWakesForARunThatChangedNothing(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("root", "far")
+	rig.settle()
+	window, ctx := rig.window()
+	root := rig.rootOf("root", false)
+	root.Recorded = true
+	held := rig.watchRoot(window, ctx, root)
+	digest := strings.Repeat("a", 64)
+	rig.ref.Advance(time.Second)
+	stamp := rig.ref.Clock()
+	require.NoError(t, rig.ref.RecordActionRun(ctx, graphhistory.ActionRun{
+		Environment: rig.env, RunID: "run-root", PluginID: rigPlugin, ActionID: "restart", Outcome: "failed",
+		DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", SessionLabel: "", Started: stamp, Finished: stamp,
+		Links: []graphhistory.ActionLink{{Node: podRef(rig.env, "root"), Incarnation: "uid-root", Role: graphhistory.ActionRoleTarget}},
+	}))
+	rig.settle()
+	rig.step()
+	assert.Len(t, rig.log.of(held.Token), 1, "a run-only commit wakes the watch")
+	delta := rig.next(window, ctx, held, held.Cursor)
+	require.Len(t, delta.Runs, 1)
+	assert.Equal(t, "restart", delta.Runs[0].ActionID)
+}
+
 func TestWatchAConnectionNarrowedToAScopeIsNotWokenByAChangeInAnotherScope(t *testing.T) {
 	rig := newWatchRig(t, true)
 	here, elsewhere := namespaceKey("ns1"), namespaceKey("ns2")
@@ -424,4 +449,28 @@ func TestScopeWithin(t *testing.T) {
 	} {
 		assert.Equal(t, test.want, scopeWithin(test.scope, test.key), name)
 	}
+}
+
+// A page's feed of one resource is read when that resource, or a run that touched it, moved: an update of another member of its population wakes nobody, so no reader reads for it.
+func TestRecordedRootWatchSleepsThroughAnUnrelatedUpdate(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("root", "far")
+	rig.settle()
+	window, ctx := rig.window()
+	root := rig.rootOf("root", false)
+	root.Recorded = true
+	held := rig.watchRoot(window, ctx, root)
+	update := func(name, revision string) int {
+		rig.updatePod(name, revision)
+		rig.settle()
+		rig.advance(WatchInterval)
+		return len(rig.log.of(held.Token))
+	}
+	// The first commit of the population is where the watch learns where it stands.
+	woken := update("far", "2")
+	cursor := rig.next(window, ctx, held, held.Cursor).Cursor
+
+	assert.Equal(t, woken, update("far", "3"), "an unrelated update wakes nobody")
+	assert.Equal(t, woken+1, update("root", "2"), "an update of the resource wakes its watch")
+	require.NotEmpty(t, rig.next(window, ctx, held, cursor).Nodes)
 }

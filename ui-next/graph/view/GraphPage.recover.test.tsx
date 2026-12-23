@@ -28,6 +28,7 @@ type View = {
 const host = vi.hoisted(() => ({ views: [] as View[] }));
 
 vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/client', () => ({
+  DOCUMENT: 'document-one',
   Open: async (request: { readonly binding: string }) => {
     const binding = JSON.parse(request.binding) as { readonly read: string };
     const view = { id: `v${String(host.views.length + 1)}`, read: binding.read, closed: false };
@@ -56,7 +57,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/store', async (impor
     }
   },
 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
+vi.mock('../../../packages/omniviewdev-runtime/src/eventsReconnect', () => ({ onEventsReconnect: () => () => undefined, observeEventsLink: () => () => undefined }));
 
 const QUIET = neighbourhood([node('widgets', 'w1', 0, 'live', [['region', 'checkout']])]);
 const READY = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'k' } };

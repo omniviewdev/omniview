@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ResourceAddress } from '../resource/v2/domain';
-import type { GraphHistoryPopulation } from './history';
-import { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
+import type { GraphPopulation } from '../resource/v2/graph-history';
+import { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from './scope';
 
 const address = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): ResourceAddress => ({
   provider: 'plugin',
@@ -42,7 +42,7 @@ describe('a resource’s population', () => {
 });
 
 describe('the populations a read did not observe', () => {
-  const population = (type: string, scope: string): GraphHistoryPopulation => ({ type, scope });
+  const population = (type: string, scope: string): GraphPopulation => ({ type, scope });
 
   it('hold a resource of their type in their scope, and an empty scope holds every scope of the type', () => {
     const missing = unobservedSet([population('widgets', 'region=checkout'), population('sprockets', '')]);

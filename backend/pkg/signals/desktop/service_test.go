@@ -213,7 +213,7 @@ func fixtureCatalog() signals.Catalog {
 			ID: "load", Kind: signals.KindSeries, Unit: unit.None, Display: "Load", Applies: applies,
 			Source: hubtest.Source(hubtest.Alpha), MinInterval: 30 * time.Second,
 			Recipe: &signals.Recipe{
-				ID: "owner-load", Evaluator: hubtest.Beta, Expression: "recipe-expression-marker",
+				ID: "load", Unit: unit.None, Evaluator: hubtest.Beta, Expression: "recipe-expression-marker",
 				Params: []signals.RecipeParam{{Name: "recipe-param-marker", Value: "recipe-value-marker"}},
 			},
 		},

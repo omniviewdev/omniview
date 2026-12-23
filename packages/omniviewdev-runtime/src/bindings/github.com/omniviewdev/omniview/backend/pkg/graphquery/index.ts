@@ -24,7 +24,6 @@ export {
     CoverageRequest,
     CoverageResult,
     Dangling,
-    Delta,
     Dependents,
     DependentsRequest,
     Diagnostic,
@@ -46,7 +45,6 @@ export {
     IndexState,
     Indexing,
     InfoRequest,
-    KeyChange,
     KeyEnd,
     KeyKind,
     KeyReason,
@@ -74,17 +72,13 @@ export {
     PopulationCoverage,
     Reason,
     RelationshipCount,
-    Reset,
-    ResetCause,
     Resource,
-    RunChange,
     RunLink,
     Sense,
     Setting,
     Size,
     SkipReason,
     Skipped,
-    StateFlags,
     StatementBudget,
     StatementCost,
     StatementRequest,
@@ -100,12 +94,7 @@ export {
     Version,
     Via,
     ViaKey,
-    Watch,
-    WatchChanges,
-    WatchConnection,
-    WatchRoot,
-    WatchState,
-    WatchedConnection
+    WatchConnection
 } from "./models.js";
 
 export type {

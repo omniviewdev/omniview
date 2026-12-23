@@ -34,7 +34,7 @@ func (r *graphArmRig) attachRead(reader *graphReader, read graphRead, detail gra
 	binding.Read, binding.Request = "find", []byte(`{}`)
 	key, err := viewdata.KeyOf(audience, binding, detail)
 	require.NoError(r.t, err)
-	opened, err := r.arm.attach(reader.ctx, opener, key, binding, graphVerb{operation: graphquery.OperationFind, decode: nil}, read, detail)
+	opened, err := r.arm.attach(reader.ctx, opener, key, binding, graphVerb{operation: graphquery.OperationFind, decode: nil}, read, detail, "")
 	require.NoError(r.t, err)
 	require.NoError(r.t, r.arm.Sync(reader.ctx, opened.ViewID))
 	synctest.Wait()
@@ -620,7 +620,7 @@ func TestWhatTheHubSaysInADeltaMovesTheStateOfAFeed(t *testing.T) {
 		delta.Coverage.Skipped = []graphquery.Skipped{{Plugin: "p1", Connection: "elsewhere", Reason: graphquery.SkipNeverRecorded}}
 		delta.Truncation = graphquery.Truncation{Truncated: true, Causes: []graphquery.Cause{graphquery.CauseScan}}
 		delta.Settled = "1700000000000042"
-		_, views := up.keep(delta, nil)
+		_, views := up.keep(up.token(), delta, nil)
 		for _, v := range views {
 			v.signal()
 		}
