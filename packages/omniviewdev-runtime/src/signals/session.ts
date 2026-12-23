@@ -2,8 +2,12 @@
  * The life of one signal session of the window, a watch or a live session, as `backend/pkg/signals/desktop/doc.go` sets it out. It is the one place that decides the order payloads are applied in, when they are acknowledged, what an end means and
  * when a watch is made again; the hooks that read signals repeat none of it.
  *
- * A session subscribes to its topic and then calls. It applies payloads in the order of their numbers, so one that is fetched holds back those after it, and it acknowledges what it has taken in. Its consumer is told that values are no longer to be shown before
- * the host is called about it. A payload that cannot be read ends the session (cause `failed`), since a live frame says only what is new of the session's tables and what was lost of them cannot be said again; it is not opened again by itself.
+ * A session is one attempt after another, never two at once: each takes a new id, subscribes to its topic, calls, applies what is sent in the order of its numbers once the call has answered, ends, and is released, and only then is the next made.
+ * A call is never cancelled: a cancellation rejects at once while the host may still make the session. An attempt is released when the host has been told to close it after its call had answered.
+ *
+ * The consumer is told that values are no longer to be shown before the host is called about it. A payload that cannot be read ends the session (cause `failed`), since a live frame says only what is new of the session's tables and what was lost
+ * of them cannot be said again; it is not opened again by itself. An attempt that may have lost a payload (a number that stays missing, an acknowledgement that the host does not take, the events connection that came back) ends too: a watch is
+ * then made again, and a live session says that it ended.
  */
 
 import { Events } from '@wailsio/runtime';
@@ -11,11 +15,14 @@ import { Ack, Close, Open, Watch } from '../bindings/github.com/omniviewdev/omni
 import type { SessionSource } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/models';
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
+import { onEventsReconnect } from '../eventsReconnect';
 import { decodeFrame, type SignalFrame, type SignalSource, type SignalSubject } from './frame';
 import { newSessionId, sweepSessions, topicOf } from './ids';
 
+const endCauses = ['completed', 'failed', 'closed', 'denied', 'restarted', 'reconfigured'] as const;
+
 /** Why a session ended: the host's word, and `failed` also for one whose payloads the window could not read. */
-export type EndCause = 'completed' | 'failed' | 'closed' | 'denied' | 'restarted' | 'reconfigured';
+export type EndCause = (typeof endCauses)[number];
 
 export type SessionState =
   | { readonly status: 'opening' | 'open' }
@@ -54,46 +61,40 @@ export type SessionPayload =
 
 export interface SessionOptions {
   readonly kind: 'watch' | 'live';
-  /** The members of the request of `Watch` or `Open`, without the session and the transport. */
-  readonly request: Readonly<Record<string, unknown>>;
+  /** The members of the request of `Watch` or `Open`, without the session and the transport. Asked at each attempt, so that a range of time is that of the attempt. */
+  readonly request: () => Readonly<Record<string, unknown>>;
   readonly transport?: 'inline' | 'fetch';
   readonly onPayload: (payload: SessionPayload) => void;
   readonly onState: (state: SessionState) => void;
+  /** Runs `lost` once a missing number has been waited for long enough, unless the answered function is called first. */
+  readonly gapClock?: (lost: () => void) => () => void;
 }
 
 export interface Session {
-  /** Ends the session and leaves no listener, timer or call behind. */
+  /** Ends the session and leaves no listener, timer or fetch behind. */
   readonly close: () => void;
-  /** Opens it again after it ended or failed. */
+  /** Opens it again after it ended or failed, as soon as the last attempt is released. */
   readonly refresh: () => void;
 }
 
 const ackEveryMs = 250;
 const firstWaitMs = 1000;
 const longestWaitMs = 30_000;
-// The host holds no more than this unacknowledged, so more waiting for a number that is not there is a lost payload.
+const gapMs = 5000;
+// The host holds no more than this unacknowledged.
 const maxWaiting = 256;
 // The bound of the tables of a session (`pkg/signals/stream_limits.go`).
 const maxTableEntries = 16_384;
+// The refusals that asking again cannot change. Any other can be that of a plugin which is starting again.
+const lastingRefusals: ReadonlySet<string> = new Set(['INVALID_REQUEST', 'UNSUPPORTED', 'RESOURCE_LIMIT']);
 
-type Attempt = {
-  readonly id: string;
-  alive: boolean;
-  settled: boolean;
-  call: (Promise<unknown> & { cancel?: () => unknown }) | undefined;
-  off: () => void;
-  /** The key of a fetch session, which the call answers and a notice of a held payload may come before. */
-  readonly key: Promise<string>;
-  readonly giveKey: (key: string) => void;
-  readonly waiting: Map<number, unknown>;
-  next: number;
-  draining: boolean;
-  readonly subjects: Map<number, SignalSubject>;
-  readonly sources: Map<number, SignalSource>;
-  taken: number;
-  acknowledged: number;
-  ackTimer: ReturnType<typeof setTimeout> | undefined;
-};
+interface Attempt {
+  /** Ends it without a word to the consumer. */
+  readonly end: () => void;
+  readonly isOver: () => boolean;
+  /** Answers, when it is over and the host holds nothing of it, whether the watch is to be made again by itself. */
+  readonly released: Promise<boolean>;
+}
 
 const unreadable = (): never => {
   throw new Error('signals: a payload that the window cannot read');
@@ -101,9 +102,22 @@ const unreadable = (): never => {
 const record = (value: unknown): Readonly<Record<string, unknown>> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Readonly<Record<string, unknown>>) : unreadable());
 const array = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : unreadable());
 
+/** A denial is acted on as it arrives, whatever its number and whether the call has answered. */
+const isDenial = ({ type, event }: Readonly<Record<string, unknown>>): boolean => {
+  const said = event as { readonly kind?: unknown; readonly cause?: unknown } | null | undefined;
+  return type === 'event' && said?.kind === 'ended' && said.cause === 'denied';
+};
+
+const after = (lost: () => void): (() => void) => {
+  const timer = setTimeout(lost, gapMs);
+  return () => {
+    clearTimeout(timer);
+  };
+};
+
 /** The payload that a fetch session holds. The key goes in the header and nowhere else. */
-async function fetchPayload(id: string, seq: number, key: string): Promise<unknown> {
-  const response = await fetch(`/_/signals/${id}/${String(seq)}`, { headers: { 'X-Omniview-Signals-Key': key }, cache: 'no-store' });
+async function fetchPayload(id: string, seq: number, key: string, signal: AbortSignal): Promise<unknown> {
+  const response = await fetch(`/_/signals/${id}/${String(seq)}`, { headers: { 'X-Omniview-Signals-Key': key }, cache: 'no-store', signal });
   if (!response.ok) {
     throw new Error('signals: a held payload was not given');
   }
@@ -111,192 +125,252 @@ async function fetchPayload(id: string, seq: number, key: string): Promise<unkno
   return response.json() as Promise<unknown>;
 }
 
-export function openSession({ kind, request, transport, onPayload, onState }: SessionOptions): Session {
-  let attempt: Attempt | undefined;
-  let closed = false;
-  let waitMs = firstWaitMs;
-  let again: ReturnType<typeof setTimeout> | undefined;
+function startAttempt({ kind, request, transport, onPayload, onState, gapClock = after }: SessionOptions, retrying: boolean, gotAnswer: () => void): Attempt {
+  const id = newSessionId();
+  const over = new AbortController();
+  let call: Promise<{ key: string } | null> | undefined;
+  let settled = false;
+  let answered = false;
+  // An executor, not `Promise.withResolvers`: that is ES2024, and this package compiles against ES2020.
+  let giveKey: (key: string) => void = () => undefined;
+  const key = new Promise<string>((resolve) => {
+    giveKey = resolve;
+  });
+  let giveReleased: (again: Promise<boolean>) => void = () => undefined;
+  const released = new Promise<boolean>((resolve) => {
+    giveReleased = resolve;
+  });
 
-  const leave = (of: Attempt): void => {
-    of.alive = false;
-    of.off();
-    of.waiting.clear();
-    clearTimeout(of.ackTimer);
+  const waiting = new Map<number, unknown>();
+  let next = 1;
+  let draining = false;
+  const subjects = new Map<number, SignalSubject>();
+  const sources = new Map<number, SignalSource>();
+  let taken = 0;
+  let acknowledged = 0;
+  let ackTimer: ReturnType<typeof setTimeout> | undefined;
+  let forgetGap: (() => void) | undefined;
+  let off: () => void = () => undefined;
+  let offReconnect: () => void = () => undefined;
+
+  /** Tells the host that the session is over. A call that has not answered may still make it, so it is told again after the answer. NOT_FOUND says that there was none. */
+  const release = async (again: boolean): Promise<boolean> => {
+    if (call !== undefined) {
+      const close = async (): Promise<void> => Close(id).catch(() => undefined);
+      if (!settled) {
+        const first = close();
+        await call.then(() => undefined, () => undefined);
+        await first;
+      }
+
+      await close();
+    }
+
+    return again;
   };
 
-  /** Tells the host that the session is over: after its call has settled, since a cancellation can come too late to leave none. */
-  const release = async (of: Attempt): Promise<void> => {
-    const { call } = of;
-    if (call === undefined) {
+  const noGap = (): void => {
+    forgetGap?.();
+    forgetGap = undefined;
+  };
+
+  const tell = (state: SessionState): void => {
+    try {
+      onState(state);
+    } catch {
+      console.error('A consumer of a signal session failed');
+      fail();
+    }
+  };
+
+  const end = (state?: SessionState, again = false): void => {
+    if (over.signal.aborted) {
       return;
     }
 
-    if (!of.settled) {
-      call.cancel?.();
-      await call.catch(() => undefined);
+    over.abort();
+    off();
+    offReconnect();
+    waiting.clear();
+    clearTimeout(ackTimer);
+    noGap();
+    if (state !== undefined) {
+      tell(state);
     }
 
-    // NOT_FOUND says that there was none.
-    await Close(of.id).catch(() => undefined);
+    giveReleased(release(again));
   };
 
-  const watchAgain = async (released: Promise<void>, of: Attempt): Promise<void> => {
-    await released;
-    if (!closed && attempt === of) {
-      again = setTimeout(() => {
-        void start(true);
-      }, waitMs);
-      waitMs = Math.min(waitMs * 2, longestWaitMs);
-    }
+  function fail(): void {
+    end({ status: 'ended', cause: 'failed' });
+  }
+
+  const lost = (): void => {
+    end({ status: 'ended', cause: kind === 'watch' ? 'restarted' : 'failed' }, kind === 'watch');
   };
 
-  const end = (of: Attempt, cause: EndCause, error?: AppError): void => {
-    leave(of);
-    onState(error === undefined ? { status: 'ended', cause } : { status: 'ended', cause, error });
-    const released = release(of);
-    if (kind === 'watch' && (cause === 'restarted' || cause === 'reconfigured')) {
-      void watchAgain(released, of);
-    }
-  };
-
-  const refused = (of: Attempt, cause: unknown, retrying: boolean): void => {
+  const refused = (cause: unknown): void => {
     const error = parseAppError(cause);
     if (error.code === 'FORBIDDEN') {
-      end(of, 'denied', error);
-    } else if (retrying && error.code === 'UNAVAILABLE') {
-      // A plugin that is starting again ends the call that reaches it too soon: the wait goes on.
-      end(of, 'restarted', error);
+      end({ status: 'ended', cause: 'denied', error });
+    } else if (retrying && !lastingRefusals.has(error.code ?? '')) {
+      end({ status: 'ended', cause: 'restarted', error }, true);
     } else {
-      leave(of);
-      onState({ status: 'failed', error });
-      void release(of);
+      end({ status: 'failed', error });
     }
   };
 
-  const acknowledge = (of: Attempt): void => {
-    if (of.ackTimer !== undefined || of.taken === of.acknowledged) {
+  const acknowledge = (): void => {
+    if (ackTimer !== undefined || taken === acknowledged) {
       return;
     }
 
-    of.acknowledged = of.taken;
-    // A call that fails is of no matter: the next covers it.
-    void Ack(of.id, of.taken).catch(() => undefined);
+    acknowledged = taken;
+    // A watch sends nothing more until this is taken. Of a live session the next one covers it, unless the host no longer holds the session.
+    void Ack(id, taken).catch((error: unknown) => {
+      if (kind === 'watch' || parseAppError(error).code === 'NOT_FOUND') {
+        lost();
+      }
+    });
     // An answer of a watch is one at a time and the next waits for this; the lines of a live session are acknowledged at most every 250 ms.
     if (kind === 'live') {
-      of.ackTimer = setTimeout(() => {
-        of.ackTimer = undefined;
-        acknowledge(of);
+      ackTimer = setTimeout(() => {
+        ackTimer = undefined;
+        acknowledge();
       }, ackEveryMs);
     }
   };
 
   /** The frames of a payload, whose new table entries join the session's. */
-  const framesOf = (of: Attempt, value: unknown): readonly SignalFrame[] => {
+  const framesOf = (value: unknown): readonly SignalFrame[] => {
     const frames = array(value).map(decodeFrame);
     for (const { meta } of frames) {
       for (const [n, subject] of meta.subjects) {
-        of.subjects.set(n, subject);
+        subjects.set(n, subject);
       }
 
       for (const [n, source] of meta.sources) {
-        of.sources.set(n, source);
+        sources.set(n, source);
       }
     }
 
-    return of.subjects.size <= maxTableEntries && of.sources.size <= maxTableEntries ? frames : unreadable();
+    return subjects.size <= maxTableEntries && sources.size <= maxTableEntries ? frames : unreadable();
   };
 
-  const read = (of: Attempt, seq: number, body: Readonly<Record<string, unknown>>): SessionPayload => {
-    const tables = { subjects: of.subjects, sources: of.sources };
+  const read = (body: Readonly<Record<string, unknown>>): SessionPayload => {
+    const tables = { subjects, sources };
+    if (body.seq !== next) {
+      return unreadable();
+    }
+
     if (body.type === 'answer') {
-      return { seq, type: 'answer', frames: array(body.frames).map(decodeFrame), noData: array(body.noData) as readonly NoData[] };
+      return { seq: next, type: 'answer', frames: array(body.frames).map(decodeFrame), noData: array(body.noData) as readonly NoData[] };
     }
 
     if (body.type === 'rows') {
       const dropped = new Map(Object.entries(body.dropped === undefined ? {} : record(body.dropped)).map(([n, count]) => [Number(n), Number(count)]));
-      return { seq, type: 'rows', frames: framesOf(of, body.frames), dropped, tables };
+      return { seq: next, type: 'rows', frames: framesOf(body.frames), dropped, tables };
     }
 
     if (body.type !== 'event') {
       return unreadable();
     }
 
-    const event = record(body.event) as unknown as SessionEvent;
+    const event = record(body.event) as unknown as SessionEvent & { readonly cause?: EndCause };
     if (event.kind === 'retired') {
-      for (const n of array(event.retired?.subjects)) {
-        of.subjects.delete(Number(n));
-      }
-
-      for (const n of array(event.retired?.sources)) {
-        of.sources.delete(Number(n));
-      }
+      array(event.retired?.subjects);
+      array(event.retired?.sources);
+    } else if (event.kind === 'ended' && !endCauses.includes(event.cause as EndCause)) {
+      return unreadable();
     }
 
-    return { seq, type: 'event', event, tables };
+    return { seq: next, type: 'event', event, tables };
   };
 
-  const apply = (of: Attempt, given: unknown): void => {
+  const apply = (given: unknown): void => {
     let payload: SessionPayload;
     try {
-      const body = record(given);
-      if (body.seq !== of.next) {
-        unreadable();
-      }
-
-      payload = read(of, of.next, body);
+      payload = read(record(given));
     } catch {
-      end(of, 'failed');
+      fail();
       return;
     }
 
     if (payload.type === 'event' && payload.event.kind === 'ended') {
-      end(of, (payload.event as SessionEvent & { readonly cause: EndCause }).cause);
+      const { cause } = payload.event as SessionEvent & { readonly cause: EndCause };
+      end({ status: 'ended', cause }, kind === 'watch' && (cause === 'restarted' || cause === 'reconfigured'));
       return;
     }
 
     if (payload.type === 'answer') {
-      waitMs = firstWaitMs;
+      gotAnswer();
     }
 
-    onPayload(payload);
-    of.taken = payload.seq;
-    if (of.alive) {
-      acknowledge(of);
-    }
-  };
-
-  const drain = async (of: Attempt): Promise<void> => {
-    if (of.draining) {
+    try {
+      onPayload(payload);
+    } catch {
+      console.error('A consumer of a signal session failed');
+      fail();
       return;
     }
 
-    of.draining = true;
-    while (of.alive && of.waiting.has(of.next)) {
-      let body = of.waiting.get(of.next);
+    // What is retired goes after the consumer has heard of it, which may look it up to say what left.
+    if (payload.type === 'event' && payload.event.kind === 'retired') {
+      for (const n of payload.event.retired?.subjects ?? []) {
+        subjects.delete(n);
+      }
+
+      for (const n of payload.event.retired?.sources ?? []) {
+        sources.delete(n);
+      }
+    }
+
+    taken = payload.seq;
+    if (!over.signal.aborted) {
+      acknowledge();
+    }
+  };
+
+  /** A number that is not there while later ones wait is a lost payload, unless it comes soon. One that is being fetched is there. */
+  const watchGap = (): void => {
+    if (over.signal.aborted || !answered || waiting.size === 0 || waiting.has(next)) {
+      noGap();
+    } else {
+      forgetGap ??= gapClock(lost);
+    }
+  };
+
+  const drain = async (): Promise<void> => {
+    if (draining || !answered) {
+      return;
+    }
+
+    draining = true;
+    while (!over.signal.aborted && waiting.has(next)) {
+      let body = waiting.get(next);
       if (body instanceof Promise) {
         try {
           body = await body;
         } catch {
-          if (of.alive) {
-            end(of, 'failed');
-          }
-
+          fail();
           return;
         }
       }
 
-      if (of.alive) {
-        of.waiting.delete(of.next);
-        apply(of, body);
-        of.next += 1;
+      if (!over.signal.aborted) {
+        waiting.delete(next);
+        noGap();
+        apply(body);
+        next += 1;
       }
     }
 
-    of.draining = false;
+    draining = false;
+    watchGap();
   };
 
-  const take = (of: Attempt, data: unknown): void => {
-    if (!of.alive) {
+  const take = (data: unknown): void => {
+    if (over.signal.aborted) {
       return;
     }
 
@@ -304,91 +378,128 @@ export function openSession({ kind, request, transport, onPayload, onState }: Se
     try {
       body = record(JSON.parse(String(data)));
     } catch {
-      end(of, 'failed');
+      fail();
+      return;
+    }
+
+    if (isDenial(body)) {
+      end({ status: 'ended', cause: 'denied' });
       return;
     }
 
     const { seq } = body;
-    if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || of.waiting.size >= maxWaiting) {
-      end(of, 'failed');
+    if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || waiting.size >= maxWaiting) {
+      fail();
       return;
     }
 
-    if (seq < of.next) {
+    if (seq < next) {
       return;
     }
 
     if (body.type === 'fetch') {
-      const held = of.key.then(async (key) => fetchPayload(of.id, seq, key));
+      const held = key.then(async (given) => {
+        over.signal.throwIfAborted();
+        return fetchPayload(id, seq, given, over.signal);
+      });
       // It is awaited in its turn, which a session that ends first never reaches.
       held.catch(() => undefined);
-      of.waiting.set(seq, held);
+      waiting.set(seq, held);
     } else {
-      of.waiting.set(seq, body);
+      waiting.set(seq, body);
     }
 
-    void drain(of);
+    void drain();
+    watchGap();
   };
 
-  async function start(retrying: boolean): Promise<void> {
-    const id = newSessionId();
-    // An executor, not `Promise.withResolvers`: that is ES2024, and this package compiles against ES2020.
-    let giveKey: Attempt['giveKey'] = () => undefined;
-    const key = new Promise<string>((resolve) => {
-      giveKey = resolve;
-    });
-    const of: Attempt = {
-      id, alive: true, settled: false, call: undefined, off: () => undefined, key, giveKey, waiting: new Map(), next: 1, draining: false,
-      subjects: new Map(), sources: new Map(), taken: 0, acknowledged: 0, ackTimer: undefined,
-    };
-    attempt = of;
-    of.off = Events.On(topicOf(id), ({ data }: { data: unknown }) => {
-      take(of, data);
-    });
-    onState({ status: 'opening' });
+  const run = async (): Promise<void> => {
     await sweepSessions();
-    if (!of.alive) {
+    if (over.signal.aborted) {
       return;
     }
 
-    const text = JSON.stringify({ ...request, session: id, ...(transport === 'fetch' ? { transport } : {}) });
-    const call = kind === 'watch' ? Watch(text) : Open(text);
-    of.call = call;
     try {
-      const answered = await call;
-      of.settled = true;
-      if (of.alive) {
-        of.giveKey(answered?.key ?? '');
-        onState({ status: 'open' });
+      const text = JSON.stringify({ ...request(), session: id, ...(transport === 'fetch' ? { transport } : {}) });
+      call = kind === 'watch' ? Watch(text) : Open(text);
+      const opened = await call;
+      settled = true;
+      if (!over.signal.aborted) {
+        answered = true;
+        giveKey(opened?.key ?? '');
+        tell({ status: 'open' });
+        void drain();
+        watchGap();
       }
     } catch (error) {
-      of.settled = true;
-      if (of.alive) {
-        refused(of, error, retrying);
+      settled = true;
+      refused(error);
+    }
+  };
+
+  off = Events.On(topicOf(id), ({ data }: { data: unknown }) => {
+    take(data);
+  });
+  offReconnect = onEventsReconnect(lost);
+  tell({ status: 'opening' });
+  void run();
+
+  return { end: () => end(), isOver: () => over.signal.aborted, released };
+}
+
+export function openSession(options: SessionOptions): Session {
+  let closed = false;
+  let attempt: Attempt | undefined;
+  let waitMs = firstWaitMs;
+  // Set by `refresh`: the next attempt is not waited for.
+  let asked = false;
+  let wake: (() => void) | undefined;
+
+  /** Waits until `wake` is called, or for `ms` where it is given. */
+  const pause = async (ms: number | undefined): Promise<void> => new Promise((resolve) => {
+    const timer = ms === undefined ? undefined : setTimeout(() => wake?.(), ms);
+    wake = () => {
+      wake = undefined;
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+
+  const live = async (): Promise<void> => {
+    let retrying = false;
+    while (!closed) {
+      asked = false;
+      attempt = startAttempt(options, retrying, () => {
+        waitMs = firstWaitMs;
+      });
+      // The consumer is told of `opening` before the attempt is held here, and may close in answer.
+      if (closed) {
+        attempt.end();
+      }
+
+      retrying = await attempt.released;
+      if (!closed && !asked) {
+        await pause(retrying ? waitMs : undefined);
+        if (retrying && !asked) {
+          waitMs = Math.min(waitMs * 2, longestWaitMs);
+        }
       }
     }
-  }
+  };
 
-  void start(false);
+  void live();
 
   return {
     close: () => {
-      if (closed) {
-        return;
-      }
-
       closed = true;
-      clearTimeout(again);
-      if (attempt?.alive) {
-        leave(attempt);
-        void release(attempt);
-      }
+      attempt?.end();
+      wake?.();
     },
     refresh: () => {
-      if (!closed && attempt !== undefined && !attempt.alive) {
-        clearTimeout(again);
+      if (!closed && attempt?.isOver()) {
+        asked = true;
         waitMs = firstWaitMs;
-        void start(false);
+        wake?.();
       }
     },
   };

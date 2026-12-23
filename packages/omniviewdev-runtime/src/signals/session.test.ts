@@ -12,6 +12,9 @@ const host = vi.hoisted(() => {
     topics: new Map<string, (event: { data: string }) => void>(),
     closed: [] as string[],
     acks: [] as Array<readonly [string, number]>,
+    ackError: undefined as Error | undefined,
+    closeError: true,
+    reconnects: new Set<() => void>(),
     sessions: [] as Array<{ session: string }>,
     call(kind: string, request: string) {
       let cancelled = false;
@@ -24,10 +27,23 @@ const host = vi.hoisted(() => {
       const parsed = JSON.parse(request) as Record<string, unknown>;
       this.watches.push({ request: parsed, cancelled: () => cancelled, resolve, reject });
       this.log.push(kind);
-      return Object.assign(promise, { cancel: () => { cancelled = true; } });
+      // As Wails' `CancellablePromise`: a cancellation rejects at once, whatever the host then does with the call.
+      return Object.assign(promise, {
+        cancel: () => {
+          cancelled = true;
+          reject(new Error('CancelError'));
+        },
+      });
     },
   };
 });
+
+vi.mock('../eventsReconnect', () => ({
+  onEventsReconnect: (listener: () => void) => {
+    host.reconnects.add(listener);
+    return () => host.reconnects.delete(listener);
+  },
+}));
 
 vi.mock('@wailsio/runtime', async (original) => ({
   ...(await original<Record<string, unknown>>()),
@@ -46,6 +62,9 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
   Open: (request: string) => host.call('open', request),
   Ack: async (id: string, seq: number) => {
     host.acks.push([id, seq]);
+    if (host.ackError) {
+      throw host.ackError;
+    }
   },
   Close: async (id: string) => {
     host.log.push('close');
@@ -80,7 +99,7 @@ async function opened(over: Partial<SessionOptions> = {}): Promise<Seen> {
   const states: SessionState[] = [];
   const session = openSession({
     kind: 'watch',
-    request: { subjects: [] },
+    request: () => ({ subjects: [] }),
     onPayload: (payload) => payloads.push(payload),
     onState: (state) => {
       states.push(state);
@@ -119,6 +138,8 @@ afterEach(() => {
   host.watches.length = 0;
   host.closed.length = 0;
   host.acks.length = 0;
+  host.ackError = undefined;
+  host.reconnects.clear();
   host.sessions.length = 0;
   host.topics.clear();
 });
@@ -164,17 +185,17 @@ describe('a session of the window', () => {
     expect(payloads.map((payload) => payload.seq)).toEqual([1]);
   });
 
-  it('closes after a call it cancelled has settled, and takes NOT_FOUND to say there was none', async () => {
+  it('cancels no call: it closes at once, and again when the call has answered', async () => {
     const { session, states } = await opened();
 
     session.close();
-    expect(latest().cancelled()).toBe(true);
-    expect(host.topics.size).toBe(0);
-    expect(host.closed, 'not before the host has let go of the call').toEqual([]);
-    latest().reject(error('CANCELLED'));
     await settle();
-
+    expect(latest().cancelled()).toBe(false);
+    expect(host.topics.size).toBe(0);
     expect(host.closed).toEqual([idOf()]);
+    await answerCall();
+
+    expect(host.closed, 'the host made the session after the first close').toEqual([idOf(), idOf()]);
     expect(states.map((state) => state.status)).toEqual(['opening']);
   });
 
@@ -269,6 +290,285 @@ describe('a session of the window', () => {
     expect(host.acks).toEqual([[id, 1]]);
     expect(payloads).toHaveLength(2);
     expect(host.closed).toEqual([id]);
+  });
+});
+
+describe('the one life of a session', () => {
+  it('opens nothing again before the last attempt is released, also when it is asked to', async () => {
+    const { session } = await opened();
+    await emit(ended(1, 'denied'));
+
+    session.refresh();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(host.watches).toHaveLength(1);
+
+    await answerCall();
+    expect(host.watches).toHaveLength(2);
+    expect(host.closed).toEqual([idOf(0), idOf(0)]);
+  });
+
+  it('keeps retrying when it is refreshed between two attempts', async () => {
+    const { session } = await opened();
+    await answerCall();
+    await emit(ended(1, 'restarted'));
+    session.refresh();
+    await settle();
+    expect(host.watches).toHaveLength(2);
+    latest().reject(error('NOT_FOUND'));
+    await settle();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(host.watches).toHaveLength(3);
+  });
+
+  it('holds what comes before the call has answered, and gives the reason of a refusal, also after an end', async () => {
+    const { payloads, states } = await opened();
+    await emit(answer(1));
+    await emit(ended(2, 'closed'));
+    expect(payloads).toEqual([]);
+    expect(states.map((state) => state.status)).toEqual(['opening']);
+
+    latest().reject(error('RESOURCE_LIMIT'));
+    await settle();
+
+    expect(payloads).toEqual([]);
+    expect(states.at(-1)).toMatchObject({ status: 'failed', error: { code: 'RESOURCE_LIMIT' } });
+  });
+
+  it('applies what it held once the call has answered', async () => {
+    const { payloads } = await opened();
+    await emit(answer(1));
+    await answerCall();
+
+    expect(payloads.map((payload) => payload.seq)).toEqual([1]);
+  });
+
+  it('acts on a denial as it arrives, before the call has answered and out of order', async () => {
+    const { states } = await opened();
+    await emit(ended(9, 'denied'));
+
+    expect(states.at(-1)).toEqual({ status: 'ended', cause: 'denied' });
+  });
+
+  it.each(['NOT_FOUND', 'CONNECTION_NOT_STARTED', 'PROVIDER_ERROR', 'UNAVAILABLE'])('keeps watching again after a refusal of %s', async (code) => {
+    await opened();
+    await answerCall();
+    await emit(ended(1, 'restarted'));
+    await vi.advanceTimersByTimeAsync(1000);
+    latest().reject(error(code));
+    await settle();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(host.watches).toHaveLength(3);
+  });
+
+  it.each(['INVALID_REQUEST', 'UNSUPPORTED', 'RESOURCE_LIMIT', 'FORBIDDEN'])('stops watching again after a refusal of %s', async (code) => {
+    await opened();
+    await answerCall();
+    await emit(ended(1, 'restarted'));
+    await vi.advanceTimersByTimeAsync(1000);
+    latest().reject(error(code));
+    await settle();
+
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(host.watches).toHaveLength(2);
+  });
+
+  it('asks for its request anew at each attempt', async () => {
+    let from = 0;
+    await opened({ request: () => ({ from: ++from }) });
+    await answerCall();
+    await emit(ended(1, 'restarted'));
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(host.watches.map((call) => call.request.from)).toEqual([1, 2]);
+  });
+
+  it('watches again when an acknowledgement fails', async () => {
+    const { states } = await opened();
+    await answerCall();
+    host.ackError = error('UNAVAILABLE');
+    await emit(answer(1));
+
+    expect(states.at(-1)).toEqual({ status: 'ended', cause: 'restarted' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.watches).toHaveLength(2);
+  });
+
+  it('says a live session ended when the host no longer holds it, and not for another failure of an acknowledgement', async () => {
+    const { states } = await opened({ kind: 'live' });
+    await answerCall();
+    host.ackError = error('UNAVAILABLE');
+    await emit({ seq: 1, type: 'rows', frames: [] });
+    expect(states.at(-1)).toEqual({ status: 'open' });
+
+    host.ackError = error('NOT_FOUND');
+    await vi.advanceTimersByTimeAsync(1000);
+    await emit({ seq: 2, type: 'rows', frames: [] });
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(states.at(-1)).toEqual({ status: 'ended', cause: 'failed' });
+    expect(host.watches).toHaveLength(1);
+  });
+
+  it.each([['watch', 'restarted'], ['live', 'failed']] as const)('ends a %s session when a number stays missing', async (kind, cause) => {
+    let lost: (() => void) | undefined;
+    const { states, payloads } = await opened({
+      kind,
+      gapClock: (run) => {
+        lost = run;
+        return () => {
+          lost = undefined;
+        };
+      },
+    });
+    await answerCall();
+    await emit(kind === 'watch' ? answer(2) : { seq: 2, type: 'rows', frames: [] });
+    expect(lost).toBeDefined();
+    lost?.();
+    await settle();
+
+    expect(payloads).toEqual([]);
+    expect(states.at(-1)).toEqual({ status: 'ended', cause });
+  });
+
+  it('forgets a gap that is filled, and takes a slow fetch for none', async () => {
+    let waiting = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => new Promise<Response>(() => undefined)));
+    await opened({
+      transport: 'fetch',
+      gapClock: () => {
+        waiting += 1;
+        return () => {
+          waiting -= 1;
+        };
+      },
+    });
+    await answerCall(KEY);
+    await emit(answer(2));
+    expect(waiting).toBe(1);
+    await emit({ seq: 1, type: 'fetch', bytes: 9_000 });
+
+    expect(waiting).toBe(0);
+  });
+
+  it.each([['watch', 'restarted'], ['live', 'failed']] as const)('ends a %s session when the events connection comes back', async (kind, cause) => {
+    const { states } = await opened({ kind });
+    await answerCall();
+
+    for (const listener of [...host.reconnects]) {
+      listener();
+    }
+
+    await settle();
+    expect(states.at(-1)).toEqual({ status: 'ended', cause });
+    expect(host.reconnects.size).toBe(0);
+  });
+
+  it('lets go of what is retired after its consumer has heard of it', async () => {
+    let held: number[] = [];
+    await opened({
+      kind: 'live',
+      onPayload: (payload) => {
+        if (payload.type === 'event') {
+          held = [...payload.tables.sources.keys()];
+        }
+      },
+    });
+    await answerCall();
+    await emit({ seq: 1, type: 'rows', frames: [golden] });
+    await emit({ seq: 2, type: 'event', event: { kind: 'retired', retired: { subjects: [], sources: [11] } } });
+
+    expect(held).toEqual([11]);
+  });
+
+  it('releases a session whose consumer throws', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { states } = await opened({
+      onPayload: () => {
+        throw new Error('consumer');
+      },
+    });
+    await answerCall();
+    await emit(answer(1));
+
+    expect(states.at(-1)).toEqual({ status: 'ended', cause: 'failed' });
+    expect(host.closed).toEqual([idOf()]);
+    logged.mockRestore();
+  });
+
+  it('aborts its fetches when it is closed, and starts none after', async () => {
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => new Promise<Response>(() => undefined));
+    vi.stubGlobal('fetch', fetched);
+    const { session } = await opened({ transport: 'fetch' });
+    await answerCall(KEY);
+    await emit({ seq: 1, type: 'fetch', bytes: 9_000 });
+    const [, init] = fetched.mock.calls[0]!;
+
+    session.close();
+    await settle();
+
+    expect(init.signal?.aborted).toBe(true);
+    expect(fetched).toHaveBeenCalledOnce();
+  });
+
+  it('leaves no timer when it is closed between two attempts', async () => {
+    const { session } = await opened();
+    await answerCall();
+    await emit(ended(1, 'restarted'));
+    session.close();
+    await settle();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('calls nothing when it is closed before the sweep has answered', async () => {
+    const session = openSession({ kind: 'watch', request: () => ({}), onPayload: () => undefined, onState: () => undefined });
+    session.close();
+    await settle();
+
+    expect(host.watches).toHaveLength(0);
+    expect(host.closed).toEqual([]);
+  });
+
+  it('watches nothing again when it is closed while the ended attempt is released', async () => {
+    const { session } = await opened();
+    await emit(ended(1, 'denied'));
+    session.close();
+    await answerCall();
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(host.watches).toHaveLength(1);
+  });
+
+  it('is not opened again by a refresh while it is open', async () => {
+    const { session } = await opened();
+    await answerCall();
+    session.refresh();
+    await settle();
+
+    expect(host.watches).toHaveLength(1);
+  });
+
+  it('ends when a fetched payload has another number than its notice', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(answer(2)))));
+    const { states, payloads } = await opened({ transport: 'fetch' });
+    await answerCall(KEY);
+    await emit({ seq: 1, type: 'fetch', bytes: 9_000 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(payloads).toEqual([]);
+    expect(states.at(-1)).toEqual({ status: 'ended', cause: 'failed' });
+  });
+
+  it('ends when the tables grow past their bound', async () => {
+    const { states } = await opened({ kind: 'live' });
+    await answerCall();
+    for (let seq = 1; seq <= 5; seq += 1) {
+      const sources = Array.from({ length: 4096 }, (_, at) => ({ n: (seq - 1) * 4096 + at }));
+      await emit({ seq, type: 'rows', frames: [{ ...golden, m: { ...golden.m, sources } }] });
+      expect(states.at(-1)?.status).toBe(seq < 5 ? 'open' : 'ended');
+    }
   });
 });
 
