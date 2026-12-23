@@ -42,6 +42,18 @@ type recordingSink struct {
 	// events receives the frames that end a listing or an observation, so that a test waits for the host and never for a clock.
 	events chan call
 	fail   func(kind string) error
+	// flush, when set, stands for the wait of a history for everything it holds to be written.
+	flush func(ctx context.Context) error
+}
+
+func (s *recordingSink) Flush(ctx context.Context) error {
+	s.mu.Lock()
+	flush := s.flush
+	s.mu.Unlock()
+	if flush != nil {
+		return flush(ctx)
+	}
+	return s.Reference.Flush(ctx)
 }
 
 func newRecordingSink() *recordingSink {
@@ -170,6 +182,25 @@ type gate struct {
 	history   finder
 	// reading runs inside each call that reads back what the history holds, with no lock held.
 	reading func()
+}
+
+// Holds reads one population back through the read of the history, as the ingest does.
+func (g *gate) Holds(ctx context.Context, population graphhistory.Population, fence graphhistory.Instant) (bool, bool, error) {
+	if g.history == nil {
+		return true, false, nil
+	}
+	result, err := g.history.Find(ctx, graphhistory.FindQuery{
+		Environment: population.Environment, Type: population.Type, Scope: population.Scope, Limit: 1, Allow: []graphhistory.Population{population},
+	})
+	if err != nil {
+		return false, false, err
+	}
+	settled, err := result.Settled.Micros()
+	if err != nil {
+		return false, false, err
+	}
+	at, err := fence.Micros()
+	return settled >= at, len(result.Matches) > 0, err
 }
 
 // finder is the read of the history that the host reads back what an earlier run left through.
@@ -769,14 +800,112 @@ func TestHostClosesWhatCameBackBeforeItPublishesItWhenTheClosingWasNotApplied(t 
 			again(t, r)
 
 			assert.Equal(t, []string{hostgraph.ConnectionScope("p1", "a") + " p1/a"}, r.live(t))
-			history, err := r.sink.History(context.Background(), graphhistory.HistoryQuery{
-				Node:  graphhistory.Ref{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Scope: hostgraph.ConnectionScope("p1", "a"), Name: "p1/a"},
-				Allow: []graphhistory.Population{{Environment: r.host.Environment(), Type: hostgraph.ConnectionType}},
-			})
-			require.NoError(t, err)
-			require.Len(t, history.Versions, 2, "the connection before it ended, and another began")
-			assert.NotEmpty(t, history.Versions[1].To)
-			assert.Empty(t, history.Versions[0].To)
+			assertEndedAndBeganAgain(t, r)
+		})
+	}
+}
+
+// assertEndedAndBeganAgain says that the history holds of the connection a of p1 one that ended and another, live, after it.
+func assertEndedAndBeganAgain(t *testing.T, r *connectionRig) {
+	t.Helper()
+	environment := r.host.Environment()
+	history, err := r.sink.History(context.Background(), graphhistory.HistoryQuery{
+		Node:  graphhistory.Ref{Environment: environment, Type: hostgraph.ConnectionType, Scope: scope("p1", "a"), Name: "p1/a"},
+		Allow: []graphhistory.Population{{Environment: environment, Type: hostgraph.ConnectionType}},
+	})
+	require.NoError(t, err)
+	require.Len(t, history.Versions, 2, "the connection before it ended, and another began")
+	assert.NotEmpty(t, history.Versions[1].To)
+	assert.Empty(t, history.Versions[0].To)
+}
+
+// The writer of a history is shared, and may never have nothing left to write while other sources are busy: the host waits for none of that. It publishes what came back.
+func TestHostDoesNotWaitForAHistoryThatIsNeverIdle(t *testing.T) {
+	r := newConnectionRig(t)
+	r.installed.set("p1")
+	listed := hostgraph.PluginConnections{Plugin: "p1", Connections: []hostgraph.Connection{{ID: "a", Name: "Alpha"}}}
+	r.source.set(listed)
+	r.start(t)
+	r.written(t, 1)
+	r.settle()
+	waited := make(chan struct{}, 16)
+	r.sink.mu.Lock()
+	r.sink.flush = func(ctx context.Context) error {
+		waited <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	r.sink.mu.Unlock()
+
+	r.source.set(hostgraph.PluginConnections{Plugin: "p1", Removed: true}, listed)
+	r.host.WakeTopic("p1")
+
+	for ended := 0; ended < 2; {
+		select {
+		case c := <-r.sink.events:
+			if c.kind == "end" {
+				ended++
+			}
+		case <-waited:
+			require.FailNow(t, "the host waits for everything the history holds to be written")
+		case <-time.After(guard):
+			require.FailNow(t, "the host did not publish what came back")
+		}
+	}
+	r.settle()
+	assertEndedAndBeganAgain(t, r)
+}
+
+// A closing the history has not committed yet stays owed: the host goes on with everything else, does not write the closing again, and publishes what came back once the history
+// says it committed it, or after a wait.
+func TestHostPublishesWhatCameBackOnceTheHistoryAnsweredItsClosing(t *testing.T) {
+	for name, test := range map[string]struct{ heldFromTheStart, told bool }{
+		"the closing waits":                        {heldFromTheStart: false, told: false},
+		"the listing before the closing waits too": {heldFromTheStart: true, told: false},
+		"the history says that it committed":       {heldFromTheStart: false, told: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newConnectionRig(t)
+			r.installed.set("p1", "p2")
+			listed := hostgraph.PluginConnections{Plugin: "p1", Connections: []hostgraph.Connection{{ID: "a", Name: "Alpha"}}}
+			r.start(t)
+			r.settle()
+			population := graphhistory.Population{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Scope: scope("p1", "a")}
+			var release func()
+			if test.heldFromTheStart {
+				release = r.sink.Hold(population)
+			}
+			r.source.set(listed)
+			r.host.Wake()
+			r.written(t, 1)
+			r.settle()
+			if !test.heldFromTheStart {
+				release = r.sink.Hold(population)
+			}
+
+			other := hostgraph.PluginConnections{Plugin: "p2", Connections: []hostgraph.Connection{{ID: "b", Name: "Beta"}}}
+			r.source.set(hostgraph.PluginConnections{Plugin: "p1", Removed: true}, listed, other)
+			r.host.Wake()
+			r.written(t, 2)
+			r.settle()
+			// The writer is told of a removal once.
+			r.source.set(listed, other)
+			if test.told {
+				r.sink.SetEventHandler(r.host.Committed)
+			}
+			release()
+			if !test.told {
+				r.gate.fire()
+			}
+			r.written(t, 1)
+			r.settle()
+
+			var ended []string
+			for _, c := range r.sink.of("end") {
+				ended = append(ended, c.population.Scope)
+			}
+			assert.Equal(t, []string{scope("p1", "a"), scope("p1", "a"), scope("p2", "b"), scope("p1", "a")}, ended, "listed, closed once, and listed again after")
+			assertEndedAndBeganAgain(t, r)
 		})
 	}
 }
