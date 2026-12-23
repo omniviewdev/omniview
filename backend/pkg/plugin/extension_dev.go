@@ -72,7 +72,7 @@ type devExtension struct {
 }
 
 // errDevNoPreset is what a dev server that is not served by the Omniview preset answers to the question of what it compiled.
-var errDevNoPreset = errors.New("the dev server does not serve extension snapshots: add omniviewExtensionsV1() to its Vite config")
+var errDevNoPreset = errors.New("the dev server does not serve extension snapshots: add omniviewBundleV1() to its Vite config")
 
 func devNoPreset() *devExtension {
 	return &devExtension{page: false, assets: map[string]devAsset{}, hash: "no preset", noPreset: true}

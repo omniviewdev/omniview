@@ -2,7 +2,7 @@
 // test (../extensions-v1.test.ts) builds it in a temporary directory, and the seam check (ui-next/plugins/fixture/build.mjs) builds the same sources into installed plugins for the real host, so that what the packager accepts
 // is what the host is shown. Test-only: nothing here is published (`files` of the package) or imported by a product build.
 //
-// Only erasable TypeScript, and no import of the package's own source: Node runs this file as it is, and the caller hands in the plugin it builds with (`omniviewExtensionsV1`, from the source in the packager's test and
+// Only erasable TypeScript, and no import of the package's own source: Node runs this file as it is, and the caller hands in the plugin it builds with (`omniviewBundleV1`, from the source in the packager's test and
 // from the built package in the seam).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
-import { build, type Plugin } from 'vite';
+import { build, type PluginOption } from 'vite';
 
 export const OWNER = 'fixture-x-owner';
 export const PEER = 'fixture-y-peer';
@@ -220,7 +220,7 @@ export function peerProject(base: string, built = 'one'): string {
 }
 
 /** Builds the project into `package-output/assets` with the packager's own Vite plugin, as an author's `vite build` does. */
-export function compile(root: string, extensions: () => Plugin) {
+export function compile(root: string, extensions: () => PluginOption) {
   return build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [extensions()],
     build: { emptyOutDir: false, outDir: 'package-output', minify: false, reportCompressedSize: false, rollupOptions: {
       input: path.join(root, 'src/entry.ts'), preserveEntrySignatures: 'exports-only', output: { format: 'system', entryFileNames: 'assets/entry.js' } } } });

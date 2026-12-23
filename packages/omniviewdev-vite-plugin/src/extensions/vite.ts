@@ -71,11 +71,19 @@ async function publish(outDir: string, assets: ReadonlyMap<string, string>, remo
   }
 }
 
+export type PresetOptions = {
+  /** The page's entry, from the project root. */
+  readonly page: string;
+  /** Whether this build compiles the descriptor. A build under another plugin id serves its page and declares nothing. */
+  readonly descriptor: () => boolean;
+};
+
 /**
  * Compile ui/src/extension.ts and its declared roles. No descriptor means ordinary Vite page behavior.
  * A build writes what it compiles into the package. A dev server serves it to the host, with the page, at /__omniview (see ./dev).
+ * It is the last part of `omniviewBundleV1()`.
  */
-export function omniviewExtensionsV1(): Plugin {
+export function extensionsPreset({ page: entryPath, descriptor: compiles }: PresetOptions): Plugin {
   let config: ResolvedConfig;
   let assets = new Map<string, string>();
   let routeLess = false;
@@ -99,18 +107,10 @@ export function omniviewExtensionsV1(): Plugin {
       }
 
       configureWorkspaceOutput(user);
-      const build = user.build ??= {}, rollup = build.rollupOptions ??= {};
-      const page = path.join(root, 'src/entry.ts');
-      if (existsSync(page)) {
-        rollup.input ??= page;
-        rollup.output ??= {};
-        for (const output of Array.isArray(rollup.output) ? rollup.output : [rollup.output]) {
-          output.format ??= 'system';
-          output.entryFileNames ??= 'assets/entry.js';
-        }
 
-        rollup.preserveEntrySignatures ??= 'exports-only';
-      } else {
+      const build = user.build ??= {}, rollup = build.rollupOptions ??= {};
+      const page = path.resolve(root, entryPath);
+      if (!existsSync(page)) {
         if (rollup.input && !(typeof rollup.input === 'string' && path.resolve(root, rollup.input) === page)) {
           throw new Error('Route-less extensions cannot replace another configured Vite entry');
         }
@@ -147,7 +147,11 @@ export function omniviewExtensionsV1(): Plugin {
         return;
       }
 
-      routeLess = !existsSync(path.join(root, 'src/entry.ts'));
+      routeLess = !existsSync(path.resolve(root, entryPath));
+      if (!compiles()) {
+        return;
+      }
+
       if (config.publicDir && reserved.some(name => existsSync(path.join(config.publicDir, 'assets', name)))) {
         this.error('Extension assets are generated; remove hand-authored copies from public/assets');
       }
@@ -216,7 +220,7 @@ export function omniviewExtensionsV1(): Plugin {
       staged.delete(bundle);
     } },
     configureServer(server) {
-      stopDevServer = attachExtensionDevServer(server);
+      stopDevServer = attachExtensionDevServer(server, entryPath, compiles);
     },
     async closeBundle() {
       // Rollup also closes the page build after each of its rebuilds, and that is not the end of the dev server.

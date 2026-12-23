@@ -9,7 +9,8 @@ import { attachManagedViteFeedback } from './feedback';
 export { SHARED_PACKAGES } from './sharedPackages';
 export { safeFilename } from './safeFilename';
 export { managedViteFeedback } from './feedback';
-export { omniviewExtensionsV1 } from './extensions/vite';
+export { omniviewBundleV1, type OmniviewBundleV1Options } from './bundle';
+export { EXTENSION_ROLE_IMPORTS_V1 } from './sharedSpecifiers.gen';
 
 const moduleDirectory = typeof __dirname === 'string'
   ? __dirname

@@ -29,8 +29,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
-import { build } from 'vite';
-import { omniviewExtensionsV1 } from '../../../packages/omniviewdev-vite-plugin/dist/index.js';
+import { build, transformWithEsbuild } from 'vite';
+import { omniviewBundleV1 } from '../../../packages/omniviewdev-vite-plugin/dist/index.js';
+import { foldCssIntoLayer } from '../../../packages/omniviewdev-vite-plugin/src/bundle/css.ts';
 import { compile, OWNER, OWNER_CONNECTION, ownerProject, packOwnerContract, PEER, peerProject } from '../../../packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts';
 import { readDependencies } from '../../../packages/omniviewdev-runtime/src/ui/bundle/imports.ts';
 import { SHARED_SPECIFIERS_V1 } from '../loader/specifiers.ts';
@@ -89,68 +90,25 @@ export {
 } from './src/ports.ts';
 const PORTS = { variant: 'ports', name: PORTS_NAME };
 
-const bareName = (source) => (source.startsWith('@') ? source.split('/').slice(0, 2).join('/') : source.split('/')[0]);
-
 /**
  * The one file the fixture takes from outside its own directory: the kit's synthetic feed (`src/logs.ts`), which gives its Logs sessions their lines. No entry of the kit exports it (it is development and
  * documentation only), so a plugin cannot import it by name; the fixture bundles the file itself, named here by path as the import writes it (no extension). It imports nothing at run time.
  */
 const SYNTHETIC_FEED = path.resolve(here, '../../../packages/kit/src/components/LogView/syntheticFeed');
 
-/** A build of a plugin imports its own files, the shared list and what it bundles on purpose: nothing from the host's tree, nothing else from node_modules. */
-function sealed(allowedBundled) {
+/**
+ * The synthetic feed lies outside the fixture's project and is a file of the kit, and the build helper refuses both: the bundle takes its text as a module of the fixture's own, which no file of a package is.
+ */
+function syntheticFeed() {
+  const feed = '\0fixture:synthetic-feed';
   return {
-    name: 'fixture-sealed',
+    name: 'fixture-synthetic-feed',
     enforce: 'pre',
     resolveId(source, importer) {
-      if (importer === undefined || source.startsWith('\0') || source.startsWith('virtual:')) {
-        return null;
-      }
-
-      if (source.startsWith('.') || path.isAbsolute(source)) {
-        const target = path.resolve(path.dirname(importer), source);
-        if (importer.startsWith(here + path.sep) && !target.startsWith(here + path.sep) && target !== SYNTHETIC_FEED) {
-          this.error(`"${source}" in ${importer} leaves the plugin's own files`);
-        }
-
-        return null;
-      }
-
-      if (!SHARED_SPECIFIERS_V1.includes(source) && !allowedBundled.includes(bareName(source)) && !allowedBundled.includes(source)) {
-        this.error(`"${source}" is neither on the shared list nor bundled on purpose`);
-      }
-
-      return null;
+      return importer !== undefined && source.startsWith('.') && path.resolve(path.dirname(importer), source) === SYNTHETIC_FEED ? feed : null;
     },
-  };
-}
-
-/** The plugin's CSS, folded into its entry inside the kit's plugin layer (below the kit's components, so it can never beat a kit part). */
-function foldCssIntoLayer(id) {
-  return {
-    name: 'fixture-fold-css-into-layer',
-    apply: 'build',
-    enforce: 'post',
-    generateBundle(_options, bundle) {
-      const sheets = Object.values(bundle).filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'));
-      if (sheets.length === 0) {
-        return;
-      }
-
-      const css = sheets.map((file) => String(file.source)).join('\n');
-      for (const sheet of sheets) {
-        delete bundle[sheet.fileName];
-      }
-
-      const entry = Object.values(bundle).find((file) => file.type === 'chunk' && file.isEntry);
-      if (entry?.type !== 'chunk') {
-        return;
-      }
-
-      const layered = `@layer ov.plugin {\n${css}\n}`;
-      entry.code +=
-        `\n;(function(){var id=${JSON.stringify(id)};var old=document.querySelector('style[data-omniview-plugin-css="'+id+'"]');if(old)old.remove();` +
-        `var s=document.createElement('style');s.setAttribute('data-omniview-plugin-css',id);s.textContent=${JSON.stringify(layered)};document.head.appendChild(s);})();\n`;
+    async load(id) {
+      return id === feed ? transformWithEsbuild(await readFile(`${SYNTHETIC_FEED}.ts`, 'utf8'), `${SYNTHETIC_FEED}.ts`) : null;
     },
   };
 }
@@ -168,9 +126,13 @@ const ENTRIES = { connections: 'src/entry-connections.tsx', connectionSettings: 
 
 async function buildBundle(id, variant, directory, rail) {
   const old = variant === 'old';
-  // Only the negative control bundles the kit and needs to resolve its ReactDOM peer. React stays external.
-  const bundled = variant === 'duplicate' ? ['@omniviewdev/kit', 'react-dom'] : [];
-  const external = old ? [...SHARED_SPECIFIERS_V1, '@omniviewdev/base-ui'] : SHARED_SPECIFIERS_V1.filter((specifier) => !bundled.includes(specifier));
+  // Two variants are wrong on purpose and so cannot use the helper: the old shell's bundle, and the one with its own kit
+  // (which resolves the kit's ReactDOM peer; React stays external).
+  const wrong = old || variant === 'duplicate';
+  const external = old
+    ? [...SHARED_SPECIFIERS_V1, '@omniviewdev/base-ui']
+    : SHARED_SPECIFIERS_V1.filter((specifier) => specifier !== '@omniviewdev/kit');
+  const entry = ENTRIES[variant] ?? 'src/entry.tsx';
   await build({
     root: here,
     configFile: false,
@@ -178,28 +140,30 @@ async function buildBundle(id, variant, directory, rail) {
     define: { FIXTURE_PLUGIN_ID: JSON.stringify(id), FIXTURE_RAIL: JSON.stringify(rail ?? null) },
     plugins: [
       virtualOldEntry(),
+      syntheticFeed(),
       react({ babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] } }),
-      sealed(old ? ['@omniviewdev/base-ui'] : bundled),
-      foldCssIntoLayer(id),
+      ...(wrong ? [foldCssIntoLayer(() => id)] : omniviewBundleV1({ pluginId: id, entry })),
     ],
     build: {
       outDir: directory,
       emptyOutDir: false,
-      cssCodeSplit: false,
       sourcemap: false,
-      rollupOptions: {
-        input: old ? OLD_ENTRY : path.join(here, ENTRIES[variant] ?? 'src/entry.tsx'),
-        external,
-        output: {
-          entryFileNames: 'assets/entry.js',
-          chunkFileNames: 'assets/[name].js',
-          assetFileNames: 'assets/[name].[ext]',
-          format: 'system',
-          // Keep the duplicate-kit control a single file even when the kit loads a document lazily.
-          inlineDynamicImports: variant === 'duplicate',
+      ...(wrong ? {
+        cssCodeSplit: false,
+        rollupOptions: {
+          input: old ? OLD_ENTRY : path.join(here, entry),
+          external,
+          output: {
+            entryFileNames: 'assets/entry.js',
+            chunkFileNames: 'assets/[name].js',
+            assetFileNames: 'assets/[name].[ext]',
+            format: 'system',
+            // Keep the duplicate-kit control a single file even when the kit loads a document lazily.
+            inlineDynamicImports: variant === 'duplicate',
+          },
+          preserveEntrySignatures: 'exports-only',
         },
-        preserveEntrySignatures: 'exports-only',
-      },
+      } : {}),
     },
   });
   return readDependencies(await readFile(path.join(directory, 'assets/entry.js'), 'utf8')) ?? [];
@@ -328,7 +292,7 @@ export async function writeExtensionPair(root, binary, scratch) {
   }
 
   const packaged = async (project) => {
-    await compile(project, omniviewExtensionsV1);
+    await compile(project, omniviewBundleV1);
     return path.join(project, 'package-output/assets');
   };
 

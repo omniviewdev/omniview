@@ -508,7 +508,7 @@ func TestADevFetchReachesOnlyTheLeasedLoopbackServer(t *testing.T) {
 		stub.kind.Store(&html) // what Vite answers for a path it does not know
 		_, err = fetchDevExtension(ctx, lease)
 		require.ErrorIs(t, err, errDevNoPreset)
-		require.ErrorContains(t, err, "omniviewExtensionsV1")
+		require.ErrorContains(t, err, "omniviewBundleV1")
 	})
 	t.Run("an answer over the limit", func(t *testing.T) {
 		stub := newViteStub(t)
@@ -796,7 +796,7 @@ func TestADevServerThatIsNotThePresetsIsAPageTheWindowCanTry(t *testing.T) {
 	require.NotNil(t, row.Extension)
 	require.NotEmpty(t, row.Extension.Generation)
 	require.Empty(t, row.Extension.Manifest)
-	require.Contains(t, row.Extension.Error, "omniviewExtensionsV1")
+	require.Contains(t, row.Extension.Error, "omniviewBundleV1")
 	watcher := link.clock.watcher(t, 0)
 	watcher.tick(t)
 	stub.awaitServed(t) // the load's own request

@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { prepareExtensions } from '../src/extensions/build';
-import { omniviewExtensionsV1 } from '../src/index';
+import { omniviewBundleV1 } from '../src/index';
 import { OWNER, PEER, POINTS, RUNTIME, SDK, compile as compileWith, features, json, modulesOf, owner, ownerProject, packOwnerContract, peerDescriptor, peerProject, read, views, write } from './fixtures/extension-pair';
 
 const version = '1.4.0-rc.1+packed';
 const base = mkdtempSync(path.join(tmpdir(), 'omniview packed extensions '));
 const modules = modulesOf(base);
-const compile = (root: string) => compileWith(root, omniviewExtensionsV1);
+const compile = (root: string) => compileWith(root, () => omniviewBundleV1());
 
 before(() => packOwnerContract(base, version, 'original'));
 after(() => rmSync(base, { recursive: true, force: true }));
