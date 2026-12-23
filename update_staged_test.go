@@ -35,8 +35,8 @@ func newCachedTestService(t *testing.T) (*UpdateService, *feedRequestCounts, fun
 		}
 	}
 	s := newService()
-	if err := errors.Join(s.Check(), s.Download()); err != nil {
-		t.Fatal(err)
+	if setupErr := errors.Join(s.Check(), s.Download()); setupErr != nil {
+		t.Fatal(setupErr)
 	}
 	if state := s.Status().State; state != string(wailsupdater.StateReady) {
 		t.Fatalf("state %s", state)
@@ -58,88 +58,102 @@ func downloads(t *testing.T, s *UpdateService) []string {
 }
 
 func TestDownloadedUpdate(t *testing.T) {
+	t.Run("is ready in the next run without another download", testDownloadReadyInTheNextRun)
+	t.Run("that was altered is downloaded again", testAlteredDownload)
+	t.Run("survives a failed check", testDownloadSurvivesAFailedCheck)
+	t.Run("gives way to a newer release", testDownloadGivesWayToANewerRelease)
+	t.Run("is deleted once installed, with partial files", testInstalledDownloadIsDeleted)
+	t.Run("that fails or is canceled leaves no file", testFailedDownloadLeavesNoFile)
+}
+
+func testDownloadReadyInTheNextRun(t *testing.T) {
+	_, requests, newService := newCachedTestService(t)
+	next := newService()
+	next.pruneInstalled()
+	if err := next.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if state := next.Status().State; state != string(wailsupdater.StateReady) || requests.payload.Load() != 1 {
+		t.Fatalf("state %s, payload requests %d", state, requests.payload.Load())
+	}
+}
+
+func testAlteredDownload(t *testing.T) {
 	cached := "Omniview_" + testNightlyNext + "_linux_amd64"
-	t.Run("is ready in the next run without another download", func(t *testing.T) {
-		_, requests, newService := newCachedTestService(t)
-		next := newService()
-		next.pruneInstalled()
-		if err := next.Check(); err != nil {
+	s, _, newService := newCachedTestService(t)
+	if err := os.WriteFile(filepath.Join(s.root, downloadDir, cached), []byte("nightly bogus!"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next := newService()
+	if err := next.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if state := next.Status().State; state != string(wailsupdater.StateAvailable) {
+		t.Fatalf("state %s", state)
+	}
+}
+
+func testDownloadSurvivesAFailedCheck(t *testing.T) {
+	s, requests, _ := newCachedTestService(t)
+	requests.blockManifest.Store(true)
+	done := make(chan error, 1)
+	go func() { done <- s.Check() }()
+	<-requests.requestBlocked
+	if err := s.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled check: %v", err)
+	}
+	server, provider, _ := newSignedFeedFixture(t, testNightlyLater, "nightly", t.TempDir())
+	server.Close()
+	s.updater, s.provider = newTestUpdater(t, provider, testNightlyCurrent), provider
+	if err := s.Check(); err == nil {
+		t.Fatal("check of a closed feed succeeded")
+	}
+	if status := s.Status(); status.State != string(wailsupdater.StateReady) || status.Error == "" || len(downloads(t, s)) != 1 {
+		t.Fatalf("status %+v, files %v", status, downloads(t, s))
+	}
+}
+
+func testDownloadGivesWayToANewerRelease(t *testing.T) {
+	s, requests, _ := newCachedTestService(t)
+	later := testNightlyLater
+	requests.published.Store(&later)
+	if err := s.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if status := s.Status(); status.State != string(wailsupdater.StateAvailable) || len(downloads(t, s)) != 0 {
+		t.Fatalf("status %+v, files %v", status, downloads(t, s))
+	}
+}
+
+func testInstalledDownloadIsDeleted(t *testing.T) {
+	s, _, _ := newCachedTestService(t)
+	newer := "Omniview_" + testNightlyLater + "_linux_amd64"
+	for _, name := range []string{newer, newer + partialSuffix} {
+		if err := os.WriteFile(filepath.Join(s.root, downloadDir, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if state := next.Status().State; state != string(wailsupdater.StateReady) || requests.payload.Load() != 1 {
-			t.Fatalf("state %s, payload requests %d", state, requests.payload.Load())
-		}
-	})
-	t.Run("that was altered is downloaded again", func(t *testing.T) {
-		s, _, newService := newCachedTestService(t)
-		if err := os.WriteFile(filepath.Join(s.root, downloadDir, cached), []byte("nightly bogus!"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		next := newService()
-		if err := next.Check(); err != nil {
-			t.Fatal(err)
-		}
-		if state := next.Status().State; state != string(wailsupdater.StateAvailable) {
-			t.Fatalf("state %s", state)
-		}
-	})
-	t.Run("survives a failed check", func(t *testing.T) {
-		s, requests, _ := newCachedTestService(t)
-		requests.blockManifest.Store(true)
-		done := make(chan error, 1)
-		go func() { done <- s.Check() }()
-		<-requests.requestBlocked
-		if err := s.Cancel(); err != nil {
-			t.Fatal(err)
-		}
-		<-done
-		server, provider, _ := newSignedFeedFixture(t, testNightlyLater, "nightly", t.TempDir())
-		server.Close()
-		s.updater, s.provider = newTestUpdater(t, provider, testNightlyCurrent), provider
-		if err := s.Check(); err == nil {
-			t.Fatal("check of a closed feed succeeded")
-		}
-		if status := s.Status(); status.State != string(wailsupdater.StateReady) || status.Error == "" || len(downloads(t, s)) != 1 {
-			t.Fatalf("status %+v, files %v", status, downloads(t, s))
-		}
-	})
-	t.Run("gives way to a newer release", func(t *testing.T) {
-		s, requests, _ := newCachedTestService(t)
-		later := testNightlyLater
-		requests.published.Store(&later)
-		if err := s.Check(); err != nil {
-			t.Fatal(err)
-		}
-		if status := s.Status(); status.State != string(wailsupdater.StateAvailable) || len(downloads(t, s)) != 0 {
-			t.Fatalf("status %+v, files %v", status, downloads(t, s))
-		}
-	})
-	t.Run("is deleted once installed, with partial files", func(t *testing.T) {
-		s, _, _ := newCachedTestService(t)
-		newer := "Omniview_" + testNightlyLater + "_linux_amd64"
-		for _, name := range []string{newer, newer + partialSuffix} {
-			if err := os.WriteFile(filepath.Join(s.root, downloadDir, name), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		s.version = testNightlyNext
-		s.pruneInstalled()
-		if got := downloads(t, s); len(got) != 1 || got[0] != newer {
-			t.Fatalf("files %v", got)
-		}
-	})
-	t.Run("that fails or is canceled leaves no file", func(t *testing.T) {
-		s, requests, _ := newCachedTestService(t)
-		later := testNightlyLater
-		requests.published.Store(&later)
-		requests.failDownload.Store(true)
-		if err := errors.Join(s.Check(), s.Download()); err == nil {
-			t.Fatal("download succeeded")
-		}
-		if status := s.Status(); status.State != string(wailsupdater.StateError) || len(downloads(t, s)) != 0 {
-			t.Fatalf("status %+v, files %v", status, downloads(t, s))
-		}
-	})
+	}
+	s.version = testNightlyNext
+	s.pruneInstalled()
+	if got := downloads(t, s); len(got) != 1 || got[0] != newer {
+		t.Fatalf("files %v", got)
+	}
+}
+
+func testFailedDownloadLeavesNoFile(t *testing.T) {
+	s, requests, _ := newCachedTestService(t)
+	later := testNightlyLater
+	requests.published.Store(&later)
+	requests.failDownload.Store(true)
+	if err := errors.Join(s.Check(), s.Download()); err == nil {
+		t.Fatal("download succeeded")
+	}
+	if status := s.Status(); status.State != string(wailsupdater.StateError) || len(downloads(t, s)) != 0 {
+		t.Fatalf("status %+v, files %v", status, downloads(t, s))
+	}
 }
 
 func TestUpToDateCheckClearsTheAvailableRelease(t *testing.T) {
@@ -230,8 +244,8 @@ func TestRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	(&UpdateService{appDir: s.appDir, root: s.root}).removeAbandonedStaging()
-	if _, err := os.Stat(string(recorded)); !os.IsNotExist(err) {
-		t.Fatalf("folder kept after the restart: %v", err)
+	if _, statErr := os.Stat(string(recorded)); !os.IsNotExist(statErr) {
+		t.Fatalf("folder kept after the restart: %v", statErr)
 	}
 }
 
@@ -457,8 +471,8 @@ func TestRestartWithoutRoomToInstall(t *testing.T) {
 		t.Fatalf("status %+v", status)
 	}
 	s.freeSpace = func(string) (uint64, error) { return 3*size + 1000, nil }
-	if err := s.Restart(true); err != nil {
-		t.Fatal(err)
+	if restartErr := s.Restart(true); restartErr != nil {
+		t.Fatal(restartErr)
 	}
 	_ = os.RemoveAll(s.stagingFolders()[0])
 }
@@ -504,7 +518,9 @@ func TestStateFollowsTheServiceNotTheUpdater(t *testing.T) {
 	if err := s.Cancel(); err != nil {
 		t.Fatal(err)
 	}
-	<-done
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled check: %v", err)
+	}
 	// The updater is in its error state; the known release is still on offer and nothing failed.
 	if status := s.Status(); status.State != string(wailsupdater.StateAvailable) || status.Error != "" {
 		t.Fatalf("after a canceled check: %+v", status)

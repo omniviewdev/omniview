@@ -224,7 +224,7 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 	if err != nil {
 		var status statusError
 		if errors.As(err, &status) && status.code == http.StatusNotFound {
-			return nil, fmt.Errorf("%w on the %s channel yet.", ErrNoRelease, target) //nolint:staticcheck // shown to a person.
+			return nil, fmt.Errorf("%w on the %s channel yet.", ErrNoRelease, target) //nolint:revive,staticcheck // Shown to a person.
 		}
 		return nil, err
 	}
@@ -283,7 +283,7 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 	}
 	arch := req.Arch
 	switch req.Platform {
-	case "darwin":
+	case goosDarwin:
 		arch = "universal"
 	case "linux", "windows":
 		if arch != "amd64" {
@@ -295,7 +295,7 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 		return nil, nil
 	}
 	filename := "Omniview_" + m.Version + "_" + req.Platform + "_" + arch
-	if req.Platform == "darwin" {
+	if req.Platform == goosDarwin {
 		filename += ".zip"
 	}
 	if req.Platform == "windows" {
@@ -324,17 +324,17 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 	if err = checkpoint(ctx, p.root, target, m.Version, true); err != nil {
 		return nil, err
 	}
-	return &wails.Release{Version: m.Version, Channel: m.Channel, Name: "Omniview " + m.Version, Notes: m.Notes, PublishedAt: m.IssuedAt, Artifact: wails.Artifact{Filename: filename, Size: selected.Size, Platform: req.Platform, Arch: arch}, Verification: &wails.Verification{DigestAlgo: "sha256", Digest: digest}, Metadata: map[string]any{ReleaseDetailsKey: p.details(&m, target, req.Platform, arch)}}, nil
+	return &wails.Release{Version: m.Version, Channel: m.Channel, Provider: "", Name: "Omniview " + m.Version, Notes: m.Notes, PublishedAt: m.IssuedAt, Artifact: wails.Artifact{Filename: filename, Filetype: "", Size: selected.Size, Platform: req.Platform, Arch: arch}, Verification: &wails.Verification{DigestAlgo: "sha256", Digest: digest, SignatureAlgo: "", Signature: nil}, Metadata: map[string]any{ReleaseDetailsKey: p.details(&m, target, req.Platform, arch)}}, nil
 }
 
 func (p *Provider) details(m *manifest, target, platform, arch string) ReleaseDetails {
-	details := ReleaseDetails{ReleaseURL: m.ReleaseURL, Changes: parseChanges(m.Changes)}
+	details := ReleaseDetails{GitSHA: "", ReleaseURL: m.ReleaseURL, InstallerURL: "", Changes: parseChanges(m.Changes)}
 	if validSHA(m.GitSHA) {
 		details.GitSHA = m.GitSHA
 	}
 	var filename string
 	switch platform {
-	case "darwin":
+	case goosDarwin:
 		filename = "Omniview_" + m.Version + "_darwin_universal.dmg"
 	case "windows":
 		filename = "Omniview_" + m.Version + "_windows_amd64_setup.exe"
@@ -358,7 +358,7 @@ func (p *Provider) Download(ctx context.Context, r *wails.Release, dst io.Writer
 	a := r.Artifact
 	name := "Omniview_" + r.Version + "_" + a.Platform + "_" + a.Arch
 	switch {
-	case a.Platform == "darwin" && a.Arch == "universal":
+	case a.Platform == goosDarwin && a.Arch == "universal":
 		name += ".zip"
 	case a.Platform == "windows" && a.Arch == "amd64":
 		name += ".exe"
@@ -411,7 +411,7 @@ func (p *Provider) Download(ctx context.Context, r *wails.Release, dst io.Writer
 		expected := fmt.Sprintf("bytes %d-%d/%d", start, end, a.Size)
 		if resp.StatusCode != http.StatusPartialContent {
 			resp.Body.Close()
-			return fmt.Errorf("The update could not be downloaded: the server answered %s.", resp.Status) //nolint:staticcheck // shown to a person.
+			return fmt.Errorf("The update could not be downloaded: the server answered %s.", resp.Status) //nolint:revive,staticcheck // Shown to a person.
 		}
 		if resp.Header.Get("Content-Range") != expected {
 			resp.Body.Close()

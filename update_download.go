@@ -23,6 +23,8 @@ const (
 	downloadDir      = "updates"
 	partialSuffix    = ".partial"
 	progressInterval = 100 * time.Millisecond
+	// minRateSeconds keeps the download rate finite for the first bytes.
+	minRateSeconds = 0.001
 )
 
 func (s *UpdateService) cachePath(release *wailsupdater.Release) string {
@@ -56,8 +58,8 @@ func (s *UpdateService) pruneDownloads(keep func(name string) bool) {
 	}
 	for _, entry := range entries {
 		if !keep(entry.Name()) {
-			if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
-				log.Printf("remove downloaded update: %v", err)
+			if removeErr := os.Remove(filepath.Join(dir, entry.Name())); removeErr != nil {
+				log.Printf("remove downloaded update: %v", removeErr)
 			}
 		}
 	}
@@ -111,8 +113,8 @@ func (s *UpdateService) fetch(ctx context.Context, release *wailsupdater.Release
 			return
 		}
 		last = now
-		rate := float64(written) / max(now.Sub(start).Seconds(), 0.001)
-		s.emit(wailsupdater.EventDownloadProgress, wailsupdater.Progress{Written: written, Total: total, Rate: rate})
+		rate := float64(written) / max(now.Sub(start).Seconds(), minRateSeconds)
+		s.emit(wailsupdater.EventDownloadProgress, wailsupdater.Progress{Written: written, Total: total, Rate: rate, Provider: ""})
 	})
 	if err != nil {
 		return err

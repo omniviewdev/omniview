@@ -346,8 +346,8 @@ func TestUpdateModeDefaultsToCheckOnlyAndKeepsAStoredChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := store.SaveCategory("general", map[string]any{"update_mode": coresettings.UpdateModeAutomatic}); err != nil {
-		t.Fatal(err)
+	if saveErr := store.SaveCategory("general", map[string]any{"update_mode": coresettings.UpdateModeAutomatic}); saveErr != nil {
+		t.Fatal(saveErr)
 	}
 	stored, err := settingsservice.Initialize(settingsservice.Options{Store: store, Categories: coresettings.Definitions(false)})
 	if err != nil {

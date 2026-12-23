@@ -121,7 +121,7 @@ func newUpdateService(app *application.App, channel, root, version string, updat
 		fmt.Fprintf(os.Stderr, "updater disabled: %v\n", err)
 		return s
 	}
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == goosLinux {
 		exe = appImagePath(exe)
 	}
 	s.installation = feed.DetectInstallation(exe, runtime.GOOS, feed.DefaultCaskrooms())
@@ -641,7 +641,8 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 	defer func() {
 		if err != nil {
 			s.mu.Lock()
-			s.available, s.ready = availableUpdate{}, false
+			var none availableUpdate
+			s.available, s.ready = none, false
 			s.mu.Unlock()
 		}
 	}()
@@ -800,7 +801,8 @@ const (
 // back: the running version differs from the recorded restart target. The
 // helper also gives up when the old process is slow to exit, so a version is
 // skipped only after its second failure; a newer release is still offered. It reports whether a restart was recorded.
-func (s *UpdateService) recoverFromFailedRestart() (restarted bool) {
+func (s *UpdateService) recoverFromFailedRestart() bool {
+	restarted := false
 	targetPath := filepath.Join(s.root, restartTargetFile)
 	failedPath := filepath.Join(s.root, restartFailedFile)
 	skippedPath := filepath.Join(s.root, skippedVersionFile)
@@ -814,29 +816,34 @@ func (s *UpdateService) recoverFromFailedRestart() (restarted bool) {
 			_ = os.Remove(failedPath)
 		// Only a release version is recorded; anything else is a corrupt record.
 		case releasechannel.ValidVersion(s.channel, string(target)):
-			// The helper's copy of the app, which it leaves behind when it could not finish.
-			if s.installation.Path != "" {
-				if removeErr := os.RemoveAll(s.installation.Path + ".bak"); removeErr != nil {
-					log.Printf("remove update backup: %v", removeErr)
-				}
-			}
-			s.restartFailure = fmt.Sprintf("Omniview %s did not start, so Omniview kept %s. You can try again.", target, s.version)
-			if failed, readErr := os.ReadFile(failedPath); readErr == nil && string(failed) == string(target) {
-				_ = os.Remove(failedPath)
-				if writeErr := os.WriteFile(skippedPath, target, 0o600); writeErr != nil { //nolint:gosec // The path is the profile root and a constant name; the content is a validated version.
-					log.Printf("record skipped update: %v", writeErr)
-				}
-				s.restartFailure = fmt.Sprintf("Omniview %s did not start, so Omniview kept %s. This update is skipped; a newer one will be offered.", target, s.version)
-			} else if writeErr := os.WriteFile(failedPath, target, 0o600); writeErr != nil { //nolint:gosec // As above.
-				log.Printf("record failed update restart: %v", writeErr)
-			}
-			s.lastError = s.restartFailure
+			s.recordRollback(target, failedPath, skippedPath)
 		}
 	}
 	if skipped, err := os.ReadFile(skippedPath); err == nil && len(skipped) > 0 {
 		s.updater.SkipVersion(string(skipped))
 	}
 	return restarted
+}
+
+// recordRollback notes that the version target, which the last restart tried to start, was rolled back.
+func (s *UpdateService) recordRollback(target []byte, failedPath, skippedPath string) {
+	// The helper's copy of the app, which it leaves behind when it could not finish.
+	if s.installation.Path != "" {
+		if removeErr := os.RemoveAll(s.installation.Path + ".bak"); removeErr != nil {
+			log.Printf("remove update backup: %v", removeErr)
+		}
+	}
+	s.restartFailure = fmt.Sprintf("Omniview %s did not start, so Omniview kept %s. You can try again.", target, s.version)
+	if failed, readErr := os.ReadFile(failedPath); readErr == nil && string(failed) == string(target) {
+		_ = os.Remove(failedPath)
+		if writeErr := os.WriteFile(skippedPath, target, 0o600); writeErr != nil { //nolint:gosec // The path is the profile root and a constant name; the content is a validated version.
+			log.Printf("record skipped update: %v", writeErr)
+		}
+		s.restartFailure = fmt.Sprintf("Omniview %s did not start, so Omniview kept %s. This update is skipped; a newer one will be offered.", target, s.version)
+	} else if writeErr := os.WriteFile(failedPath, target, 0o600); writeErr != nil { //nolint:gosec // As above.
+		log.Printf("record failed update restart: %v", writeErr)
+	}
+	s.lastError = s.restartFailure
 }
 
 // removeIsolatedProfile deletes through a pinned directory, never its pathname.

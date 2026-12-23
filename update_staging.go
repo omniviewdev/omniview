@@ -10,8 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/omniviewdev/omniview/internal/diskspace"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
+
+	"github.com/omniviewdev/omniview/internal/diskspace"
 )
 
 // stagingRecordFile holds the folder Wails unpacks into beside the app during a restart, so that the next run can delete
@@ -43,7 +44,7 @@ func (s *UpdateService) removeStagingRecord() {
 // removeStaging deletes a staging folder and its record; the record stays when the folder could not be deleted.
 func (s *UpdateService) removeStaging(dir string) {
 	if s.ownsStaging(dir) {
-		if err := os.RemoveAll(dir); err != nil {
+		if err := os.RemoveAll(dir); err != nil { //nolint:gosec // ownsStaging: a wails-update-* folder directly beside this app.
 			log.Printf("remove staged update: %v", err)
 			return
 		}
@@ -73,6 +74,9 @@ func (s *UpdateService) stagingFolders() []string {
 	return folders
 }
 
+// unpackFactor is how many times the size of the archive unpacking it takes.
+const unpackFactor = 3
+
 // checkFreeSpace refuses an install that the disk of the app cannot hold: the unpacked archive with what Wails keeps
 // while unpacking it, about three times its size, and the helper's backup copy of the installed app. A helper that runs
 // out of space leaves a partial backup and counts as a failed start.
@@ -81,11 +85,7 @@ func (s *UpdateService) checkFreeSpace(archive int64) error {
 	if available == nil {
 		available = diskspace.Available
 	}
-	free, err := available(s.appDir)
-	if err != nil {
-		return nil // The install itself reports a disk that cannot hold it.
-	}
-	need := uint64(3 * archive) //nolint:gosec // The size of a verified file is not negative.
+	need := uint64(unpackFactor * archive) //nolint:gosec // The size of a verified file is not negative.
 	_ = filepath.WalkDir(s.installation.Path, func(_ string, entry fs.DirEntry, walkErr error) error {
 		if walkErr == nil && entry.Type().IsRegular() {
 			if info, infoErr := entry.Info(); infoErr == nil {
@@ -94,8 +94,9 @@ func (s *UpdateService) checkFreeSpace(archive int64) error {
 		}
 		return nil
 	})
-	if free < need {
-		return fmt.Errorf("Omniview needs %d MB of free space in %s to install this update. Free some space and try again.", need/1e6+1, s.appDir) //nolint:staticcheck // shown to a person.
+	// A disk whose free space cannot be read is left to the install, which reports one that cannot hold it.
+	if free, err := available(s.appDir); err == nil && free < need {
+		return fmt.Errorf("Omniview needs %d MB of free space in %s to install this update. Free some space and try again.", need/1e6+1, s.appDir) //nolint:revive,staticcheck // Shown to a person.
 	}
 	return nil
 }

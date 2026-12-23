@@ -36,15 +36,16 @@ const ReleaseDetailsKey = "details"
 // Details returns the details of a release, or the zero value when it has none.
 func Details(r *wails.Release) ReleaseDetails {
 	if r == nil {
-		return ReleaseDetails{}
+		var none ReleaseDetails
+		return none
 	}
 	details, _ := r.Metadata[ReleaseDetailsKey].(ReleaseDetails)
 	return details
 }
 
-// ChangesSince returns the changes newer than the commit. complete is false when
-// the commit is not in the list, in which case all changes are returned.
-func ChangesSince(changes []Change, commit string) (newer []Change, complete bool) {
+// ChangesSince returns the changes newer than the commit. The second result is
+// false when the commit is not in the list, in which case all changes are returned.
+func ChangesSince(changes []Change, commit string) ([]Change, bool) {
 	for i, change := range changes {
 		if change.SHA == commit {
 			return changes[:i], true

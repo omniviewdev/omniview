@@ -15,6 +15,9 @@ import (
 // which the age makes unlikely and cannot rule out.
 const leftoverAge = 14 * 24 * time.Hour
 
+// archiveHeadBytes holds the header of the first entry of a zip.
+const archiveHeadBytes = 512
+
 func (s *UpdateService) removeLeftovers() {
 	for _, dir := range s.stagingFolders() {
 		if isOwnLeftover(dir, time.Now()) {
@@ -56,7 +59,7 @@ func startsWithBundle(path string) bool {
 		return false
 	}
 	defer file.Close()
-	head := make([]byte, 512)
+	head := make([]byte, archiveHeadBytes)
 	n, _ := io.ReadFull(file, head)
 	return bytes.Contains(head[:n], []byte("Omniview.app/"))
 }

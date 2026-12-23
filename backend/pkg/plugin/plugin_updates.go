@@ -27,6 +27,8 @@ const (
 )
 
 // PluginUpdate is a newer release of an installed plugin.
+//
+//nolint:revive // Named so in the bindings, under which the windows read it.
 type PluginUpdate struct {
 	PluginID         string `json:"pluginID"`
 	Name             string `json:"name"`
@@ -35,6 +37,8 @@ type PluginUpdate struct {
 }
 
 // PluginAutoUpdate is an update the start-up sync installed.
+//
+//nolint:revive // Named so in the bindings, under which the windows read it.
 type PluginAutoUpdate struct {
 	PluginID    string `json:"pluginID"`
 	Name        string `json:"name"`
@@ -43,6 +47,8 @@ type PluginAutoUpdate struct {
 }
 
 // PluginUpdateFailure is a plugin whose update could not be checked or installed.
+//
+//nolint:revive // Named so in the bindings, under which the windows read it.
 type PluginUpdateFailure struct {
 	PluginID string `json:"pluginID"`
 	Name     string `json:"name"`
@@ -50,6 +56,8 @@ type PluginUpdateFailure struct {
 }
 
 // PluginUpdates is what there is to say about updates of the installed plugins. Its slices are never nil.
+//
+//nolint:revive // Named so in the bindings, under which the windows read it.
 type PluginUpdates struct {
 	Available []PluginUpdate        `json:"available"`
 	Applied   []PluginAutoUpdate    `json:"applied"`
@@ -155,37 +163,8 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	}
 	pm.recordsMu.RUnlock()
 
-	failed := make(map[string]PluginUpdateFailure)
-	if pm.registryClient != nil && len(candidates) > 0 {
-		pm.syncRegistryURL()
-		ctx, cancel := context.WithTimeout(ctx, pluginUpdateBudget)
-		defer cancel()
-		var (
-			mu   sync.Mutex
-			wait sync.WaitGroup
-		)
-		slots := make(chan struct{}, pluginUpdateLookups)
-		for _, candidate := range candidates {
-			slots <- struct{}{}
-			wait.Add(1)
-			go func() {
-				defer func() { <-slots; wait.Done() }()
-				update, found, err := pm.findPluginUpdate(ctx, candidate, allowPrivate)
-				if err != nil {
-					telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "failed to check plugin for updates",
-						registryReadError(err), "pluginID", candidate.id)
-				}
-				mu.Lock()
-				defer mu.Unlock()
-				if err != nil {
-					failed[candidate.id] = PluginUpdateFailure{PluginID: candidate.id, Name: candidate.name, Message: pluginUpdateMessage(err)}
-				} else if found {
-					result.Available = append(result.Available, update)
-				}
-			}()
-		}
-		wait.Wait()
-	}
+	available, failed := pm.lookupPluginUpdates(ctx, candidates, allowPrivate)
+	result.Available = append(result.Available, available...)
 
 	pm.syncResults.mu.Lock()
 	for id, update := range pm.syncResults.applied {
@@ -211,6 +190,44 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	slices.SortFunc(result.Applied, func(a, b PluginAutoUpdate) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
 	slices.SortFunc(result.Failed, func(a, b PluginUpdateFailure) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
 	return result
+}
+
+// lookupPluginUpdates asks the registries about the candidates, a few at a time.
+func (pm *pluginManager) lookupPluginUpdates(ctx context.Context, candidates []pluginUpdateCandidate, allowPrivate bool) ([]PluginUpdate, map[string]PluginUpdateFailure) {
+	var available []PluginUpdate
+	failed := make(map[string]PluginUpdateFailure)
+	if pm.registryClient == nil || len(candidates) == 0 {
+		return available, failed
+	}
+	pm.syncRegistryURL()
+	ctx, cancel := context.WithTimeout(ctx, pluginUpdateBudget)
+	defer cancel()
+	var (
+		mu   sync.Mutex
+		wait sync.WaitGroup
+	)
+	slots := make(chan struct{}, pluginUpdateLookups)
+	for _, candidate := range candidates {
+		slots <- struct{}{}
+		wait.Add(1)
+		go func() {
+			defer func() { <-slots; wait.Done() }()
+			update, found, err := pm.findPluginUpdate(ctx, candidate, allowPrivate)
+			if err != nil {
+				telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "failed to check plugin for updates",
+					registryReadError(err), "pluginID", candidate.id)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failed[candidate.id] = PluginUpdateFailure{PluginID: candidate.id, Name: candidate.name, Message: pluginUpdateMessage(err)}
+			} else if found {
+				available = append(available, update)
+			}
+		}()
+	}
+	wait.Wait()
+	return available, failed
 }
 
 // findPluginUpdate picks the release the Plugins page recommends

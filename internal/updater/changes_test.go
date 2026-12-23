@@ -31,7 +31,11 @@ func detailsProvider(t *testing.T, channel string, response *[]byte) (*Provider,
 		_, _ = w.Write(*response)
 	}))
 	t.Cleanup(srv.Close)
-	return &Provider{channel: channel, root: t.TempDir(), base: srv.URL, keys: []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}, client: srv.Client(), logger: log.New(io.Discard, "", 0)}, key
+	public, ok := key.Public().(ed25519.PublicKey)
+	if !ok {
+		t.Fatal("ed25519 private key returned a non-ed25519 public key")
+	}
+	return &Provider{channel: channel, root: t.TempDir(), base: srv.URL, keys: []ed25519.PublicKey{public}, client: srv.Client(), logger: log.New(io.Discard, "", 0)}, key
 }
 
 func TestReleaseChanges(t *testing.T) {

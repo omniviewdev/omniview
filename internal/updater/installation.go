@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const goosDarwin = "darwin"
+
 // Installation describes where the running app lives and what manages it.
 type Installation struct {
 	Path    string `json:"path"`    // the .app bundle or the executable
@@ -17,8 +19,8 @@ type Installation struct {
 // DetectInstallation reports whether a Homebrew cask owns the running app. It
 // reads the Caskroom links and never runs brew.
 func DetectInstallation(executable, goos string, caskrooms []string) Installation {
-	installation := Installation{Path: executable}
-	if goos != "darwin" {
+	installation := Installation{Path: executable, Manager: "", Package: ""}
+	if goos != goosDarwin {
 		return installation
 	}
 	bundle := filepath.Dir(filepath.Dir(filepath.Dir(executable)))
@@ -34,7 +36,7 @@ func DetectInstallation(executable, goos string, caskrooms []string) Installatio
 		// The only Glob error is a malformed pattern, which leaves no matches.
 		links, _ := filepath.Glob(filepath.Join(caskroom, "omniview*", "*", "*.app"))
 		for _, link := range links {
-			if target, err := filepath.EvalSymlinks(link); err == nil && target == resolved {
+			if target, linkErr := filepath.EvalSymlinks(link); linkErr == nil && target == resolved {
 				installation.Manager = "homebrew"
 				installation.Package = filepath.Base(filepath.Dir(filepath.Dir(link)))
 				return installation

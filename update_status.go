@@ -5,10 +5,11 @@ import (
 	"strings"
 	"time"
 
-	feed "github.com/omniviewdev/omniview/internal/updater"
-	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
+
+	feed "github.com/omniviewdev/omniview/internal/updater"
+	"github.com/omniviewdev/omniview/internal/version"
 )
 
 const (
@@ -66,7 +67,8 @@ type availableUpdate struct {
 
 func describeUpdate(release *wailsupdater.Release) availableUpdate {
 	if release == nil {
-		return availableUpdate{}
+		var none availableUpdate
+		return none
 	}
 	details := feed.Details(release)
 	changes, complete := feed.ChangesSince(details.Changes, version.GitCommit)
