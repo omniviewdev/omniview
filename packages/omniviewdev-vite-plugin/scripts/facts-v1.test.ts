@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -174,6 +174,39 @@ test('a runtime that carries no index fails the build, and says so', async () =>
   const root = project(contribution);
   write(path.join(root, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '0.0.1', exports: { './*': './*' } }));
   await assert.rejects(bundle(root), /host index/);
+});
+
+const taken = `import { definePlugin } from '@omniviewdev/runtime/ui/extensions/v1';\n${contribution}export const plugin = definePlugin({});`;
+
+test('a project reached through a link lists what its modules take of the extension SDK', async () => {
+  const root = project(taken);
+  const linked = path.join(path.dirname(path.dirname(root)), `linked ${path.basename(path.dirname(root))}`);
+  symlinkSync(path.dirname(root), linked);
+  await bundle(path.join(linked, 'ui'));
+  assert.deepEqual(use(root, 'host/ui-extensions@1')?.items, ['export:definePlugin']);
+});
+
+test('a page whose entry is outside src lists what it takes of the extension SDK', async () => {
+  const root = project(contribution, { 'page/entry.ts': taken });
+  await bundle(root, { entry: 'page/entry.ts' });
+  assert.deepEqual(use(root, 'host/ui-extensions@1')?.items, ['export:definePlugin']);
+});
+
+test('a module that no chunk holds code of takes nothing', async () => {
+  const root = await built(`import './unused';\n${contribution}`, { 'src/unused.ts': "import { definePlugin } from '@omniviewdev/runtime/ui/extensions/v1';\nexport const never = () => definePlugin({});\n" });
+  assert.equal(use(root, 'host/ui-extensions@1'), undefined);
+});
+
+test('a slash and a star in a string hide none of the code that follows', async () => {
+  const root = await built(`${contribution}export const accept = ['image/*'];\nexport const style = { color: 'var(--ov-accent)' };\nexport const any = '*/*';\nexport const bordered = (width: string) => \`\${width} solid var(--ov-text)\`;`);
+  assert.deepEqual(use(root, 'host/css-tokens@1')?.items, ['token:--ov-accent', 'token:--ov-text']);
+});
+
+test('a token in a comment of a stylesheet or of the code is not read', async () => {
+  const root = await built(`import './style.css';\n${contribution}// var(--ov-text)\n/* var(--ov-text) */`, {
+    'src/style.css': '/* color: var(--ov-text); */\n.acme::after { content: "/*"; color: var(--ov-accent); }\n.other::after { content: "*/"; }',
+  });
+  assert.deepEqual(use(root, 'host/css-tokens@1')?.items, ['layer:ov.plugin', 'token:--ov-accent']);
 });
 
 test('a build with a descriptor lists the extension files, its manifest keys and what its role modules import', async () => {

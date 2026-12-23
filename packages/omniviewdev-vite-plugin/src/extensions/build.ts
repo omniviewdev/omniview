@@ -3,6 +3,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import { parse } from 'yaml';
 import type { ExtensionEvidence } from '../bundle/facts';
+import { ownModules } from '../workspace';
 import { fail, type Watch } from './data';
 import { compileManifest } from './manifest';
 import { moduleBytes } from './module';
@@ -61,7 +62,8 @@ export async function prepareExtensions(root: string, descriptor: string, develo
 
   if (evidence) {
     evidence.manifest = json;
-    const own = [...sources].filter(file => /\.[cm]?[jt]sx?$/u.test(file) && !file.endsWith('.d.ts') && file.startsWith(`${path.join(root, 'src')}${path.sep}`));
+    const ownModule = ownModules(root);
+    const own = [...sources].filter(file => /\.[cm]?[jt]sx?$/u.test(file) && !file.endsWith('.d.ts') && ownModule(file));
     for (const file of own) {
       const names = takenOfSdk(file, readFileSync(file, 'utf8'));
       if (names) {

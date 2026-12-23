@@ -8,6 +8,7 @@ import type { Plugin, ResolvedConfig } from 'vite';
 import { version as presetVersion } from '../../package.json';
 import { devPageBuildMarker } from '../extensions/dev';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
+import { ownModules } from '../workspace';
 
 /*
  * `ui-facts.json`, written beside `assets/` by a build: what the build read of itself, in the format `omniview.ui-facts/v1` that the plugin packager makes a plugin's facts from. Nothing in it is typed by an author.
@@ -100,19 +101,42 @@ function manifestKeys(value: unknown, at: string, keys: Set<string>): void {
   }
 }
 
-/** The host's tokens that a chunk reads with no fallback: with one, the chunk works on a host without the token. */
-function tokens(code: string, found: Set<string>): void {
-  for (const [, name] of code.replace(/\/\*[\s\S]*?\*\//gu, ' ').matchAll(/var\((?:\s|\\[nrt])*(--ov-[A-Za-z0-9_-]+)(?:\s|\\[nrt])*\)/gu)) {
-    found.add(`token:${name}`);
+/**
+ * The host's tokens that the code reads with no fallback (with one, it works on a host without the token) and the plugin's layer. They are read from the string and template literals of the parsed code, which is where a style is written:
+ * the code is never searched as text, where the `/*` of one string and the end of another would pass for a comment, and a comment of the code is no literal.
+ */
+function tokens(node: unknown, found: Set<string>): void {
+  if (typeof node !== 'object' || node === null) {
+    return;
   }
 
-  if (code.includes('@layer ov.plugin')) {
-    found.add('layer:ov.plugin');
+  let text: unknown;
+  if ('type' in node && node.type === 'Literal' && 'value' in node) {
+    text = node.value;
+  } else if ('type' in node && node.type === 'TemplateElement' && 'value' in node) {
+    const { value } = node;
+    text = typeof value === 'object' && value !== null && 'cooked' in value ? value.cooked : undefined;
+  }
+
+  if (typeof text === 'string') {
+    for (const [, name] of text.matchAll(/var\(\s*(--ov-[A-Za-z0-9_-]+)\s*\)/gu)) {
+      found.add(`token:${name}`);
+    }
+
+    if (text.includes('@layer ov.plugin')) {
+      found.add('layer:ov.plugin');
+    }
+
+    return;
+  }
+
+  for (const child of Object.values(node)) {
+    tokens(child, found);
   }
 }
 
 /** Gathers the uses of one build. A surface is listed for its evidence, with the items that the index has; `required` is the highest `since` among them. */
-function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evidence: ExtensionEvidence, fail: (message: string) => never): Use[] {
+function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evidence: ExtensionEvidence, parse: (code: string) => unknown, fail: (message: string) => never): Use[] {
   const surface = hostIndex(root);
   const uses = new Map<string, { readonly surface: Surface; readonly items: Set<string> }>();
   const list = (found: Surface | undefined, items: Iterable<string> = []) => {
@@ -184,7 +208,7 @@ function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evi
 
   const read = new Set<string>();
   for (const code of [...chunks.map(chunk => chunk.code), ...evidence.roles.map(role => role.code)]) {
-    tokens(code, read);
+    tokens(parse(code), read);
   }
 
   const css = surface('--ov-* custom properties');
@@ -233,6 +257,9 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
   let config: ResolvedConfig;
   let pageBuild = false;
   let uses: Use[] = [];
+  /** What each module of the page takes of the extension SDK; it is the build's once a chunk holds code of the module. */
+  let taken = new Map<string, string[]>();
+  let ownModule: (id: string) => boolean = () => false;
   const outDir = () => path.resolve(config.root, config.build.outDir);
   return {
     name: 'omniview-ui-facts',
@@ -244,13 +271,15 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
       pageBuild = resolved.plugins.some(plugin => plugin.name === devPageBuildMarker);
     },
     async options() {
+      taken = new Map();
       if (!pageBuild) {
+        ownModule = ownModules(config.root);
         await rm(path.join(outDir(), file), { force: true });
       }
     },
     // What the page's own modules take of the extension SDK, which is compiled into the bundle. Vite has left out of each what only types use.
     moduleParsed({ id: module, ast }) {
-      if (pageBuild || !ast || !module.startsWith(`${path.resolve(config.root, 'src')}${path.sep}`)) {
+      if (pageBuild || !ast || !ownModule(module)) {
         return;
       }
 
@@ -259,13 +288,17 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
           continue;
         }
 
-        const read = evidence();
-        read.sdk ??= new Set();
+        let names = taken.get(module);
+        if (names === undefined) {
+          names = [];
+          taken.set(module, names);
+        }
+
         for (const specifier of statement.specifiers) {
           if (specifier.type === 'ImportSpecifier') {
-            read.sdk.add(specifier.imported.type === 'Identifier' ? specifier.imported.name : String(specifier.imported.value));
+            names.push(specifier.imported.type === 'Identifier' ? specifier.imported.name : String(specifier.imported.value));
           } else if (specifier.type === 'ExportSpecifier') {
-            read.sdk.add(specifier.local.type === 'Identifier' ? specifier.local.name : String(specifier.local.value));
+            names.push(specifier.local.type === 'Identifier' ? specifier.local.name : String(specifier.local.value));
           }
         }
       }
@@ -282,7 +315,11 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
         }
 
         const chunks = Object.values(bundle).filter((output): output is OutputChunk => output.type === 'chunk');
-        uses = usesOf(config.root, chunks, hasPage(), evidence(), message => this.error(message));
+        const read = evidence();
+        // A module the build left no code of takes nothing.
+        const rendered = chunks.flatMap(chunk => Object.entries(chunk.modules).filter(([name, held]) => held.renderedLength > 0 && taken.has(name)).map(([name]) => name));
+        const sdkNames = read.sdk === undefined && rendered.length === 0 ? undefined : new Set([...read.sdk ?? [], ...rendered.flatMap(name => taken.get(name) ?? [])]);
+        uses = usesOf(config.root, chunks, hasPage(), { ...read, sdk: sdkNames }, code => this.parse(code), message => this.error(message));
       },
     },
     writeBundle: {
