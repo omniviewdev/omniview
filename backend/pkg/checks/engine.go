@@ -380,29 +380,55 @@ type feed struct {
 	c *connState
 	// live says the observation has not been stopped.
 	live atomic.Bool
-	// replaces is the observation that this one takes over from, while it is being set up. From the first thing this one
-	// delivers, that one is muted: one observation at a time delivers, so no list is judged twice.
+	// replaces is the observation that this one takes over from, while it is being set up. From the first list, event or
+	// reset of a type that this one delivers, that one is muted for the type, so that one observation at a time delivers it.
+	// A type this one has not joined yet is still heard from that one.
 	replaces atomic.Pointer[feed]
-	muted    atomic.Bool
+	// mu guards muted, the types another observation took over.
+	mu    sync.Mutex
+	muted map[string]bool
 }
 
 var _ InputSink = (*feed)(nil)
 
-func (f *feed) enter() bool {
-	if !f.live.Load() || f.muted.Load() {
+// enter admits a delivery of a type and, with takesOver set, takes the type over from the observation this one replaces.
+func (f *feed) enter(typ string, takesOver bool) bool {
+	if !f.live.Load() || f.isMuted(typ) {
 		return false
 	}
-	if old := f.replaces.Load(); old != nil {
-		old.muted.Store(true)
+	if old := f.replaces.Load(); old != nil && takesOver {
+		old.mute(typ)
 	}
 	return f.e.enter(f.c, false)
+}
+
+func (f *feed) isMuted(typ string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.muted[typ]
+}
+
+func (f *feed) mute(typ string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.muted == nil {
+		f.muted = make(map[string]bool)
+	}
+	f.muted[typ] = true
+}
+
+// unmute gives the observation back what one that failed to be set up had taken over.
+func (f *feed) unmute() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.muted)
 }
 
 func (f *feed) leave() { f.e.leave(f.c) }
 
 // Upsert implements InputSink.
 func (f *feed) Upsert(typ string, subjects []Subject) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -416,7 +442,7 @@ func (f *feed) Upsert(typ string, subjects []Subject) {
 
 // Remove implements InputSink.
 func (f *feed) Remove(typ string, keys []string) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -435,7 +461,7 @@ func (f *feed) Remove(typ string, keys []string) {
 
 // Snapshot implements InputSink.
 func (f *feed) Snapshot(typ string, subjects []Subject) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -453,7 +479,7 @@ func (f *feed) Snapshot(typ string, subjects []Subject) {
 
 // Reset implements InputSink.
 func (f *feed) Reset(typ string) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -469,7 +495,8 @@ func (f *feed) Reset(typ string) {
 
 // Schema implements InputSink.
 func (f *feed) Schema(typ string) {
-	if !f.enter() {
+	// A schema says nothing of what the observation lists: it takes nothing over.
+	if !f.enter(typ, false) {
 		return
 	}
 	defer f.leave()
@@ -772,22 +799,9 @@ type plan struct {
 func (e *Engine) reconcile(c *connState) error {
 	desired := e.desiredRuns(c)
 	suppressions, suppressionsErr := e.ports.Settings.Suppressions(e.ctx, c.conn.ID)
-	// The types whose objects the engine may have judged without a check that is new: the ones that are listed after the
-	// install are judged with it.
-	known := c.typeStates()
-	pl := e.install(c, desired)
-	e.retire(c, pl)
+	pl, known := e.publish(c, desired)
 	if suppressionsErr == nil {
 		e.suppress(c, suppressions)
-	}
-	// The counts of a check that is new start before a new observation replays the lists to it, and the scan of its join
-	// adds only what the replay did not judge.
-	for _, run := range pl.scan {
-		for _, ts := range known {
-			if run.c.Matches(c.conn.Provider, ts.typ) {
-				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
-			}
-		}
 	}
 	err := e.observe(c, pl.wants)
 	e.dropTypes(c)
@@ -806,20 +820,49 @@ func (e *Engine) reconcile(c *connState) error {
 	return err
 }
 
-// retire stops the runs that were replaced or turned off, and withdraws the findings of the checks that are gone. It waits for
-// the turns that are recording what they found, so that none of them records a result of a run after it was withdrawn. The
-// runs stop first: a turn that is under way judges no further object with them, so that the wait is for the evaluation it is
-// in and not for the rest of its turn, with the locks of whoever turns a plugin off held. A connection that retires none waits
-// for no turn: every load of a pack visits every connection, and what one plugin's checks do on theirs is no business of
-// another's.
-func (e *Engine) retire(c *connState, pl plan) {
-	if len(pl.retired) == 0 {
-		return
+// publish makes the desired runs the ones of the connection: it stops the runs that were replaced or turned off, withdraws the
+// findings of the checks that are gone, and starts the counts of the new ones. It returns what that asks of the connection,
+// and the types whose objects may have been judged without a new check: the ones listed afterwards are judged with it.
+//
+// It waits for the turns that are recording what they found, so that none of them records a result of a run after it was
+// withdrawn, and none reads a new run before its counts have started. The runs that stop do so first: a turn that is under way
+// judges no further object with them, so that the wait is for the evaluation it is in and not for the rest of its turn, with
+// the locks of whoever turns a plugin off held. A connection whose runs do not change waits for no turn: every load of a pack
+// visits every connection, and what one plugin's checks do on theirs is no business of another's.
+func (e *Engine) publish(c *connState, desired map[string]*checkRun) (plan, []*typeState) {
+	var stopping []*checkRun
+	c.mu.Lock()
+	changes := len(desired) != len(c.runs)
+	for id, run := range c.runs {
+		if desired[id] != run {
+			stopping, changes = append(stopping, run), true
+		}
 	}
-	for _, run := range pl.retired {
+	c.mu.Unlock()
+	if !changes {
+		return e.install(c, desired), c.typeStates()
+	}
+	for _, run := range stopping {
 		run.retired.Store(true)
 	}
 	c.turns.Lock()
+	known := c.typeStates()
+	pl := e.install(c, desired)
+	e.withdraw(c, pl)
+	for _, run := range pl.scan {
+		for _, ts := range known {
+			if run.c.Matches(c.conn.Provider, ts.typ) {
+				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+			}
+		}
+	}
+	c.turns.Unlock()
+	e.forgetBreaches(c.conn.ID, pl.retired)
+	return pl, known
+}
+
+// withdraw takes back what the runs that stopped hold. c.turns is held for writing.
+func (e *Engine) withdraw(c *connState, pl plan) {
 	for _, run := range pl.retired {
 		if run.quarantined.Load() {
 			e.store.Release(c.conn.ID, run.fc.ID)
@@ -828,8 +871,6 @@ func (e *Engine) retire(c *connState, pl plan) {
 	for _, id := range pl.withdraw {
 		e.store.Withdraw(c.conn.ID, id)
 	}
-	c.turns.Unlock()
-	e.forgetBreaches(c.conn.ID, pl.retired)
 }
 
 // desiredRuns returns the runs that the loaded checks and the settings ask for on a connection.
@@ -980,7 +1021,7 @@ func (e *Engine) observe(c *connState, wants []Want) error {
 	var next *feed
 	var stop func()
 	if len(wants) > 0 {
-		next = &feed{e: e, c: c, live: atomic.Bool{}, replaces: atomic.Pointer[feed]{}, muted: atomic.Bool{}}
+		next = &feed{e: e, c: c, live: atomic.Bool{}, replaces: atomic.Pointer[feed]{}, mu: sync.Mutex{}, muted: nil}
 		next.live.Store(true)
 		c.mu.Lock()
 		old := c.feed
@@ -992,7 +1033,7 @@ func (e *Engine) observe(c *connState, wants []Want) error {
 		if err != nil {
 			next.live.Store(false)
 			if old != nil {
-				old.muted.Store(false)
+				old.unmute()
 			}
 			return err
 		}

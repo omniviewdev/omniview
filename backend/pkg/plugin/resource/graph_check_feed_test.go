@@ -159,6 +159,18 @@ func TestGraphCheckFeedReplayIncludesPendingTypeChanges(t *testing.T) {
 	next.want(t, "list group/item a:1", "list group/later b:2")
 }
 
+// A type that has lost its place says so to an observation as it joins: that is where its delivery of the type starts.
+func TestGraphCheckFeedJoinOfAnUnlistedTypeSaysSo(t *testing.T) {
+	c := checks.Connection{ID: "route", Provider: "provider"}
+	f := newGraphCheckFeed()
+	observeFeedTest(t, f, c, []string{"*"}, new(feedTestSink))
+	f.snapshot(c, feedTestType, []checks.Subject{feedTestSubject(c, "a", 1)})
+	f.reset(c, feedTestType)
+	next := new(feedTestSink)
+	observeFeedTest(t, f, c, []string{"*"}, next)
+	next.want(t, "reset group/item")
+}
+
 func TestGraphCheckFeedRejectsMixedPopulation(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
 	f := newGraphCheckFeed()

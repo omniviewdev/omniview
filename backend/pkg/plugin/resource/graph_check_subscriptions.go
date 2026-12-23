@@ -162,9 +162,14 @@ func (f *graphCheckFeed) join(p *graphCheckPopulation, s *graphCheckSubscription
 	p.pass.Lock()
 	rows, listed := p.ordered()
 	p.pass.Unlock()
-	if listed {
-		s.deliver(func(sink checks.InputSink) { sink.Snapshot(p.typ, rows) })
-	}
+	// One or the other is where the observation's delivery of the type starts.
+	s.deliver(func(sink checks.InputSink) {
+		if listed {
+			sink.Snapshot(p.typ, rows)
+		} else {
+			sink.Reset(p.typ)
+		}
+	})
 }
 
 func (f *graphCheckFeed) unsubscribe(connection checks.Connection, s *graphCheckSubscription) bool {

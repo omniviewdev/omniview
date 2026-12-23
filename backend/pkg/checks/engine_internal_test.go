@@ -84,11 +84,12 @@ func TestRetireStopsTheRunsBeforeItWaitsForTheTurnsUnderWay(t *testing.T) {
 	data := widgetCheck()
 	run := newCheckRun(load(t, data), nil, eval.Params{}, FindingCheck{Plugin: testPlugin, ID: data.ID})
 
+	c.runs = map[string]*checkRun{data.ID: run}
 	c.turns.RLock() // A turn that is under way.
 	retired := make(chan struct{})
 	go func() {
 		defer close(retired)
-		e.retire(c, plan{retired: []*checkRun{run}})
+		e.publish(c, nil)
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for !run.retired.Load() {
@@ -115,7 +116,7 @@ func TestRetireOfNothingWaitsForNoTurn(t *testing.T) {
 	retired := make(chan struct{})
 	go func() {
 		defer close(retired)
-		e.retire(c, plan{})
+		e.publish(c, nil)
 	}()
 	select {
 	case <-retired:
