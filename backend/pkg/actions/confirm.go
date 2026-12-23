@@ -29,6 +29,7 @@ const (
 	confirmationUnavailable = "unavailable"
 	confirmationCancelled   = "cancelled"
 	confirmationBusy        = "busy"
+	confirmationSilenced    = "silenced"
 	confirmationTimedOut    = "timeout"
 	// confirmationInternal is the reason of a question that does not match its caller: the host built it wrongly, and nobody is asked.
 	confirmationInternal = "internal"
@@ -265,8 +266,18 @@ func (l *lane) wait(ctx context.Context, req *access.Confirmation, hold func()) 
 	}
 
 	reply := make(chan string, 1)
+	gate, _ := ctx.Value(questionGateKey{}).(*questionGate)
 	go func() {
-		reason := l.present(ctx, presentCtx, req)
+		reason := confirmationSilenced
+		if !gate.holdsBack() {
+			reason = l.present(ctx, presentCtx, req)
+			// An answer that came too late is none.
+			if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
+				gate.answered(stop)
+			} else {
+				gate.answered(reason)
+			}
+		}
 		// Hold the presentation slot until Approve returns, even if Ask has
 		// already timed out. An uncooperative approver cannot pile up workers.
 		l.leave(hold)

@@ -33,11 +33,17 @@ const (
 	topic      = "checks:findings"
 )
 
-type windows struct{ refuse error }
+type windows struct {
+	refuse error
+	// page says the caller is the page of a browser.
+	page bool
+}
 
-func (w windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
+func (w *windows) HostWindow(invocation.Principal) bool { return !w.page }
+
+func (w *windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
 	var identity invocation.WindowIdentity
-	return identity, nil, w.refuse
+	return identity, invocation.NewScope(invocation.KindWindow), w.refuse
 }
 
 // host watches the connections it is told to, each with an engine connection of its own.
@@ -80,6 +86,8 @@ type rig struct {
 	service *desktop.Service
 	events  *desktop.Events
 	kept    *kept
+	fixes   *fixer
+	windows *windows
 
 	mu   sync.Mutex
 	sent []string
@@ -89,7 +97,7 @@ func newRig(t *testing.T, refuse error) *rig {
 	t.Helper()
 	r := &rig{
 		engine: nil, inputs: memports.NewInputs(), host: new(host), service: nil, events: nil,
-		mu: sync.Mutex{}, sent: nil, kept: new(kept),
+		mu: sync.Mutex{}, sent: nil, kept: new(kept), fixes: new(fixer), windows: &windows{refuse: refuse},
 	}
 	r.engine = checks.New(t.Context(), checks.Ports{
 		Inputs: r.inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
@@ -101,7 +109,8 @@ func newRig(t *testing.T, refuse error) *rig {
 		r.sent = append(r.sent, name+" "+payload)
 	})
 	service, err := desktop.New(desktop.Config{
-		Engine: r.engine, Host: r.host, Windows: windows{refuse: refuse}, Events: r.events, Settings: r.kept, Packs: r.kept,
+		Engine: r.engine, Host: r.host, Windows: r.windows, Events: r.events, Settings: r.kept, Packs: r.kept,
+		Fixes: r.fixes,
 	})
 	require.NoError(t, err)
 	r.service = service
@@ -121,6 +130,7 @@ func widgetCheck() check.Check {
 		Params: nil, Needs: nil, Each: nil, Clock: "",
 		When: `self.facts.status == "failed"`, Evidence: map[string]string{"status": "self.facts.status"},
 		Message: "the widget has failed",
+		Fixes:   []check.Fix{{ID: "restart", Action: &check.ActionRef{Plugin: plugin, ID: "restart"}}},
 	}
 }
 

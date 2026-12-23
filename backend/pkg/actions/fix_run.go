@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -64,7 +65,9 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
 	ctx = context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes})
-	launch, err := h.startTrackedAction(ctx, plugin, request, nil, "", observer, false)
+	launch, err := h.askedRun(ctx, plugin, request, func(ctx context.Context) (activityLaunch, error) {
+		return h.startTrackedAction(ctx, plugin, request, nil, "", observer, false)
+	})
 	if launch.recording == nil {
 		return "", err
 	}
@@ -254,7 +257,7 @@ func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	if len(preview.Blockers) != 0 {
 		return none, &resourcev2.ResourceOperationError{
-			Code: "CONFLICT", Title: "Fix blocked", Message: "The preview found blockers.", Suggestions: preview.Blockers, Fields: nil, Err: nil,
+			Code: "CONFLICT", Title: "Fix blocked", Message: "The preview found blockers.", Suggestions: preview.Blockers, Fields: nil, Err: errFixBlocked,
 		}
 	}
 	if err = observed.checkRequest(action.Request); err != nil {
@@ -265,6 +268,24 @@ func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAct
 }
 
 var errFixChanged = resourcev2.NewError("CONFLICT", "It changed while you were asked.")
+
+// errFixBlocked is the cause of a fix that a blocker of its dry run stopped.
+var errFixBlocked = errors.New("the dry run of the fix found blockers")
+
+// FixBlocked says that a fix was not run for a blocker of its dry run.
+func FixBlocked(err error) bool { return errors.Is(err, errFixBlocked) }
+
+// errSilenced is the cause of a run that is not asked for, after two questions of it were not approved.
+var errSilenced = errors.New("the run was not approved twice")
+
+// QuestionsSilenced says that a run was refused without a question, because two of it were not approved just before.
+func QuestionsSilenced(err error) bool { return errors.Is(err, errSilenced) }
+
+// QuestionExpired says that a run was not made because nobody answered its question in time.
+func QuestionExpired(err error) bool {
+	var expired expiredConfirmationError
+	return errors.As(err, &expired)
+}
 
 // The object may move while the person is asked. The second dry run is held to the revision of the first, must answer with it,
 // and may change nothing else and warn of nothing else: all redacted changes are compared, those the view left out included.

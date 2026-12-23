@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,6 +72,8 @@ func TestARollbackRunsWhatTheFixBoundToUndoIt(t *testing.T) {
 		v.end(sdkaction.EventComplete)
 		runs := v.history(t)
 		require.Len(t, runs, 2)
+		assert.False(t, runs[1].Started.IsZero() || runs[1].Ended.IsZero(), "a run that ended says when it started and ended")
+		runs[1].Started, runs[1].Ended = time.Time{}, time.Time{}
 		assert.Equal(t, fix.Run{FixID: "resume", Record: "record-2", State: fix.StateRolledBack, OfRun: "record-1"}, runs[1])
 		// Neither is undone again.
 		assert.False(t, runs[0].CanRollBack)

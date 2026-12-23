@@ -343,6 +343,8 @@ func consentRefusal(reason string) error {
 	switch reason {
 	case confirmationDenied:
 		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+	case confirmationSilenced:
+		return resourcev2.NewError(actionDeclinedCode, silencedText)
 	case confirmationCancelled:
 		return context.Canceled
 	case confirmationTimedOut:

@@ -3,13 +3,16 @@ package fix_test
 import (
 	"context"
 	"encoding/json"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -130,6 +133,27 @@ func (r *rig) verifying(clock checks.Clock, published func()) *fix.Coordinator {
 	c := fix.New(r, r, fix.Options{Clock: clock, Published: published})
 	r.cleanup(c.Close)
 	return c
+}
+
+// A second window stops offering an apply once a question of one is open, and offers it again when nothing ran.
+func TestAnOpenQuestionIsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		var published atomic.Int64
+		c := r.verifying(checks.SystemClock(), func() { published.Add(1) })
+		asked := offer(t, c)
+		r.record, r.refusal = "", resourcev2.NewError("DECLINED", "No.")
+		r.during = func() {
+			synctest.Wait()
+			assert.EqualValues(t, 1, published.Load(), "while the question is open")
+		}
+
+		_, err := c.ApplyFix(window(t), finding, asked.ID, asked.Hash)
+
+		require.Error(t, err)
+		synctest.Wait()
+		assert.EqualValues(t, 2, published.Load(), "and when it is gone")
+	})
 }
 
 // offer is the offer of the action fix.
@@ -654,11 +678,44 @@ func TestAConnectionIDIsAsLongAsTheSDKAllows(t *testing.T) {
 	require.Error(t, err)
 }
 
-// The door is shut: nothing of the host imports the coordinator yet, so no caller reaches it. The change that opens it
-// adds its importer here. The coordinator itself knows nothing of the resource host.
-func TestNothingAppliesAFixYet(t *testing.T) {
+// calls are the names of the functions and methods that a file calls.
+func calls(file *ast.File) []string {
+	var names []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		if call, is := node.(*ast.CallExpr); is {
+			switch of := call.Fun.(type) {
+			case *ast.Ident:
+				names = append(names, of.Name)
+			case *ast.SelectorExpr:
+				names = append(names, of.Sel.Name)
+			}
+		}
+		return true
+	})
+	return names
+}
+
+// requireAllowedCalls refuses a call of a pinned name from a folder that is not one of its callers.
+func requireAllowedCalls(t *testing.T, calledBy map[string]map[string]bool, dir, path string, file *ast.File) {
+	t.Helper()
+	for _, name := range calls(file) {
+		if callers, pinned := calledBy[name]; pinned {
+			assert.True(t, callers[dir], "%s calls %s", path, name)
+		}
+	}
+}
+
+// The one door to the coordinator: a change that adds another importer adds it here, and says who it lets apply a fix.
+// The coordinator itself knows nothing of the resource host. A run that calls itself a fix is made by the coordinator
+// alone: RunFix is the hub's one way to it, and WithOrigin, which names the check on a run, is called by the hub.
+func TestOnlyTheWindowServiceAppliesAFix(t *testing.T) {
 	const module, self = "github.com/omniviewdev/omniview/", "backend/pkg/checks/fix"
-	openedBy := map[string]bool{}
+	// main composes the coordinator, and the window service alone asks it: no agent, rule or timer reaches it.
+	openedBy := map[string]bool{".": true, "backend/pkg/checks/desktop": true}
+	calledBy := map[string]map[string]bool{
+		"RunFix":     {self: true},
+		"WithOrigin": {"backend/pkg/actions": true},
+	}
 	root := "../../../.."
 	require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -673,11 +730,12 @@ func TestNothingAppliesAFixYet(t *testing.T) {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			return err
 		}
 		dir := filepath.ToSlash(filepath.Dir(strings.TrimPrefix(filepath.ToSlash(path), root+"/")))
+		requireAllowedCalls(t, calledBy, dir, path, file)
 		for _, imported := range file.Imports {
 			target := strings.TrimPrefix(strings.Trim(imported.Path.Value, `"`), module)
 			if dir == self {

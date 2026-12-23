@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -252,6 +253,28 @@ func TestApplyWithholdsCredentialNamesWithNoSchema(t *testing.T) {
 		{Path: "/apiKey", Op: sdkaction.ChangeReplace},
 		{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"},
 	}, preview.Changes)
+	requireNoSecret(t, f, preview)
+}
+
+// The stored object says what a value inside a list is: the name beside it, or the flag before it.
+func TestApplyWithholdsOneValueInsideAListThatTheObjectNamesASecret(t *testing.T) {
+	object := func(secret, region string) map[string]resourcev2.Value {
+		text := func(value string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: value} }
+		pair := func(name, value string) resourcev2.Value {
+			return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": text(name), "value": text(value)}}
+		}
+		return map[string]resourcev2.Value{
+			"env":  {Kind: "list", List: []resourcev2.Value{pair("DB_PASSWORD", secret), pair("REGION", region)}},
+			"args": {Kind: "list", List: []resourcev2.Value{text("--password"), text(secret)}},
+		}
+	}
+	f := newApplyFixture(t)
+	maps.Copy(f.stored.Body.Map, object(applySecret, "north"))
+
+	preview, err := f.preview(t, f.request(t, "r1", object(applySecretNew, "south")))
+
+	require.NoError(t, err)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"})
 	requireNoSecret(t, f, preview)
 }
 

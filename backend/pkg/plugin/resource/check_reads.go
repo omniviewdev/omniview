@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -194,8 +195,11 @@ func (w *readWalk) secretOn(value resourcev2.Value, path []string, own string) b
 	if segment != eval.EveryElement {
 		member, held := value.Map[segment]
 		if !held {
-			// A list that is read at an index is told as every element of it.
-			return false
+			index, err := strconv.Atoi(segment)
+			if err != nil || index < 0 || index >= len(value.List) {
+				return false
+			}
+			return w.secretOn(value.List[index], rest, "")
 		}
 		if own != "" && segment == "metadata" {
 			return w.secretInMetadata(member, rest, own)

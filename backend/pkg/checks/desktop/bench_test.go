@@ -32,8 +32,8 @@ func BenchmarkListOnePage(b *testing.B) {
 	inputs.Put(observed, widgetType, objects...)
 	engine.Flush()
 	service, err := desktop.New(desktop.Config{
-		Engine: engine, Host: held, Windows: windows{refuse: nil}, Events: desktop.NewEvents(func(string, string) {}),
-		Settings: new(kept), Packs: new(kept),
+		Engine: engine, Host: held, Windows: &windows{refuse: nil}, Events: desktop.NewEvents(func(string, string) {}),
+		Settings: new(kept), Packs: new(kept), Fixes: new(fixer),
 	})
 	require.NoError(b, err)
 

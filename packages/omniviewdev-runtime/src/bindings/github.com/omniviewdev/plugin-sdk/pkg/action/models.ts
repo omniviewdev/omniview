@@ -6,6 +6,68 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * Change is one difference a run would make in the object it acts on.
+ * 
+ * Path is a JSON Pointer (RFC 6901) into that object: empty for the object itself,
+ * otherwise a path that starts with a slash. Before and After are the JSON text of
+ * the value the path holds before and after the change, one JSON value each. A
+ * plugin leaves a value out when it has none (an add has no Before, a remove has no
+ * After), when it does not fit the bound, and for data it must not show: the change
+ * then says where, and not what.
+ */
+export class Change {
+    "path": string;
+    "op": ChangeOp;
+    "before"?: string;
+    "after"?: string;
+
+    /** Creates a new Change instance. */
+    constructor($$source: Partial<Change> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("op" in $$source)) {
+            this["op"] = ChangeOp.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Change instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Change {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Change($$parsedSource as Partial<Change>);
+    }
+}
+
+/**
+ * ChangeOp is what a Change does to the value at its path.
+ */
+export enum ChangeOp {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ChangeAdd gives a path a value it did not have. It has no value before.
+     */
+    ChangeAdd = "add",
+
+    /**
+     * ChangeReplace gives a path another value.
+     */
+    ChangeReplace = "replace",
+
+    /**
+     * ChangeRemove takes the value of a path away. It has no value after.
+     */
+    ChangeRemove = "remove",
+};
+
+/**
  * Effect describes what running an action does. It does not grant authority.
  */
 export enum Effect {

@@ -15,11 +15,20 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * ApplyFix runs the offer that was read, after a person is asked.
+ */
+export function ApplyFix(request: string): $CancellablePromise<$models.ApplyAnswer | null> {
+    return $Call.ByID(3801231859, request).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * Coverage answers what the checks of one connection covered and what they could not.
  */
 export function Coverage(request: string): $CancellablePromise<$models.CoverageAnswer | null> {
     return $Call.ByID(3950617910, request).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType3($result);
     });
 }
 
@@ -28,7 +37,7 @@ export function Coverage(request: string): $CancellablePromise<$models.CoverageA
  */
 export function Explain(request: string): $CancellablePromise<$models.Explanation | null> {
     return $Call.ByID(2934919867, request).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType5($result);
     });
 }
 
@@ -37,7 +46,16 @@ export function Explain(request: string): $CancellablePromise<$models.Explanatio
  */
 export function ExportSuppressions(request: string): $CancellablePromise<$models.ExportAnswer | null> {
     return $Call.ByID(2637379834, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType7($result);
+    });
+}
+
+/**
+ * Fixes answers what became of the runs of the fixes of a finding.
+ */
+export function Fixes(request: string): $CancellablePromise<$models.FixesAnswer | null> {
+    return $Call.ByID(682225479, request).then(($result: any) => {
+        return $$createType9($result);
     });
 }
 
@@ -46,7 +64,7 @@ export function ExportSuppressions(request: string): $CancellablePromise<$models
  */
 export function Get(request: string): $CancellablePromise<$models.Detail | null> {
     return $Call.ByID(869605824, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType11($result);
     });
 }
 
@@ -55,7 +73,7 @@ export function Get(request: string): $CancellablePromise<$models.Detail | null>
  */
 export function List(request: string): $CancellablePromise<$models.ListAnswer | null> {
     return $Call.ByID(17536236, request).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType13($result);
     });
 }
 
@@ -64,7 +82,34 @@ export function List(request: string): $CancellablePromise<$models.ListAnswer | 
  */
 export function ListChecks(request: string): $CancellablePromise<$models.ChecksAnswer | null> {
     return $Call.ByID(4107706069, request).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType15($result);
+    });
+}
+
+/**
+ * Offers answers what the fixes of a finding are now.
+ */
+export function Offers(request: string): $CancellablePromise<$models.OffersAnswer | null> {
+    return $Call.ByID(1657441283, request).then(($result: any) => {
+        return $$createType17($result);
+    });
+}
+
+/**
+ * PreviewFix answers what one fix of a finding would change.
+ */
+export function PreviewFix(request: string): $CancellablePromise<$models.PreviewAnswer | null> {
+    return $Call.ByID(2884968283, request).then(($result: any) => {
+        return $$createType19($result);
+    });
+}
+
+/**
+ * Rollback undoes a run of a fix, after a person is asked.
+ */
+export function Rollback(request: string): $CancellablePromise<$models.ApplyAnswer | null> {
+    return $Call.ByID(2259256896, request).then(($result: any) => {
+        return $$createType1($result);
     });
 }
 
@@ -73,22 +118,30 @@ export function ListChecks(request: string): $CancellablePromise<$models.ChecksA
  */
 export function Suppressions(request: string): $CancellablePromise<$models.SuppressionsAnswer | null> {
     return $Call.ByID(1807395792, request).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType21($result);
     });
 }
 
 // Private type creation functions
-const $$createType0 = $models.CoverageAnswer.createFrom;
+const $$createType0 = $models.ApplyAnswer.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $models.Explanation.createFrom;
+const $$createType2 = $models.CoverageAnswer.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = $models.ExportAnswer.createFrom;
+const $$createType4 = $models.Explanation.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = $models.Detail.createFrom;
+const $$createType6 = $models.ExportAnswer.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = $models.ListAnswer.createFrom;
+const $$createType8 = $models.FixesAnswer.createFrom;
 const $$createType9 = $Create.Nullable($$createType8);
-const $$createType10 = $models.ChecksAnswer.createFrom;
+const $$createType10 = $models.Detail.createFrom;
 const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = $models.SuppressionsAnswer.createFrom;
+const $$createType12 = $models.ListAnswer.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = $models.ChecksAnswer.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = $models.OffersAnswer.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = $models.PreviewAnswer.createFrom;
+const $$createType19 = $Create.Nullable($$createType18);
+const $$createType20 = $models.SuppressionsAnswer.createFrom;
+const $$createType21 = $Create.Nullable($$createType20);

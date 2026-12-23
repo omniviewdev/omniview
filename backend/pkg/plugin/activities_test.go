@@ -143,6 +143,10 @@ func (h wiredActivityHost) Finish(ctx context.Context, err *error) {
 
 func (h wiredActivityHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
+func (h wiredActivityHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(string, string) bool, error) {
+	return nil, nil
+}
+
 const wiredActivityArgument = "private-action-argument"
 const wiredActivityResult = "private-action-result"
 

@@ -57,7 +57,8 @@ type SuppressionsAnswer struct {
 // Suppressions answers one page of the suppressions of a connection.
 func (s *Service) Suppressions(ctx context.Context, request string) (*SuppressionsAnswer, error) {
 	var in suppressionsRequest
-	if err := s.admit(ctx, request, &in); err != nil {
+	ctx, err := s.admit(ctx, request, &in)
+	if err != nil {
 		return nil, err
 	}
 	// A page of a browser is told no value a person set.
@@ -119,7 +120,8 @@ type exportedSuppression struct {
 // ExportSuppressions answers every suppression of a connection, which the settings bound, as YAML.
 func (s *Service) ExportSuppressions(ctx context.Context, request string) (*ExportAnswer, error) {
 	var in connectionRequest
-	if err := s.admit(ctx, request, &in); err != nil {
+	ctx, err := s.admit(ctx, request, &in)
+	if err != nil {
 		return nil, err
 	}
 	if browserPage(ctx) {

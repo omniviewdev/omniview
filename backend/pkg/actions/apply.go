@@ -170,6 +170,9 @@ type ApplyPlan struct {
 	Representation resourcev2.Representation
 	// Privacy is the scope of the body's root: what may be shown of each member beneath it. Nil hides nothing.
 	Privacy ApplyScope
+	// Withholds says which values of the change list are never told (see [Host.PreviewWithholds]). Nil withholds none
+	// more than Privacy does.
+	Withholds func(path, value string) bool
 	// ReadOnly are the places the type says the server owns.
 	ReadOnly []resourcev2.FieldPath
 	// WriteOnly are the places the type's schema says hold values that can only be written.
@@ -184,6 +187,12 @@ type ApplyPlan struct {
 	Recheck  func(context.Context, resourcev2.MutationRequest) error
 	Dispatch func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
 	Release  func()
+}
+
+// shown is the change list without the values that may be secrets.
+func (plan ApplyPlan) shown(diff applyDiff) applyDiff {
+	withholdValues(diff.changes, plan.Withholds)
+	return diff
 }
 
 // applyDiff is the host's own change list of an apply, in path order: at most maxApplyChanges changes, and the count of the rest.
@@ -347,7 +356,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	}
 	write := applyWriteOf(plan, request)
 	var review applyReview
-	review.sent = write.diff(plan)
+	review.sent = plan.shown(write.diff(plan))
 	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, write.sent.Patch), review.sent.refusal()); refusal != "" {
 		return record, invalidApply(refusal)
 	}
@@ -426,7 +435,7 @@ func reviewDryRun(ctx context.Context, plan ApplyPlan, write applyWrite, draft r
 		}
 		return err
 	}
-	review.server, review.checked = plan.serverDiff(draft, would), true
+	review.server, review.checked = plan.shown(plan.serverDiff(draft, would)), true
 	return nil
 }
 
@@ -593,7 +602,7 @@ func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationReques
 	var none ApplyPreview
 	write := applyWriteOf(plan, request)
 	var review applyReview
-	review.sent = write.diff(plan)
+	review.sent = plan.shown(write.diff(plan))
 	var blockers, warnings []string
 	for _, refusal := range []string{ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, write.sent.Patch), review.sent.refusal()} {
 		if refusal != "" {
@@ -606,7 +615,7 @@ func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationReques
 		if err != nil {
 			return none, err
 		}
-		review.server, review.checked = plan.serverDiff(request.Input, would), true
+		review.server, review.checked = plan.shown(plan.serverDiff(request.Input, would)), true
 	}
 	if !write.previews {
 		warnings = append(warnings, ApplyNoPreviewWarning)
@@ -661,7 +670,8 @@ func applyPreview(diff applyDiff, sensitive bool, blockers []string, lead ...str
 		preview := sdkaction.Preview{Changes: changes, Warnings: warnings, Blockers: append([]string{}, blockers...)}
 		err := resourcev2.ValidateActionPreview(preview)
 		if err == nil {
-			return redactPreview(preview, sensitive)
+			// The values that may be secrets were taken out of the diff (see [ApplyPlan.shown]).
+			return redactPreview(preview, sensitive, nil)
 		}
 		if !errors.Is(err, sdkaction.ErrLimit) || len(changes) == 0 {
 			return sdkaction.Preview{}, err
