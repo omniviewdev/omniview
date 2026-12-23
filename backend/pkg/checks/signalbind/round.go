@@ -79,8 +79,10 @@ type planned struct {
 	// serves says that the plugin of the connection serves signals.
 	serves bool
 	groups []*plannedGroup
-	// asking counts the catalogs that have not come, and left the calls that have not ended. judge says that the checks
-	// are to judge their objects again.
+	// watch is what is held of the events of the connection, and nil when no check reads any.
+	watch *watch
+	// asking counts the catalogs of types that have not come, and left the calls that have not ended. judge says that the
+	// checks are to judge their objects again.
 	asking, left    int
 	judge, finished bool
 }
@@ -108,11 +110,12 @@ type plannedGroup struct {
 	unit              unit.ID
 }
 
-// job is one call of a round: a catalog, or the read of a batch of a group.
+// job is one call of a round: the catalog of a type or of the events of a connection, or the read of a batch of a group.
 type job struct {
 	conn    *planned
 	catalog *catalog
 	group   *plannedGroup
+	watch   *watch
 	members []member
 	at      time.Time
 	grid    *signals.Window
@@ -169,6 +172,7 @@ func (b *Binder) run() {
 		// What no check reads any more is dropped before anything else is done.
 		early = b.reconcile() || early
 		now := b.config.Clock.Now()
+		due := b.tend(now)
 		var wake time.Time
 		if r != nil {
 			wake = b.advance(r, now)
@@ -192,7 +196,7 @@ func (b *Binder) run() {
 				continue
 			}
 		}
-		timer.set(b.config.Clock, now, wake)
+		timer.set(b.config.Clock, now, earliest(wake, due))
 		select {
 		case <-b.poke:
 		case ended := <-b.done:
@@ -255,10 +259,16 @@ func (b *Binder) reconcile() bool {
 // hold makes what is held of a connection match what is read of it, and reports whether its groups changed.
 func (b *Binder) hold(id string, route Route, reads []checks.Read) bool {
 	wanted := make(map[groupKey][]use)
+	var events []use
+	types := make(map[string]bool)
 	for _, read := range reads {
-		if metric := read.Binding.Metric; metric != nil {
-			key := groupKey{typ: read.Type, signal: metric.Signal, window: read.Window}
+		switch declared := read.Binding; {
+		case declared.Metric != nil:
+			key := groupKey{typ: read.Type, signal: declared.Metric.Signal, window: read.Window}
 			wanted[key] = append(wanted[key], use{check: read.Check, binding: read.Name})
+		case declared.Events != nil:
+			events = append(events, use{check: read.Check, binding: read.Name})
+			types[read.Type] = true
 		}
 	}
 	b.mu.Lock()
@@ -270,24 +280,30 @@ func (b *Binder) hold(id string, route Route, reads []checks.Read) bool {
 	c := b.connections[id]
 	changed := false
 	// What was read through another route is of another connection.
-	if c != nil && (c.route != route || len(wanted) == 0 || b.closed) {
+	if c != nil && (c.route != route || len(wanted) == 0 && len(events) == 0 || b.closed) {
+		if c.events != nil {
+			c.events.forget()
+		}
 		c.cancel()
 		delete(b.connections, id)
 		c, changed = nil, true
 	}
-	if len(wanted) == 0 || b.closed {
+	if len(wanted) == 0 && len(events) == 0 || b.closed {
 		return changed
 	}
 	if c == nil {
 		c = &connection{
-			route: route, groups: make(map[groupKey]*group), ctx: nil, cancel: nil, generation: 0, unreached: nil, slow: false,
+			route: route, groups: make(map[groupKey]*group), events: nil, ctx: nil, cancel: nil, generation: 0, unreached: nil,
+			slow: false,
 		}
 		c.ctx, c.cancel = context.WithCancel(b.ctx)
 		b.connections[id] = c
 	}
+	listening := c.events != nil
+	b.holdEvents(id, c, events, types)
 	held := len(c.groups)
 	maps.DeleteFunc(c.groups, func(key groupKey, _ *group) bool { return wanted[key] == nil })
-	changed = changed || len(c.groups) != held
+	changed = changed || len(c.groups) != held || listening != (c.events != nil)
 	for key, uses := range wanted {
 		if g := c.groups[key]; g != nil {
 			g.uses = uses
@@ -312,6 +328,12 @@ func (b *Binder) plan(now time.Time) *round {
 	}
 	b.grant(r)
 	for _, c := range r.conns {
+		if c.watch != nil && b.survey(c) {
+			r.queue = append(r.queue, &job{
+				conn: c, catalog: nil, group: nil, watch: c.watch, members: nil, at: now, grid: nil, stamp: time.Time{}, place: 0,
+			})
+			c.left++
+		}
 		b.catalogs(r, c, now)
 	}
 	for _, c := range r.conns {
@@ -342,7 +364,7 @@ func (b *Binder) snapshot() []*planned {
 		c := b.connections[id]
 		p := &planned{
 			id: id, held: c, generation: c.generation, route: c.route, ctx: nil, cancel: nil, serves: false, groups: nil,
-			asking: 0, left: 0, judge: false, finished: false,
+			watch: c.events, asking: 0, left: 0, judge: false, finished: false,
 		}
 		p.ctx, p.cancel = context.WithCancel(c.ctx)
 		for _, key := range slices.SortedFunc(maps.Keys(c.groups), compareGroups) {
@@ -542,6 +564,13 @@ func (b *Binder) live(c *planned, g *plannedGroup) bool {
 	return b.liveLocked(c, g)
 }
 
+// liveJob is live for the call of a job, which may be for the events of its connection.
+func (b *Binder) liveJob(j *job) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.liveLocked(j.conn, j.group) && (j.watch == nil || j.conn.held.events == j.watch)
+}
+
 func (b *Binder) liveLocked(c *planned, g *plannedGroup) bool {
 	held := b.connections[c.id]
 	if held != c.held || held.generation != c.generation {
@@ -602,7 +631,7 @@ func missUnqueued(c *planned) {
 func (b *Binder) dispatch(r *round, now time.Time) time.Duration {
 	for i := 0; i < len(r.queue); {
 		j := r.queue[i]
-		if !b.live(j.conn, j.group) {
+		if !b.liveJob(j) {
 			r.queue = slices.Delete(r.queue, i, i+1)
 			j.conn.left--
 			continue
@@ -669,6 +698,10 @@ func (b *Binder) call(j *job) result {
 		}}
 	}
 	ctx := j.conn.ctx
+	if j.watch != nil {
+		out.catalog, out.err = b.config.Hub.Catalog(ctx, b.caller, hubsignals.CatalogRequest{Subject: wholeOf(j.conn.route), Current: nil, Window: nil})
+		return out
+	}
 	if j.group == nil {
 		out.catalog, out.err = b.config.Hub.Catalog(ctx, b.caller, hubsignals.CatalogRequest{
 			Subject: subjects[0], Current: j.catalog.population.current, Window: shapeOf(j.catalog.window),
@@ -706,9 +739,13 @@ func (b *Binder) apply(r *round, ended *result) {
 	r.inFlight--
 	delete(r.busy, j.conn)
 	j.conn.left--
-	live := b.live(j.conn, j.group)
+	live := b.liveJob(j)
 	switch {
 	case !live:
+	case j.watch != nil:
+		if !r.expired {
+			b.followed(r, j, ended)
+		}
 	case j.group == nil:
 		if !r.expired {
 			b.answered(r, j, ended)
@@ -734,20 +771,18 @@ func (b *Binder) answered(r *round, j *job, ended *result) {
 	c := j.conn
 	j.catalog.answer, j.catalog.err, j.catalog.answered = ended.catalog, ended.err, true
 	c.asking--
-	slow := timedOut(&ended.catalog, ended.err)
-	b.mark(c, slow)
-	if slow {
-		r.queue = slices.DeleteFunc(r.queue, func(other *job) bool {
-			if other.conn != c || other.group != nil {
-				return false
-			}
-			other.catalog.answer, other.catalog.err, other.catalog.answered = ended.catalog, ended.err, true
-			c.asking--
-			c.left--
-			return true
-		})
-	}
+	b.giveUp(r, c, ended)
 	if c.asking == 0 {
+		b.queueReads(r, c, b.config.Clock.Now())
+	}
+}
+
+// followed takes the catalog of the events of a connection.
+func (b *Binder) followed(r *round, j *job, ended *result) {
+	c, waiting := j.conn, j.conn.asking
+	b.follow(j, ended.catalog, ended.err)
+	b.giveUp(r, c, ended)
+	if waiting > 0 && c.asking == 0 {
 		b.queueReads(r, c, b.config.Clock.Now())
 	}
 }
@@ -769,6 +804,33 @@ func (b *Binder) mark(c *planned, slow bool) {
 	}
 }
 
+// giveUp asks for no other catalog of a connection in the round once its source has not answered one in time: each is
+// answered as that one was.
+func (b *Binder) giveUp(r *round, c *planned, ended *result) {
+	slow := timedOut(&ended.catalog, ended.err)
+	b.mark(c, slow)
+	if !slow {
+		return
+	}
+	var events *job
+	r.queue = slices.DeleteFunc(r.queue, func(other *job) bool {
+		if other.conn != c || other.group != nil {
+			return false
+		}
+		if other.watch != nil {
+			events = other
+		} else {
+			other.catalog.answer, other.catalog.err, other.catalog.answered = ended.catalog, ended.err, true
+			c.asking--
+		}
+		c.left--
+		return true
+	})
+	if events != nil {
+		b.follow(events, ended.catalog, ended.err)
+	}
+}
+
 // halve queues the two halves of a batch that was too large in its place, within the budget, which cuts from the end
 // of the queue.
 func (b *Binder) halve(r *round, j *job) {
@@ -776,7 +838,7 @@ func (b *Binder) halve(r *round, j *job) {
 	parts := make([]*job, 0, halves)
 	for _, members := range [][]member{j.members[:half], j.members[half:]} {
 		parts = append(parts, &job{
-			conn: j.conn, catalog: nil, group: j.group, members: members, at: time.Time{}, grid: nil, stamp: j.stamp,
+			conn: j.conn, catalog: nil, group: j.group, watch: nil, members: members, at: time.Time{}, grid: nil, stamp: j.stamp,
 			place: j.place,
 		})
 		j.conn.left++
@@ -960,7 +1022,7 @@ func (b *Binder) queueDue(r *round, c *planned, g *plannedGroup) {
 			continue
 		}
 		r.queue = append(r.queue, &job{
-			conn: c, catalog: nil, group: g, members: members, at: time.Time{}, grid: nil, stamp: stamp, place: g.places[batch],
+			conn: c, catalog: nil, group: g, watch: nil, members: members, at: time.Time{}, grid: nil, stamp: stamp, place: g.places[batch],
 		})
 		c.left++
 	}
@@ -988,6 +1050,9 @@ func (b *Binder) finish(c *planned, started time.Time) {
 		return
 	}
 	c.finished = true
+	if c.watch != nil {
+		b.recheck(c)
+	}
 	checkIDs := b.report(c, started)
 	if len(checkIDs) > 0 {
 		b.engine.Rejudge(c.id, checkIDs)

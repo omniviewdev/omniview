@@ -78,6 +78,10 @@ type fakeHub struct {
 	delay     time.Duration
 	failures  []hubsignals.CatalogFailure
 	refuses   func(connection string) error
+	sessions  []*fakeSession
+	openErr   error
+	// stuck keeps every Open from returning while its session is held.
+	stuck     bool
 	inflight  map[string]int
 	most      int
 	mostOfOne int
@@ -152,7 +156,10 @@ func (h *fakeHub) enter(ctx context.Context, c call) (func(), error) {
 func callOf(kind string, caller invocation.Principal, subjects []signals.QuerySubject) call {
 	ids := make([]string, len(subjects))
 	for i := range subjects {
-		ids[i] = subjects[i].Subject.Reference.Address.ID
+		// The subject of a whole connection names no object.
+		if reference := subjects[i].Subject.Reference; reference != nil {
+			ids[i] = reference.Address.ID
+		}
 	}
 	return call{
 		kind: kind, connection: subjects[0].Subject.Route.Connection, ids: ids, at: time.Now(),
@@ -314,7 +321,7 @@ func (h *fakeHub) log() []call {
 
 // reads are the calls that read values, in the order they came.
 func (h *fakeHub) reads() []call {
-	return slices.DeleteFunc(h.log(), func(c call) bool { return c.kind == "catalog" })
+	return slices.DeleteFunc(h.log(), func(c call) bool { return c.kind != "current" && c.kind != "window" })
 }
 
 func (h *fakeHub) forget() { h.set(func() { h.calls = nil }) }

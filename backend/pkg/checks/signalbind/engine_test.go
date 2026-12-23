@@ -33,15 +33,26 @@ func highCPU() check.Check {
 	}
 }
 
-// checking runs an engine over the in-memory ports with a binder over hub as its bindings, and returns what turns the
-// high-cpu check on for the two objects of a connection.
-func checking(t *testing.T, hub signalbind.Hub) (*checks.Engine, *signalbind.Binder) {
+// checking runs an engine over the in-memory ports with a binder over hub as its bindings, with one check on the two
+// objects of a connection.
+func checking(t *testing.T, hub signalbind.Hub, running check.Check) (*checks.Engine, *signalbind.Binder) {
+	t.Helper()
+	return checkingOf(t, hub, plugin, running)
+}
+
+// checkingOf is checking for a check of another plugin.
+func checkingOf(t *testing.T, hub signalbind.Hub, of string, running check.Check) (*checks.Engine, *signalbind.Binder) {
 	t.Helper()
 	inputs := memports.NewInputs()
-	host := &fakeHost{routes: map[string]signalbind.Route{}, off: map[access.Key]bool{}, silent: map[string]bool{}, retired: map[string]bool{}, generation: map[string]int{}}
-	connection := checks.Connection{ID: engineID("one"), Provider: plugin}
-	host.routes[connection.ID] = signalbind.Route{Connection: connection, Key: access.Key{Plugin: plugin, Connection: "one"}}
-	binder := signalbind.New(t.Context(), signalbind.Config{Hub: hub, Inputs: listed{Inputs: inputs}, Clock: checks.SystemClock(), Host: host, Saved: nil})
+	host := &fakeHost{
+		routes: map[string]signalbind.Route{}, off: map[access.Key]bool{}, silent: map[string]bool{}, retired: map[string]bool{},
+		generation: map[string]int{},
+	}
+	connection := checks.Connection{ID: engineID("one"), Provider: of}
+	host.routes[connection.ID] = signalbind.Route{Connection: connection, Key: access.Key{Plugin: of, Connection: "one"}}
+	binder := signalbind.New(t.Context(), signalbind.Config{
+		Hub: hub, Inputs: listed{Inputs: inputs, listing: nil}, Clock: checks.SystemClock(), Host: host, Saved: nil,
+	})
 	engine := checks.New(t.Context(), checks.Ports{
 		Inputs: inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
 		Redactor: memports.NewRedactor(), Bindings: binder,
@@ -53,7 +64,7 @@ func checking(t *testing.T, hub signalbind.Hub) (*checks.Engine, *signalbind.Bin
 			t.Error(err)
 		}
 	})
-	if issues := engine.LoadPacks(plugin, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{highCPU()}}}); len(issues) != 0 {
+	if issues := engine.LoadPacks(of, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{running}}}); len(issues) != 0 {
 		t.Fatalf("load errors: %v", issues)
 	}
 	if err := engine.Observe(connection); err != nil {
@@ -82,7 +93,7 @@ func TestAFindingOpensAndClearsWithTheSignal(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hub := newFakeHub()
 		hub.sample = func(_, id string) sample { return sample{value: map[string]float64{"a": 0.9, "b": 0.2}[id]} }
-		engine, _ := checking(t, hub)
+		engine, _ := checking(t, hub, highCPU())
 		pass(5 * time.Second)
 		if got := fmt.Sprint(live(engine)); got != "[a]" {
 			t.Fatalf("findings %v, want one for a", got)
@@ -117,7 +128,7 @@ func TestASourceThatCannotAnswerQuarantinesNothing(t *testing.T) {
 		hub := newFakeHub()
 		hub.sample = func(string, string) sample { return sample{value: 0.9} }
 		hub.readErr = func([]string) error { return hubsignals.NewError(hubsignals.ClassTooLarge) }
-		engine, _ := checking(t, hub)
+		engine, _ := checking(t, hub, highCPU())
 		pass(5 * time.Minute)
 		if got := engine.Coverage(engineID("one")); len(got.Quarantines) != 0 {
 			t.Fatalf("quarantined %+v", got.Quarantines)
@@ -183,7 +194,7 @@ func TestAHeldProviderStopsNothing(t *testing.T) {
 		hub := newFakeHub()
 		release := hub.hold()
 		defer release()
-		engine, binder := checking(t, hub)
+		engine, binder := checking(t, hub, highCPU())
 		pass(time.Second)
 		if got := live(engine); len(got) != 0 {
 			t.Fatalf("findings %v of nothing read", got)
@@ -257,7 +268,7 @@ func TestAWindowQueryStartsWhileTheReadsOfChecksAreHeld(t *testing.T) {
 // The fake hub checks nothing of what it is asked, so the same check also runs over the hub itself.
 func TestTheHubAdmitsWhatTheBinderAsks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		engine, binder := checking(t, realHub(t, busySeries, "one"))
+		engine, binder := checking(t, realHub(t, busySeries, "one"), highCPU())
 		pass(5 * time.Second)
 		if got := fmt.Sprint(live(engine)); got != "[a b]" {
 			t.Fatalf("findings %v, sources %+v", got, binder.Sources(engineID("one")))
