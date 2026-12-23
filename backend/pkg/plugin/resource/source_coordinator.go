@@ -1285,7 +1285,7 @@ func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operatio
 	if v.scope != nil && (failed || err != nil) {
 		// The part that the reader asked for may still be read: it is told that the view is gone, and opens its binding again (leaveLocked).
 		c.sources.hiddenView(v)
-		return nil, none, nil
+		return nil, none, nil //nolint:nilerr // the refusal is of the whole, which the reader did not ask for
 	}
 	if err != nil {
 		return nil, none, err
