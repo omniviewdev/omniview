@@ -36,7 +36,7 @@ func TestARefusedResourceWireIsAPluginThatNeedsAnUpdate(t *testing.T) {
 			facts, refused := plugintypes.IncompatibilityOf(err)
 			require.Equal(t, tc.refused, refused)
 			if refused {
-				assert.True(t, facts.ResourceWire)
+				assert.True(t, facts.Wire)
 				assert.Equal(t, plugintypes.IncompatibleSentence, err.Error(), "the plugin's own words reach no one")
 			}
 		})

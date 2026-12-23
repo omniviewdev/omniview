@@ -145,6 +145,14 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, context.Canceled
 	}
 	loadStarted := time.Now()
+	// An owner that is started for a borrower has that borrower's load waiting for it already.
+	if opts == nil || !opts.dependencyOwner {
+		defer func() {
+			if resultErr == nil {
+				pm.loadWaiting(id)
+			}
+		}()
+	}
 	if entry, ok := pm.builtin(id); ok {
 		return pm.loadBuiltinLocked(id, entry, opts)
 	}
@@ -318,6 +326,9 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		}
 	}
 	if err := pm.startRequiredOwners(metadata); err != nil {
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+			return plugintypes.PluginInfo{}, incompatibleLoad(err, facts, id)
+		}
 		return plugintypes.PluginInfo{}, err
 	}
 	// Remove stale entry under write lock.
@@ -515,6 +526,26 @@ func (pm *pluginManager) startBackend(
 	succeeded = true
 	pm.observeManagedLifecycle(id, record.DevPath, generation, true, true, nil)
 	return backend, nil
+}
+
+// loadWaiting starts the plugins that could not start before owner had an update, now that owner runs. What each load ends in is that plugin's own state.
+func (pm *pluginManager) loadWaiting(owner string) {
+	var waiting []plugintypes.PluginStateRecord
+	pm.recordsMu.RLock()
+	if record := pm.records[owner]; record != nil && record.Phase == lifecycle.PhaseRunning {
+		for _, other := range pm.records {
+			if other.Enabled && other.Incompatible != nil && other.Incompatible.WaitsFor == owner {
+				waiting = append(waiting, other.ToStateRecord())
+			}
+		}
+	}
+	pm.recordsMu.RUnlock()
+	for i := range waiting {
+		// The load logs its failure and leaves it on the record.
+		var again LoadPluginOptions
+		again.ExistingState = &waiting[i]
+		_, _ = pm.LoadPlugin(waiting[i].ID, &again)
+	}
 }
 
 // validateForLoad validates the installed plugin at location before it is loaded.
@@ -1044,6 +1075,11 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 			return fmt.Errorf("detect plugin capabilities: %w", err)
 		}
 		reported, err := capStringsToCapabilities(capStrings)
+		if err != nil && slices.Contains(capStrings, retiredToolsCapability) {
+			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+				PluginProtocol: version, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "",
+			}}
+		}
 		if err != nil {
 			return fmt.Errorf("detect plugin capabilities: %w", err)
 		}
@@ -1126,6 +1162,9 @@ func activeCapabilities(meta config.PluginMeta, reported []capability.Capability
 	}
 	return active, undeclared
 }
+
+// retiredToolsCapability is the capability of hosts up to v0.36 that this one does not have: a process that reports it was built for such a host.
+const retiredToolsCapability = "tools"
 
 // errUnknownDetectedCapability is the failure of a plugin that reports a capability this host does not
 // know (a plugin built on a newer SDK than this host). The sentence names no capability: the name is the

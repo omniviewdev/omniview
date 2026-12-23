@@ -428,8 +428,8 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         failure={releaseFailure}
         published={id === null || registryClient === undefined ? undefined : {
           entry, client: registryClient,
-          onChoose: (release, channel, keepChannel) => {
-            requestRelease(id, release, channel, keepChannel);
+          onChoose: (release, channel, keepChannel, other) => {
+            requestRelease(other ?? id, release, channel, keepChannel);
           },
         }}
         onOpenPlugin={installed === undefined || canOpenPlugin?.(installed.id) !== true ? undefined : () => {

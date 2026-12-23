@@ -259,7 +259,8 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 			return false
 		}
 		for i := range kind.NumField() {
-			if !numbersOnly(kind.Field(i).Type) {
+			// WaitsFor is a plugin id, which the host judges before it loads anything by it.
+			if kind.Field(i).Name != "WaitsFor" && !numbersOnly(kind.Field(i).Type) {
 				return false
 			}
 		}

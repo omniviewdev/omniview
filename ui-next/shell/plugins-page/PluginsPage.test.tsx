@@ -65,6 +65,16 @@ const manifestError = JSON.stringify({
   detail: `invalid plugin.yaml: plugin.yaml: line 6: ${CANARY} (at requires.connections[0].type)`,
 });
 
+/** The entry of a plugin the host refused: for its own wire, or because it waits for `waitsFor`. */
+function waitingEntry(id: string, waitsFor: string | undefined): PluginEntry {
+  const facts = readIncompatibility({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, ...(waitsFor === undefined ? { wire: true } : { waitsFor }) });
+  if (facts === undefined) {
+    throw new Error('the host\'s facts were not read');
+  }
+
+  return { id, name: id, phase: 'failed', failure: incompatibleFailure(facts) };
+}
+
 const ALPHA_ENTRY: PluginEntry = { id: 'alpha', name: 'Alpha plugin', phase: 'ready', contribution: acme() };
 const GAMMA_ENTRY: PluginEntry = { id: 'gamma', name: 'Gamma plugin', phase: 'failed', failure: { kind: 'missing', message: 'The plugin\'s interface could not be read.' } };
 
@@ -702,7 +712,7 @@ describe('registry', () => {
   });
 
   it('says one sentence for a plugin that needs an update and offers the update, with no Retry', async () => {
-    const facts = readIncompatibility({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, resourceWire: true });
+    const facts = readIncompatibility({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, wire: true });
     if (facts === undefined) {
       throw new Error('the host\'s facts were not read');
     }
@@ -720,6 +730,42 @@ describe('registry', () => {
     expect(lane?.textContent).toContain('This plugin was built for a different version of Omniview.');
     expect(lane?.textContent).not.toContain('protocol');
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('says what a borrower waits for and offers that plugin\'s update', async () => {
+    const release = publishedRelease('2.0.0');
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const { user } = await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('kubernetes', { phase: 'Failed' })], {
+      entries: [waitingEntry('berry', 'kubernetes')],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry'), catalogEntry('kubernetes')],
+        releases: async (id) => ({ versions: id === 'kubernetes' ? [release] : [], effectiveChannel: 'stable', more: false }),
+        install,
+      }),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Update Kubernetes' }));
+    expect(document.querySelector('[data-pl-part="lane"]')?.textContent).toContain('Waits for Kubernetes, which needs an update.');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('kubernetes', release, false, { version: '1.0.0', channel: '', revision: 'fixture-kubernetes' });
+  });
+
+  it.each([
+    ['its own', waitingEntry('berry', undefined), 'This plugin was built for a different version of Omniview. The registry has no newer release of it yet.'],
+    ['its owner\'s', waitingEntry('berry', 'kubernetes'), 'Waits for Kubernetes, which needs an update. The registry has no newer release of Kubernetes yet.'],
+  ])('says that the registry has no newer release, and offers none: %s', async (_, entry, sentence) => {
+    await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('kubernetes', { phase: 'Failed' })], {
+      entries: [entry],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry'), catalogEntry('kubernetes')],
+        releases: async () => ({ versions: [], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-pl-part="lane"]')?.parentElement?.textContent).toContain(sentence);
+    });
+    expect(screen.queryByRole('button', { name: /^Update/ })).not.toBeInTheDocument();
   });
 
   it('blocks an incompatible release and keeps a failed update on the installed version', async () => {

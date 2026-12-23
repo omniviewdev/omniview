@@ -196,7 +196,9 @@ func TestAProcessThatAnnouncesToolsFailsItsStart(t *testing.T) {
 
 	err := pm.startPlugin(record, &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"resource", "tools"}})
 
-	require.EqualError(t, err, "detect plugin capabilities: unknown capability reported by the plugin")
+	facts, refused := plugintypes.IncompatibilityOf(err)
+	require.True(t, refused, "a process that reports `tools` is of an earlier host: the plugin needs an update")
+	assert.True(t, facts.Wire)
 	assert.Empty(t, record.Capabilities)
 	assert.Empty(t, resources.startCalls, "no controller starts for a plugin that is refused")
 }

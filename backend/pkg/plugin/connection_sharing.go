@@ -228,6 +228,11 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 
 func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, opts *LoadPluginOptions) error {
 	if _, err := pm.LoadPlugin(id, opts); err != nil {
+		if _, refused := plugintypes.IncompatibilityOf(err); refused {
+			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: id,
+			}}
+		}
 		return ownerUnavailable()
 	}
 	pm.recordsMu.RLock()

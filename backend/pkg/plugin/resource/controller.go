@@ -650,7 +650,7 @@ func (c *controller) featureRefusal(ctx context.Context, pluginID string, protoc
 	}
 	c.logger.Warnw(ctx, "plugin refused the resource wire; it needs an update", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
-		PluginProtocol: protocol, Accepted: plugintypes.AcceptedProtocols(), ResourceWire: true,
+		PluginProtocol: protocol, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "",
 	}}
 }
 

@@ -29,7 +29,8 @@ const WAIT = 'Wait for the current plugin operation to finish.';
 type Published = {
   readonly entry: CatalogPlugin | undefined;
   readonly client: RegistryClient;
-  readonly onChoose: (release: Release, effectiveChannel: string, keepChannel: boolean) => void;
+  /** Asks for a release of the page's plugin, or of `other`: the plugin that this one waits for. */
+  readonly onChoose: (release: Release, effectiveChannel: string, keepChannel: boolean, other?: string) => void;
 };
 
 export type ReleaseFailure = { readonly title: string; readonly detail: string; readonly retry?: (() => void) | undefined; readonly settings?: (() => void) | undefined };
@@ -89,6 +90,9 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
   const readingHistory = choosing || tab === 'versions' || tab === 'changelog';
   const history = useReleaseHistory(readingHistory ? registry : undefined, id, installedChannel);
   const offeredRead = useOfferedRelease(registry, id, offered);
+  const waitsFor = health?.state.waitsFor;
+  const owner = waitsFor === undefined ? undefined : model.row(waitsFor);
+  const ownerRecommendation = useRecommendation(owner === undefined ? undefined : published?.client, waitsFor ?? '', owner?.plugin.releaseChannel ?? '');
   const plugin = browse ? entry : local;
   if (plugin === undefined) {
     return null;
@@ -125,6 +129,18 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
       choose(update, true);
     },
   };
+
+  // A plugin that needs an update says where the registry has none, so that no button is looked for. One that waits says whom for, and offers that plugin's update.
+  const ownerName = owner?.plugin.name ?? waitsFor;
+  const ownerPackage = registryInstallation(owner, published?.client.registry)?.plugin;
+  const ownerRelease = recommendedRelease(ownerRecommendation.data);
+  const ownerUpdate = ownerRelease !== undefined && ownerPackage !== undefined && releaseVerb(ownerPackage, ownerRelease) === 'Update' ? ownerRelease : undefined;
+  let laneState = health?.state;
+  if (laneState?.kind === 'incompatible') {
+    const answered = waitsFor === undefined ? recommendation.data !== undefined && update === undefined : ownerRecommendation.data !== undefined && ownerUpdate === undefined;
+    const sentence = waitsFor === undefined ? laneState.sentence : `Waits for ${ownerName ?? ''}, which needs an update.`;
+    laneState = { ...laneState, sentence: answered ? `${sentence} The registry has no newer release of ${ownerName ?? 'it'} yet.` : sentence };
+  }
 
   const releaseState = registry === undefined || history.data !== undefined ? undefined : history.isError
     ? <ErrorBody title="Couldn’t load release history" onRetry={() => {
@@ -228,14 +244,21 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
               } }}
         />
       )}
+      {ownerUpdate === undefined ? null : (
+        <div className={styles.offerLane} data-pl-part="owner-update">
+          <Button size="row" icon="download" disabledReason={releaseBusy === true ? WAIT : releaseChangeBlocked(owner, published?.client.registry)} onClick={() => {
+            published?.onChoose(ownerUpdate, ownerRecommendation.data?.effectiveChannel ?? '', true, waitsFor);
+          }}>{`Update ${ownerName ?? ''}`}</Button>
+        </div>
+      )}
       {failure !== undefined ? (
         <div className={styles.offerLane} data-pl-part="lane" role="status">
           <Text as="p" variant="title">{failure.title}</Text><Text as="p">{failure.detail}</Text>
           {failure.retry === undefined ? null : <Button size="row" onClick={failure.retry}>Retry</Button>}
           {failure.settings === undefined ? null : <Button size="row" onClick={failure.settings}>Developer settings</Button>}
         </div>
-      ) : health !== undefined ? (
-        <StatusLane state={health.state} working={health.op !== null || working !== undefined} update={update === undefined || actionBlocked !== undefined ? undefined : {
+      ) : health !== undefined && laneState !== undefined ? (
+        <StatusLane state={laneState} working={health.op !== null || working !== undefined} update={update === undefined || actionBlocked !== undefined ? undefined : {
           label: `Registry release available: ${update.version} · ${channelOf(update)}`,
           show: () => {
             setTab('changelog');
