@@ -1,6 +1,7 @@
 import { Button } from '../Button';
 import type { FormAction } from '../FormActions';
 import { Icon } from '../Icon';
+import reveal from '../../shared/reveal.module.css';
 import styles from './DataView.module.css';
 
 /** The rows of a first-load skeleton: the mock's eight static rows under a head row (core.js `H.skeleton`, 13 ES2). */
@@ -18,7 +19,7 @@ const barWidth = (row: number, column: number) => 40 + ((row * 37 + column * 53)
  */
 export function LoadingBody({ label, columns }: { readonly label: string; readonly columns: number }) {
   return (
-    <div className={styles.skeleton} role="status" aria-busy="true" aria-label={`Loading ${label}`}>
+    <div className={`${styles.skeleton} ${reveal.reveal}`} role="status" aria-busy="true" aria-label={`Loading ${label}`}>
       {Array.from({ length: SKELETON_ROWS + 1 }, (_, row) => (
         <div key={row} className={styles.skeletonRow} data-ov-skeleton-row="" data-ov-head={row === 0 ? '' : undefined} style={{ '--_cols': columns }}>
           {Array.from({ length: columns }, (__, column) => (
@@ -40,7 +41,7 @@ const SKELETON_CARD_BARS = 3;
  */
 export function CardsLoadingBody({ label }: { readonly label: string }) {
   return (
-    <div className={styles.skeleton} role="status" aria-busy="true" aria-label={`Loading ${label}`}>
+    <div className={`${styles.skeleton} ${reveal.reveal}`} role="status" aria-busy="true" aria-label={`Loading ${label}`}>
       <div className={styles.skeletonCards}>
         {Array.from({ length: SKELETON_CARDS }, (_, card) => (
           <div key={card} className={styles.skeletonCard} data-ov-skeleton-card="">

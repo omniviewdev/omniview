@@ -1,4 +1,5 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import reveal from '../../shared/reveal.module.css';
 import bars from '../../shared/placeholder.module.css';
 import styles from './LoadingRegion.module.css';
 
@@ -20,7 +21,7 @@ const barWidth = (line: number) => 40 + ((line * 37 + 7 * 53) % 51);
  */
 export function LoadingRegion({ label, lines = 5, ...rest }: LoadingRegionProps) {
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="status" aria-busy="true" aria-label={`Loading ${label}`}>
+    <div {...dataAttributes(rest)} className={`${styles.root} ${reveal.reveal}`} role="status" aria-busy="true" aria-label={`Loading ${label}`}>
       {Array.from({ length: Math.max(1, Math.floor(lines)) }, (_, line) => (
         <span key={line} className={bars.bar} data-ov-line="" style={{ '--_w': `${String(barWidth(line))}%` }} />
       ))}

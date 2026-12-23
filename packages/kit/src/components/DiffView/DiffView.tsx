@@ -12,6 +12,7 @@ import { resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { countOf } from '../TimelineList/model';
 import { UNDATED_CLOCK, foundAfterGapName, foundAfterGapTip } from '../TimelineList/words';
 import { tip } from '../TooltipHost';
+import reveal from '../../shared/reveal.module.css';
 import styles from './DiffView.module.css';
 import { SIGNS, WORDS, cellText, clip, countRows, groupsText, rowSentence, textOf, unchangedText } from './format';
 import type { DiffCell, DiffCounts, DiffEnd, DiffGroup, DiffRow, DiffRows, DiffUnchanged } from './types';
@@ -375,7 +376,7 @@ export function DiffView(props: DiffViewProps) {
   return (
     <div {...dataAttributes(props)} className={styles.root} data-ov-part="diff-view" data-ov-state="loading">
       <Ends before={props.before} after={props.after} mode={props.zone} timeZone={props.timeZone} />
-      <div className={styles.skeleton} role="status" aria-busy="true" aria-label="Loading comparison">
+      <div className={`${styles.skeleton} ${reveal.reveal}`} role="status" aria-busy="true" aria-label="Loading comparison">
         {BARS.map((width) => (
           <span key={width} className={styles.bar} style={{ '--_w': `${String(width)}%` }} />
         ))}

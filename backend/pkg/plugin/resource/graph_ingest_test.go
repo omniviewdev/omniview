@@ -91,6 +91,9 @@ type ingestSink struct {
 	// holdRules, when set, keeps a set of rules from being taken until it is closed, and refuseRules refuses each set.
 	holdRules   chan struct{}
 	refuseRules error
+
+	// during runs inside the call that gives a frame, before the sink answers it, with no lock held.
+	during func(ingestFrame)
 }
 
 func newIngestSink() *ingestSink {
@@ -98,6 +101,12 @@ func newIngestSink() *ingestSink {
 }
 
 func (s *ingestSink) record(frame ingestFrame) error {
+	s.mu.Lock()
+	during := s.during
+	s.mu.Unlock()
+	if during != nil {
+		during(frame)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.frames = append(s.frames, frame)
@@ -764,6 +773,51 @@ func TestIngestWritesEachScopeOfAFiniteListAsItsOwnPopulation(t *testing.T) {
 	require.Len(t, part, 1)
 	assert.Equal(t, "namespace=a", part[0].population.Scope)
 	assert.Equal(t, "namespace=a", part[0].upserts[0].Scope, "every resource names its own scope")
+}
+
+// A scope that the members of a listing name first is written by that listing and is in none the source held before: a request of the history for it lists the type again.
+func TestIngestListsAgainAScopeTheHistoryRefusesWhileItIsFirstWritten(t *testing.T) {
+	names := []string{"a", "b"}
+	rig := newIngestRig(t, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &names}, {Dimension: "zone", Match: resourcev2.ScopeAny}}, "namespace", "zone")
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	podIn := func(namespace, name string) resourcev2.SourceObservation {
+		observation := ingestObservation(pods, name, "", ingestNodeName("node-1"), nil)
+		observation.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: namespace}, {Dimension: "zone", Value: "z"}}
+		return observation
+	}
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, podIn("a", "pod-a"))
+	require.Eventually(t, func() bool {
+		held := rig.ingest.connection("p1", "conn-1")
+		_, _, sources := held.decided()
+		return sources["pods"] != nil && sources["pods"].following()
+	}, 10*time.Second, time.Millisecond, "the first listing is observed")
+	inB := graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "b"}, {Dimension: "zone", Value: "z"}})
+	ends := func(sink *ingestSink) int {
+		count := 0
+		for _, frame := range sink.of("end", "pods") {
+			if frame.population.Scope == inB {
+				count++
+			}
+		}
+		return count
+	}
+
+	var once sync.Once
+	rig.sink.mu.Lock()
+	rig.sink.during = func(frame ingestFrame) {
+		if frame.kind == "end" && frame.population.Scope == inB {
+			once.Do(func() {
+				rig.sink.emit(graphhistory.Event{Kind: graphhistory.EventRelist, Population: frame.population, Relist: graphhistory.RelistStale, Err: nil})
+			})
+		}
+	}
+	rig.sink.mu.Unlock()
+	added := podIn("b", "pod-b")
+	sourceSend(pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &added}}}})
+
+	rig.waitFrames(t, "the new scope is listed again", func(sink *ingestSink) bool { return ends(sink) >= 2 })
 }
 
 func TestIngestHoldsNoInterestWhileRecordingIsOffAndFollowsTheSetting(t *testing.T) {

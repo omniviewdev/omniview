@@ -1,5 +1,5 @@
-import { Button, EmptyState, Text } from '@omniviewdev/kit';
-import { createElement, useEffect, useId, useMemo, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { Button, EmptyState, Text, usePendingVisible } from '@omniviewdev/kit';
+import { createElement, useEffect, useId, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import type { SettingsEditorMetadataV2, SettingsEditorPropsV2, SettingsPagePropsV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 import type { FieldState, Scalar } from '../../core/fields';
 import type { EditorSlot, PageSlot, PageSlotContext, SlotResolver } from '../view/slots';
@@ -8,27 +8,6 @@ import { PluginSlotBoundary } from './PluginSlotBoundary';
 import type { PluginViews, SlotHandle, SlotState } from './pluginViews';
 import { createScopedSettings } from './scopedSettings';
 import { parseSlotKey } from './slotIds';
-
-/** How long a view may take before the row says it is waiting: a bundle that is there answers sooner, and nothing flickers. */
-export const LOADING_DELAY_MS = 300;
-
-function useAfter(active: boolean, delay: number): boolean {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!active) {
-      return undefined;
-    }
-
-    const timer = setTimeout(() => {
-      setLate(true);
-    }, delay);
-    return () => {
-      clearTimeout(timer);
-      setLate(false);
-    };
-  }, [active, delay]);
-  return active && late;
-}
 
 function useSlot(handle: SlotHandle): SlotState {
   const state = useSyncExternalStore(handle.subscribe, handle.getSnapshot);
@@ -64,7 +43,7 @@ type EditorProps = { readonly handle: SlotHandle; readonly field: FieldState; re
 
 function PluginEditor({ handle, field, choose, standard }: EditorProps) {
   const state = useSlot(handle);
-  const waiting = useAfter(state.phase === 'idle' || state.phase === 'loading', LOADING_DELAY_MS);
+  const waiting = usePendingVisible(state.phase === 'idle' || state.phase === 'loading', { minVisibleMs: 0 });
   const base = useId();
   // The editor's own mount: what it calls after its row has left the screen is the old mount's and changes nothing, though the form and the view's epoch are still current.
   const lease = useMemo(() => ({ live: false, bind(live: boolean): void {
@@ -124,7 +103,7 @@ function PluginEditor({ handle, field, choose, standard }: EditorProps) {
 
 export function PluginPage({ handle, context }: { readonly handle: SlotHandle; readonly context: PageSlotContext }) {
   const state = useSlot(handle);
-  const waiting = useAfter(state.phase === 'idle' || state.phase === 'loading', LOADING_DELAY_MS);
+  const waiting = usePendingVisible(state.phase === 'idle' || state.phase === 'loading', { minVisibleMs: 0 });
   const epoch = state.phase === 'ready' ? state.epoch : undefined;
   const { fields, form, session, pluginId } = context;
   // The object is bound to this mount, this form and this session: it is replaced when any of them is, and what it was told is refused from the moment its mount goes (a page of the plugin that kept it cannot write through a form that is no longer on screen).

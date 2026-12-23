@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, resolveColumns, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, resolveColumns, useMenu, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -162,6 +162,9 @@ const NO_SELECTED: ReadonlySet<string> = new Set();
 const PENDING_SCOPE = 'pending';
 const PENDING_PUBLICATION = { rows: [] as readonly never[], filtering: { contextKey: PENDING_SCOPE, received: 'none', enumeration: 'unknown', access: 'readable' } } as const;
 const NO_COMMIT = (): undefined => undefined;
+/** One frame of a 60 Hz screen (ms). */
+const FRAME_MS = 16;
+const LOADING: DataViewState = { kind: 'loading' };
 const NO_ROWS: readonly never[] = [];
 const NO_PINS: readonly string[] = [];
 type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status' | 'withoutCount'>;
@@ -566,7 +569,12 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     readonly firstPage?: boolean;
   };
 
-function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, firstPage = false, verifyFilter, actionRows, withMenus, columnLayout, ...collection }: ListLayoutProps<TRow>) {
+function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, refreshAvailability = 'allowed', staleReply = false, firstPage = false, verifyFilter, withMenus, columnLayout, ...given }: ListLayoutProps<TRow>) {
+  // A skeleton that has begun to show stays for its fade, so rows that come just after it do not make it blink: until then the list is one that loads, for the table, its scroll and what may be done to its rows.
+  // It has begun when a frame was painted with it, one after the delay: rows that come with the end of the delay were waited for long enough, and are drawn at once.
+  const skeleton = usePendingVisible(given.state.kind === 'loading', { delayMs: PENDING_DELAY_MS + FRAME_MS, minVisibleMs: PENDING_FADE_MS - FRAME_MS });
+  const { settled, actionRows, ...collection }: typeof given = skeleton && given.state.kind !== 'loading'
+    ? { ...given, state: LOADING, settled: false, actionRows: undefined } : given;
   // The person's layout for this list's scope: the page is drawn again only when THAT scope's content changes. It decides which columns are drawn, and so which sort can be in force.
   const { layout, onLayoutChange } = useColumnLayout(columnLayout);
   // The columns the table declares are the page's own and the field columns the layout names (built from their ids: no key is listed for them, and none is for a patch of the rows). `fields.available` is the

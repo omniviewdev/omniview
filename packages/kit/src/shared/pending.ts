@@ -15,6 +15,9 @@ export function usePending(own: boolean | undefined): boolean {
 /** How long a wait runs before its indicator shows: the stylesheets' 250 ms, as one constant. A load that is quicker never shows one. */
 export const PENDING_DELAY_MS = 250;
 
+/** How long a skeleton takes to fade in (`reveal.module.css`): one that has begun to show stays for as long. */
+export const PENDING_FADE_MS = 150;
+
 /** How long a standalone indicator, once shown, stays: it is not drawn for a blink and gone. */
 export const PENDING_MIN_VISIBLE_MS = 300;
 

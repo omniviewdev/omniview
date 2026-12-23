@@ -1,11 +1,11 @@
-import { formatUnit } from '@omniviewdev/kit';
+import { formatUnit, PENDING_DELAY_MS } from '@omniviewdev/kit';
 import type { GraphWatchDelta } from '@omniviewdev/runtime/models';
 import { graphLenses, typeVisualKey, type VisualReader, type VisualStyle } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
 import { createGraphDouble, deltaOf, LIVE_STATE, LOADING_STATE, NO_CHANGES } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
 import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, HOST_FACTS, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, STATUS_SINCE, version, versions, world, type World, CHOSE_RINGS } from '../testing';
-import { CHANGES_PAGE, CHANGES_PAGES, createGraphModel, FACTS_GAP_MS, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
+import { CHANGES_PAGE, CHANGES_PAGES, createGraphModel, FACTS_GAP_MS, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_LEAST_MS } from './model';
 import { createWindowMemory } from './windowMemory';
 
 // A page that follows the history reads it when the host says that it changed and on no other cause. The host here is a client that counts every call and answers when the test says; the clock is the test's, and ten minutes of it pass with the host saying
@@ -801,13 +801,13 @@ describe('what says that the graph is being updated', () => {
     return log;
   };
 
-  it('is not said of a read that is over before UPDATING_AFTER_MS, and no render is made for it', async () => {
+  it('is not said of a read that is over before PENDING_DELAY_MS, and no render is made for it', async () => {
     const made = await followed();
     const log = updatingLog(made);
 
     for (let refresh = 0; refresh < 5; refresh += 1) {
       tells(made);
-      made.advance(UPDATING_AFTER_MS - 1);
+      made.advance(PENDING_DELAY_MS - 1);
       made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000 + refresh));
       await settle();
     }
@@ -817,11 +817,11 @@ describe('what says that the graph is being updated', () => {
     expect(made.timers.pending(), 'and nothing waits to say it').toBe(0);
   });
 
-  it('is said once a read has lasted UPDATING_AFTER_MS, and stays at least UPDATING_LEAST_MS after it is said, however soon the read ends', async () => {
+  it('is said once a read has lasted PENDING_DELAY_MS, and stays at least UPDATING_LEAST_MS after it is said, however soon the read ends', async () => {
     const made = await followed();
     const log = updatingLog(made);
     tells(made);
-    made.advance(UPDATING_AFTER_MS);
+    made.advance(PENDING_DELAY_MS);
     expect(made.model.getSnapshot().updating).toBe(true);
 
     made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
@@ -839,7 +839,7 @@ describe('what says that the graph is being updated', () => {
     const made = await followed();
     const log = updatingLog(made);
     tells(made);
-    made.advance(UPDATING_AFTER_MS);
+    made.advance(PENDING_DELAY_MS);
     made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
     await settle();
 
@@ -856,14 +856,14 @@ describe('what says that the graph is being updated', () => {
 
   it('is not said while the first graph is read, which the canvas says, nor of a graph that is not followed', async () => {
     const first = await opened();
-    first.advance(UPDATING_AFTER_MS * 10);
+    first.advance(PENDING_DELAY_MS * 10);
     expect(first.model.getSnapshot().updating).toBe(false);
 
     const past = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: instant(-3_600_000) } });
     past.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 0));
     await settle();
     tells(past);
-    past.advance(UPDATING_AFTER_MS * 10);
+    past.advance(PENDING_DELAY_MS * 10);
     expect(past.model.getSnapshot().updating).toBe(false);
   });
 });

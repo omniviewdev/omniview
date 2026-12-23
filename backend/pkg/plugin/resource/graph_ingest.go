@@ -501,6 +501,9 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 		g.log.Warnw(context.Background(), "graph history is stopped for want of disk space", "errorClass", telemetryutil.ErrorClass(event.Err))
 		g.stateChanged()
 	case graphhistory.EventCommitted:
+		if host := g.host.Load(); host != nil {
+			host.Committed(event)
+		}
 		g.watchCommitted(event)
 	}
 }
