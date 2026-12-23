@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -127,6 +128,8 @@ type ingestPlan struct {
 	// contribution is what the catalog the plan was made from adds to the rules that join keys: the references its types make and the kinds its types and its connection hold. It is none for a catalog that
 	// declares no keys.
 	contribution *keyContribution
+	// declares is what every type of the catalog declares that can link it, for the reads that ask which types can link to a type (see [graphquery.LinkSource]).
+	declares []graphquery.TypeDeclaration
 }
 
 func ingestDimensionNames(dimensions []resourcev2.Dimension) []string {
@@ -250,6 +253,7 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 	}
 	var plan ingestPlan
 	plan.revision = catalog.Revision
+	plan.declares = ingestDeclares(catalog, declared)
 	kept := make(map[string]bool)
 	slices.Sort(declarers)
 	plan.admit(byType, declarers, limit, kept)
@@ -372,6 +376,28 @@ func (p *ingestPlan) read(declared map[string][]resourcev2.RelationshipDescripto
 		t.reader.Links = ingestLinksOf(byType[t.typ], t.facts, p.types, byType)
 		t.reader.Compile(byType[t.typ].Keys)
 	}
+}
+
+// ingestDeclares is what each type of a catalog declares that can link it: the kinds of key it holds and refers to, and the types its relationships point at, whether or not their edges are recorded.
+func ingestDeclares(catalog resourcev2.Catalog, declared map[string][]resourcev2.RelationshipDescriptor) []graphquery.TypeDeclaration {
+	out := make([]graphquery.TypeDeclaration, len(catalog.Types))
+	for i := range catalog.Types {
+		one := &out[i]
+		one.Type = catalog.Types[i].Type
+		for _, field := range catalog.Types[i].Keys {
+			if field.Relationship == "" {
+				one.Holds = append(one.Holds, field.Kind)
+			} else {
+				one.Refers = append(one.Refers, graphquery.TypeReference{Kind: field.Kind, Relationship: field.Relationship})
+			}
+		}
+		for _, declaration := range declared[one.Type] {
+			if !slices.Contains(one.Targets, declaration.TargetType) {
+				one.Targets = append(one.Targets, declaration.TargetType)
+			}
+		}
+	}
+	return out
 }
 
 // ingestSameEnvironment reports whether an edge may run between two types: two types that both name an environment must name

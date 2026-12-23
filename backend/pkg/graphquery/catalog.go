@@ -14,6 +14,9 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
 		return CatalogResult{}, err
 	}
+	if request.Type != "" && (request.Target.Route.Connection == "" || len(request.Type) > maxTypeName) {
+		return CatalogResult{}, Invalid("Name the connection of the type, and a type of at most 256 bytes.")
+	}
 	c, err := h.open(ctx, OperationCatalog, principal, request.Target, opts)
 	if err != nil {
 		return CatalogResult{}, err
@@ -32,8 +35,22 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return CatalogResult{}, err
 	}
-	return CatalogResult{Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys), KeyKinds: c.keyKinds(ctx)}, nil
+	var asked options
+	for _, option := range opts {
+		option(&asked)
+	}
+	linked, err := c.linkedTypes(ctx, request.Target, request.Type, asked.typesOf)
+	if err != nil {
+		return CatalogResult{}, err
+	}
+	return CatalogResult{
+		Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys), KeyKinds: c.keyKinds(ctx),
+		LinkedTypes: linked,
+	}, nil
 }
+
+// maxTypeName bounds the name of the type a catalog is asked about.
+const maxTypeName = 256
 
 // keyKinds lists the kinds of key that the catalogs of the connections the call may read declare. Reach decides before anything is listed: a kind that no connection of the reach names is
 // not in the answer, whatever the host holds, and nothing is counted. Only a window or the host is told of keys, as only they follow links.

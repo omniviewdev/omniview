@@ -257,12 +257,12 @@ func (s *PluginGraphService) Coverage(ctx context.Context, caller PluginGraphCal
 	return s.queries.Coverage(ctx, read.request)
 }
 
-// Catalog is [GraphQueryService.Catalog] of one connection of the plugin, without the kinds of key.
+// Catalog is [GraphQueryService.Catalog] of one connection of the plugin, without the kinds of key, and of the types that can link to one only the plugin's own.
 func (s *PluginGraphService) Catalog(ctx context.Context, caller PluginGraphCaller, request graphquery.CatalogRequest) (graphquery.CatalogResult, error) {
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.CatalogResult{}, err
 	}
-	result, err := s.queries.Catalog(ctx, request)
+	result, err := s.queries.catalog(ctx, request, graphquery.LinkedTypesOf(caller.Plugin))
 	result.KeyKinds = nil
 	return result, err
 }

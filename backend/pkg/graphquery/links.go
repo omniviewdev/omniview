@@ -39,6 +39,8 @@ type LinkSource interface {
 	Sensitive(kind string) bool
 	// Kinds merges only the declarations of the given connections, sorted by name. The rules used for joins remain global.
 	Kinds(allowed []access.Key) []KeyKind
+	// Declared says, of each of the given connections that is open, what every type of its catalog declares that can link it. It is of the plan the host made from the catalog, and asks no plugin.
+	Declared(allowed []access.Key) []ConnectionDeclarations
 	// Binding says what the host names the resources of a type of a connection by: the provider and the authority their addresses carry. It reports false for a connection that is not open
 	// or a type that the host does not follow.
 	Binding(ctx context.Context, plugin, connection, typ string) (provider, authority string, ok bool)

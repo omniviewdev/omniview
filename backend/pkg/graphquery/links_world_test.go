@@ -76,6 +76,7 @@ type worldSource struct {
 	sensitive map[string]bool
 
 	kinds    []LinkKind
+	declared []ConnectionDeclarations
 	mu       sync.Mutex
 	left     map[access.Key][]KeyLeft
 	person   []access.Key
@@ -130,6 +131,16 @@ func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
 func (s *worldSource) RulesFor([]access.Key) []graphhistory.KeyLinkRule { return s.rules }
 
 func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
+
+func (s *worldSource) Declared(allowed []access.Key) []ConnectionDeclarations {
+	var out []ConnectionDeclarations
+	for _, one := range s.declared {
+		if slices.Contains(allowed, access.Key{Plugin: one.Plugin, Connection: one.Connection}) {
+			out = append(out, one)
+		}
+	}
+	return out
+}
 
 func (s *worldSource) Kinds(allowed []access.Key) []KeyKind {
 	var kinds []KeyKind

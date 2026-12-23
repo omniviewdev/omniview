@@ -76,3 +76,48 @@ func TestCatalogListsTheKeyKindsOfTheConnectionsTheCallerMayRead(t *testing.T) {
 	assert.Nil(t, catalog.KeyKinds, "a host with no source of links tells of no kind")
 	assert.NotContains(t, jsonOf(t, catalog), "keyKinds", "and the member is absent")
 }
+
+func TestCatalogListsTheTypesThatCanLinkToATypeFromTheConnectionsTheCallerMayRead(t *testing.T) {
+	rig := newIngressRig(t)
+	source := rig.linkSource(nil)
+	source.rules = canLinkRules()
+	source.declared = []ConnectionDeclarations{
+		{Plugin: "kubernetes", Connection: "k1", Planned: true, Types: []TypeDeclaration{typeOf("ingresses", nil, []string{"arn"}, "services"), typeOf("services", nil, nil)}},
+		{Plugin: "aws", Connection: "a1", Planned: true, Types: []TypeDeclaration{typeOf("certificates", []string{"arn"}, nil)}},
+		// The caller may not read this connection: it is not told of, and that it has said nothing is not either.
+		{Plugin: "ghost", Connection: "g1", Planned: false, Types: []TypeDeclaration{typeOf("shadows", []string{"arn"}, nil)}},
+	}
+	read := func(route, typ string, opts ...Option) (CatalogResult, error) {
+		scope := invocation.NewScope(invocation.KindWindow)
+		allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+		ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(t.Context(), scope), OperationCatalog, invocation.Target{
+			Provider: "kubernetes", Connection: "k1", ResourceType: "", Object: "", Action: "", Scope: nil,
+		})
+		require.NoError(t, err)
+		target := Target{PluginID: "kubernetes", Route: connectionRoute(route), Reference: nil}
+		if route == "" {
+			target.PluginID = ""
+		}
+		return rig.hub.Catalog(ctx, scope.Principal(), CatalogRequest{Target: target, Type: typ}, opts...)
+	}
+
+	got, err := read("k1", "ingresses")
+	require.NoError(t, err)
+	require.NotNil(t, got.LinkedTypes)
+	assert.Equal(t, LinkedTypesListed, got.LinkedTypes.State)
+	assert.Equal(t, []string{"aws/certificates", "kubernetes/services"}, canLinkNames(got.LinkedTypes.Types))
+
+	got, err = read("k1", "ingresses", LinkedTypesOf("kubernetes"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"kubernetes/services"}, canLinkNames(got.LinkedTypes.Types), "a plugin's page is told its own alone")
+	source.declared[1].Planned = false
+	again, err := read("k1", "ingresses", LinkedTypesOf("kubernetes"))
+	require.NoError(t, err)
+	assert.Equal(t, got.LinkedTypes, again.LinkedTypes, "nothing of another plugin's connection, not even that it has said nothing")
+
+	without, err := read("k1", "")
+	require.NoError(t, err)
+	assert.Nil(t, without.LinkedTypes, "a catalog that names no type says nothing of links")
+	_, err = read("", "ingresses")
+	assert.Equal(t, "INVALID_REQUEST", codeOf(err), "a type is a connection's")
+}
