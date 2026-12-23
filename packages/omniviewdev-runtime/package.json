@@ -106,6 +106,14 @@
     "vitest": "5.1.2",
     "@typescript/native": "npm:typescript@7.0.2"
   },
+  "peerDependenciesMeta": {
+    "@omniviewdev/base-ui": {
+      "optional": true
+    },
+    "react-router": {
+      "optional": true
+    }
+  },
   "peerDependencies": {
     "@omniviewdev/base-ui": "~0.17.0",
     "@omniviewdev/kit": "workspace:^",

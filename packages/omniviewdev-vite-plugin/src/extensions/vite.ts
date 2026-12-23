@@ -4,7 +4,6 @@ import path from 'node:path';
 import type { OutputAsset, OutputBundle } from 'rollup';
 import type { Plugin, ResolvedConfig } from 'vite';
 import { noEvidence, type ExtensionEvidence } from '../bundle/facts';
-import { configureWorkspaceOutput } from '../workspace';
 import { attachExtensionDevServer, devPageBuildMarker } from './dev';
 
 const manifest = 'extensions.v1.json';
@@ -108,8 +107,6 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
       if (!existsSync(path.join(root, 'src/extension.ts'))) {
         return cache;
       }
-
-      configureWorkspaceOutput(user);
 
       const build = user.build ??= {}, rollup = build.rollupOptions ??= {};
       const page = path.resolve(root, entryPath);
