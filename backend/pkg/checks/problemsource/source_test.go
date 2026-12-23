@@ -2,6 +2,7 @@ package problemsource_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -101,6 +102,16 @@ func failed(key, status string) memports.Object {
 	return memports.Object{Key: key, Durable: true, Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact(status)}}
 }
 
+// redactor keeps no value of a sensitive subject, as the host's does.
+type redactor struct{}
+
+func (redactor) Redact(_ context.Context, subject *checks.Subject, _ string, value json.RawMessage) (json.RawMessage, error) {
+	if subject.Sensitive {
+		return nil, checks.ErrWithheld
+	}
+	return value, nil
+}
+
 func observed() checks.Connection { return checks.Connection{ID: engineID, Provider: plugin} }
 
 func newRig(t *testing.T) *rig {
@@ -108,13 +119,14 @@ func newRig(t *testing.T) *rig {
 	r := &rig{engine: nil, inputs: memports.NewInputs(), host: nil, registry: nil, source: nil}
 	r.engine = checks.New(context.Background(), checks.Ports{
 		Inputs: r.inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
-		Redactor: memports.NewRedactor(), Bindings: nil,
+		Redactor: redactor{}, Bindings: nil,
 	}, checks.Options{Workers: 1, Turn: 0, PluginFindings: 0, MinClockStep: 0})
 	t.Cleanup(func() { require.NoError(t, r.engine.Close()) })
 	require.Empty(t, r.engine.LoadPacks(plugin, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{{
 		ID: checkID, Version: "1.0.0", Title: "Widget has failed", Category: check.CategoryReliability,
 		Severity: severity.Error, Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "widget"},
 		When: `self.facts.status == "failed"`, Message: "the widget has failed",
+		Evidence: map[string]string{"status": "self.facts.status", "token": `has(self.facts.token) ? self.facts.token : ""`},
 	}}}}))
 	require.NoError(t, r.engine.Observe(observed()))
 	r.host = &host{engine: r.engine, mu: sync.Mutex{}, gone: false, damaged: false, coverage: resource.CheckConnectionCoverage{}, background: true}
@@ -200,6 +212,69 @@ func TestAClearedFindingCoolsAndAGoneOneLeaves(t *testing.T) {
 	})
 }
 
+func TestNothingOfAConnectionThatIsNotCheckedStays(t *testing.T) {
+	for name, stop := range map[string]func(r *rig){
+		"stopped": func(r *rig) { r.host.set(func() { r.host.gone = true }) },
+		"off":     func(r *rig) { r.host.set(func() { r.host.coverage = resource.CheckConnectionCoverage{Off: true} }) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				r.put(failed("cooling", "failed"), failed("live", "failed"))
+				r.changed()
+				r.put(failed("cooling", "fine"), failed("live", "failed"))
+				r.changed()
+				require.Len(t, r.rows(), 2)
+
+				stop(r)
+				r.changed()
+
+				require.Empty(t, r.rows(), "what cools down among them")
+			})
+		})
+	}
+}
+
+func TestAFindingsRecordSaysWhatTheFindingSays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		scoped := failed("one", "failed")
+		scoped.Scope = []resourcev2.ScopeEntry{{Dimension: "area", Value: "north"}}
+		r.put(scoped)
+		r.changed()
+		row := r.rows()["finding one"]
+		require.Equal(t, "north", row.Labels["scope.area"])
+		require.Equal(t, "widget", row.Labels["type"])
+		require.NotEmpty(t, row.Subject.AddressKey)
+		require.NotEmpty(t, row.EvidenceDigest)
+		require.False(t, row.Stale)
+
+		r.engine.Reenable(checkID, engineID)
+		r.host.engine.Findings(checks.Query{})
+	})
+}
+
+func TestNothingOfASensitiveValueReachesARecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		secret := failed("one", "failed")
+		secret.Sensitive = true
+		secret.Facts["token"] = resourcev2.StringFact("canary-s3cret")
+		r.put(secret)
+		r.changed()
+
+		row := r.rows()["finding one"]
+		require.NotNil(t, row)
+		// The reference holds the address alone, and these inputs name no authority, so it is written by itself.
+		kept := *row
+		reference := kept.Subject.Reference
+		kept.Subject.Reference = nil
+		written, err := json.Marshal([]any{kept, reference.Address.ID, reference.Address.Type, len(reference.Address.Scope)})
+		require.NoError(t, err)
+		require.NotContains(t, string(written), "canary-s3cret")
+	})
+}
+
 func TestWhatWasNotCheckedIsSaidAndNeverReadsAsHealthy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
@@ -235,6 +310,14 @@ func TestWhatWasNotCheckedIsSaidAndNeverReadsAsHealthy(t *testing.T) {
 		})
 		r.changed()
 		require.Equal(t, []string{"unread"}, keys(r.rows()), "what is read again leaves at once")
+
+		r.host.set(func() {
+			r.host.coverage = resource.CheckConnectionCoverage{
+				Types: []resource.CheckTypeCoverage{{Type: "a", Reason: resource.CheckCoverageDenied}},
+			}
+		})
+		r.changed()
+		require.Contains(t, r.rows()["types:denied"].Title, "1 type (")
 
 		r.host.set(func() { r.host.damaged, r.host.coverage = true, resource.CheckConnectionCoverage{Off: true} })
 		r.changed()

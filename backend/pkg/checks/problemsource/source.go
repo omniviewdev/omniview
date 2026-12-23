@@ -43,6 +43,7 @@ type Host interface {
 // Registry is the list the source publishes into.
 type Registry interface {
 	Publish(source problems.Source, records []problems.Record, gone []string)
+	Keys(source problems.Source) []string
 }
 
 // Config is what the source stands on. Every member is required.
@@ -163,6 +164,20 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 		records = append(records, one.record)
 	}
 	slices.SortFunc(records, func(a, b problems.Record) int { return strings.Compare(a.Key, b.Key) })
+	source := problems.Source{Name: Name, Plugin: of.plugin, Connection: of.id, Window: ""}
+	gone := s.leaving(of, source, before, next, kept)
+	if len(next) == 0 {
+		delete(s.said, of)
+	} else {
+		s.said[of] = next
+	}
+	if len(records) != 0 || len(before) != 0 || len(gone) != 0 {
+		s.config.Registry.Publish(source, records, gone)
+	}
+}
+
+// leaving are the keys that leave the list at once.
+func (s *Source) leaving(of connection, source problems.Source, before, next map[string]held, kept bool) []string {
 	var gone []string
 	for key, was := range before {
 		if _, still := next[key]; still || kept && was.finding != nil && s.cleared(of, was.finding.ID) {
@@ -170,14 +185,15 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 		}
 		gone = append(gone, key)
 	}
-	if len(next) == 0 {
-		delete(s.said, of)
-	} else {
-		s.said[of] = next
+	// Of a connection that is not checked nothing is left, what cools down among it.
+	if !kept && of.id != "" {
+		for _, key := range s.config.Registry.Keys(source) {
+			if _, still := next[key]; !still && !slices.Contains(gone, key) {
+				gone = append(gone, key)
+			}
+		}
 	}
-	if len(records) != 0 || len(before) != 0 {
-		s.config.Registry.Publish(problems.Source{Name: Name, Plugin: of.plugin, Connection: of.id, Window: ""}, records, gone)
-	}
+	return gone
 }
 
 // cleared says a finding that is live no longer was cleared, as against withdrawn or its subject gone.
@@ -236,7 +252,11 @@ func (s *Source) gaps(
 		types[one.Reason]++
 	}
 	for reason, count := range types {
-		unsure("types:"+string(reason), fmt.Sprintf("Not checked: %d types (%s).", count, reason), string(reason))
+		noun := "types"
+		if count == 1 {
+			noun = "type"
+		}
+		unsure("types:"+string(reason), fmt.Sprintf("Not checked: %d %s (%s).", count, noun, reason), string(reason))
 	}
 	stopped := map[string]bool{}
 	for _, one := range coverage.Engine.Quarantines {

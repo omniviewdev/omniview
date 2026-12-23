@@ -20,8 +20,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/google/uuid"
-
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
@@ -71,11 +69,11 @@ func windowSaid(name string) bool {
 	return name == "plugins" || name == "extensions" || name == "activity"
 }
 
-// Windows admits the window that makes a call and says when one is gone. [invocation.AuthenticatedWindows] implements
-// it.
+// Windows admits the window that makes a call and says when the scope of one has ended. [invocation.AuthenticatedWindows]
+// implements it.
 type Windows interface {
 	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
-	OnRetire(retired func(invocation.WindowIdentity))
+	OnScopeRetire(retired func(invocation.WindowIdentity, *invocation.Scope))
 }
 
 // Host is what the service asks about the connections of the checks' records. The check host implements it.
@@ -97,10 +95,14 @@ type Config struct {
 type Service struct {
 	config Config
 
+	// publishing is held while what the windows say is put together and published, so that it reaches the list in the
+	// order it was taken. It guards windows and said.
+	publishing sync.Mutex
+	// windows hold what each open window said last, by source and key.
+	windows map[*invocation.Scope]map[string]map[string]saying
+	said    uint64
+
 	mu sync.Mutex
-	// windows are the open windows that have published, and what each said last by source.
-	windows map[invocation.WindowIdentity]*window
-	live    map[string]bool
 	// revision is the one to tell, and timer is set while a change waits to be told.
 	revision uint64
 	timer    *time.Timer
@@ -108,9 +110,10 @@ type Service struct {
 	leave    func()
 }
 
-type window struct {
-	token string
-	keys  map[string][]string
+// saying is one row as a window said it, the latest of which a key shows.
+type saying struct {
+	record problems.Record
+	order  uint64
 }
 
 // New returns the service over the ports of config.
@@ -119,10 +122,10 @@ func New(config Config) (*Service, error) {
 		return nil, errors.New("problems: the window service needs the list, windows, the check host and what sends an event")
 	}
 	s := &Service{ //nolint:exhaustruct // Nothing has been said or told yet.
-		config: config, windows: map[invocation.WindowIdentity]*window{}, live: map[string]bool{},
+		config: config, windows: map[*invocation.Scope]map[string]map[string]saying{},
 	}
 	s.leave = config.Registry.Subscribe(s.changed)
-	config.Windows.OnRetire(s.retired)
+	config.Windows.OnScopeRetire(s.retired)
 	return s, nil
 }
 
@@ -162,24 +165,52 @@ func (s *Service) tell() {
 }
 
 // retired drops what a window that is gone had said.
-func (s *Service) retired(identity invocation.WindowIdentity) {
-	s.mu.Lock()
-	gone := s.windows[identity]
-	if gone != nil {
-		delete(s.windows, identity)
-		delete(s.live, gone.token)
-	}
-	s.mu.Unlock()
-	if gone == nil {
-		return
-	}
-	for name, keys := range gone.keys {
-		s.config.Registry.Publish(sourceOf(name, gone.token), nil, keys)
+func (s *Service) retired(_ invocation.WindowIdentity, scope *invocation.Scope) {
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
+	s.drop(scope)
+}
+
+// drop takes a window out: what only it said leaves at once. publishing is held.
+func (s *Service) drop(scope *invocation.Scope) {
+	gone := s.windows[scope]
+	delete(s.windows, scope)
+	for name := range gone {
+		source := sourceOf(name)
+		records, saidStill := s.together(name)
+		var keys []string
+		for _, key := range s.config.Registry.Keys(source) {
+			if !saidStill[key] {
+				keys = append(keys, key)
+			}
+		}
+		s.config.Registry.Publish(source, records, keys)
 	}
 }
 
-func sourceOf(name, token string) problems.Source {
-	return problems.Source{Name: windowSource + name, Plugin: "", Connection: "", Window: token}
+// together is what the open windows say of one source, one row for each key: the latest said. publishing is held.
+func (s *Service) together(name string) ([]problems.Record, map[string]bool) {
+	latest := map[string]saying{}
+	for _, sources := range s.windows {
+		for key, one := range sources[name] {
+			if held, ok := latest[key]; !ok || held.order < one.order {
+				latest[key] = one
+			}
+		}
+	}
+	records := make([]problems.Record, 0, len(latest))
+	keys := make(map[string]bool, len(latest))
+	for key, one := range latest {
+		records = append(records, one.record)
+		keys[key] = true
+	}
+	return records, keys
+}
+
+// sourceOf is the source in the list of what the windows say under a name: of no window, so that two windows that say
+// one thing are one problem, and its snooze outlives both.
+func sourceOf(name string) problems.Source {
+	return problems.Source{Name: windowSource + name, Plugin: "", Connection: "", Window: ""}
 }
 
 // request is one decoded request, which says whether it is within its bounds.
@@ -196,18 +227,18 @@ func errTooLarge() error { return refusal(codeLimit, "The request is too large."
 func errNotFound() error { return refusal(codeNotFound, "The problem was not found.") }
 
 // admit refuses a call that no window made, and then reads its request strictly.
-func (s *Service) admit(ctx context.Context, encoded string, limit int, out request) (invocation.WindowIdentity, error) {
-	identity, _, err := s.config.Windows.AdmitCaller(ctx)
+func (s *Service) admit(ctx context.Context, encoded string, limit int, out request) (*invocation.Scope, error) {
+	_, scope, err := s.config.Windows.AdmitCaller(ctx)
 	if err != nil {
-		return identity, refusal(codeForbidden, "The call is not allowed.")
+		return nil, refusal(codeForbidden, "The call is not allowed.")
 	}
 	if len(encoded) > limit {
-		return identity, errTooLarge()
+		return nil, errTooLarge()
 	}
 	if err = transportjson.Decode(encoded, out); err != nil {
-		return identity, errInvalid()
+		return nil, errInvalid()
 	}
-	return identity, out.check()
+	return scope, out.check()
 }
 
 // access says what is served at the moment it is asked, asking the host once of each connection.
@@ -223,11 +254,6 @@ func (s *Service) access() query.Access {
 		return answer
 	}
 	source := func(src problems.Source) bool {
-		if src.Window != "" {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			return s.live[src.Window]
-		}
 		return src.Name != checksSource || src.Plugin == "" || ask(connected, of{src.Plugin, src.Connection}, s.config.Host.Connected)
 	}
 	return query.Access{
@@ -536,16 +562,17 @@ type PublishAnswer struct {
 // Publish replaces what one window says of one of its sources.
 func (s *Service) Publish(ctx context.Context, encoded string) (*PublishAnswer, error) {
 	var in publishRequest
-	identity, err := s.admit(ctx, encoded, maxPublishBytes, &in)
+	scope, err := s.admit(ctx, encoded, maxPublishBytes, &in)
 	if err != nil {
 		return nil, err
 	}
-	records := make([]problems.Record, len(in.Rows))
-	keys := make([]string, len(in.Rows))
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
+	sayings := make(map[string]saying, len(in.Rows))
 	for i := range in.Rows {
 		row := &in.Rows[i]
-		keys[i] = row.Key
-		records[i] = problems.Record{ //nolint:exhaustruct // A window says nothing of a resource or of evidence.
+		s.said++
+		sayings[row.Key] = saying{order: s.said, record: problems.Record{ //nolint:exhaustruct // A window says nothing of a resource or of evidence.
 			Key: row.Key,
 			Subject: problems.Subject{ //nolint:exhaustruct // Not of a resource.
 				Kind: row.Subject.Kind, Plugin: clean(row.Subject.Plugin), Connection: clean(row.Subject.Connection),
@@ -553,18 +580,21 @@ func (s *Service) Publish(ctx context.Context, encoded string) (*PublishAnswer, 
 			},
 			Severity: row.Severity, Category: clean(row.Category), Label: clean(row.Label), Title: clean(row.Title),
 			SourceName: clean(row.SourceName), TargetName: clean(row.TargetName), Reason: reportedByWindow,
-		}
+		}}
 	}
-	s.mu.Lock()
-	held := s.windows[identity]
+	held := s.windows[scope]
 	if held == nil {
-		held = &window{token: uuid.NewString(), keys: map[string][]string{}}
-		s.windows[identity] = held
-		s.live[held.token] = true
+		held = map[string]map[string]saying{}
+		s.windows[scope] = held
 	}
-	held.keys[in.Source] = keys
-	token := held.token
-	s.mu.Unlock()
-	s.config.Registry.Publish(sourceOf(in.Source, token), records, in.Gone)
-	return &PublishAnswer{Rows: len(records)}, nil
+	held[in.Source] = sayings
+	// What one window says ended does not end while another says it: the list keeps what is among the records.
+	records, _ := s.together(in.Source)
+	s.config.Registry.Publish(sourceOf(in.Source), records, in.Gone)
+	// A window whose scope ended while this ran is told of no more: what it said leaves now.
+	if _, now, again := s.config.Windows.AdmitCaller(ctx); again != nil || now != scope {
+		s.drop(scope)
+		return nil, refusal(codeForbidden, "The call is not allowed.")
+	}
+	return &PublishAnswer{Rows: len(sayings)}, nil
 }

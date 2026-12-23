@@ -163,6 +163,8 @@ func TestARemovedConnectionIsToldOnceItsSettingsAreErased(t *testing.T) {
 		erase()
 
 		require.Equal(t, []string{"p1/conn-1"}, removed)
+		require.NoError(t, rig.host.pluginUninstalled("p1"))
+		require.Equal(t, []string{"p1/conn-1", "p1/"}, removed, "an uninstalled plugin is told with no connection")
 		rig.judge()
 		require.Positive(t, heard.take())
 		rig.host.SettingsChanged()

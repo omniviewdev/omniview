@@ -2,9 +2,11 @@ package desktop
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -17,6 +19,9 @@ import (
 // SnoozeID is the action that hides one problem for a while, or shows it again.
 const SnoozeID = "omniview/problems.snooze.v1"
 
+// maxShownBytes bounds a name in what a person is asked.
+const maxShownBytes = 512
+
 type snoozeInput struct {
 	ID string `json:"id"`
 	// Until is empty to hide the problem until it says something else.
@@ -25,63 +30,152 @@ type snoozeInput struct {
 }
 
 type snoozeArguments struct {
-	Problem string `json:"problem"`
-	Source  string `json:"source,omitempty"`
-	Target  string `json:"target,omitempty"`
-	Until   string `json:"until,omitempty"`
+	Problem    string `json:"problem"`
+	Severity   string `json:"severity"`
+	Check      string `json:"check,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Target     string `json:"target,omitempty"`
+	Connection string `json:"connection,omitempty"`
+	Until      string `json:"until,omitempty"`
 }
 
-type snooze struct{ registry *problems.Registry }
+type snooze struct{ service *Service }
+
+// shown is a name as a person is asked about it: one line, bounded.
+func shown(text string) string {
+	if len(text) > maxShownBytes {
+		text = strings.ToValidUTF8(text[:maxShownBytes], "")
+	}
+	return clean(text)
+}
+
+// about is what the question of a problem is about and what kind of thing that is: its object, else its connection or
+// plugin, so that two problems are not asked about alike.
+func about(r *problems.Record) (string, string) {
+	s := &r.Subject
+	switch {
+	case s.Kind == problems.SubjectResource && s.Reference != nil:
+		name := s.Reference.Address.Type + " " + s.Reference.Address.ID
+		if len(s.Reference.Address.Scope) != 0 {
+			scope := make([]string, len(s.Reference.Address.Scope))
+			for i, entry := range s.Reference.Address.Scope {
+				scope[i] = entry.Dimension + " " + entry.Value
+			}
+			name += " (" + strings.Join(scope, ", ") + ")"
+		}
+		return shown(name), "resource"
+	case r.TargetName != "":
+		return shown(r.TargetName), "problem target"
+	case s.Connection != "":
+		return shown(s.Connection), "connection"
+	case s.Plugin != "":
+		return shown(s.Plugin), "plugin"
+	case s.Page != "":
+		return shown(s.Page), "page"
+	}
+	return shown(r.SourceName + " " + r.Key), "problem"
+}
+
+// parseID is the source and the key that the id of a row names.
+func parseID(id string) (problems.Source, string, bool) {
+	var none problems.Source
+	encoded, err := base64.RawURLEncoding.Strict().DecodeString(id)
+	if err != nil {
+		return none, "", false
+	}
+	var parts []string
+	if json.Unmarshal(encoded, &parts) != nil || len(parts) != 5 {
+		return none, "", false
+	}
+	return problems.Source{Name: parts[0], Plugin: parts[1], Connection: parts[2], Window: parts[3]}, parts[4], true
+}
+
+// seen is the problem of an id as it is served now.
+func (s snooze) seen(id string) (problems.Seen, bool) {
+	source, key, ok := parseID(id)
+	if !ok {
+		return problems.Seen{}, false //nolint:exhaustruct // Of no problem.
+	}
+	seen, held := s.service.config.Registry.Seen(source, key)
+	return seen, held && s.service.access().Record(seen.Record)
+}
+
+// read takes the request, and the time that a snooze is to end, or zero for none.
+func read(encoded []byte) (snoozeInput, time.Time, error) {
+	var in snoozeInput
+	var until time.Time
+	if err := transportjson.Decode(string(encoded), &in); err != nil || in.ID == "" || len(in.ID) > maxIDBytes ||
+		len(in.Until) > len(time.RFC3339Nano) || in.Clear && in.Until != "" {
+		return in, until, actions.Refuse(codeInvalid, "The request is not valid.")
+	}
+	if in.Until == "" {
+		return in, until, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, in.Until)
+	if err != nil || !parsed.After(time.Now()) {
+		return in, until, actions.Refuse(codeInvalid, "A snooze ends at a time to come.")
+	}
+	return in, parsed.UTC(), nil
+}
 
 // Prepare implements [actions.HubRun].
 func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, error) {
 	var none actions.HubCall
-	var in snoozeInput
-	if err := transportjson.Decode(string(encoded), &in); err != nil || in.ID == "" || len(in.ID) > maxIDBytes ||
-		len(in.Until) > len(time.RFC3339Nano) || in.Clear && in.Until != "" {
-		return none, actions.Refuse(codeInvalid, "The request is not valid.")
+	in, until, err := read(encoded)
+	if err != nil {
+		return none, err
 	}
-	var until time.Time
-	if in.Until != "" {
-		parsed, err := time.Parse(time.RFC3339, in.Until)
-		if err != nil || !parsed.After(time.Now()) {
-			return none, actions.Refuse(codeInvalid, "A snooze ends at a time to come.")
-		}
-		until = parsed.UTC()
-	}
-	r := find(s.registry, in.ID)
-	if r == nil {
+	seen, ok := s.seen(in.ID)
+	if !ok {
 		return none, actions.Refuse(codeNotFound, "The problem was not found.")
 	}
-	arguments := snoozeArguments{Problem: clean(r.Title), Source: clean(r.SourceName), Target: clean(r.TargetName), Until: ""}
-	title, message := "Snooze this problem?", "It is hidden until what it says changes."
+	r := seen.Record
+	subject, kind := about(r)
+	connection := shown(r.Subject.Connection)
+	arguments := snoozeArguments{
+		Problem: clean(r.Title), Severity: string(r.Severity), Check: clean(r.Label), Source: clean(r.SourceName),
+		Target: clean(r.TargetName), Connection: connection, Until: "",
+	}
+	what := shown(r.Label)
+	if what == "" {
+		what = "It"
+	}
+	what += " (" + string(r.Severity) + ")"
+	if connection != "" {
+		what += " on connection " + connection
+	}
+	title := "Snooze this " + string(r.Severity) + " problem?"
+	message := what + ": this one problem is hidden until what it says changes."
 	switch {
 	case in.Clear:
-		title, message = "Show this problem again?", "Its snooze ends now."
+		title = "Show this " + string(r.Severity) + " problem again?"
+		message = what + ": the snooze of this one problem ends now."
 	case !until.IsZero():
 		arguments.Until = until.Format(time.RFC3339)
-		message = fmt.Sprintf("It is hidden until %s.", arguments.Until)
+		message = fmt.Sprintf("%s: this one problem is hidden until %s.", what, arguments.Until)
 	}
-	shown, err := json.Marshal(arguments)
+	details, err := json.Marshal(arguments)
 	if err != nil {
 		return none, actions.Refuse(codeLimit, "The change is too large to be shown.")
 	}
-	source, key := r.Source, r.Key
+	plugin := r.Subject.Plugin
+	if plugin == "" {
+		plugin = ident.HostPlugin
+	}
 	return actions.HubCall{
-		// The question names the host: a problem need be of no plugin and of no connection.
-		Plugin: ident.HostPlugin, Connection: "", Subject: "problem", Kind: "problem",
-		Title: title, Message: message, Arguments: shown,
+		Plugin: plugin, Connection: "", Subject: subject, Kind: kind, Title: title, Message: message, Arguments: details,
 		Commit: func(context.Context) error {
-			if find(s.registry, in.ID) == nil {
+			// The problem is served still, and says what the person was asked about.
+			if !s.service.access().Record(r) {
 				return actions.ErrNothingWritten
 			}
 			var written error
 			if in.Clear {
-				written = s.registry.Unsnooze(source, key)
+				written = s.service.config.Registry.UnsnoozeSeen(seen)
 			} else {
-				written = s.registry.Snooze(source, key, until)
+				written = s.service.config.Registry.SnoozeSeen(seen, until)
 			}
-			if errors.Is(written, problems.ErrNoRecord) {
+			if errors.Is(written, problems.ErrNoRecord) || errors.Is(written, problems.ErrChanged) {
 				return actions.ErrNothingWritten
 			}
 			return written
@@ -90,7 +184,7 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 }
 
 // SnoozeEntry is the action, as the host's catalog registers it.
-func SnoozeEntry(registry *problems.Registry) actions.HubEntry {
+func SnoozeEntry(service *Service) actions.HubEntry {
 	text := sdkaction.SchemaProperty{Type: sdkaction.SchemaString}  //nolint:exhaustruct // A member declares its type alone.
 	flag := sdkaction.SchemaProperty{Type: sdkaction.SchemaBoolean} //nolint:exhaustruct // As above.
 	//nolint:exhaustruct // What an action of the host lane does not declare is left out.
@@ -103,5 +197,5 @@ func SnoozeEntry(registry *problems.Registry) actions.HubEntry {
 		}.Ptr(),
 		Presentation: &sdkaction.Presentation{Palette: new(false), Agent: new(false)},
 	}
-	return actions.HubEntry{Descriptor: descriptor, Run: snooze{registry: registry}, NoConnection: true}
+	return actions.HubEntry{Descriptor: descriptor, Run: snooze{service: service}, NoConnection: true}
 }

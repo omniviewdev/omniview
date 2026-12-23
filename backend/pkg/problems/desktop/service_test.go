@@ -19,16 +19,43 @@ import (
 )
 
 type windows struct {
-	refuse  error
-	retired func(invocation.WindowIdentity)
+	mu     sync.Mutex
+	refuse error
+	// scope is the one of the window that calls, and admitted is run after each admission.
+	scope    *invocation.Scope
+	admitted func()
+	ends     func(invocation.WindowIdentity, *invocation.Scope)
 }
+
+func newWindows() *windows { return &windows{scope: invocation.NewScope(invocation.KindWindow)} }
 
 func (w *windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
 	var identity invocation.WindowIdentity
-	return identity, nil, w.refuse
+	w.mu.Lock()
+	scope, err, then := w.scope, w.refuse, w.admitted
+	w.mu.Unlock()
+	if then != nil {
+		then()
+	}
+	return identity, scope, err
 }
 
-func (w *windows) OnRetire(retired func(invocation.WindowIdentity)) { w.retired = retired }
+func (w *windows) OnScopeRetire(ends func(invocation.WindowIdentity, *invocation.Scope)) {
+	w.ends = ends
+}
+
+// open makes the window that calls another one, and answers its scope.
+func (w *windows) open() *invocation.Scope {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.scope = invocation.NewScope(invocation.KindWindow)
+	return w.scope
+}
+
+func (w *windows) close(scope *invocation.Scope) {
+	var identity invocation.WindowIdentity
+	w.ends(identity, scope)
+}
 
 type host struct {
 	mu                 sync.Mutex
@@ -58,7 +85,7 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{registry: problems.New(nil), windows: &windows{}, host: &host{connected: true, serving: true}}
+	r := &rig{registry: problems.New(nil), windows: newWindows(), host: &host{connected: true, serving: true}}
 	service, err := desktop.New(desktop.Config{
 		Registry: r.registry, Windows: r.windows, Host: r.host,
 		Emit: func(topic, payload string) {
@@ -158,8 +185,7 @@ func TestAWindowPublishesItsOwnRowsUntilItCloses(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, r.titles(t), 1)
 
-		var identity invocation.WindowIdentity
-		r.windows.retired(identity)
+		r.windows.close(r.windows.scope)
 
 		require.Empty(t, r.titles(t))
 	})
@@ -232,7 +258,7 @@ func TestASnoozeIsAskedAndHidesTheProblem(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		r.found()
-		entry := desktop.SnoozeEntry(r.registry)
+		entry := desktop.SnoozeEntry(r.service)
 		catalog := actions.NewHostCatalog()
 		t.Cleanup(catalog.Close)
 		require.NoError(t, catalog.RegisterHub(entry))

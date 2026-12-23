@@ -59,6 +59,8 @@ type Registry struct {
 	history map[identity][]time.Time
 	lost    map[Source]int
 	snoozes map[identity]snooze
+	// gone counts the removals of connections and of plugins, for [Registry.Seen].
+	gone map[removal]uint64
 	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
 	cooling map[identity]time.Time
 	flaps   map[identity]time.Time
@@ -91,7 +93,7 @@ type Registry struct {
 func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
 		db: db, room: maxRecords, kept: maxSnoozes, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
-		snoozes: map[identity]snooze{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
+		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, seed: maphash.MakeSeed(),
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),

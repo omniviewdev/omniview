@@ -95,7 +95,8 @@ type CheckHostOptions struct {
 	// Covered is told that what some connection covers changed: a type's reason, or what of it is unread. It may be
 	// nil, and does not block.
 	Covered func()
-	// Removed is told that a connection was removed, with nothing of the controller held. It may be nil.
+	// Removed is told that a connection was removed, with nothing of the controller held, and with no connection that a
+	// plugin was uninstalled. It may be nil.
 	Removed func(pluginID, connection string)
 	// Sinks hear every transition of a finding, after the host has. A finding that is withdrawn is told with the sentence
 	// it had, also when what its type may keep changed: a sink drops that text and stores none of it.
@@ -431,6 +432,9 @@ func (h *CheckHost) pluginUninstalled(pluginID string) error {
 	}
 	h.pluginStopped(pluginID)
 	h.fixes.Removed(pluginID, "")
+	if h.removed != nil {
+		h.removed(pluginID, "")
+	}
 	return h.store.ErasePlugin(pluginID)
 }
 

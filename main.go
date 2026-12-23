@@ -1025,8 +1025,15 @@ func main() {
 	}
 	checkHost, checkHostErr = resource.NewCheckHost(resourceController, resource.CheckHostOptions{
 		Settings: checkStore,
-		// A removed connection leaves no snooze. One that could not be written is ended here all the same.
-		Removed:     func(pluginID, connection string) { _ = problemList.Forget(pluginID, connection) },
+		// A removed connection leaves no snooze, and an uninstalled plugin, told with no connection, none of its own. One
+		// that could not be written is ended here all the same.
+		Removed: func(pluginID, connection string) {
+			if connection == "" {
+				_ = problemList.ForgetPlugin(pluginID)
+				return
+			}
+			_ = problemList.Forget(pluginID, connection)
+		},
 		Background:  checksInBackground,
 		Development: profile.Descriptor.Kind == developmentKind,
 		Clock:       checks.SystemClock(),
@@ -1405,7 +1412,7 @@ func main() {
 		os.Exit(1)
 	}
 	hubEntries = append(hubEntries, checkEntries...)
-	hubEntries = append(hubEntries, problemsdesktop.SnoozeEntry(problemList))
+	hubEntries = append(hubEntries, problemsdesktop.SnoozeEntry(problemService))
 	checkBackground := coresettings.Checks.ID + ".background"
 	hubEntries = append(hubEntries, hostactions.BackgroundOffEntry(func() error {
 		_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{checkBackground: false})
