@@ -330,9 +330,10 @@ func TestDeliveryChargesASnapshotTheBytesItEncodes(t *testing.T) {
 	}
 }
 
-func TestDeliverySnapshotWaitsForEarlierChunk(t *testing.T) {
+// An encoded chunk holds its own bytes and no more, so the next one does not wait until the window was told it.
+func TestDeliverySnapshotDoesNotWaitForAnEarlierChunk(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		v := boundedSourceViewFixture(t, 0, 2)
+		v := boundedSourceViewFixture(t, 0, 3*sourceViewChunkRecords)
 		defer v.close()
 		for id, member := range v.session.members {
 			member.transient = 140 << 20
@@ -344,15 +345,14 @@ func TestDeliverySnapshotWaitsForEarlierChunk(t *testing.T) {
 		d.windows.reach(v.owner, window)
 		d.add(v.owner, viewEventOf("other", "status", "1"), viewdata.ControlBytes, noCharge)
 		v.syncLocked("")
+		require.Len(t, v.snapshotChunks, 3, "one record is decoded at a time, so a chunk takes as many as it may hold")
 		generation := v.generation
 		go v.emitLoop()
 		synctest.Wait()
-		for range 2 {
-			d.clock.advance(d.interval)
-			synctest.Wait()
-		}
-		require.Equal(t, [][]string{{"other/status/1"}, {"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3"}}, window.told())
-		require.Equal(t, generation, window.batches[2][0].ViewGeneration)
+		d.clock.advance(d.interval)
+		synctest.Wait()
+		require.Equal(t, [][]string{{"other/status/1"}, {"view/snapshot/1", "view/snapshot/2", "view/snapshot/3", "view/snapshotEnd/4"}}, window.told())
+		require.Equal(t, generation, window.batches[1][0].ViewGeneration)
 		require.True(t, v.transientLedger.reserve(maxSourceTransientBytes))
 		v.transientLedger.release(maxSourceTransientBytes)
 	})
