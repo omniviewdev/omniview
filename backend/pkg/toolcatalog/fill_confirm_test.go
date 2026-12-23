@@ -3,6 +3,7 @@ package toolcatalog
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -193,6 +194,19 @@ func TestCarriedListsAreDroppedWhenTheirConnectionMoved(t *testing.T) {
 			source.mu.Unlock()
 			b.Request()
 		},
+		"another capability": func(_ *testing.T, source *fakeSource, b *Builder) {
+			source.mu.Lock()
+			answer := source.types["fixture-plugin/c1"]
+			answer.Catalog.Types = slices.Clone(answer.Catalog.Types)
+			for i := range answer.Catalog.Types {
+				declared := &answer.Catalog.Types[i]
+				declared.Capabilities = append(slices.Clone(declared.Capabilities),
+					resourcev2.Capability{Operation: resourcev2.OperationDelete})
+			}
+			source.types["fixture-plugin/c1"] = answer
+			source.mu.Unlock()
+			b.Request()
+		},
 		"reconnected": func(t *testing.T, source *fakeSource, b *Builder) {
 			for _, connected := range [][]string{nil, {"c1"}} {
 				source.mu.Lock()
@@ -237,6 +251,42 @@ func TestCarriedListsAreDroppedWhenTheirConnectionMoved(t *testing.T) {
 				}
 			}
 			assert.Len(t, names, 40)
+			assert.NotContains(t, names, "check")
+		})
+	}
+}
+
+// A list that its confirm rejected is not carried, also where a build ended the pass while it was asked.
+func TestARejectedListIsNotCarried(t *testing.T) {
+	for _, code := range []string{"RESET_REQUIRED", "FORBIDDEN"} {
+		t.Run(code, func(t *testing.T) {
+			source := newFakeSource()
+			source.connect(fixturePlugin, []string{"c1"}, manyTypesOf(2)...)
+			b := newBuilder(t, source)
+			var confirms atomic.Int32
+			source.onConfirm = func(context.Context, string) error {
+				if confirms.Add(1) > 1 {
+					return nil
+				}
+				source.mu.Lock()
+				for route := range source.typeActions {
+					source.typeActions[route] = []sdkaction.Descriptor{resourceAction("new")}
+				}
+				source.mu.Unlock()
+				b.Request()
+				return resourcev2.NewError(code, "no")
+			}
+			held(t, b)
+			b.Request()
+			b.Wait()
+
+			var names []string
+			for _, entry := range b.Snapshot().Entries {
+				if entry.Lane == LaneAction {
+					names = append(names, entry.Name)
+				}
+			}
+			assert.Len(t, names, 2)
 			assert.NotContains(t, names, "check")
 		})
 	}

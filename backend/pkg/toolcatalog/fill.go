@@ -2,6 +2,7 @@ package toolcatalog
 
 import (
 	"context"
+	"crypto/sha256"
 	"maps"
 	"reflect"
 	"slices"
@@ -212,13 +213,18 @@ type connectionWork struct {
 
 // actionTask is one read of the actions of a type.
 type actionTask struct {
-	typ, face          string
+	typ, face string
+	// digest and opsKey are the type's as it was listed, which a carried list is held to.
+	digest             [sha256.Size]byte
+	opsKey             string
 	provider, revision string
 }
 
 // listing is what one read of a type's actions answered, admitted and not yet confirmed.
 type listing struct {
 	typ, face string
+	digest    [sha256.Size]byte
+	opsKey    string
 	listed    any // what the list was read under
 	actions   []actionFact
 	left      omissions
@@ -287,7 +293,7 @@ func (w *fillWork) next() (readJob, bool) {
 		if at := w.pick(); at >= 0 {
 			c := w.turns[at]
 			w.busy[c.route.plugin] = true
-			job := readJob{work: c, task: actionTask{typ: "", face: "", provider: "", revision: ""}, actions: false, confirm: nil}
+			job := readJob{work: c, task: actionTask{typ: "", face: "", digest: [sha256.Size]byte{}, opsKey: "", provider: "", revision: ""}, actions: false, confirm: nil}
 			switch {
 			case c.types:
 				c.types = false
@@ -304,7 +310,7 @@ func (w *fillWork) next() (readJob, bool) {
 		}
 		w.changed.Wait()
 	}
-	return readJob{work: nil, task: actionTask{typ: "", face: "", provider: "", revision: ""}, actions: false, confirm: nil}, false
+	return readJob{work: nil, task: actionTask{typ: "", face: "", digest: [sha256.Size]byte{}, opsKey: "", provider: "", revision: ""}, actions: false, confirm: nil}, false
 }
 
 // done takes what a read came to, and says whether that was the connection's last with answers to publish.
@@ -317,7 +323,7 @@ func (w *fillWork) done(job readJob, got outcome, more []actionTask) bool {
 	w.over = w.over || got.over
 	c.tasks = append(c.tasks, more...)
 	// A confirm that the end of the pass kept from being applied leaves its lists to the next one.
-	if got.over {
+	if got.over && !got.failed {
 		c.held = append(c.held, job.confirm...)
 	}
 	switch {
@@ -366,7 +372,7 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 	w.busy = map[string]bool{}
 	for i, route := range routes {
 		w.turns = append(w.turns, &connectionWork{
-			route: route, types: true, tasks: nil, held: nil, from: actionTask{typ: "", face: "", provider: "", revision: ""},
+			route: route, types: true, tasks: nil, held: nil, from: actionTask{typ: "", face: "", digest: [sha256.Size]byte{}, opsKey: "", provider: "", revision: ""},
 			unconfirmed: 0, failed: failed[i], failures: 0, kept: false,
 		})
 	}
@@ -608,7 +614,9 @@ func (b *Builder) actionTasks(stamp fillStamp, route resourceRoute) ([]actionTas
 	slices.SortStableFunc(pending, func(x, y *typeState) int { return compareFailed(x.failed, y.failed) })
 	tasks := make([]actionTask, len(pending))
 	for i, t := range pending {
-		tasks[i] = actionTask{typ: t.id, face: t.face, provider: state.provider, revision: state.revision}
+		tasks[i] = actionTask{
+			typ: t.id, face: t.face, digest: t.digest, opsKey: t.opsKey, provider: state.provider, revision: state.revision,
+		}
 	}
 	return tasks, carried
 }
@@ -629,7 +637,11 @@ func (b *Builder) stillCarried(route resourceRoute, state *routeState) carriedLi
 	}
 	carried.lists = slices.DeleteFunc(carried.lists, func(l listing) bool {
 		at, found := slices.BinarySearchFunc(state.types, l.typ, compareTypeID)
-		return !found || !state.types[at].pending || state.types[at].face != l.face
+		if !found || !state.types[at].pending {
+			return true
+		}
+		t := state.types[at]
+		return t.face != l.face || t.digest != l.digest || t.opsKey != l.opsKey
 	})
 	return carried
 }
@@ -663,7 +675,10 @@ func (b *Builder) readType(ctx context.Context, stamp fillStamp, route resourceR
 		return outcome{kept: false, over: !pass, failed: again, listed: nil}
 	}
 	if err == nil {
-		out := &listing{typ: task.typ, face: task.face, listed: listed, actions: nil, left: omissions{keys: nil, more: 0}, cut: false}
+		out := &listing{
+			typ: task.typ, face: task.face, digest: task.digest, opsKey: task.opsKey, listed: listed,
+			actions: nil, left: omissions{keys: nil, more: 0}, cut: false,
+		}
 		var of typeState
 		of.id, of.face = task.typ, task.face
 		out.actions, out.left, out.cut = admitActions(route.plugin, &of, list, b.limits.perPlugin)
@@ -706,7 +721,7 @@ func (b *Builder) confirm(ctx context.Context, stamp fillStamp, route resourceRo
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false, listed: nil}
+		return outcome{kept: false, over: !pass, failed: err != nil, listed: nil}
 	}
 	state := b.fill.routes[route]
 	if state == nil {
