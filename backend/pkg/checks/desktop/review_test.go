@@ -205,7 +205,7 @@ func TestABrowserPageIsToldNoParamsAndNoFiredCounts(t *testing.T) {
 		r.connect(t, "one", 1)
 		r.host.params = map[string]json.RawMessage{"gone": json.RawMessage(`"canary"`)}
 		r.host.coverage = resource.CheckConnectionCoverage{
-			Off: false, Unread: "", Types: nil, Skipped: nil, Engine: r.engine.Coverage(connectionID("one")),
+			Off: false, Unread: "", Types: nil, Skipped: nil, Sources: nil, Engine: r.engine.Coverage(connectionID("one")),
 		}
 		page := context.WithValue(t.Context(), application.WindowKey, application.Window(browserPage{}))
 		const of = `{"plugin":"demo","connection":"one"}`

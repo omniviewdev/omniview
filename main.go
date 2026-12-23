@@ -943,38 +943,6 @@ func main() {
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
 	graphLive.SetKeyPolicy(graphKeyPolicy)
 	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, graphLive)
-	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
-	var checkDatabase checksettings.Database
-	if settingsStore != nil {
-		checkDatabase = settingsStore
-	}
-	// Every window and socket is told that findings changed, and reads again what it shows.
-	checkEvents := checksdesktop.NewEvents(func(topic, payload string) { app.Event.Emit(topic, payload) })
-	checkHost, checkHostErr := resource.NewCheckHost(resourceController, resource.CheckHostOptions{
-		Settings: checksettings.Open(checkDatabase),
-		Background: func() bool {
-			on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
-			return on
-		},
-		Development: profile.Descriptor.Kind == developmentKind,
-		Clock:       checks.SystemClock(),
-		Log:         log.Named("checks"),
-		Wake:        checkWake(graphIngest.FindingsChanged, checkEvents),
-		Covered:     checkEvents.Changed,
-		Sinks:       nil,
-	})
-	if checkHostErr != nil {
-		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
-		os.Exit(1)
-	}
-	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
-		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
-	})
-	if checkServiceErr != nil {
-		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)
-		os.Exit(1)
-	}
-	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess, checkHost)
 	// A confirmation of a destructive action counts what depends on its target through the hub, as the window of the person who is asked.
 	graphReads := resource.NewGraphReadPool(graphHistoryAdmission)
 	resourceController.SetDependents(resource.NewGraphDependents(resourceBoundary, graphHub, graphReads))
@@ -1007,9 +975,12 @@ func main() {
 		return meta.Name, metaErr
 	}
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
-	// The one signals hub reads under the same policy as the graph. It is told of each plugin stop and crash by the
-	// controller the manager runs, and here of each connection change and source retirement.
-	signals, err := newHostSignals(log, graphAccess, authenticatedWindows,
+	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
+	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
+	// connection change and source retirement. The checks, which are built below, say what is connected.
+	var checkHost *resource.CheckHost
+	connected := func(key access.Key) bool { return checkHost.Connected(key.Plugin, key.Connection) }
+	signals, err := newHostSignals(log, graphAccess, connected, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
 		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver), settingsStore, names, pluginName)
@@ -1019,6 +990,40 @@ func main() {
 	}
 	signals.retireOnConnectionChanges(resourceController, metricController.BeginConnectionChange)
 	app.OnShutdown(signals.close)
+	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
+	var checkDatabase checksettings.Database
+	if settingsStore != nil {
+		checkDatabase = settingsStore
+	}
+	// Every window and socket is told that findings changed, and reads again what it shows.
+	checkEvents := checksdesktop.NewEvents(func(topic, payload string) { app.Event.Emit(topic, payload) })
+	var checkHostErr error
+	checkHost, checkHostErr = resource.NewCheckHost(resourceController, resource.CheckHostOptions{
+		Settings: checksettings.Open(checkDatabase),
+		Background: func() bool {
+			on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
+			return on
+		},
+		Development: profile.Descriptor.Kind == developmentKind,
+		Clock:       checks.SystemClock(),
+		Log:         log.Named("checks"),
+		Wake:        checkWake(graphIngest.FindingsChanged, checkEvents),
+		Covered:     checkEvents.Changed,
+		Sinks:       nil,
+		Signals:     signals.checks,
+	})
+	if checkHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
+		os.Exit(1)
+	}
+	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
+		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
+	})
+	if checkServiceErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)
+		os.Exit(1)
+	}
+	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess, checkHost)
 	metricController.SetMetricPreferencesStore(settingsStore)
 	metricController.SetMetricStateRoot(stateDir.RootDir())
 
@@ -1101,7 +1106,10 @@ func main() {
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.uninstalls)
 	// A token that a person binds to a datasource is used at the next read.
-	plugin.OnBuiltinBindingChange(pluginManager, func(pluginID string) { signals.hub.Retire(pluginID, "") })
+	plugin.OnBuiltinBindingChange(pluginManager, func(pluginID string) {
+		signals.hub.Retire(pluginID, "")
+		checkHost.SignalsRetired(pluginID)
+	})
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
 	// it was, and nothing of its parameters or its answer.

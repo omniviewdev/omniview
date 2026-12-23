@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/signalbind"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -37,9 +38,11 @@ import (
 // What a type was read under is kept until what was found on it is withdrawn: a type that leaves the catalogue, or is
 // declared to be read otherwise, has its findings withdrawn, never resolved.
 type CheckHost struct {
-	ctrl        *controller
-	engine      *checks.Engine
-	feed        *checkFeed
+	ctrl   *controller
+	engine *checks.Engine
+	feed   *checkFeed
+	// binder reads the signals that the checks bind, and is nil where there are none to read.
+	binder      *signalbind.Binder
 	store       *settings.Store
 	background  func() bool
 	development bool
@@ -90,6 +93,8 @@ type CheckHostOptions struct {
 	// Sinks hear every transition of a finding, after the host has. A finding that is withdrawn is told with the sentence
 	// it had, also when what its type may keep changed: a sink drops that text and stores none of it.
 	Sinks []checks.FindingSink
+	// Signals is what the checks that bind a signal read.
+	Signals CheckSignals
 }
 
 // checkMinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step would
@@ -120,10 +125,21 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h.feed = newCheckFeed()
 	h.feed.onDemand = h.demand
 	policy := &checkPolicy{host: h}
+	var bindings checks.Bindings
+	if signals := options.Signals; signals.Hub != nil {
+		h.binder = signalbind.New(h.ctx, signalbind.Config{
+			Hub: signals.Hub, Inputs: h.feed, Clock: options.Clock, Host: signalHost{CheckHost: h, serves: signals.Serves},
+			Saved: signals.Saved,
+		})
+		bindings = h.binder
+	}
 	h.engine = checks.New(invocation.HostContext(h.ctx), checks.Ports{
 		Inputs: h.feed, Settings: policy, Redactor: policy, Clock: options.Clock,
-		Sink: &checkSinks{host: h, others: slices.Clone(options.Sinks)}, Bindings: nil,
+		Sink: &checkSinks{host: h, others: slices.Clone(options.Sinks)}, Bindings: bindings,
 	}, checks.Options{Workers: 0, Turn: 0, PluginFindings: 0, MinClockStep: checkMinClockStep})
+	if h.binder != nil {
+		h.binder.Start(h.engine)
+	}
 	// The host watches the settings itself, from the start: the engine only once it watches a connection, which one that
 	// is off is not.
 	h.stopWatch = h.store.Watch(h.settingsOf)
@@ -186,8 +202,11 @@ func (h *CheckHost) connectionReady(pluginID, connection string, generation *plu
 		held = nil
 	}
 	if held != nil {
-		// Connected again: the catalog is read again.
+		// Connected again: the catalog is read again, and a source of signals that refused is asked again.
 		held.stale = true
+		if h.binder != nil && held.observed != nil {
+			h.binder.Changed(held.observed.ID)
+		}
 	} else {
 		held = newCheckConnection(h, key, generation, h.ending[key])
 		delete(h.ending, key)
@@ -201,6 +220,7 @@ func (h *CheckHost) connectionReady(pluginID, connection string, generation *plu
 // retireLocked takes a connection out: nothing is read or served of it from here on. h.mu is held.
 func (h *CheckHost) retireLocked(c *checkConnection) {
 	delete(h.connections, c.key)
+	h.dropSignalsLocked(c)
 	c.narrowLocked()
 	c.cancel()
 	h.ending[c.key] = c
@@ -394,6 +414,9 @@ func (h *CheckHost) Close() error {
 	h.stopWatch()
 	h.work.Wait()
 	h.holds.Wait()
+	if h.binder != nil {
+		h.binder.Close()
+	}
 	h.shutErr = h.engine.Close()
 	// Only now: what the sinks are told is told under this context.
 	h.cancel()

@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -39,7 +41,7 @@ func (s lockedSink) End(cause hubsignals.EndCause) {
 func TestAConnectionChangeRunsNoSinkUnderTheProfileLock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
-		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), windows,
+		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, windows,
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
@@ -135,7 +137,7 @@ func (d *keptDocuments) SaveSignalDocument(name string, document []byte) error {
 func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 	const routes = `{"version":1,"bindings":[{"about":{"plugin":"alpha","connection":"a"},"datasource":"","told":{"plugin":"beta","connection":"b"}}],"preferences":null}`
 	documents := &keptDocuments{held: map[string][]byte{"routes": []byte(routes)}, fail: nil}
-	signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), accesstest.NewWindows(),
+	signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
@@ -150,7 +152,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 
 	// What neither write could keep is written when the host closes.
 	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
-	closing, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), accesstest.NewWindows(),
+	closing, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
@@ -164,7 +166,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 	assert.NotContains(t, string(documents.held["routes"]), "beta")
 
 	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
-	signals, err = newHostSignals(logging.NewNop(), hubtest.Policy(nil), accesstest.NewWindows(),
+	signals, err = newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
@@ -189,7 +191,7 @@ func (signalDocuments) SaveSignalDocument(string, []byte) error        { return 
 func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
-		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), windows,
+		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, windows,
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
@@ -234,3 +236,72 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 		require.Equal(t, 1, resources.stopped, "the subscription ends with the hub")
 	})
 }
+
+// The host's own reads are of connected connections alone, the subject's and every source that answers for it.
+func TestTheHostReadsNoConnectionThatIsNotConnected(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		subject := hubtest.Subject(hubtest.Alpha, "a", "box", "one")
+		subject.Subject.Reference = nil
+		extra := access.Key{Plugin: hubtest.Beta, Connection: "metrics"}
+		connected := map[access.Key]bool{}
+		var mu sync.Mutex
+		open := func(key access.Key) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return connected[key]
+		}
+		claim := func(plugin string) sdksignals.Catalog {
+			return sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{
+				ID: "lines", Kind: sdksignals.KindEvents, Source: hubtest.Source(plugin), Stream: true,
+				Applies: sdksignals.Applies{Connection: true, Targets: []sdksignals.Target{{Provider: hubtest.Alpha, Type: "*"}}},
+			}}}
+		}
+		own, other := hubtest.NewStreamFake(), hubtest.NewStreamFake()
+		own.SetCatalog(claim(hubtest.Alpha))
+		other.SetCatalog(claim(hubtest.Beta))
+		policy := hubtest.Policy([]access.Key{{Plugin: hubtest.Alpha, Connection: "a"}, extra})
+		hub, err := hubsignals.New(hubsignals.Config{
+			Providers: hubtest.Providers{hubtest.Alpha: own, hubtest.Beta: other}, Policy: hostReadsOpen(policy, open),
+			Sources: func(access.Key) []access.Key { return []access.Key{extra} },
+		})
+		require.NoError(t, err)
+		defer hub.Close()
+		host, ok := invocation.PrincipalOf(invocation.HostContext(t.Context()))
+		require.True(t, ok)
+		window := accesstest.NewWindows().Principal()
+		catalog := func(caller invocation.Principal) error {
+			_, catalogErr := hub.Catalog(t.Context(), caller, hubsignals.CatalogRequest{Subject: subject, Current: nil, Window: nil, Live: true})
+			return catalogErr
+		}
+
+		require.Error(t, catalog(host), "a stopped connection is read")
+		_, err = hub.Query(t.Context(), host, hubsignals.QueryRequest{Subjects: []sdksignals.QuerySubject{subject}, Signals: []string{"lines"}})
+		require.Error(t, err)
+		_, err = hub.Open(t.Context(), host, hubsignals.LiveRequest{
+			Origin: subject, Signal: "lines", Selection: sdksignals.DefaultSelection(), Follow: true,
+		}, lockedSink{})
+		require.Error(t, err)
+		require.Empty(t, own.Describes())
+		require.Empty(t, own.Sessions())
+		require.Empty(t, other.Describes())
+
+		// Its own connection is open, and the source that would answer for it is not.
+		mu.Lock()
+		connected[access.Key{Plugin: hubtest.Alpha, Connection: "a"}] = true
+		mu.Unlock()
+		require.NoError(t, catalog(host))
+		require.Empty(t, other.Describes(), "a source whose connection is stopped is asked")
+		require.Empty(t, other.Sessions())
+
+		mu.Lock()
+		connected[access.Key{Plugin: hubtest.Alpha, Connection: "a"}] = false
+		mu.Unlock()
+		// A window reads what it may, connected or not.
+		windowPolicy := hostReadsOpen(policy, open)
+		require.Equal(t, policy.Permits(window, extra), windowPolicy.Permits(window, extra))
+		require.False(t, windowPolicy.Permits(host, extra))
+	})
+}
+
+// everyConnection says that every connection is connected.
+func everyConnection(access.Key) bool { return true }

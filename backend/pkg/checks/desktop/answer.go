@@ -139,6 +139,21 @@ type Quarantine struct {
 	At    time.Time `json:"at"`
 }
 
+// SourceCoverage is a source of signals that keeps something from the checks of a connection.
+type SourceCoverage struct {
+	// Check and Binding are the binding that reads nothing. A saved source that is not connected has neither.
+	Check   string `json:"check,omitempty"`
+	Binding string `json:"binding,omitempty"`
+	Kind    string `json:"kind"`
+	Reason  string `json:"reason"`
+	// Subjects is how many objects the reason keeps a value from. A browser page is told none.
+	Subjects int       `json:"subjects,omitempty"`
+	Since    time.Time `json:"since"`
+	// Plugin and Connection name the saved source that is not connected.
+	Plugin     string `json:"plugin,omitempty"`
+	Connection string `json:"connection,omitempty"`
+}
+
 // CoverageAnswer is what the checks of a connection covered.
 type CoverageAnswer struct {
 	// Off says no check runs on the connection.
@@ -151,4 +166,6 @@ type CoverageAnswer struct {
 	Stale       bool           `json:"stale"`
 	Rows        []CoverageRow  `json:"rows"`
 	Quarantines []Quarantine   `json:"quarantines"`
+	// Sources are the sources of signals that keep something from the checks.
+	Sources []SourceCoverage `json:"sources"`
 }
