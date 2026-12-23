@@ -58,6 +58,9 @@ func (s *PluginGraphService) Info(ctx context.Context, caller PluginGraphCaller,
 // Neighbourhood is [GraphQueryService.Neighbourhood] of a resource of the plugin, with no link between connections, no stub and no finding.
 func (s *PluginGraphService) Neighbourhood(ctx context.Context, caller PluginGraphCaller, request graphquery.NeighbourhoodRequest) (graphquery.Neighbourhood, error) {
 	var result graphquery.Neighbourhood
+	if anchored(caller, request.Target) {
+		return s.anchoredNeighbourhood(ctx, caller, request)
+	}
 	read, err := narrowed(ctx, s, caller, neighbourhoodRead{request: request, unwatched: false, page: false})
 	if err != nil {
 		return result, err
@@ -73,6 +76,9 @@ func (s *PluginGraphService) Neighbourhood(ctx context.Context, caller PluginGra
 
 // Linked is [GraphQueryService.Linked] of resources of one connection of the plugin.
 func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCaller, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	if anchored(caller, request.Target) {
+		return s.anchoredLinked(ctx, caller, request)
+	}
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.Linked{}, err
 	}
@@ -205,6 +211,9 @@ func (s *PluginGraphService) Diff(ctx context.Context, caller PluginGraphCaller,
 
 // Explain is [GraphQueryService.Explain] of two resources of one connection of the plugin.
 func (s *PluginGraphService) Explain(ctx context.Context, caller PluginGraphCaller, request graphquery.ExplainRequest) (graphquery.Explanation, error) {
+	if anchored(caller, request.From) {
+		return s.anchoredExplanation(ctx, caller, request)
+	}
 	read, err := narrowed(ctx, s, caller, explainRead{request: request})
 	if err != nil {
 		return graphquery.Explanation{}, err
