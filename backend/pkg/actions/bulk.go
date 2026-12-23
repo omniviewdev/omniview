@@ -270,7 +270,7 @@ func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []reso
 		action, cleanup, err := h.prepareBulkAction(admitted, pluginID, request, pin, func(action preparedAction) error {
 			if approved {
 				// Refresh the common descriptor once, and recheck each member's own authority.
-				return h.validateActionDispatch(action.Context, pluginID, action, i != 0)
+				return h.validateActionDispatch(action.Context, pluginID, action, i == 0)
 			}
 			return h.checkStart(action.Context, pluginID, action)
 		})
@@ -451,7 +451,7 @@ func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev
 		return finishBulkChildPredispatch(admitted, recording, err), false
 	}
 	action, cleanup, err := h.prepareBulkAction(admitted, pluginID, input, pin, func(action preparedAction) error {
-		return h.validateActionDispatch(action.Context, pluginID, action, false)
+		return h.validateActionDispatch(action.Context, pluginID, action, true)
 	})
 	if err != nil {
 		return finishBulkChildPredispatch(admitted, recording, err), false

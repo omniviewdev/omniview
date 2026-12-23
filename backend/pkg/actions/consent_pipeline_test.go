@@ -375,7 +375,6 @@ func TestApprovedTrackedUnaryOutlivesAcknowledgedCaller(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
 	requireActionConsent(fixture, false, sdkaction.EffectWrite)
 	hub, provider, owner := newPipelineGuardHub(t, fixture, nil)
-	provider.ordinary = true
 	ctx, cancel := context.WithCancel(owner)
 	defer cancel()
 	usePipelineGuardRecorder(t, hub)
@@ -388,18 +387,11 @@ func TestApprovedTrackedUnaryOutlivesAcknowledgedCaller(t *testing.T) {
 	validating, resume := make(chan struct{}), make(chan struct{})
 	continueValidation := sync.OnceFunc(func() { close(resume) })
 	defer continueValidation()
-	var requests atomic.Int32
-	list := fixture.p.list
-	fixture.p.list = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
-		if requests.Add(1) == 2 {
-			close(validating)
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-resume:
-			}
-		}
-		return list(ctx, route, typ)
+	detached := make(chan error, 1)
+	provider.onAction = func(call context.Context) {
+		close(validating)
+		<-resume
+		detached <- call.Err()
 	}
 	request := pipelineGuardRequest(fixture)
 	acknowledged := make(chan error, 1)
@@ -413,6 +405,7 @@ func TestApprovedTrackedUnaryOutlivesAcknowledgedCaller(t *testing.T) {
 	receiveConsentTest(t, validating)
 	cancel()
 	continueValidation()
+	require.NoError(t, receiveConsentTest(t, detached))
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), receiveConsentTest(t, recorded).Task.State)
 	require.EqualValues(t, 1, provider.dispatches.Load())
 }

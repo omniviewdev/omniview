@@ -124,13 +124,21 @@ func admitBorrowingDescriptor(d *sdkaction.Descriptor) error {
 	return nil
 }
 
-// withoutUnrunnableBorrowing drops the actions that borrow a connection when the plugin did not negotiate prepared dispatch: the
-// grant travels only by it, so such an action cannot run, and an agent is offered nothing it would be asked about in vain.
-func withoutUnrunnableBorrowing(list []sdkaction.Descriptor, source Source, features actionFeatures) []sdkaction.Descriptor {
-	if _, prepares := source.Provider.(preparedActioner); prepares && features.prepared {
-		return list
-	}
-	return withoutBorrowing(list)
+// CannotRunActions is what a caller is told of an action of a plugin that did not state prepared dispatch.
+const CannotRunActions = "This plugin cannot run actions with this version of Omniview. Update the plugin."
+
+// ErrCannotRunActions refuses such an action.
+var ErrCannotRunActions = resourcev2.NewError("UNSUPPORTED", CannotRunActions)
+
+// canRun says that the plugin can run an action of the lane: it has the prepared method of that lane and stated prepared
+// dispatch, which is how it says that it verifies the descriptor's pin.
+func canRun(provider any, features actionFeatures, streaming bool) bool {
+	return features.prepared && supportsActionLane(provider, streaming)
+}
+
+// runnable drops, in place, the actions that the plugin cannot run, so that nobody is offered one that would be refused.
+func runnable(list []sdkaction.Descriptor, provider any, features actionFeatures) []sdkaction.Descriptor {
+	return slices.DeleteFunc(list, func(d sdkaction.Descriptor) bool { return !canRun(provider, features, d.Streaming) })
 }
 
 // withoutBorrowing drops the actions that borrow a connection. Only the lane that delegates lists them: a window, the host
