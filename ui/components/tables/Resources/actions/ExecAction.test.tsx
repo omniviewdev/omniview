@@ -6,7 +6,8 @@ import { Handler } from '@omniviewdev/runtime/models';
 import ExecAction from './ExecAction';
 
 const native = vi.hoisted(() => ({ supported: false, pending: false, open: vi.fn(), emit: vi.fn() }));
-vi.mock('@omniviewdev/runtime', () => ({
+vi.mock('@omniviewdev/runtime', async (importActual) => ({
+  ...(await importActual<object>()),
   useNativeExec: () => ({ isSupported: native.supported, isPending: native.pending, openNativeSession: native.open }),
 }));
 vi.mock('@/providers/BottomDrawer/events', () => ({ bottomDrawerChannel: { emit: native.emit } }));
