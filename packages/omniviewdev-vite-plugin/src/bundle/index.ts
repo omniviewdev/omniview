@@ -90,9 +90,10 @@ export function omniviewBundleV1({ pluginId, entry = 'src/entry.ts', bundle = []
     enforce: 'post',
     generateBundle(_options, output) {
       for (const file of Object.values(output)) {
+        // The extension files are emitted after this, and stylesheets are folded before it.
         if (file.type === 'asset') {
-          if (file.fileName.endsWith('.css')) {
-            this.error(`${file.fileName} is left beside the bundle; the host loads ${page} alone.`);
+          if (!file.fileName.endsWith('.map')) {
+            this.error(`${file.fileName} is left beside the bundle. The host does not serve the URL it would be asked for by, and a worker's code is not sealed: inline it, or remove it.`);
           }
 
           continue;

@@ -18,7 +18,24 @@ const installed = (name: string, files: Record<string, string>) => {
 };
 
 installed('@wailsio/runtime', { 'index.js': 'export const Call = 1;' });
-installed('@omniviewdev/runtime', { 'index.js': '', 'dist/api.js': 'export const PluginManager = 1;', 'dist/bindings/service.js': 'export const bound = 2;' });
+installed('@omniviewdev/runtime', {
+  'index.js': '',
+  'dist/api.js': 'export const PluginManager = 1;',
+  'dist/bindings/service.js': 'export const bound = 2;',
+  'dist/ui/extensions/v1.js': "export { points } from '../../placements-abc.js';",
+  'dist/placements-abc.js': "export const points = ['a-point'];",
+});
+write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.0.0', type: 'module', exports: { '.': './index.js', './ui/extensions/v1': './dist/ui/extensions/v1.js', './*': './*' } }));
+installed('react', { 'index.js': 'export const useState = 1;' });
+installed('@omniviewdev/kit', { 'index.js': 'export const Text = 1;' });
+/** A package that reaches its own files, or another package, by its `imports` field. */
+const withImports = (name: string, imports: Record<string, string>, files: Record<string, string>) => {
+  installed(name, files);
+  write(path.join(base, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.0.0', type: 'module', exports: { '.': './index.js' }, imports }));
+};
+withImports('hashed', { '#inner': './inner.js' }, { 'index.js': "export { inner } from '#inner';", 'inner.js': "export const inner = 'inner';" });
+withImports('hashreact', { '#r': 'react' }, { 'index.js': "export { useState } from '#r';" });
+installed('wailing', { 'index.js': "export { Call } from '@wailsio/runtime';" });
 installed('widgets', { 'index.js': "export const widget = 'widget';" });
 installed('leaky', { 'index.js': "export { Call } from '../@wailsio/runtime/index.js';" });
 
@@ -71,6 +88,74 @@ for (const [what, entry, files, options, refusal] of [
     await assert.rejects(bundle(project(entry, files), options), refusal);
   });
 }
+
+const ownImports = (imports: Record<string, string>) => ({ 'package.json': JSON.stringify({ name: 'acme-ui', type: 'module', imports }) });
+
+test('a `#` import is judged by where it lands: the project\'s own files and a bundled package\'s own files compile', async () => {
+  const root = project(
+    `import { a } from '#lib/a';\nimport { inner } from 'hashed';\n${page}export const used = [a, inner];`,
+    { ...ownImports({ '#lib/*': './src/lib/*.ts' }), 'src/lib/a.ts': "export const a = 'mine';" },
+  );
+  const entry = readFileSync(path.join(await bundle(root, { bundle: ['hashed'] }), 'entry.js'), 'utf8');
+  assert.match(entry, /mine/);
+  assert.match(entry, /inner/);
+});
+
+for (const [what, entry, files, options, refusal] of [
+  ['a bundled package\'s `#` import of React', `import { useState } from 'hashreact';\n${page}export const used = useState;`, {}, { bundle: ['hashreact'] }, /react.*host's own.*Import "react"/s],
+  ['an author\'s `#` import of Wails', `import { Call } from '#w';\n${page}export const used = Call;`, ownImports({ '#w': '@wailsio/runtime' }), {}, /@wailsio\/runtime.*host's own/s],
+  ['an author\'s `#` import of a package it does not name', `import { widget } from '#w';\n${page}export const used = widget;`, ownImports({ '#w': 'widgets' }), {}, /"#w".*"widgets".*`bundle`/s],
+  ['React reached by a relative path', `import { useState } from '../../../node_modules/react/index.js';\n${page}export const used = useState;`, {}, {}, /react\/index\.js.*host's own.*Import "react"/s],
+  ['the kit reached by a relative path', `import { Text } from '../../../node_modules/@omniviewdev/kit/index.js';\n${page}export const used = Text;`, {}, {}, /@omniviewdev\/kit\/index\.js.*host's own/s],
+] as const) {
+  test(`a build refuses ${what}`, async () => {
+    await assert.rejects(bundle(project(entry, files), options), refusal);
+  });
+}
+
+// What `bundle` may not name is not told to be named there.
+for (const [name, use] of [
+  ['react-dom', /shares no name.*remove the import/s],
+  ['@omniviewdev/kit/tree', /Import "@omniviewdev\/kit" instead/],
+  ['@wailsio/runtime', /Import "@omniviewdev\/runtime\/ui\/v2" instead/],
+  ['@omniviewdev/runtime/api', /Import "@omniviewdev\/runtime\/ui\/v2" instead/],
+] as const) {
+  test(`the refusal of ${name}, imported by a bundled package, says what to import`, async () => {
+    const importer = `through-${name.replaceAll(/\W/g, '-')}`;
+    installed(importer, { 'index.js': `import '${name}';` });
+    await assert.rejects(bundle(project(`import '${importer}';\n${page}`), { bundle: [importer] }), (error: Error) =>
+      use.test(error.message) && error.message.includes('cannot be compiled') && !error.message.includes('Name its package'));
+  });
+}
+
+test('the extension contract is compiled in, with the runtime files it needs', async () => {
+  const assets = await bundle(project(`import { points } from '@omniviewdev/runtime/ui/extensions/v1';\n${page}export const used = points;`));
+  assert.match(readFileSync(path.join(assets, 'entry.js'), 'utf8'), /a-point/);
+});
+
+for (const [what, entry, files, left] of [
+  ['an image too big to inline', `import url from './big.png';\n${page}export const used = url;`, { 'src/big.png': 'x'.repeat(5000) }, /assets\/big\.png is left beside the bundle/],
+  ['a worker', `export const start = () => new Worker(new URL('./work.ts', import.meta.url));\n${page}`, { 'src/work.ts': 'self.postMessage(1);' }, /work-.*is left beside the bundle/],
+] as const) {
+  test(`a build refuses ${what}, which the host would not serve`, async () => {
+    await assert.rejects(bundle(project(entry, files)), left);
+  });
+}
+
+test('a build refuses a stylesheet that was not folded', async () => {
+  const late: Plugin = { name: 'late-css', enforce: 'post', generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'assets/late.css', source: '.late {}' });
+  } };
+  const plugins = omniviewBundleV1();
+  plugins.splice(plugins.findIndex((plugin) => plugin.name === 'omniview-bundle-v1-checks'), 0, late);
+  await assert.rejects(build({ root: project(page), configFile: false, publicDir: false, logLevel: 'silent', plugins }), /assets\/late\.css is left beside the bundle/);
+});
+
+test('a source map is left beside the bundle', async () => {
+  const root = project(page);
+  await build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [omniviewBundleV1()], build: { sourcemap: true } });
+  assert.deepEqual(readdirSync(path.join(root, 'dist/assets')).sort(), ['entry.js', 'entry.js.map']);
+});
 
 test('a build refuses an external that another plugin made and the host does not share', async () => {
   const external: Plugin = { name: 'externalize', enforce: 'pre', resolveId: (source) => (source === 'left' ? { id: 'left', external: true } : null) };

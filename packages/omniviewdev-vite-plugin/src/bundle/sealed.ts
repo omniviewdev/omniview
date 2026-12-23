@@ -8,10 +8,19 @@ import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
 const COMPILED = '@omniviewdev/runtime/ui/extensions/v1';
 /** What the host serves one instance of, or keeps to itself: a plugin's bundle never holds a copy. */
 const NEVER_BUNDLED = ['react', 'react-dom', '@omniviewdev/kit', '@omniviewdev/runtime', '@wailsio/runtime', '@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors'];
-/** The files of the runtime package that call the host's backend or boot its window. */
-const HOST_ONLY_RUNTIME = /^(?:dist|src)\/(?:bindings\/|(?:index|api|runtime|models)(?:\/|\.[cm]?[jt]sx?$))/;
 
 const shared: ReadonlySet<string> = new Set(SHARED_SPECIFIERS_V1);
+
+/** What an author writes in place of an import of a package that no bundle may hold. */
+function instead(name: string): string {
+  if (shared.has(name)) {
+    return `Import "${name}" instead.`;
+  }
+
+  return name === '@omniviewdev/runtime' || name === '@wailsio/runtime'
+    ? 'Import "@omniviewdev/runtime/ui/v2" instead.'
+    : 'The host shares no name for it: remove the import.';
+}
 const packageName = (source: string): string => source.split('/', source.startsWith('@') ? 2 : 1).join('/');
 const fileOf = (id: string): string => id.split('?', 1)[0] ?? id;
 
@@ -40,6 +49,8 @@ export function sealedImports(bundle: readonly string[]): Plugin {
   }
 
   const bundled: ReadonlySet<string> = new Set(bundle);
+  /** The modules the extension contract was resolved to: they, and what they import, are compiled in though the runtime's. */
+  const contract = new Set<string>();
   let root = '';
   const real = (file: string): string => (existsSync(file) ? realpathSync(file) : file);
   const ownFile = (file: string): boolean => inside(root, file) && !file.split(path.sep).includes('node_modules');
@@ -58,6 +69,31 @@ export function sealedImports(bundle: readonly string[]): Plugin {
       }
 
       const from = real(fileOf(importer));
+      // A package's `imports` field may point anywhere: what is judged is where the name lands.
+      if (source.startsWith('#')) {
+        const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+        if (!resolved || resolved.id.startsWith('\0')) {
+          return null;
+        }
+
+        if (resolved.external) {
+          if (!shared.has(resolved.id)) {
+            this.error(`"${source}" in ${shown(from)} is "${resolved.id}", which the host does not share.`);
+          }
+
+          return null;
+        }
+
+        const target = real(fileOf(resolved.id));
+        const found = ownFile(target) ? undefined : owner(target);
+        // What no bundle may hold is refused with every other module of it, in `buildEnd`.
+        if (found && !NEVER_BUNDLED.includes(found.name) && !bundled.has(found.name) && found.name !== owner(from)?.name) {
+          this.error(`"${source}" in ${shown(from)} is a file of "${found.name}". Name that package in \`bundle\` to compile it into the plugin, or remove the import.`);
+        }
+
+        return null;
+      }
+
       if (source.startsWith('.') || path.isAbsolute(source)) {
         if (!ownFile(from)) {
           return null;
@@ -75,8 +111,20 @@ export function sealedImports(bundle: readonly string[]): Plugin {
         return null;
       }
 
-      if (!shared.has(source) && source !== COMPILED && !bundled.has(source) && !bundled.has(packageName(source))) {
-        this.error(`"${source}" (imported by ${shown(from)}) is not a name the host shares. Name its package in \`bundle\` to compile it into the plugin, or remove the import.`);
+      if (source === COMPILED) {
+        const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+        if (resolved) {
+          contract.add(resolved.id);
+        }
+
+        return resolved;
+      }
+
+      if (!shared.has(source) && !bundled.has(source) && !bundled.has(packageName(source))) {
+        const name = packageName(source);
+        this.error(NEVER_BUNDLED.includes(name)
+          ? `"${source}" (imported by ${shown(from)}) cannot be compiled into a plugin: the host serves or withholds ${name}. ${instead(name)}`
+          : `"${source}" (imported by ${shown(from)}) is not a name the host shares. Name its package in \`bundle\` to compile it into the plugin, or remove the import.`);
       }
 
       return null;
@@ -86,14 +134,21 @@ export function sealedImports(bundle: readonly string[]): Plugin {
         return;
       }
 
+      // A set visits what is added to it while it is walked, so this ends with everything the contract imports.
+      for (const id of contract) {
+        for (const imported of this.getModuleInfo(id)?.importedIds ?? []) {
+          contract.add(imported);
+        }
+      }
+
       for (const id of this.getModuleIds()) {
         if (id.startsWith('\0') || !path.isAbsolute(id)) {
           continue;
         }
 
         const found = owner(real(fileOf(id)));
-        if (found && (found.name === '@wailsio/runtime' || (found.name === '@omniviewdev/runtime' && HOST_ONLY_RUNTIME.test(found.file)))) {
-          this.error(`${found.name}/${found.file} is the host's own: it calls the host's backend, which a plugin's page may not. Import from "@omniviewdev/runtime/ui/v2" instead.`);
+        if (found && NEVER_BUNDLED.includes(found.name) && !(found.name === '@omniviewdev/runtime' && contract.has(id))) {
+          this.error(`${found.name}/${found.file} is the host's own: a plugin's page holds no copy of ${found.name}. ${instead(found.name)}`);
         }
       }
     },
