@@ -18,15 +18,18 @@ const (
 	actionResetRequired = "RESET_REQUIRED"
 )
 
-// checkHostActionRequest holds a request to what the host lets a caller send: the host sets the operation ID, and the host
-// alone mints the delegation token of an action that borrows a connection, after the question for that call. No caller can
-// bring either.
+// checkHostActionRequest holds a request to what the host lets a caller send: the host sets the operation ID, the host
+// alone mints the delegation token of an action that borrows a connection, after the question for that call, and the host
+// alone sets the revision a fix is held to, from the dry run that it shows. No caller can bring any of them.
 func checkHostActionRequest(request resourcev2.ActionRequest) error {
 	if request.OperationID != "" {
 		return resourcev2.NewError("INVALID_REQUEST", "Action operation IDs are reserved for the host.")
 	}
 	if request.DelegationToken != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "Action delegation is reserved for the host.")
+	}
+	if request.ExpectedRevision != nil {
+		return resourcev2.NewError("INVALID_REQUEST", "Action revisions are reserved for the host.")
 	}
 	return resourcev2.ValidateActionRequest(request)
 }

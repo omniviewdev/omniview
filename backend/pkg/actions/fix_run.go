@@ -143,8 +143,12 @@ func consentText(value string, limit int) string {
 type fixRun struct {
 	reason  access.RunContext
 	changes []sdkaction.Change
-	fence   func(context.Context) error
+	// warnings are the first dry run's, all of them: the second may say no other.
+	warnings []string
+	fence    func(context.Context) error
 }
+
+const unpinnedFix = "This action cannot hold a fix to the previewed object."
 
 func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAction, origin *access.Origin) (*fixRun, error) {
 	fix := new(fixRun)
@@ -205,8 +209,13 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 	if err != nil {
 		return err
 	}
+	// Without a revision the write could land on another object than the one the person is shown.
+	if preview.Revision == "" {
+		return resourcev2.NewError("UNSUPPORTED", unpinnedFix)
+	}
+	action.Request.ExpectedRevision = new(preview.Revision)
 	changes := preview.Changes
-	fix.changes = changes
+	fix.changes, fix.warnings = changes, preview.Warnings
 	// The SDK bounds how many there are and how long each is.
 	if len(preview.Warnings) != 0 {
 		fix.reason.Warnings = make([]string, len(preview.Warnings))
@@ -253,8 +262,8 @@ func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAct
 
 var errFixChanged = resourcev2.NewError("CONFLICT", "It changed while you were asked.")
 
-// The request pin cannot detect another writer changing the object during
-// consent. Compare all redacted changes, including any omitted from the view.
+// The object may move while the person is asked. The second dry run is held to the revision of the first, must answer with it,
+// and may change nothing else and warn of nothing else: all redacted changes are compared, those the view left out included.
 func (h *Hub) recheckFix(ctx context.Context, plugin string, action *preparedAction, first *fixRun, recording Recording) error {
 	if action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
 		return nil
@@ -264,7 +273,8 @@ func (h *Hub) recheckFix(ctx context.Context, plugin string, action *preparedAct
 		return err
 	}
 	current := preview.Changes
-	if !slices.Equal(first.changes, current) {
+	unseen := func(warning string) bool { return !slices.Contains(first.warnings, warning) }
+	if preview.Revision != *action.Request.ExpectedRevision || !slices.Equal(first.changes, current) || slices.ContainsFunc(preview.Warnings, unseen) {
 		return errFixChanged
 	}
 	if err = ctx.Err(); err != nil || len(current) == 0 {

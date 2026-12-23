@@ -64,7 +64,7 @@ func benchmarkQuestion(b *testing.B, kind string) *access.Confirmation {
 			for i := range changes {
 				changes[i] = sdkaction.Change{Path: fmt.Sprintf("/limits/%d", i), Op: sdkaction.ChangeReplace, Before: "1", After: "2"}
 			}
-			return sdkaction.Preview{Changes: changes}, nil
+			return sdkaction.Preview{Revision: "r1", Changes: changes}, nil
 		}
 	}
 	d.Bulk = kind == "batch50"

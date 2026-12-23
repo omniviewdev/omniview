@@ -65,7 +65,7 @@ func newFixRig(t *testing.T) *fixRig {
 	person, grant := &countedApprover{approved: true}, &countedApprover{approved: true}
 	r.hub.SetBroker(NewBroker(person, WithAutomation(grant)))
 	p.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
-		return sdkaction.Preview{Changes: []sdkaction.Change{{Path: "/limit", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}}}, nil
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{{Path: "/limit", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}}}, nil
 	}
 	return &fixRig{r, p, service, history, person, grant}
 }
@@ -154,6 +154,10 @@ func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
 				admitted, ok := invocation.FromContext(call)
 				require.True(t, ok)
 				require.Equal(t, "resource.Action", admitted.Operation())
+				if input.ExpectedRevision != nil {
+					require.Equal(t, "r1", *input.ExpectedRevision)
+					input.ExpectedRevision = nil
+				}
 				require.Equal(t, r.request, input, "neither preview may carry the dispatch operation ID")
 				if admissionID == "" {
 					admissionID = admitted.ID()
@@ -166,7 +170,7 @@ func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
 					require.Equal(t, admissionID, admitted.ID())
 					require.Len(t, r.service.Snapshot().Records, 1)
 				}
-				return sdkaction.Preview{Changes: []sdkaction.Change{
+				return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
 					{Path: "/limit", Op: sdkaction.ChangeReplace, Before: "1", After: "2"},
 					{Path: "/old", Op: sdkaction.ChangeRemove, Before: `"old"`},
 					{Path: "/new", Op: sdkaction.ChangeAdd, After: "true"},
@@ -182,7 +186,8 @@ func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
 				require.Equal(t, []hostactivity.PreImageEntry{
 					{Path: "/limit", Before: "1"}, {Path: "/old", Before: `"old"`},
 				}, image.Entries)
-				input.OperationID = ""
+				require.NotNil(t, input.ExpectedRevision, "the write is held to the previewed revision")
+				input.OperationID, input.ExpectedRevision = "", nil
 				require.Equal(t, r.request, input)
 			}
 			_, err := r.hub.Action(ctx, pipelineGuardPlugin, r.request)
@@ -299,7 +304,7 @@ func TestFixRunOnlyRedactedEvidenceSurvivesApproval(t *testing.T) {
 				for i := range changes {
 					changes[i] = sdkaction.Change{Path: "/policy", Op: sdkaction.ChangeReplace, Before: `{"api_key":"private-value"}`, After: "2"}
 				}
-				return sdkaction.Preview{Changes: changes}, nil
+				return sdkaction.Preview{Revision: "r1", Changes: changes}, nil
 			}
 			question, approve := holdActionConsent(r.hub)
 			done := make(chan error, 1)
@@ -453,7 +458,7 @@ func TestFixRunRefusesChangedPreviewEvidence(t *testing.T) {
 					if phase == "preview" {
 						change(r, in)
 					}
-					return sdkaction.Preview{}, nil
+					return sdkaction.Preview{Revision: "r1"}, nil
 				}
 				if phase == "approval" {
 					r.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
@@ -496,7 +501,7 @@ func TestFixRunChangedWhileAsked(t *testing.T) {
 						return sdkaction.Preview{}, resourcev2.NewError("INVALID_REQUEST", "unexpected response result")
 					}
 				}
-				return sdkaction.Preview{Changes: rows}, nil
+				return sdkaction.Preview{Revision: "r1", Changes: rows}, nil
 			}
 			_, err := r.hub.Action(WithOrigin(previewWindow(t), fixtureOrigin()), pipelineGuardPlugin, r.request)
 			var problem *apperror.AppError
@@ -556,7 +561,7 @@ func TestFixRunSecondPreviewCancelledBeforeDispatch(t *testing.T) {
 				<-ctx.Done()
 				return sdkaction.Preview{}, ctx.Err()
 			}
-			return sdkaction.Preview{}, nil
+			return sdkaction.Preview{Revision: "r1"}, nil
 		}
 		ctx := WithOrigin(previewWindow(t), fixtureOrigin())
 		done := make(chan error, 1)
@@ -591,7 +596,7 @@ func TestFixRunCleansConsentTextAtSource(t *testing.T) {
 				Evidence: []access.EvidenceRow{{Label: "Alpha\u202e", Value: "Two\nunits\u200b"}},
 			}
 			r.plugin.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
-				return sdkaction.Preview{Changes: []sdkaction.Change{{
+				return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{{
 					Path: "/li\u202emit", Op: sdkaction.ChangeReplace, Before: "\"s\u200bmall\"", After: "\"la\u202erge\"",
 				}}}, nil
 			}

@@ -322,6 +322,8 @@ func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string
 	if err != nil {
 		return "", withPluginFields(request.Action, classifyRunError(err, false))
 	}
+	// The window holds no run to a revision, and refuses a member it does not know.
+	preview.Revision = ""
 	return encodeActionDescriptors(preview)
 }
 

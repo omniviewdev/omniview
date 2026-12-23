@@ -165,9 +165,7 @@ func redactPreview(preview sdkaction.Preview, sensitive bool) (sdkaction.Preview
 	if err := resourcev2.ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
 	}
-	// The SDK announces that this host reads a preview's revision, so a plugin may send one. No run is held to it yet, and
-	// the window refuses a member it does not know.
-	preview.Revision = ""
+	// The revision is opaque and the plugin's: a fix run is held to it as it is, and no window is told it.
 	preview.Changes = slices.Clone(preview.Changes)
 	for i := range preview.Changes {
 		c := &preview.Changes[i]
