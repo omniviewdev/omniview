@@ -50,6 +50,9 @@ type LinkSource interface {
 	Indexing(plugin, connection string, person bool) LinkIndexing
 }
 
+// hasRules says whether the call follows links and a rule is in force to join them by.
+func (l *linkCall) hasRules() bool { return l != nil && len(l.rules.byName) > 0 }
+
 // KeyBearing is what the host says of the types of one open connection that declare keys (see [LinkSource.Bearing]).
 type KeyBearing struct {
 	Plugin     string
@@ -233,10 +236,15 @@ func (h *Hub) linkCaller(ctx context.Context, principal invocation.Principal) bo
 }
 
 func (h *Hub) eligibleRules(ctx context.Context, principal invocation.Principal, mode LinkMode) []graphhistory.KeyLinkRule {
-	if h.links == nil || mode == LinksOff || !mode.Valid() || !h.linkCaller(ctx, principal) || !h.gate.Active() {
+	if !h.asksForLinks(ctx, principal, mode) {
 		return nil
 	}
 	return h.links.Rules()
+}
+
+// asksForLinks says whether a caller follows key links in this mode, whether or not a rule is in force.
+func (h *Hub) asksForLinks(ctx context.Context, principal invocation.Principal, mode LinkMode) bool {
+	return h.links != nil && mode != LinksOff && mode.Valid() && h.linkCaller(ctx, principal) && h.gate.Active()
 }
 
 // FollowsLinks reports whether the caller can cross a key link in this mode over the requested relationships.
@@ -247,19 +255,26 @@ func (h *Hub) FollowsLinks(ctx context.Context, principal invocation.Principal, 
 }
 
 func (c *call) beginLinks(ctx context.Context, mode LinkMode, relationships []string) {
+	// A linked read counts what keys join, and must know what it cannot join: it follows links with no rule in force too. What bears keys is read before the rules, since a plan is published
+	// with its rules in force: every connection seen planned has its rules in what is read after.
+	counts := c.operation == OperationLinked && c.hub.asksForLinks(ctx, c.principal, mode)
+	var bearing []KeyBearing
+	if counts {
+		bearing = c.hub.links.Bearing()
+	}
 	active := c.hub.eligibleRules(ctx, c.principal, mode)
-	if len(active) == 0 {
+	if len(active) == 0 && !counts {
 		return
 	}
 	if mode == "" {
 		mode = LinksStrong
 	}
 	rules := newLinkRules(active, mode, relationships)
-	if len(rules.byName) == 0 {
+	if len(rules.byName) == 0 && !counts {
 		return
 	}
 	c.link = &linkCall{
-		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false, historyCaps: false, bearing: nil,
+		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false, historyCaps: false, bearing: bearing,
 		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
 	}
 }
@@ -285,13 +300,7 @@ func (c *call) reachLinked(ctx context.Context) error {
 	}
 	l.only[access.HostKey()] = struct{}{}
 	request, _ := invocation.FromContext(ctx)
-	if c.operation == OperationLinked {
-		for _, one := range l.src.Bearing() {
-			if request.PermitsConnection(ctx, one.Plugin, one.Connection) {
-				l.bearing = append(l.bearing, one)
-			}
-		}
-	}
+	l.bearing = slices.DeleteFunc(slices.Clone(l.bearing), func(one KeyBearing) bool { return !request.PermitsConnection(ctx, one.Plugin, one.Connection) })
 	var keep func(access.Location) bool
 	if c.operation == OperationPath || c.operation == OperationExplain || c.operation == OperationFind || l.historyCaps {
 		keep = c.wholeReader(ctx)

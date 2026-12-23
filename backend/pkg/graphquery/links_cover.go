@@ -3,10 +3,12 @@ package graphquery
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -86,9 +88,12 @@ func (j *joiner) countIsExact(proof *rootProof) bool {
 	if !j.knowsKeys(proof.root) {
 		return false
 	}
-	// A root that no rule takes anywhere is counted by the history, or by the live walk, alone.
-	if !slices.ContainsFunc(j.keys, func(key links.Key) bool { return len(j.l.rules.byKind[key.Kind]) > 0 }) {
+	// Nothing is linked to a root that holds no key. That no rule in force takes a key of a root anywhere proves nothing: the plugin that brings the rule may not be planned yet.
+	if len(j.keys) == 0 {
 		return true
+	}
+	if slices.ContainsFunc(proof.types, func(typ string) bool { return !j.countedByHistory(typ, proof) }) {
+		return false
 	}
 	for i := range j.l.bearing {
 		if !j.knowsBearing(&j.l.bearing[i], proof) {
@@ -96,6 +101,17 @@ func (j *joiner) countIsExact(proof *rootProof) bool {
 		}
 	}
 	return proof.live || !j.mayHaveFilledCap(proof.listed)
+}
+
+// countedByHistory says of a type of the host's own, which no index holds, that the history counted it, or that the caller may not read the host's: it did only for a recorded root whose
+// reach observes the type. A type of any other source is none of its business.
+func (j *joiner) countedByHistory(typ string, proof *rootProof) bool {
+	host := access.HostKey()
+	if !strings.HasPrefix(typ, hostgraph.Prefix) ||
+		!slices.ContainsFunc(j.c.reach.Connections(), func(one access.Connection) bool { return one.Key == host && one.Reason != access.NotPermitted }) {
+		return true
+	}
+	return !proof.live && j.c.reach.Observes(host, typ)
 }
 
 // knowsKeys says whether what a root holds is known: the index lists its type whole, or the host says that its type declares no key. The host's own resources are in no index.
@@ -171,8 +187,9 @@ func (j *joiner) mayHaveFilledCap(listed map[matchKey][]graphhistory.Ref) bool {
 }
 
 // namePending names in the coverage of an answer of now what of the types asked for is not known yet: a connection that the host has made no plan of, and a type that a connection plans, does
-// not observe and does not follow in the index.
-func (c *call) namePending(coverage *Coverage, types []string) {
+// not observe and does not follow in the index. It says whether it named a type: a count of the answer is then no more than a lower bound.
+func (c *call) namePending(coverage *Coverage, types []string) bool {
+	named := false
 	for _, one := range c.link.bearing {
 		if one.Planned {
 			continue
@@ -189,7 +206,11 @@ func (c *call) namePending(coverage *Coverage, types []string) {
 		}
 		for _, unobserved := range connection.Unobserved {
 			pop := Population{Connection: connection.Connection, Type: unobserved.Type, Scope: ""}
-			if !slices.Contains(types, unobserved.Type) || c.link.livesInIndex(connection.Key, unobserved.Type) || containsPopulation(coverage.Unobserved, pop) {
+			if !slices.Contains(types, unobserved.Type) || c.link.livesInIndex(connection.Key, unobserved.Type) {
+				continue
+			}
+			named = true
+			if containsPopulation(coverage.Unobserved, pop) {
 				continue
 			}
 			coverage.Partial = true
@@ -199,6 +220,7 @@ func (c *call) namePending(coverage *Coverage, types []string) {
 			}
 		}
 	}
+	return named
 }
 
 // asJoined is what the join of an answer knew of each type of a connection: a type that the index knew less of when the read began its join than it does now is told as it was then, and one

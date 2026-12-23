@@ -184,6 +184,10 @@ func (c *call) completeLinked(ctx context.Context, request *LinkedRequest, asked
 	}
 	limit := cmp.Or(request.PerRoot, DefaultLinkedPerRoot)
 	untold := answer.Coverage.UnobservedTotal > len(answer.Coverage.Unobserved)
+	// Named before the roots are counted: no count of an answer that names a type asked for as pending is exact.
+	if atNow && c.namePending(&answer.Coverage, asked.Kinds) {
+		untold = true
+	}
 	for i, position := range batch.positions {
 		root := &answer.Roots[position]
 		if !root.Found {
@@ -203,9 +207,6 @@ func (c *call) completeLinked(ctx context.Context, request *LinkedRequest, asked
 		appendEnds(&answer.Truncation, root, &found, nil, limit, true)
 	}
 	c.linkCoverage(&answer.Coverage, atNow, true)
-	if atNow {
-		c.namePending(&answer.Coverage, asked.Kinds)
-	}
 	return ctx.Err()
 }
 
@@ -335,6 +336,8 @@ func (c *call) completeLive(ctx context.Context, walked *liveJoin, answer *Linke
 		return err
 	}
 	join := c.linkedJoiner("", false)
+	// A type that the walk could not read, or that is pending, may hold what a root is linked to.
+	untold := c.namePending(&answer.Coverage, walked.types) || len(answer.Coverage.Unread) > 0
 	for i := range walked.roots {
 		root := &answer.Roots[walked.positions[i]]
 		if !root.Found {
@@ -352,9 +355,8 @@ func (c *call) completeLive(ctx context.Context, walked *liveJoin, answer *Linke
 		if joinErr != nil {
 			return joinErr
 		}
-		// A type that the walk could not read may hold what a root is linked to.
 		proof := rootProof{root: &named, types: walked.types, unobserved: nil, found: &found, live: true, listed: nil}
-		found.lower = len(answer.Coverage.Unread) > 0 || !join.countIsExact(&proof)
+		found.lower = untold || !join.countIsExact(&proof)
 		uncounted := make([]nodeID, len(rest[i]))
 		for k, address := range rest[i] {
 			uncounted[k] = nodeID{plugin: c.target.PluginID, connection: c.target.Route.Connection, key: address}
@@ -362,6 +364,5 @@ func (c *call) completeLive(ctx context.Context, walked *liveJoin, answer *Linke
 		appendEnds(&answer.Truncation, root, &found, uncounted, walked.limit, false)
 	}
 	c.linkCoverage(&answer.Coverage, true, false)
-	c.namePending(&answer.Coverage, walked.types)
 	return ctx.Err()
 }

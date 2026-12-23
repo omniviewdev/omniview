@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdklink "github.com/omniviewdev/plugin-sdk/pkg/link"
 	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
@@ -112,6 +113,14 @@ func TestACountThatCannotBeProvedExactIsALowerBound(t *testing.T) {
 			[]linktest.Resource{gadget(), scoped},
 			func(w *hubWorld) { w.selected(globexKey(), "widgets", scopeKeyOf("s1")) },
 			nil, Count{N: 1, AtLeast: true},
+		},
+		"a type asked for that bears no key is pending": {
+			[]linktest.Resource{gadget(), recorded},
+			func(w *hubWorld) {
+				w.pending(globexKey(), "groups")
+				w.src.bearing = w.bears()
+			},
+			[]string{"widgets", "groups"}, Count{N: 1, AtLeast: true},
 		},
 		"a connection the host has no plan of": {
 			[]linktest.Resource{gadget(), recorded},
@@ -268,8 +277,113 @@ func TestARootReplacedWhileItIsReadIsNotJoinedByTheKeysOfItsReplacement(t *testi
 	}
 }
 
+// unplannedLater gives a world a connection that the host has made no plan of yet.
+func (w *hubWorld) unplannedLater() {
+	w.src.bearing = append(w.src.bearing, KeyBearing{Plugin: "globex", Connection: "c-later", Planned: true, Types: []string{"widgets"}})
+	w.src.unplanned[access.Key{Plugin: "globex", Connection: "c-later"}] = true
+}
+
+// A rule may be missing because the plugin that brings the other side of it is not planned yet: that no rule in force takes a root anywhere proves nothing.
+func TestARuleThatIsNotInForceProvesNothingUnlessEveryConnectionIsPlanned(t *testing.T) {
+	keyless := gadget()
+	keyless.Keys = nil
+	live := gadget()
+	live.Live = true
+	for name, tc := range map[string]struct {
+		rules     []linktest.Rule
+		root      linktest.Resource
+		unplanned bool
+		want      bool
+	}{
+		"another rule is in force":                 {[]linktest.Rule{exposesHostRule()}, gadget(), true, true},
+		"no rule is in force":                      {nil, gadget(), true, true},
+		"no rule is in force and the root is live": {nil, live, true, true},
+		"the root holds no key":                    {nil, keyless, true, false},
+		"every connection is planned":              {nil, gadget(), false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newHubWorld(t, tc.rules, nil, []linktest.Resource{tc.root, holderOf("widgets", "recorded", sharedKey, false, false)}, 1, bothAgents())
+			w.wholly()
+			if tc.unplanned {
+				w.unplannedLater()
+			}
+
+			got := w.windowLinked(LinkedRequest{}, "gadget")
+
+			assert.Equal(t, Count{N: 0, AtLeast: tc.want}, got.Roots[0].Count)
+		})
+	}
+}
+
+// publishingSource is a source of which a connection is planned, and its rule in force, right after the first thing the hub reads of the two.
+type publishingSource struct {
+	*worldSource
+	publish func()
+}
+
+func (s *publishingSource) once() {
+	if publish := s.publish; publish != nil {
+		s.publish = nil
+		publish()
+	}
+}
+
+func (s *publishingSource) Rules() []graphhistory.KeyLinkRule {
+	defer s.once()
+	return s.worldSource.Rules()
+}
+
+func (s *publishingSource) Bearing() []KeyBearing {
+	defer s.once()
+	return s.worldSource.Bearing()
+}
+
+func TestAPlanThatIsPublishedWhileAReadBeginsIsNotTakenForOneWhoseRulesWereRead(t *testing.T) {
+	w := newHubWorld(t, []linktest.Rule{exposesHostRule()}, nil, []linktest.Resource{gadget(), holderOf("widgets", "recorded", sharedKey, false, false)}, 1, bothAgents())
+	w.wholly()
+	w.unplannedLater()
+	w.hub.links = &publishingSource{worldSource: w.src, publish: func() {
+		w.src.rules = graphRules([]linktest.Rule{usesSerialRule(), exposesHostRule()})
+		require.NoError(t, w.ref.SetKeyLinkRules(t.Context(), w.src.rules))
+		clear(w.src.unplanned)
+	}}
+
+	got := w.windowLinked(LinkedRequest{}, "gadget")
+
+	if count := got.Roots[0].Count; !count.AtLeast {
+		assert.Equal(t, 1, count.N, "an exact count is the truth")
+	}
+}
+
+// The index holds nothing that the host records of itself, so that only the history says who of the host's holds a value.
+func TestACountOfATypeOfTheHostsIsExactOnlyWhereTheHistoryCountedIt(t *testing.T) {
+	hosted := holderOf(hostgraph.Prefix+"widgets", "hosted", sharedKey, false, false)
+	hosted.Plugin, hosted.Environment = access.HostPlugin, "of-the-host"
+	live := gadget()
+	live.Live = true
+	for name, tc := range map[string]struct {
+		root  linktest.Resource
+		types []string
+		want  Count
+	}{
+		"a recorded root": {gadget(), []string{hosted.Type}, Count{N: 1, AtLeast: false}},
+		"a live root":     {live, []string{hosted.Type}, Count{N: 0, AtLeast: true}},
+		"a type that the history does not observe": {gadget(), []string{hostgraph.Prefix + "others"}, Count{N: 0, AtLeast: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := serialWorld(t, nil, tc.root, hosted)
+
+			got := w.windowLinked(LinkedRequest{Types: tc.types}, "gadget")
+
+			assert.Equal(t, tc.want, got.Roots[0].Count)
+		})
+	}
+}
+
 // drawnEstate is an estate drawn by chance, with the types of the index that are not listed whole, the connections the host has no plan of, and the types that are pending.
 type drawnEstate struct {
+	// rules are those in force: all of them, or some are missing because a plugin that brings them is not planned.
+	rules     []linktest.Rule
 	resources []linktest.Resource
 	roots     []string
 	cold      map[[2]string]bool
@@ -283,7 +397,13 @@ func drawEstate(random *rand.Rand) drawnEstate {
 	if !root.Live && random.IntN(8) == 0 {
 		root.ID, root.Name, root.Plugin, root.Environment = "hosted", "hosted-1", access.HostPlugin, "of-the-host"
 	}
-	estate := drawnEstate{resources: []linktest.Resource{root}, roots: []string{root.ID}, cold: map[[2]string]bool{}, unplanned: false, pending: false}
+	estate := drawnEstate{
+		rules:     []linktest.Rule{usesSerialRule(), exposesHostRule()},
+		resources: []linktest.Resource{root}, roots: []string{root.ID}, cold: map[[2]string]bool{}, unplanned: false, pending: false,
+	}
+	if random.IntN(6) == 0 {
+		estate.rules = [][]linktest.Rule{nil, {exposesHostRule()}}[random.IntN(2)]
+	}
 	if root.Plugin != access.HostPlugin && random.IntN(2) == 0 {
 		second := secondGadget()
 		second.Live = root.Live
@@ -323,7 +443,11 @@ func drawEstate(random *rand.Rand) drawnEstate {
 
 func (e *drawnEstate) world(t *testing.T) *hubWorld {
 	t.Helper()
-	w := serialWorld(t, nil, e.resources...)
+	w := newHubWorld(t, e.rules, nil, e.resources, 1, bothAgents())
+	w.wholly()
+	if len(e.rules) < 2 {
+		w.unplannedLater()
+	}
 	for one := range e.cold {
 		if slices.ContainsFunc(e.resources, func(r linktest.Resource) bool { return r.Environment == one[0] && r.Type == one[1] }) {
 			w.cold(one[0], one[1])
@@ -351,8 +475,8 @@ func (e *drawnEstate) related() map[string]bool {
 	return related
 }
 
-// refusedAtTheCap says whether the history's cap on the serial may have held a holder that admission refuses in the place of one that the caller reads: the one count that can then be exact and
-// wrong, since marking it would tell of the refusal.
+// refusedAtTheCap says whether the history's cap on the serial may have held a holder that admission refuses in the place of one that the caller reads, of which there are fewer than the cap:
+// the one count that can then be exact and short, since marking it would tell of the refusal.
 func (e *drawnEstate) refusedAtTheCap() bool {
 	recorded, refused := 0, 0
 	for i := range e.resources {
@@ -364,7 +488,7 @@ func (e *drawnEstate) refusedAtTheCap() bool {
 			}
 		}
 	}
-	return refused > 0 && recorded > graphhistory.MaxLinksPerReference
+	return recorded > graphhistory.MaxLinksPerReference && recorded-refused < graphhistory.MaxLinksPerReference
 }
 
 func TestEveryExactCountOfALinkedReadIsTheWholeTruth(t *testing.T) {

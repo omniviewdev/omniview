@@ -36,6 +36,26 @@ func TestTheLinkSourceSaysWhichTypesOfAConnectionDeclareKeys(t *testing.T) {
 	})
 }
 
+// A connection that is said to be planned has its rules in force: the hub takes what no rule joins to be joined to nothing only once every connection is planned.
+func TestAPlanIsPublishedWithItsRulesInForce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLinksRig(t)
+		rig.ingest.connectionReady("p1", "conn-1")
+		synctest.Wait()
+		held := rig.ingest.connection("p1", "conn-1")
+		plan, environments, _ := held.decided()
+		rules := rig.ingest.ruleSet.rules()
+		require.NotEmpty(t, rules)
+		rig.ingest.ruleSet.drop(held.key)
+		require.Empty(t, rig.ingest.ruleSet.rules())
+
+		held.sync(plan, environments)
+
+		assert.Equal(t, rules, rig.ingest.ruleSet.rules(), "what publishes a plan publishes its rules")
+		synctest.Wait()
+	})
+}
+
 // The hub joins the keys of resources that are live only by the rules the host derived from the catalogs it admitted: the set that is in force, and no other.
 func TestTheLinkSourceReadsTheRulesTheHostDerivedFromTheCatalogsItAdmitted(t *testing.T) {
 	catalog := newGraphKeyCatalog(newIngestSink(), logging.NewNop())

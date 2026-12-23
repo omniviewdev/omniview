@@ -40,7 +40,7 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 	}
 	asked := graphhistory.LinkedQuery{
 		Roots: nil, At: graphhistory.Instant(request.At), Kinds: kinds, Relationships: request.Relationships,
-		Attributes: request.Attributes, PerRoot: request.PerRoot, Links: c.link != nil, Weak: c.link.weak(), Allow: c.allow(),
+		Attributes: request.Attributes, PerRoot: request.PerRoot, Links: c.link.hasRules(), Weak: c.link.weak(), Allow: c.allow(),
 	}
 	batch, err := c.linkedRoots(ctx, &request, &asked)
 	if err != nil {
