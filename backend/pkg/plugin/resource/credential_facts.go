@@ -14,7 +14,7 @@ type CredentialFacts struct {
 	Issuers      []CredentialIssuerFact
 	BoundPlugins []string
 	// Damaged says that the record of the bindings of the connection is there and cannot be read, so that what it is bound
-	// to is not known. It is nil when the facts are not known.
+	// to is not known. It can be called when the facts are not known, and then says no.
 	Damaged func(plugin, connection string) bool
 }
 
@@ -48,8 +48,8 @@ type CredentialIssuerFact struct {
 type CredentialFactsSource interface {
 	// CredentialFacts reads the facts. It never prompts a person and never reads the material of a credential.
 	CredentialFacts(ctx context.Context) CredentialFacts
-	// OnCredentialChange installs the hook that runs after every write and reset of the credential records, and after a
-	// plugin's declarations are bound or unbound. It runs with no lock of the records held, and must not block. It is set
-	// before plugin operations begin.
+	// OnCredentialChange installs the hook that is told after a change of the credential records, and after a plugin's
+	// declarations are bound or unbound. It runs on a goroutine of its own, with no lock held. One call may stand for several
+	// changes, and a call may find nothing different. It is set once, before plugin operations begin.
 	OnCredentialChange(hook func())
 }

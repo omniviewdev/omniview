@@ -716,10 +716,14 @@ func (c *CredentialRecords) settleOwner(ctx context.Context, owner string) error
 // other plugins that name the owner as their issuer are erased with its records (eraseIssuedBy), so that the owner is not taken off
 // the list while one is left: a plugin installed under its ID inherits none.
 func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore, owner string) error {
-	defer c.noteChange()
 	err := eraseOwnerOf(ctx, store, owner)
 	if err == nil {
 		err = eraseIssuedBy(ctx, store, owner)
+	}
+	// Only a settlement that succeeded is a change: one that fails is tried again by the next read, and a listener that reads
+	// would wake itself for as long as it fails.
+	if err == nil {
+		c.noteChange()
 	}
 	switch {
 	case err == nil, errors.Is(err, credentialstore.ErrInvalid):
@@ -1078,8 +1082,9 @@ func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) e
 		o.records.noteBindingOwner(o.owner)
 	}
 	record.Owner = o.owner
-	defer o.records.noteChange()
-	return store.Put(ctx, record)
+	err = store.Put(ctx, record)
+	o.records.noteWrite(record.ID, err)
+	return err
 }
 
 // issuerOwing says whether the metadata is that of a recipe, or of a lease of the lease journal, whose issuer is one of the plugins that
@@ -1161,8 +1166,9 @@ func (o *OwnerRecords) deleteIn(ctx context.Context, store recordStore, id strin
 	if !owned {
 		return credentialstore.ErrNotFound
 	}
-	defer o.records.noteChange()
-	return store.Delete(ctx, id)
+	err = store.Delete(ctx, id)
+	o.records.noteWrite(id, err)
+	return err
 }
 
 // deleteDamaged removes the record under the id, which failed authentication, if the store lists it as damaged among the view's.
@@ -1174,6 +1180,7 @@ func (o *OwnerRecords) deleteDamaged(ctx context.Context, store recordStore, id 
 	if !damaged {
 		return credentialstore.ErrNotFound
 	}
-	defer o.records.noteChange()
-	return store.Delete(ctx, id)
+	err = store.Delete(ctx, id)
+	o.records.noteWrite(id, err)
+	return err
 }

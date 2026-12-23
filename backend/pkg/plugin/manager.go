@@ -693,6 +693,9 @@ func (pm *pluginManager) Shutdown() {
 
 	// The leases of the issuers that revoke are ended while the issuers still run.
 	pm.credentialBinds.drainIssued(revokeShutdownBudget)
+	if stored := pm.credentialBinds.stored; stored != nil {
+		stored.records.stopChanges()
+	}
 	pm.quit.retiring.Store(true)
 
 	shutdownCtx, shutdownSpan := tracer.Start(context.Background(), "plugin.ShutdownAll",

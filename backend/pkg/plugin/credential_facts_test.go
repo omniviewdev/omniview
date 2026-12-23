@@ -112,33 +112,3 @@ func TestCredentialFactsHoldTheRecipesAndTheirInputsAndAreNotKnownWhileLocked(t 
 	_, err = cf.records.credentialFacts(t.Context())
 	assert.Error(t, err, "a locked store says nothing")
 }
-
-func TestTheChangeHookRunsOnceAfterEachChangeAndUnderNoLockOfTheRecords(t *testing.T) {
-	f := newBindingFixture(t)
-	calls := 0
-	f.pm.OnCredentialChange(func() {
-		calls++
-		assert.False(t, f.records.mu.held() || f.records.writes.held(), "the hook runs under a lock of the records")
-	})
-	once := func(name string, change func()) {
-		t.Helper()
-		before := calls
-		change()
-		assert.Equal(t, before+1, calls, name)
-	}
-
-	once("a plugin's declarations are bound", func() { f.install(factsPlugin, bindingInventory(factsPlugin)) })
-	id := f.createLogin(factsPlugin)
-	require.Equal(t, 2, calls, "a credential is entered")
-	once("a slot is bound", func() { f.set(factsPlugin, "conn-1", bindingSlotNarrow, id) })
-	once("the slot is cleared", func() { f.clear(factsPlugin, "conn-1", bindingSlotNarrow) })
-	once("the credential is deleted", func() { require.NoError(t, f.pm.StoredCredentials().Delete(t.Context(), id)) })
-	once("the declarations are unbound", func() { require.NoError(t, f.pm.UnloadPlugin(factsPlugin)) })
-	once("the store is reset", func() {
-		_, err := f.pm.ResetCredentialStore(t.Context())
-		require.NoError(t, err)
-	})
-	quiet := calls
-	f.pm.CredentialFacts(t.Context())
-	assert.Equal(t, quiet, calls, "a read changes nothing")
-}

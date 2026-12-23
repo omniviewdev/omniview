@@ -257,6 +257,9 @@ type credentialBinds struct {
 	// reading is the turn of the starts to read the credential records (credential_binding_records.go, readRecords): a gate that a
 	// start leaves when its context ends, which is what a mutex of the door and of the store is not.
 	reading writeGate
+	// facting is the turn of the reads of the credential facts (credential_facts.go): at most one goroutine reads the store for
+	// them, so that a store that does not answer holds no more than one.
+	facting writeGate
 	// finishing is, for each connection whose change a goroutine makes the table of for a caller that gave up while it waited for the
 	// registration (credential_binding.go), what ends when the table is made: the starts of the connection wait for it. It is guarded
 	// by mu.
@@ -607,6 +610,7 @@ func (pm *pluginManager) watchCredential(id string, process credentialProcess) {
 		return
 	}
 	pm.endCredential(id, lost)
+	pm.credentialDeclarationsChanged()
 	go pm.recoverLostCredential(id, lost)
 }
 
