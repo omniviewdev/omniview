@@ -41,7 +41,8 @@ func (s *Schema) reachesOpenDiscriminator() bool {
 	for queue := []NodeID{s.Root}; len(queue) > 0; {
 		id := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
-		if slices.Contains(d.openDiscriminators, id) {
+		// The ids are in the order they were recorded, which ascends.
+		if _, open := slices.BinarySearch(d.openDiscriminators, id); open {
 			return true
 		}
 		forEachChild(&d.Nodes[id], func(child NodeID) {
@@ -60,7 +61,8 @@ func (n *normalizer) placeSensitive(tree any) {
 	if !n.doc.marksSensitive {
 		return
 	}
-	n.doc.unplacedMark = !n.marksPlaced(tree, n.rootContext(), "", false, n.placedPointers())
+	var pointer []byte
+	n.doc.unplacedMark = !n.marksPlaced(tree, n.rootContext(), &pointer, false, n.placedPointers())
 	if !n.rules.openAPI {
 		return
 	}
@@ -108,51 +110,90 @@ func (n *normalizer) placedPointers() map[string]bool {
 }
 
 // marksPlaced says that every sensitive mark at or beneath value is at a placed node that is sensitive, and every
-// reference of a schema, or of anything a schema holds, at a placed node. It reads the document as the hint gate does:
-// what a schema holds as data is neither. inSchema says that value is within a schema.
-func (n *normalizer) marksPlaced(value any, ctx schemaContext, pointer string, inSchema bool, placed map[string]bool) bool {
+// reference of a schema, or of anything a schema holds, and every discriminator at a placed node. It reads the document
+// as the hint gate does: what a schema holds as data is none of them. inSchema says that value is within a schema.
+// pointer is where value is, in one buffer that the walk lengthens and cuts back.
+func (n *normalizer) marksPlaced(value any, ctx schemaContext, pointer *[]byte, inSchema bool, placed map[string]bool) bool {
 	inSchema = inSchema || ctx == ctxSchema
 	switch v := value.(type) {
 	case []any:
 		if ctx == ctxSchemaList {
 			ctx = ctxSchema
 		}
+		at := len(*pointer)
 		for i, item := range v {
-			if !n.marksPlaced(item, ctx, childPointer(pointer, strconv.Itoa(i)), inSchema, placed) {
+			// Nothing but an object holds a mark, so nothing else is given a pointer.
+			if !holdsObjects(item) {
+				continue
+			}
+			*pointer = append(append((*pointer)[:at], '/'), strconv.Itoa(i)...)
+			if !n.marksPlaced(item, ctx, pointer, inSchema, placed) {
 				return false
 			}
 		}
+		*pointer = (*pointer)[:at]
 	case map[string]any:
 		return n.memberMarksPlaced(v, ctx, pointer, inSchema, placed)
 	}
 	return true
 }
 
+func holdsObjects(value any) bool {
+	switch value.(type) {
+	case []any, map[string]any:
+		return true
+	}
+	return false
+}
+
 func (n *normalizer) memberMarksPlaced(
-	m map[string]any, ctx schemaContext, pointer string, inSchema bool, placed map[string]bool,
+	m map[string]any, ctx schemaContext, pointer *[]byte, inSchema bool, placed map[string]bool,
 ) bool {
-	if ctx != ctxSchemaMap && !accounted(m, pointer, inSchema, placed) {
+	if ctx != ctxSchemaMap && !n.accounted(m, *pointer, inSchema, placed) {
 		return false
 	}
+	at := len(*pointer)
 	for key, member := range m {
-		if ctx == ctxSchema && dataKeyword(key) {
+		if !holdsObjects(member) || (ctx == ctxSchema && dataKeyword(key)) {
 			continue
 		}
 		child := ctxSchema
 		if ctx != ctxSchemaMap {
 			child = childContext(ctx, key)
 		}
-		if !n.marksPlaced(member, child, childPointer(pointer, key), inSchema, placed) {
+		*pointer = appendPointerToken(append((*pointer)[:at], '/'), key)
+		if !n.marksPlaced(member, child, pointer, inSchema, placed) {
 			return false
 		}
 	}
+	*pointer = (*pointer)[:at]
 	return true
 }
 
-// accounted says that what one object of the document marks or refers to stands at a node.
-func accounted(m map[string]any, pointer string, inSchema bool, placed map[string]bool) bool {
-	sensitive, at := placed[pointer]
+// appendPointerToken appends a token of a JSON pointer, escaped as childPointer escapes it.
+func appendPointerToken(dst []byte, token string) []byte {
+	for i := range len(token) {
+		switch token[i] {
+		case '~':
+			dst = append(dst, '~', '0')
+		case '/':
+			dst = append(dst, '~', '1')
+		default:
+			dst = append(dst, token[i])
+		}
+	}
+	return dst
+}
+
+// accounted says that what one object of the document marks, refers to or discriminates stands at a node.
+func (n *normalizer) accounted(m map[string]any, pointer []byte, inSchema bool, placed map[string]bool) bool {
+	// Neither lookup copies the pointer.
+	sensitive, at := placed[string(pointer)]
 	_, refers := m["$ref"]
+	// The keyword holds an object: an extension may name a member so and hold a text.
+	if _, discriminates := m["discriminator"].(map[string]any); discriminates && n.rules.openAPI {
+		refers = true
+	}
 	return (!refers || !inSchema || at) && (!sensitiveSignal(m) || sensitive)
 }
 
