@@ -115,6 +115,12 @@ export class ConnectionProfile {
     "connection"?: types$0.Connection | null;
     "active": boolean;
 
+    /**
+     * SignInAgain says that a sign-in was saved for this connection under an id it had before, and was not carried to it:
+     * the plugin's configuration of it is not what it was saved for. A person enters it again.
+     */
+    "signInAgain"?: boolean;
+
     /** Creates a new ConnectionProfile instance. */
     constructor($$source: Partial<ConnectionProfile> = {}) {
         if (!("id" in $$source)) {

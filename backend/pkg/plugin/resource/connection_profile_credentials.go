@@ -112,12 +112,18 @@ func prepareProfileCredentials(root *appstate.ScopedRoot, previous desiredConnec
 		if prior.Configuration.ID == connection.ID && prior.Configuration.UID == connection.UID && reflect.DeepEqual(prior.Configuration.Data, config.Data) {
 			profile.CredentialsRef = prior.CredentialsRef
 			profile.credentials = prior.credentials
+			profile.carried = prior.carried
 			break
 		}
 	}
-	if input == nil || (input.Username == nil && input.Token == nil) {
+	// Carried credentials have no private file of this connection's yet: one is written for them.
+	if !profile.carried && (input == nil || (input.Username == nil && input.Token == nil)) {
 		return profile, nil
 	}
+	if input == nil {
+		input = &ConnectionProfileCredentials{Username: nil, Token: nil}
+	}
+	profile.carried = false
 	values := make(map[string]string, 2)
 	for key, value := range profile.credentials {
 		if text, ok := value.(string); ok {
