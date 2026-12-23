@@ -67,6 +67,8 @@ type watch struct {
 	// reason is what Sources says of the events, and since when.
 	reason Reason
 	since  time.Time
+	// confirmed is when a round last found the list whole.
+	confirmed time.Time
 	// notify says that the checks are to judge again, and noticed when they were last asked to.
 	notify  bool
 	noticed time.Time
@@ -119,7 +121,8 @@ func (b *Binder) holdEvents(id string, c *connection, uses []use, types map[stri
 	if w == nil {
 		w = &watch{
 			id: id, route: c.route, uses: nil, types: nil, subjects: 0, sessions: make(map[string]*session), store: newEventStore(),
-			listed: false, gap: "", reason: ReasonWaiting, since: b.config.Clock.Now(), notify: false, noticed: time.Time{},
+			listed: false, gap: "", reason: ReasonWaiting, since: b.config.Clock.Now(), confirmed: time.Time{}, notify: false,
+			noticed: time.Time{},
 		}
 		c.events = w
 	}
@@ -139,7 +142,7 @@ func (w *watch) forget() {
 	}
 	clear(w.sessions)
 	w.store = newEventStore()
-	w.listed, w.gap = false, ""
+	w.listed, w.gap, w.confirmed = false, "", time.Time{}
 }
 
 // servedBy says that a session of the connection is served by a plugin.
@@ -260,12 +263,17 @@ func (b *Binder) newSession(w *watch, signal string, source access.Key, wait tim
 	return s
 }
 
-// recheck has the checks of a connection judge its events again after a round, so that events age out of their windows.
-func (b *Binder) recheck(c *planned) {
+// recheck has the checks of a connection judge its events again after a round, so that events age out of their windows,
+// and records the round that found them whole.
+func (b *Binder) recheck(c *planned, started time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.liveLocked(c, nil) && c.held.events == c.watch {
-		c.watch.store.expire(b.config.Clock.Now().Add(-eventsKept).UnixMicro())
+		now := b.config.Clock.Now()
+		c.watch.store.expire(now.Add(-eventsKept).UnixMicro())
+		if c.watch.state(now) == "" {
+			c.watch.confirmed = started
+		}
 		b.noticeLocked(c.watch)
 	}
 }

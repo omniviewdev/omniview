@@ -360,6 +360,9 @@ func (b *Binder) Stopped(connection string) {
 	defer b.mu.Unlock()
 	b.stopped[connection] = true
 	if c := b.connections[connection]; c != nil {
+		if c.events != nil {
+			c.events.forget()
+		}
 		c.cancel()
 		delete(b.connections, connection)
 		b.pokeLocked()
@@ -374,6 +377,11 @@ func earliest(a, b time.Time) time.Time {
 	return a
 }
 
+// reads says that a check is among those of the uses.
+func reads(uses []use, checkID string) bool {
+	return slices.ContainsFunc(uses, func(u use) bool { return u.check == checkID })
+}
+
 // LastRound is the time that the oldest data held for a check of a connection of the engine goes to, so that what is
 // read of the check is of that time or later: the end of the grid of a window, and the start of the read of a current
 // value. It is zero while a group of the check has had nothing read.
@@ -386,7 +394,7 @@ func (b *Binder) LastRound(connection, checkID string) time.Time {
 		return oldest
 	}
 	for _, g := range c.groups {
-		if !slices.ContainsFunc(g.uses, func(u use) bool { return u.check == checkID }) {
+		if !reads(g.uses, checkID) {
 			continue
 		}
 		var read time.Time
@@ -401,6 +409,13 @@ func (b *Binder) LastRound(connection, checkID string) time.Time {
 			return read
 		}
 		oldest = earliest(oldest, read)
+	}
+	if w := c.events; w != nil && reads(w.uses, checkID) {
+		// The events count from the start of the last round that found them whole, and as long as they are.
+		if w.confirmed.IsZero() || w.state(b.config.Clock.Now()) != "" {
+			return time.Time{}
+		}
+		oldest = earliest(oldest, w.confirmed)
 	}
 	return oldest
 }

@@ -588,3 +588,38 @@ func TestASignalThatAnotherSourceServesIsOpenedThere(t *testing.T) {
 		w.wantMessages(c, "a", seen(quarter, nil, nil))
 	})
 }
+
+func TestAStoppedConnectionLosesItsSessionsAndEvents(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		c := w.listens("a")
+		s := w.session("one", happened)
+		s.ready()
+		s.send(event("e1", "a", time.Minute))
+		w.binder.Stopped(c.ID)
+		w.wantUnknown(c, "a")
+		if s.ctx.Err() == nil {
+			t.Error("the session goes on")
+		}
+	})
+}
+
+// A check that waits for what a run did waits for a round of the events too: the sessions have to be whole.
+func TestTheLastRoundOfEventsIsOfARoundThatFoundThemWhole(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		c := w.listens("a")
+		if got := w.binder.LastRound(c.ID, restarts); !got.IsZero() {
+			t.Errorf("a round at %v of sessions that are not ready", got)
+		}
+		w.session("one", happened).ready()
+		ready := time.Now()
+		pass(2 * time.Minute)
+		got := w.binder.LastRound(c.ID, restarts)
+		if !got.After(ready) {
+			t.Errorf("a round at %v, want one after the session was ready at %v", got, ready)
+		}
+		w.session("one", happened).sink.End(hubsignals.EndFailed)
+		if ended := w.binder.LastRound(c.ID, restarts); !ended.IsZero() {
+			t.Errorf("a round at %v of a session that ended", ended)
+		}
+	})
+}

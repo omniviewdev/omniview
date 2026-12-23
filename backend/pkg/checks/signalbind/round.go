@@ -547,7 +547,7 @@ func (b *Binder) catalogs(r *round, c *planned, now time.Time) {
 				answered: false,
 			}
 			r.queue = append(r.queue, &job{
-				conn: c, catalog: asked[of], group: nil, members: g.population.members[:1], at: now, grid: nil, stamp: time.Time{},
+				conn: c, catalog: asked[of], group: nil, watch: nil, members: g.population.members[:1], at: now, grid: nil, stamp: time.Time{},
 				place: 0,
 			})
 			c.asking++
@@ -699,12 +699,12 @@ func (b *Binder) call(j *job) result {
 	}
 	ctx := j.conn.ctx
 	if j.watch != nil {
-		out.catalog, out.err = b.config.Hub.Catalog(ctx, b.caller, hubsignals.CatalogRequest{Subject: wholeOf(j.conn.route), Current: nil, Window: nil})
+		out.catalog, out.err = b.config.Hub.Catalog(ctx, b.caller, hubsignals.CatalogRequest{Subject: wholeOf(j.conn.route), Current: nil, Window: nil, Live: true})
 		return out
 	}
 	if j.group == nil {
 		out.catalog, out.err = b.config.Hub.Catalog(ctx, b.caller, hubsignals.CatalogRequest{
-			Subject: subjects[0], Current: j.catalog.population.current, Window: shapeOf(j.catalog.window),
+			Subject: subjects[0], Current: j.catalog.population.current, Window: shapeOf(j.catalog.window), Live: false,
 		})
 		return out
 	}
@@ -1051,7 +1051,7 @@ func (b *Binder) finish(c *planned, started time.Time) {
 	}
 	c.finished = true
 	if c.watch != nil {
-		b.recheck(c)
+		b.recheck(c, started)
 	}
 	checkIDs := b.report(c, started)
 	if len(checkIDs) > 0 {
