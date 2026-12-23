@@ -45,10 +45,16 @@ export type ProblemsSnapshot = {
   readonly unsure: readonly Condition[];
   /** How many match, of which `rows` and `unsure` are the first page. */
   readonly total: number;
+  /** The ones of `total` that the host could not evaluate or cannot confirm. */
+  readonly unsureTotal: number;
+  /** How many problems the host left out, its list being full. */
+  readonly leftOut: number;
   readonly severities: readonly FacetCount[];
   readonly categories: readonly FacetCount[];
   /** The search as it was last asked for. */
   readonly query: string;
+  /** The search that `rows` and `unsure` answer: another than `query` while its answer is out. */
+  readonly answered: string;
   /** Why the host would not run the search, in its words. */
   readonly refusal: string | undefined;
   /** The last read failed: what is listed may be old, and an empty list says nothing. */
@@ -66,4 +72,6 @@ export type Problems = {
   readonly subscribe: (listener: () => void) => () => void;
   /** Lists what matches this search, in the host's query language: the text is sent as it is. */
   readonly search: (query: string) => void;
+  /** Reads the list again. */
+  readonly retry: () => void;
 };

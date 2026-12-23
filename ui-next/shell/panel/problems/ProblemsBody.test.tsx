@@ -218,21 +218,24 @@ describe('problem fixes', () => {
 });
 
 describe('with no condition', () => {
+  /** The panel's empty state, under the search field, which stays. */
+  const empty = (): HTMLElement => screen.getByText('No problems').closest<HTMLElement>('[role="status"]')!;
+
   it('says that there is no problem and that plugins and connections are healthy, as the panel\'s polite status', () => {
     mount();
-    const status = screen.getByRole('status');
-    expect(within(status).getByText('No problems')).toBeInTheDocument();
+    const status = empty();
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
     expect(within(status).getByText('Plugins and connections are healthy.')).toBeInTheDocument();
   });
 
   it('draws the glyph the tool names for it', () => {
-    const { view } = mount();
-    expect(view.container.querySelector('[data-ov-glyph]')).toHaveAttribute('data-ov-glyph', PROBLEMS_EMPTY_ICON);
+    mount();
+    expect(empty().querySelector('[data-ov-glyph]')).toHaveAttribute('data-ov-glyph', PROBLEMS_EMPTY_ICON);
   });
 
   it('draws only the empty state: no table, no scroll region and no footer', () => {
     const { view } = mount();
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(empty()).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Problems' })).not.toBeInTheDocument();
     expect(footer(view.container)).toBeUndefined();
@@ -366,8 +369,96 @@ describe('searching the list', () => {
     act(() => {
       problems.answer({ severities: [{ value: 'error', count: 1 }] });
     });
-    await user.click(screen.getByRole('button', { name: 'error 1' }));
-    expect(problems.searched.at(-1)).toBe('severity:error');
+    const chip = screen.getByRole('button', { name: 'error 1' });
+    expect(chip).toHaveAttribute('aria-pressed', 'false');
+    await user.click(chip);
+    // What is not listed while nothing is searched is not listed by narrowing either: the chip's count stays true.
+    expect(problems.searched.at(-1)).toBe('-is:snoozed -is:suppressed severity:error');
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await user.click(chip);
+    expect(problems.searched.at(-1)).toBe('');
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+  });
+
+  it('takes a chip\'s term out of a search that a person typed, and quotes a value with a space', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.answer({ query: 'north', answered: 'north', categories: [{ value: 'Disk space', count: 1 }] });
+    });
+    await user.click(screen.getByRole('button', { name: 'Disk space 1' }));
+    expect(problems.searched.at(-1)).toBe('north category:"Disk space"');
+    await user.click(screen.getByRole('button', { name: 'Disk space 1' }));
+    expect(problems.searched.at(-1)).toBe('north');
+  });
+
+  it('draws nothing before the first answer', () => {
+    const { problems } = mount();
+    act(() => {
+      problems.answer({ loaded: false });
+    });
+    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps the field, and says nothing of emptiness, until the host answered the search that is shown', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.say('p', []);
+      problems.answer({ query: 'zz', answered: 'zz' });
+    });
+    expect(screen.getByText('No problem matches')).toBeInTheDocument();
+    const field = screen.getByRole('searchbox');
+    await user.click(field);
+
+    act(() => {
+      problems.answer({ query: '', answered: 'zz' });
+    });
+    expect(screen.queryByText('No problems')).not.toBeInTheDocument();
+    expect(screen.queryByText('No problem matches')).not.toBeInTheDocument();
+    expect(field).toHaveFocus();
+
+    act(() => {
+      problems.answer({ answered: '' });
+    });
+    expect(screen.getByText('No problems')).toBeInTheDocument();
+    expect(field).toHaveFocus();
+  });
+
+  it('counts in the footer what was evaluated, and in the group all that was not', () => {
+    const { problems } = mount([ERROR]);
+    act(() => {
+      problems.answer({ unsure: [INFO], unsureTotal: 40, total: 641 });
+    });
+    expect(footer(document.body)).toBe('1 of 601 problems');
+    expect(screen.getByText('Couldn\'t evaluate (40)')).toBeInTheDocument();
+  });
+
+  it('says that the last read failed while the old rows are shown, and reads again when asked', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.answer({ failed: true });
+    });
+    expect(screen.getByText('Couldn\'t read the list of problems')).toBeInTheDocument();
+    expect(rows()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(problems.retried()).toBe(1);
+  });
+
+  it('offers to read again a list that was never read', async () => {
+    const { problems, user } = mount();
+    act(() => {
+      problems.answer({ failed: true, loaded: false });
+    });
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(problems.retried()).toBe(1);
+  });
+
+  it('says how many problems the host left out', () => {
+    const { problems } = mount([ERROR]);
+    act(() => {
+      problems.answer({ leftOut: 12 });
+    });
+    expect(screen.getByText('12 more problems are not listed: the list is full.')).toBeInTheDocument();
   });
 
   it('never says there is no problem of a list it could not read', () => {
@@ -382,7 +473,7 @@ describe('searching the list', () => {
   it('lists what could not be evaluated apart, each with the way to its page', () => {
     const { problems, open } = mount([ERROR]);
     act(() => {
-      problems.answer({ unsure: [INFO], total: 2 });
+      problems.answer({ unsure: [INFO], unsureTotal: 1, total: 2 });
     });
     expect(screen.getByText('Couldn\'t evaluate (1)')).toBeInTheDocument();
     expect(footer(document.body)).toBe('1 problem');

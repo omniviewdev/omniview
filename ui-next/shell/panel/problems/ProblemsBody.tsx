@@ -1,15 +1,15 @@
-import { Chip, DataView, IconButton, MissingValue, SearchField, Status, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
+import { Button, Chip, DataView, IconButton, MissingValue, SearchField, Status, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
 import { createContext, useContext, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
 import { ToolColumn } from '../ToolColumn';
-import { sameFixes } from './model';
+import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, FacetCount, Problems, ProblemsSnapshot } from './types';
-import { NO_MATCH, NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, ROLE_OF, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import { leftOutLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, ROLE_OF, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -102,12 +102,21 @@ function ConditionCell({ condition }: { readonly condition: Condition }) {
   );
 }
 
-/** A facet's value as a chip that narrows the search by it: the term is added to the text, which the host reads. */
+/**
+ * A facet's value as a chip that narrows the search by it, and takes its term out again: the term is in the text, which the host reads. Narrowing an empty search keeps out of it what an empty search keeps out, so
+ * that the chip's count stays true.
+ */
 function Facet({ problems, name, facet, query }: { readonly problems: Problems; readonly name: string; readonly facet: FacetCount; readonly query: string }) {
-  const term = `${name}:${facet.value}`;
+  const term = `${name}:${/\s/.test(facet.value) ? `"${facet.value}"` : facet.value}`;
+  const without = ` ${query} `.replace(` ${term} `, ' ').trim();
+  const pressed = without !== query.trim();
   return (
-    <button type="button" className={styles.facet} onClick={() => {
-      problems.search(query === '' ? term : `${query} ${term}`); 
+    <button type="button" className={styles.facet} aria-pressed={pressed} onClick={() => {
+      if (pressed) {
+        problems.search(without === UNSEARCHED ? '' : without);
+      } else {
+        problems.search(`${query === '' ? UNSEARCHED : query} ${term}`);
+      }
     }}>
       <Chip size="small" tone="muted">{`${facet.value} ${String(facet.count)}`}</Chip>
     </button>
@@ -116,7 +125,9 @@ function Facet({ problems, name, facet, query }: { readonly problems: Problems; 
 
 /** The search and what its matches can be narrowed by, and why the host would not run the text as it is. */
 function Search({ problems, snapshot }: { readonly problems: Problems; readonly snapshot: ProblemsSnapshot }) {
-  const { query, refusal, severities, categories, failed } = snapshot;
+  const { query, refusal, severities, categories, failed, rows, unsure } = snapshot;
+  // Of an empty list that could not be read, the empty state says so.
+  const stale = failed && (rows.length > 0 || unsure.length > 0);
   const [draft, setDraft] = useState(query);
   const [asked, setAsked] = useState(query);
   // A chip, or another view of the list, changed the search: the field says it.
@@ -126,26 +137,27 @@ function Search({ problems, snapshot }: { readonly problems: Problems; readonly 
   }
 
   return (
-    <div className={styles.search}>
+    <div className={styles.search} data-shell-part="problemsSearch">
       <SearchField label={SEARCH_LABEL} value={draft} invalid={refusal !== undefined} onValueChange={(value) => {
         setDraft(value); setAsked(value); problems.search(value); 
       }} />
       {severities.map((facet) => <Facet key={facet.value} problems={problems} name="severity" facet={facet} query={query} />)}
       {categories.map((facet) => <Facet key={facet.value} problems={problems} name="category" facet={facet} query={query} />)}
-      <span role="status" className={styles.refusal}>{refusal ?? (failed ? READ_FAILED : '')}</span>
+      <span role="status" className={styles.refusal}>{refusal ?? (stale ? READ_FAILED : '')}</span>
+      {failed ? <Button size="compact" variant="secondary" onClick={problems.retry}>{RETRY_LABEL}</Button> : null}
     </div>
   );
 }
 
 /** What the host could not evaluate or cannot confirm: listed apart and quietly, with the same way to each row's page. */
-function Unsure({ rows }: { readonly rows: readonly Condition[] }) {
-  if (rows.length === 0) {
+function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly total: number }) {
+  if (total === 0) {
     return null;
   }
 
   return (
     <details className={styles.unsure}>
-      <summary>{`${UNSURE_LABEL} (${String(rows.length)})`}</summary>
+      <summary>{`${UNSURE_LABEL} (${String(total)})`}</summary>
       <ul aria-label={UNSURE_LABEL}>
         {rows.map((row) => (
           <li key={row.key}>
@@ -201,7 +213,7 @@ type ProblemsBodyProps = {
 
 export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, query, failed, loaded } = snapshot;
+  const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded } = snapshot;
   const columns = useHostColumns(HOST_SCOPES.problems, COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
     const readFixes = () => problems.getSnapshot().rows.find((row) => row.key === key)?.fixes;
@@ -242,16 +254,29 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
     </div>
   );
 
-  // With nothing to list and no search, the empty state says so, and only of a list that was read.
-  if (rows.length === 0 && unsure.length === 0 && query === '') {
-    if (!loaded && !failed) {
-      return frame(null);
+  // Nothing is said before the first answer.
+  if (!loaded && !failed) {
+    return frame(null);
+  }
+
+  // What an empty table stands for: said only of an answer to the search that is shown now.
+  const nothing = (): ReactNode => {
+    if (rows.length > 0 || answered !== query) {
+      return null;
     }
 
-    return frame(failed
+    if (query !== '') {
+      return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} />;
+    }
+
+    if (unsureTotal > 0) {
+      return null;
+    }
+
+    return failed
       ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />
-      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />);
-  }
+      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />;
+  };
 
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
   return (
@@ -260,7 +285,7 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
         {frame(
           <div className={styles.view}>
             <Search problems={problems} snapshot={snapshot} />
-            {rows.length === 0 && query !== '' ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} /> : null}
+            {nothing()}
             {columns.waiting || rows.length === 0 ? null : (
               <DataView<Condition>
                 label={PROBLEMS_LABEL}
@@ -278,10 +303,11 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
                     }
                   },
                 }}
-                footer={{ shown: rows.length, total: { kind: 'exact', value: total - unsure.length }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+                footer={{ shown: rows.length, total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
               />
             )}
-            <Unsure rows={unsure} />
+            <Unsure rows={unsure} total={unsureTotal} />
+            {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
           </div>,
         )}
       </FixMenuContext>

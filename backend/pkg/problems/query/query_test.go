@@ -212,6 +212,40 @@ func TestFacetsCountTheWholeMatch(t *testing.T) {
 	assert.Equal(t, 1, answer.Warnings)
 }
 
+// What was evaluated is listed before what was not, whatever its severity, so that a page full of the latter never hides
+// a problem that counts.
+func TestWhatIsConfirmedIsListedFirst(t *testing.T) {
+	r := problems.New(nil)
+	t.Cleanup(r.Close)
+	r.Publish(problems.Source{Name: "checks", Connection: "c1"}, []problems.Record{
+		{Key: "s1", Severity: severity.Fatal, Title: "Stale.", Stale: true},
+		{Key: "s2", Severity: severity.Error, Title: "Stale.", Stale: true},
+		{Key: "u1", Severity: severity.Error, Title: "Unread.", Unknown: true},
+		{Key: "w1", Severity: severity.Warning, Title: "Open."},
+		{Key: "e1", Severity: severity.Error, Title: "Open."},
+		{Key: "i1", Severity: severity.Info, Title: "Open."},
+	}, nil)
+	q, err := Parse("", now, time.UTC)
+	require.NoError(t, err)
+
+	var keys []string
+	cursor := ""
+	for {
+		answer, failed := Search(r.Snapshot(), all(), q, cursor, 2)
+		require.NoError(t, failed)
+		assert.Equal(t, 6, answer.Total)
+		assert.Equal(t, 3, answer.Unsure)
+		for _, record := range answer.Rows {
+			keys = append(keys, record.Key)
+		}
+		if cursor = answer.Cursor; cursor == "" {
+			break
+		}
+	}
+
+	assert.Equal(t, []string{"e1", "w1", "i1", "s1", "s2", "u1"}, keys)
+}
+
 func FuzzParse(f *testing.F) {
 	for _, seed := range []string{"is:open", `severity:>=error "a b" -x`, "scope.zone:a since:2h", "a:b:c", `-"`, "count:<", "::"} {
 		f.Add(seed)

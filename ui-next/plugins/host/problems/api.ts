@@ -6,18 +6,21 @@ import type { SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/
 export type ProblemsApi = {
   readonly search: (encoded: string) => PromiseLike<SearchAnswer | null>;
   readonly publish: (encoded: string) => PromiseLike<unknown>;
-  /** Calls `listener` when the list may be another. Answers the function that stops it. */
-  readonly onChange: (listener: () => void) => () => void;
+  /** Calls `changed` when the list may be another, and `reconnected` when the window reaches its host again. Answers the function that stops both. */
+  readonly onChange: (changed: () => void, reconnected: () => void) => () => void;
 };
 
 /** The service's own calls and event. Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
 export const productionProblemsApi: ProblemsApi = {
   search: (encoded) => service.Search(encoded),
   publish: (encoded) => service.Publish(encoded),
-  onChange: (listener) => {
-    const stops = [Events.On('problems:changes', () => {
-      listener(); 
-    }), onEventsReconnect(listener)];
+  onChange: (changed, reconnected) => {
+    const stops = [
+      Events.On('problems:changes', () => {
+        changed();
+      }),
+      onEventsReconnect(reconnected),
+    ];
     return () => {
       for (const stop of stops) {
         stop();

@@ -2,7 +2,7 @@ import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omnivie
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import { useRecordingActivity } from '../../graph/recordingActivity';
-import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
@@ -72,7 +72,7 @@ import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
-import { ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
+import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
 import type { OpenSubject } from '../../shell/panel/subject';
@@ -2225,6 +2225,9 @@ function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
   return null;
 }
 
+/** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
+const ProblemsTool = lazy(() => import('./problems/ProblemsTool'));
+
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
  * number of hooks, and a hook that threw is asked again at the next visit (`visit`, compared by identity).
@@ -2974,7 +2977,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         if (toolId === PROBLEMS_TOOL_ID) {
           return (
             <PlacementBoundary placement="problems tool" fallback={(retry) => <ErrorBody title="Couldn't show Problems" onRetry={retry} />}>
-              <ProblemsBody problems={host.problems} open={host.openers.problems} />
+              <Suspense fallback={null}>
+                <ProblemsTool problems={host.problems} open={host.openers.problems} />
+              </Suspense>
             </PlacementBoundary>
           );
         }

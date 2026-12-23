@@ -20,9 +20,9 @@ export function fakeProblemsService() {
       const rows = [...held, ...[...published.values()].flat()];
       const answer = {
         rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length,
-        badge: rows.filter((row) => row.severity === 'error').length, warnings: rows.filter((row) => row.severity === 'warning').length, leftOut: 0, revision: 1,
+        unsure: 0, badge: rows.filter((row) => row.severity === 'error').length, warnings: rows.filter((row) => row.severity === 'warning').length, leftOut: 0, revision: 1,
       };
-      return answer as SearchAnswer;
+      return answer as unknown as SearchAnswer;
     },
     publish: async (encoded) => {
       const { source, rows } = JSON.parse(encoded) as Published;

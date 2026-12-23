@@ -17,6 +17,11 @@ export const UNSURE_LABEL = 'Couldn\'t evaluate';
 export const NO_MATCH = 'No problem matches';
 export const READ_FAILED = 'Couldn\'t read the list of problems';
 
+export const RETRY_LABEL = 'Retry';
+
+/** What the tool says of the problems that the host's list had no room for. */
+export const leftOutLabel = (count: number): string => `${String(count)} more ${count === 1 ? 'problem is' : 'problems are'} not listed: the list is full.`;
+
 /** What the footer counts: `1 problem`, `8 problems`. The footer prints the nouns as they are written here. */
 export const PROBLEM_NOUNS = { one: 'problem', other: 'problems' } as const;
 

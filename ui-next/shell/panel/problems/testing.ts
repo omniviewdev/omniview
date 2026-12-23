@@ -23,12 +23,15 @@ export type FakeProblems = Problems & {
   readonly answer: (patch: Partial<ProblemsSnapshot>) => void;
   /** The searches asked for, the latest last. */
   readonly searched: string[];
+  /** How often it was asked to read again. */
+  readonly retried: () => number;
 };
 
 export function createProblems(): FakeProblems {
   const listeners = new Set<() => void>();
   const said = new Map<string, readonly Condition[]>();
   const searched: string[] = [];
+  let retries = 0;
   // A list that was read and holds nothing.
   let snapshot: ProblemsSnapshot = { ...NOTHING, loaded: true };
 
@@ -43,6 +46,10 @@ export function createProblems(): FakeProblems {
 
   return {
     searched,
+    retried: () => retries,
+    retry: () => {
+      retries += 1;
+    },
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
       listeners.add(listener);
@@ -52,10 +59,11 @@ export function createProblems(): FakeProblems {
     },
     search: (query) => {
       searched.push(query);
-      publish({ ...snapshot, query });
+      // The list answers at once.
+      publish({ ...snapshot, query, answered: query });
     },
     answer: (patch) => {
-      publish({ ...snapshot, loaded: true, ...patch });
+      publish({ ...snapshot, loaded: true, ...patch, unsureTotal: patch.unsureTotal ?? patch.unsure?.length ?? snapshot.unsureTotal });
     },
     say: (name, conditions) => {
       said.set(name, conditions);

@@ -620,6 +620,9 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // geometry: the rectangles of the mock the reading can be trusted for.
+/** The height of the search row of Problems: the kit's search field and 4 px of the pane's spacing around it. */
+const SEARCH_ROW = 36;
+
 const READ_BODY = () => {
   const round2 = (value) => Math.round(value * 100) / 100;
   const rect = (element) => {
@@ -645,6 +648,7 @@ const READ_BODY = () => {
   return {
     panel: rect(document.querySelector('[data-shell-part="panel"]')),
     deck: rect(deck),
+    search: rect(deck.querySelector('[data-shell-part="problemsSearch"]')),
     region: rect(table?.parentElement),
     head: rect(table?.querySelector('thead tr')),
     rows: [...(table?.querySelectorAll('tbody > tr:not([aria-hidden])') ?? [])].map(rect),
@@ -706,7 +710,13 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
         near('geometry.head', where, `${kind} header row height`, MOCK.head, read.head?.[3]);
         // The lanes tile the body: the header at its top, the first row under the header, the footer at its bottom and under the table.
         const [, deckTop, , deckHeight] = read.deck;
-        near('geometry.fill', where, `${kind} header top against the body's`, deckTop, read.head?.[1]);
+        // Problems has its search row above the table (PT1 has none; C4): it is the pane's first lane, and the header is under it.
+        const above = kind === 'problems' ? SEARCH_ROW : 0;
+        if (kind === 'problems') {
+          near('geometry.fill', where, `${kind} search row top against the body's`, deckTop, read.search?.[1]);
+          near('geometry.fill', where, `${kind} search row height`, SEARCH_ROW, read.search?.[3]);
+        }
+        near('geometry.fill', where, `${kind} header top against the body's and what is above the table`, deckTop + above, read.head?.[1]);
         near('geometry.fill', where, `${kind} first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), rows[0]?.[1]);
         near('geometry.fill', where, `${kind} footer bottom against the body's bottom (the footer is the pane's last lane)`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
         near('geometry.fill', where, `${kind} footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
@@ -742,7 +752,7 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
           await plant(page, 'read');
           const read = await page.evaluate(READ_BODY);
           const [, deckTop, , deckHeight] = read.deck;
-          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's`, deckTop, read.head?.[1]);
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's and what is above the table`, deckTop + (kind === 'problems' ? SEARCH_ROW : 0), read.head?.[1]);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), read.rows[0]?.[1]);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer bottom against the body's`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
@@ -1129,7 +1139,7 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
           if (stop.inBody) stops.push(stop);
         }
 
-        const want = ['region', ...buttons.map((button) => button.name)];
+        const want = [...(kind === 'problems' ? ['Search problems'] : []), 'region', ...buttons.map((button) => button.name)];
         const got = stops.map((stop) => (stop.region ? 'region' : stop.name));
         report.keyboard[`${where} ${kind}`] = { stops: got.length, buttons: buttons.length };
         check('keys.stops', where, JSON.stringify(got) === JSON.stringify(want) && stops.every((stop) => !stop.row) && buttons.every((button) => button.tab >= 0), () => `${kind}: the Tab stops of the body (${buttons.filter((button) => button.tab < 0).length} of the buttons have a tabindex under 0) are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and the ${String(buttons.length)} buttons of its rows in order: ${JSON.stringify(want.slice(0, 8))}${want.length > 8 ? `... (${String(want.length)})` : ''}`);

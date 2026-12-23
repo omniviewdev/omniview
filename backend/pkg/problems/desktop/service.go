@@ -370,6 +370,8 @@ type SearchAnswer struct {
 	Cursor string `json:"cursor"`
 	Facets Facets `json:"facets"`
 	Total  int    `json:"total"`
+	// Unsure counts the ones of Total that are stale or unknown, which are listed after all the others.
+	Unsure int `json:"unsure"`
 	// Badge counts the open errors and fatals that are confirmed, of the whole list.
 	Badge int `json:"badge"`
 	// Warnings counts the open warnings that are confirmed, of the whole list.
@@ -402,7 +404,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		return nil, errInvalid()
 	}
 	return &SearchAnswer{
-		Rows: rowsOf(found.Rows), Cursor: found.Cursor, Total: found.Total, Badge: found.Badge, Warnings: found.Warnings,
+		Rows: rowsOf(found.Rows), Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, Badge: found.Badge, Warnings: found.Warnings,
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,
 		Facets: Facets{

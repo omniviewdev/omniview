@@ -14,6 +14,8 @@ import type { ConnectionsApi } from '../../connections/api';
 import { pluginSource, unusedVerbs } from '../../homeTesting';
 import { PluginHost } from '../../PluginHost';
 import { fakeProblemsService } from '../../problems/testing';
+// The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
+import '../../problems/ProblemsTool';
 import type { Row } from '../../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { createActionStore } from '../store';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
@@ -282,7 +284,7 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   workspace.report(0);
   fireEvent.click(screen.getByRole('button', { name: 'Panel' }));
   fireEvent.click(screen.getByRole('tab', { name: /^Problems/ }));
-  const problemPanel = screen.getByRole('region', { name: 'Problems' });
+  const problemPanel = await screen.findByRole('region', { name: 'Problems' });
   const fix = await within(problemPanel).findByRole('button', { name: restart.label });
   expect(fix).toBeEnabled();
   expect(fix).not.toHaveAttribute('aria-disabled', 'true');

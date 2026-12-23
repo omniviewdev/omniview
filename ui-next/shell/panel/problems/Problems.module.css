@@ -38,6 +38,15 @@
     cursor: pointer;
   }
 
+  .facet[aria-pressed='true'] {
+    outline: 1px solid var(--ov-fg-muted);
+  }
+
+  .leftOut {
+    padding: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+
   .refusal {
     color: var(--ov-fg-muted);
   }

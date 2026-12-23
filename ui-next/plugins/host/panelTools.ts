@@ -5,7 +5,7 @@ import { HOST_SOURCE } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../shell/panel/subject';
 import { OPERATIONS_TOOL_ID, type CancelFailure, type Operations } from '../../shell/panel/operations';
-import { PROBLEMS_TOOL_ID, type Fixes, type Problems } from '../../shell/panel/problems';
+import { PROBLEMS_TOOL_ID, type Fixes } from '../../shell/panel/problems';
 import type { HostProblems } from './problems/store';
 import type { WindowActionHost } from './actions/host';
 import { problemProposal, projectProblemFixes, sameProblemProposal, type ProblemProposal } from './actions/project/problems';
@@ -415,7 +415,7 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
  * What the tool tabs carry: the Problems tab its count of errors (or a dot for warnings), the Operations tab a dot for an unread failure (ch16 S114). One object for the window: its `of` answers the model's own badge, which keeps its
  * identity while it says the same, and a tab is told whenever either model changes and renders when its own badge did.
  */
-export function badgesOf(problems: Pick<Problems, 'getSnapshot' | 'subscribe'>, operations: Operations): ToolBadges {
+export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe'>, operations: Operations): ToolBadges {
   return {
     subscribe: (listener) => {
       const stopProblems = problems.subscribe(listener);

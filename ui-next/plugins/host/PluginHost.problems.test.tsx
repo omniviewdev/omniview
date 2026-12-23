@@ -10,6 +10,8 @@ import { unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { fakeProblemsService } from './problems/testing';
+// The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
+import './problems/ProblemsTool';
 import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { NO_ROUTE } from './route';
 

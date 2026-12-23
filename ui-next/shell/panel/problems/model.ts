@@ -1,9 +1,12 @@
 import type { ToolBadge } from '../badge';
 import type { Fixes, ProblemsSnapshot } from './types';
 
+/** What is listed while nothing is searched: what a person silenced or snoozed is found by searching for it. */
+export const UNSEARCHED = '-is:snoozed -is:suppressed';
+
 /** What the tool says before the host has answered. */
 export const NOTHING: ProblemsSnapshot = {
-  rows: [], unsure: [], total: 0, severities: [], categories: [], query: '', refusal: undefined, failed: false, loaded: false, badge: undefined,
+  rows: [], unsure: [], total: 0, unsureTotal: 0, leftOut: 0, severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, badge: undefined,
 };
 
 export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {
