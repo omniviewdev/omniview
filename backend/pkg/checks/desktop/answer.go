@@ -34,6 +34,8 @@ type Finding struct {
 	LastSeen     time.Time  `json:"lastSeen"`
 	ResolvedAt   *time.Time `json:"resolvedAt,omitempty"`
 	Count        int        `json:"count"`
+	// Resolution says why a resolved finding is: cleared, subject-gone or withdrawn. Only cleared says it was fixed.
+	Resolution string `json:"resolution,omitempty"`
 }
 
 // ListAnswer is one page of findings.
@@ -84,8 +86,11 @@ type Check struct {
 	// Severity is the severity on this connection, and DeclaredSeverity the one of the check.
 	Severity         string `json:"severity"`
 	DeclaredSeverity string `json:"declaredSeverity"`
-	// Params are the values the check runs with: its defaults, and what a person set over them.
-	Params map[string]json.RawMessage `json:"params"`
+	// Params are the values the check runs with: its defaults, and what a person set over them. A browser page is told
+	// none.
+	Params map[string]json.RawMessage `json:"params,omitempty"`
+	// Refusals say why a check does not run on the connection though it may be on.
+	Refusals []string `json:"refusals,omitempty"`
 }
 
 // Explanation is a finding and the check it came from.
@@ -116,8 +121,9 @@ type SkippedType struct {
 type CoverageRow struct {
 	Type           string            `json:"type"`
 	Check          string            `json:"check"`
-	Evaluated      uint64            `json:"evaluated"`
-	Fired          uint64            `json:"fired"`
+	// Evaluated and Fired are not told to a browser page.
+	Evaluated      uint64            `json:"evaluated,omitempty"`
+	Fired          uint64            `json:"fired,omitempty"`
 	Cleared        uint64            `json:"cleared"`
 	Unknown        map[string]uint64 `json:"unknown"`
 	Skipped        uint64            `json:"skipped"`

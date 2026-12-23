@@ -161,6 +161,14 @@ func newUICapabilityControllers(
 	return execController, networkerController, logsController, logsV2Controller, metricController
 }
 
+// checkWake is what a change of the findings of a connection wakes: what shows its badges, and the windows.
+func checkWake(badges func(pluginID, connection string), windows *checksdesktop.Events) func(pluginID, connection string) {
+	return func(pluginID, connection string) {
+		badges(pluginID, connection)
+		windows.Changed()
+	}
+}
+
 // boundServiceTypes lists, as typed nil pointers, the type of every service
 // that main registers with the Wails app. Wails binds every exported method of
 // these types to the page, so each one must be classified in the audit gateway
@@ -951,11 +959,9 @@ func main() {
 		Development: profile.Descriptor.Kind == developmentKind,
 		Clock:       checks.SystemClock(),
 		Log:         log.Named("checks"),
-		Wake: func(pluginID, connection string) {
-			graphIngest.FindingsChanged(pluginID, connection)
-			checkEvents.Changed()
-		},
-		Sinks: nil,
+		Wake:    checkWake(graphIngest.FindingsChanged, checkEvents),
+		Covered: checkEvents.Changed,
+		Sinks:   nil,
 	})
 	if checkHostErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)

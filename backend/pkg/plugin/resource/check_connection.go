@@ -55,6 +55,8 @@ type checkConnection struct {
 	authorities map[string]string
 	// settings counts the changes of the settings that reached the connection.
 	settings uint64
+	// told is the coverage that was last announced, which only the connection's goroutine reads.
+	told string
 	// schemas holds, for each type whose bodies were read, the schema they were admitted and withheld by.
 	schemas map[string]checkSchema
 	// pending holds the types with a transition since the last badge wake.
@@ -278,7 +280,9 @@ func (c *checkConnection) run() {
 	defer c.withdraw()
 	var retry <-chan time.Time
 	for c.ctx.Err() == nil {
-		switch again := c.reconcile(); {
+		again := c.reconcile()
+		c.announce()
+		switch {
 		case !again:
 			// It was read since, or is not to be: the wait for it is dropped.
 			retry = nil

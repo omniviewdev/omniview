@@ -276,13 +276,13 @@ func (f *checkFollower) publish(pass checkPass) {
 	for _, member := range dropped {
 		member.release()
 	}
-	f.mu.Lock()
-	// The bodies are covered once the type has been staged with them.
-	if f.adopted {
-		f.adopted, f.bodyReason = false, ""
-	}
-	f.attempt, f.reason = pass.attempt, ""
-	f.mu.Unlock()
+	f.say(func() {
+		// The bodies are covered once the type has been staged with them.
+		if f.adopted {
+			f.adopted, f.bodyReason = false, ""
+		}
+		f.attempt, f.reason = pass.attempt, ""
+	})
 	if f.conn.settled(f.typ) || badged {
 		f.conn.host.findingsChanged(f.conn.key)
 	}

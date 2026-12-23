@@ -83,6 +83,9 @@ func findingAnswer(of resource.CheckWatched, f *checks.Finding) Finding {
 	if f.State == checks.StateResolved {
 		at := f.Resolved
 		answer.ResolvedAt = &at
+		if n := len(f.Transitions); n != 0 {
+			answer.Resolution = string(f.Transitions[n-1].Kind)
+		}
 	}
 	return answer
 }

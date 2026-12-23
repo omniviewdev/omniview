@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -8,7 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 // A connection stops being served when what narrows it returns, before the engine forgets it.
@@ -47,8 +50,59 @@ func TestTheSettingsOfACheckAreTheOnesOfItsConnection(t *testing.T) {
 		rig := newCheckRig(t)
 		info := checks.CheckInfo{ID: "p1/phase", Maturity: check.MaturityStable}
 
-		assert.True(t, rig.host.CheckSettings("p1", checkRigConnection, info).Enabled)
+		on := rig.host.CheckSettings("p1", checkRigConnection, []checks.CheckInfo{info})
+		require.Len(t, on, 1)
+		assert.True(t, on[0].Enabled)
+		require.NoError(t, rig.host.store.SetCheck("p1", checkRigConnection, "p1/phase", settings.Check{
+			Enabled: nil, Params: nil, Severity: severity.Error,
+		}))
+
+		rig.background.Store(false)
+		off := rig.host.CheckSettings("p1", checkRigConnection, []checks.CheckInfo{info})
+
+		assert.False(t, off[0].Enabled)
+		assert.Equal(t, severity.Error, off[0].Severity, "what a person set holds while checks do not run")
+	})
+}
+
+// A connection that the engine does not watch yet is not served.
+func TestAConnectionWhoseCatalogIsNotReadIsNotServed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		rig.background.Store(false)
+		rig.start(t, "p1", checkRigConnection)
+		rig.background.Store(true)
+
+		assert.Empty(t, rig.host.Watched())
+	})
+}
+
+// The windows are told when a type's reason or what is unread changes, and not when nothing does.
+func TestAChangeOfCoverageIsAnnounced(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		var told atomic.Int32
+		rig.host.covered = func() { told.Add(1) }
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "nodes")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.open(t, "nodes")
+		rig.judge()
+		require.Positive(t, told.Load(), "a type that waits")
+		require.NotEmpty(t, rig.coverage())
+
+		before := told.Load()
+		ingestSnapshot(open, "exhausted", ingestObservation(open, "one", "uid-1", nil, map[string]string{"app": "web"}))
+		rig.judge()
+		require.Empty(t, rig.coverage())
+		require.Greater(t, told.Load(), before, "the type is read")
+
+		before = told.Load()
+		ingestChanged(open, ingestObservation(open, "one", "uid-1", nil, map[string]string{"app": "api"}))
+		rig.judge()
+		require.Equal(t, before, told.Load(), "nothing of the coverage changed")
+
 		require.NoError(t, rig.host.store.SetOff("p1", checkRigConnection, true))
-		assert.False(t, rig.host.CheckSettings("p1", checkRigConnection, info).Enabled)
+		rig.judge()
+		require.Greater(t, told.Load(), before, "the connection is off")
 	})
 }

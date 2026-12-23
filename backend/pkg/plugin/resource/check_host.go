@@ -46,6 +46,8 @@ type CheckHost struct {
 	log         logging.Logger
 	clock       checks.Clock
 	wake        func(pluginID, connection string)
+	// covered is told that what some connection covers changed. It may be nil.
+	covered func()
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -80,6 +82,9 @@ type CheckHostOptions struct {
 	Log         logging.Logger
 	// Wake is told that the findings of a connection changed. It may be nil.
 	Wake func(pluginID, connection string)
+	// Covered is told that what some connection covers changed: a type's reason, or what of it is unread. It may be
+	// nil, and does not block.
+	Covered func()
 	// Sinks hear every transition of a finding, after the host has. A finding that is withdrawn is told with the sentence
 	// it had, also when what its type may keep changed: a sink drops that text and stores none of it.
 	Sinks []checks.FindingSink
@@ -103,7 +108,7 @@ func NewCheckHost(ctrl Controller, options CheckHostOptions) (*CheckHost, error)
 func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h := new(CheckHost)
 	h.ctrl, h.store, h.background, h.development = ctrl, options.Settings, options.Background, options.Development
-	h.log, h.clock, h.wake = options.Log, options.Clock, options.Wake
+	h.log, h.clock, h.wake, h.covered = options.Log, options.Clock, options.Wake, options.Covered
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.shut = make(chan struct{})
 	h.connections = make(map[ingestConnectionKey]*checkConnection)

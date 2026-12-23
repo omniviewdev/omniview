@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -28,7 +30,7 @@ type Engine interface {
 type Host interface {
 	Watched() []resource.CheckWatched
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
-	CheckSettings(pluginID, connection string, info checks.CheckInfo) checks.CheckSettings
+	CheckSettings(pluginID, connection string, infos []checks.CheckInfo) []checks.CheckSettings
 }
 
 // Config is what the service stands on. Every member is required.
@@ -64,9 +66,13 @@ func (s *Service) List(ctx context.Context, request string) (*ListAnswer, error)
 		return nil, err
 	}
 	watched := s.config.Host.Watched()
-	query, limit, err := in.query(watched)
-	if err != nil {
-		return nil, err
+	query, limit := in.query(watched)
+	if in.Cursor != "" {
+		after, err := s.positionOf(in.Cursor, watched)
+		if err != nil {
+			return nil, err
+		}
+		query.After = after
 	}
 	answer := &ListAnswer{Findings: make([]Finding, 0), Next: ""}
 	served := make(map[string]resource.CheckWatched, len(watched))
@@ -79,12 +85,14 @@ func (s *Service) List(ctx context.Context, request string) (*ListAnswer, error)
 		return answer, nil
 	}
 	var last *checks.Finding
+	size := 0
 	for f := range s.config.Engine.Findings(query).All() {
 		one, ok := served[f.Connection]
-		if !ok {
+		if !ok || in.Address != nil && !in.Address.names(&f.Reference) {
 			continue
 		}
-		if len(answer.Findings) == limit {
+		size += len(f.Message) + len(f.Key) + len(f.Check) + len(f.Type)
+		if len(answer.Findings) == limit || size > maxPageBytes && last != nil {
 			from := served[last.Connection]
 			answer.Next = cursorOf(from.PluginID, from.Connection, last)
 			break
@@ -101,7 +109,7 @@ func (s *Service) Get(ctx context.Context, request string) (*Detail, error) {
 	if err := s.admit(ctx, request, &in); err != nil {
 		return nil, err
 	}
-	detail, _, err := s.detail(in)
+	detail, _, _, err := s.detail(in)
 	return detail, err
 }
 
@@ -111,15 +119,14 @@ func (s *Service) Explain(ctx context.Context, request string) (*Explanation, er
 	if err := s.admit(ctx, request, &in); err != nil {
 		return nil, err
 	}
-	detail, finding, err := s.detail(in)
+	detail, finding, of, err := s.detail(in)
 	if err != nil {
 		return nil, err
 	}
 	explanation := &Explanation{Detail: *detail, Check: nil}
 	for _, loaded := range s.config.Engine.Checks() {
 		if loaded.Owner == finding.Plugin && loaded.Data.ID == finding.Check {
-			check := s.check(in.Plugin, in.Connection, loaded)
-			explanation.Check = &check
+			explanation.Check = &s.checksOf(in.Plugin, in.Connection, of.Provider, []checks.LoadedCheck{loaded})[0]
 			break
 		}
 	}
@@ -132,7 +139,20 @@ func (s *Service) Coverage(ctx context.Context, request string) (*CoverageAnswer
 	if err := s.admit(ctx, request, &in); err != nil {
 		return nil, err
 	}
-	return coverageAnswer(s.config.Host.Coverage(in.Plugin, in.Connection)), nil
+	answer := coverageAnswer(s.config.Host.Coverage(in.Plugin, in.Connection))
+	if browserPage(ctx) {
+		for i := range answer.Rows {
+			answer.Rows[i].Evaluated, answer.Rows[i].Fired = 0, 0
+		}
+	}
+	return answer, nil
+}
+
+// browserPage says the caller is the page of a browser, which the audit gateway serves: it is told no value a person set
+// and no count of what was found.
+func browserPage(ctx context.Context) bool {
+	window, _ := ctx.Value(application.WindowKey).(application.Window)
+	return invocation.IsBrowserPage(window)
 }
 
 // ListChecks answers the loaded checks of a connection's plugin, as the connection runs them.
@@ -141,17 +161,29 @@ func (s *Service) ListChecks(ctx context.Context, request string) (*ChecksAnswer
 	if err := s.admit(ctx, request, &in); err != nil {
 		return nil, err
 	}
-	answer := &ChecksAnswer{Checks: make([]Check, 0)}
-	for _, loaded := range s.config.Engine.Checks() {
-		if loaded.Owner == in.Plugin {
-			answer.Checks = append(answer.Checks, s.check(in.Plugin, in.Connection, loaded))
+	var loaded []checks.LoadedCheck
+	for _, one := range s.config.Engine.Checks() {
+		if one.Owner == in.Plugin {
+			loaded = append(loaded, one)
+		}
+	}
+	provider := ""
+	for _, one := range s.config.Host.Watched() {
+		if one.PluginID == in.Plugin && one.Connection == in.Connection {
+			provider = one.Provider
+		}
+	}
+	answer := &ChecksAnswer{Checks: s.checksOf(in.Plugin, in.Connection, provider, loaded)}
+	if browserPage(ctx) {
+		for i := range answer.Checks {
+			answer.Checks[i].Params = nil
 		}
 	}
 	return answer, nil
 }
 
 // detail finds a finding of a connection that is served, live or resolved.
-func (s *Service) detail(in findingRequest) (*Detail, *checks.Finding, error) {
+func (s *Service) detail(in findingRequest) (*Detail, *checks.Finding, resource.CheckWatched, error) {
 	for _, one := range s.config.Host.Watched() {
 		if one.PluginID != in.Plugin || one.Connection != in.Connection {
 			continue
@@ -161,16 +193,38 @@ func (s *Service) detail(in findingRequest) (*Detail, *checks.Finding, error) {
 		for _, state := range []checks.State{"", checks.StateResolved} {
 			query.State = state
 			if found := s.config.Engine.Findings(query); found.Len() != 0 {
-				return detailAnswer(one, found.At(0)), found.At(0), nil
+				return detailAnswer(one, found.At(0)), found.At(0), one, nil
 			}
 		}
 	}
-	return nil, nil, errNotFound()
+	var none resource.CheckWatched
+	return nil, nil, none, errNotFound()
 }
 
-func (s *Service) check(pluginID, connection string, loaded checks.LoadedCheck) Check {
+// checksOf says what each of the checks is on a connection, reading the settings once. An empty provider is one that is
+// not known.
+func (s *Service) checksOf(pluginID, connection, provider string, loaded []checks.LoadedCheck) []Check {
+	infos := make([]checks.CheckInfo, len(loaded))
+	for i := range loaded {
+		infos[i] = checks.CheckInfo{ID: loaded[i].Data.ID, Maturity: loaded[i].Data.Maturity}
+	}
+	chosen := s.config.Host.CheckSettings(pluginID, connection, infos)
+	answers := make([]Check, len(loaded))
+	for i := range loaded {
+		answers[i] = checkAnswer(loaded[i], chosen[i], provider)
+	}
+	return answers
+}
+
+func checkAnswer(loaded checks.LoadedCheck, chosen checks.CheckSettings, provider string) Check {
 	data := loaded.Data
-	chosen := s.config.Host.CheckSettings(pluginID, connection, checks.CheckInfo{ID: data.ID, Maturity: data.Maturity})
+	var refusals []string
+	if provider != "" && data.Target.Provider != provider {
+		refusals = append(refusals, "provider")
+	}
+	if !loaded.Accepts(chosen.Params) {
+		refusals = append(refusals, "params")
+	}
 	params := make(map[string]json.RawMessage, len(data.Params))
 	for name, param := range data.Params {
 		if len(param.Default) != 0 {
@@ -185,7 +239,7 @@ func (s *Service) check(pluginID, connection string, loaded checks.LoadedCheck) 
 	return Check{
 		ID: data.ID, Version: data.Version, Title: data.Title, Description: data.Description, Category: string(data.Category),
 		Class: data.Class, Maturity: string(data.Maturity), Enabled: chosen.Enabled, Severity: string(effective),
-		DeclaredSeverity: string(data.Severity), Params: params,
+		DeclaredSeverity: string(data.Severity), Params: params, Refusals: refusals,
 	}
 }
 

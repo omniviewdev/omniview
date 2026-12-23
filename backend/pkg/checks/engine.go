@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"runtime"
@@ -355,6 +356,14 @@ type LoadedCheck struct {
 	Owner string
 	Major int
 	Data  check.Check
+
+	compiled *eval.Check
+}
+
+// Accepts says the check runs with what a person set for its parameters.
+func (c LoadedCheck) Accepts(params map[string]json.RawMessage) bool {
+	_, err := c.compiled.BindParams(params)
+	return err == nil
 }
 
 // Checks lists every loaded check, ordered by id.
@@ -362,7 +371,7 @@ func (e *Engine) Checks() []LoadedCheck {
 	compiled := e.lib.checks()
 	loaded := make([]LoadedCheck, len(compiled))
 	for i, one := range compiled {
-		loaded[i] = LoadedCheck{Owner: one.Owner(), Major: one.Major(), Data: one.Data()}
+		loaded[i] = LoadedCheck{Owner: one.Owner(), Major: one.Major(), Data: one.Data(), compiled: one}
 	}
 	return loaded
 }

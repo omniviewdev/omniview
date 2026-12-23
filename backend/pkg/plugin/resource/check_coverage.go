@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -65,7 +67,7 @@ type CheckConnectionCoverage struct {
 }
 
 // CheckWatched is a connection whose findings are served, and the id the engine knows it by.
-type CheckWatched struct{ PluginID, Connection, ID string }
+type CheckWatched struct{ PluginID, Connection, Provider, ID string }
 
 // CheckConnectionID is the id the engine knows a connection by. With no provider it sorts just before every id of the
 // connection, and between the same ids of other connections.
@@ -81,7 +83,7 @@ func (h *CheckHost) Watched() []CheckWatched {
 	watched := make([]CheckWatched, 0, len(h.connections))
 	for key := range h.connections {
 		if c := h.liveLocked(key); c != nil && c.observed != nil {
-			watched = append(watched, CheckWatched{PluginID: key.pluginID, Connection: key.connection, ID: c.observed.ID})
+			watched = append(watched, CheckWatched{PluginID: key.pluginID, Connection: key.connection, Provider: c.observed.Provider, ID: c.observed.ID})
 		}
 	}
 	h.mu.Unlock()
@@ -90,13 +92,67 @@ func (h *CheckHost) Watched() []CheckWatched {
 	})
 }
 
-// CheckSettings is what holds of a check on a connection.
-func (h *CheckHost) CheckSettings(pluginID, connection string, info checks.CheckInfo) checks.CheckSettings {
-	if !h.enabled(ingestConnectionKey{pluginID: pluginID, connection: connection}) {
-		var off checks.CheckSettings
-		return off
+// CheckSettings is what holds of each of the checks on a connection. While checks do not read the connection none is
+// enabled, and each keeps the severity and the parameters a person set.
+func (h *CheckHost) CheckSettings(pluginID, connection string, infos []checks.CheckInfo) []checks.CheckSettings {
+	enabled := h.enabled(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	document := h.store.For(pluginID, connection)
+	chosen := make([]checks.CheckSettings, len(infos))
+	for i, info := range infos {
+		chosen[i] = document.Check(info, h.development)
+		chosen[i].Enabled = chosen[i].Enabled && enabled
 	}
-	return h.store.For(pluginID, connection).Check(info, h.development)
+	return chosen
+}
+
+// said is what a follower says of the coverage of its type. f.mu is held.
+func (f *checkFollower) saidLocked() CheckCoverageReason {
+	reason := f.reason
+	if reason == "" {
+		reason = f.bodyReason
+	}
+	// A type of which every body that was asked for failed admission has none.
+	if reason == "" && f.admissions != nil && f.admissions.read.Load() == 0 && f.admissions.refused.Load() != 0 {
+		reason = CheckCoverageNoBody
+	}
+	return reason
+}
+
+// say changes what a follower holds, and announces it when what it says of its type is another.
+func (f *checkFollower) say(change func()) {
+	f.mu.Lock()
+	before := f.saidLocked()
+	change()
+	after := f.saidLocked()
+	f.mu.Unlock()
+	if before != after {
+		f.conn.host.announceCoverage()
+	}
+}
+
+func (h *CheckHost) announceCoverage() {
+	if h.covered != nil {
+		h.covered()
+	}
+}
+
+// announce tells that the coverage of the connection changed, if it did since it was last told: what is unread, which
+// types are followed and why the others are not. A follower tells of its own type. Only the connection's goroutine
+// calls it.
+func (c *checkConnection) announce() {
+	h := c.host
+	enabled := h.enabled(c.key)
+	h.mu.Lock()
+	table := []string{strconv.FormatBool(enabled), string(c.state.unread)}
+	for typ, entry := range c.table {
+		table = append(table, fmt.Sprintf("%q %s %p", typ, entry.reason, entry.follower))
+	}
+	h.mu.Unlock()
+	slices.Sort(table[2:])
+	if told := strings.Join(table, "\n"); told != c.told {
+		c.told = told
+		h.announceCoverage()
+	}
 }
 
 // Coverage says what the checks of a connection read, computed from its table when asked.
@@ -198,14 +254,7 @@ func (h *CheckHost) tableOf(key ingestConnectionKey) heldTable {
 func (h *CheckHost) followed(types map[string]CheckCoverageReason, followers map[string]*checkFollower) {
 	for typ, f := range followers {
 		f.mu.Lock()
-		reason := f.reason
-		if reason == "" {
-			reason = f.bodyReason
-		}
-		// A type of which every body that was asked for failed admission has none.
-		if reason == "" && f.admissions != nil && f.admissions.read.Load() == 0 && f.admissions.refused.Load() != 0 {
-			reason = CheckCoverageNoBody
-		}
+		reason := f.saidLocked()
 		f.mu.Unlock()
 		types[typ] = reason
 	}

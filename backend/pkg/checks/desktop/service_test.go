@@ -44,6 +44,9 @@ type host struct {
 	mu       sync.Mutex
 	watched  []resource.CheckWatched
 	coverage resource.CheckConnectionCoverage
+	// params are what a person set for every check, and reads counts the reads of the settings.
+	params map[string]json.RawMessage
+	reads  int
 }
 
 func (h *host) Watched() []resource.CheckWatched {
@@ -54,8 +57,13 @@ func (h *host) Watched() []resource.CheckWatched {
 
 func (h *host) Coverage(string, string) resource.CheckConnectionCoverage { return h.coverage }
 
-func (h *host) CheckSettings(_, _ string, info checks.CheckInfo) checks.CheckSettings {
-	return checks.CheckSettings{Enabled: info.ID == plugin+"/widget.failed", Params: nil, Severity: severity.Error}
+func (h *host) CheckSettings(_, _ string, infos []checks.CheckInfo) []checks.CheckSettings {
+	h.reads++
+	chosen := make([]checks.CheckSettings, len(infos))
+	for i, info := range infos {
+		chosen[i] = checks.CheckSettings{Enabled: info.ID == plugin+"/widget.failed", Params: h.params, Severity: severity.Error}
+	}
+	return chosen
 }
 
 func connectionID(connection string) string {
@@ -124,7 +132,7 @@ func (r *rig) connect(t *testing.T, connection string, n int) {
 	observed := checks.Connection{ID: connectionID(connection), Provider: plugin}
 	require.NoError(t, r.engine.Observe(observed))
 	r.host.mu.Lock()
-	r.host.watched = append(r.host.watched, resource.CheckWatched{PluginID: plugin, Connection: connection, ID: observed.ID})
+	r.host.watched = append(r.host.watched, resource.CheckWatched{PluginID: plugin, Connection: connection, Provider: plugin, ID: observed.ID})
 	r.host.mu.Unlock()
 	objects := make([]memports.Object, n)
 	for i := range objects {

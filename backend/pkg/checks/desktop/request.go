@@ -1,28 +1,38 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 const (
 	// maxRequestBytes bounds the JSON text of a request, and with it every text in it, before any of it is decoded.
-	maxRequestBytes = 64 << 10
+	maxRequestBytes = 128 << 10
 
 	maxNameBytes    = 512
 	maxIDBytes      = 128
-	maxSubjectBytes = 4 << 10
-	maxCursorBytes  = 16 << 10
+	maxSubjectBytes = 64 << 10
+	maxCursorBytes  = 64 << 10
+	// maxCursorKeyBytes is the longest subject key a cursor holds whole: a longer one is held by its hash and its start.
+	maxCursorKeyBytes = 1 << 10
+
+	// maxPageBytes ends a page before its limit, once the texts of its findings take this many bytes.
+	maxPageBytes = 1 << 20
 
 	defaultLimit = 50
 	maxLimit     = 500
@@ -81,7 +91,7 @@ type connectionRequest struct {
 }
 
 func (r *connectionRequest) check() error {
-	if len(r.Plugin) > maxNameBytes || len(r.Connection) > maxNameBytes {
+	if len(r.Plugin) > maxNameBytes || len(r.Connection) > ident.MaxConnectionIDBytes {
 		return errTooLarge()
 	}
 	if r.Plugin == "" || r.Connection == "" {
@@ -97,7 +107,7 @@ type findingRequest struct {
 }
 
 func (r *findingRequest) check() error {
-	if len(r.Plugin) > maxNameBytes || len(r.Connection) > maxNameBytes || len(r.ID) > maxIDBytes {
+	if len(r.Plugin) > maxNameBytes || len(r.Connection) > ident.MaxConnectionIDBytes || len(r.ID) > maxIDBytes {
 		return errTooLarge()
 	}
 	if r.Plugin == "" || r.Connection == "" || r.ID == "" {
@@ -116,10 +126,33 @@ type listRequest struct {
 	MinSeverity severity.Severity `json:"minSeverity"`
 	Limit       int               `json:"limit"`
 	Cursor      string            `json:"cursor"`
+	// Address is the subject as a window knows it, on one connection.
+	Address *addressRequest `json:"address"`
+}
+
+// addressRequest is what of an address names a resource on one connection.
+type addressRequest struct {
+	Type  string                  `json:"type"`
+	ID    string                  `json:"id"`
+	Scope []resourcev2.ScopeEntry `json:"scope"`
+}
+
+// names says the address is the one of the reference, whatever the order of its scope.
+func (a *addressRequest) names(reference *resourcev2.ResourceReference) bool {
+	of := &reference.Address
+	if a.ID != of.ID || a.Type != of.Type || len(a.Scope) != len(of.Scope) {
+		return false
+	}
+	for _, entry := range a.Scope {
+		if !slices.Contains(of.Scope, entry) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *listRequest) check() error {
-	if len(r.Plugin) > maxNameBytes || len(r.Connection) > maxNameBytes || len(r.Check) > maxNameBytes ||
+	if len(r.Plugin) > maxNameBytes || len(r.Connection) > ident.MaxConnectionIDBytes || len(r.Check) > maxNameBytes ||
 		len(r.SubjectKey) > maxSubjectBytes || len(r.Cursor) > maxCursorBytes {
 		return errTooLarge()
 	}
@@ -129,14 +162,14 @@ func (r *listRequest) check() error {
 		return errInvalid()
 	}
 	if r.MinSeverity != "" && !r.MinSeverity.Valid() || r.Limit < 0 || r.Limit > maxLimit ||
-		r.Connection != "" && r.Plugin == "" {
+		r.Connection != "" && r.Plugin == "" || r.Address != nil && (r.Connection == "" || r.Address.ID == "" || r.Address.Type == "") {
 		return errInvalid()
 	}
 	return nil
 }
 
-// query is what the engine is asked, and the length of the page.
-func (r *listRequest) query(watched []resource.CheckWatched) (checks.Query, int, error) {
+// query is what the engine is asked, without the position of the cursor, and the length of the page.
+func (r *listRequest) query(watched []resource.CheckWatched) (checks.Query, int) {
 	var query checks.Query
 	query.Check, query.Subject, query.State, query.MinSeverity = r.Check, r.SubjectKey, r.State, r.MinSeverity
 	if r.Connection != "" {
@@ -146,39 +179,55 @@ func (r *listRequest) query(watched []resource.CheckWatched) (checks.Query, int,
 			}
 		}
 	}
-	if r.Cursor != "" {
-		after, err := positionOf(r.Cursor, watched)
-		if err != nil {
-			return query, 0, err
-		}
-		query.After = after
-	}
 	limit := r.Limit
 	if limit == 0 {
 		limit = defaultLimit
 	}
-	return query, limit, nil
+	return query, limit
 }
 
 // cursor is a position in the order of the findings, with the connection named as a window names it.
 type cursor struct {
-	Severity   severity.Severity `json:"s"`
-	Check      string            `json:"c"`
-	Subject    string            `json:"k"`
-	Part       *resourcev2.Part  `json:"p,omitempty"`
+	Severity severity.Severity `json:"s"`
+	Check    string            `json:"c"`
+	// Subject is the subject key, or the start of one that Hash names.
+	Subject    string           `json:"k"`
+	Hash       []byte           `json:"h,omitempty"`
+	Part       *resourcev2.Part `json:"p,omitempty"`
 	Plugin     string            `json:"o"`
 	Connection string            `json:"n"`
 }
 
 func cursorOf(pluginID, connection string, f *checks.Finding) string {
-	//nolint:errchkjson // Texts alone, which always encode.
-	encoded, _ := json.Marshal(cursor{
-		Severity: f.Severity, Check: f.Check, Subject: f.Key, Part: f.Part, Plugin: pluginID, Connection: connection,
-	})
+	at := cursor{
+		Severity: f.Severity, Check: f.Check, Subject: f.Key, Hash: nil, Part: f.Part, Plugin: pluginID, Connection: connection,
+	}
+	if len(f.Key) > maxCursorKeyBytes {
+		sum := sha256.Sum256([]byte(f.Key))
+		at.Subject, at.Hash = strings.ToValidUTF8(f.Key[:maxCursorKeyBytes], ""), sum[:]
+	}
+	//nolint:errchkjson // Texts and bytes alone, which always encode.
+	encoded, _ := json.Marshal(at)
 	return base64.RawURLEncoding.EncodeToString(encoded)
 }
 
-func positionOf(encoded string, watched []resource.CheckWatched) (*checks.Position, error) {
+// keyOf is the key that a cursor holds by its hash. A finding that resolved is still held, so the one the cursor was
+// made of is found unless it is forgotten, and then the page goes on from the start of its key.
+func (s *Service) keyOf(at *cursor) string {
+	var query checks.Query
+	query.Check = at.Check
+	for _, state := range []checks.State{"", checks.StateResolved} {
+		query.State = state
+		for f := range s.config.Engine.Findings(query).All() {
+			if sum := sha256.Sum256([]byte(f.Key)); bytes.Equal(sum[:], at.Hash) {
+				return f.Key
+			}
+		}
+	}
+	return at.Subject
+}
+
+func (s *Service) positionOf(encoded string, watched []resource.CheckWatched) (*checks.Position, error) {
 	text, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		return nil, errInvalid()
@@ -194,6 +243,9 @@ func positionOf(encoded string, watched []resource.CheckWatched) (*checks.Positi
 		if one.PluginID == at.Plugin && one.Connection == at.Connection {
 			id = one.ID
 		}
+	}
+	if at.Hash != nil {
+		at.Subject = s.keyOf(&at)
 	}
 	return &checks.Position{Severity: at.Severity, Check: at.Check, Subject: at.Subject, Part: at.Part, Connection: id}, nil
 }
