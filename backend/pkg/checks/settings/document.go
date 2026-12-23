@@ -29,10 +29,12 @@ const (
 
 // The bounds of the names in a document.
 const (
-	maxNameBytes    = 128
-	maxAuthorBytes  = 256
-	maxValueBytes   = 256
-	maxSubjectBytes = 1 << 10
+	maxNameBytes   = 128
+	maxAuthorBytes = 256
+	maxValueBytes  = 256
+	// The key of a subject holds the fingerprints of its environment and its address, each as long as their source makes
+	// them: far past this, and the document's own bound is near.
+	maxSubjectBytes = 64 << 10
 )
 
 const documentVersion = 1
@@ -146,6 +148,13 @@ type storedSuppression struct {
 	Created   time.Time                `json:"created,omitzero"`
 }
 
+func stored(s Suppression) storedSuppression {
+	return storedSuppression{
+		ID: s.ID, Scope: s.Scope, Finding: s.Finding, Subject: s.Subject, Check: s.Check, Dimension: s.Dimension,
+		Value: s.Value, Reason: s.Reason, Expires: s.Expires, Author: s.Author, Note: s.Note, Created: s.Created,
+	}
+}
+
 // encode writes a document that is within its bounds.
 func (d Document) encode() (string, error) {
 	out := storedDocument{Version: documentVersion, Off: d.Off, Checks: map[string]storedCheck{}, Suppressions: nil}
@@ -153,14 +162,11 @@ func (d Document) encode() (string, error) {
 		out.Checks[id] = storedCheck(chosen)
 	}
 	for _, s := range d.Suppressions {
-		out.Suppressions = append(out.Suppressions, storedSuppression{
-			ID: s.ID, Scope: s.Scope, Finding: s.Finding, Subject: s.Subject, Check: s.Check, Dimension: s.Dimension,
-			Value: s.Value, Reason: s.Reason, Expires: s.Expires, Author: s.Author, Note: s.Note, Created: s.Created,
-		})
+		out.Suppressions = append(out.Suppressions, stored(s))
 	}
 	var text bytes.Buffer
 	encoder := json.NewEncoder(&text)
-	// A parameter is kept as it was given, and takes the room it was given.
+	// What is not escaped takes no more room than it was given.
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(out); err != nil || text.Len() > MaxDocumentBytes {
 		return "", ErrInvalid
@@ -174,6 +180,9 @@ func decode(stored any) (Document, error) {
 	if !ok || len(text) > MaxDocumentBytes {
 		return Document{}, ErrDamaged
 	}
+	if !saysOneThing(text) {
+		return Document{}, ErrDamaged
+	}
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
 	var in storedDocument
@@ -181,6 +190,10 @@ func decode(stored any) (Document, error) {
 		return Document{}, ErrDamaged
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return Document{}, ErrDamaged
+	}
+	// Before anything is copied or sorted.
+	if len(in.Checks) > MaxChecks || len(in.Suppressions) > MaxSuppressions {
 		return Document{}, ErrDamaged
 	}
 	out := Document{Off: in.Off, Checks: make(map[string]Check, len(in.Checks)), Suppressions: nil}
@@ -202,6 +215,96 @@ func decode(stored any) (Document, error) {
 		return Document{}, ErrDamaged
 	}
 	return out, nil
+}
+
+// saysOneThing says that a document is an object that names each of its members once, as this version spells it, and
+// says whether it is off. The decoder takes the last of two, in any case of letters: a second "off" must not turn a
+// connection on.
+func saysOneThing(text string) bool {
+	decoder := json.NewDecoder(strings.NewReader(text))
+	if open, err := decoder.Token(); err != nil || open != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		name, _ := token.(string)
+		switch name {
+		case "version", "off", "checks", "suppressions":
+		default:
+			return false
+		}
+		var value json.RawMessage
+		if err != nil || seen[name] || decoder.Decode(&value) != nil {
+			return false
+		}
+		if name == "off" && string(value) != "true" && string(value) != "false" {
+			return false
+		}
+		seen[name] = true
+	}
+	return seen["off"]
+}
+
+// addition is what a change can add to a document: a check or a suppression, and the room it takes.
+type addition struct {
+	check, suppression string
+	bytes              int
+}
+
+func (a addition) empty() bool { return a.check == "" && a.suppression == "" }
+
+func addedCheck(id string, chosen Check) addition {
+	// The escaped form is no shorter than the written one.
+	text, err := json.Marshal(map[string]storedCheck{id: storedCheck(chosen)})
+	if err != nil {
+		return addition{check: id, suppression: "", bytes: MaxDocumentBytes}
+	}
+	return addition{check: id, suppression: "", bytes: len(text)}
+}
+
+func addedSuppression(s Suppression) addition {
+	text, err := json.Marshal(stored(s))
+	if err != nil {
+		return addition{check: "", suppression: s.ID, bytes: MaxDocumentBytes}
+	}
+	return addition{check: "", suppression: s.ID, bytes: len(text) + 1}
+}
+
+// documentOverhead is room for what a document holds beside its entries.
+const documentOverhead = 128
+
+// sizes are the entries a document can come to hold, each with the most room it takes.
+type sizes struct{ checks, suppressions map[string]int }
+
+func newSizes() sizes { return sizes{checks: map[string]int{}, suppressions: map[string]int{}} }
+
+func (s sizes) add(a addition) {
+	switch {
+	case a.check != "":
+		s.checks[a.check] = max(s.checks[a.check], a.bytes)
+	case a.suppression != "":
+		s.suppressions[a.suppression] = max(s.suppressions[a.suppression], a.bytes)
+	}
+}
+
+func (s sizes) document(d Document) {
+	for id, chosen := range d.Checks {
+		s.add(addedCheck(id, chosen))
+	}
+	for _, suppression := range d.Suppressions {
+		s.add(addedSuppression(suppression))
+	}
+}
+
+func (s sizes) within() bool {
+	total := documentOverhead
+	for _, entries := range []map[string]int{s.checks, s.suppressions} {
+		for _, n := range entries {
+			total += n
+		}
+	}
+	return len(s.checks) <= MaxChecks && len(s.suppressions) <= MaxSuppressions && total <= MaxDocumentBytes
 }
 
 // validate checks every bound of the document but that of its size, which encode checks.
@@ -228,7 +331,7 @@ func validateCheck(id string, chosen Check) error {
 		return ErrInvalid
 	}
 	for name, value := range chosen.Params {
-		if !isText(name, 1, maxNameBytes) || len(value) > MaxParamBytes || !json.Valid(value) {
+		if !isText(name, 1, maxNameBytes) || len(value) > MaxParamBytes || !json.Valid(value) || !utf8.Valid(value) {
 			return ErrInvalid
 		}
 	}
@@ -248,13 +351,16 @@ func validateSuppression(s Suppression) error {
 	default:
 		return ErrInvalid
 	}
-	if !isText(s.ID, 1, maxNameBytes) || !isText(s.Finding, 0, maxSubjectBytes) || !isText(s.Subject, 0, maxSubjectBytes) ||
+	// The finding and the subject are keys, which nobody reads: they are what the engine made them.
+	if !isText(s.ID, 1, maxNameBytes) || !isKey(s.Finding) || !isKey(s.Subject) ||
 		!isText(s.Check, 0, maxNameBytes) || !isText(s.Dimension, 0, maxValueBytes) || !isText(s.Value, 0, maxValueBytes) ||
 		!isText(s.Author, 0, maxAuthorBytes) || !isText(s.Note, 0, MaxNoteBytes) {
 		return ErrInvalid
 	}
 	return nil
 }
+
+func isKey(s string) bool { return len(s) <= maxSubjectBytes && utf8.ValidString(s) }
 
 // isText says whether s is within its bounds and holds no control, format or line separating character.
 func isText(s string, least, most int) bool {

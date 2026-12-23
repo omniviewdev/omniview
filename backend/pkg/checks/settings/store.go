@@ -1,17 +1,22 @@
 // Package settings keeps what a person set for the checks of each connection, in the settings database.
 //
-// A change that narrows what checks do (off, a check disabled, a suppression added) holds in memory at once, is told, and
-// is then written: when the write fails it still holds. Every other change widens, and holds only once it is written.
+// One rule. Every change asked for has its place in one order, taken when it is asked, and one writer at a time takes
+// them in that order. A change that narrows what checks do (off, a check disabled, a suppression added) is in force from
+// that moment, whether or not its write lands. Every other change (which widens, or erases) is in force once written.
+// What is in force is always the written document with every narrowing not yet written replayed over it, in order. A
+// call returns nil only once a document that holds its change is written: the last one asked wins.
 package settings
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // Category is where the documents are kept in the settings database.
@@ -23,61 +28,90 @@ type Database interface {
 	SaveCategory(categoryID string, values map[string]any) error
 }
 
+// WriteError is a write the database refused. Its text is fixed, because the cause names files of the person's machine;
+// trusted callers may unwrap the cause.
+type WriteError struct{ cause error }
+
+func (e *WriteError) Error() string { return "the check settings could not be saved" }
+
+// Unwrap returns what the database answered.
+func (e *WriteError) Unwrap() error { return e.cause }
+
 // noDocument is what a connection that nothing was set for has.
-func noDocument() Document { return Document{Off: false, Checks: nil, Suppressions: nil} }
-
-// change is one edit of a document.
-type change func(*Document)
-
-// narrowing is a change that no write has taken yet, and its place among all the changes asked for.
-type narrowing struct {
-	asked uint64
-	apply change
+func noDocument() Document {
+	return Document{Off: false, Checks: map[string]Check{}, Suppressions: nil}
 }
+
+// offDocument is what a connection whose settings cannot be known has.
+func offDocument() Document { return Document{Off: true, Checks: nil, Suppressions: nil} }
 
 type key struct{ plugin, connection string }
 
 // String is the key of the document in the category. The length keeps two pairs from spelling one key.
 func (k key) String() string { return fmt.Sprintf("%d:%s%s", len(k.plugin), k.plugin, k.connection) }
 
+// parseKey reads the one spelling of a key that String writes.
 func parseKey(s string) (key, bool) {
+	none := key{plugin: "", connection: ""}
 	length, rest, ok := strings.Cut(s, ":")
 	n, err := strconv.Atoi(length)
 	if !ok || err != nil || n < 1 || n >= len(rest) {
-		return key{plugin: "", connection: ""}, false
+		return none, false
 	}
-	return key{plugin: rest[:n], connection: rest[n:]}, true
+	k := key{plugin: rest[:n], connection: rest[n:]}
+	if !k.valid() || k.String() != s {
+		return none, false
+	}
+	return k, true
 }
 
+// valid says that the store can hold the settings of the pair: whatever names a host gives its connections.
 func (k key) valid() bool {
-	return isText(k.plugin, 1, maxAuthorBytes) && isText(k.connection, 1, maxSubjectBytes)
+	return k.plugin != "" && len(k.plugin) <= ident.MaxPluginIDBytes && utf8.ValidString(k.plugin) &&
+		k.connection != "" && len(k.connection) <= ident.MaxConnectionIDBytes && utf8.ValidString(k.connection)
 }
 
 type entry struct {
 	// written is what the database holds.
 	written Document
-	// pending are the narrowings that no write has taken yet, in the order they were asked for.
-	pending []narrowing
-	// current is written with pending applied. It is replaced and never changed.
-	current Document
-	damaged bool
+	// unwritten are the narrowings whose write failed, in the order they were asked for. The next write takes them.
+	unwritten []*request
+	damaged   bool
+}
+
+// request is a change that was asked for.
+type request struct {
+	// key is the document of an edit.
+	key key
+	// erases, when set, says which documents an erasure forgets. An edit has apply instead.
+	erases func(key) bool
+	apply  func(*Document)
+	// added is what the edit can add to a document, for the bounds.
+	added   addition
+	narrows bool
+
+	// done, failed and erased are the outcome, under the writing token.
+	done   bool
+	failed error
+	erased []key
 }
 
 // Store holds the documents in memory and writes them through.
 type Store struct {
 	db Database
 
-	// writing holds one token and is held across a write, so that writes land in the order they read the documents. mu is
-	// never held across one: a narrowing does not wait for the disk to hold. A channel, so that a test's bubble sees a
-	// writer that waits.
+	// writing holds one token and is held by the one writer. mu is never held across a write: nothing asked of the store
+	// waits for the disk to be in force. A channel, so that a test's bubble sees a writer that waits.
 	writing chan struct{}
 	// stored is the category as the database holds it, under writing. What this version cannot read stays in it.
 	stored map[string]any
 
-	mu       sync.Mutex
-	asked    uint64
-	down     bool
-	entries  map[key]*entry
+	mu      sync.Mutex
+	down    bool
+	entries map[key]*entry
+	// queue holds the requests not yet written, in the order they were asked. The one at the head is the one the writer
+	// has; it leaves the queue in the same hold of mu that takes its outcome into entries.
+	queue    []*request
 	watchers map[int]func(plugin, connection string)
 	next     int
 }
@@ -106,34 +140,68 @@ func Open(db Database) *Store {
 			continue
 		}
 		document, decodeErr := decode(value)
-		e := new(entry)
-		e.written, e.current, e.damaged = document, document, decodeErr != nil
-		s.entries[k] = e
+		if decodeErr != nil {
+			document = noDocument()
+		}
+		s.entries[k] = &entry{written: document, unwritten: nil, damaged: decodeErr != nil}
 	}
 	return s
 }
 
-// For returns the document of a connection.
+// For returns the document of a connection. It is off for one whose settings cannot be known: the database or the
+// document cannot be read, or the store cannot hold the pair.
 func (s *Store) For(plugin, connection string) Document {
+	k := key{plugin, connection}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e := s.entries[key{plugin, connection}]
-	switch {
-	case s.down || (e != nil && e.damaged):
-		return Document{Off: true, Checks: nil, Suppressions: nil}
-	case e == nil:
-		return noDocument()
+	if e := s.entries[k]; s.down || !k.valid() || (e != nil && e.damaged) {
+		return offDocument()
 	}
-	return e.current.clone()
+	return s.inForce(k)
 }
 
-// SetOff turns every check of a connection off, or back on.
-func (s *Store) SetOff(plugin, connection string, off bool) error {
-	apply := func(d *Document) { d.Off = off }
-	if off {
-		return s.narrow(key{plugin, connection}, apply)
+// inForce is the written document with every narrowing not yet written replayed over it. mu is held.
+func (s *Store) inForce(k key) Document {
+	d := noDocument()
+	if e := s.entries[k]; e != nil {
+		d = e.written.clone()
+		for _, r := range e.unwritten {
+			r.apply(&d)
+		}
 	}
-	return s.widen(key{plugin, connection}, apply)
+	for _, r := range s.queue {
+		if r.erases == nil && r.narrows && r.key == k {
+			r.apply(&d)
+		}
+	}
+	return d
+}
+
+// asked is the document as it would be if every request so far were written. mu is held.
+func (s *Store) asked(k key) Document {
+	d := noDocument()
+	if e := s.entries[k]; e != nil {
+		d = e.written.clone()
+		for _, r := range e.unwritten {
+			r.apply(&d)
+		}
+	}
+	for _, r := range s.queue {
+		switch {
+		case r.erases != nil && r.erases(k):
+			d = noDocument()
+		case r.erases == nil && r.key == k:
+			r.apply(&d)
+		}
+	}
+	return d
+}
+
+// SetOff turns every check of a connection off, or back on. Off is taken whatever the document holds.
+func (s *Store) SetOff(plugin, connection string, off bool) error {
+	r := edit(plugin, connection, func(d *Document) { d.Off = off })
+	r.narrows = off
+	return s.submit(r, nil)
 }
 
 // SetCheck replaces what a person set for one check. The zero Check removes it.
@@ -142,65 +210,78 @@ func (s *Store) SetCheck(plugin, connection, id string, choice Check) error {
 		return err
 	}
 	choice = choice.clone()
-	apply := func(d *Document) {
-		if choice.Enabled == nil && len(choice.Params) == 0 && choice.Severity == "" {
+	removes := choice.Enabled == nil && len(choice.Params) == 0 && choice.Severity == ""
+	r := edit(plugin, connection, func(d *Document) {
+		if removes {
 			delete(d.Checks, id)
 			return
 		}
 		d.Checks[id] = choice
+	})
+	r.narrows = choice.Enabled != nil && !*choice.Enabled
+	if !removes {
+		r.added = addedCheck(id, choice)
 	}
-	if choice.Enabled != nil && !*choice.Enabled {
-		return s.narrow(key{plugin, connection}, apply)
-	}
-	return s.widen(key{plugin, connection}, apply)
+	return s.submit(r, nil)
 }
 
 // PutSuppression adds a suppression, or replaces the one with its id. A replacement may hide less than what it
-// replaces, so it holds once written.
+// replaces, so only an addition narrows.
 func (s *Store) PutSuppression(plugin, connection string, suppression Suppression) error {
 	if err := validateSuppression(suppression); err != nil {
 		return err
 	}
-	apply := func(d *Document) {
+	r := edit(plugin, connection, func(d *Document) {
 		at, found := d.suppression(suppression.ID)
 		if found {
 			d.Suppressions[at] = suppression
 			return
 		}
 		d.Suppressions = slices.Insert(d.Suppressions, at, suppression)
-	}
-	k := key{plugin, connection}
-	adds := func(d Document) bool {
-		_, found := d.suppression(suppression.ID)
-		return !found
-	}
-	if err := s.hold(k, adds, apply); !errors.Is(err, errReplaces) {
-		return s.held(k, err)
-	}
-	return s.widen(k, apply)
+	})
+	r.added = addedSuppression(suppression)
+	return s.submit(r, func() {
+		now, later := s.inForce(r.key), s.asked(r.key)
+		_, present := now.suppression(suppression.ID)
+		_, coming := later.suppression(suppression.ID)
+		r.narrows = !present && !coming
+	})
 }
 
 // RemoveSuppression removes a suppression.
 func (s *Store) RemoveSuppression(plugin, connection, id string) error {
-	return s.widen(key{plugin, connection}, func(d *Document) {
+	return s.submit(edit(plugin, connection, func(d *Document) {
 		if at, found := d.suppression(id); found {
 			d.Suppressions = slices.Delete(d.Suppressions, at, at+1)
 		}
-	})
+	}), nil)
 }
 
 // Erase forgets what was set for a connection, whether or not it can be read.
 func (s *Store) Erase(plugin, connection string) error {
-	return s.erase(func(k key) bool { return k == key{plugin, connection} })
+	return s.submit(erasure(func(k key) bool { return k == key{plugin, connection} }), nil)
 }
 
 // ErasePlugin forgets what was set for every connection of a plugin.
 func (s *Store) ErasePlugin(plugin string) error {
-	return s.erase(func(k key) bool { return k.plugin == plugin })
+	return s.submit(erasure(func(k key) bool { return k.plugin == plugin }), nil)
+}
+
+func edit(plugin, connection string, apply func(*Document)) *request {
+	r := new(request)
+	r.key, r.apply = key{plugin, connection}, apply
+	return r
+}
+
+func erasure(erases func(key) bool) *request {
+	r := new(request)
+	r.erases = erases
+	return r
 }
 
 // Watch calls changed when the document of a connection changes, until the returned function is called. It is called
-// with no lock held, and may call the store.
+// with no lock held, and may call the store. Calls may run at once and in another order than the changes: a watcher
+// reads For for what is in force.
 func (s *Store) Watch(changed func(plugin, connection string)) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -223,191 +304,187 @@ func (s *Store) tell(k key) {
 	}
 }
 
-// open returns the entry a change is made to. mu is held.
-func (s *Store) open(k key) (*entry, error) {
+// submit gives a request its place, and returns once it has been written or refused. classify, when set, runs as the
+// place is taken, under mu.
+func (s *Store) submit(r *request, classify func()) error {
+	if err := s.place(r, classify); err != nil {
+		return err
+	}
+	// Read before the writer has the request: a narrowing is told as soon as it is in force.
+	narrows := r.erases == nil && r.narrows
+	if narrows {
+		s.tell(r.key)
+	}
+	s.write(r)
+	switch {
+	case r.erases != nil:
+		for _, k := range r.erased {
+			s.tell(k)
+		}
+	case !narrows && r.failed == nil:
+		s.tell(r.key)
+	}
+	return r.failed
+}
+
+// place puts a request at the end of the order, or refuses it.
+func (s *Store) place(r *request, classify func()) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.down {
-		return nil, ErrUnavailable
+		return ErrUnavailable
 	}
-	if !k.valid() {
-		return nil, ErrInvalid
+	if r.erases == nil {
+		if !r.key.valid() {
+			return ErrInvalid
+		}
+		if e := s.entries[r.key]; e != nil && e.damaged && !s.erasing(r.key) {
+			return ErrDamaged
+		}
+		if !s.fits(r) {
+			return ErrInvalid
+		}
+		if classify != nil {
+			classify()
+		}
 	}
-	e := s.entries[k]
+	s.queue = append(s.queue, r)
+	return nil
+}
+
+// erasing says that an erasure of the document waits. mu is held.
+func (s *Store) erasing(k key) bool {
+	return slices.ContainsFunc(s.queue, func(r *request) bool { return r.erases != nil && r.erases(k) })
+}
+
+// fits says that the document stays within its bounds whichever of the requests before this one land: everything any of
+// them adds is counted, each at its largest. A request that adds nothing, off among them, always fits. mu is held.
+func (s *Store) fits(r *request) bool {
+	if r.added.empty() {
+		return true
+	}
+	total := newSizes()
+	if e := s.entries[r.key]; e != nil && !e.damaged {
+		total.document(e.written)
+		for _, earlier := range e.unwritten {
+			total.add(earlier.added)
+		}
+	}
+	for _, earlier := range s.queue {
+		if earlier.erases == nil && earlier.key == r.key {
+			total.add(earlier.added)
+		}
+	}
+	total.add(r.added)
+	return total.within()
+}
+
+// write takes requests from the head of the order until r has been taken.
+func (s *Store) write(r *request) {
+	s.writing <- struct{}{}
+	defer func() { <-s.writing }()
+	for !r.done {
+		s.writeHead()
+	}
+}
+
+// writeHead writes the request at the head of the order. writing is held.
+func (s *Store) writeHead() {
+	s.mu.Lock()
+	r := s.queue[0]
+	values, settle, err := s.prepare(r)
+	s.mu.Unlock()
+
+	if err == nil && values != nil {
+		if saveErr := s.db.SaveCategory(Category, maps.Clone(values)); saveErr != nil {
+			err = &WriteError{cause: saveErr}
+		} else {
+			s.stored = values
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	settle(err == nil)
+	s.queue = slices.Delete(s.queue, 0, 1)
+	r.done, r.failed = true, err
+}
+
+// prepare is the category with the request written, nil when there is nothing to write, and what to do under mu once it
+// is known whether the write landed. mu is held, and writing.
+func (s *Store) prepare(r *request) (map[string]any, func(landed bool), error) {
+	if r.erases != nil {
+		values, settle := s.prepareErasure(r)
+		return values, settle, nil
+	}
+	return s.prepareEdit(r)
+}
+
+func nothing(bool) {}
+
+func (s *Store) prepareErasure(r *request) (map[string]any, func(landed bool)) {
+	values := maps.Clone(s.stored)
+	var erased []key
+	for k := range s.entries {
+		if r.erases(k) {
+			erased = append(erased, k)
+			delete(values, k.String())
+		}
+	}
+	if len(erased) == 0 {
+		return nil, nothing
+	}
+	return values, func(landed bool) {
+		if !landed {
+			return
+		}
+		for _, k := range erased {
+			delete(s.entries, k)
+		}
+		r.erased = erased
+	}
+}
+
+func (s *Store) prepareEdit(r *request) (map[string]any, func(landed bool), error) {
+	values := maps.Clone(s.stored)
+	e := s.entries[r.key]
 	if e == nil {
-		e = new(entry)
-		s.entries[k] = e
+		e = &entry{written: noDocument(), unwritten: nil, damaged: false}
 	}
+	// The erasure it waited behind did not land.
 	if e.damaged {
-		return nil, ErrDamaged
+		return nil, nothing, ErrDamaged
 	}
-	return e, nil
-}
-
-func (s *Store) narrow(k key, apply change) error {
-	return s.held(k, s.hold(k, nil, apply))
-}
-
-// held tells and writes a narrowing that memory took.
-func (s *Store) held(k key, err error) error {
-	if err != nil {
-		return err
-	}
-	s.tell(k)
-	return s.write(k, nil)
-}
-
-var errReplaces = errors.New("the change replaces rather than narrows")
-
-// hold applies a narrowing to memory, when the document stays within its bounds with it. narrows, when set, says of the
-// document the change is made to whether it narrows it.
-func (s *Store) hold(k key, narrows func(Document) bool, apply change) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e, err := s.open(k)
-	if err != nil {
-		return err
-	}
-	if narrows != nil && !narrows(e.current) {
-		return errReplaces
-	}
-	next := e.current.clone()
-	apply(&next)
-	if _, boundErr := next.bounded(); boundErr != nil {
-		return boundErr
-	}
-	s.asked++
-	e.pending = append(e.pending, narrowing{asked: s.asked, apply: apply})
-	e.current = next
-	return nil
-}
-
-func (s *Store) widen(k key, apply change) error {
-	s.mu.Lock()
-	s.asked++
-	asked := s.asked
-	s.mu.Unlock()
-	if err := s.write(k, &narrowing{asked: asked, apply: apply}); err != nil {
-		return err
-	}
-	s.tell(k)
-	return nil
-}
-
-// bounded is the document as it would be written, when it is within every bound.
-func (d Document) bounded() (string, error) {
-	if err := d.validate(); err != nil {
-		return "", err
-	}
-	return d.encode()
-}
-
-// write writes the pending narrowings of a document and widening, which is nil when there is none, each in its place:
-// a widening never undoes a narrowing asked for after it.
-func (s *Store) write(k key, widening *narrowing) error {
-	s.writing <- struct{}{}
-	defer func() { <-s.writing }()
-
-	s.mu.Lock()
-	e, err := s.open(k)
-	if err != nil {
-		s.mu.Unlock()
-		return err
-	}
-	taken := e.pending
 	next := e.written.clone()
-	s.mu.Unlock()
-
-	// An earlier write took them.
-	if widening == nil && len(taken) == 0 {
-		return nil
+	for _, earlier := range e.unwritten {
+		earlier.apply(&next)
 	}
-	due := widening
-	for _, n := range taken {
-		if due != nil && due.asked < n.asked {
-			due.apply(&next)
-			due = nil
+	r.apply(&next)
+	// A narrowing that is not written stays in force.
+	keep := func() {
+		if r.narrows {
+			e.unwritten = append(e.unwritten, r)
+			s.entries[r.key] = e
 		}
-		n.apply(&next)
 	}
-	if due != nil {
-		due.apply(&next)
-	}
-	text, err := next.bounded()
+	text, err := next.encode()
 	if err != nil {
-		return err
+		return nil, func(bool) { keep() }, err
 	}
-	values := maps.Clone(s.stored)
 	if next.empty() {
-		delete(values, k.String())
+		delete(values, r.key.String())
 	} else {
-		values[k.String()] = text
+		values[r.key.String()] = text
 	}
-	if saveErr := s.db.SaveCategory(Category, maps.Clone(values)); saveErr != nil {
-		return fmt.Errorf("write the check settings: %w", saveErr)
-	}
-	s.stored = values
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e.written = next
-	s.settle(e, len(taken))
-	return nil
-}
-
-// settle drops the narrowings a write took and puts the others, made while it ran, back over what was written. mu is
-// held.
-func (s *Store) settle(e *entry, taken int) {
-	e.pending = slices.Delete(e.pending, 0, taken)
-	current := e.written.clone()
-	for _, n := range e.pending {
-		n.apply(&current)
-	}
-	e.current = current
-}
-
-func (s *Store) erase(matches func(key) bool) error {
-	erased, err := s.remove(matches)
-	for _, k := range erased {
-		s.tell(k)
-	}
-	return err
-}
-
-// remove writes the category without the documents that match and then forgets them.
-func (s *Store) remove(matches func(key) bool) ([]key, error) {
-	s.writing <- struct{}{}
-	defer func() { <-s.writing }()
-
-	s.mu.Lock()
-	if s.down {
-		s.mu.Unlock()
-		return nil, ErrUnavailable
-	}
-	taken := map[key]int{}
-	for k, e := range s.entries {
-		if matches(k) {
-			taken[k] = len(e.pending)
+	return values, func(landed bool) {
+		switch {
+		case !landed:
+			keep()
+		case next.empty():
+			delete(s.entries, r.key)
+		default:
+			e.written, e.unwritten = next, nil
+			s.entries[r.key] = e
 		}
-	}
-	s.mu.Unlock()
-	if len(taken) == 0 {
-		return nil, nil
-	}
-
-	values := maps.Clone(s.stored)
-	for k := range taken {
-		delete(values, k.String())
-	}
-	if err := s.db.SaveCategory(Category, maps.Clone(values)); err != nil {
-		return nil, fmt.Errorf("erase the check settings: %w", err)
-	}
-	s.stored = values
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for k, n := range taken {
-		e := s.entries[k]
-		e.written, e.damaged = noDocument(), false
-		s.settle(e, n)
-	}
-	return slices.Collect(maps.Keys(taken)), nil
+	}, nil
 }

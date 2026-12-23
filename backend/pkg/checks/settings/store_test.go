@@ -170,7 +170,7 @@ func TestEveryBoundRefusesWhatIsPastIt(t *testing.T) {
 	for i := range settings.MaxChecks - 1 {
 		chosen = append(chosen, `"p/c`+strconv.Itoa(i)+`":{"enabled":false}`)
 	}
-	store = settings.Open(&database{values: map[string]any{"1:pfull": `{"version":1,"checks":{` +
+	store = settings.Open(&database{values: map[string]any{"1:pfull": `{"version":1,"off":false,"checks":{` +
 		strings.Join(chosen, ",") + `},"suppressions":[` + strings.Join(suppressions, ",") + `]}`}})
 	err := errors.Join(
 		store.PutSuppression("p", "full", suppression("last")),
