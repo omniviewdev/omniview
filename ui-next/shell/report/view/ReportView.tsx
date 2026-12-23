@@ -1,5 +1,6 @@
 import { Button, Checkbox, Field, Notice, SegmentedControl, Select, Text, TextArea, TextInput } from '@omniviewdev/kit';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../../textSizeFailures';
 import type { ImageCodec } from '../images/codec';
 import { byteLength, CATEGORIES, categoryOf, formatBytes, FREQUENCIES, IMPACTS, LIMITS } from '../model';
 import type { useReport } from '../useReport';
@@ -19,6 +20,7 @@ const MAX_TITLE = 200;
 export function ReportView({ report, codec }: ReportViewProps) {
   const { draft, form, building, busy, error, outcome, preview, details, locked } = report;
   const [hideText, setHideText] = useState('');
+  const unsavedTextSize = useContext(TextSizeFailures);
   const category = categoryOf(form.category);
   const plugins = draft?.plugins ?? [];
   const pluginOptions = [
@@ -33,6 +35,7 @@ export function ReportView({ report, codec }: ReportViewProps) {
       <div className={styles.scroll}>
         <Text as="h1" variant="heading">Report a problem</Text>
         <Text tone="muted">Nothing leaves this computer until you press Send. You choose what goes in and can look at every part of it. You can also save the bundle to a file instead.</Text>
+        {unsavedTextSize === 0 ? null : <Notice tone="warning" title={TEXT_SIZE_UNSAVED} live="alert" />}
         {error === undefined ? null : <Notice tone="error" live="alert">{error}</Notice>}
 
         <section className={styles.section} aria-label="The report">

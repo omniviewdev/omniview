@@ -3,6 +3,7 @@ import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
 import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZOOM_COMMANDS } from '../../TextZoom';
 import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
 import { PAGE_SEARCH_KEY } from '../../shell/core/keymap/keymap';
 import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
@@ -2168,9 +2169,12 @@ describe('running a command by its id: what the app menu does', () => {
     const w = build({ panel: createPanelStore(), newTerminal: vi.fn() });
 
     expect(ids.length).toBeGreaterThan(0);
-    for (const id of ids) {
+    // The zoom items are no command of this palette: `TextZoom` runs them in every window.
+    for (const id of ids.filter((named) => !Object.hasOwn(ZOOM_COMMANDS, named))) {
       expect(w.palette.run({ id }), id).not.toEqual(UNKNOWN);
     }
+
+    expect(ids.filter((named) => Object.hasOwn(ZOOM_COMMANDS, named))).toEqual(Object.keys(ZOOM_COMMANDS));
   });
 });
 

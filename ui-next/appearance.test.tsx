@@ -785,7 +785,7 @@ describe('committed window appearance', () => {
     const fx = client();
     const commit = Promise.withResolvers<boolean>();
     const authoritative = Promise.withResolvers<AppearanceSnapshot>();
-    const commitTheme = vi.fn<NonNullable<AppearanceSource['commitTheme']>>().mockReturnValue(commit.promise);
+    const save = vi.fn<NonNullable<AppearanceSource['commit']>>().mockReturnValue(commit.promise);
     const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
     const dropCache = vi.fn<NonNullable<ThemeCatalogSource['dropCache']>>().mockResolvedValue(undefined);
     const themeSource: ThemeCatalogSource = { read: async () => ({ revision: 'themes', owners: [] }), changed: () => () => undefined, confirm, dropCache };
@@ -809,7 +809,7 @@ describe('committed window appearance', () => {
       </>;
     }
 
-    render(<WindowAppearance source={{ ...fx.source, commitTheme }} themeSource={themeSource}><Consumer /><PreviewControls /></WindowAppearance>);
+    render(<WindowAppearance source={{ ...fx.source, commit: save }} themeSource={themeSource}><Consumer /><PreviewControls /></WindowAppearance>);
     media('(prefers-color-scheme: dark)', dark);
     await screen.findByText(`${active}:no-glass:normal`);
     await waitFor(() => {
@@ -823,11 +823,11 @@ describe('committed window appearance', () => {
     expect(dropCache).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
-    expect(commitTheme).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     await user.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(commitTheme).toHaveBeenCalledExactlyOnceWith(id, slot);
+    expect(save).toHaveBeenCalledExactlyOnceWith(id, slot);
     fx.read.mockReturnValueOnce(authoritative.promise);
     await act(async () => {
       commit.resolve(true);
@@ -1019,13 +1019,13 @@ describe('the zoom items of the native menu', () => {
     let revision = 1;
     let saved = textSize;
     fx.read.mockImplementation(async () => snapshot(revision, { textSize: saved }));
-    const commitTextSize = vi.fn<NonNullable<AppearanceSource['commitTextSize']>>(async (size) => {
+    const save = vi.fn<NonNullable<AppearanceSource['commit']>>(async (size) => {
       revision += 1;
       saved = size;
       return true;
     });
     const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    render(<WindowAppearance source={{ ...fx.source, commitTextSize, commands: (next) => {
+    render(<WindowAppearance source={{ ...fx.source, commit: save, commands: (next) => {
       listener = next;
       return () => {
         listener = undefined;
@@ -1033,6 +1033,7 @@ describe('the zoom items of the native menu', () => {
     } }}><TextSizeProbe /></WindowAppearance>);
     await waitFor(() => {
       expect(screen.getByTestId('size')).toHaveTextContent(textSize);
+      expect(listener).toBeDefined();
     });
     const choose = async (...commands: string[]) => {
       await act(async () => {
@@ -1042,25 +1043,25 @@ describe('the zoom items of the native menu', () => {
       });
     };
 
-    return { choose, commitTextSize, focused, shown: () => screen.getByTestId('size').textContent };
+    return { choose, save, focused, shown: () => screen.getByTestId('size').textContent };
   }
 
   it('steps the saved text size up and down and puts it back to 100', async () => {
     const window = await mountZoomed('110');
     await window.choose('host.view.zoomIn');
-    expect(window.commitTextSize).toHaveBeenLastCalledWith('125');
+    expect(window.save).toHaveBeenLastCalledWith('125', 'textSize');
     expect(window.shown()).toBe('125');
     await window.choose('host.view.zoomOut');
     expect(window.shown()).toBe('110');
     await window.choose('host.view.zoomReset');
-    expect(window.commitTextSize).toHaveBeenLastCalledWith('100');
+    expect(window.save).toHaveBeenLastCalledWith('100', 'textSize');
     expect(window.shown()).toBe('100');
   });
 
   it('steps once for each of two presses made before the first is saved', async () => {
     const window = await mountZoomed('100');
     await window.choose('host.view.zoomOut', 'host.view.zoomOut');
-    expect(window.commitTextSize.mock.calls).toEqual([['90'], ['80']]);
+    expect(window.save.mock.calls).toEqual([['90', 'textSize'], ['80', 'textSize']]);
     expect(window.shown()).toBe('80');
   });
 
@@ -1069,16 +1070,45 @@ describe('the zoom items of the native menu', () => {
     await window.choose('host.view.zoomIn', 'host.tab.close');
     window.focused.mockReturnValue(false);
     await window.choose('host.view.zoomOut', 'host.view.zoomReset');
-    expect(window.commitTextSize).not.toHaveBeenCalled();
+    expect(window.save).not.toHaveBeenCalled();
     expect(window.shown()).toBe('125');
   });
 
-  it('says so when the size could not be saved', async () => {
-    const window = await mountZoomed('100');
-    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    window.commitTextSize.mockResolvedValueOnce(false);
-    await window.choose('host.view.zoomIn');
-    expect(warned).toHaveBeenCalledExactlyOnceWith('[appearance] the text size could not be saved');
-    expect(window.shown()).toBe('100');
+  it('answers every save that waits for the host, a theme\'s and a zoom\'s together', async () => {
+    const fx = client();
+    let listener: ((command: unknown) => void) | undefined;
+    const read = Promise.withResolvers<AppearanceSnapshot>();
+    fx.read.mockResolvedValueOnce(snapshot(1, { textSize: '100', theme: 'light' }));
+    fx.read.mockReturnValue(read.promise);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const themes: boolean[] = [];
+    const save = vi.fn<NonNullable<AppearanceSource['commit']>>().mockResolvedValue(true);
+    function Apply() {
+      const theme = useThemePreview()!;
+      return <button onClick={async () => themes.push(await theme.commit('obsidian'))}>Apply</button>;
+    }
+
+    render(<WindowAppearance source={{ ...fx.source, commit: save, commands: (next) => {
+      listener = next;
+      return () => undefined;
+    } }}><Apply /><Consumer /></WindowAppearance>);
+    await screen.findByText('light:no-glass:normal');
+    await waitFor(() => {
+      expect(listener).toBeDefined();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    });
+    await act(async () => {
+      listener?.('host.view.zoomIn');
+      listener?.('host.view.zoomIn');
+    });
+    await act(async () => {
+      read.resolve(snapshot(2, { textSize: '110', theme: 'obsidian' }));
+    });
+    await waitFor(() => {
+      expect(themes).toEqual([true]);
+    });
+    expect(save.mock.calls).toEqual([['obsidian', 'theme'], ['110', 'textSize'], ['125', 'textSize']]);
   });
 });

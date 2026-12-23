@@ -4,12 +4,13 @@ import {
 } from '@omniviewdev/kit';
 import { SettingsService, type AppearanceSnapshot } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ThemeSelection } from '../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 import { DEFAULT_TAB_LABELS, tabLabelsOf, type TabLabels } from './shell/labels';
 import { LivePreviewContext, type LivePreview, type PreviewChannel, type PreviewMessage } from './livePreview';
 import { HOST_SCOPE } from './shell/settings/model/types';
 import { RegistryThemePreviewContext, useRegistryThemeSession } from './registryThemePreview';
+import { TextSizeFailures } from './textSizeFailures';
 import type { FirstPaint } from './themeBootstrap';
 import { useThemeCatalog, type ThemeCatalogSource } from './themeCatalog';
 import { readAppearanceMedia, themeSelection, type AppearanceMedia, type ThemeChoice } from './themeSelection';
@@ -20,8 +21,7 @@ export type AppearanceSource = {
   readonly read: () => Promise<AppearanceSnapshot>;
   readonly changed: (listener: (revision: number) => void) => () => void;
   readonly reconnect: (listener: () => void) => () => void;
-  readonly commitTheme?: (id: string, slot: ThemeSlot) => Promise<boolean>;
-  readonly commitTextSize?: (size: TextSize) => Promise<boolean>;
+  readonly commit?: (value: string, key: ThemeSlot | 'textSize') => Promise<boolean>;
   /** The host commands the native menu sends: every window hears each one. */
   readonly commands?: (listener: (command: unknown) => void) => () => void;
   /** How a preview reaches the app's other windows. Absent: it paints this window alone. */
@@ -29,12 +29,7 @@ export type AppearanceSource = {
 };
 
 const PREVIEW_EVENT = 'appearance/preview';
-
-/**
- * The menu's zoom commands (View > Zoom In, Zoom Out, Reset Zoom) and the step each takes on the text size scale; 0 is the default size. The appearance reader of the window
- * that has the focus runs them: the text size is the app's, so they work in every window, one with no plugin host included, and behind a modal.
- */
-export const ZOOM_COMMANDS: ReadonlyMap<unknown, -1 | 0 | 1> = new Map([['host.view.zoomIn', 1], ['host.view.zoomOut', -1], ['host.view.zoomReset', 0]]);
+const TextZoom = lazy(async () => import('./TextZoom'));
 
 export type ThemePreview = {
   readonly catalog: Pick<ThemeCatalog, 'getDefinition' | 'getSnapshot' | 'subscribe'>;
@@ -48,19 +43,16 @@ export function useThemePreview(): ThemePreview | undefined {
   return useContext(PreviewContext);
 }
 
-async function commitAppearance(key: ThemeSlot | 'textSize', value: string): Promise<boolean> {
-  const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${key}`]: value });
-  return result.applied && !result.uncertain;
-}
-
 const host: AppearanceSource = {
   read: async () => SettingsService.GetAppearance(),
   changed: (listener) => Events.On('appearance/changed', (event) => {
     listener(event.data);
   }),
   reconnect: (listener) => onEventsReconnect(listener),
-  commitTheme: async (id, slot) => commitAppearance(slot, id),
-  commitTextSize: async (size) => commitAppearance('textSize', size),
+  commit: async (value, key) => {
+    const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${key}`]: value });
+    return result.applied && !result.uncertain;
+  },
   commands: (listener) => Events.On('menu/command', ({ data }) => {
     listener(data);
   }),
@@ -220,13 +212,13 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     commit: async (id) => {
       const theme = catalog.getSnapshot().find((theme) => theme.id === id);
       const selection = applied.current.selection;
-      if (!theme || !selection || !source.commitTheme) {
+      if (!theme || !selection || !source.commit) {
         return false;
       }
 
       const slot = selection.scheme === '' ? 'theme' : theme.scheme === 'dark' ? 'themeDark' : 'themeLight';
       try {
-        if (!await source.commitTheme(id, slot)) {
+        if (!await source.commit(id, slot)) {
           return false;
         }
 
@@ -245,33 +237,22 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     boot?.handoff();
   }, [boot]);
 
-  useEffect(() => {
-    const zoom = async (step: -1 | 0 | 1) => {
-      const { selection, textSize } = applied.current;
-      const next = step === 0 ? DEFAULT_TEXT_SIZE : TEXT_SIZES[TEXT_SIZES.indexOf(textSize) + step];
-      if (!selection || next === undefined || next === textSize || !source.commitTextSize) {
-        return;
-      }
+  const [unsaved, setUnsaved] = useState(0);
+  // What the zoom (`TextZoom`) asks of the window's reader.
+  const paintedTextSize = useCallback(() => (applied.current.selection ? applied.current.textSize : undefined), []);
+  const saveTextSize = useCallback(async (size: TextSize) => {
+    if (!source.commit) {
+      return false;
+    }
 
-      try {
-        if (await source.commitTextSize(next)) {
-          await accept.current?.('textSize', next);
-        } else {
-          console.warn('[appearance] the text size could not be saved');
-        }
-      } catch (error) {
-        console.warn('[appearance] the text size could not be saved', error);
-      }
-    };
+    // A save that fails for any reason leaves the size as it was, and the person is told (`TextSizeFailures`).
+    const held = await source.commit(size, 'textSize').catch(() => false);
+    if (held) {
+      await accept.current?.('textSize', size);
+    }
 
-    // One step at a time: each is taken from the size the one before it left painted, so two quick presses are two steps.
-    let tail = Promise.resolve();
-    return source.commands?.((command) => {
-      const step = ZOOM_COMMANDS.get(command);
-      if (step !== undefined && document.hasFocus()) {
-        tail = tail.then(async () => zoom(step));
-      }
-    });
+    setUnsaved((count) => (held ? 0 : count + 1));
+    return held;
   }, [source]);
 
   useEffect(() => {
@@ -622,7 +603,12 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
         <TabLabelsSetting.Provider value={view.tabLabels}>
           <PreviewContext.Provider value={controller}>
             <LivePreviewContext.Provider value={livePreview}>
-              <RegistryThemePreviewContext.Provider value={registryPreview}>{children}</RegistryThemePreviewContext.Provider>
+              <RegistryThemePreviewContext.Provider value={registryPreview}>
+                <TextSizeFailures value={unsaved}>{children}</TextSizeFailures>
+                <Suspense fallback={null}>
+                  <TextZoom commands={source.commands} size={paintedTextSize} save={saveTextSize} />
+                </Suspense>
+              </RegistryThemePreviewContext.Provider>
             </LivePreviewContext.Provider>
           </PreviewContext.Provider>
         </TabLabelsSetting.Provider>
