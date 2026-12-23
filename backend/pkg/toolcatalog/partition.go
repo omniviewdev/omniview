@@ -334,5 +334,6 @@ func settle(content *Entry, id string, connections []string, more int, previous 
 		entry = &changed
 	}
 	entry.ID, entry.Connections, entry.MoreConnections, entry.Generation = id, connections, more, generation
+	entry.words = wordsOfEntry(entry)
 	return entry
 }
