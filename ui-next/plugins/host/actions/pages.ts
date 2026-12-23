@@ -1,4 +1,4 @@
-import { extensionRootProof, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
+import { extensionRootProof, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v2';
 import { extensionRootOf, type ExtensionRootV1, type HostRecord, type ResourceRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { watchHostActionReadiness } from '../../../../packages/omniviewdev-runtime/src/action/host';

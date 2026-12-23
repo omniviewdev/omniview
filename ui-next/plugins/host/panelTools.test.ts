@@ -650,9 +650,9 @@ describe('letting go', () => {
 describe('Problems: the extensions of the window', () => {
   const tabs = { id: 'tabs', kind: 'view', protocol: 'owner/item@1', fields: {}, placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.0.0', export: 'tabs' } };
   const broken = { id: 'broken', kind: 'view', protocol: 'owner/item@1', fields: {}, label: 'Broken', requests: [] };
-  const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, name: 'Owner', manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [tabs], offers: [], bindings: [] }) };
+  const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true, name: 'Owner', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [tabs], offers: [], bindings: [] }) };
   const peer: ExtensionSource = { id: 'peer', generation: 'one', ordinaryReady: false, name: 'Peer Tools',
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: [broken], bindings: [{ offer: 'broken', target: 'owner/tabs' }] }) };
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [broken], bindings: [{ offer: 'broken', target: 'owner/tabs' }] }) };
   const plugins = [ready('owner', 'Owner'), ready('peer', 'Peer Tools')];
 
   it('lists a contribution that failed, attributed to <plugin>/<offer> and named by the authority, and takes the row away when its step completes', async () => {
@@ -675,9 +675,9 @@ describe('Problems: the extensions of the window', () => {
   it('lists a plugin whose extensions the host refused, in a microtask after, and takes the row away when a later load reads', async () => {
     const authority = new ExtensionAuthority();
     const window = mount(plugins, [], undefined, authority);
-    await authority.replaceSources([owner, { id: 'peer', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' }]);
+    await authority.replaceSources([owner, { id: 'peer', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' }]);
     await Promise.resolve();
-    expect(window.rows()).toMatchObject([{ key: 'extension:source:peer', severity: 'error', title: 'Peer Tools\'s extensions were refused: extensions.v1.json could not be read.' }]);
+    expect(window.rows()).toMatchObject([{ key: 'extension:source:peer', severity: 'error', title: 'Peer Tools\'s extensions were refused: extensions.v2.json could not be read.' }]);
     await authority.replaceSources([owner, { ...peer, generation: 'two' }]);
     await Promise.resolve();
     expect(window.rows()).toEqual([]);
@@ -690,7 +690,7 @@ describe('Problems: the extensions of the window', () => {
     const authority = new ExtensionAuthority();
     const catalogue = vi.spyOn(authority, 'catalogue');
     const window = mount(plugins, [], undefined, authority);
-    await authority.replaceSources([owner, peer, { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' }]);
+    await authority.replaceSources([owner, peer, { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' }]);
     authority.diagnostics.failed(authority.point('owner/tabs')[0], 'render', new Error('boom'));
     await Promise.resolve();
     expect(window.rows().map((row) => row.key)).toEqual(['extension:failed:owner/tabs|peer/broken', 'extension:source:unreadable']);

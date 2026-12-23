@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Manifest",
-  "description": "The shape of extensions.v1.json: its members, their types and their bounds. maxLength counts UTF-16 code units, as the window does. `required` says what a window takes; the shape decoders and their types hold types and bounds, and the rules say which members must be there and which words and ids are taken.",
+  "description": "The shape of extensions.v2.json: its members, their types and their bounds. maxLength counts UTF-16 code units, as the window does. `required` says what a window takes; the shape decoders and their types hold types and bounds, and the rules say which members must be there and which words and ids are taken.",
   "x-grammar": { "maxBytes": 262144, "maxDepth": 5, "maxItems": 1024, "maxMembers": 64 },
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "id", "points", "offers", "bindings"],
   "properties": {
-    "schemaVersion": { "type": "number", "const": 1 },
+    "schemaVersion": { "type": "number", "const": 2 },
     "id": { "type": "string", "maxLength": 128 },
     "points": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Point" } },
     "offers": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Offer" } },
@@ -26,7 +26,6 @@
         "fields": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } },
         "schema": { "$ref": "#/$defs/Schema" },
         "optional": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
-        "read": { "$ref": "#/$defs/Read" },
         "placement": { "type": "string", "maxLength": 32 },
         "contract": { "$ref": "#/$defs/Contract" }
       }
@@ -43,10 +42,9 @@
         "fields": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } },
         "schema": { "$ref": "#/$defs/Schema" },
         "optional": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
-        "read": { "$ref": "#/$defs/Read" },
         "requests": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
         "action": { "$ref": "#/$defs/Action" },
-        "requestRead": { "type": "boolean" },
+        "linked": { "$ref": "#/$defs/Linked" },
         "order": { "description": "A whole number within the catalogue's range. The rules say so, with their own sentence, so the shape takes any value." }
       }
     },
@@ -63,8 +61,9 @@
     "Comparison": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["field"],
+      "required": [],
       "properties": {
+        "linked": { "type": "string", "maxLength": 256 },
         "field": { "type": "string", "maxLength": 128 },
         "equals": { "type": ["string", "number"], "maxLength": 256 },
         "includes": { "type": "string", "maxLength": 256 }
@@ -80,13 +79,14 @@
         "export": { "type": "string", "maxLength": 128 }
       }
     },
-    "Read": {
+    "Linked": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "row"],
+      "required": ["kinds"],
       "properties": {
-        "id": { "type": "string", "maxLength": 267 },
-        "row": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } }
+        "kinds": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 256 } },
+        "relationships": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 128 } },
+        "includeWeak": { "type": "boolean" }
       }
     },
     "Schema": {

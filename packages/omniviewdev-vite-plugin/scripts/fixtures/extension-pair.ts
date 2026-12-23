@@ -1,5 +1,5 @@
 // The one pair of plugins that the extension tests use: an owner that publishes five points from a small npm contract package, and a route-less contributor that binds every kind of offer to them. The packager's own
-// test (../extensions-v1.test.ts) builds it in a temporary directory, and the seam check (ui-next/plugins/fixture/build.mjs) builds the same sources into installed plugins for the real host, so that what the packager accepts
+// test (../extensions-v2.test.ts) builds it in a temporary directory, and the seam check (ui-next/plugins/fixture/build.mjs) builds the same sources into installed plugins for the real host, so that what the packager accepts
 // is what the host is shown. Test-only: nothing here is published (`files` of the package) or imported by a product build.
 //
 // Only erasable TypeScript, and no import of the package's own source: Node runs this file as it is, and the caller hands in the plugin it builds with (`omniviewBundleV1`, from the source in the packager's test and
@@ -15,7 +15,7 @@ import { build, type PluginOption } from 'vite';
 export const OWNER = 'fixture-x-owner';
 export const PEER = 'fixture-y-peer';
 export const POINTS = '@fixture/owner-points';
-export const SDK = '@omniviewdev/runtime/ui/extensions/v1';
+export const SDK = '@omniviewdev/runtime/ui/extensions/v2';
 /** The curated runtime entry that a view reads its own plugin's data through (A29): the host links it to a copy in which every plugin is the contributor. */
 export const RUNTIME = '@omniviewdev/runtime/ui/v2';
 /** The connection of the owner's process (`connections-process`, its north), which the owner's operator starts and which the contributor's own backend does not have. */
@@ -47,15 +47,14 @@ function pack(base: string, root: string, name: string): void {
   execFileSync('tar', ['-xzf', path.join(base, packed[0].filename), '-C', target, '--strip-components=1']);
 }
 
-const declarations = (legacy: Legacy) => `import { defineRead, defineProtocol, definePoint } from '${SDK}';
+const declarations = (legacy: Legacy) => `import { defineProtocol, definePoint } from '${SDK}';
 const fields = { kind: 'string', manager: 'string', tags: 'list' } as const;
 const workload = { fields, optional: ['manager', 'tags'] } as const;
 export const ctx = definePoint('${OWNER}', 'actions', defineProtocol('${OWNER}/actions@1', { kind: 'menu', ...workload }), {
   label: 'Context actions', placement: 'context-menu' });
 export const side = definePoint('${OWNER}', 'sidebar', defineProtocol('${OWNER}/sidebar@1', { kind: 'view', fields: { capabilities: 'list' }, optional: ['capabilities'] }), {
   label: 'Sidebar tools', placement: 'sidebar' });
-const related = defineRead('${OWNER}/edges@1', {row: {name: 'string'}});
-export const tab = definePoint('${OWNER}', 'tabs', defineProtocol('${OWNER}/details@1', {kind: 'view', ...workload, read: related}), {
+export const tab = definePoint('${OWNER}', 'tabs', defineProtocol('${OWNER}/details@1', {kind: 'view', ...workload}), {
   label: 'Detail tabs', placement: 'detail-tab' });
 export const cpu = definePoint('${OWNER}', 'cpu', defineProtocol('${OWNER}/cpu@1', { kind: 'section',
   fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } }), {label: 'CPU', placement: 'overview-section'});
@@ -109,7 +108,7 @@ const fact = defineOffer(cpu.protocol, {label:'Used', requests:['used','capacity
 const stale = defineOffer(legacy.protocol, {label:'Stale', requests:['used'], targets:[legacy]});
 const zone = defineOffer(where.protocol, {label:'Zone', requests:['name','zone'], targets:[where]});
 const tools = defineViewOffer(sidebar.protocol, {label:'Tools', requests:[], targets:[sidebar]});
-const detail = defineViewOffer(details.protocol, {label:'Edges', requests:['kind'], targets:[details], requestRead:true});
+const detail = defineViewOffer(details.protocol, {label:'Edges', requests:['kind'], targets:[details], linked:{kinds:['widgets']}});
 const broken = defineViewOffer(details.protocol, {label:'Broken', requests:[], targets:[details]});
 const gatedTab = defineViewOffer(details.protocol, {label:'Gated', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
 // The owner's tab point shows three offers of one contributor at a time: Broken, Edges and Gated come before this one wherever it applies, so it is never shown (until one of them is turned off).
@@ -182,7 +181,7 @@ function Ready() {
   const {phase} = useConnectionReadiness({pluginID: '${OWNER}', connectionID: '${OWNER_CONNECTION}'});
   return <Listing label="The owner's connection, asked for as the owner" items={[phase]} />;
 }
-function Detail({input,related}: ViewProps<Offers['detail']>) { return <div><p>{input.kind} {related.state} ({build})</p><Own asked="" /><Own asked="${OWNER}" /><Ready /></div>; }
+function Detail({input,linked}: ViewProps<Offers['detail']>) { return <div><p>{input.kind} {linked.state} ({build})</p><Own asked="" /><Own asked="${OWNER}" /><Ready /></div>; }
 function Broken(_props: ViewProps<Offers['broken']>): never { throw new Error('This view fails on purpose'); }
 function GatedTab({input}: ViewProps<Offers['gated-tab']>) { return <p>Tagged {(input.tags ?? []).join(' ')}</p>; }
 function Spare({input}: ViewProps<Offers['spare']>) { return <p>Spare {(input.tags ?? []).join(' ')}</p>; }

@@ -69,5 +69,4 @@ export function actionWord(action: OfferAction): string {
 }
 
 /** What a point gives to what is added to it and what it reads, in one line: the Extensions page and the Plugins page say it the same way. */
-export const factsLine = (fields: readonly string[], read: string | undefined): string =>
-  [fields.length === 0 ? 'No facts' : `Facts: ${fields.join(', ')}`, read === undefined ? undefined : `Read: ${read}`].filter((part) => part !== undefined).join(' · ');
+export const factsLine = (fields: readonly string[]): string => (fields.length === 0 ? 'No facts' : `Facts: ${fields.join(', ')}`);

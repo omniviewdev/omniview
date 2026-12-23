@@ -1,4 +1,4 @@
-import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
 import { useEffect } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { DetailFocus } from './DetailFocus';

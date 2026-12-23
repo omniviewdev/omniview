@@ -1,4 +1,4 @@
-import { PLACEMENTS, SETTINGS_EDITOR_V2_POINT_ID as EDITOR, SETTINGS_PAGE_V1_POINT_ID as PAGE } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS, SETTINGS_EDITOR_V2_POINT_ID as EDITOR, SETTINGS_PAGE_V1_POINT_ID as PAGE } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { admitSettingsViews } from './settingsViews';
 

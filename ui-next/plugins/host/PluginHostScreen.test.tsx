@@ -565,9 +565,9 @@ describe('the switches of extension points that the screen tells the authority (
   const locator = { package: '@unit/points', version: '1.0.0', export: 'tabs' };
   const view = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' } } as const;
   const owner: ExtensionSource = { id: 'owner', generation: 'one', ordinaryReady: true,
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [{ ...view, id: 'tabs', placement: 'detail-tab', label: 'Tabs', contract: locator }], offers: [], bindings: [] }) };
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [{ ...view, id: 'tabs', placement: 'detail-tab', label: 'Tabs', contract: locator }], offers: [], bindings: [] }) };
   const peer: ExtensionSource = { id: 'peer', generation: 'one', ordinaryReady: false,
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers: ['detail', 'more'].map((id) => ({ ...view, id, label: id, requests: [] })),
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: ['detail', 'more'].map((id) => ({ ...view, id, label: id, requests: [] })),
       bindings: ['detail', 'more'].map((offer) => ({ offer, target: 'owner/tabs' })) }) };
 
   /** The host's snapshot of its own settings, with what a person turned off. */

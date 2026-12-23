@@ -1,10 +1,10 @@
 import { isIconName, isKindTileTone, isStatusRole, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
-import { PLACEMENTS, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { ItemV1, TopItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { PLACEMENTS, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { ItemV1, TopItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { line } from '../../../shell/core/notices/text';
 import { NOT_DATA, plainAnswer } from '../extensionFeature';
 
-// What an item of a bar emits, checked against the `result` of its placement in the catalogue (`placements.v1.json`) before anything of it is kept or drawn. The members, their bounds and which are optional are the catalogue's, read here and not listed;
+// What an item of a bar emits, checked against the `result` of its placement in the catalogue (`placements.v2.json`) before anything of it is kept or drawn. The members, their bounds and which are optional are the catalogue's, read here and not listed;
 // the words of a vocabulary the catalogue names (`icon`, `tone`) are the kit's own. The value is read as exact own data (`plainAnswer`): no getter, proxy or `toString` of the contributor runs. A value that is not valid is refused whole, with the member
 // that is not, and is never kept.
 

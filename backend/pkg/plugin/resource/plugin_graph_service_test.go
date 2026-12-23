@@ -143,7 +143,8 @@ func TestPluginGraphNeverAnswersMoreThanThePersonsOwnWindow(t *testing.T) {
 		rig, own, reads := pluginGraphRig(t)
 		rows := reads.rows("p1")
 		methods := reflect.TypeOf(reads.service)
-		require.Len(t, rows, methods.NumMethod(), "every read of the service has a row")
+		// Contribution is no read of a page's own resources, which a window could make: see plugin_graph_contribution_test.go.
+		require.Len(t, rows, methods.NumMethod()-1, "every read of a page has a row")
 		for _, recorded := range []bool{true, false} {
 			if !recorded {
 				rig.settings.silence("p1", "busy", true)
@@ -153,6 +154,9 @@ func TestPluginGraphNeverAnswersMoreThanThePersonsOwnWindow(t *testing.T) {
 			answered := 0
 			for i := range methods.NumMethod() {
 				name := methods.Method(i).Name
+				if name == "Contribution" {
+					continue
+				}
 				row, ok := rows[name]
 				require.True(t, ok, "%s has no row", name)
 				page, pageErr := row.page(own.ctx, PluginGraphCaller{Plugin: "p1"})

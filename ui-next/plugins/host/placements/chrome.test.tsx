@@ -1,6 +1,6 @@
 import { MenuHost } from '@omniviewdev/kit';
-import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
@@ -169,7 +169,7 @@ function contributor(plugin: string, items: readonly Wanted[], placement: ItemPl
     bindings.push({ offer: VIEW.offer, target: VIEW.point });
   }
 
-  return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: plugin, points: [], offers, bindings }) };
+  return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: plugin, points: [], offers, bindings }) };
 }
 
 /** A navigation of the window whose sidebar is mounted for the connections `can` says, and that opens a view where it can, while the guard it is given holds. */

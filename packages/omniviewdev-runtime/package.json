@@ -31,10 +31,10 @@
       "import": "./dist/ui/v2.js",
       "require": "./dist/ui/v2.cjs"
     },
-    "./ui/extensions/v1": {
-      "types": "./dist/ui-v2/ui/extensions/v1.d.ts",
-      "import": "./dist/ui/extensions/v1.js",
-      "require": "./dist/ui/extensions/v1.cjs"
+    "./ui/extensions/v2": {
+      "types": "./dist/ui-v2/ui/extensions/v2.d.ts",
+      "import": "./dist/ui/extensions/v2.js",
+      "require": "./dist/ui/extensions/v2.cjs"
     },
     "./ui/pages/v1": {
       "types": "./pages-v1/index.d.ts"
@@ -49,10 +49,10 @@
       "import": "./dist/internal/bundle-v1.js",
       "require": "./dist/internal/bundle-v1.cjs"
     },
-    "./internal/extensions-v1": {
+    "./internal/extensions-v2": {
       "types": "./dist/ui-v2/ui/extensions/wire.d.ts",
-      "import": "./dist/internal/extensions-v1.js",
-      "require": "./dist/internal/extensions-v1.cjs"
+      "import": "./dist/internal/extensions-v2.js",
+      "require": "./dist/internal/extensions-v2.cjs"
     }
   },
   "types": "dist/index.d.ts",
@@ -76,8 +76,8 @@
     "test:watch": "node node_modules/vitest/vitest.mjs --configLoader runner",
     "test:verbose": "node node_modules/vitest/vitest.mjs run --configLoader runner --reporter=verbose",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
-    "api:check": "api-extractor run && api-extractor run --config api-extractor.pages-v1.json && api-extractor run --config api-extractor.testing.json && api-extractor run --config api-extractor.ui-extensions-v1.json && api-extractor run --config api-extractor.internal-extensions-v1.json",
-    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.pages-v1.json && api-extractor run --local --config api-extractor.testing.json && api-extractor run --local --config api-extractor.ui-extensions-v1.json && api-extractor run --local --config api-extractor.internal-extensions-v1.json",
+    "api:check": "api-extractor run && api-extractor run --config api-extractor.pages-v1.json && api-extractor run --config api-extractor.testing.json && api-extractor run --config api-extractor.ui-extensions-v2.json && api-extractor run --config api-extractor.internal-extensions-v2.json",
+    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.pages-v1.json && api-extractor run --local --config api-extractor.testing.json && api-extractor run --local --config api-extractor.ui-extensions-v2.json && api-extractor run --local --config api-extractor.internal-extensions-v2.json",
     "contract:update": "node scripts/update-surface.ts",
     "check:pages-v1": "node scripts/check-pages-v1.ts",
     "lint": "pnpm -w exec oxlint packages/omniviewdev-runtime/src && pnpm -w exec eslint packages/omniviewdev-runtime/src",

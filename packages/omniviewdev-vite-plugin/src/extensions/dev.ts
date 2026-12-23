@@ -21,7 +21,7 @@ const PAGE_WAIT_MS = 60_000;
 /** What the window may be told of a failed build: a message, never the whole log. */
 const ERROR_LIMIT = 2000;
 const WINDOW_ORIGIN = /^(?:https?:\/\/(?:[^/:]+\.)?localhost(?::\d+)?|https?:\/\/127\.0\.0\.1(?::\d+)?|https?:\/\/\[::1\](?::\d+)?|wails:\/\/localhost)$/;
-const ASSETS = ['extensions.v1.json', 'extensions.js', 'views.js'] as const;
+const ASSETS = ['extensions.v2.json', 'extensions.js', 'views.js'] as const;
 const ANSI = /\u001B\[[0-9;]*[A-Za-z]/g;
 /** The page build reads a file once it has not changed for this long, looked at this often (see `PageBuild`). */
 const WRITE_STABLE_MS = 50;

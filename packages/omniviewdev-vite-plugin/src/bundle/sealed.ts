@@ -5,7 +5,7 @@ import { inside } from '../extensions/data';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
 
 /** Compiled into the bundle, not shared: what a plugin declares its extensions with. */
-const COMPILED = '@omniviewdev/runtime/ui/extensions/v1';
+const COMPILED = '@omniviewdev/runtime/ui/extensions/v2';
 /** What the host serves one instance of, or keeps to itself: a plugin's bundle never holds a copy. */
 const NEVER_BUNDLED = ['react', 'react-dom', '@omniviewdev/kit', '@omniviewdev/runtime', '@wailsio/runtime', '@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors'];
 

@@ -1,13 +1,13 @@
 {
-  "id": "host/ui-extensions@1",
-  "native": "@omniviewdev/runtime/ui/extensions/v1",
+  "id": "host/ui-extensions@2",
+  "native": "@omniviewdev/runtime/ui/extensions/v2",
   "revision": 0,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:656c542921d33d44344ac7145fe73b02cf8e6be26e552dbdde9817151547d0d6",
+  "digest": "sha256:6f42fde4f2dda0b1a4c31e26ac8b1d1e8beca6bb761fe84d1f89bc735626d7e9",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -34,11 +34,27 @@
       "since": 0
     },
     {
+      "key": "export:LinkedConditionV2",
+      "since": 0
+    },
+    {
+      "key": "export:LinkedRowV2",
+      "since": 0
+    },
+    {
+      "key": "export:LinkedV2",
+      "since": 0
+    },
+    {
       "key": "export:MenuActionItemV1",
       "since": 0
     },
     {
       "key": "export:OfferInput",
+      "since": 0
+    },
+    {
+      "key": "export:OfferLinkedV2",
       "since": 0
     },
     {
@@ -134,10 +150,6 @@
       "since": 0
     },
     {
-      "key": "export:defineRead",
-      "since": 0
-    },
-    {
       "key": "export:defineViewOffer",
       "since": 0
     },
@@ -202,6 +214,10 @@
       "since": 0
     },
     {
+      "key": "member:CheckLinked.linked",
+      "since": 0
+    },
+    {
       "key": "member:CheckOptions.action",
       "since": 0
     },
@@ -247,18 +263,6 @@
     },
     {
       "key": "member:CheckedDefinition.optional",
-      "since": 0
-    },
-    {
-      "key": "member:CheckedDefinition.read",
-      "since": 0
-    },
-    {
-      "key": "member:CheckedDefinition.read.id",
-      "since": 0
-    },
-    {
-      "key": "member:CheckedDefinition.read.row",
       "since": 0
     },
     {
@@ -315,10 +319,6 @@
     },
     {
       "key": "member:CheckedPoint.published",
-      "since": 0
-    },
-    {
-      "key": "member:CheckedPoint.read",
       "since": 0
     },
     {
@@ -466,10 +466,6 @@
       "since": 0
     },
     {
-      "key": "member:ConcretePoint.protocol.read",
-      "since": 0
-    },
-    {
       "key": "member:ConcretePoint.protocol.schema",
       "since": 0
     },
@@ -538,10 +534,6 @@
       "since": 0
     },
     {
-      "key": "member:Definition.read",
-      "since": 0
-    },
-    {
       "key": "member:Definition.schema",
       "since": 0
     },
@@ -551,6 +543,162 @@
     },
     {
       "key": "member:FactSchema.value",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.beforeHistoryStart",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.dangling",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.historyStart",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.indexing",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.indexingTotal",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.keysLeft",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.left",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.partial",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.skipped",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.unobserved",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.unobservedTotal",
+      "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.unread",
+      "since": 0
+    },
+    {
+      "key": "member:GraphDangling.count",
+      "since": 0
+    },
+    {
+      "key": "member:GraphDangling.kind",
+      "since": 0
+    },
+    {
+      "key": "member:GraphDangling.rule",
+      "since": 0
+    },
+    {
+      "key": "member:GraphIndexing.connection",
+      "since": 0
+    },
+    {
+      "key": "member:GraphIndexing.dropped",
+      "since": 0
+    },
+    {
+      "key": "member:GraphIndexing.listedAt",
+      "since": 0
+    },
+    {
+      "key": "member:GraphIndexing.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:GraphIndexing.polled",
+      "since": 0
+    },
+    {
+      "key": "member:GraphIndexing.stale",
+      "since": 0
+    },
+    {
+      "key": "member:GraphIndexing.state",
+      "since": 0
+    },
+    {
+      "key": "member:GraphIndexing.type",
+      "since": 0
+    },
+    {
+      "key": "member:GraphKeysLeft.connection",
+      "since": 0
+    },
+    {
+      "key": "member:GraphKeysLeft.count",
+      "since": 0
+    },
+    {
+      "key": "member:GraphKeysLeft.kind",
+      "since": 0
+    },
+    {
+      "key": "member:GraphKeysLeft.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:GraphKeysLeft.reason",
+      "since": 0
+    },
+    {
+      "key": "member:GraphLeftOut.connection",
+      "since": 0
+    },
+    {
+      "key": "member:GraphLeftOut.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:GraphLeftOut.type",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPopulation.scope",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPopulation.type",
+      "since": 0
+    },
+    {
+      "key": "member:GraphSkipped.connection",
+      "since": 0
+    },
+    {
+      "key": "member:GraphSkipped.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:GraphSkipped.reason",
+      "since": 0
+    },
+    {
+      "key": "member:GraphUnread.connection",
+      "since": 0
+    },
+    {
+      "key": "member:GraphUnread.reason",
+      "since": 0
+    },
+    {
+      "key": "member:GraphUnread.type",
       "since": 0
     },
     {
@@ -906,6 +1054,82 @@
       "since": 0
     },
     {
+      "key": "member:LinkedConditionV2.linked",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedMember.linked",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.connectionLabel",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.displayName",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.handle",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.name",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.relationship",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.sense",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.type",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.via",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.via.kind",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.via.rule",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.via.strength",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedRowV2.via.value",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedV2.coverage",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedV2.rows",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedV2.state",
+      "since": 0
+    },
+    {
+      "key": "member:LinkedV2.truncated",
+      "since": 0
+    },
+    {
       "key": "member:Match.equals",
       "since": 0
     },
@@ -915,6 +1139,10 @@
     },
     {
       "key": "member:Match.includes",
+      "since": 0
+    },
+    {
+      "key": "member:Match.linked",
       "since": 0
     },
     {
@@ -1022,11 +1250,27 @@
       "since": 0
     },
     {
-      "key": "member:OfferBuilder.(0).read",
+      "key": "member:OfferBuilder.(0).schema",
       "since": 0
     },
     {
-      "key": "member:OfferBuilder.(0).schema",
+      "key": "member:OfferBuilder.(1).action",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).action.confirm",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).action.kind",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).action.offer",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).action.point",
       "since": 0
     },
     {
@@ -1062,15 +1306,19 @@
       "since": 0
     },
     {
+      "key": "member:OfferBuilder.(1).linked",
+      "since": 0
+    },
+    {
       "key": "member:OfferBuilder.(1).optional",
       "since": 0
     },
     {
-      "key": "member:OfferBuilder.(1).published",
+      "key": "member:OfferBuilder.(1).order",
       "since": 0
     },
     {
-      "key": "member:OfferBuilder.(1).read",
+      "key": "member:OfferBuilder.(1).published",
       "since": 0
     },
     {
@@ -1122,10 +1370,6 @@
       "since": 0
     },
     {
-      "key": "member:OfferBuilder.read",
-      "since": 0
-    },
-    {
       "key": "member:OfferBuilder.schema",
       "since": 0
     },
@@ -1143,6 +1387,18 @@
     },
     {
       "key": "member:OfferInput.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:OfferLinkedV2.includeWeak",
+      "since": 0
+    },
+    {
+      "key": "member:OfferLinkedV2.kinds",
+      "since": 0
+    },
+    {
+      "key": "member:OfferLinkedV2.relationships",
       "since": 0
     },
     {
@@ -1178,11 +1434,11 @@
       "since": 0
     },
     {
-      "key": "member:Options.order",
+      "key": "member:Options.linked",
       "since": 0
     },
     {
-      "key": "member:Options.requestRead",
+      "key": "member:Options.order",
       "since": 0
     },
     {
@@ -1290,10 +1546,6 @@
       "since": 0
     },
     {
-      "key": "member:OutletBuilder.(0).protocol.read",
-      "since": 0
-    },
-    {
       "key": "member:OutletBuilder.(0).protocol.schema",
       "since": 0
     },
@@ -1351,10 +1603,6 @@
     },
     {
       "key": "member:OutletBuilder.(1).protocol.published",
-      "since": 0
-    },
-    {
-      "key": "member:OutletBuilder.(1).protocol.read",
       "since": 0
     },
     {
@@ -1418,10 +1666,6 @@
       "since": 0
     },
     {
-      "key": "member:OutletBuilder.protocol.read",
-      "since": 0
-    },
-    {
       "key": "member:OutletBuilder.protocol.schema",
       "since": 0
     },
@@ -1435,10 +1679,6 @@
     },
     {
       "key": "member:OwnerDefinition.optional",
-      "since": 0
-    },
-    {
-      "key": "member:OwnerDefinition.read",
       "since": 0
     },
     {
@@ -1463,10 +1703,6 @@
     },
     {
       "key": "member:OwnerProtocol.published",
-      "since": 0
-    },
-    {
-      "key": "member:OwnerProtocol.read",
       "since": 0
     },
     {
@@ -1506,6 +1742,10 @@
       "since": 0
     },
     {
+      "key": "member:PLACEMENTS.context-menu.linked",
+      "since": 0
+    },
+    {
       "key": "member:PLACEMENTS.context-menu.load",
       "since": 0
     },
@@ -1515,10 +1755,6 @@
     },
     {
       "key": "member:PLACEMENTS.context-menu.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PLACEMENTS.context-menu.read",
       "since": 0
     },
     {
@@ -1558,6 +1794,10 @@
       "since": 0
     },
     {
+      "key": "member:PLACEMENTS.detail-tab.linked",
+      "since": 0
+    },
+    {
       "key": "member:PLACEMENTS.detail-tab.load",
       "since": 0
     },
@@ -1567,10 +1807,6 @@
     },
     {
       "key": "member:PLACEMENTS.detail-tab.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PLACEMENTS.detail-tab.read",
       "since": 0
     },
     {
@@ -1610,6 +1846,10 @@
       "since": 0
     },
     {
+      "key": "member:PLACEMENTS.overview-section.linked",
+      "since": 0
+    },
+    {
       "key": "member:PLACEMENTS.overview-section.load",
       "since": 0
     },
@@ -1619,10 +1859,6 @@
     },
     {
       "key": "member:PLACEMENTS.overview-section.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PLACEMENTS.overview-section.read",
       "since": 0
     },
     {
@@ -1662,6 +1898,10 @@
       "since": 0
     },
     {
+      "key": "member:PLACEMENTS.settings-editor.linked",
+      "since": 0
+    },
+    {
       "key": "member:PLACEMENTS.settings-editor.load",
       "since": 0
     },
@@ -1671,10 +1911,6 @@
     },
     {
       "key": "member:PLACEMENTS.settings-editor.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PLACEMENTS.settings-editor.read",
       "since": 0
     },
     {
@@ -1714,6 +1950,10 @@
       "since": 0
     },
     {
+      "key": "member:PLACEMENTS.settings-page.linked",
+      "since": 0
+    },
+    {
       "key": "member:PLACEMENTS.settings-page.load",
       "since": 0
     },
@@ -1723,10 +1963,6 @@
     },
     {
       "key": "member:PLACEMENTS.settings-page.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PLACEMENTS.settings-page.read",
       "since": 0
     },
     {
@@ -1766,6 +2002,10 @@
       "since": 0
     },
     {
+      "key": "member:PLACEMENTS.sidebar.linked",
+      "since": 0
+    },
+    {
       "key": "member:PLACEMENTS.sidebar.load",
       "since": 0
     },
@@ -1775,10 +2015,6 @@
     },
     {
       "key": "member:PLACEMENTS.sidebar.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PLACEMENTS.sidebar.read",
       "since": 0
     },
     {
@@ -1850,6 +2086,10 @@
       "since": 0
     },
     {
+      "key": "member:PLACEMENTS.status-bar.linked",
+      "since": 0
+    },
+    {
       "key": "member:PLACEMENTS.status-bar.load",
       "since": 0
     },
@@ -1863,10 +2103,6 @@
     },
     {
       "key": "member:PLACEMENTS.status-bar.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PLACEMENTS.status-bar.read",
       "since": 0
     },
     {
@@ -2014,6 +2250,10 @@
       "since": 0
     },
     {
+      "key": "member:PLACEMENTS.top-bar.linked",
+      "since": 0
+    },
+    {
       "key": "member:PLACEMENTS.top-bar.load",
       "since": 0
     },
@@ -2027,10 +2267,6 @@
     },
     {
       "key": "member:PLACEMENTS.top-bar.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PLACEMENTS.top-bar.read",
       "since": 0
     },
     {
@@ -2266,10 +2502,6 @@
       "since": 0
     },
     {
-      "key": "member:PluginOffers.read",
-      "since": 0
-    },
-    {
       "key": "member:PluginOffers.requests",
       "since": 0
     },
@@ -2338,10 +2570,6 @@
       "since": 0
     },
     {
-      "key": "member:PluginPoints.protocol.read",
-      "since": 0
-    },
-    {
       "key": "member:PluginPoints.protocol.schema",
       "since": 0
     },
@@ -2391,10 +2619,6 @@
     },
     {
       "key": "member:PointContext.published",
-      "since": 0
-    },
-    {
-      "key": "member:PointContext.read",
       "since": 0
     },
     {
@@ -2450,10 +2674,6 @@
       "since": 0
     },
     {
-      "key": "member:Protocol.read",
-      "since": 0
-    },
-    {
       "key": "member:Protocol.schema",
       "since": 0
     },
@@ -2494,10 +2714,6 @@
       "since": 0
     },
     {
-      "key": "member:ProtocolOf.read",
-      "since": 0
-    },
-    {
       "key": "member:ProtocolOf.schema",
       "since": 0
     },
@@ -2535,30 +2751,6 @@
     },
     {
       "key": "member:PublishedProtocol.published",
-      "since": 0
-    },
-    {
-      "key": "member:ReadRef.id",
-      "since": 0
-    },
-    {
-      "key": "member:ReadRef.row",
-      "since": 0
-    },
-    {
-      "key": "member:Related.coverage",
-      "since": 0
-    },
-    {
-      "key": "member:Related.rows",
-      "since": 0
-    },
-    {
-      "key": "member:Related.state",
-      "since": 0
-    },
-    {
-      "key": "member:Related.truncated",
       "since": 0
     },
     {
@@ -2822,10 +3014,6 @@
       "since": 0
     },
     {
-      "key": "member:SidebarFacts.read",
-      "since": 0
-    },
-    {
       "key": "member:Target.connection",
       "since": 0
     },
@@ -2883,10 +3071,6 @@
     },
     {
       "key": "member:ViewProps.input",
-      "since": 0
-    },
-    {
-      "key": "member:ViewProps.related",
       "since": 0
     },
     {
@@ -3050,10 +3234,6 @@
       "since": 0
     },
     {
-      "key": "member:definePoint.(2).read",
-      "since": 0
-    },
-    {
       "key": "member:definePoint.(2).schema",
       "since": 0
     },
@@ -3086,10 +3266,6 @@
       "since": 0
     },
     {
-      "key": "member:definePoint.(3).read",
-      "since": 0
-    },
-    {
       "key": "member:definePoint.(3).schema",
       "since": 0
     },
@@ -3111,10 +3287,6 @@
     },
     {
       "key": "member:definePoint.published",
-      "since": 0
-    },
-    {
-      "key": "member:definePoint.read",
       "since": 0
     },
     {
@@ -3154,27 +3326,7 @@
       "since": 0
     },
     {
-      "key": "member:defineProtocol.(1).read",
-      "since": 0
-    },
-    {
       "key": "member:defineProtocol.(1).schema",
-      "since": 0
-    },
-    {
-      "key": "member:defineRead.().id",
-      "since": 0
-    },
-    {
-      "key": "member:defineRead.().row",
-      "since": 0
-    },
-    {
-      "key": "member:defineRead.(1).row",
-      "since": 0
-    },
-    {
-      "key": "member:defineRead.row",
       "since": 0
     },
     {

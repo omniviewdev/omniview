@@ -1,12 +1,12 @@
 {
-  "id": "host/extension-manifest@1",
-  "native": "extensions.v1.json",
+  "id": "host/extension-manifest@2",
+  "native": "extensions.v2.json",
   "revision": 0,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:9379eef1bbefd0913b5bdb9d0f11e3dd59fcda2dc2a3765dafbd862fc1f745c5",
+  "digest": "sha256:8dc12611da81d155e7e705d068bd3e838e627a41a9c981700431875da0563493",
   "items": [
     {
       "key": "key:bindings",
@@ -34,6 +34,10 @@
     },
     {
       "key": "key:bindings[].when[].includes",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].linked",
       "since": 0
     },
     {
@@ -101,6 +105,22 @@
       "since": 0
     },
     {
+      "key": "key:offers[].linked",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].linked.includeWeak",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].linked.kinds",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].linked.relationships",
+      "since": 0
+    },
+    {
       "key": "key:offers[].optional",
       "since": 0
     },
@@ -110,22 +130,6 @@
     },
     {
       "key": "key:offers[].protocol",
-      "since": 0
-    },
-    {
-      "key": "key:offers[].read",
-      "since": 0
-    },
-    {
-      "key": "key:offers[].read.id",
-      "since": 0
-    },
-    {
-      "key": "key:offers[].read.row",
-      "since": 0
-    },
-    {
-      "key": "key:offers[].requestRead",
       "since": 0
     },
     {
@@ -190,18 +194,6 @@
     },
     {
       "key": "key:points[].protocol",
-      "since": 0
-    },
-    {
-      "key": "key:points[].read",
-      "since": 0
-    },
-    {
-      "key": "key:points[].read.id",
-      "since": 0
-    },
-    {
-      "key": "key:points[].read.row",
       "since": 0
     },
     {

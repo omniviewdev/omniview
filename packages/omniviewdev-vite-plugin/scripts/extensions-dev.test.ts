@@ -11,7 +11,7 @@ import { build, createServer, type Plugin, type ViteDevServer } from 'vite';
 import { omniviewBundleV1 } from '../src/index';
 import { startDevServer } from './fixtures/dev-server';
 
-const sdk = '@omniviewdev/runtime/ui/extensions/v1';
+const sdk = '@omniviewdev/runtime/ui/extensions/v2';
 const require = createRequire(import.meta.url);
 const base = mkdtempSync(path.join(tmpdir(), 'omniview dev extensions '));
 const modules = path.join(base, 'node_modules');
@@ -116,12 +116,12 @@ test('the dev server answers the extension files the build writes, and the page 
   const answer = await snapshot(url);
   assert.equal(answer.page, true);
   assert.match(answer.pageVersion, /^[0-9a-f]{16}$/);
-  assert.deepEqual(Object.keys(answer.assets), ['extensions.v1.json']);
+  assert.deepEqual(Object.keys(answer.assets), ['extensions.v2.json']);
 
   await build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [omniviewBundleV1()],
     build: { emptyOutDir: false, outDir: 'package-output', minify: false, reportCompressedSize: false, rollupOptions: {
       input: path.join(root, 'src/entry.ts'), preserveEntrySignatures: 'exports-only', output: { format: 'system', entryFileNames: 'assets/entry.js' } } } });
-  assert.equal(answer.assets['extensions.v1.json'], readFileSync(path.join(root, 'package-output/assets/extensions.v1.json'), 'utf8'), 'one compiler: the same bytes');
+  assert.equal(answer.assets['extensions.v2.json'], readFileSync(path.join(root, 'package-output/assets/extensions.v2.json'), 'utf8'), 'one compiler: the same bytes');
 
   const entry = await page(url);
   assert.equal(entry.status, 200);
@@ -133,7 +133,7 @@ test('the dev server answers the extension files the build writes, and the page 
   assert.ok(code.includes('first'));
   assert.equal((await page(url, 'assets/missing.js')).status, 404);
   assert.equal((await page(url, '../../package.json')).status, 404, 'a name is looked up, never opened');
-  assert.equal((await page(url, 'assets/extensions.v1.json')).status, 404, 'the page build emits the page and nothing of the extension package');
+  assert.equal((await page(url, 'assets/extensions.v2.json')).status, 404, 'the page build emits the page and nothing of the extension package');
   assert.equal(existsSync(path.join(root, 'dist')), false, 'nothing is written into the project');
   assert.deepEqual(leftovers(), [], 'nor anywhere else');
 });
@@ -203,8 +203,8 @@ test('an edit is a new version of the answer, and the same content is the same v
   // The plugin's own id and the id its descriptor declares are one edit: the compile of the extension files follows it.
   write(path.join(root, '../plugin.yaml'), 'id: renamed\nname: Dev\n');
   write(path.join(root, 'src/extension.ts'), descriptor('renamed'));
-  const renamed = await eventually('the extension files of an edit', async () => snapshot(url), value => value.assets['extensions.v1.json'] !== first.assets['extensions.v1.json']);
-  assert.match(renamed.assets['extensions.v1.json'] ?? '', /"id":\s*"renamed"/);
+  const renamed = await eventually('the extension files of an edit', async () => snapshot(url), value => value.assets['extensions.v2.json'] !== first.assets['extensions.v2.json']);
+  assert.match(renamed.assets['extensions.v2.json'] ?? '', /"id":\s*"renamed"/);
   assert.equal(renamed.pageVersion, edited.pageVersion, 'and not the page');
 });
 
@@ -246,19 +246,19 @@ test('extension files that do not compile leave the last good ones, and the next
   const root = project();
   const { url } = await serve(root);
   const good = await snapshot(url);
-  assert.ok(good.assets['extensions.v1.json']);
+  assert.ok(good.assets['extensions.v2.json']);
 
   // The build checks the types of the whole project, and esbuild does not: this edit fails the compile and not the page.
   write(path.join(root, 'src/helper.ts'), 'export const helper = (): string => 1;\n');
   write(path.join(root, '../plugin.yaml'), 'id: other\nname: Dev\n');
   write(path.join(root, 'src/extension.ts'), descriptor('other'));
   await eventually('the page of that edit', async () => snapshot(url), value => value.pageVersion !== good.pageVersion);
-  assert.equal((await snapshot(url)).assets['extensions.v1.json'], good.assets['extensions.v1.json'], 'the last good manifest stands');
+  assert.equal((await snapshot(url)).assets['extensions.v2.json'], good.assets['extensions.v2.json'], 'the last good manifest stands');
 
   // The fix is an edit of a file the failed compile never got to read: it stopped at the type error, before it had listed the project's files.
   write(path.join(root, 'src/helper.ts'), helper('fixed'));
-  const fixed = await eventually('the compile after the fix', async () => snapshot(url), value => value.assets['extensions.v1.json'] !== good.assets['extensions.v1.json']);
-  assert.match(fixed.assets['extensions.v1.json'] ?? '', /"id":\s*"other"/);
+  const fixed = await eventually('the compile after the fix', async () => snapshot(url), value => value.assets['extensions.v2.json'] !== good.assets['extensions.v2.json']);
+  assert.match(fixed.assets['extensions.v2.json'] ?? '', /"id":\s*"other"/);
 });
 
 test('a project without extension files has a page and no assets; one without a page has assets and no page', async () => {
@@ -269,7 +269,7 @@ test('a project without extension files has a page and no assets; one without a 
 
   const routeLess = await serve(project({ page: false }));
   const none = await snapshot(routeLess.url);
-  assert.deepEqual({ page: none.page, pageVersion: none.pageVersion, assets: Object.keys(none.assets) }, { page: false, pageVersion: '', assets: ['extensions.v1.json'] });
+  assert.deepEqual({ page: none.page, pageVersion: none.pageVersion, assets: Object.keys(none.assets) }, { page: false, pageVersion: '', assets: ['extensions.v2.json'] });
   assert.equal((await page(routeLess.url)).status, 404);
 });
 
@@ -465,7 +465,7 @@ test('a project that gets its extension descriptor later is compiled then', asyn
 
   write(path.join(root, 'src/extension.ts'), descriptor('dev'));
   const compiled = await eventually('the compile of the new descriptor', async () => snapshot(url), value => Object.keys(value.assets).length > 0);
-  assert.deepEqual(Object.keys(compiled.assets), ['extensions.v1.json']);
+  assert.deepEqual(Object.keys(compiled.assets), ['extensions.v2.json']);
 });
 
 test('an edit of a file the compile read is seen when the watcher does not say it', async () => {
@@ -477,8 +477,8 @@ test('an edit of a file the compile read is seen when the watcher does not say i
 
   write(path.join(root, '../plugin.yaml'), 'id: renamed\nname: Dev\n');
   write(path.join(root, 'src/extension.ts'), descriptor('renamed'));
-  const renamed = await eventually('the extension files of an edit', async () => snapshot(url), value => value.assets['extensions.v1.json'] !== first.assets['extensions.v1.json']);
-  assert.match(renamed.assets['extensions.v1.json'] ?? '', /"id":\s*"renamed"/);
+  const renamed = await eventually('the extension files of an edit', async () => snapshot(url), value => value.assets['extensions.v2.json'] !== first.assets['extensions.v2.json']);
+  assert.match(renamed.assets['extensions.v2.json'] ?? '', /"id":\s*"renamed"/);
 });
 
 test('an edit of a file the extension files do not import is not a reason to compile them again', async () => {

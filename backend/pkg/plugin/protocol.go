@@ -12,7 +12,7 @@ import (
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/replylimit"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
@@ -37,12 +37,11 @@ import (
 // words in the host log. A ceiling is a policy, and this one is generous (the host runs 1, and one bump is planned). The cure is the producer's: the plugin stating its protocol where the host reads it before go-plugin does (S4-01).
 const offeredProtocolCeiling = 16
 
-// The resource client retains every method of the published SDK client. Only
-// this host-side registration knows the separately versioned owner extension.
+// The resource client is the published SDK client over a connection that holds a Get to the reply limit its caller reserves.
 type resourceClientPlugin struct{ resourceplugin.GRPCPlugin }
 
 func (*resourceClientPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
-	return extensionread.NewClient(conn), nil
+	return replylimit.NewClient(conn), nil
 }
 
 // capabilityClients is the set of clients the host speaks to a plugin of an accepted protocol: one per capability the SDK serves. Every accepted protocol has the same set today; the step that makes the host read

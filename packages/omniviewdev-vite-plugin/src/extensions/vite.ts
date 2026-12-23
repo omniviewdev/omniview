@@ -7,7 +7,7 @@ import { noEvidence, type ExtensionEvidence } from '../bundle/facts';
 import { configureWorkspaceOutput } from '../workspace';
 import { attachExtensionDevServer, devPageBuildMarker } from './dev';
 
-const manifest = 'extensions.v1.json';
+const manifest = 'extensions.v2.json';
 const modules = ['extensions.js', 'views.js'] as const;
 const reserved = [manifest, ...modules];
 const emptyEntry = '\0omniview:route-less-extension';
@@ -36,7 +36,7 @@ async function publish(outDir: string, assets: ReadonlyMap<string, string>, remo
     return;
   }
 
-  const stage = assets.size ? await mkdtemp(path.join(dir, '.extensions-v1-')) : undefined;
+  const stage = assets.size ? await mkdtemp(path.join(dir, '.extensions-v2-')) : undefined;
   try {
     if (stage) {
       for (const [name, bytes] of assets) {
@@ -95,7 +95,7 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
   let stopDevServer: (() => Promise<void>) | undefined;
   const staged = new WeakMap<OutputBundle, OutputAsset[]>();
   return {
-    name: 'omniview-extensions-v1', enforce: 'post',
+    name: 'omniview-extensions-v2', enforce: 'post',
     config(user, env) {
       // The workspace owns the project's node_modules and names where Vite may keep its cache instead (OMNIVIEW_VITE_CACHE_DIRECTORY): a project that has set no directory of its own gets that one, so no project needs a line for it.
       const named = process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;

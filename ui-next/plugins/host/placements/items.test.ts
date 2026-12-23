@@ -1,5 +1,5 @@
-import { HOST_GENERATION, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { HOST_GENERATION, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createElement, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -106,7 +106,7 @@ function contributor(id: string, items: readonly Wanted[], generation = 'one'): 
     bindings.push({ offer: TOOLS, target: SIDEBAR });
   }
 
-  return { id, generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers, bindings }) };
+  return { id, generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers, bindings }) };
 }
 
 const one = (id: string, placement: ItemPlacement, extra: Partial<Wanted> = {}) => contributor(id, [{ id: 'item', placement, ...extra }]);

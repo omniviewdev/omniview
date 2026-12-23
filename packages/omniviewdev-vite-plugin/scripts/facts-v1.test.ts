@@ -33,8 +33,8 @@ const surfaces: ReadonlyArray<readonly [id: string, native: string, kind: readon
   ['host/react-jsx-runtime@19', 'react/jsx-runtime', ['shared-module'], [['export:jsx', 0]]],
   ['host/ui-runtime@2', '@omniviewdev/runtime/ui/v2', ['ts', 'shared-module'], [['export:useResource', 7]]],
   ['host/ui-contribution@1', '@omniviewdev/runtime/ui/pages/v1', ['ts'], [['export:ContributionV1', 0]]],
-  ['host/ui-extensions@1', '@omniviewdev/runtime/ui/extensions/v1', ['ts', 'protocol'], [['export:definePlugin', 2], ['export:OfferInput', 5]]],
-  ['host/extension-manifest@1', 'extensions.v1.json', ['schema'], [['key:id', 0], ['key:offers', 0], ['key:offers[].id', 4], ['key:offers[].label', 1]]],
+  ['host/ui-extensions@2', '@omniviewdev/runtime/ui/extensions/v2', ['ts', 'protocol'], [['export:definePlugin', 2], ['export:OfferInput', 5]]],
+  ['host/extension-manifest@2', 'extensions.v2.json', ['schema'], [['key:id', 0], ['key:offers', 0], ['key:offers[].id', 4], ['key:offers[].label', 1]]],
   ['host/extension-roles@1', 'extension role modules', ['ts'], [['import:views:react/jsx-runtime', 0], ['import:views:react', 0], ['import:views:@omniviewdev/kit', 0]]],
   ['host/css-tokens@1', '--ov-* custom properties', ['css'], [['token:--ov-accent', 0], ['token:--ov-text', 6], ['layer:ov.plugin', 2]]],
 ];
@@ -48,10 +48,10 @@ for (const [id, , , items] of surfaces) {
 installed('@omniviewdev/runtime', '1.2.3', {
   ...contract,
   'index.js': '',
-  'dist/ui/extensions/v1.js': 'export const definePlugin = (value) => value;',
+  'dist/ui/extensions/v2.js': 'export const definePlugin = (value) => value;',
   'ui/v2.js': 'export const useResource = 1;',
 });
-write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.2.3', type: 'module', exports: { '.': './index.js', './ui/extensions/v1': './dist/ui/extensions/v1.js', './*': './*' } }));
+write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.2.3', type: 'module', exports: { '.': './index.js', './ui/extensions/v2': './dist/ui/extensions/v2.js', './*': './*' } }));
 installed('@omniviewdev/kit', '1.2.4', { 'index.js': 'export const Text = 1; export const Newer = 2; export const Older = 3; export const Unlisted = 4;' });
 installed('react', '19.0.0', { 'index.js': 'export const useState = 1; export default { useState };' });
 installed('widgets', '1.0.0', { 'index.js': "export * from 'react';" });
@@ -133,8 +133,8 @@ test('the contribution export names its contract', async () => {
 });
 
 test("values that the plugin's own source imports from the extension SDK are items; types are not", async () => {
-  const root = await built(`import { definePlugin, type OfferInput } from '@omniviewdev/runtime/ui/extensions/v1';\n${contribution}export const plugin = definePlugin({} as OfferInput);`);
-  assert.deepEqual(use(root, 'host/ui-extensions@1'), { surface: 'host/ui-extensions@1', required: 2, items: ['export:definePlugin'] });
+  const root = await built(`import { definePlugin, type OfferInput } from '@omniviewdev/runtime/ui/extensions/v2';\n${contribution}export const plugin = definePlugin({} as OfferInput);`);
+  assert.deepEqual(use(root, 'host/ui-extensions@2'), { surface: 'host/ui-extensions@2', required: 2, items: ['export:definePlugin'] });
 });
 
 test('a token with no fallback and the plugin layer are items; a token with a fallback or of the plugin is not', async () => {
@@ -176,25 +176,25 @@ test('a runtime that carries no index fails the build, and says so', async () =>
   await assert.rejects(bundle(root), /host index/);
 });
 
-const taken = `import { definePlugin } from '@omniviewdev/runtime/ui/extensions/v1';\n${contribution}export const plugin = definePlugin({});`;
+const taken = `import { definePlugin } from '@omniviewdev/runtime/ui/extensions/v2';\n${contribution}export const plugin = definePlugin({});`;
 
 test('a project reached through a link lists what its modules take of the extension SDK', async () => {
   const root = project(taken);
   const linked = path.join(path.dirname(path.dirname(root)), `linked ${path.basename(path.dirname(root))}`);
   symlinkSync(path.dirname(root), linked);
   await bundle(path.join(linked, 'ui'));
-  assert.deepEqual(use(root, 'host/ui-extensions@1')?.items, ['export:definePlugin']);
+  assert.deepEqual(use(root, 'host/ui-extensions@2')?.items, ['export:definePlugin']);
 });
 
 test('a page whose entry is outside src lists what it takes of the extension SDK', async () => {
   const root = project(contribution, { 'page/entry.ts': taken });
   await bundle(root, { entry: 'page/entry.ts' });
-  assert.deepEqual(use(root, 'host/ui-extensions@1')?.items, ['export:definePlugin']);
+  assert.deepEqual(use(root, 'host/ui-extensions@2')?.items, ['export:definePlugin']);
 });
 
 test('a module that no chunk holds code of takes nothing', async () => {
-  const root = await built(`import './unused';\n${contribution}`, { 'src/unused.ts': "import { definePlugin } from '@omniviewdev/runtime/ui/extensions/v1';\nexport const never = () => definePlugin({});\n" });
-  assert.equal(use(root, 'host/ui-extensions@1'), undefined);
+  const root = await built(`import './unused';\n${contribution}`, { 'src/unused.ts': "import { definePlugin } from '@omniviewdev/runtime/ui/extensions/v2';\nexport const never = () => definePlugin({});\n" });
+  assert.equal(use(root, 'host/ui-extensions@2'), undefined);
 });
 
 test('a slash and a star in a string hide none of the code that follows', async () => {
@@ -215,11 +215,11 @@ test('a build with a descriptor lists the extension files, its manifest keys and
   const assets = path.join(root, 'package-output/assets');
   const written = JSON.parse(read(path.join(root, 'package-output/ui-facts.json'))) as Facts;
   assert.deepEqual(written.files, readdirSync(assets).sort().map((name) => ({ path: `assets/${name}`, sha256: sha(path.join(assets, name)) })));
-  assert.deepEqual(written.files.map((file) => file.path), ['assets/extensions.js', 'assets/extensions.v1.json', 'assets/views.js']);
+  assert.deepEqual(written.files.map((file) => file.path), ['assets/extensions.js', 'assets/extensions.v2.json', 'assets/views.js']);
   const surface = (id: string) => written.uses.find((entry) => entry.surface === id);
-  assert.ok(surface('host/extension-manifest@1')?.items.includes('key:offers[].action.confirm.title'));
+  assert.ok(surface('host/extension-manifest@2')?.items.includes('key:offers[].action.confirm.title'));
   assert.ok(surface('host/extension-roles@1')?.items.includes('import:views:react/jsx-runtime'));
-  assert.ok(surface('host/ui-extensions@1')?.items.includes('export:definePlugin'));
+  assert.ok(surface('host/ui-extensions@2')?.items.includes('export:definePlugin'));
   assert.ok(surface('host/react-jsx-runtime@19')?.items.includes('export:jsx'), 'what a role module imports is used of that module too');
   assert.equal(modulesOf(packed).length > 0, true);
 });

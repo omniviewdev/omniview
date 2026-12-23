@@ -1,4 +1,4 @@
-import { isExtensionIdSegment, isExtensionOwnerId } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isExtensionIdSegment, isExtensionOwnerId } from '@omniviewdev/runtime/internal/extensions-v2';
 import { equalJson, fitsUtf8, isPlainObject, stableJson, strictJson } from './json';
 import type { ExtensionViewRoute, Json, Params, Route, TabRoute } from './types';
 

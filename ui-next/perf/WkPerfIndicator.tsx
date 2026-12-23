@@ -1,4 +1,4 @@
-import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
+import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { useSyncExternalStore } from 'react';
 import { useHostBarItem } from '../plugins/host/placements/hostItems';
 import type { BarFace } from '../plugins/host/placements/itemResult';

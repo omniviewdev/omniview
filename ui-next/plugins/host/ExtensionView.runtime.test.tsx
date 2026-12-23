@@ -82,11 +82,11 @@ const point = 'workspace/sidebar';
 const protocol = { kind: 'view', protocol: 'workspace/panel@1', fields: {} } as const;
 const ownerSource: ExtensionSource = {
   id: OWNER, generation: 'owner-1', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: OWNER, points: [{ ...protocol, id: 'sidebar', label: 'Tools', placement: 'sidebar', contract: { package: '@test/points', version: '1.0.0', export: 'sidebar' } }], offers: [], bindings: [] }),
+  manifest: JSON.stringify({ schemaVersion: 2, id: OWNER, points: [{ ...protocol, id: 'sidebar', label: 'Tools', placement: 'sidebar', contract: { package: '@test/points', version: '1.0.0', export: 'sidebar' } }], offers: [], bindings: [] }),
 };
 const peerSource = (extra: Partial<ExtensionSource> = {}, generation = 'peer-1'): ExtensionSource => ({
   id: PEER, generation, ordinaryReady: false, ...extra,
-  manifest: JSON.stringify({ schemaVersion: 1, id: PEER, points: [], offers: ['panel', 'sibling'].map(id => ({ ...protocol, id, label: 'Panel', requests: [] })), bindings: ['panel', 'sibling'].map(offer => ({ offer, target: point })) }),
+  manifest: JSON.stringify({ schemaVersion: 2, id: PEER, points: [], offers: ['panel', 'sibling'].map(id => ({ ...protocol, id, label: 'Panel', requests: [] })), bindings: ['panel', 'sibling'].map(offer => ({ offer, target: point })) }),
 });
 
 /** What a module's top level and its components leave for the test to read: the copies they were linked to, what they opened and what ran. */
@@ -350,9 +350,9 @@ describe('the runtime entry a contributor’s view imports', () => {
 });
 
 describe('the runtime entry a contributor’s feature imports', () => {
-  const owner: ExtensionSource = { id: OWNER, generation: 'owner-1', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: OWNER, offers: [], bindings: [], points: [
+  const owner: ExtensionSource = { id: OWNER, generation: 'owner-1', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: OWNER, offers: [], bindings: [], points: [
     { id: 'menu', label: 'Actions', kind: 'menu', protocol: 'workspace/menu@1', fields: { fact: 'string' }, placement: 'context-menu', contract: { package: '@test/points', version: '1.0.0', export: 'menu' } }] }) };
-  const peer: ExtensionSource = { id: PEER, generation: 'peer-1', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: PEER, points: [], bindings: [{ offer: 'describe', target: 'workspace/menu' }],
+  const peer: ExtensionSource = { id: PEER, generation: 'peer-1', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: PEER, points: [], bindings: [{ offer: 'describe', target: 'workspace/menu' }],
     offers: [{ id: 'describe', label: 'Describe', kind: 'menu', protocol: 'workspace/menu@1', fields: { fact: 'string' }, action: { kind: 'info' }, requests: ['fact'] }] }) };
   const features = (imports: readonly string[], body: string) => `System.register(${JSON.stringify(imports)}, function (publish) {
     var ${imports.map((_name, i) => `m${String(i)}`).join(', ') || 'unused'};
@@ -380,9 +380,9 @@ describe('the runtime entry a contributor’s feature imports', () => {
 });
 
 describe('the runtime entry a contributor’s command imports', () => {
-  const owner: ExtensionSource = { id: OWNER, generation: 'owner-1', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: OWNER, offers: [], bindings: [], points: [
+  const owner: ExtensionSource = { id: OWNER, generation: 'owner-1', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: OWNER, offers: [], bindings: [], points: [
     { id: 'menu', label: 'Actions', kind: 'menu', protocol: 'workspace/menu@1', fields: { fact: 'string' }, placement: 'context-menu', contract: { package: '@test/points', version: '1.0.0', export: 'menu' } }] }) };
-  const peer: ExtensionSource = { id: PEER, generation: 'peer-1', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: PEER, points: [], bindings: [{ offer: 'run', target: 'workspace/menu' }],
+  const peer: ExtensionSource = { id: PEER, generation: 'peer-1', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: PEER, points: [], bindings: [{ offer: 'run', target: 'workspace/menu' }],
     offers: [{ id: 'run', label: 'Run', kind: 'menu', protocol: 'workspace/menu@1', fields: { fact: 'string' }, action: { kind: 'command' }, requests: ['fact'] }] }) };
   // A command that asks its own plugin's backend for its connections, naming the OWNER's plugin as it does, and answers what the backend said.
   const command = `System.register([${JSON.stringify(RUNTIME)}], function (publish) {

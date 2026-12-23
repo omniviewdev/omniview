@@ -9,7 +9,7 @@ import type { EventSource } from './lifecycle';
 import { PluginStore } from './pluginStore';
 
 const source = { id: 'owner', phase: 'Running', enabled: true, origin: 'external', hasPage: false, metadata: { name: 'Owner' }, extension: {
-  generation: 'one', manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [], points: [{
+  generation: 'one', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [], points: [{
     id: 'usage', kind: 'section', protocol: 'owner/usage@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' }, placement: 'overview-section', label: 'Usage', contract: { package: 'owner-points', version: '1.0.0', export: 'usage' },
   }] }),
 } };
@@ -18,7 +18,7 @@ const source = { id: 'owner', phase: 'Running', enabled: true, origin: 'external
 function pair(generation = 'one') {
   const owner = { ...source, hasPage: true, extension: { ...source.extension, generation } };
   const peer = { ...source, id: 'peer', extension: { ...source.extension, generation,
-    manifest: JSON.stringify({ schemaVersion: 1, id:'peer', points:[], offers:[{ id:'gauge', label:'Usage', kind:'section', protocol:'owner/usage@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' }, requests: ['used'] }], bindings:[{ offer:'gauge', target:'owner/usage' }] }) } };
+    manifest: JSON.stringify({ schemaVersion: 2, id:'peer', points:[], offers:[{ id:'gauge', label:'Usage', kind:'section', protocol:'owner/usage@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' }, requests: ['used'] }], bindings:[{ offer:'gauge', target:'owner/usage' }] }) } };
   return [owner, peer];
 }
 
