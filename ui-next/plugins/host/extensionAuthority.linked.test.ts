@@ -82,10 +82,10 @@ describe('offers that read links', () => {
 
   it('gives a point of another plugin that reads no links no offer that does', async () => {
     const menu = { ...tabs, id: 'menu', kind: 'view', placement: 'sidebar', label: 'Menu' } as unknown as ExtensionPoint;
-    const external = source('peer', [], [related], [{ offer: 'related', target: 'owner/menu' }]);
+    const external = source('peer', [], [related, plain], [{ offer: 'related', target: 'owner/menu' }, { offer: 'plain', target: 'owner/menu' }]);
     const authority = new ExtensionAuthority();
     await authority.replaceSources([source('owner', [menu], [], []), external]);
-    const placement = authority.setPlacement({}, { point: 'owner/menu', owner: 'owner', placement: 'sidebar', ready: true, visible: true, subject: 'owner', connection: 'west', visit: {}, scopeKey: 'first', context: { kind: 'item' } });
-    expect(placement === null || placement === undefined ? [] : authority.eligible(placement)).toEqual([]);
+    const placement = authority.setPlacement({}, { point: 'owner/menu', owner: 'owner', placement: 'sidebar', ready: true, visible: true, subject: 'owner', connection: 'west', visit: {}, context: { kind: 'item' } });
+    expect(authority.eligible(placement!).map(binding => binding.offer)).toEqual(['peer/plain']);
   });
 });
