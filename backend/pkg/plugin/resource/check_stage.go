@@ -229,6 +229,10 @@ func (f *checkFollower) publish(pass checkPass) {
 		f.lost(pass.reason)
 		return
 	}
+	// What was found under keys of another authority is withdrawn before this listing could read it as gone.
+	if f.rebound(pass) {
+		f.conn.host.engine.WithdrawType(f.connection.ID, f.typ)
+	}
 	first := f.rows == nil
 	changed, replaced, gone := f.difference(pass)
 	// Asked before the publication, which judges the new versions: afterwards nothing says what had a badge.
@@ -246,6 +250,30 @@ func (f *checkFollower) publish(pass checkPass) {
 	if f.conn.settled(f.typ) || badged {
 		f.conn.host.findingsChanged(f.conn.key)
 	}
+}
+
+// rebound says the type was published under keys of another authority than the one the follower reads from, and keeps
+// the authority of the keys that hold it.
+func (f *checkFollower) rebound(pass checkPass) bool {
+	authority := f.interest.target.Authority
+	h := f.conn.host
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !f.stands() {
+		return false
+	}
+	before, held := f.conn.authorities[f.typ]
+	rebound := held && before != authority
+	if rebound {
+		delete(f.conn.authorities, f.typ)
+	}
+	for _, row := range pass.rows {
+		if !row.subject.Durable {
+			f.conn.authorities[f.typ] = authority
+			break
+		}
+	}
+	return rebound
 }
 
 // difference is what a pass changes of what is published: the subjects to publish, the rows that no longer stand, and

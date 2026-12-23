@@ -44,7 +44,8 @@ type checkWriter struct {
 	stands func() bool
 }
 
-// claim gives the population of a type to one writer.
+// claim gives the population of a type to one writer, empty: what an earlier writer published is not of this one, and is
+// replayed to no observation that joins later.
 func (f *checkFeed) claim(connection checks.Connection, typ string, stands func() bool) *checkWriter {
 	f.mu.Lock()
 	t := f.targets(connection)
@@ -63,6 +64,7 @@ func (f *checkFeed) claim(connection checks.Connection, typ string, stands func(
 	p.send.Lock()
 	defer p.send.Unlock()
 	p.turn++
+	f.deliver(p, false, nil, clearPopulation, func(sink checks.InputSink) { sink.Reset(typ) })
 	return &checkWriter{feed: f, connection: connection, population: p, turn: p.turn, stands: stands}
 }
 
@@ -79,8 +81,9 @@ func (w *checkWriter) publish(whole bool, apply func(*checkPopulation) bool, sen
 	w.feed.deliver(p, whole, w.stands, apply, send)
 }
 
-// deliver applies a change to a population and tells its observers, unless stands, when set, says no once no scan of the
-// type is in the way. p.send is held.
+// deliver applies a change to a population and tells its observers. stands, when set, is asked after each wait and
+// before the effect that follows it: the rows once no scan of the type is in the way, and each observer once it takes
+// the delivery. p.send is held.
 func (f *checkFeed) deliver(p *checkPopulation, whole bool, stands func() bool, apply func(*checkPopulation) bool, send func(checks.InputSink)) {
 	p.pass.Lock()
 	p.mu.Lock()
@@ -96,7 +99,7 @@ func (f *checkFeed) deliver(p *checkPopulation, whole bool, stands func() bool, 
 	// Newest first: an observation that takes over from another mutes it for the type with its first delivery, so that
 	// the engine makes one pass of it and not one for each.
 	for _, s := range slices.Backward(observers) {
-		s.deliver(send)
+		s.deliver(stands, send)
 	}
 }
 
@@ -361,7 +364,7 @@ func (f *checkFeed) redescribed(connection checks.Connection, typ string) {
 	f.mu.RUnlock()
 	for _, s := range observers {
 		if s.matches(typ) {
-			s.deliver(func(sink checks.InputSink) { sink.Schema(typ) })
+			s.deliver(nil, func(sink checks.InputSink) { sink.Schema(typ) })
 		}
 	}
 }

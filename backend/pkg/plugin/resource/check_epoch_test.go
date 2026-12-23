@@ -31,6 +31,8 @@ func checkRigKey() ingestConnectionKey {
 type shapedCatalog struct {
 	mu     sync.Mutex
 	change func(*resourcev2.ResourceType) bool
+	// binding, when set, is the client binding of the revisions from here on.
+	binding string
 }
 
 func shapeCatalog(provider *ingestProvider) *shapedCatalog {
@@ -40,6 +42,9 @@ func shapeCatalog(provider *ingestProvider) *shapedCatalog {
 		catalog, err := inner(ctx, request)
 		shaped.mu.Lock()
 		defer shaped.mu.Unlock()
+		if err == nil && shaped.binding != "" {
+			catalog.Revision, err = resourcev2.BindCatalogRevision(shaped.binding, catalog.Revision)
+		}
 		if err != nil || shaped.change == nil {
 			return catalog, err
 		}
@@ -541,6 +546,120 @@ func TestAConnectionThatAListingDroppedIsNotConnected(t *testing.T) {
 
 		require.False(t, rig.host.Connected("p1", checkRigConnection))
 	})
+}
+
+// A follower that replaces another starts with nothing: what the other published is not replayed to a new check.
+func TestAReplacedFollowerLeavesNothingToReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadEvidenceCheck(t, rig.host.Engine(), "pods")
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+		require.Equal(t, 1, rig.findings().Len())
+		rig.provider.refusing(func(resourcev2.SourceOpenRequest) error { return resourcev2.NewError("FORBIDDEN", "no") })
+		secretPods(rig.provider)
+		rig.changed("r2")
+		require.Zero(t, rig.findings().Len())
+
+		twoChecks(t, rig.host.Engine(), "pods", "*")
+		rig.judge()
+
+		require.Zero(t, rig.findings().Len())
+		holdsNoValue(t, rig)
+	})
+}
+
+// A route that is bound again names its objects under another authority. Where the keys hold it, the finding of an
+// object that is still there is withdrawn: it was not seen to be gone.
+func TestARouteBoundAgainWithdrawsWhatItsAuthorityKeyed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sink := new(keptSink)
+		rig := newCheckRigWith(t, nil, sink)
+		shaped := shapeCatalog(rig.provider)
+		var hint *resourcev2.NativeAuthorityHint
+		shape := func(d *resourcev2.ResourceType) bool {
+			d.Environment, d.NativeAuthorityHint = nil, hint
+			return true
+		}
+		shaped.become(shape)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		first := rig.list(t, "pods", resourcev2.EnumerationExhausted)
+		require.Equal(t, 1, rig.findings().Len())
+
+		binding, err := resourcev2.NewCatalogBindingEpoch()
+		require.NoError(t, err)
+		shaped.mu.Lock()
+		hint = &resourcev2.NativeAuthorityHint{Scheme: "cluster", ID: "again", Continuity: resourcev2.ContinuityConnectionLocal}
+		shaped.binding = binding
+		shaped.mu.Unlock()
+		rig.changed("r2")
+		// Any reader of the route has its authorities resolved, which binds it again.
+		// The first read under the new binding retires what was admitted under the old one.
+		route := resourcev2.AccessRoute{Connection: checkRigConnection}
+		for range 2 {
+			admission, catalog, readErr := rig.ctrl.routeCatalog(testInvocationContext(), "p1", route)
+			require.NoError(t, readErr)
+			_, err = rig.ctrl.resolveAuthority(testInvocationContext(), "p1", route, catalog, admission, "pods")
+		}
+		require.NoError(t, err)
+		rig.judge()
+		time.Sleep(time.Minute)
+		rig.judge()
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+		f, _ := rig.host.follower(checkRigKey(), "pods")
+		require.NotNil(t, f)
+		f.mu.Lock()
+		authority := f.interest.target.Authority
+		f.mu.Unlock()
+		require.NotEqual(t, first.request.Target.Authority, authority, "the route is bound again")
+
+		require.True(t, sink.told(checks.TransitionWithdrawn))
+		require.False(t, sink.told(checks.TransitionSubjectGone))
+		require.Equal(t, 1, rig.findings().Len())
+	})
+}
+
+func TestAPublicationThatEndedBeforeItReachedAnObserverIsNotDelivered(t *testing.T) {
+	c := checks.Connection{ID: "route", Provider: "provider"}
+	f := newCheckFeed()
+	sink := new(feedTestSink)
+	observeFeedTest(t, f, c, []string{feedTestType}, sink)
+	// The follower stands when the rows are taken, and has ended by the time the observers are told.
+	var asked atomic.Int32
+	writer := f.claim(c, feedTestType, func() bool { return asked.Add(1) == 1 })
+
+	writer.snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
+
+	sink.want(t)
+}
+
+// What a follower's read of the catalog is answered is judged as the connection's own is.
+func TestACatalogThatAFollowCannotUseNarrowsTheConnection(t *testing.T) {
+	for name, answer := range map[string]struct {
+		fail   func(*catalogGate)
+		reason CheckCoverageReason
+	}{
+		"unavailable": {func(g *catalogGate) { g.failOpen.Store(true) }, CheckCoverageUnavailable},
+		"partial":     {func(g *catalogGate) { g.partialOpen.Store(true) }, CheckCoverageIncomplete},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newCheckRig(t)
+				gate := gateCatalog(rig.provider)
+				loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+				rig.start(t, "p1", checkRigConnection)
+				rig.list(t, "pods", resourcev2.EnumerationExhausted)
+				answer.fail(gate)
+
+				twoChecks(t, rig.host.Engine(), "pods", "nodes")
+				rig.judge()
+
+				require.Equal(t, answer.reason, rig.host.Coverage("p1", checkRigConnection).Unread)
+				require.False(t, rig.read(), "no type is left fresh")
+			})
+		})
+	}
 }
 
 // A member that the session marked stale, or lists from an earlier listing, cannot be told.

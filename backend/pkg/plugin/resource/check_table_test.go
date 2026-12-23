@@ -38,6 +38,8 @@ type catalogGate struct {
 	failOpen atomic.Bool
 	// openError is what failOpen answers, when it is not that the plugin is unavailable.
 	openError error
+	// partialOpen answers the next call that opens a follow with part of the catalog.
+	partialOpen atomic.Bool
 	// ownReads holds and fails the reads of the checks alone, and late answers what was so before the hold.
 	ownReads, late bool
 	// entered is told of a call that is held.
@@ -77,7 +79,11 @@ func gateCatalog(provider *ingestProvider) *catalogGate {
 		if late {
 			return answer, err
 		}
-		return inner(ctx, request)
+		answer, err = inner(ctx, request)
+		if opening() && gate.partialOpen.CompareAndSwap(true, false) {
+			answer.Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{"/types"}, Reason: "some types could not be listed"}
+		}
+		return answer, err
 	})
 	return gate
 }

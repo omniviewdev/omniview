@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -50,6 +51,9 @@ type checkConnection struct {
 	table    map[string]*checkEntry
 	// known holds, for each type that was read, what it was read under, until what was found on it is withdrawn.
 	known map[string]checkSpec
+	// authorities holds, for each type that was published under keys that hold the authority it was read from, that
+	// authority: it is part of what the type was read under.
+	authorities map[string]string
 	// pending holds the types with a transition since the last badge wake.
 	pending map[string]struct{}
 }
@@ -133,6 +137,29 @@ func checkPatternMatches(pattern, typ string) bool {
 	return pattern == "*" || pattern == typ || (strings.HasSuffix(pattern, "/*") && strings.HasPrefix(typ, strings.TrimSuffix(pattern, "*")))
 }
 
+// checkCatalogError is why an answer to a read of a catalog cannot be followed from, which is of the whole connection.
+type checkCatalogError struct {
+	reason CheckCoverageReason
+	// denied says the connection is refused, so that nothing read of it holds.
+	denied bool
+	err    error
+}
+
+func (e *checkCatalogError) Error() string { return "the catalog cannot be used: " + string(e.reason) }
+func (e *checkCatalogError) Unwrap() error { return e.err }
+
+// judgeCheckCatalog is the one judgement of an answer to a read of a catalog, for the connection and for the open of a
+// follower: nil when it can be followed from.
+func judgeCheckCatalog(catalog resourcev2.Catalog, err error) error {
+	switch {
+	case err != nil:
+		return &checkCatalogError{reason: checkCoverageOf(err), denied: checkRefused(err), err: err}
+	case catalog.Coverage.Kind != readCoverageComplete:
+		return &checkCatalogError{reason: CheckCoverageIncomplete, denied: false, err: nil}
+	}
+	return nil
+}
+
 // checkRefused says a connection is refused for good, so that nothing read of it before holds.
 func checkRefused(err error) bool {
 	switch resourcev2.ErrorCode(err) {
@@ -154,7 +181,7 @@ func newCheckConnection(h *CheckHost, key ingestConnectionKey, generation *plugi
 	//nolint:exhaustruct // A connection starts with nothing read of it, and its catalog to be read.
 	c := &checkConnection{
 		host: h, key: key, generation: generation, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), done: make(chan struct{}),
-		after: after, stale: true, known: make(map[string]checkSpec),
+		after: after, stale: true, known: make(map[string]checkSpec), authorities: make(map[string]string),
 	}
 	c.epoch, c.closeEpoch = context.WithCancel(ctx)
 	return c
@@ -296,13 +323,12 @@ func (c *checkConnection) read(asked context.Context, seen string) {
 	if c.reading == asked {
 		c.reading = nil
 	}
+	var unusable *checkCatalogError
 	switch {
 	case !c.stands(asked):
 		return
-	case err != nil:
-		c.failedLocked(checkCoverageOf(err), checkRefused(err))
-	case catalog.Coverage.Kind != readCoverageComplete:
-		c.failedLocked(CheckCoverageIncomplete, false)
+	case errors.As(judgeCheckCatalog(catalog, err), &unusable):
+		c.failedLocked(unusable.reason, unusable.denied)
 	default:
 		c.state = checkCatalog{catalog: &catalog, unread: "", denied: false, retry: false, applied: false}
 		if c.seen != seen && c.seen != catalog.Revision {
@@ -344,6 +370,7 @@ func (c *checkConnection) withdraw() {
 		entry.end(entry.reason)
 	}
 	clear(c.known)
+	clear(c.authorities)
 	h.mu.Unlock()
 	if observed == nil {
 		return
@@ -468,6 +495,7 @@ func (c *checkConnection) changedLocked(catalog *resourcev2.Catalog) []string {
 		if now, there := declared[typ]; !there || !reflect.DeepEqual(under, now) {
 			changed = append(changed, typ)
 			delete(c.known, typ)
+			delete(c.authorities, typ)
 		}
 	}
 	return changed

@@ -65,7 +65,7 @@ func (f *checkFollower) open() (*sourceInterest, error) {
 	}
 	interest, _, err := h.ctrl.followSource(f.ctx, sourceFollow{
 		pluginID: f.conn.key.pluginID, connection: f.conn.key.connection, typ: f.typ, target: f.spec.target,
-		revision: catalog.Revision, updates: ingestUpdatesRequired,
+		revision: catalog.Revision, updates: ingestUpdatesRequired, judge: judgeCheckCatalog,
 	})
 	return interest, err
 }
@@ -102,7 +102,7 @@ func checkEndOfRead(err error) bool {
 }
 
 // run opens the follower's interest and reads it until the follower is ended, opening it again when it is lost or could
-// not be opened. A session or an open that is refused for good ends it, and a catalog that is refused to the open ends
+// not be opened. A session or an open that is refused for good ends it, and a catalog that the open cannot use narrows
 // the whole connection.
 func (f *checkFollower) run() {
 	h := f.conn.host
@@ -124,9 +124,9 @@ func (f *checkFollower) run() {
 		if !f.stands() {
 			return
 		}
-		var catalog *followCatalogError
-		if errors.As(err, &catalog) && checkRefused(err) {
-			h.refused(f, err)
+		var unusable *checkCatalogError
+		if errors.As(err, &unusable) {
+			h.narrowedBy(f, unusable)
 			return
 		}
 		if ended(err) {
@@ -174,14 +174,14 @@ func (f *checkFollower) lost(reason CheckCoverageReason) {
 	}
 }
 
-// refused ends a connection whose catalog was refused to a follower that opened.
-func (h *CheckHost) refused(f *checkFollower, err error) {
+// narrowedBy narrows a connection whose catalog a follower that opened could not use.
+func (h *CheckHost) narrowedBy(f *checkFollower, unusable *checkCatalogError) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !f.stands() {
 		return
 	}
-	f.conn.failedLocked(checkCoverageOf(err), true)
+	f.conn.failedLocked(unusable.reason, unusable.denied)
 	f.conn.wake()
 }
 

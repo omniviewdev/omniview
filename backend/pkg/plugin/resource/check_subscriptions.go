@@ -76,10 +76,11 @@ func (f *checkFeed) wantsBody(connection checks.Connection, typ string) bool {
 	})
 }
 
-func (s *checkSubscription) deliver(send func(checks.InputSink)) {
+// deliver sends to the observation, unless it has stopped, or stands, when set, says no once the delivery is taken.
+func (s *checkSubscription) deliver(stands func() bool, send func(checks.InputSink)) {
 	s.calls.RLock()
 	defer s.calls.RUnlock()
-	if !s.stopped && s.ctx.Err() == nil {
+	if !s.stopped && s.ctx.Err() == nil && (stands == nil || stands()) {
 		send(s.sink)
 	}
 }
@@ -181,7 +182,7 @@ func (f *checkFeed) join(p *checkPopulation, s *checkSubscription) {
 	rows, listed := p.ordered()
 	p.pass.Unlock()
 	// One or the other is where the observation's delivery of the type starts.
-	s.deliver(func(sink checks.InputSink) {
+	s.deliver(nil, func(sink checks.InputSink) {
 		if listed {
 			sink.Snapshot(p.typ, rows)
 		} else {

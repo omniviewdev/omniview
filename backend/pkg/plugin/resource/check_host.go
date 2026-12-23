@@ -79,7 +79,8 @@ type CheckHostOptions struct {
 	Log         logging.Logger
 	// Wake is told that the findings of a connection changed. It may be nil.
 	Wake func(pluginID, connection string)
-	// Sinks hear every transition of a finding, after the host has.
+	// Sinks hear every transition of a finding, after the host has. A finding that is withdrawn is told with the sentence
+	// it had, also when what its type may keep changed: a sink drops that text and stores none of it.
 	Sinks []checks.FindingSink
 }
 

@@ -90,6 +90,17 @@ func observeFeedTest(t *testing.T, f *checkFeed, c checks.Connection, types []st
 	return stop
 }
 
+// feedWriter is the writer that the population of a type has, claimed when it has none.
+func feedWriter(f *checkFeed, connection checks.Connection, typ string) *checkWriter {
+	p := f.population(connection, typ)
+	if p == nil {
+		return f.claim(connection, typ, nil)
+	}
+	p.send.Lock()
+	defer p.send.Unlock()
+	return &checkWriter{feed: f, connection: connection, population: p, turn: p.turn, stands: nil}
+}
+
 // feedWanted says a live observation of the connection wants the type.
 func feedWanted(f *checkFeed, connection checks.Connection, typ string) bool {
 	return slices.ContainsFunc(f.patterns(connection), func(pattern string) bool { return checkPatternMatches(pattern, typ) })
@@ -103,7 +114,7 @@ func TestGraphCheckFeedTargetHandoff(t *testing.T) {
 		demand = append(demand, feedWanted(f, connection, feedTestType))
 	}
 	rows := []checks.Subject{feedTestSubject(c, "b", 1), feedTestSubject(c, "a", 1)}
-	f.claim(c, feedTestType, nil).snapshot(rows)
+	feedWriter(f, c, feedTestType).snapshot(rows)
 	first, next := new(feedTestSink), new(feedTestSink)
 	patterns := []string{"group/*", feedTestType}
 	stop := observeFeedTest(t, f, c, patterns, first)
@@ -111,17 +122,17 @@ func TestGraphCheckFeedTargetHandoff(t *testing.T) {
 	if feedWanted(f, c, "groups/item") || !feedWanted(f, c, "group/other") {
 		t.Fatal("a prefix target did not keep its segment boundary")
 	}
-	f.claim(c, feedTestType, nil).upsert(rows)
+	feedWriter(f, c, feedTestType).upsert(rows)
 	// The population lasts as long as it is written, so an observer that comes later hears what it holds.
 	first.want(t, "list group/item a:1 b:1", "put group/item a:1 b:1")
-	f.claim(c, feedTestType, nil).snapshot(rows)
+	feedWriter(f, c, feedTestType).snapshot(rows)
 	rows[0] = feedTestSubject(c, "a", 2)
-	f.claim(c, feedTestType, nil).upsert(rows[:1])
+	feedWriter(f, c, feedTestType).upsert(rows[:1])
 	clear(rows)
 	stopNext := observeFeedTest(t, f, c, []string{feedTestType}, next)
 	stop()
 	stop()
-	f.claim(c, feedTestType, nil).remove([]string{"b"})
+	feedWriter(f, c, feedTestType).remove([]string{"b"})
 	first.want(t, "list group/item a:1 b:1", "put group/item a:1 b:1", "list group/item a:1 b:1", "put group/item a:2")
 	next.want(t, "list group/item a:2 b:1", "gone group/item b")
 	if row, ok := f.lookup(c, feedTestType, "a"); !ok || row.Version != 2 {
@@ -139,7 +150,7 @@ func TestGraphCheckFeedTargetHandoff(t *testing.T) {
 	}
 	later := new(feedTestSink)
 	observeFeedTest(t, f, c, []string{"*"}, later)
-	f.claim(c, feedTestType, nil).remove([]string{"a"})
+	feedWriter(f, c, feedTestType).remove([]string{"a"})
 	later.want(t, "list group/item a:2", "gone group/item a")
 	f.retire(c, feedTestType)
 	later.want(t, "list group/item a:2", "gone group/item a", "reset group/item")
@@ -152,17 +163,17 @@ func TestGraphCheckFeedReplayIncludesPendingTypeChanges(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
 	f := newCheckFeed()
 	observeFeedTest(t, f, c, []string{"group/*"}, new(feedTestSink))
-	f.claim(c, feedTestType, nil).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
+	feedWriter(f, c, feedTestType).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
 	later := feedTestSubject(c, "b", 1)
 	later.Type, later.Reference.Address.Type = "group/later", "group/later"
-	f.claim(c, later.Type, nil).snapshot([]checks.Subject{later})
+	feedWriter(f, c, later.Type).snapshot([]checks.Subject{later})
 	next := new(feedTestSink)
 	next.onList = func() {
 		next.onList = nil
 		// This type has not replayed yet. Its first delivery must include this
 		// change, without an upsert before (or repeated after) the snapshot.
 		later.Version++
-		f.claim(c, later.Type, nil).upsert([]checks.Subject{later})
+		feedWriter(f, c, later.Type).upsert([]checks.Subject{later})
 	}
 	observeFeedTest(t, f, c, []string{"*"}, next)
 	next.want(t, "list group/item a:1", "list group/later b:2")
@@ -173,8 +184,8 @@ func TestGraphCheckFeedJoinOfAnUnlistedTypeSaysSo(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
 	f := newCheckFeed()
 	observeFeedTest(t, f, c, []string{"*"}, new(feedTestSink))
-	f.claim(c, feedTestType, nil).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
-	f.claim(c, feedTestType, nil).reset()
+	feedWriter(f, c, feedTestType).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
+	feedWriter(f, c, feedTestType).reset()
 	next := new(feedTestSink)
 	observeFeedTest(t, f, c, []string{"*"}, next)
 	next.want(t, "reset group/item")
@@ -189,7 +200,7 @@ func TestCheckFeedTellsTheNewestObservationFirst(t *testing.T) {
 	observeFeedTest(t, f, c, []string{feedTestType}, &feedTestSink{onList: func() { order = append(order, "old") }})
 	observeFeedTest(t, f, c, []string{feedTestType}, &feedTestSink{onList: func() { order = append(order, "new") }})
 
-	f.claim(c, feedTestType, nil).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
+	feedWriter(f, c, feedTestType).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
 
 	if !slices.Equal(order, []string{"new", "old"}) {
 		t.Fatalf("delivery order = %q", order)
@@ -217,9 +228,9 @@ func TestGraphCheckFeedRejectsMixedPopulation(t *testing.T) {
 	sink := new(feedTestSink)
 	observeFeedTest(t, f, c, []string{"*"}, sink)
 	a := feedTestSubject(c, "a", 1)
-	f.claim(c, feedTestType, nil).snapshot([]checks.Subject{a})
+	feedWriter(f, c, feedTestType).snapshot([]checks.Subject{a})
 	foreign := feedTestSubject(checks.Connection{ID: "other", Provider: c.Provider}, "b", 1)
-	f.claim(c, feedTestType, nil).snapshot([]checks.Subject{a, foreign})
+	feedWriter(f, c, feedTestType).snapshot([]checks.Subject{a, foreign})
 	sink.want(t, "list group/item a:1", "reset group/item")
 	if _, held := f.lookup(c, feedTestType, "a"); held {
 		t.Fatal("an incomplete listing left the previous population current")
@@ -230,7 +241,7 @@ func TestGraphCheckFeedOrdersReplayBeforeChanges(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
 	f := newCheckFeed()
 	observeFeedTest(t, f, c, []string{"*"}, new(feedTestSink))
-	f.claim(c, feedTestType, nil).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
+	feedWriter(f, c, feedTestType).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
 	entered, release := make(chan struct{}), make(chan struct{})
 	next := &feedTestSink{onList: func() {
 		close(entered)
@@ -247,14 +258,14 @@ func TestGraphCheckFeedOrdersReplayBeforeChanges(t *testing.T) {
 	<-entered
 	changed := make(chan struct{})
 	go func() {
-		f.claim(c, feedTestType, nil).upsert([]checks.Subject{feedTestSubject(c, "a", 2)})
+		feedWriter(f, c, feedTestType).upsert([]checks.Subject{feedTestSubject(c, "a", 2)})
 		close(changed)
 	}()
 	// The replay must not block another provider on the same route, or another route of this provider.
 	for _, other := range []checks.Connection{{ID: c.ID, Provider: "other"}, {ID: "other", Provider: c.Provider}} {
 		sink := new(feedTestSink)
 		observeFeedTest(t, f, other, []string{"*"}, sink)
-		f.claim(other, feedTestType, nil).snapshot([]checks.Subject{feedTestSubject(other, "b", 1)})
+		feedWriter(f, other, feedTestType).snapshot([]checks.Subject{feedTestSubject(other, "b", 1)})
 		sink.want(t, "list group/item b:1")
 	}
 	close(release)
@@ -281,7 +292,7 @@ func TestGraphCheckFeedCancellationAndStop(t *testing.T) {
 	}
 	listed := make(chan struct{})
 	go func() {
-		f.claim(c, feedTestType, nil).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
+		feedWriter(f, c, feedTestType).snapshot([]checks.Subject{feedTestSubject(c, "a", 1)})
 		close(listed)
 	}()
 	<-entered
@@ -294,9 +305,9 @@ func TestGraphCheckFeedCancellationAndStop(t *testing.T) {
 	close(release)
 	<-listed
 	<-stopped
-	f.claim(c, feedTestType, nil).upsert([]checks.Subject{feedTestSubject(c, "a", 2)})
-	f.claim(c, feedTestType, nil).reset()
-	f.claim(c, feedTestType, nil).snapshot(nil)
+	feedWriter(f, c, feedTestType).upsert([]checks.Subject{feedTestSubject(c, "a", 2)})
+	feedWriter(f, c, feedTestType).reset()
+	feedWriter(f, c, feedTestType).snapshot(nil)
 	if _, observeErr := f.Observe(ctx, c, feedWants("*"), sink); !errors.Is(observeErr, context.Canceled) {
 		t.Fatalf("canceled Observe = %v", observeErr)
 	}
@@ -314,9 +325,9 @@ func TestGraphCheckFeedScan(t *testing.T) {
 	for i := range rows {
 		rows[i] = feedTestSubject(c, fmt.Sprintf("k%05d", i), 1)
 	}
-	f.claim(c, feedTestType, nil).snapshot(rows)
-	f.claim(c, feedTestType, nil).remove([]string{rows[0].Key})
-	f.claim(c, feedTestType, nil).upsert([]checks.Subject{feedTestSubject(c, "a", 2)})
+	feedWriter(f, c, feedTestType).snapshot(rows)
+	feedWriter(f, c, feedTestType).remove([]string{rows[0].Key})
+	feedWriter(f, c, feedTestType).upsert([]checks.Subject{feedTestSubject(c, "a", 2)})
 	var seen []string
 	err := f.Subjects(t.Context(), c, feedTestType, func(batch []checks.Subject) bool {
 		if len(batch) > graphCheckBatch || cap(batch) != len(batch) {
@@ -384,13 +395,13 @@ func TestGraphCheckFeedRelistBarrier(t *testing.T) {
 	}
 	query := checks.Query{Connection: c.ID}
 	rows := []checks.Subject{feedTestSubject(c, "a", 1)}
-	f.claim(c, feedTestType, nil).snapshot(rows)
+	feedWriter(f, c, feedTestType).snapshot(rows)
 	if got := engine.Findings(query); got.Len() != 1 || got.At(0).IsStale() {
 		t.Fatal("the engine missed the initial finding")
 	}
-	f.claim(c, feedTestType, nil).reset()
-	f.claim(c, feedTestType, nil).upsert([]checks.Subject{feedTestSubject(c, "b", 1)})
-	f.claim(c, feedTestType, nil).remove([]string{"a"})
+	feedWriter(f, c, feedTestType).reset()
+	feedWriter(f, c, feedTestType).upsert([]checks.Subject{feedTestSubject(c, "b", 1)})
+	feedWriter(f, c, feedTestType).remove([]string{"a"})
 	if _, held := f.lookup(c, feedTestType, "a"); held {
 		t.Fatal("lookup returned a subject from before the reset")
 	}
@@ -403,11 +414,11 @@ func TestGraphCheckFeedRelistBarrier(t *testing.T) {
 	if got := engine.Findings(query); got.Len() != 1 || got.At(0).Key != "a" || !got.At(0).IsStale() {
 		t.Fatal("deltas confirmed or resolved a stale verdict without a whole listing")
 	}
-	f.claim(c, feedTestType, nil).snapshot(rows)
+	feedWriter(f, c, feedTestType).snapshot(rows)
 	if got := engine.Findings(query); got.Len() != 1 || got.At(0).IsStale() {
 		t.Fatal("an unchanged member was not confirmed by a complete relist")
 	}
-	f.claim(c, feedTestType, nil).snapshot(nil)
+	feedWriter(f, c, feedTestType).snapshot(nil)
 	if got := engine.Findings(query); got.Len() != 0 {
 		t.Fatal("a complete empty listing did not resolve the finding")
 	}
