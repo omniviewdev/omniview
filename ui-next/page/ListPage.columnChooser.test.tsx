@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, t
 import type { ListFilterDefinition, ListFilterField, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { createColumnLayoutStore, FIRST_READ_MS, SAVE_DELAY_MS, type ColumnLayoutBinding } from './columnLayout';
 import { fakeBackend } from './columnLayout/testing';
+import type { LinkedColumns } from './linkedColumns';
 import { ListPage } from './ListPage';
 
 // The kit's own table drawing the page's columns: DataView is the kit's, wrapped to count what the table was handed.
@@ -390,5 +391,28 @@ describe('ListPage: while the choices cannot be kept', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
     });
     expect(backend.swaps).toHaveLength(0);
+  });
+});
+
+describe('ListPage: the linked columns a list is given', () => {
+  const linked: LinkedColumns<Item> = {
+    columns: (layout) => (layout?.order?.filter((id) => id.startsWith('linked:')) ?? []).map((id) => ({ id, header: id, fit: 'fixed', width: 100, cell: (row) => `3 · of ${row.name}` })),
+    offered: () => [{ id: 'linked:gears', header: 'Linked: gears', group: 'Linked' }],
+  };
+  const linkedPage = (binding: ColumnLayoutBinding) => <ListPage definition={legacyDefinition} source={source()} columnLayout={binding} linked={linked} />;
+
+  it('offers one in the chooser, and draws it before the commands column once it is chosen', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+    expect(headers()).not.toContain('linked:gears');
+
+    open();
+    act(() => {
+      fireEvent.click(box('Linked: gears'));
+    });
+
+    expect(headers()).toEqual(['Name', 'State', 'linked:gears', 'Actions']);
+    expect(screen.getAllByText('3 · of alpha')).toHaveLength(1);
+    expect(within(dialog()).getAllByRole('checkbox', { name: /linked/i })).toHaveLength(1);
   });
 });

@@ -252,22 +252,29 @@ function sameMembers<TRow>(a: ReadonlyArray<DataTableColumn<TRow>>, b: ReadonlyA
 }
 
 /**
- * The columns the table declares: the page's own, the field columns the layout names after them, and the page's commands column (the last declared, fixed, with no word to
- * show and nothing to sort by: the table's own rule for the buttons that end a row) still the last. That is `declared` itself when no field column is named, and `previous`
- * when it holds the same columns, so that what is built from the list (every row in view) is not built again for a layout that makes the same choice.
+ * The columns a table declares with more named after its own, the page's commands column (the last declared, fixed, with no word to show and nothing to sort by: the table's own rule for the buttons that end a row) still the last.
+ * That is `declared` itself when none is named.
  */
-function declare<TRow>(
-  declared: ReadonlyArray<DataTableColumn<TRow>>,
-  named: ReadonlyArray<DataTableColumn<TRow>>,
-  previous: ReadonlyArray<DataTableColumn<TRow>> | undefined,
-): ReadonlyArray<DataTableColumn<TRow>> {
+export function beforeCommands<TRow>(declared: ReadonlyArray<DataTableColumn<TRow>>, named: ReadonlyArray<DataTableColumn<TRow>>): ReadonlyArray<DataTableColumn<TRow>> {
   if (named.length === 0) {
     return declared;
   }
 
   const tail = declared.at(-1);
   const end = tail?.fit === 'fixed' && tail.hideHeader === true && tail.sortKey === undefined ? declared.length - 1 : declared.length;
-  const next = [...declared.slice(0, end), ...named, ...declared.slice(end)];
+  return [...declared.slice(0, end), ...named, ...declared.slice(end)];
+}
+
+/**
+ * The page's own columns, the field columns the layout names after them and its commands column last ([`beforeCommands`]). `previous` when it holds the same columns, so that what is built from the list (every row in view)
+ * is not built again for a layout that makes the same choice.
+ */
+function declare<TRow>(
+  declared: ReadonlyArray<DataTableColumn<TRow>>,
+  named: ReadonlyArray<DataTableColumn<TRow>>,
+  previous: ReadonlyArray<DataTableColumn<TRow>> | undefined,
+): ReadonlyArray<DataTableColumn<TRow>> {
+  const next = beforeCommands(declared, named);
   return previous !== undefined && sameMembers(previous, next) ? previous : next;
 }
 
