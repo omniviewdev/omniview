@@ -3,7 +3,8 @@ import { useGraphBinding, type Cancellable } from '@omniviewdev/runtime/api';
 import type { GraphLinked, GraphLinkedRequest, GraphTarget } from '@omniviewdev/runtime/models';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExtensionAuthority } from './extensionAuthority';
-import { linkedAnswerOf, type LinkedAnswer, type LinkedWant } from './extensionLinked';
+import type { LinkedAnswer, LinkedWant } from './extensionLinked';
+import { linkedAnswerOf } from './extensionLinkedRows';
 import type { NeighbourhoodBinding, RelationshipsPort } from './relationships/port';
 import type { RelationshipsRequest } from './relationships/read';
 

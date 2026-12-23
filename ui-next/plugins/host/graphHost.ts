@@ -5,15 +5,10 @@ import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import { recordsConnection, type RecordedState, type RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { RelationshipsSource } from './relationships/port';
-import type { LinkedSource } from './useLinkedContributions';
 
 // The host's side of the graph that a plugin's pages read (`ContextV1.graph`): one handle for each plugin, over the host's `PluginGraphService`, which holds every read to the connections of the plugin it names. The handle names its own plugin in every
 // call, whatever a request carries, reads with the authority that is current for the resource's kind (`withCurrentAuthority`, as the Graph page does) and ends a read when the page's signal does. It reads and never writes, and has no statement of the
 // history's language: a statement is the host's. Beside it, what the window's own sections read the graph through.
-
-/** The host's read of a page's subject for one contributor to the page. */
-// oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
-export const hostContribution: LinkedSource['read'] = (contributor, subject, request) => PluginGraphClient.Contribution(contributor, subject, request);
 
 /** Whether this build has a history at all. */
 export type HistoryOffered = () => boolean;

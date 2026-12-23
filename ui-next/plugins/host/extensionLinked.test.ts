@@ -1,6 +1,7 @@
 import type { GraphCoverage, GraphLinked } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
-import { holdsLink, linkedAnswerOf, linkedFor, wantsOf, type LinkedAnswer } from './extensionLinked';
+import { holdsLink, linkedFor, wantsOf, type LinkedAnswer } from './extensionLinked';
+import { linkedAnswerOf } from './extensionLinkedRows';
 
 const covered: GraphCoverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
 const node = (plugin: string, connection: string, type: string, id: string, handle: string) => ({

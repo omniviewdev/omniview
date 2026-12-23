@@ -127,7 +127,7 @@ import { useChromeItems } from './placements/hostItems';
 import { createHostPalette, type HostPalette, type ReportCategory } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
-import { hostContribution, hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
+import { hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
 import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
@@ -1518,15 +1518,8 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   );
   const relationshipsSource = graphs.window?.relationships;
   // What the contributors to the page read of the object's links, over the one watch the Relationships section follows.
-  const linked = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined ? undefined : {
-    subject: { plugin: entry.id, connection: readIn, reference: resourceReference },
-    source: {
-      port: async () => (await import('./relationships/port')).relationshipsPortOf(relationshipsSource),
-      weakLinks: relationshipsSource.weakLinks,
-      read: hostContribution,
-      labelOf: (plugin: string, key: string) => names.listed(plugin, key) ?? key,
-    },
-  };
+  const linked = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined ? undefined
+    : { subject: { plugin: entry.id, connection: readIn, reference: resourceReference }, relationships: relationshipsSource, names };
   const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), linked);
   const gone = requested && state.kind === 'not-found';
   const shown = gone

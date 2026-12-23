@@ -1,4 +1,3 @@
-import type { GraphEdge, GraphLinked, GraphNode } from '@omniviewdev/runtime/models';
 import type { LinkedRowV2, LinkedV2, OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 
 // What a contributor to a page is linked to: one read of the host for each contributor and subject, over the kinds all its offers and conditions name, and what each offer is shown of it.
@@ -11,7 +10,6 @@ export type LinkedWant = { readonly contributor: string; readonly kinds: readonl
 export type LinkedUse = { readonly contributor: string; readonly linked: OfferLinkedV2 | undefined; readonly when: ReadonlyArray<{ readonly linked?: string | undefined; readonly field?: string | undefined; readonly equals?: unknown }> | undefined };
 
 const LOADING: LinkedAnswer = Object.freeze({ state: 'loading' });
-const NO_ROWS: readonly LinkedRowV2[] = Object.freeze([]);
 
 /** One read for each contributor that reads links, with the union of what its offers name. A condition names no relationship, so its contributor's read follows them all. */
 export function wantsOf(uses: readonly LinkedUse[]): LinkedWant[] {
@@ -47,38 +45,6 @@ export function wantsOf(uses: readonly LinkedUse[]): LinkedWant[] {
 }
 
 const weak = (row: LinkedRowV2): boolean => row.via?.strength === 'weak';
-
-function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, connection: string) => string): LinkedRowV2 | undefined {
-  const { pluginID, route, reference, handle } = node.resource;
-  if (!handle) {
-    return undefined;
-  }
-
-  const via = edge.via;
-  return Object.freeze({
-    relationship: edge.type,
-    // The subject is the first position of the answer.
-    sense: edge.source === 0 ? 'outgoing' as const : 'incoming' as const,
-    ...(via ? { via: Object.freeze({ kind: via.kind, rule: via.rule, strength: via.strength, ...(via.value ? { value: via.value } : {}) }) } : {}),
-    plugin: pluginID,
-    type: reference.address.type,
-    connectionLabel: labelOf(pluginID, route.connection),
-    name: reference.address.id,
-    displayName: reference.address.id,
-    handle,
-    interval: Object.freeze({ from: edge.from, to: edge.to }),
-  });
-}
-
-/** The rows of a linked read of one subject, as a contributor is shown them: each by its handle, with no address. */
-export function linkedAnswerOf(result: GraphLinked, labelOf: (plugin: string, connection: string) => string): LinkedAnswer {
-  const root = result.roots[0];
-  const rows = root?.nodes.flatMap((node, i) => rowOf(node, root.edges[i], labelOf) ?? []) ?? [];
-  return Object.freeze({
-    state: 'ready', rows: rows.length ? Object.freeze(rows) : NO_ROWS, coverage: result.coverage,
-    truncated: result.truncation.truncated || (root !== undefined && root.count.n > root.nodes.length),
-  });
-}
 
 /** What an offer is shown of its contributor's read: the rows of its kinds and relationships, and the links of weak keys only when it asks for them. */
 export function linkedFor(answer: LinkedAnswer | undefined, offer: OfferLinkedV2): LinkedV2 {
