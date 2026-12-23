@@ -106,6 +106,10 @@ type Host struct {
 	// closing holds, for each writer, the scopes it ended and that the history has not taken the closing of yet. A writer forgets a scope when it ends it, so the host owes
 	// the history the closing until it has it: it survives a pass that failed, a reset and an environment that was forgotten, which empty what the host observes and no more.
 	closing []map[string]struct{}
+	// sending is the population of the latest listing the host began to queue, and askedAgain says that the history asked for it, or forgot its environment, since: the
+	// listing does not answer that, whatever of it is queued after, so the host does not take it for what the history holds.
+	sending    graphhistory.Population
+	askedAgain bool
 	// accounts holds, for each writer, what each owner spent of its updates in its interval, and deferred the latest listing of each scope whose update waits for the interval of
 	// its owner to end. Neither is what the host observes, so a reset keeps the first and drops the second: the listing that follows it lists everything again.
 	accounts []map[string]account
@@ -125,6 +129,7 @@ func New(sink graphhistory.Sink, gate Gate, log logging.Logger, writers ...Write
 		sink: sink, gate: gate, log: log, writers: slices.Clone(writers),
 		poke: make(chan struct{}, 1), stops: make(chan stopRequest), finished: make(chan struct{}),
 		mu: sync.Mutex{}, env: "", state: make([]state, len(writers)), pendingAll: true, pending: make(map[string]struct{}), closing: make([]map[string]struct{}, len(writers)),
+		sending: graphhistory.Population{Environment: "", Type: "", Scope: ""}, askedAgain: false,
 		accounts: make([]map[string]account, len(writers)), deferred: make([]map[string]Listing, len(writers)), remembered: false, observedChanged: false,
 	}, nil
 }
@@ -177,6 +182,9 @@ func (h *Host) Relist(population graphhistory.Population) {
 		return
 	}
 	h.mu.Lock()
+	if population.Type == h.sending.Type && (population.Scope == "" || population.Scope == h.sending.Scope) {
+		h.askedAgain = true
+	}
 	for i, w := range h.writers {
 		if w.Name() != population.Type {
 			continue
@@ -203,6 +211,7 @@ func (h *Host) Relist(population graphhistory.Population) {
 func (h *Host) Forget() {
 	h.mu.Lock()
 	h.env = ""
+	h.askedAgain = true
 	h.drop()
 	h.remembered = false
 	h.mu.Unlock()
@@ -601,12 +610,17 @@ func digestOf(members []graphhistory.Upsert) [sha256.Size]byte {
 	return sum
 }
 
-// write queues one listing of a scope and notes what the history was given of it: it is observed from now.
+// write queues one listing of a scope and notes what the history was given of it: it is observed from now. A listing that the history asked for again while it was being
+// queued is not noted, so that the pass the request woke writes it.
 func (h *Host) write(index int, population graphhistory.Population, members []graphhistory.Upsert, digest [sha256.Size]byte) error {
 	if err := h.send(index, population, members); err != nil {
 		return err
 	}
 	h.mu.Lock()
+	if h.askedAgain {
+		h.mu.Unlock()
+		return nil
+	}
 	if h.state[index].listed == nil {
 		h.state[index].listed = make(map[string][sha256.Size]byte)
 	}
@@ -622,6 +636,7 @@ func (h *Host) write(index int, population graphhistory.Population, members []gr
 func (h *Host) send(index int, population graphhistory.Population, members []graphhistory.Upsert) error {
 	h.mu.Lock()
 	add(&h.state[index].touched, population.Scope)
+	h.sending, h.askedAgain = population, false
 	h.mu.Unlock()
 	if err := h.sink.BeginSnapshot(population); err != nil {
 		return err
@@ -642,13 +657,15 @@ func add(set *map[string]struct{}, scope string) {
 }
 
 // end closes every member the history holds of a population, with a complete listing of nothing, and stops observing it. The host owes the history no more closing of it once
-// the history has taken the listing.
+// the history has taken the listing, and has not asked for the population again meanwhile.
 func (h *Host) end(index int, population graphhistory.Population) error {
 	if err := h.send(index, population, nil); err != nil {
 		return err
 	}
 	h.mu.Lock()
-	delete(h.closing[index], population.Scope)
+	if !h.askedAgain {
+		delete(h.closing[index], population.Scope)
+	}
 	h.mu.Unlock()
 	h.forget(index, population.Scope)
 	h.resetPopulation(population, graphhistory.ResetStopped)

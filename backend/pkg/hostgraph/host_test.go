@@ -433,6 +433,67 @@ func (r *rig) names(t *testing.T, scope string) []string {
 	return names
 }
 
+// whileEnding runs ask once, inside the next call that ends a snapshot: after the listing is queued and before the host has noted that it was.
+func (s *recordingSink) whileEnding(ask func()) {
+	var once sync.Once
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail = func(kind string) error {
+		if kind == "end" {
+			once.Do(ask)
+		}
+		return nil
+	}
+}
+
+// What the history asks while a listing is being written is asked of that listing too: the host writes it again.
+func TestHostWriterListsAgainWhatTheHistoryAsksForWhileTheListingIsBeingWritten(t *testing.T) {
+	acme := scopeOf("acme")
+	for name, ask := range map[string]func(*rig){
+		"the population": func(r *rig) {
+			r.host.Relist(graphhistory.Population{Environment: r.host.Environment(), Type: "omniview/gadget", Scope: acme})
+		},
+		"the whole type": func(r *rig) {
+			r.host.Relist(graphhistory.Population{Environment: r.host.Environment(), Type: "omniview/gadget", Scope: ""})
+		},
+		"a forgotten environment": func(r *rig) { r.host.Forget() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, hostgraph.Recorded)
+			r.writer.set(hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}})
+			r.sink.whileEnding(func() { ask(r) })
+			r.start(t)
+			r.sink.next(t)
+
+			assert.Equal(t, "end", r.sink.next(t).kind)
+			r.settle()
+			_, observed := r.host.Observed()
+			assert.Len(t, observed, 1)
+		})
+	}
+}
+
+// A closing that the history asks for again while it is being written is still owed.
+func TestHostWriterClosesAgainWhatTheHistoryAsksForWhileTheClosingIsBeingWritten(t *testing.T) {
+	acme := scopeOf("acme")
+	r := newRig(t, hostgraph.Recorded)
+	r.writer.set(hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}})
+	r.start(t)
+	listed := r.sink.next(t)
+	r.settle()
+
+	r.sink.whileEnding(func() {
+		r.writer.set()
+		r.host.Relist(listed.population)
+	})
+	r.writer.set(hostgraph.Listing{Scope: acme, Fate: hostgraph.Ended})
+	r.host.Wake()
+	assert.Equal(t, "end", r.sink.next(t).kind)
+	assert.Equal(t, "reset", r.sink.next(t).kind)
+
+	assert.Equal(t, listed, r.sink.next(t), "the closing is written again")
+}
+
 func TestHostEnvironmentIsNamedOnceGivenItsCapAndKept(t *testing.T) {
 	r := newRig(t, hostgraph.Recorded)
 	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("one")}})
