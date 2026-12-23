@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type OutletTests, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
 
 export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';

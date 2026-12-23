@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -21,8 +22,11 @@ type catalogRechecks struct {
 	again map[schemaRoute]bool
 }
 
+// catalogRecheckPause is left between two reads of a route: a plugin may publish facts of a connection often.
+const catalogRecheckPause = time.Second
+
 // recheckCatalog reads the catalog of a route that a window holds and tells its windows when it is not the one they were
-// served. One read of a route is under way at a time: what asks during it is answered by one more.
+// told. One read of a route is under way at a time and a pause follows it: what asks meanwhile is answered by one more.
 func (c *controller) recheckCatalog(life context.Context, pluginID, connection string) {
 	at := schemaRoute{pluginID: pluginID, connection: connection}
 	c.rechecks.mu.Lock()
@@ -38,8 +42,12 @@ func (c *controller) recheckCatalog(life context.Context, pluginID, connection s
 		c.rechecks.again[at] = false
 		c.rechecks.mu.Unlock()
 		c.tellServedRevision(life, at)
+		select {
+		case <-time.After(catalogRecheckPause):
+		case <-life.Done():
+		}
 		c.rechecks.mu.Lock()
-		if !c.rechecks.again[at] {
+		if !c.rechecks.again[at] || life.Err() != nil {
 			break
 		}
 	}
@@ -92,6 +100,15 @@ func (c *controller) catalogWindows(at schemaRoute) []application.Window {
 		return nil
 	}
 	return record.windows()
+}
+
+// toldRevision notes what the windows of a route were told, which a recheck is compared with.
+func (c *controller) toldRevision(at schemaRoute, revision string) {
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	if record := c.hintRoutes[at]; record != nil {
+		record.served = revision
+	}
 }
 
 // emitRevision tells the windows of a route's new revision. It is found under the controller's locks and delivery can
