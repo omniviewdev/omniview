@@ -18,10 +18,10 @@ const NOW = 'fixture.load';
 const HISTORY = 'fixture.load_history';
 const percent = (value: number | null | undefined): string => (typeof value === 'number' ? `${String(Math.round(value * 100))}%` : '—');
 
-type Station = NonNullable<ReturnType<typeof useStations>>[number];
+type Station = NonNullable<ReturnType<typeof useStations>['data']>[number];
 
 function useStations(connection: string) {
-  return useBinding({ source: 'resources', plugin: FIXTURE_PLUGIN_ID, connection, type: STATION }).data;
+  return useBinding({ source: 'resources', plugin: FIXTURE_PLUGIN_ID, connection, type: STATION });
 }
 
 function LoadCell({ demand, station }: { readonly demand: TableSignalDemand; readonly station: Station }) {
@@ -50,12 +50,12 @@ function Load({ station }: { readonly station: Station }) {
   const series = history.resultOf(subjects[0], HISTORY)?.series[0];
   const points = series?.times.flatMap((time, row) => (time === null ? [] : [{ timeMs: time / 1000, value: series.values[row] ?? null }])) ?? [];
   return (
-    <>
+    <Stack gap={12}>
       <Stat label="Load now" value={percent(now.resultOf(subjects[0], NOW)?.series[0]?.values[0])} data-signals-part="now" />
       <div data-signals-part="history">
         <LineChart label="Load, last ten minutes" series={[{ id: 'load', label: 'Load', tone: 'info', points }]} format={percent} max={1} />
       </div>
-    </>
+    </Stack>
   );
 }
 
@@ -95,7 +95,7 @@ function Happenings({ connection }: { readonly connection: string }) {
 // Each connection has its own, so that what a page asked of one is not held against another.
 function Signals({ connection }: { readonly connection: string }) {
   // Opening the page starts no connection: the page asks for its own.
-  const { phase, connect } = useConnectionReadiness({ pluginID: FIXTURE_PLUGIN_ID, connectionID: connection });
+  const { phase, connect, message } = useConnectionReadiness({ pluginID: FIXTURE_PLUGIN_ID, connectionID: connection });
   // Once: a connection that a person disconnects afterwards stays disconnected.
   const asked = useRef(false);
   useEffect(() => {
@@ -104,10 +104,14 @@ function Signals({ connection }: { readonly connection: string }) {
       void connect();
     }
   }, [phase, connect]);
-  const stations = useStations(connection);
+  const { data: stations, state } = useStations(connection);
   const [first] = stations ?? [];
   if (stations === undefined || first === undefined) {
-    return <Text tone="muted">Loading…</Text>;
+    if (phase !== 'checking' && phase !== 'connecting' && phase !== 'connected') {
+      return <Text tone="muted">{message ?? 'The connection is not connected.'}</Text>;
+    }
+
+    return <Text tone="muted">{phase === 'connected' && state.phase === 'ready' ? 'No stations.' : 'Loading…'}</Text>;
   }
 
   return (

@@ -43,28 +43,14 @@ export interface SignalEventRow {
   readonly subject?: string | undefined;
 }
 
-/**
- * The events of a subject.
- *
- * ```tsx
- * const { events, phase, error, incomplete, refresh } = useSignalEvents({ subject: { route: { connection } }, signal: 'alpha.events' });
- * return (
- *   <>
- *     {phase === 'error' && <Button onClick={refresh}>Read again</Button>}
- *     {incomplete && <Text tone="muted">Some events are not listed.</Text>}
- *     <EventList aria-label="Events" events={events} emptyText={phase === 'loading' ? 'Loading events.' : phase === 'error' ? (error?.detail ?? 'Events not read.') : 'No events.'} />
- *   </>
- * );
- * ```
- */
 export interface SignalEvents {
   /**
    * `idle` where nothing is asked; `loading` until the host has sent what it holds (the rows of before may still be shown); `ready` after that; `ended` when the source ended by itself; `error` when nothing more comes and why is `error`.
    */
   readonly phase: 'idle' | 'loading' | 'ready' | 'ended' | 'error';
   /**
-   * With `error`: `INVALID_REQUEST` for a request that was not made, `FORBIDDEN` where the events may not be read (no row is kept), `UNSUPPORTED` where the source has none to give, `UNAVAILABLE` where it could not give them or the session is over, or
-   * the host's own refusal. With `loading`: why a watch that the host ended is being made again.
+   * With `error`: `INVALID_REQUEST` for a request that was not made, `FORBIDDEN` where the events may not be read (no row is kept), `UNAVAILABLE` where the session is over, or the host's own refusal. A watch also says `UNSUPPORTED`, `INVALID_REQUEST` or
+   * `UNAVAILABLE` for an answer that could not be read, and keeps its rows until one can; a live session says `incomplete` for the same. With `loading`: why a watch that the host ended is being made again.
    */
   readonly error: AppError | undefined;
   /** Newest first. At most 30,000: the oldest go. */
@@ -118,7 +104,7 @@ type Rows = Map<string, Held>;
 
 interface Attempt {
   readonly rows: Rows;
-  /** What was retired while the attempt ran: a read that was asked before does not bring its rows back. */
+  /** What was retired since the read that is out was asked: its answer does not bring those rows back. */
   readonly retired: Set<string>;
   over: boolean;
   streams: boolean;
@@ -149,13 +135,18 @@ const STATUSES: Readonly<Record<Exclude<SignalStatus, 'ok' | 'missing'>, AppErro
   failed: failure('UNAVAILABLE', 'The source could not read these events.'),
 };
 
+/** What the frames of a payload say went wrong: a denial before anything else. */
 const failureOf = (frames: readonly SignalFrame[]): AppError | undefined => {
+  let found: AppError | undefined;
   for (const { meta } of frames) {
+    if (meta.status === 'denied') {
+      return DENIED;
+    }
     if (meta.status !== 'ok' && meta.status !== 'missing') {
-      return Object.hasOwn(STATUSES, meta.status) ? STATUSES[meta.status] : STATUSES.failed;
+      found ??= Object.hasOwn(STATUSES, meta.status) ? STATUSES[meta.status] : STATUSES.failed;
     }
   }
-  return undefined;
+  return found;
 };
 
 const nameOf = (subject: SignalSubject | undefined): string | undefined => subject?.part?.name ?? subject?.reference?.address.id;
@@ -216,13 +207,17 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
   const tell = (): void => {
     clearTimeout(timer);
     timer = undefined;
-    const sorted = [...shown()].sort(([, a], [, b]) => b.row.at - a.row.at);
-    for (const [gone, { row }] of sorted.splice(maxEventRows)) {
-      attempt?.rows.delete(gone);
-      former?.delete(gone);
-      claims.delete(row.id);
+    // The cap on what is held counts the attempt's own rows: those of the one before are about to go.
+    if (attempt !== undefined && attempt.rows.size > maxEventRows) {
+      for (const [gone, { row }] of [...attempt.rows].sort(([, a], [, b]) => b.row.at - a.row.at).slice(maxEventRows)) {
+        attempt.rows.delete(gone);
+        if (former?.has(gone) !== true) {
+          claims.delete(row.id);
+        }
+      }
     }
-    publish({ phase, error, incomplete, events: sorted.map(([, { row }]) => row) });
+    const events = [...shown().values()].map(({ row }) => row).sort((a, b) => b.at - a.at);
+    publish({ phase, error, incomplete, events: events.length > maxEventRows ? events.slice(0, maxEventRows) : events });
   };
   const soon = (): void => {
     timer ??= setTimeout(tell, PUBLISH_MS);
@@ -236,17 +231,21 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
     one.session?.close();
   };
 
-  /** Nothing more comes, and nothing that was shown stays. */
+  /** Nothing more comes, and nothing that was shown stays: what is shown goes first, and only then is anything cancelled or closed. */
   const fail = (why: AppError): void => {
-    if (attempt !== undefined) {
-      end(attempt);
-      attempt.rows.clear();
+    const one = attempt;
+    if (one !== undefined) {
+      one.over = true;
+      one.rows.clear();
     }
     former = undefined;
     claims.clear();
     phase = 'error';
     error = why;
     tell();
+    if (one !== undefined) {
+      end(one);
+    }
   };
 
   const idOf = (rowKey: string, given: string): string => {
@@ -261,7 +260,7 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
   /** Takes the rows in. `before` holds what a row that says the same keeps the identity of. */
   const take = (one: Attempt, heard: readonly Heard[], live: boolean, before: Rows | undefined = former): void => {
     for (const { row, of } of heard) {
-      if (one.retired.has(of)) {
+      if (!live && one.retired.has(of)) {
         continue;
       }
       const rowKey = `${of}\n${row.id}`;
@@ -293,6 +292,7 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
     }
     const call = Read(JSON.stringify({ subjects: [subject], signals: [signal], window: { rows: { since: 0, until: 0, limit: READ_ROWS, order: 'newestFirst' } } }));
     one.reading = call;
+    one.retired.clear();
     const done = (): void => {
       one.reading = undefined;
       if (one.again) {
@@ -318,15 +318,20 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
           return;
         }
         const why = failureOf(frames);
-        if (why !== undefined) {
+        if (why === DENIED) {
           fail(why);
+          return;
+        }
+        take(one, framesRows(frames), false);
+        // A read that could not be made leaves what was dropped unread, and the session goes on.
+        if (why !== undefined) {
+          missed();
           return;
         }
         if (cut(frames)) {
           incomplete = true;
           soon();
         }
-        take(one, framesRows(frames), false);
         done();
       },
       (cause: unknown) => {
@@ -343,22 +348,15 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
   };
 
   const onPayload = (one: Attempt, payload: SessionPayload): void => {
-    if (payload.type === 'rows' || payload.type === 'answer') {
-      const why = failureOf(payload.frames);
-      if (why !== undefined) {
-        fail(why);
-        return;
-      }
+    const why = payload.type === 'rows' || payload.type === 'answer' ? failureOf(payload.frames) : undefined;
+    // Only a denial ends the session and takes what was shown.
+    if (why === DENIED) {
+      fail(why);
+      return;
     }
 
     if (payload.type === 'rows') {
-      // A resource that is told of again is back.
-      for (const { meta } of payload.frames) {
-        for (const said of meta.subjects.values()) {
-          one.retired.delete(subjectKey(said));
-        }
-      }
-      if (cut(payload.frames)) {
+      if (why !== undefined || cut(payload.frames)) {
         incomplete = true;
         soon();
       }
@@ -366,6 +364,11 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
       if (payload.dropped.size > 0) {
         readAgain(one);
       }
+    } else if (payload.type === 'answer' && why !== undefined) {
+      // A watch that could not read keeps what it showed, and the next good answer takes its place.
+      phase = 'error';
+      error = why;
+      tell();
     } else if (payload.type === 'answer') {
       // A watch answers a whole window: what it does not hold is gone.
       const before = new Map(shown());
@@ -397,7 +400,9 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
         const left = payload.tables.subjects.get(n);
         if (left !== undefined) {
           gone.add(subjectKey(left));
-          one.retired.add(subjectKey(left));
+          if (one.reading !== undefined) {
+            one.retired.add(subjectKey(left));
+          }
         }
       }
       for (const rows of [one.rows, former ?? new Map<string, Held>()]) {
@@ -417,9 +422,12 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
       fail(state.error.code === 'FORBIDDEN' ? DENIED : state.error);
     } else if (state.status === 'ended') {
       if (state.cause === 'completed') {
+        // Nothing comes after the end: what a read is still out for stays unread.
+        incomplete ||= one.reading !== undefined;
         former = undefined;
         phase = 'ended';
         tell();
+        end(one);
       } else if (!one.streams && (state.cause === 'restarted' || state.cause === 'reconfigured')) {
         // The session makes a watch again by itself.
         one.rows.clear();
@@ -507,7 +515,7 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
     seen: (next) => {
       seen = next;
       // One that is over stays over.
-      if (phase === 'loading' || phase === 'ready') {
+      if (attempt?.over !== true) {
         restart();
       }
     },
@@ -529,7 +537,20 @@ function named(subject: unknown): unknown {
   return subject;
 }
 
-/** The events of a subject. A page or a view of a plugin reads its own plugin's subjects, whatever the subject says. */
+/**
+ * The events of a subject. A page or a view of a plugin reads its own plugin's subjects, whatever the subject says.
+ *
+ * ```tsx
+ * const { events, phase, error, incomplete, refresh } = useSignalEvents({ subject: { route: { connection } }, signal: 'alpha.events' });
+ * return (
+ *   <>
+ *     {phase === 'error' && <Button onClick={refresh}>Read again</Button>}
+ *     {incomplete && <Text tone="muted">Some events are not listed.</Text>}
+ *     <EventList aria-label="Events" events={events} emptyText={phase === 'loading' ? 'Loading events.' : phase === 'error' ? (error?.detail ?? 'Events not read.') : 'No events.'} />
+ *   </>
+ * );
+ * ```
+ */
 export function useSignalEvents(options: SignalEventsOptions): SignalEvents {
   const owner = useOwnerPluginId();
   let asked: Asked | undefined;

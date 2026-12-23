@@ -3306,7 +3306,7 @@ export interface SignalEventRow {
     readonly subject?: string | undefined;
 }
 
-// @public
+// @public (undocumented)
 export interface SignalEvents {
     readonly error: AppError | undefined;
     readonly events: readonly SignalEventRow[];

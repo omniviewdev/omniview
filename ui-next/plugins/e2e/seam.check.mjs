@@ -14916,7 +14916,7 @@ async function checkPorts(browser, engine, binary, work) {
 }
 
 /**
- * y. Signals on the real host (S6), on a host of its own whose plugin `fixture-h-signals` has a PROCESS that serves signals of two stations of one connection (`fixture/signals-process`). Its one page draws each way a plugin reads a
+ * ac. Signals on the real host (S6), on a host of its own whose plugin `fixture-h-signals` has a PROCESS that serves signals of two stations of one connection (`fixture/signals-process`). Its one page draws each way a plugin reads a
  * signal, and each must draw what the process answers: the load now (`Stat`), its history (`LineChart`), the load of each station in the rows of a table that asks for what is in view, the station's log (`LogView`) and the connection's
  * events (`EventList`). What is drawn must also move: the process adds an event every ten seconds and samples the load every fifteen, so one more event than the page had, and a load other than the one it showed, are waited for.
  */
@@ -14927,7 +14927,7 @@ async function checkSignals(browser, engine, binary, work) {
   let page;
   try {
     page = await freshPage(browser, host.base);
-    PAGE_LABELS.set(page, "the window of scenario y, opened at the signals plugin's page");
+    PAGE_LABELS.set(page, "the window of scenario ac, opened at the signals plugin's page");
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await open(page, host.base, `#/${SIGNALS_ID}/signals?connection=${SIGNALS_CONNECTION}`);

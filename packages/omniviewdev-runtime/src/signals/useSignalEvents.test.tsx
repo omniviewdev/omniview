@@ -13,6 +13,7 @@ const host = vi.hoisted(() => ({
   streams: true,
   catalogs: 0,
   catalog: undefined as Promise<unknown> | undefined,
+  cancelThrows: false,
 }));
 
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
@@ -53,7 +54,13 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
       fail = reject;
     });
     host.reads.push({ request: JSON.parse(request) as Record<string, unknown>, answer, fail });
-    return Object.assign(promise, { cancel: () => undefined });
+    return Object.assign(promise, {
+      cancel: () => {
+        if (host.cancelThrows) {
+          throw new Error('the call cannot be cancelled');
+        }
+      },
+    });
   },
   Ack: async () => undefined,
   Close: async (id: string) => {
@@ -156,6 +163,7 @@ beforeEach(() => {
   host.streams = true;
   host.catalogs = 0;
   host.catalog = undefined;
+  host.cancelThrows = false;
 });
 afterEach(async () => {
   cleanup();
@@ -243,13 +251,90 @@ describe('useSignalEvents', () => {
     expect(host.closed).toHaveLength(1);
   });
 
-  it.each([['denied', 'FORBIDDEN'], ['failed', 'UNAVAILABLE'], ['unsupported', 'UNSUPPORTED']])('says a frame of no events that is %s as an error, its rows gone', async (status, code) => {
+  it('says a frame of no events that is denied as an error, its rows gone', async () => {
     const { result } = await reader();
     await rows([{ id: 'a', at: 1000 }]);
-    await send({ type: 'rows', frames: [nothing(status)] });
+    await send({ type: 'rows', frames: [nothing('denied')] });
 
     expect(result.current.events).toEqual([]);
-    expect([result.current.phase, result.current.error?.code]).toEqual(['error', code]);
+    expect([result.current.phase, result.current.error?.code]).toEqual(['error', 'FORBIDDEN']);
+  });
+
+  it('has its rows gone before it lets go of what a denial ends', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'private', at: 1000 }], { 0: 1 });
+    host.cancelThrows = true;
+    await event({ kind: 'ended', cause: 'denied' });
+
+    expect(result.current.events).toEqual([]);
+    expect(result.current.error?.code).toBe('FORBIDDEN');
+  });
+
+  it.each(['failed', 'unsupported'])('goes on following when the read after a drop, or a frame, says %s, and says that events are missing', async (status) => {
+    const { result } = await reader();
+    await rows([{ id: 'a', at: 1000 }], { 0: 1 });
+    await event({ kind: 'ready' });
+    await answerRead(0, [nothing(status)]);
+    expect([result.current.phase, result.current.incomplete, ids(result)]).toEqual(['ready', true, ['a']]);
+
+    await send({ type: 'rows', frames: [nothing(status)] });
+    await rows([{ id: 'b', at: 2000 }]);
+    expect([result.current.phase, ids(result), host.closed.length]).toEqual(['ready', ['b', 'a'], 0]);
+  });
+
+  it('shows the error of a watch and keeps its rows and its session, until an answer is good again', async () => {
+    host.streams = false;
+    const { result } = await reader();
+    await send({ type: 'answer', frames: [frame([{ id: 'a', at: 1000 }])], noData: [] });
+    await send({ type: 'answer', frames: [nothing('failed')], noData: [] });
+    expect([result.current.phase, result.current.error?.code, ids(result), host.closed.length]).toEqual(['error', 'UNAVAILABLE', ['a'], 0]);
+
+    await send({ type: 'answer', frames: [frame([{ id: 'b', at: 2000 }])], noData: [] });
+    expect([result.current.phase, result.current.error, ids(result)]).toEqual(['ready', undefined, ['b']]);
+  });
+
+  it('does not count the rows of the session before against those of the new one', async () => {
+    const { result } = await reader();
+    for (let batch = 0; batch < 4; batch += 1) {
+      await rows(Array.from({ length: 8000 }, (_, at) => ({ id: `${String(batch)}:${String(at)}`, at: 1000 + batch * 8000 + at })));
+    }
+    await hide(true);
+    await hide(false);
+    await opened();
+
+    await rows([{ id: 'older', at: 1 }]);
+    await event({ kind: 'ready' });
+
+    expect(ids(result)).toEqual(['older']);
+  });
+
+  it('does not let a read bring back the rows of a subject retired while it was asked, though the subject is told of again', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'old', at: 1000 }], { 0: 1 });
+    await event({ kind: 'retired', retired: { subjects: [0], sources: [] } });
+    await rows([{ id: 'new', at: 2000 }]);
+    await answerRead(0, [frame([{ id: 'old', at: 1000 }])]);
+
+    expect(ids(result)).toEqual(['new']);
+  });
+
+  it('takes what a read asked after a retirement says', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'a', at: 1000 }]);
+    await event({ kind: 'retired', retired: { subjects: [0], sources: [] } });
+    await send({ type: 'rows', frames: [], dropped: { 0: 1 } });
+    await answerRead(0, [frame([{ id: 'again', at: 2000 }])]);
+
+    expect(ids(result)).toEqual(['again']);
+  });
+
+  it('takes nothing after the source ended, and says that what was dropped was not read', async () => {
+    const { result } = await reader();
+    await rows([{ id: 'a', at: 1000 }], { 0: 1 });
+    await event({ kind: 'ended', cause: 'completed' });
+    await answerRead(0, [frame([{ id: 'late', at: 500 }])]);
+
+    expect([result.current.phase, result.current.incomplete, ids(result)]).toEqual(['ended', true, ['a']]);
   });
 
   it('says a status of the read after a drop, and of the answer of a watch, as it says one of the session', async () => {
