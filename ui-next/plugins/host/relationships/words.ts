@@ -118,8 +118,12 @@ export const ACTIONS = {
   of: (name: string) => `Actions of ${name}`,
   reading: 'Reading…',
   changed: 'This resource changed. Open it to act on it.',
+  gone: 'This resource is gone.',
+  denied: 'You have no access to this resource.',
   offline: 'This connection is not connected. Connect it to act on this resource.',
   unreadable: 'The actions of this resource could not be read.',
+  open: 'Open this resource to act on it.',
+  openAction: 'Open the resource to run this action.',
   none: 'This resource has no actions.',
 } as const;
 
