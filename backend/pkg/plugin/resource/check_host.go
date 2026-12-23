@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -69,7 +70,7 @@ type CheckHost struct {
 	// unserved is what each plugin was last warned of by warnUnserved.
 	unserved map[string]string
 	changed  func(connection string)
-	closed  bool
+	closed   bool
 }
 
 // CheckHostOptions is what a CheckHost is built from.
