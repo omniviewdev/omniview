@@ -416,7 +416,7 @@ func humanConfirmation(target invocation.Target, generation, digest, arguments s
 		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
 		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
-		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil,
+		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil, LinkedEvidence: nil,
 	}
 }
 

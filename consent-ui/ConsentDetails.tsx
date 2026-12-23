@@ -37,19 +37,31 @@ const stageCopy = {
   },
 } as const;
 const REQUEST_DETAILS = 'Request details (may include provider text)';
-const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+// A run of no-break spaces shows too: it sets text apart as the page's own layout would. One alone is how a number holds to its unit.
+const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[\u00a0\u2007\u202f]{2,}/gu;
 
 export function visibleText(value: string, preserveLineFeeds = false): string {
   // Escape the marker itself, so literal text cannot look like an escaped
   // character. Line feeds in a JSON block already have a visible line break.
-  return value.replace(HIDDEN_OR_MARKER, character => {
-    if (preserveLineFeeds && character === '\n') {
-      return character;
+  return value.replace(HIDDEN_OR_MARKER, found => {
+    if (preserveLineFeeds && found === '\n') {
+      return found;
     }
 
-    const hex = character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
-    return `⟦U+${hex}⟧`;
+    return Array.from(found, character => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`).join('');
   });
+}
+
+export type Cut = { readonly text: string; readonly hidden: number };
+
+/** The first `limit` UTF-16 units of `value`, never half of a surrogate pair, and how many it leaves out. */
+export function cut(value: string, limit: number): Cut {
+  if (value.length <= limit) {
+    return { text: value, hidden: 0 };
+  }
+
+  const end = value.charCodeAt(limit - 1) >= 0xd800 && value.charCodeAt(limit - 1) <= 0xdbff ? limit - 1 : limit;
+  return { text: value.slice(0, end), hidden: value.length - end };
 }
 
 /**
@@ -156,39 +168,91 @@ export function linkedSummary({ items = [], omitted = 0, partial = false, reason
     return 'The graph could not check what links to this, so nothing can be said about it.';
   }
 
-  const incomplete = 'Not every linked resource was read';
   const linked = items.length + omitted;
   if (linked === 0) {
-    return `${incomplete}, so nothing can be said about what links to this.`;
+    return 'Not every linked resource was read, so nothing can be said about what links to this.';
   }
 
-  return `Keys link ${String(linked)} ${linked === 1 ? 'resource' : 'resources'} to this.${partial ? ` ${incomplete}.` : ''}`;
+  return `${partial ? 'At least ' : ''}${String(linked)} ${linked === 1 ? 'resource is' : 'resources are'} linked to this.`;
 }
 
-const DIRECTIONS: Readonly<Record<LinkedResource['direction'], string>> = { from: 'Links from', to: 'Links to', same: 'Same resource' };
+/**
+ * What the evidence of several targets says together, for the part of the page that is read before the details. A target with none was read whole and has no link. Nothing that was not read in full is ever added up as none, and where no
+ * target carries the member there is nothing to say.
+ */
+export function linkedRollup(all: ReadonlyArray<LinkedEvidence | undefined>): string | undefined {
+  if (all.every(evidence => evidence === undefined)) {
+    return undefined;
+  }
 
-function Word({ label, value }: { readonly label: string; readonly value: string }) {
-  return <>{` · ${label} `}<bdi>{visibleText(value)}</bdi></>;
+  const linked = all.filter(evidence => (evidence?.items?.length ?? 0) + (evidence?.omitted ?? 0) > 0).length;
+  const unread = all.filter(evidence => evidence?.reason !== undefined).length;
+  const open = all.filter(evidence => evidence?.reason !== undefined || evidence?.partial === true).length;
+  if (unread === all.length) {
+    return 'No target could be checked for linked resources.';
+  }
+
+  if (open === 0) {
+    return `${String(linked)} of ${String(all.length)} targets have linked resources.`;
+  }
+
+  const rest = `${String(open)} not checked`;
+  return linked === 0 ? `No target is confirmed to have linked resources; ${rest}.` : `${String(linked)} of ${String(all.length)} targets have linked resources; ${rest}.`;
 }
 
-/** The linked resources themselves. Every word of one but its direction and its labels is a plugin's, so each is drawn as data. `labelled` is false where a quotation around the list already has the name. */
-export function LinkedList({ evidence: { items = [], omitted = 0 }, labelled = true }: { readonly evidence: LinkedEvidence; readonly labelled?: boolean }) {
+/** A link in words, seen from the target: what stands before the other resource's name and after it. */
+const DIRECTIONS: Readonly<Record<LinkedResource['direction'], readonly [string, string]>> = { from: ['', ' points to this'], to: ['This points to ', ''], same: ['Also known as ', ''] };
+
+/** Each word a plugin chose is a value under the host's own label, so that no text of one can pass for another. */
+function Values({ pairs }: { readonly pairs: ReadonlyArray<readonly [string, string | undefined]> }) {
+  return (
+    <dl data-linked-values="">
+      {pairs.map(([label, value]) => value !== undefined && (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd><bdi>{visibleText(value)}</bdi></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function LinkedName({ name, limit }: { readonly name: string; readonly limit: number }) {
+  const { text, hidden } = cut(name, limit);
+  return (
+    <>
+      <bdi>{visibleText(text)}</bdi>
+      {hidden > 0 && <span data-cut="">{`…${String(hidden)} more characters`}</span>}
+    </>
+  );
+}
+
+type LinkedListProps = {
+  readonly evidence: LinkedEvidence;
+  /** False where a quotation around the list already has the name. */
+  readonly labelled?: boolean;
+  /** Where a long name is cut. The details draw it whole. */
+  readonly nameLimit?: number;
+};
+
+/** The linked resources themselves. Every word of one but the sentence of its direction and its labels is a plugin's, so each is drawn as data. */
+export function LinkedList({ evidence: { items = [], omitted = 0 }, labelled = true, nameLimit = Number.POSITIVE_INFINITY }: LinkedListProps) {
   if (items.length === 0 && omitted === 0) {
     return null;
   }
 
   return (
     <ul aria-label={labelled ? 'Linked resource list' : undefined}>
-      {items.map(({ direction, relationship, plugin, type, connection, name, hidden }, index) => (
-        <li key={index}>
-          {DIRECTIONS[direction]}
-          {hidden === true ? ': a resource you cannot read' : name !== undefined && <>{' '}<bdi>{visibleText(name)}</bdi></>}
-          <Word label="type" value={type} />
-          <Word label="plugin" value={plugin} />
-          {connection !== undefined && <Word label="connection" value={connection} />}
-          <Word label="by" value={relationship} />
-        </li>
-      ))}
+      {items.map(({ direction, relationship, plugin, type, connection, name, hidden }, index) => {
+        const [before, after] = DIRECTIONS[direction];
+        const unreadable = before === '' ? 'A resource you cannot read' : 'a resource you cannot read';
+        return (
+          <li key={index}>
+            <div>{before}{hidden === true ? unreadable : name !== undefined && <LinkedName name={name} limit={nameLimit} />}{after}</div>
+            <Values pairs={[['Type', type], ['Plugin', plugin], ['Connection', connection], ['Relationship', relationship]]} />
+          </li>
+        );
+      })}
       {omitted > 0 && <li>{`+${String(omitted)} more not shown`}</li>}
     </ul>
   );

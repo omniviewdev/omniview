@@ -187,7 +187,7 @@ func LinksNotChecked() LinkedEvidence {
 }
 
 // Consistent says whether the evidence can be true of one target. The consent window refuses a question that holds one that cannot, so the host must never send one: it has a reason and nothing else, or it lists, leaves out or did not read
-// something; it lists no more than the bound; each listed resource has its direction, relationship, plugin and type within their bounds; and a hidden one has no name and no connection.
+// something; it lists no more than the bound; each listed resource has its direction, relationship, plugin and type within their bounds; it has a name, or it is hidden and has no name and no connection.
 func (e LinkedEvidence) Consistent() bool {
 	if e.Reason != "" {
 		return e.Reason == LinksNotCheckedReason && len(e.Items) == 0 && e.Omitted == 0 && !e.Partial
@@ -199,7 +199,7 @@ func (e LinkedEvidence) Consistent() bool {
 	for _, one := range e.Items {
 		if (one.Direction != "from" && one.Direction != "to" && one.Direction != "same") ||
 			!within(one.Relationship, maxLinkedRelationship) || !within(one.Plugin, maxLinkedWord) || !within(one.Type, maxLinkedWord) ||
-			len(one.Connection) > maxLinkedWord || len(one.Name) > maxLinkedName || (one.Hidden && (one.Name != "" || one.Connection != "")) {
+			len(one.Connection) > maxLinkedWord || len(one.Name) > maxLinkedName || (one.Hidden && (one.Name != "" || one.Connection != "")) || (!one.Hidden && one.Name == "") {
 			return false
 		}
 	}

@@ -224,7 +224,8 @@ function readLinkedResource(value: unknown): LinkedResource | undefined {
     || (connection !== undefined && !within(connection, LINKED_BOUNDS.connection))
     || (name !== undefined && !within(name, LINKED_BOUNDS.name))
     || (hidden !== undefined && typeof hidden !== 'boolean')
-    || (hidden === true && (name !== undefined || connection !== undefined))) {
+    // A resource is named, or it is hidden and says neither its name nor its connection.
+    || (hidden === true ? name !== undefined || connection !== undefined : name === undefined)) {
     return undefined;
   }
 

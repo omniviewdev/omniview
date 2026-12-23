@@ -65,6 +65,7 @@ func TestLinkedEvidenceIsConsistentOnlyWhereItCanBeTrue(t *testing.T) {
 		"a hidden item with a connection": with(func(r *access.LinkedResource) { r.Hidden, r.Name = true, "" }),
 		"another direction":               with(func(r *access.LinkedResource) { r.Direction = "up" }),
 		"no relationship":                 with(func(r *access.LinkedResource) { r.Relationship = "" }),
+		"no name where it is not hidden":  with(func(r *access.LinkedResource) { r.Name = "" }),
 		"no plugin":                       with(func(r *access.LinkedResource) { r.Plugin = "" }),
 		"no type":                         with(func(r *access.LinkedResource) { r.Type = "" }),
 		"a long relationship":             with(func(r *access.LinkedResource) { r.Relationship = strings.Repeat("r", 65) }),
