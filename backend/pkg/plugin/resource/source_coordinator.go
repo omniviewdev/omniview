@@ -671,6 +671,13 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 		s.closeWithoutJoin()
 		return false, nil
 	}
+	retell := false
+	defer func() {
+		// Registered before the unlocks, so it runs after them.
+		if retell {
+			s.tellAgain()
+		}
+	}()
 	defer s.mu.Unlock()
 	defer sc.mu.Unlock()
 	if sc.ctrl.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration) != nil {
@@ -689,7 +696,7 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 	}
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, s.pluginGeneration)
-	s.adoptSearchCatalogLocked(binding)
+	retell = s.adoptSearchCatalogLocked(binding)
 	return true, nil
 }
 
