@@ -551,3 +551,26 @@ Added:
 What a plugin changes: a test that builds a `DataState` with an `error` gives it a `class`. A page that reads `error.code` to decide what to offer reads `error.class`.
 
 Why: a page could be refused because of work that nobody on it asked for, and the words it was given told the person to change a request that was right.
+
+
+## A record's body is the JSON it is, and `exactBody` gives the exact value (BREAKING)
+
+Changed: the host tells a window the body of a record as plain JSON. It was a tagged tree that named the kind of every value (`{ kind: 'map', value: { … } }`), more than twice as long, and every reader unwrapped it again. That holds for every record a window is told: of a list, of one object, of a get, of a page of an enumeration and of a native query. What a plugin sends the host, and what an agent reads, is as before.
+
+JSON does not say everything. `record.bodyKinds` names what it leaves out, and a body that has none of these has no `bodyKinds`:
+
+- A whole number that a JavaScript number cannot hold is a string of its digits in the body, so nothing reads a rounded number. Its kind is `int64` or `uint64`.
+- A `uint64`, a double that is a whole number, and a timestamp have their kind named; the body has the number or the text.
+
+Added, in `@omniviewdev/runtime/ui/v2`: `exactBody(record)`, the exact `Value` of the body, for what compares, edits or sends it; `exactAt(record, path)`, the exact `Value` of one member; and the types `PlainValue`, `PlainBody` and `BodyKinds`. In `@omniviewdev/runtime/ui/testing`: `tellBody(value)`, the body of a record as the host tells it, for a test.
+
+| Before | After |
+| --- | --- |
+| `valueToJSON(host.record.body)` to show an object | `host.record.body` |
+| `host.record.body` where a `Value` is compared, edited or sent (an editor, the input of an action, `resourceData` of a log session) | `exactBody(host.record)` |
+| `body.kind === 'map' ? body.value.spec : undefined` | `body.spec`, on a body that is an object |
+| `body: jsonToValue(object)` in a test's record | `...tellBody(jsonToValue(object))` |
+
+What a plugin changes: every reader of `record.body`. TypeScript does not find them all: a tagged tree is JSON too, so a test that still builds one compiles, and its reader finds no `metadata`. A plugin that is built before this change finds none in the app either. The Kubernetes plugin takes its change with the host release that has this one.
+
+Why: 300 Pods were 3.6 MiB on their way to a page, and are 1.7 MiB.
