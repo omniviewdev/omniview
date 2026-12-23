@@ -105,16 +105,22 @@ func (s graphLinkSource) Kinds(allowed []access.Key) []graphquery.KeyKind {
 	return kinds
 }
 
+// HistoryHolds says whether these rules are in force and the history has accepted them. It waits for nothing: a set that the history is taking is not accepted yet.
+func (s graphLinkSource) HistoryHolds(rules []graphhistory.KeyLinkRule) bool {
+	if s.ingest.ruleSet == nil {
+		return len(rules) == 0
+	}
+	return s.ingest.ruleSet.holds(rules)
+}
+
 // Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those it left out, of which the host cannot say
 // that they do not. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet.
 func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 	connections := s.ingest.held()
 	out := make([]graphquery.KeyBearing, 0, len(connections))
 	for _, held := range connections {
-		plan, _, _ := held.decided()
-		bearing := graphquery.KeyBearing{
-			Plugin: held.key.pluginID, Connection: held.key.connection, Planned: plan.revision != "" && !held.planOutdated(), Types: nil,
-		}
+		plan, planned := held.planned()
+		bearing := graphquery.KeyBearing{Plugin: held.key.pluginID, Connection: held.key.connection, Planned: planned, Types: nil}
 		if bearing.Planned {
 			for i := range plan.types {
 				if plan.types[i].keys.declared() {

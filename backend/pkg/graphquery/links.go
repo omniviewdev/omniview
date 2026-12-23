@@ -41,6 +41,8 @@ type LinkSource interface {
 	Binding(ctx context.Context, plugin, connection, typ string) (provider, authority string, ok bool)
 	// LiveScopes identifies a type followed for keys alone and the scopes of its current listing. An empty list admits no resource.
 	LiveScopes(plugin, connection, typ string) ([]string, bool)
+	// HistoryHolds says whether these are the rules in force and the history has accepted them, so that it joins the pairs that it records by them.
+	HistoryHolds(rules []graphhistory.KeyLinkRule) bool
 	// Bearing says, of each connection that is open, which of its types declare keys, whether or not the index holds any of them yet: what is not listed here as bearing can be linked by no
 	// key.
 	Bearing() []KeyBearing
@@ -139,6 +141,9 @@ type linkCall struct {
 	historyCaps bool
 	// bearing is what the host says of the types that declare keys, of each connection the caller may read, for a linked read.
 	bearing []KeyBearing
+	// active are the rules in force that a linked read was begun with, and held whether the history had accepted them by then.
+	active []graphhistory.KeyLinkRule
+	held   bool
 	// indexed is the snapshot of the types that the index follows. A live-only type needs its own positive listing.
 	indexed map[access.Key][]links.TypeState
 	live    map[access.Key]map[string][]string
@@ -266,6 +271,7 @@ func (c *call) beginLinks(ctx context.Context, mode LinkMode, relationships []st
 	if len(active) == 0 && !counts {
 		return
 	}
+	held := counts && c.hub.links.HistoryHolds(active)
 	if mode == "" {
 		mode = LinksStrong
 	}
@@ -274,7 +280,7 @@ func (c *call) beginLinks(ctx context.Context, mode LinkMode, relationships []st
 		return
 	}
 	c.link = &linkCall{
-		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false, historyCaps: false, bearing: bearing,
+		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false, historyCaps: false, bearing: bearing, active: active, held: held,
 		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
 	}
 }

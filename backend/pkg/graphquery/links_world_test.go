@@ -83,6 +83,17 @@ type worldSource struct {
 	// bearing are the connections of the world with the types of them that have a resource that holds a key, and unplanned the connections the host has not made a plan of.
 	bearing   []KeyBearing
 	unplanned map[access.Key]bool
+	// holds says of each question, in order, whether the history has accepted the rules in force; past its end it has.
+	holds []bool
+}
+
+func (s *worldSource) HistoryHolds([]graphhistory.KeyLinkRule) bool {
+	if len(s.holds) == 0 {
+		return true
+	}
+	held := s.holds[0]
+	s.holds = s.holds[1:]
+	return held
 }
 
 func (s *worldSource) Bearing() []KeyBearing {
@@ -289,7 +300,7 @@ func newHubWorld(t testing.TB, rules []linktest.Rule, sensitive []string, resour
 	t.Cleanup(index.Close)
 	w.src = &worldSource{
 		Index: index, rules: w.rules, sensitive: w.sensitive, left: make(map[access.Key][]KeyLeft), recorded: make(map[access.Key][]string),
-		bearing: nil, unplanned: make(map[access.Key]bool),
+		bearing: nil, unplanned: make(map[access.Key]bool), holds: nil,
 	}
 	w.src.bearing = w.bears()
 	connections := w.record()

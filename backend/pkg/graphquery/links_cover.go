@@ -74,6 +74,8 @@ type rootProof struct {
 	found      *linkedEnds
 	// live says that the root is recorded by no history: the hub joined all that holds its values from the index.
 	live bool
+	// unjoined says, of a recorded root, that the history may not have joined by the rules in force.
+	unjoined bool
 	// listed are the recorded holders that the history listed the root with, by the value of the capped side that joined them.
 	listed map[matchKey][]graphhistory.Ref
 }
@@ -92,7 +94,7 @@ func (j *joiner) countIsExact(proof *rootProof) bool {
 	if len(j.keys) == 0 {
 		return true
 	}
-	if slices.ContainsFunc(proof.types, func(typ string) bool { return !j.countedByHistory(typ, proof) }) {
+	if proof.unjoined || slices.ContainsFunc(proof.types, func(typ string) bool { return !j.countedByHistory(typ, proof) }) {
 		return false
 	}
 	for i := range j.l.bearing {

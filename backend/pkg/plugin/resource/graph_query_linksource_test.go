@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -54,6 +55,35 @@ func TestAPlanIsPublishedWithItsRulesInForce(t *testing.T) {
 		assert.Equal(t, rules, rig.ingest.ruleSet.rules(), "what publishes a plan publishes its rules")
 		synctest.Wait()
 	})
+}
+
+// The hub leaves the recorded pairs to the history, which joins them by the rules it has accepted: the link source says whether those are the ones in force.
+func TestTheLinkSourceSaysWhetherTheHistoryHoldsTheRulesInForce(t *testing.T) {
+	for name, refused := range map[string]bool{"while the history is taking them": false, "when the history refuses them": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig, _ := newLinksRig(t)
+				release := make(chan struct{})
+				if refused {
+					rig.sink.refuseRules = graphhistory.ErrInvalid
+				} else {
+					rig.sink.holdRules = release
+				}
+				source := graphLinkSource{ingest: rig.ingest}
+				rig.ingest.connectionReady("p1", "conn-1")
+				synctest.Wait()
+				rules := source.Rules()
+				require.NotEmpty(t, rules, "the rules are in force")
+
+				assert.False(t, source.HistoryHolds(rules))
+
+				close(release)
+				synctest.Wait()
+				assert.Equal(t, !refused, source.HistoryHolds(rules))
+				assert.False(t, source.HistoryHolds(nil), "these are not the rules in force")
+			})
+		})
+	}
 }
 
 // The hub joins the keys of resources that are live only by the rules the host derived from the catalogs it admitted: the set that is in force, and no other.

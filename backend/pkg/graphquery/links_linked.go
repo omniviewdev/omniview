@@ -188,6 +188,8 @@ func (c *call) completeLinked(ctx context.Context, request *LinkedRequest, asked
 	if atNow && c.namePending(&answer.Coverage, asked.Kinds) {
 		untold = true
 	}
+	// The hub leaves the recorded pairs to the history, which joined them by the rules it had accepted: they are those in force only if it held them when the read began and holds them now.
+	unjoined := atNow && (!c.link.held || !c.link.src.HistoryHolds(c.link.active))
 	for i, position := range batch.positions {
 		root := &answer.Roots[position]
 		if !root.Found {
@@ -201,7 +203,7 @@ func (c *call) completeLinked(ctx context.Context, request *LinkedRequest, asked
 			if found, err = join.endsOf(ctx, named[i], &read[i], asked.Kinds); err != nil {
 				return err
 			}
-			proof := rootProof{root: &named[i], types: asked.Kinds, unobserved: answer.Coverage.Unobserved, found: &found, live: false, listed: batch.listed[i]}
+			proof := rootProof{root: &named[i], types: asked.Kinds, unobserved: answer.Coverage.Unobserved, found: &found, live: false, unjoined: unjoined, listed: batch.listed[i]}
 			found.lower = untold || changes[i] != rootUnchanged || !join.countIsExact(&proof)
 		}
 		appendEnds(&answer.Truncation, root, &found, nil, limit, true)
@@ -355,7 +357,7 @@ func (c *call) completeLive(ctx context.Context, walked *liveJoin, answer *Linke
 		if joinErr != nil {
 			return joinErr
 		}
-		proof := rootProof{root: &named, types: walked.types, unobserved: nil, found: &found, live: true, listed: nil}
+		proof := rootProof{root: &named, types: walked.types, unobserved: nil, found: &found, live: true, unjoined: false, listed: nil}
 		found.lower = untold || !join.countIsExact(&proof)
 		uncounted := make([]nodeID, len(rest[i]))
 		for k, address := range rest[i] {

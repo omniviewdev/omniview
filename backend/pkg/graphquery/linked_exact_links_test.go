@@ -380,6 +380,39 @@ func TestACountOfATypeOfTheHostsIsExactOnlyWhereTheHistoryCountedIt(t *testing.T
 	}
 }
 
+// The history is given the rules after the hub has them: while it has not accepted them, it joins no recorded pair by them, and the hub leaves those pairs to it.
+func TestACountOfARecordedRootIsALowerBoundUnlessTheHistoryHeldTheRulesWhileItWasRead(t *testing.T) {
+	recorded := holders(3, "r", false, false)
+	live := gadget()
+	live.Live = true
+	for name, tc := range map[string]struct {
+		root linktest.Resource
+		// holds is what the source says of the history when the read begins and again after the history was read.
+		holds []bool
+		// taken says that the history joins by the rules.
+		taken bool
+		want  Count
+	}{
+		"the history has not taken the rules":  {gadget(), []bool{false, false, false, false}, false, Count{N: 0, AtLeast: true}},
+		"it takes them while the read is made": {gadget(), []bool{false}, true, Count{N: 3, AtLeast: true}},
+		"it loses them while the read is made": {gadget(), []bool{true, false}, true, Count{N: 3, AtLeast: true}},
+		"it holds them":                        {gadget(), nil, true, Count{N: 3, AtLeast: false}},
+		"a live root needs no history":         {live, []bool{false, false, false, false}, false, Count{N: 3, AtLeast: false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := serialWorld(t, nil, append([]linktest.Resource{tc.root}, recorded...)...)
+			if !tc.taken {
+				require.NoError(t, w.ref.SetKeyLinkRules(t.Context(), nil))
+			}
+			w.src.holds = tc.holds
+
+			got := w.windowLinked(LinkedRequest{}, "gadget")
+
+			assert.Equal(t, tc.want, got.Roots[0].Count)
+		})
+	}
+}
+
 // drawnEstate is an estate drawn by chance, with the types of the index that are not listed whole, the connections the host has no plan of, and the types that are pending.
 type drawnEstate struct {
 	// rules are those in force: all of them, or some are missing because a plugin that brings them is not planned.

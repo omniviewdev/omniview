@@ -323,7 +323,7 @@ func TestAPageOfAPluginIsGivenNoLinkByAnAnchoredLinkedRead(t *testing.T) {
 	index.End(source, "", true, time.Unix(1, 0))
 	w.hub.links = &worldSource{
 		Index: index, rules: rules, sensitive: nil, left: nil, recorded: map[access.Key][]string{{Plugin: "acme", Connection: "a1"}: {"gadgets"}},
-		bearing: []KeyBearing{{Plugin: "acme", Connection: "a1", Planned: true, Types: []string{"gadgets"}}}, unplanned: nil,
+		bearing: []KeyBearing{{Plugin: "acme", Connection: "a1", Planned: true, Types: []string{"gadgets"}}}, unplanned: nil, holds: nil,
 	}
 
 	read := func(mode LinkMode) Linked {
