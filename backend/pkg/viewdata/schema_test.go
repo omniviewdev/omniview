@@ -100,7 +100,7 @@ type fakeSchemaReader struct {
 	closed  bool
 }
 
-func (r *fakeSchemaReader) Read(ctx context.Context) (SchemaPayload, error) {
+func (r *fakeSchemaReader) Read(ctx context.Context, _ bool) (SchemaPayload, error) {
 	r.mu.Lock()
 	r.reads++
 	read := r.reads
@@ -184,11 +184,11 @@ type schemaRig struct {
 	windows invocation.AuthenticatedWindows
 }
 
-func newSchemaRig(t *testing.T, options ...SchemaOption) *schemaRig {
+func newSchemaRig(t *testing.T, options ...AnswerOption) *schemaRig {
 	t.Helper()
 	d := newDeliveryUnderTest()
 	owner := newFakeSchemaOwner()
-	arm := NewSchemaArm(owner, d.Delivery, append([]SchemaOption{WithSchemaClock(d.clock.Now)}, options...)...)
+	arm := NewSchemaArm(owner, d.Delivery, append([]AnswerOption{WithAnswerClock(d.clock.Now)}, options...)...)
 	windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
 	return &schemaRig{t: t, d: d, owner: owner, arm: arm, service: NewService(windows, &fakePuller{}, arm), windows: windows}
 }
@@ -653,7 +653,7 @@ func TestARefreshWithinTheIntervalIsServedAndAFailedUpstreamIsReadAgainWheneverA
 		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
 		synctest.Wait()
 		require.Equal(t, 1, reader.count(), "a read that began within the interval serves the reader")
-		rig.d.clock.advance(SchemaRefreshInterval)
+		rig.d.clock.advance(AnswerRefreshInterval)
 		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
 		synctest.Wait()
 		require.Equal(t, 2, reader.count())
@@ -693,7 +693,7 @@ func TestAnEqualSchemaAnswerIsToldAfterAFailedReadAndNotWhileSteadyARefreshInclu
 		reader.catalogChanged()
 		synctest.Wait()
 		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "and steady again")
-		rig.d.clock.advance(SchemaRefreshInterval)
+		rig.d.clock.advance(AnswerRefreshInterval)
 		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
 		synctest.Wait()
 		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "a refresh that the host takes, in steady state, tells an equal answer to nobody")
@@ -830,7 +830,7 @@ func TestAViewIsToldNothingBeforeItsWindowSyncsAndItsFirstEventBeginsADelivery(t
 		require.NoError(t, err)
 		synctest.Wait()
 		require.Empty(t, window.events(opened.ViewID), "the events of a view come once its window asks it to sync")
-		require.Equal(t, schemaMode, opened.Mode)
+		require.Equal(t, answerMode, opened.Mode)
 		require.NotEmpty(t, opened.PullCursor)
 
 		require.NoError(t, rig.service.Sync(window.ctx, opened.ViewID))
@@ -843,14 +843,14 @@ func TestTheEventsOfTheArmCarryDataOnlyWhereTheyTellSomething(t *testing.T) {
 	key := schemaKeyOfAudience(t)
 	asOf := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
-		finding SchemaFinding
+		finding AnswerFinding
 		asOf    time.Time
 		data    bool
 	}{
-		"before the first read": {SchemaFinding{Pending: true, Status: "", Code: "", Truncation: ""}, time.Time{}, false},
-		"an answer":             {SchemaFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: ""}, asOf, true},
-		"no answer, denied":     {SchemaFinding{Pending: false, Status: "", Code: "FORBIDDEN", Truncation: ""}, time.Time{}, false},
-		"no answer, failed":     {SchemaFinding{Pending: false, Status: "", Code: "INTERNAL", Truncation: ""}, time.Time{}, false},
+		"before the first read": {AnswerFinding{Pending: true, Status: "", Code: "", Truncation: ""}, time.Time{}, false},
+		"an answer":             {AnswerFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: ""}, asOf, true},
+		"no answer, denied":     {AnswerFinding{Pending: false, Status: "", Code: "FORBIDDEN", Truncation: ""}, time.Time{}, false},
+		"no answer, failed":     {AnswerFinding{Pending: false, Status: "", Code: "INTERNAL", Truncation: ""}, time.Time{}, false},
 	} {
 		state := StateOfSchema(key, test.finding, test.asOf, false)
 		event := Event{State: &state}

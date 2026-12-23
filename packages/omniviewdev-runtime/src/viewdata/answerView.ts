@@ -9,6 +9,9 @@ import { freshAnswers } from './freshness';
 import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
 import { closeHostView, listenToView, viewVisibility, type SourceViewClient, type SourceViewSnapshot, type ViewOpen } from './store';
 
+/** The sources whose answer is told whole. */
+export type AnswerSource = 'schema' | 'counts';
+
 /** How long a reopen waits before it asks again, in turn: the host may be busy, or may still hold the window's earlier view. */
 const REOPEN_DELAYS = [100, 200, 400, 800, 1600] as const;
 /** A host that breaks the order of a view's events more than this often in the window of time fails the view, so that it never loops. */
@@ -47,12 +50,12 @@ async function openHostView(request: ViewData.OpenRequest): Promise<ViewDataOpen
 }
 
 /**
- * Opens the view of a `schema` binding. The host tells it the answer whole, in events of the kind `schema` that count up within a delivery, and the delivery starts again (a new generation, from the sequence 1) when the view is synced or
+ * Opens the view of a `schema` or a `counts` binding. The host tells it the answer whole, in events of the kind that the source names, that count up within a delivery, and the delivery starts again (a new generation, from the sequence 1) when the view is synced or
  * the host builds it again: an event out of order makes the view ask for a new delivery, at most three times in 10 s. An event that tells the answer and an event that tells only the state are told alike, and an equal one changes
  * nothing (the answer and the state are the same objects, and nothing renders), unless the view was not steadily `ready` since its last fresh answer: then an equal answer is fresh (`answers`) and tells the readers. It shares the store's one
  * listener for the window's topic, and its reopen after a reconnect.
  */
-export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewClient> {
+export async function openAnswerView({ request }: ViewOpen, source: AnswerSource): Promise<SourceViewClient> {
   let opened = await openHostView(request);
   let snapshot: SourceViewSnapshot = { records: new Map(), complete: false, state: loadingState, answers: 0 };
   const fresh = freshAnswers();
@@ -83,8 +86,8 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
   function update(patch: Partial<SourceViewSnapshot>, answered = false) {
     const state = stateNow();
     const next = { ...snapshot, ...patch };
-    const answers = fresh.applied({ accepted: answered, changed: next.schema !== snapshot.schema, phase: state.phase });
-    if (next.schema === snapshot.schema && next.complete === snapshot.complete && answers === snapshot.answers && state === snapshot.state) return;
+    const answers = fresh.applied({ accepted: answered, changed: next.answer !== snapshot.answer, phase: state.phase });
+    if (next.answer === snapshot.answer && next.complete === snapshot.complete && answers === snapshot.answers && state === snapshot.state) return;
     snapshot = { ...next, answers, state };
     for (const listener of listeners) listener();
   }
@@ -127,13 +130,13 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     awaiting = failed = false;
     hostState = state;
     void stop();
-    update({ schema: undefined, complete: true });
+    update({ answer: undefined, complete: true });
   }
 
   function accept(event: ViewDataEvent) {
     if (closed || denied || event.viewId !== opened.viewId) return;
     // A refusal retires the view, including any events ahead of it. It is not a member of that sequence.
-    if (event.kind === 'schema' && event.state?.phase === 'denied') {
+    if (event.kind === source && event.state?.phase === 'denied') {
       deny(event.state);
       return;
     }
@@ -144,7 +147,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
       update({});
       return;
     }
-    if (event.kind !== 'schema') {
+    if (event.kind !== source) {
       resync();
       return;
     }
@@ -170,8 +173,9 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     if (event.state) hostState = replaceEqualDeep(hostState, event.state);
     // Only an as-of date confirms that a previous answer still belongs to this authority.
     const cleared = event.state && !event.state.asOf && (event.state.phase === 'unavailable' || event.state.phase === 'failed');
-    const schema = event.schema ? replaceEqualDeep(snapshot.schema, rootedAnswer(event.schema)) : cleared ? undefined : snapshot.schema;
-    update({ schema, complete: true }, event.schema !== undefined && !withdraws(event.state));
+    const told = event[source] && (source === 'schema' ? rootedAnswer(event[source] as SchemaAnswer) : event[source]);
+    const answer = told ? replaceEqualDeep(snapshot.answer, told) : cleared ? undefined : snapshot.answer;
+    update({ answer, complete: true }, told !== undefined && !withdraws(event.state));
   }
 
   function listen(view: ViewDataOpened) {

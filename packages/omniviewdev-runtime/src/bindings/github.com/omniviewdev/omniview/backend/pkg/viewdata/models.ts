@@ -49,6 +49,61 @@ export class Batch {
 }
 
 /**
+ * CountReason says why a type has no number.
+ */
+export enum CountReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons. They are declared together, in one block of one file.
+     *
+     * CountLoading means that the resources are being read, or are about to be: the number follows by itself.
+     */
+    CountLoading = "loading",
+
+    /**
+     * CountNoAccess means that the reader may not list the type.
+     */
+    CountNoAccess = "noAccess",
+
+    /**
+     * CountUnavailable means that the connection does not serve the type, or could not count it.
+     */
+    CountUnavailable = "unavailable",
+};
+
+/**
+ * CountsPayload is what the counts arm tells a window: one row for each type that the binding names, in the order of the binding.
+ */
+export class CountsPayload {
+    "rows": TypeCount[];
+
+    /** Creates a new CountsPayload instance. */
+    constructor($$source: Partial<CountsPayload> = {}) {
+        if (!("rows" in $$source)) {
+            this["rows"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CountsPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CountsPayload {
+        const $$createField0_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
+        }
+        return new CountsPayload($$parsedSource as Partial<CountsPayload>);
+    }
+}
+
+/**
  * Coverage says whether the data is all of what the binding names. Unknown is never a healthy answer: the data may be incomplete, and nothing says so.
  */
 export enum Coverage {
@@ -170,8 +225,8 @@ export class DataState {
      * Creates a new DataState instance from a string or object.
      */
     static createFrom($$source: any = {}): DataState {
-        const $$createField5_0 = $$createType3;
-        const $$createField6_0 = $$createType5;
+        const $$createField5_0 = $$createType5;
+        const $$createField6_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField5_0($$parsedSource["source"]);
@@ -185,7 +240,7 @@ export class DataState {
 
 /**
  * Event is what a window is told of one view. The resource fields are the events of a view of a source session; an arm that is not a source session fills the payload that is its own
- * (Graph, Read, Schema), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
+ * (Graph, Read, Schema, Counts), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
  */
 export class Event {
     "viewId": string;
@@ -216,11 +271,12 @@ export class Event {
     "viewSyncFailed"?: boolean;
 
     /**
-     * Graph, Read and Schema are the payloads of the graph, read and schema arms. No arm fills one yet: each lands with its arm, with the fields that arm tells.
+     * Graph, Read, Schema and Counts are the payloads of the graph, read, schema and counts arms.
      */
     "graph"?: GraphPayload | null;
     "read"?: ReadPayload | null;
     "schema"?: SchemaPayload | null;
+    "counts"?: CountsPayload | null;
 
     /**
      * State is the one state of the binding that the event is of (DataState).
@@ -249,17 +305,18 @@ export class Event {
      * Creates a new Event instance from a string or object.
      */
     static createFrom($$source: any = {}): Event {
-        const $$createField4_0 = $$createType7;
-        const $$createField5_0 = $$createType7;
-        const $$createField6_0 = $$createType9;
-        const $$createField7_0 = $$createType11;
-        const $$createField8_0 = $$createType13;
-        const $$createField9_0 = $$createType15;
-        const $$createField11_0 = $$createType16;
-        const $$createField13_0 = $$createType18;
-        const $$createField14_0 = $$createType20;
-        const $$createField15_0 = $$createType22;
-        const $$createField16_0 = $$createType24;
+        const $$createField4_0 = $$createType9;
+        const $$createField5_0 = $$createType9;
+        const $$createField6_0 = $$createType11;
+        const $$createField7_0 = $$createType13;
+        const $$createField8_0 = $$createType15;
+        const $$createField9_0 = $$createType17;
+        const $$createField11_0 = $$createType18;
+        const $$createField13_0 = $$createType20;
+        const $$createField14_0 = $$createType22;
+        const $$createField15_0 = $$createType24;
+        const $$createField16_0 = $$createType26;
+        const $$createField17_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField4_0($$parsedSource["records"]);
@@ -291,8 +348,11 @@ export class Event {
         if ("schema" in $$parsedSource) {
             $$parsedSource["schema"] = $$createField15_0($$parsedSource["schema"]);
         }
+        if ("counts" in $$parsedSource) {
+            $$parsedSource["counts"] = $$createField16_0($$parsedSource["counts"]);
+        }
         if ("state" in $$parsedSource) {
-            $$parsedSource["state"] = $$createField16_0($$parsedSource["state"]);
+            $$parsedSource["state"] = $$createField17_0($$parsedSource["state"]);
         }
         return new Event($$parsedSource as Partial<Event>);
     }
@@ -405,9 +465,9 @@ export class HostRecord {
      * Creates a new HostRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): HostRecord {
-        const $$createField3_0 = $$createType25;
-        const $$createField4_0 = $$createType14;
-        const $$createField5_0 = $$createType27;
+        const $$createField3_0 = $$createType29;
+        const $$createField4_0 = $$createType16;
+        const $$createField5_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField3_0($$parsedSource["record"]);
@@ -488,9 +548,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType29;
-        const $$createField4_0 = $$createType30;
-        const $$createField5_0 = $$createType32;
+        const $$createField3_0 = $$createType33;
+        const $$createField4_0 = $$createType34;
+        const $$createField5_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -640,7 +700,7 @@ export class Opened {
      * Creates a new Opened instance from a string or object.
      */
     static createFrom($$source: any = {}): Opened {
-        const $$createField3_0 = $$createType33;
+        const $$createField3_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -856,10 +916,10 @@ export class SchemaPayload {
      * Creates a new SchemaPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaPayload {
-        const $$createField8_0 = $$createType35;
-        const $$createField9_0 = $$createType37;
-        const $$createField10_0 = $$createType38;
-        const $$createField11_0 = $$createType40;
+        const $$createField8_0 = $$createType39;
+        const $$createField9_0 = $$createType41;
+        const $$createField10_0 = $$createType42;
+        const $$createField11_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -1021,6 +1081,45 @@ export enum Truncation {
 };
 
 /**
+ * TypeCount is how many resources of one type the connection has in the scope of the binding, or why nobody can say.
+ */
+export class TypeCount {
+    "type": string;
+
+    /**
+     * Count is the number. A type with none has a zero, and a type that was not counted has no number and a reason.
+     */
+    "count"?: number | null;
+
+    /**
+     * Approximate says that the number is the plugin's estimate, or the size of a listing that is not known to be whole.
+     */
+    "approximate"?: boolean;
+
+    /**
+     * Reason says why there is no number.
+     */
+    "reason"?: CountReason;
+
+    /** Creates a new TypeCount instance. */
+    constructor($$source: Partial<TypeCount> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TypeCount instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TypeCount {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TypeCount($$parsedSource as Partial<TypeCount>);
+    }
+}
+
+/**
  * ViewRecord is one resource as a view tells its window. It is a [HostRecord] without what every record of one view repeats, and with what the reader asked of the record.
  * 
  * The route and the label of the target are the view's. A view tells them once: in the answer to its open ([Opened]) and in the event that ends each of its snapshots ([Event]), and the
@@ -1063,9 +1162,9 @@ export class ViewRecord {
      * Creates a new ViewRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ViewRecord {
-        const $$createField2_0 = $$createType25;
-        const $$createField3_0 = $$createType27;
-        const $$createField5_0 = $$createType41;
+        const $$createField2_0 = $$createType29;
+        const $$createField3_0 = $$createType31;
+        const $$createField5_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -1084,42 +1183,46 @@ export class ViewRecord {
 const $$createType0 = Event.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $Create.Map($Create.Any, $Create.Any);
-const $$createType3 = StateSource.createFrom;
-const $$createType4 = StateError.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = ViewRecord.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = HostRecordRemoval.createFrom;
+const $$createType3 = TypeCount.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = StateSource.createFrom;
+const $$createType6 = StateError.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = ViewRecord.createFrom;
 const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = HostSourceStatus.createFrom;
-const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = HostSourceViewReset.createFrom;
+const $$createType10 = HostRecordRemoval.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = HostSourceStatus.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = resourcev2$0.AccessRoute.createFrom;
+const $$createType14 = HostSourceViewReset.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = $Create.Array($Create.Any);
-const $$createType17 = GraphPayload.createFrom;
-const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = ReadPayload.createFrom;
+const $$createType16 = resourcev2$0.AccessRoute.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = $Create.Array($Create.Any);
+const $$createType19 = GraphPayload.createFrom;
 const $$createType20 = $Create.Nullable($$createType19);
-const $$createType21 = SchemaPayload.createFrom;
+const $$createType21 = ReadPayload.createFrom;
 const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = DataState.createFrom;
+const $$createType23 = SchemaPayload.createFrom;
 const $$createType24 = $Create.Nullable($$createType23);
-const $$createType25 = resourcev2$0.Record.createFrom;
-const $$createType26 = derived$0.Visuals.createFrom;
-const $$createType27 = $Create.Nullable($$createType26);
-const $$createType28 = resourcev2$0.SourceCoverage.createFrom;
-const $$createType29 = $Create.Nullable($$createType28);
-const $$createType30 = resourcev2$0.Count.createFrom;
-const $$createType31 = resourcev2$0.ResourceOperationError.createFrom;
-const $$createType32 = $Create.Nullable($$createType31);
-const $$createType33 = resourcev2$0.ReadTarget.createFrom;
-const $$createType34 = SchemaDocument.createFrom;
-const $$createType35 = $Create.Nullable($$createType34);
-const $$createType36 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType37 = $Create.Nullable($$createType36);
-const $$createType38 = $Create.Array($$createType36);
-const $$createType39 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType40 = $Create.Nullable($$createType39);
-const $$createType41 = $Create.Map($Create.Any, $Create.Any);
+const $$createType25 = CountsPayload.createFrom;
+const $$createType26 = $Create.Nullable($$createType25);
+const $$createType27 = DataState.createFrom;
+const $$createType28 = $Create.Nullable($$createType27);
+const $$createType29 = resourcev2$0.Record.createFrom;
+const $$createType30 = derived$0.Visuals.createFrom;
+const $$createType31 = $Create.Nullable($$createType30);
+const $$createType32 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType33 = $Create.Nullable($$createType32);
+const $$createType34 = resourcev2$0.Count.createFrom;
+const $$createType35 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType36 = $Create.Nullable($$createType35);
+const $$createType37 = resourcev2$0.ReadTarget.createFrom;
+const $$createType38 = SchemaDocument.createFrom;
+const $$createType39 = $Create.Nullable($$createType38);
+const $$createType40 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType41 = $Create.Nullable($$createType40);
+const $$createType42 = $Create.Array($$createType40);
+const $$createType43 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType44 = $Create.Nullable($$createType43);
+const $$createType45 = $Create.Map($Create.Any, $Create.Any);

@@ -5,6 +5,7 @@ import type { AppError } from '../../errors/types';
 import type { ProjectedValue } from './query-lease';
 import type { HostRecordVisuals } from '../../visuals/types';
 import type { DataState } from '../../viewdata/state';
+import type { CountsAnswer } from '../../viewdata/binding';
 import type { SchemaAnswer } from './schema';
 
 /** One derived fact of a record, as the host tells it: the plain value a type can declare a fact as (a string, a list of strings, a map of strings, a boolean or a number). */
@@ -110,7 +111,7 @@ export interface ViewDataEvent {
   viewGeneration: string;
   sequence: string;
   /** `page` is the early first page of a view that asked for one: the first rows of the source, told once before the view's first snapshot, which replaces them whole. */
-  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'answer' | 'delta' | 'page';
+  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'counts' | 'answer' | 'delta' | 'page';
   records?: ViewDataRecord[];
   upserts?: ViewDataRecord[];
   /** The route and the target label that every record of the view shares, told once with the event that ends a snapshot. */
@@ -125,6 +126,8 @@ export interface ViewDataEvent {
   state?: DataState;
   /** The answer of a `schema` binding, told whole with an event of the kind `schema` that has one; an event that has none tells the state only. */
   schema?: SchemaAnswer;
+  /** The answer of a `counts` binding, told whole with an event of the kind `counts` that has one. */
+  counts?: CountsAnswer;
   /** The answer of a `read` binding: the output of its action, told with a snapshot and with each later answer that differs from the one before. */
   read?: { value: Value };
   /** What the graph arm tells: the answer of the read in full (`answer`), or one delta of the watch of a feed (`delta`), as the hub writes it. */

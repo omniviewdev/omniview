@@ -22,6 +22,8 @@ const (
 	MaxParamsBytes = 64 << 10
 	// MaxScopeEntries is the most entries of a scope: the constraints of a query scope, and the identity dimensions of an address.
 	MaxScopeEntries = 64
+	// MaxCountTypes is the most types that a counts binding names.
+	MaxCountTypes = 256
 
 	maxTokenBytes     = 256
 	maxVerbBytes      = 32
@@ -171,6 +173,8 @@ func (r *reader) arm(source Source) (Binding, error) {
 		b = r.read()
 	case SourceSchema:
 		b = r.schema()
+	case SourceCounts:
+		b = r.counts()
 	case SourceProblems, SourceTelemetry:
 		return nil, resourcev2.NewError(codeUnsupported, "Binding field "+strconv.Quote(memberSource)+" names a source that this version reserves and does not read.")
 	default:
@@ -310,6 +314,15 @@ func (r *reader) schema() Binding {
 	return b
 }
 
+func (r *reader) counts() Binding {
+	var b CountsBinding
+	readText(r, "plugin", &b.Plugin)
+	readText(r, "connection", &b.Connection)
+	r.value("types", &b.Types)
+	r.value(memberScope, &b.Scope)
+	return b
+}
+
 // The value rules of the arms. Both [Decode] and a value built in Go meet them, so that a binding that exists is one that [Decode] would read.
 
 func (b ResourcesBinding) validate() error {
@@ -415,6 +428,27 @@ func (b SchemaBinding) validate() error {
 		return refuse("path", "must be an RFC 6901 pointer of at most "+strconv.Itoa(maxPointerBytes)+" bytes and "+strconv.Itoa(maxPointerTokens)+" steps")
 	}
 	return nil
+}
+
+func (b CountsBinding) validate() error {
+	if err := checkText("plugin", b.Plugin, true); err != nil {
+		return err
+	}
+	if err := checkText("connection", b.Connection, true); err != nil {
+		return err
+	}
+	switch {
+	case len(b.Types) == 0:
+		return refuse("types", reasonRequired)
+	case len(b.Types) > MaxCountTypes:
+		return overCap("types", MaxCountTypes, "entries")
+	}
+	for _, typ := range b.Types {
+		if err := checkText("types", typ, true); err != nil {
+			return err
+		}
+	}
+	return checkScope(memberScope, b.Scope)
 }
 
 // checkText holds a token of a binding: valid UTF-8 with no control character, at most maxTokenBytes long, and not empty when the field is required.

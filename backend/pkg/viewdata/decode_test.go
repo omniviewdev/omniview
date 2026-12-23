@@ -30,6 +30,8 @@ const (
 		`"target":{"route":{"connection":"prod"},"typeTarget":{"provider":"acme","authority":"auth-1","type":"widgets","scope":[{"dimension":"zone","match":"any"}]}},` +
 		`"params":{"kind":"map","value":{"limit":{"kind":"int64","value":"5"},"name":{"kind":"string","value":"w"}}}}`
 	schemaJSON = `{"binding":"omniview.binding/v1","source":"schema","plugin":"acme","connection":"prod","type":"widgets","path":"/spec/size"}`
+	countsJSON = `{"binding":"omniview.binding/v1","source":"counts","plugin":"acme","connection":"prod","types":["widgets","gadgets","widgets"],` +
+		`"scope":[{"dimension":"team","match":"any"},{"dimension":"zone","match":"oneOf","values":["a","b"]}]}`
 )
 
 type example struct {
@@ -45,6 +47,7 @@ func examples() []example {
 		{SourceGraph, graphJSON},
 		{SourceRead, readJSON},
 		{SourceSchema, schemaJSON},
+		{SourceCounts, countsJSON},
 	}
 }
 
@@ -109,6 +112,10 @@ func TestEveryArmDecodesWithItsMembers(t *testing.T) {
 			Params: tagged(`{"kind":"map","value":{"limit":{"kind":"int64","value":"5"},"name":{"kind":"string","value":"w"}}}`),
 		},
 		string(SourceSchema): SchemaBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Path: "/spec/size"},
+		// A constraint that selects every value is dropped, and the types are in one order, each once.
+		string(SourceCounts): CountsBinding{
+			Plugin: "acme", Connection: "prod", Types: []string{"gadgets", "widgets"}, Scope: scopeOf(`[{"dimension":"zone","match":"oneOf","values":["a","b"]}]`),
+		},
 	}
 	for _, e := range examples() {
 		t.Run(string(e.source), func(t *testing.T) {
@@ -240,6 +247,9 @@ func TestAValueBuiltInGoIsHeldToTheRulesOfTheDecoder(t *testing.T) {
 			Scope: resourcev2.QueryScope{{Dimension: strings.Repeat("a", MaxBindingBytes), Match: "any"}}},
 		ReadBinding{Plugin: "acme", Action: "a", Target: ActionTarget{Route: resourcev2.AccessRoute{Connection: ""}, Reference: &resourcev2.ResourceReference{}}},
 		SchemaBinding{Plugin: "acme", Connection: "prod", Type: "widgets", Path: "spec"},
+		CountsBinding{Plugin: "acme", Connection: "prod", Types: nil, Scope: nil},
+		CountsBinding{Plugin: "acme", Connection: "prod", Types: []string{"widgets", ""}, Scope: nil},
+		CountsBinding{Plugin: "acme", Connection: "prod", Types: make([]string, MaxCountTypes+1), Scope: nil},
 	} {
 		_, err := json.Marshal(b)
 		require.Error(t, err, "%T", b)

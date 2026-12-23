@@ -148,6 +148,8 @@ type Controller interface {
 	// SchemaArm is the arm of the data plane that reads the schemas of the resource catalog: the bindings of the source schema. The service through which a window opens data is composed
 	// over it as well. Native composition only.
 	SchemaArm() *viewdata.SchemaArm
+	// CountsArm is the arm of the data plane that counts the resources of types, from the source sessions that hold them: the bindings of the source counts. Native composition only.
+	CountsArm() *viewdata.CountsArm
 	// ReadArm is the arm of the data plane that reads read bindings: it runs a read action, and follows what the action follows through the graph hub's watches. Native composition only.
 	ReadArm(*graphquery.Hub) *viewdata.ReadArm
 	// GraphViewArm is the arm of the data plane that reads the graph hub (the source graph): a window's views of one binding share an upstream that reads as that window. It is made over the service that
@@ -316,6 +318,9 @@ type controller struct {
 	// (schema_view_owner.go).
 	schemaViews *schemaViewOwner
 	schemaArm   *viewdata.SchemaArm
+	// countViews is the owner of the counts that the counts arm shares (counts_view_owner.go).
+	countViews *countsViewOwner
+	countsArm  *viewdata.CountsArm
 	// authoring holds the per-document completion supersession state (P16).
 	authoring authoringState
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
@@ -362,6 +367,8 @@ func NewController(
 		schemas:             resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()),
 		schemaViews:         nil,
 		schemaArm:           nil,
+		countViews:          nil,
+		countsArm:           nil,
 	}
 	// The names keep their file in the same store as the profiles: the function is read when it is called.
 	c.names = newConnectionNames(logger.Named("ResourceController"), func(pluginID string) (*appstate.ScopedRoot, error) {
@@ -371,6 +378,13 @@ func NewController(
 	c.schemas.OnResolved(c.schemaResolved)
 	c.schemaViews = newSchemaViewOwner(c)
 	c.schemaArm = viewdata.NewSchemaArm(c.schemaViews, c.sources.delivery)
+	c.countViews = newCountsViewOwner(c)
+	c.countsArm = viewdata.NewCountsArm(c.countViews, c.sources.delivery)
+	c.joinViewOwners(viewOwnerHooks{
+		retire:   func(owner string) { c.countsArm.RetireOwner(owner) },
+		resync:   func(owner string) { c.countsArm.Resync(owner) },
+		announce: func(owner string) { c.countsArm.Announce(owner) },
+	})
 	c.scopeWatches = newScopeValuesWatches(c)
 	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
 		c.emitter.Emit("action/stream/" + id)

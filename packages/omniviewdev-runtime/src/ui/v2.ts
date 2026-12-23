@@ -58,7 +58,7 @@ export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResource
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
-export type { Binding, BindingProjection, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding } from '../viewdata/binding';
+export type { Binding, BindingProjection, CountsAnswer, CountsBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
 /** Returns an opaque handle only for the original record of a currently following native collection view. */

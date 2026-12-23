@@ -364,7 +364,7 @@ func (w *liveWalk) countType(ctx context.Context, catalog *resourcev2.Catalog, t
 		row.Reason = graphquery.CountPending
 		return ctx.Err()
 	}
-	count, ok, err := w.metadataCount(admitted, catalog, target)
+	count, ok, err := w.metadataCount(admitted, *catalog, target)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -423,37 +423,12 @@ func (r *liveCountRead) countLocked(ctx context.Context, localScope string, rema
 	return count
 }
 
-// A cold sidebar asks for cardinality, not enumeration. Request the smallest native page once;
-// neither follow a cursor nor confuse the length of a partial page or an estimate with an exact count.
-func (w *liveWalk) metadataCount(ctx context.Context, catalog *resourcev2.Catalog, target resourcev2.ReadTarget) (uint64, bool, error) {
-	request := resourcev2.EnumerateRequest{Target: target, PageSize: 1, Cursor: nil}
-	if err := resourcev2.ValidateEnumerateRequest(request); err != nil {
+// metadataCount is the exact count of a type that no open session holds. An estimate is not one, and neither is the length of a partial page.
+func (w *liveWalk) metadataCount(ctx context.Context, catalog resourcev2.Catalog, target resourcev2.ReadTarget) (uint64, bool, error) {
+	counted, err := w.live.ctrl.enumerateCount(ctx, w.pluginID, w.admission, catalog, target)
+	if err != nil || counted.Kind != sourceCountExact || counted.Value == nil {
 		return 0, false, err
 	}
-	descriptor, err := resourcev2.AdmitCatalogOperation(*catalog, request)
-	if err != nil {
-		return 0, false, err
-	}
-	provider, _, opctx, cleanup, err := w.live.ctrl.operationGenerationExpected(ctx, w.pluginID, w.route, &w.admission)
-	if err != nil {
-		return 0, false, err
-	}
-	defer cleanup()
-	reader, ok := provider.(resourcev2.Enumerator)
-	if !ok {
-		return 0, false, nil
-	}
-	page, err := reader.Enumerate(resourcev2.WithCatalogRevision(opctx, w.revision), request)
-	if err != nil {
-		return 0, false, err
-	}
-	if err = resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
-		return 0, false, err
-	}
-	const exact = "exact"
-	if page.Count.Kind != exact || page.Count.Value == nil {
-		return 0, false, nil
-	}
-	count, err := strconv.ParseUint(*page.Count.Value, 10, 64)
+	count, err := strconv.ParseUint(*counted.Value, 10, 64)
 	return count, err == nil, err
 }

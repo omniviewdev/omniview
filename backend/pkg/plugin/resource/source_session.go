@@ -36,6 +36,7 @@ const (
 	sourceStateFinished           = string(viewdata.SessionFinished)
 	sourceStateResetRequired      = string(viewdata.SessionResetRequired)
 	sourceCountUnknown            = "unknown"
+	sourceCountExact              = "exact"
 	maxSourceMemberRevisionDigits = 20 // Longest decimal representation of a uint64.
 	sourceStaleMapCompactRatio    = 4  // Rebuild only when the surviving table is at most a quarter full.
 )
@@ -153,7 +154,7 @@ func (s *sourceSession) updateCount() {
 		return
 	}
 	count := strconv.Itoa(len(s.members))
-	s.status.Count = resourcev2.Count{Kind: "exact", Value: &count}
+	s.status.Count = resourcev2.Count{Kind: sourceCountExact, Value: &count}
 }
 func (s *sourceSession) emitStateLocked() {
 	s.updateCount()

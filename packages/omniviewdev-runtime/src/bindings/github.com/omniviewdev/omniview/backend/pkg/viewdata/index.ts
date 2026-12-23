@@ -8,6 +8,8 @@ export {
 
 export {
     Batch,
+    CountReason,
+    CountsPayload,
     Coverage,
     DataOwner,
     DataState,
@@ -28,5 +30,6 @@ export {
     StateError,
     StateSource,
     Truncation,
+    TypeCount,
     ViewRecord
 } from "./models.js";
