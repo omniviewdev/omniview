@@ -796,7 +796,7 @@ func TestRelayViewsAndPresets(t *testing.T) {
 	require.Equal(t, "Ops", h.service.GetConfig().GlobalPreset)
 	require.Equal(t, []string{"Ops"}, h.service.GetConfig().UserPresets)
 
-	policies, err := h.service.ListConnectionPolicies()
+	policies, err := h.service.ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
 	require.Len(t, policies, 2)
 	require.Equal(t, "Production", policies[0].ConnectionName)
@@ -1386,7 +1386,7 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	// The state the host reads the connections from says the source's name of "prod" as well (LH8): it is a window's, and the relay says none of it.
 	require.NotContains(t, text, "Production")
 
-	policies, err := h.service.ListConnectionPolicies()
+	policies, err := h.service.ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
 	policed := map[string]string{}
 	for _, policy := range policies {
@@ -1418,7 +1418,7 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	require.Equal(t, "prod", borrowed[0].ID)
 	require.Equal(t, "Live", borrowed[0].Name)
 
-	borrowedPolicies, err := (&ServiceWrapper{Relay: relay}).ListConnectionPolicies()
+	borrowedPolicies, err := (&ServiceWrapper{Relay: relay}).ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
 	rows := map[string]string{}
 	for _, policy := range borrowedPolicies {

@@ -106,9 +106,13 @@ const connections = [
     effectivePreset: 'read-only',
     inheritedFrom: [],
     inheritedReason: '',
-    inheritedBlock: false,
+    inheritedBlockedBy: [],
+    inheritedUnmatched: [],
     blockAlsoBlocks: [],
-    closedFrom: '',
+    blockSavedFor: [],
+    noneSavedFor: [],
+    blockedFrom: '',
+    noneFrom: '',
     gone: false,
   },
   {
@@ -124,9 +128,13 @@ const connections = [
     effectivePreset: 'read-only',
     inheritedFrom: [],
     inheritedReason: '',
-    inheritedBlock: false,
+    inheritedBlockedBy: [],
+    inheritedUnmatched: [],
     blockAlsoBlocks: [],
-    closedFrom: '',
+    blockSavedFor: [],
+    noneSavedFor: [],
+    blockedFrom: '',
+    noneFrom: '',
     gone: false,
   },
 ];
@@ -628,109 +636,200 @@ describe('AiToolsSettingsPage', () => {
     expect(screen.queryByText('Route: plugin · ready · advertised')).not.toBeInTheDocument();
   });
 
+  // Kubernetes' connection `prod`, as the host describes one that a rule saved under the id `old-name` blocks.
   const inherited = (overrides: Record<string, unknown>) => ({
     ...connections[0],
     inheritedFrom: ['old-name'],
     inheritedReason: 'former',
-    inheritedBlock: true,
+    inheritedBlockedBy: ['old-name'],
     effectiveAccess: false,
-    blockAlsoBlocks: [],
-    closedFrom: '',
-    gone: false,
     ...overrides,
   });
+  const free = { inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [] };
 
-  const openProduction = async () => {
-    renderPage();
-    await screen.findByRole('group', { name: 'Kubernetes' });
+  const chooseScope = async (name: string) => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
-    const option = within(screen.getByRole('listbox')).getByRole('option', { name: 'Kubernetes · Production' });
+    const option = within(screen.getByRole('listbox')).getByRole('option', { name });
     fireEvent.mouseMove(option);
     await act(async () => {
       fireEvent.click(option);
     });
   };
 
+  const openPage = async (rows: unknown[]) => {
+    mocks.listConnectionPolicies.mockResolvedValue(rows);
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+  };
+
+  const openProduction = async (overrides: Record<string, unknown>) => {
+    await openPage([inherited(overrides)]);
+    await chooseScope(overrides.effectiveAccess === true ? 'Kubernetes · Production' : 'Kubernetes · Production · blocked');
+  };
+
+  // Each sentence about saved rules, as a person reads it.
+  const notes = () => [...document.querySelectorAll('[data-note]')].map((note) => note.textContent);
+  // The ids named in them, each in an element of its own.
+  const named = () => [...document.querySelectorAll('[data-note] code')].map((name) => name.textContent);
+
+  it('lists on opening which connections a choice of the person blocks, why, and how to allow them', async () => {
+    await openPage([
+      inherited({ ...free, access: 'blocked', blockSavedFor: ['prod-context'] }),
+      inherited({ ...free, connectionID: 'stg', connectionName: 'Staging', access: 'blocked', blockedFrom: 'staging-context' }),
+      { ...connections[0], connectionID: 'dev', connectionName: 'Development' },
+    ]);
+
+    const blocked = screen.getByRole('region', { name: 'Blocked connections' });
+    expect(within(blocked).getByText('Kubernetes · Production')).toBeInTheDocument();
+    expect(within(blocked).getByText('Kubernetes · Staging')).toBeInTheDocument();
+    expect(within(blocked).queryByText('Kubernetes · Development')).not.toBeInTheDocument();
+    expect(notes()).toEqual([
+      'You blocked this connection. The block is also saved for prod-context, so Default leaves it blocked.',
+      'staging-context was blocked, and this connection had that id before, so it is still blocked. Choose Allowed to open it.',
+    ]);
+    expect(named()).toEqual(['prod-context', 'staging-context']);
+    expect(document.querySelector('[data-note]')?.closest('[aria-live="polite"]')).not.toBeNull();
+
+    await act(async () => {
+      fireEvent.click(within(blocked).getByRole('button', { name: 'Allow Kubernetes · Staging' }));
+    });
+    expect(mocks.setConnectionAccess).toHaveBeenCalledWith('kubernetes', '', 'stg', 'allowed');
+  });
+
+  it('marks blocked connections in the scope list, and tells two of one name apart', async () => {
+    await openPage([
+      inherited({ ...free, connectionID: 'prod-1111', access: 'blocked' }),
+      { ...connections[0], connectionID: 'prod-2222' },
+    ]);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
+    const listbox = screen.getByRole('listbox');
+    expect(within(listbox).getByRole('option', { name: 'Kubernetes · Production (prod-1111) · blocked' })).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: 'Kubernetes · Production (prod-2222)' })).toBeInTheDocument();
+  });
+
   it('says which saved rule blocks a connection, and offers no default that would not', async () => {
-    mocks.listConnectionPolicies.mockResolvedValue([inherited({})]);
-    await openProduction();
+    await openProduction({});
 
     expect(screen.getByRole('combobox', { name: 'Connection access' })).toHaveTextContent('Default (blocked by a saved rule)');
-    expect(screen.getByText('Agents are blocked from this connection by a rule saved for “old-name”. Every connection that had this id is blocked by it. Choose Allowed to lift it; Default leaves it blocked.')).toBeInTheDocument();
+    expect(notes()).toEqual([
+      'Agents are blocked from this connection by a rule saved for old-name. Every connection that had this id is blocked by it, unless you allowed it.',
+      'Choose Allowed to lift it; Default leaves it blocked.',
+    ]);
     expect(screen.queryByRole('button', { name: 'Allow again' })).not.toBeInTheDocument();
   });
 
   it('says that a later block holds against an allowance, and lets the person allow again', async () => {
-    mocks.listConnectionPolicies.mockResolvedValue([inherited({ access: 'allowed' })]);
-    await openProduction();
+    await openProduction({ access: 'allowed' });
 
-    expect(screen.getByText('Agents are blocked from this connection by a rule saved for “old-name”, after you allowed it. Every connection that had this id is blocked by it.')).toBeInTheDocument();
+    expect(notes()).toEqual(['Agents are blocked from this connection by a rule saved for old-name, after you allowed it.']);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Allow again' }));
     });
     expect(mocks.setConnectionAccess).toHaveBeenCalledWith('kubernetes', '', 'prod', 'allowed');
   });
 
-  it('says of a rule that matches no listed connection that it does', async () => {
-    mocks.listConnectionPolicies.mockResolvedValue([inherited({ inheritedReason: 'unmatched', inheritedFrom: ['a', 'b'] })]);
-    await openProduction();
+  it('says of each rule of a mixed list whether it matches a listed connection', async () => {
+    await openProduction({ inheritedFrom: ['a', 'b'], inheritedBlockedBy: ['a', 'b'], inheritedUnmatched: ['b'] });
 
-    expect(screen.getByText('Agents are blocked from this connection by saved rules that match no listed connection: “a”, “b”. Choose Allowed to lift it; Default leaves it blocked.')).toBeInTheDocument();
+    expect(notes()).toEqual([
+      'Agents are blocked from this connection by a rule saved for a. Every connection that had this id is blocked by it, unless you allowed it.',
+      'Agents are blocked from this connection by a saved rule that matches no listed connection: b.',
+      'Choose Allowed to lift them; Default leaves it blocked.',
+    ]);
   });
 
-  it('says what a saved rule restricts without blocking, and what a block would also block', async () => {
-    mocks.listConnectionPolicies.mockResolvedValue([inherited({
-      inheritedBlock: false, effectiveAccess: true, effectivePreset: 'none', blockAlsoBlocks: ['old-name'],
-    })]);
-    await openProduction();
+  it('says of a rule that only restricts that it does, apart from the one that blocks', async () => {
+    await openProduction({ inheritedFrom: ['a', 'b'], inheritedBlockedBy: ['a'] });
 
-    expect(screen.getByText('Rules saved for “old-name” also restrict what agents may do on this connection.')).toBeInTheDocument();
-    expect(screen.getByText('Blocked, or the preset none, is also saved for the earlier id “old-name”. Allowing this connection later does not lift it there.')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Connection preset' })).toHaveTextContent('Inherit (none, by a saved rule)');
+    expect(notes()).toEqual([
+      'Agents are blocked from this connection by a rule saved for a. Every connection that had this id is blocked by it, unless you allowed it.',
+      'Choose Allowed to lift it; Default leaves it blocked.',
+      'Rules saved for b also restrict what agents may do on this connection.',
+    ]);
   });
 
-  it('says that the app blocked a connection, and for which rule, also when nothing claims that id any more', async () => {
-    mocks.listConnectionPolicies.mockResolvedValue([inherited({
-      access: 'blocked', closedFrom: 'old-name', inheritedFrom: [], inheritedReason: '', inheritedBlock: false,
-    })]);
-    await openProduction();
+  it('says of an open connection only what blocking it would also block, also after an allowance', async () => {
+    await openProduction({ ...free, access: 'allowed', effectiveAccess: true, blockAlsoBlocks: ['dev'] });
 
-    expect(screen.getByText('Blocked by the app because of a rule saved for “old-name”. Choose Allowed to open it again.')).toBeInTheDocument();
+    expect(notes()).toEqual(['If you block this connection, dev is blocked too.']);
+    expect(named()).toEqual(['dev']);
   });
 
-  it('says it once while the rule is still inherited, and that Default does not open it', async () => {
-    mocks.listConnectionPolicies.mockResolvedValue([inherited({ access: 'blocked', closedFrom: 'old-name' })]);
-    await openProduction();
+  it('says in one sentence that an earlier None still holds', async () => {
+    await openProduction({
+      inheritedFrom: ['old-name'], inheritedBlockedBy: [], preset: 'none', effectivePreset: 'none', effectiveAccess: true, noneFrom: 'old-name',
+    });
 
-    expect(screen.getByText('Blocked by the app because of a rule saved for “old-name”. Every connection that had this id is blocked by it. Choose Allowed to open it again. Default leaves it blocked.')).toBeInTheDocument();
-    expect(screen.queryByText(/^Agents are blocked from this connection/)).not.toBeInTheDocument();
+    expect(notes()).toEqual(['old-name was set to None, and this connection had that id before, so it is None too. Choose another preset to lift it.']);
+    expect(screen.getByRole('combobox', { name: 'Connection preset' })).not.toHaveTextContent('by a saved rule');
   });
 
-  it('says that the app set the preset none', async () => {
-    mocks.listConnectionPolicies.mockResolvedValue([inherited({
-      preset: 'none', effectivePreset: 'none', effectiveAccess: true, closedFrom: 'old-name', inheritedFrom: [], inheritedReason: '', inheritedBlock: false,
-    })]);
-    await openProduction();
+  it('says of a None the person chose where else it is saved', async () => {
+    await openProduction({ ...free, preset: 'none', effectivePreset: 'none', effectiveAccess: true, noneSavedFor: ['dev'] });
 
-    expect(screen.getByText('The app set the preset None because of a rule saved for “old-name”. Choose another preset to lift it.')).toBeInTheDocument();
+    expect(notes()).toEqual(['The preset None is also saved for dev.']);
   });
 
   it('lists the rules of connections that are gone apart from the scopes, and removes one on request', async () => {
-    mocks.listConnectionPolicies.mockResolvedValue([
+    const rows = [
       ...connections,
-      { ...inherited({ connectionID: 'old-name', connectionName: 'old-name', access: 'blocked', inheritedFrom: [], inheritedReason: '', inheritedBlock: false }), gone: true },
-      { ...inherited({ connectionID: 'older', connectionName: 'older', access: 'blocked', closedFrom: 'old-name', inheritedFrom: [], inheritedReason: '', inheritedBlock: false }), gone: true },
-    ]);
-    renderPage();
-    await screen.findByRole('group', { name: 'Kubernetes' });
+      { ...inherited({ ...free, connectionID: 'old-name', connectionName: 'old-name', access: 'blocked' }), gone: true },
+      { ...inherited({ ...free, connectionID: 'older', connectionName: 'older', access: 'blocked', blockedFrom: 'old-name' }), gone: true },
+    ];
+    await openPage(rows);
+    expect(screen.getByText('Rules of connections that are no longer listed.')).toBeInTheDocument();
     expect(screen.getByText('Kubernetes · old-name: blocked')).toBeInTheDocument();
-    expect(screen.getByText('Kubernetes · older: blocked (by the app, because of a rule saved for “old-name”)')).toBeInTheDocument();
+    expect(document.querySelector('[data-gone="older"]')?.textContent).toBe('Kubernetes · older: blocked (saved by the app because of old-name)Remove');
     fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
-    expect(within(screen.getByRole('listbox')).queryByRole('option', { name: 'Kubernetes · old-name' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('listbox')).queryByRole('option', { name: /old-name/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
 
+    mocks.listConnectionPolicies.mockResolvedValue(connections);
+    const remove = screen.getByRole('button', { name: 'Remove the rule of Kubernetes · old-name' });
+    remove.focus();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Remove the rule of Kubernetes · old-name' }));
+      fireEvent.click(remove);
     });
     expect(mocks.removeConnectionRule).toHaveBeenCalledWith('kubernetes', 'old-name');
+    // The button is gone with its rule: the focus goes to the list of scopes, not to the page's body.
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'Policy scope' })).toHaveFocus();
+    });
+  });
+
+  it('says that rules of gone connections restrict others only where one does', async () => {
+    await openPage([
+      inherited({}),
+      { ...inherited({ ...free, connectionID: 'old-name', connectionName: 'old-name', access: 'blocked' }), gone: true },
+    ]);
+    expect(screen.getByText('Rules of connections that are no longer listed. They can still restrict other connections.')).toBeInTheDocument();
+  });
+
+  it('keeps the focus on the control of a choice while the page reads the answer', async () => {
+    await openProduction({});
+    const access = screen.getByRole('combobox', { name: 'Connection access' });
+    const config = await mocks.getConfig();
+    const read = Promise.withResolvers<unknown>();
+    mocks.getConfig.mockReturnValue(read.promise);
+
+    access.focus();
+    fireEvent.click(access);
+    const allowed = within(screen.getByRole('listbox')).getByRole('option', { name: 'Allowed' });
+    fireEvent.mouseMove(allowed);
+    await act(async () => {
+      fireEvent.click(allowed);
+    });
+    await waitFor(() => {
+      expect(access.closest('fieldset')).toBeDisabled();
+    });
+    // A browser drops the focus of a control that becomes disabled; the test environment does not.
+    (document.activeElement as HTMLElement).blur();
+    await act(async () => {
+      read.resolve(config);
+    });
+
+    await waitFor(() => {
+      expect(access).toHaveFocus();
+    });
   });
 });

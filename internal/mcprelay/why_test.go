@@ -15,7 +15,7 @@ import (
 // view is the row of widgets' connection id in the policy view.
 func (r renaming) view(t *testing.T, id string) ConnectionPolicyView {
 	t.Helper()
-	views, err := r.service.ListConnectionPolicies()
+	views, err := r.service.ListConnectionPolicies(r.settingsCtx)
 	require.NoError(t, err)
 	for _, view := range views {
 		if view.PluginID == "widgets" && view.OwnerID == "" && view.ConnectionID == id {
@@ -34,7 +34,7 @@ type why struct {
 }
 
 func whyOf(view ConnectionPolicyView) why {
-	return why{from: view.InheritedFrom, reason: view.InheritedReason, block: view.InheritedBlock}
+	return why{from: view.InheritedFrom, reason: view.InheritedReason, block: len(view.InheritedBlockedBy) > 0}
 }
 
 func TestThePolicyViewSaysWhichSavedRulesRestrictAConnectionAndWhy(t *testing.T) {
@@ -123,7 +123,7 @@ func TestThePolicyViewSaysWhichSavedRulesRestrictAConnectionAndWhy(t *testing.T)
 			require.Equal(t, c.want, whyOf(view))
 			require.Equal(t, c.reached, view.EffectiveAccess)
 			require.Equal(t, c.also, view.BlockAlsoBlocks)
-			require.Equal(t, c.closed, view.ClosedFrom)
+			require.Equal(t, c.closed, view.BlockedFrom)
 			require.False(t, view.Gone)
 		})
 	}
@@ -150,7 +150,7 @@ func TestARuleOfAGoneConnectionIsListedAndRemovedOnTheQuestion(t *testing.T) {
 
 	// Nothing is listed: the list may only have failed, and no rule is called gone by it.
 	r.list(t)
-	views, err := r.service.ListConnectionPolicies()
+	views, err := r.service.ListConnectionPolicies(r.settingsCtx)
 	require.NoError(t, err)
 	for _, view := range views {
 		require.NotEqual(t, "alpha", view.ConnectionID)
@@ -187,41 +187,146 @@ func TestARowTheAppClosedSaysWhichRuleClosedIt(t *testing.T) {
 	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
 	r.claim(t, "one<alpha")
 	r.claim(t, "one")
-	require.Equal(t, "alpha", r.view(t, "one").ClosedFrom)
-	require.Empty(t, store.saved(t)["alpha"].ClosedFrom, "the person's own block")
+	require.Equal(t, "alpha", r.view(t, "one").BlockedFrom)
+	require.Empty(t, store.saved(t)["alpha"].BlockedFrom, "the person's own block")
 	r.access(t, "widgets", "", "one", actions.AccessAllowed)
-	require.Empty(t, store.saved(t)["one"].ClosedFrom)
+	require.Empty(t, store.saved(t)["one"].BlockedFrom)
 
 	// Written under the former id of a connection that the person blocks.
 	r, store = newClaiming(t, nil, "alpha")
 	r.claim(t, "one<alpha")
 	r.access(t, "widgets", "", "one", actions.AccessBlocked)
-	require.Equal(t, "one", store.saved(t)["alpha"].ClosedFrom)
-	require.Empty(t, store.saved(t)["one"].ClosedFrom)
+	require.Equal(t, "one", store.saved(t)["alpha"].BlockedFrom)
+	require.Empty(t, store.saved(t)["one"].BlockedFrom)
 
-	// The preset none, until a tool or a preset is chosen on the row.
-	for _, choose := range []func(r renaming) error{
-		func(r renaming) error { return r.service.ApplyPreset(r.settingsCtx, one, actions.PresetNone) },
-		func(r renaming) error {
-			return r.service.SetToolOverride(r.settingsCtx, one, "widgets_remove", ToolOverride{Confirm: new(true)})
-		},
-	} {
-		r, store = newClaiming(t, nil, "alpha")
-		require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
-		r.claim(t, "one<alpha")
-		require.Equal(t, "alpha", store.saved(t)["one"].ClosedFrom)
-		require.NoError(t, choose(r))
-		require.Empty(t, store.saved(t)["one"].ClosedFrom)
+	// The access and the preset each have their origin, and a choice of one leaves the other's.
+	r, store = newClaiming(t, nil, "alpha")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
+	r.claim(t, "one<alpha")
+	origins := func() [2]string {
+		row := store.saved(t)["one"]
+		return [2]string{row.BlockedFrom, row.NoneFrom}
 	}
+	require.Equal(t, [2]string{"alpha", "alpha"}, origins())
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, one, "widgets_remove", ToolOverride{Confirm: new(true)}))
+	require.Equal(t, [2]string{"alpha", "alpha"}, origins(), "a tool is neither")
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, one, actions.PresetNone))
+	require.Equal(t, [2]string{"alpha", ""}, origins())
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
+	require.Equal(t, [2]string{"", ""}, origins())
 
-	// A preset written beside the person's own block does not make the block the app's.
+	// The preset None written beside the person's own block leaves the block theirs.
 	r, store = newClaiming(t, nil, "alpha")
 	r.claim(t, "one", "alpha")
 	r.access(t, "widgets", "", "one", actions.AccessBlocked)
 	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
 	r.claim(t, "one<alpha")
-	require.Equal(t, actions.PresetNone, store.saved(t)["one"].Preset)
-	require.Empty(t, store.saved(t)["one"].ClosedFrom)
+	require.Equal(t, [2]string{"", "alpha"}, origins())
+}
+
+// The person's own choice is saved under the former id too. That row is their choice, not another rule: it is not what
+// restricts the connection, and it is why Default does not open it.
+func TestThePersonsOwnChoiceIsNotAnotherRulesRestriction(t *testing.T) {
+	var asked []access.Confirmation
+	approver := settingsApproverFunc(func(_ context.Context, request access.Confirmation) (bool, error) {
+		asked = append(asked, request)
+		return true, nil
+	})
+	r, _ := newClaiming(t, func(o *Options) { o.Broker = actions.NewBroker(approver) }, "alpha")
+	one := Scope{PluginID: "widgets", ConnectionID: "one"}
+	r.claim(t, "one<alpha")
+	r.access(t, "widgets", "", "one", actions.AccessBlocked)
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, one, actions.PresetNone))
+
+	view := r.view(t, "one")
+	require.Equal(t, why{from: []string{}}, whyOf(view))
+	require.Equal(t, []string{"alpha"}, view.BlockSavedFor)
+	require.Equal(t, []string{"alpha"}, view.NoneSavedFor)
+
+	asked = nil
+	r.access(t, "widgets", "", "one", actions.AccessAllowed)
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, one, actions.PresetAll))
+	require.Len(t, asked, 2)
+	require.Equal(t, "blocked", asked[0].Target.Scope[settingsBeforeKey])
+	require.Equal(t, "none", asked[1].Target.Scope[settingsBeforeKey])
+	require.Equal(t, "widgets · Widgets one", asked[0].Target.Scope[settingsScopeKey])
+}
+
+// The ids that block are apart from those that only restrict, and those that match no listed connection from those the
+// connection had.
+func TestThePolicyViewTellsTheIDsApart(t *testing.T) {
+	r, _ := newClaiming(t, nil, "alpha", "beta", "gone")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "beta"}, actions.PresetReadOnly))
+	r.access(t, "widgets", "", "gone", actions.AccessBlocked)
+
+	r.claim(t, "one<alpha,beta")
+	view := r.view(t, "one")
+	require.Equal(t, []string{"alpha", "beta"}, view.InheritedFrom)
+	require.Equal(t, []string{"alpha"}, view.InheritedBlockedBy)
+	require.Empty(t, view.InheritedUnmatched)
+
+	// Added by hand: nothing is written for it, and a rule of an id it never had applies to it too.
+	r, _ = newClaiming(t, nil, "alpha", "gone")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	r.access(t, "widgets", "", "gone", actions.AccessBlocked)
+	r.claim(t, "*mine<alpha")
+	view = r.view(t, "mine")
+	require.Equal(t, []string{"alpha", "gone"}, view.InheritedBlockedBy)
+	require.Equal(t, []string{"gone"}, view.InheritedUnmatched)
+	require.Equal(t, inheritedFormer, view.InheritedReason)
+}
+
+// Only the person's own window is told of former ids: any other caller gets the list as it was before.
+func TestOnlyThePersonsWindowIsToldOfFormerIDs(t *testing.T) {
+	r, _ := newClaiming(t, nil, "alpha", "old")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	r.access(t, "widgets", "", "old", actions.AccessBlocked)
+	r.claim(t, "one<alpha")
+	require.True(t, r.view(t, "old").Gone)
+
+	views, err := r.service.ListConnectionPolicies(t.Context())
+	require.NoError(t, err)
+	var own []ConnectionPolicyView
+	for _, row := range views {
+		if row.PluginID == "widgets" && row.OwnerID == "" {
+			own = append(own, row)
+		}
+	}
+	require.Len(t, own, 1)
+	view := own[0]
+	require.Equal(t, "one", view.ConnectionID)
+	require.False(t, view.EffectiveAccess)
+	require.Equal(t, why{from: []string{}}, whyOf(view))
+	require.Empty(t, view.BlockAlsoBlocks)
+	require.Empty(t, view.BlockedFrom)
+}
+
+// The question to remove a rule says what goes and what may follow.
+func TestTheQuestionToRemoveARuleSaysWhatItTakesAway(t *testing.T) {
+	var asked []access.Confirmation
+	var deny atomic.Bool
+	approver := settingsApproverFunc(func(_ context.Context, request access.Confirmation) (bool, error) {
+		asked = append(asked, request)
+		return !deny.Load(), nil
+	})
+	r, _ := newClaiming(t, func(o *Options) { o.Broker = actions.NewBroker(approver) }, "alpha", "beta")
+	alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, alpha, "widgets_remove", ToolOverride{Enabled: new(false)}))
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, alpha, "widgets_resource_read", ToolOverride{Confirm: new(true)}))
+	r.list(t, "beta")
+
+	asked = nil
+	deny.Store(true)
+	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"))
+	require.Len(t, asked, 1)
+	require.Contains(t, asked[0].Message, "Removes the saved rule of a connection that is no longer listed. Agents may then do more, and connections that this rule restricted may be open to them again. "+
+		"If the connection comes back, it has no saved rule: one on a disk that is not mounted looks gone too.")
+	require.Equal(t, map[string]string{
+		"plugin": "widgets", "connection": "alpha", "scope": "widgets · alpha",
+		"tools turned off": "widgets_remove", "tools that ask first": "widgets_resource_read",
+	}, asked[0].Target.Scope)
 }
 
 // A removed block leaves the record of every allowance over it, so that a new block under the id wins.
@@ -274,7 +379,7 @@ func TestAQuestionSaysTheAnswerInForceAndTheRule(t *testing.T) {
 	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "one"}, actions.PresetAll))
 	r.access(t, "widgets", "", "two", actions.AccessAllowed)
 	require.Len(t, asked, 3)
-	require.Equal(t, `blocked by the rules saved for "alpha"`, asked[0].Target.Scope[settingsBeforeKey])
+	require.Equal(t, `blocked by the rule saved for "alpha"`, asked[0].Target.Scope[settingsBeforeKey])
 	require.Equal(t, "allowed", asked[0].Target.Scope[settingsAfterKey])
 	require.Equal(t, "none, by a saved rule", asked[1].Target.Scope[settingsBeforeKey])
 	require.Equal(t, "inherit default access (allowed)", asked[2].Target.Scope[settingsBeforeKey])

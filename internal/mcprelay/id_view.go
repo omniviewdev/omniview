@@ -233,16 +233,12 @@ func (c *Config) closedByInheritance(scope Scope) (ConnectionPolicy, bool) {
 
 // block is the app's block of a row for the rule of from.
 func (p *ConnectionPolicy) block(from string) {
-	p.Access, p.AllowedOver, p.ClosedFrom = actions.AccessBlocked, nil, from
+	p.Access, p.AllowedOver, p.BlockedFrom = actions.AccessBlocked, nil, from
 }
 
-// presetNone is the app's preset none on a row for the rule of from. A block that the row already has keeps what it says of
-// itself: one of the person's is not called the app's.
+// presetNone is the app's preset none on a row for the rule of from.
 func (p *ConnectionPolicy) presetNone(from string) {
-	p.Preset = actions.PresetNone
-	if p.Access != actions.AccessBlocked && p.ClosedFrom == "" {
-		p.ClosedFrom = from
-	}
+	p.Preset, p.NoneFrom = actions.PresetNone, from
 }
 
 // closedAs is p closed wherever other, the row of from, is, and whether that adds to it.

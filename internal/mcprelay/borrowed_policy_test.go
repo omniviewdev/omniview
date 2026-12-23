@@ -40,7 +40,7 @@ func mainEraDocument(t *testing.T, legacy ConnectionPolicy) []byte {
 
 func borrowedRow(t *testing.T, h *harness, consumer, owner, connection string) (ConnectionPolicyView, bool) {
 	t.Helper()
-	rows, err := h.service.ListConnectionPolicies()
+	rows, err := h.service.ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
 	for _, row := range rows {
 		if row.PluginID == consumer && row.OwnerID == owner && row.ConnectionID == connection {

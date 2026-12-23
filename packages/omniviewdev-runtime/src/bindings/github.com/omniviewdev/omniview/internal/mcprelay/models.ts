@@ -137,20 +137,30 @@ export class ConnectionPolicyView {
     "inheritedReason": string;
 
     /**
-     * InheritedBlock says that one of those rules keeps agents out, so that neither Default nor the connection's own block
-     * is what does it alone.
-     */
-    "inheritedBlock": boolean;
-
-    /**
      * BlockAlsoBlocks are the former ids that a block of this connection is saved under too, each cut for display.
      */
     "blockAlsoBlocks": string[];
 
     /**
-     * ClosedFrom is the id, cut for display, whose rule made the app close this row; empty once the person has chosen.
+     * BlockedFrom and NoneFrom are the ids, cut for display, whose rules made the app block this row and set it to the preset
+     * none; each is empty once the person has chosen it.
      */
-    "closedFrom": string;
+    "blockedFrom": string;
+    "noneFrom": string;
+
+    /**
+     * InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
+     * listed connection.
+     */
+    "inheritedBlockedBy": string[];
+    "inheritedUnmatched": string[];
+
+    /**
+     * BlockSavedFor and NoneSavedFor are the ids under which the person's own block, and preset none, of this connection are
+     * saved too.
+     */
+    "blockSavedFor": string[];
+    "noneSavedFor": string[];
 
     /**
      * Gone says that no listed connection has the id or claims it: the row is a saved rule alone, which the person can remove.
@@ -195,14 +205,26 @@ export class ConnectionPolicyView {
         if (!("inheritedReason" in $$source)) {
             this["inheritedReason"] = "";
         }
-        if (!("inheritedBlock" in $$source)) {
-            this["inheritedBlock"] = false;
-        }
         if (!("blockAlsoBlocks" in $$source)) {
             this["blockAlsoBlocks"] = [];
         }
-        if (!("closedFrom" in $$source)) {
-            this["closedFrom"] = "";
+        if (!("blockedFrom" in $$source)) {
+            this["blockedFrom"] = "";
+        }
+        if (!("noneFrom" in $$source)) {
+            this["noneFrom"] = "";
+        }
+        if (!("inheritedBlockedBy" in $$source)) {
+            this["inheritedBlockedBy"] = [];
+        }
+        if (!("inheritedUnmatched" in $$source)) {
+            this["inheritedUnmatched"] = [];
+        }
+        if (!("blockSavedFor" in $$source)) {
+            this["blockSavedFor"] = [];
+        }
+        if (!("noneSavedFor" in $$source)) {
+            this["noneSavedFor"] = [];
         }
         if (!("gone" in $$source)) {
             this["gone"] = false;
@@ -216,13 +238,29 @@ export class ConnectionPolicyView {
      */
     static createFrom($$source: any = {}): ConnectionPolicyView {
         const $$createField10_0 = $$createType0;
-        const $$createField13_0 = $$createType0;
+        const $$createField12_0 = $$createType0;
+        const $$createField15_0 = $$createType0;
+        const $$createField16_0 = $$createType0;
+        const $$createField17_0 = $$createType0;
+        const $$createField18_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("inheritedFrom" in $$parsedSource) {
             $$parsedSource["inheritedFrom"] = $$createField10_0($$parsedSource["inheritedFrom"]);
         }
         if ("blockAlsoBlocks" in $$parsedSource) {
-            $$parsedSource["blockAlsoBlocks"] = $$createField13_0($$parsedSource["blockAlsoBlocks"]);
+            $$parsedSource["blockAlsoBlocks"] = $$createField12_0($$parsedSource["blockAlsoBlocks"]);
+        }
+        if ("inheritedBlockedBy" in $$parsedSource) {
+            $$parsedSource["inheritedBlockedBy"] = $$createField15_0($$parsedSource["inheritedBlockedBy"]);
+        }
+        if ("inheritedUnmatched" in $$parsedSource) {
+            $$parsedSource["inheritedUnmatched"] = $$createField16_0($$parsedSource["inheritedUnmatched"]);
+        }
+        if ("blockSavedFor" in $$parsedSource) {
+            $$parsedSource["blockSavedFor"] = $$createField17_0($$parsedSource["blockSavedFor"]);
+        }
+        if ("noneSavedFor" in $$parsedSource) {
+            $$parsedSource["noneSavedFor"] = $$createField18_0($$parsedSource["noneSavedFor"]);
         }
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }
