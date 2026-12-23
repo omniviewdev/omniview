@@ -522,7 +522,7 @@ describe('the Graph page', () => {
       await settle();
     });
     await act(async () => {
-      made.history.bindings.status('neighbourhood', ownState('unavailable', LIVE_STATE, { code: 'TIMEOUT', message: 'The read took longer than 5 s and was stopped.', traceId: 'req_8f3a91c2' }));
+      made.history.bindings.status('neighbourhood', ownState('unavailable', LIVE_STATE, { code: 'TIMEOUT', class: 'offline', message: 'The read took longer than 5 s and was stopped.', traceId: 'req_8f3a91c2' }));
       await settle();
     });
 
