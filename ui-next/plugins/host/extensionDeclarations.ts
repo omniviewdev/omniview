@@ -17,8 +17,14 @@ type Condition = NonNullable<ExtensionEdge['when']>[number];
 
 // The words of a test of what an outlet is at come with its rules, which a manifest that has one was decoded with.
 const testOf = (test: Condition, rules: OutletTests | undefined): string => {
-  if (test.linked !== undefined) return `linked to ${test.linked}`;
-  if (test.field !== undefined) return 'includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`;
+  if (test.linked !== undefined) {
+    return `linked to ${test.linked}`;
+  }
+
+  if (test.field !== undefined) {
+    return 'includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`;
+  }
+
   return rules!.wordsOf(test);
 };
 

@@ -202,7 +202,7 @@ describe('a test of the resource or of the connection', () => {
     ['the type', { type: [{ provider: 'acme', type: '*' }] }], ['a label', { label: 'tier', equals: 'web' }], ['what is served', served],
   ])('of %s has no answer yet, so nothing is listed or handed on, whatever else holds', (_name, asked) => {
     for (const when of [[asked], [{ field: 'fact', equals: 'a' }, asked], [{ linked: 'widgets' }, asked]]) {
-      const rule = { ...one, when } as ProjectionRule;
+      const rule: ProjectionRule = { ...one, when };
       expect(matchesExtension(rule, { fact: 'a' }, live, () => true)).toBe(false);
       expect(projectExtension(rule, { fact: 'a' }, live, undefined, () => true)).toBeUndefined();
     }
