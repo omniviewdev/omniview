@@ -205,9 +205,10 @@ func (s *ServiceWrapper) LabelAnswers(ctx context.Context, pluginID, connectionI
 func (s *ServiceWrapper) LabelRelease(ctx context.Context, key string) error {
 	ctx = s.realmContext(ctx)
 	ctrl, ok := s.Ctrl.(*controller)
-	request, admitted := invocation.FromContext(ctx)
-	if ok && admitted && key != "" {
-		ctrl.releaseLabels(request.Principal().Owner(), key)
+	// A release admits nothing: it ends only what the caller itself asked.
+	principal, known := invocation.PrincipalOf(ctx)
+	if ok && known && key != "" {
+		ctrl.releaseLabels(principal.Owner(), key)
 	}
 	return nil
 }

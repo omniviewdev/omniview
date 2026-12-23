@@ -788,7 +788,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const terminals = createTerminals(store, { notices: notices.store, ...terminalOptions }, { screenReader: restored?.terminalScreenReader });
   // Where a session of the bottom panel belongs is said as a tab's is, from the window's plugins and the names it holds for their connections.
   const contextOf = contextResolver(plugins, names);
-  const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation, contextOf });
+  const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation, contextOf, shown: authority?.showShell });
   const panelHosts = panelHostsOf(logs, forwarding, shells, contextOf);
   // Showing a resource in the Graph page opens that page in a new tab beside the page that asked, as the palette's command does; the tab model's refusal is the answer.
   const openGraph: OpenGraph = ({ contribution, params }) => {

@@ -164,7 +164,7 @@ async function workspace(
     const pending = Promise.withResolvers<ResourceShellFrame>(); frames.set(id, pending.resolve); return pending.promise;
   } };
   const activated = vi.fn(() => true);
-  const shells = createResourceShells({ plugins, connections, sessions, activated, transport });
+  const shells = createResourceShells({ plugins, connections, sessions, activated, transport, shown: authority.showShell });
   const rootSource = new CollectionRootSource(owner, connection, 'native-view', 'target', 'provider', 'cluster', 'item');
   const a = record('a'), b = record('b');
   rootSource.remember(a, '1'); rootSource.remember(b, '2'); rootSource.publish('native-generation', new Map([[a.key, a], [b.key, b]]));

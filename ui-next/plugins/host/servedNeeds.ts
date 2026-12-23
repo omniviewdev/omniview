@@ -17,7 +17,7 @@ export function servedNeeds(authority: ExtensionAuthority): string {
   const asking = authority.asking();
   const [leases, points, shown] = asking;
   const needs = [...leases.values()].flatMap(lease => neededBy(asking, lease.token.point, lease.outlet));
-  for (const [owner, connection] of shown) {
+  for (const [owner, connection] of shown.filter(at => at !== undefined)) {
     for (const [point, published] of points) {
       if (published.source.row.id === owner && isPlacementOf('menu', published.point.info.declaration.placement)) {
         needs.push(...neededBy(asking, point, { owner, connection, context: undefined }));

@@ -181,9 +181,12 @@ describe('what a connection serves', () => {
     expect(told).toBe(1);
   });
 
-  it('says that nothing asks when a later manifest tests nothing of an outlet that is answered', async () => {
-    expect((await rig([{ label: 'tier' }])).authority.asks()).toBe(false);
-    expect((await rig()).authority.asks()).toBe(true);
+  it('says that nothing asks when a later manifest tests nothing of its outlet', async () => {
+    const authority = new ExtensionAuthority();
+    const later = source('later', []);
+    await authority.replaceSources([{ ...later, manifest: JSON.stringify({ ...JSON.parse(later.manifest) as Record<string, unknown>, bindings: [{ offer: 'pulse', target: 'host/status-bar' }], fromLater: true }) }]);
+    expect(authority.asks()).toBe(false);
+    expect((await rig([{ label: 'tier' }])).authority.asks()).toBe(true);
   });
 
   it('needs no catalog for a placement whose offers ask nothing of one', async () => {

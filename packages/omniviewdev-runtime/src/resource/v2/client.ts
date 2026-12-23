@@ -81,10 +81,6 @@ const withWriteOnly = ({ catalog, writeOnly }: WindowCatalog): CatalogResult => 
 export const Catalog = (pluginID: string, request: CatalogRequest) => invoke<WindowCatalog>('Catalog', pluginID, request).then(withWriteOnly);
 /** The same catalog with no type but one, for a window that holds the others. */
 export const CatalogType = (pluginID: string, route: AccessRoute, type: string) => invoke<WindowCatalog>('CatalogType', pluginID, route, type).then(withWriteOnly);
-/** Whether the resource at `key` has each label: 'yes', 'no' or 'unknown'. The window is told when an answer changes (`resource/labels/changed`), until it releases the resource. */
-export const LabelAnswers = (pluginID: string, connectionID: string, key: string, tests: readonly { label: string; equals?: string }[]) =>
-  invoke<('yes' | 'no' | 'unknown')[]>('LabelAnswers', pluginID, connectionID, key, tests);
-export const LabelRelease = (key: string) => invoke<void>('LabelRelease', key);
 // A read's records hand their visuals to the window's store before its caller sees them; the cancellable promise itself is what is returned.
 const admitRecord = (record: HostRecord) => {
   visualStore.admit(record.addressKey, record.visuals);

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -55,7 +56,26 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 		assert.Equal(t, []string{string(told)}, window.heard(&window.labels), "the window that asked is told that an answer changed")
 		assert.Equal(t, []LabelAnswer{LabelYes, LabelYes, LabelNo, LabelNo, LabelNo}, ask(), "a key that names a credential is never yes")
 
+		assert.Equal(t, []LabelAnswer{LabelNo, LabelNo, LabelNo, LabelNo, LabelNo},
+			rig.ctrl.labelAnswers(key, "nodes", &resourcev2.HistoryPolicy{Sensitive: true}, tests), "nothing of a sensitive type is yes")
+
+		// A label that comes while the window holds the answers is told, and one that does not change them is not.
+		holder := rig.ctrl.visuals.NewHolder()
+		relabel := func(labels map[string]string) {
+			tx := holder.Begin()
+			tx.Upsert(derived.Observed{Key: key, Reference: &record.Reference, Name: "one", Labels: labels, HasLabels: true, Facts: nil})
+			tx.Commit()
+			synctest.Wait()
+		}
+		relabel(map[string]string{"app": "web", "api-token": "x", "other": "y"})
+		assert.Len(t, window.heard(&window.labels), 1, "the answers are the ones it has")
+		relabel(map[string]string{"app": "web", "absent": "now"})
+		assert.Len(t, window.heard(&window.labels), 2)
+		assert.Equal(t, []LabelAnswer{LabelYes, LabelYes, LabelNo, LabelYes, LabelNo}, ask())
+
 		require.NoError(t, wrapper.LabelRelease(ctx, key))
+		relabel(map[string]string{"app": "db"})
+		assert.Len(t, window.heard(&window.labels), 2, "a released resource is told of no more")
 		_, err = wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, make([]LabelTest, 65))
 		require.Error(t, err)
 	})

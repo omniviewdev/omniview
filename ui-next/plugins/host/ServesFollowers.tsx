@@ -1,9 +1,9 @@
 import { Events } from '@wailsio/runtime';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useConnectionReadiness } from '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness';
-import { LabelAnswers, LabelRelease } from '../../../packages/omniviewdev-runtime/src/resource/v2/client';
 import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import { LabelAnswers, LabelRelease } from '../../../packages/omniviewdev-runtime/src/resource/v2/labels';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { servedNeeds, setServed } from './servedNeeds';
 
@@ -62,7 +62,7 @@ function FollowLabels({ authority, resource, lines }: { readonly authority: Exte
 
     // A page of a browser is told no names, and asks of every resource it shows again.
     const stop = Events.On('resource/labels/changed', event => {
-      const change = event.data as { pluginId: string; connectionId: string; key: string };
+      const change = event.data;
       if (!change.pluginId || (change.pluginId === plugin && change.connectionId === connection && change.key === key)) {
         ask();
       }
