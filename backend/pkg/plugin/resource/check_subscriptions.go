@@ -10,10 +10,10 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 )
 
-// checkFeed follows only the populations the graph source already observes.
-// mu guards membership, not evaluation. Never wait for a population or an observer
-// while holding it. onDemand is set before Observe and only asks for reconciliation:
-// a newly wanted type needs a fresh whole listing from its existing local interest.
+// checkFeed holds the populations the followers publish. mu guards membership, not
+// evaluation. Never wait for a population or an observer while holding it.
+// onDemand is set before Observe and only asks for reconciliation: a change of
+// what is wanted changes what is followed.
 type checkFeed struct {
 	mu          sync.RWMutex
 	connections map[checks.Connection]*checkTargets
@@ -40,18 +40,40 @@ type checkTargets struct {
 type checkSubscription struct {
 	ctx      context.Context
 	patterns []string
-	sink     checks.InputSink
-	calls    sync.RWMutex
-	stopped  bool
+	// bodies holds the patterns of the checks that read bodies.
+	bodies  []string
+	sink    checks.InputSink
+	calls   sync.RWMutex
+	stopped bool
 }
 
 func (s *checkSubscription) matches(typ string) bool {
-	for _, pattern := range s.patterns {
-		if pattern == "*" || pattern == typ || (strings.HasSuffix(pattern, "/*") && strings.HasPrefix(typ, strings.TrimSuffix(pattern, "*"))) {
-			return true
+	return slices.ContainsFunc(s.patterns, func(pattern string) bool { return checkPatternMatches(pattern, typ) })
+}
+
+// patterns lists what the live observations of a connection want.
+func (f *checkFeed) patterns(connection checks.Connection) []string {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	var patterns []string
+	if t := f.connections[connection]; t != nil {
+		for _, s := range t.observers {
+			if s.ctx.Err() == nil {
+				patterns = append(patterns, s.patterns...)
+			}
 		}
 	}
-	return false
+	return patterns
+}
+
+// wantsBody says a check that reads bodies wants the type.
+func (f *checkFeed) wantsBody(connection checks.Connection, typ string) bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	t := f.connections[connection]
+	return t != nil && slices.ContainsFunc(t.observers, func(s *checkSubscription) bool {
+		return s.ctx.Err() == nil && slices.ContainsFunc(s.bodies, func(pattern string) bool { return checkPatternMatches(pattern, typ) })
+	})
 }
 
 func (s *checkSubscription) deliver(send func(checks.InputSink)) {
@@ -98,10 +120,13 @@ func (f *checkFeed) Observe(ctx context.Context, connection checks.Connection, w
 		return nil, err
 	}
 	s := new(checkSubscription)
-	// The graph has no bodies to lend: a check that wants one finds none on its subjects.
+	// No bodies are read: a check that wants one finds none on its subjects, and coverage says so.
 	patterns := make([]string, len(wants))
 	for i := range wants {
 		patterns[i] = wants[i].Type
+		if wants[i].Body {
+			s.bodies = append(s.bodies, wants[i].Type)
+		}
 	}
 	s.ctx, s.patterns, s.sink = ctx, patterns, sink
 	f.mu.Lock()

@@ -52,7 +52,9 @@ func (f *checkFeed) publish(connection checks.Connection, typ string, whole bool
 	f.mu.RLock()
 	observers := p.observers
 	f.mu.RUnlock()
-	for _, s := range observers {
+	// Newest first: an observation that takes over from another mutes it for the type with its first delivery, so that
+	// the engine makes one pass of it and not one for each.
+	for _, s := range slices.Backward(observers) {
 		s.deliver(send)
 	}
 }
@@ -241,13 +243,7 @@ func (f *checkFeed) Subjects(ctx context.Context, connection checks.Connection, 
 
 // describe replaces what the types of a connection declare of their facts, and
 // returns the types whose declarations are not the ones they had.
-func (f *checkFeed) describe(connection checks.Connection, types []ingestType, of map[string]*eval.Facts) []string {
-	declared := make(map[string]*eval.Facts, len(types))
-	for i := range types {
-		if types[i].checkable() {
-			declared[types[i].typ] = of[types[i].typ]
-		}
-	}
+func (f *checkFeed) describe(connection checks.Connection, declared map[string]*eval.Facts) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	held, known := f.declared[connection]
@@ -286,7 +282,7 @@ func (f *checkFeed) redescribed(connection checks.Connection, typ string) {
 	}
 }
 
-// Schema implements checks.Inputs. The graph feed only supplies facts, so a body
+// Schema implements checks.Inputs. The feed only supplies facts, so a body
 // stays untyped.
 func (f *checkFeed) Schema(ctx context.Context, connection checks.Connection, typ string) (eval.Env, error) {
 	f.mu.RLock()

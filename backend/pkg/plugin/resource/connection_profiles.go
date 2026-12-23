@@ -848,5 +848,6 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 		return err
 	}
 	ingest.connectionRemoved(pluginID, connectionID, name)
+	c.checkHost.Load().connectionRemoved(pluginID, connectionID)
 	return err
 }

@@ -1,0 +1,137 @@
+package resource
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+)
+
+// checkPolicy answers the engine from the person's settings. The engine knows an opaque connection ID; the host knows
+// the plugin and route it denotes. A check runs only on the connections of its own plugin.
+type checkPolicy struct{ host *CheckHost }
+
+var (
+	_ checks.Settings = checkPolicy{host: nil}
+	_ checks.Redactor = checkPolicy{host: nil}
+)
+
+func (p checkPolicy) key(connection string) (ingestConnectionKey, bool) {
+	p.host.mu.Lock()
+	defer p.host.mu.Unlock()
+	key, ok := p.host.ids[connection]
+	return key, ok
+}
+
+func (p checkPolicy) Check(ctx context.Context, connection string, info checks.CheckInfo) (checks.CheckSettings, error) {
+	var off checks.CheckSettings
+	if err := ctx.Err(); err != nil {
+		return off, err
+	}
+	key, ok := p.key(connection)
+	// The engine has already validated the ID and the pack's ownership.
+	owner, _, _ := strings.Cut(info.ID, "/")
+	if !ok || owner != key.pluginID || !p.host.background() {
+		return off, nil
+	}
+	return p.host.store.For(key.pluginID, key.connection).Check(info, p.host.development), nil
+}
+
+func (p checkPolicy) Suppressions(ctx context.Context, connection string) ([]checks.Suppression, error) {
+	key, ok := p.key(connection)
+	if !ok {
+		return nil, ctx.Err()
+	}
+	document := p.host.store.For(key.pluginID, key.connection)
+	suppressions := make([]checks.Suppression, len(document.Suppressions))
+	for i := range document.Suppressions {
+		suppressions[i] = document.Suppressions[i].Suppression
+	}
+	return suppressions, ctx.Err()
+}
+
+// The engine installs one watch on its first observation and stops it on Close.
+func (p checkPolicy) Watch(ctx context.Context, changed func(string)) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	h := p.host
+	h.mu.Lock()
+	h.changed = changed
+	h.mu.Unlock()
+	stop := h.store.Watch(h.settingsOf)
+	return func() {
+		stop()
+		h.mu.Lock()
+		h.changed = nil
+		h.mu.Unlock()
+	}, nil
+}
+
+// Redact keeps no value of a sensitive subject, and takes the credentials out of any other, reading it under its name so
+// that a name that says it holds a credential is heeded.
+func (checkPolicy) Redact(_ context.Context, subject *checks.Subject, name string, value json.RawMessage) (json.RawMessage, error) {
+	if subject.Sensitive {
+		return nil, checks.ErrWithheld
+	}
+	document, err := json.Marshal(map[string]json.RawMessage{name: value})
+	if err != nil {
+		return nil, err
+	}
+	var redacted map[string]json.RawMessage
+	if err = json.Unmarshal(agentout.RedactJSON(document), &redacted); err != nil {
+		return nil, err
+	}
+	return redacted[name], nil
+}
+
+// checkSinks hears every transition of a finding: the host wakes what shows badges, and passes it on.
+type checkSinks struct {
+	host   *CheckHost
+	others []checks.FindingSink
+}
+
+var _ checks.FindingSink = (*checkSinks)(nil)
+
+func (s *checkSinks) Transition(ctx context.Context, transition checks.Transition) {
+	s.changed(transition.Finding.Connection, transition.Finding.Type)
+	for _, sink := range s.others {
+		sink.Transition(ctx, transition)
+	}
+}
+
+func (s *checkSinks) Quarantined(ctx context.Context, quarantine checks.Quarantine) {
+	s.changed(quarantine.Connection, "")
+	for _, sink := range s.others {
+		sink.Quarantined(ctx, quarantine)
+	}
+}
+
+func (s *checkSinks) Released(ctx context.Context, release checks.Release) {
+	s.changed(release.Connection, "")
+	for _, sink := range s.others {
+		sink.Released(ctx, release)
+	}
+}
+
+// changed wakes what shows the badges of a connection, and remembers the type, so that its publication wakes again.
+func (s *checkSinks) changed(id, typ string) {
+	h := s.host
+	h.mu.Lock()
+	c := h.connections[h.ids[id]]
+	h.mu.Unlock()
+	if c == nil {
+		return
+	}
+	if typ != "" {
+		c.mu.Lock()
+		if c.pending == nil {
+			c.pending = make(map[string]struct{})
+		}
+		c.pending[typ] = struct{}{}
+		c.mu.Unlock()
+	}
+	h.findingsChanged(c.key)
+}

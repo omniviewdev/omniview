@@ -39,12 +39,14 @@ type GraphQueryService struct {
 	*GraphHistoryAdmission
 	hub    *graphquery.Hub
 	policy *access.Policy
+	// checks puts the findings badges on a person's own graph. Nil shows none.
+	checks *CheckHost
 }
 
 // NewGraphQueryService returns the service that reads the graph, over the admission it shares with the service that maintains the history
 // ([NewGraphHistoryAdminService]), the hub that reads it for the host, and the policy that says which windows the transport authenticated.
-func NewGraphQueryService(admission *GraphHistoryAdmission, hub *graphquery.Hub, policy *access.Policy) *GraphQueryService {
-	return &GraphQueryService{GraphHistoryAdmission: admission, hub: hub, policy: policy}
+func NewGraphQueryService(admission *GraphHistoryAdmission, hub *graphquery.Hub, policy *access.Policy, checks *CheckHost) *GraphQueryService {
+	return &GraphQueryService{GraphHistoryAdmission: admission, hub: hub, policy: policy, checks: checks}
 }
 
 // read admits a call that reads the graph and runs it under a deadline, with the principal the admission made of its caller. The target is checked before the host is

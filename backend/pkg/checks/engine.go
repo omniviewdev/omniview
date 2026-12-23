@@ -49,10 +49,6 @@ type Options struct {
 	// MinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step is judged
 	// at this one, and still reads now rounded to its own. Zero means no floor beyond what the check format sets.
 	MinClockStep time.Duration
-	// DropResolved says the engine keeps no resolved finding: the sink hears that a finding resolved, and the store forgets
-	// it at once, so that it never holds more than the live findings. A host that only counts the findings that are open has
-	// no use for the history that Retention keeps. Without it a resolved finding is kept for Retention.
-	DropResolved bool
 }
 
 // cadence is the time of the clock of the checks that share one step.
@@ -117,14 +113,11 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	e.ports = ports
 	e.ctx, e.cancel = context.WithCancel(ctx)
 	e.lib = newLibrary()
-	retention, budget := Retention, options.PluginFindings
-	if options.DropResolved {
-		retention = 0
-	}
+	budget := options.PluginFindings
 	if budget <= 0 {
 		budget = MaxPluginFindings
 	}
-	e.store = newStore(ctx, ports.Clock, ports.Sink, retention, budget)
+	e.store = newStore(ctx, ports.Clock, ports.Sink, Retention, budget)
 	workers := options.Workers
 	if workers <= 0 {
 		workers = min(MaxWorkers, max(1, runtime.GOMAXPROCS(0)/coresPerWorker))

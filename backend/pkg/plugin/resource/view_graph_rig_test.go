@@ -165,7 +165,7 @@ func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphI
 		policy = historyWindowPolicy(admission)
 		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, nil)
 	}
-	rig.queries = NewGraphQueryService(admission, rig.hub, policy)
+	rig.queries = NewGraphQueryService(admission, rig.hub, policy, nil)
 	// The delivery asks the arm what the controller's coordinator asks it (view_owner_hooks.go).
 	rig.delivery = viewdata.NewDelivery(func(owner string) { rig.arm.ResyncOwner(owner) }, func(owner string) { rig.arm.AnnounceOwner(owner) })
 	rig.delivery.SetWindows(rig.windows)

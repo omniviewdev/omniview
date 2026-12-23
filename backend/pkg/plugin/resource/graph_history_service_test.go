@@ -330,7 +330,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	})
 	t.Cleanup(upkeep.Close)
 	return historyFixture{
-		service: NewGraphQueryService(admission, hub, policy), admission: admission, hub: hub, backend: backend, admitted: &admitted, validated: &validated, settings: settings,
+		service: NewGraphQueryService(admission, hub, policy, nil), admission: admission, hub: hub, backend: backend, admitted: &admitted, validated: &validated, settings: settings,
 	}
 }
 
@@ -714,7 +714,7 @@ func TestGraphQueryFindUsesTheWritersKeyPolicy(t *testing.T) {
 	rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "kubernetes", connection: "c1"}, &contribution)
 	hub := NewGraphHub(f.backend, f.admission, f.service.policy, nil)
 	t.Cleanup(rig.ingest.closeWatches)
-	service := NewGraphQueryService(f.admission, hub, f.service.policy)
+	service := NewGraphQueryService(f.admission, hub, f.service.policy, nil)
 
 	var queries []graphhistory.FindQuery
 	f.backend.find = func(query graphhistory.FindQuery) (graphhistory.FindResult, error) {

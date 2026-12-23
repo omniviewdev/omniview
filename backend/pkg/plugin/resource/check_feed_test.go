@@ -171,6 +171,22 @@ func TestGraphCheckFeedJoinOfAnUnlistedTypeSaysSo(t *testing.T) {
 	next.want(t, "reset group/item")
 }
 
+// The engine mutes the observation that a new one takes over from with the new one's first delivery of a type: the new
+// one is told first, so that a type listed during the handover is passed over once.
+func TestCheckFeedTellsTheNewestObservationFirst(t *testing.T) {
+	c := checks.Connection{ID: "c", Provider: "p"}
+	f := newCheckFeed()
+	var order []string
+	observeFeedTest(t, f, c, []string{feedTestType}, &feedTestSink{onList: func() { order = append(order, "old") }})
+	observeFeedTest(t, f, c, []string{feedTestType}, &feedTestSink{onList: func() { order = append(order, "new") }})
+
+	f.snapshot(c, feedTestType, []checks.Subject{feedTestSubject(c, "a", 1)})
+
+	if !slices.Equal(order, []string{"new", "old"}) {
+		t.Fatalf("delivery order = %q", order)
+	}
+}
+
 func TestGraphCheckFeedRejectsMixedPopulation(t *testing.T) {
 	c := checks.Connection{ID: "route", Provider: "provider"}
 	f := newCheckFeed()

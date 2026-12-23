@@ -78,8 +78,7 @@
 // names a subject resolves the findings on it. A resolved finding that fires
 // again reopens with its id and its history, for as long as the store keeps it
 // (Retention, by the injected clock, and no more than MaxResolved of a
-// connection, or not at all with Options.DropResolved). A resolved finding
-// keeps no evidence.
+// connection). A resolved finding keeps no evidence.
 // A suppression marks the findings it covers, and lifts that when it ends.
 //
 // A *Finding that the store gives out never changes: a change makes a new value,
