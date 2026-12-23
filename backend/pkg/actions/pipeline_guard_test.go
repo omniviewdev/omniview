@@ -35,8 +35,19 @@ func (p *pipelineGuardProvider) Features(context.Context) (resourcev2.FeatureSet
 	if p.unprepared {
 		return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureStreamingActions}}, nil
 	}
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{
+		resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions, resourcev2.FeatureActionPreview,
+	}}, nil
 }
+
+// The dry run of a fix: it changes nothing that is listed, and names the revision that the write is held to. Only a descriptor that
+// declares a dry run is asked for one.
+func (p *pipelineGuardProvider) PreviewActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (sdkaction.Preview, error) {
+	return sdkaction.Preview{Changes: []sdkaction.Change{}, Warnings: []string{}, Blockers: []string{}, Revision: "r1"}, nil
+}
+
+// declaresDryRun is a descriptor of an action that a fix run can be held to.
+func declaresDryRun(d *sdkaction.Descriptor) { d.Preview = sdkaction.PreviewDryRun }
 
 func (p *pipelineGuardProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
 	return p.Action(ctx, request)

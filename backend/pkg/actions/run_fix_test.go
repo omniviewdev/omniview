@@ -23,9 +23,12 @@ type runFixRig struct {
 	asked  []access.Confirmation
 }
 
-func newRunFixRig(t *testing.T) *runFixRig {
+func newRunFixRig(t *testing.T, declare ...func(*fixRig)) *runFixRig {
 	t.Helper()
 	r := &runFixRig{fixRig: newFixRig(t), window: previewWindow(t), asked: nil}
+	for _, change := range declare {
+		change(r.fixRig)
+	}
 	r.hub.SetBroker(NewBroker(brokerTestApprover(func(_ context.Context, question access.Confirmation) (bool, error) {
 		r.asked = append(r.asked, question)
 		return true, nil

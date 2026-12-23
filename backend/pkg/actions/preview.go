@@ -122,7 +122,7 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	sensitive := action.Type.History != nil && action.Type.History.Sensitive
 	// After consent the host may already have allocated the write's cancellation
 	// ID. Neither dry run is that operation; send the very same input both times.
-	input := action.Request
+	input := handedRequest(action.Request)
 	input.OperationID = ""
 	preview, err := provider.PreviewActionPrepared(ctx, input, action.Type)
 	if err != nil && unexpectedPreviewResult(err) {
@@ -144,10 +144,13 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
+	said := preview.Warnings
 	preview, err = redactPreview(preview, sensitive)
 	if err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
+	// Kept as the plugin said them, within the SDK's bounds: the list that is shown may have given a place to the host's notice.
+	action.warnings = slices.Clone(said)
 	return preview, observation, nil
 }
 

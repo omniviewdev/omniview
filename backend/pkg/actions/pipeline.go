@@ -412,7 +412,7 @@ func (h *Hub) callUnary(ctx context.Context, pluginID string, a preparedAction, 
 func (a preparedAction) callUnary(ctx context.Context, prepared preparedActioner) (_ resourcev2.Value, retErr error) {
 	ctx, span := startActionStage(ctx, actionDispatchSpan)
 	defer func() { endActionStage(span, retErr) }()
-	return prepared.ActionPrepared(ctx, a.Request, a.Type)
+	return prepared.ActionPrepared(ctx, handedRequest(a.Request), a.Type)
 }
 
 func (a preparedAction) validateUnaryReply(ctx context.Context, value resourcev2.Value, replyErr error) error {

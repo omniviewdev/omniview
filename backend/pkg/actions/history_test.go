@@ -243,7 +243,7 @@ func TestRunOriginOnActivityAndHistory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			grant := &countedApprover{approved: !tc.denied}
-			rig := newAutomationRig(t, nil, automationAuthorizer(), WithAutomation(grant))
+			rig := newAutomationRig(t, declaresDryRun, automationAuthorizer(), WithAutomation(grant))
 			history := newTestRunHistory()
 			rig.hub.SetRecorder(NewRecorder(rig.service, nil, history))
 			ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
@@ -319,10 +319,11 @@ func TestRunOriginAgentBindsTheReasonOfTheAdmittedAttempt(t *testing.T) {
 	_, err = hub.Action(WithOrigin(ctx, changed), pipelineGuardPlugin, request)
 	requirePipelineCode(t, err, "INVALID_REQUEST")
 	require.Zero(t, provider.dispatches.Load())
+	// The attempt is the relay's, with its reason bound; the hub runs no fix for an agent until the approval is of a previewed object.
 	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, provider.dispatches.Load())
-	require.NoError(t, run.Finish(sdkaction.OutcomeSucceeded))
+	requirePipelineCode(t, err, "FORBIDDEN")
+	require.Zero(t, provider.dispatches.Load())
+	require.NoError(t, run.Finish(sdkaction.OutcomeDenied))
 	require.Len(t, history.starts, 1)
 	start := <-history.starts
 	require.Equal(t, &origin, start.Origin)

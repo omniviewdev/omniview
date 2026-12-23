@@ -199,6 +199,6 @@ func (h *Hub) callGranted(ctx context.Context, plugin string, a preparedAction, 
 	}
 	a.Request.DelegationToken = token
 	onDispatch()
-	value, err := prepared.ActionPrepared(ctx, a.Request, a.Type)
+	value, err := prepared.ActionPrepared(ctx, handedRequest(a.Request), a.Type)
 	return value, true, err
 }

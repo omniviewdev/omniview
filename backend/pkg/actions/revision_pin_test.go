@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -35,9 +37,9 @@ func revisionPreview(revision string, warnings ...string) sdkaction.Preview {
 	}
 }
 
-func newPinnedRig(t *testing.T) *pinnedRig {
+func newPinnedRig(t *testing.T, declare ...func(*fixRig)) *pinnedRig {
 	t.Helper()
-	r := &pinnedRig{runFixRig: newRunFixRig(t), previews: nil, writes: nil, preview: func(int) sdkaction.Preview { return revisionPreview("r1") }}
+	r := &pinnedRig{runFixRig: newRunFixRig(t, declare...), previews: nil, writes: nil, preview: func(int) sdkaction.Preview { return revisionPreview("r1") }}
 	r.plugin.preview = func(_ context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
 		r.previews = append(r.previews, sentRevision(request))
 		return r.preview(len(r.previews)), nil
@@ -169,13 +171,109 @@ func TestRunWithoutAnOriginIsHeldToNoRevision(t *testing.T) {
 	})
 }
 
+// A page's apply and its withdrawal are built from the request: what the window brings beside them is refused before it is routed, not dropped.
+func TestEveryWindowEntryRefusesAnExpectedRevisionBeforeRoutingIt(t *testing.T) {
+	applyRequest := `{"route":{"connection":"conn-1"},"reference":` + wailsTestDeleteReferenceJSON +
+		`,"action":"` + ApplyActionID + `","input":{"kind":"null"},"expectedRevision":"r1"}`
+	runRequest := `{"route":{"connection":"conn-1"},"reference":` + wailsTestDeleteReferenceJSON +
+		`,"action":"restart","input":{"kind":"null"},"expectedRevision":"r1"}`
+	// The controller has no method: a call that reached one would panic.
+	service, ctx, _ := newWailsLaneFixture(t, pageLaneController{})
+	for name, call := range map[string]func() error{
+		"a page's apply":      func() error { _, err := service.Run(ctx, "p1", laneRun, applyRequest); return err },
+		"a page's withdrawal": func() error { _, err := service.Run(ctx, "p1", laneRunWithdraw, applyRequest); return err },
+		"a page's read":       func() error { _, err := service.Run(ctx, "p1", laneRead, runRequest); return err },
+		"a unary run":         func() error { _, err := service.Run(ctx, "p1", laneUnary, runRequest); return err },
+		"a preview":           func() error { _, err := service.Preview(ctx, "p1", runRequest); return err },
+		"an apply's preview":  func() error { _, err := service.Preview(ctx, "p1", applyRequest); return err },
+	} {
+		var err error
+		require.NotPanics(t, func() { err = call() }, name)
+		var app *apperror.AppError
+		require.ErrorAs(t, err, &app, name)
+		require.Equal(t, "INVALID_REQUEST", app.Code, name)
+		require.Equal(t, "Action revisions are reserved for the host.", app.Detail, name)
+	}
+}
+
+// The dry run and the write are handed their own copy of the revision: what a provider does to it changes nothing that the host holds.
+func TestFixRunAProviderThatRewritesTheRevisionItIsHandedWritesNothingElse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newPinnedRig(t)
+		var sent []string
+		r.plugin.preview = func(_ context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+			sent = append(sent, sentRevision(request))
+			if request.ExpectedRevision == nil {
+				return revisionPreview("r1"), nil
+			}
+			*request.ExpectedRevision = "r2"
+			return revisionPreview("r2"), nil
+		}
+
+		_, err := r.runFix()
+
+		require.ErrorContains(t, classifyRunError(err, false), "It changed while you were asked.")
+		require.Equal(t, []string{"", "r1"}, sent)
+		require.Empty(t, r.writes)
+	})
+}
+
+// The host notice of a sensitive type takes a warning's place: what is compared is what the plugin said, all of it.
+func TestFixRunComparesTheWarningsItDoesNotShow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newPinnedRig(t, func(fix *fixRig) { fix.catalog.Resource.Types[0].History.Sensitive = true })
+		warnings := []string{"one", "two", "three", "four", "five", "six", "seven", "eight"}
+		r.preview = func(n int) sdkaction.Preview {
+			said := slices.Clone(warnings)
+			if n > 1 {
+				said[7] = "Deletes the data."
+			}
+			return revisionPreview("r1", said...)
+		}
+
+		_, err := r.runFix()
+
+		require.ErrorContains(t, classifyRunError(err, false), "It changed while you were asked.")
+		require.Empty(t, r.writes)
+	})
+}
+
+// An origin run of an action that has no dry run could not be held to anything.
+func TestRunWithAnOriginOfAnActionWithoutADryRunIsRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newPinnedRig(t, func(fix *fixRig) { fix.list[0].Preview = "" })
+
+		_, err := r.hub.Action(WithOrigin(r.window, fixtureOrigin()), pipelineGuardPlugin, r.request)
+
+		require.ErrorContains(t, classifyRunError(err, false), "This action cannot hold a fix to the previewed object.")
+		require.Empty(t, r.asked)
+		require.Empty(t, r.writes)
+	})
+}
+
+// An agent is not held to a revision that a person saw: it runs no fix yet.
+func TestRunWithAnOriginOfAnAgentIsRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newPinnedRig(t)
+		agent := r.agent(t)
+
+		_, err := r.hub.Action(agent, pipelineGuardPlugin, r.request)
+
+		requirePipelineCode(t, classifyRunError(err, false), "FORBIDDEN")
+		require.Empty(t, r.previews)
+		require.Empty(t, r.writes)
+	})
+}
+
 // The revision of a run is the hub's to set, from the dry run that it shows: no caller brings one.
 func TestACallersExpectedRevisionIsRefusedBeforeAnyPluginCall(t *testing.T) {
 	r := newPinnedRig(t)
 	request := r.request
 	request.ExpectedRevision = new("r1")
 
-	_, err := r.hub.Action(r.window, pipelineGuardPlugin, request)
+	err := r.hub.CheckProviderAccess(r.window, pipelineGuardPlugin, request)
+	requirePipelineCode(t, classifyRunError(err, false), "INVALID_REQUEST")
+	_, err = r.hub.Action(r.window, pipelineGuardPlugin, request)
 	requirePipelineCode(t, classifyRunError(err, false), "INVALID_REQUEST")
 	_, _, err = r.hub.Preview(r.window, pipelineGuardPlugin, request)
 	requirePipelineCode(t, classifyRunError(err, false), "INVALID_REQUEST")

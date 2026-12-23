@@ -370,6 +370,7 @@ func TestRetryRefusesARunThatAFindingStartedBeforeAnyPluginCall(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
 	fixture.list[0].Scope = sdkaction.ScopeInstance
 	fixture.list[0].Effect = sdkaction.EffectWrite
+	declaresDryRun(&fixture.list[0])
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
 	hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
 	service := usePipelineGuardRecorder(t, hub)
@@ -401,6 +402,7 @@ func TestRetryRefusesAnotherPluginsOrAMissingAttemptBeforeAnyPluginCall(t *testi
 	fixture := newRegistryFixture(t, 1, 1)
 	fixture.list[0].Scope = sdkaction.ScopeInstance
 	fixture.list[0].Effect = sdkaction.EffectWrite
+	declaresDryRun(&fixture.list[0])
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
 	hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
 	service := usePipelineGuardRecorder(t, hub)

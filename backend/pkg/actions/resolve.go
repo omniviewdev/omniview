@@ -28,10 +28,28 @@ func checkHostActionRequest(request resourcev2.ActionRequest) error {
 	if request.DelegationToken != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "Action delegation is reserved for the host.")
 	}
+	if err := refuseCallerRevision(&request); err != nil {
+		return err
+	}
+	return resourcev2.ValidateActionRequest(request)
+}
+
+// refuseCallerRevision refuses a request that brings a revision. Every entry that takes a caller's request passes it before the request
+// is routed or a plugin is asked: an entry that rebuilds the request would otherwise drop the member and run unheld.
+func refuseCallerRevision(request *resourcev2.ActionRequest) error {
 	if request.ExpectedRevision != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "Action revisions are reserved for the host.")
 	}
-	return resourcev2.ValidateActionRequest(request)
+	return nil
+}
+
+// handedRequest is a request as a provider is handed it, with its own copy of the revision: what a provider does to it changes nothing
+// that the host holds or sends again.
+func handedRequest(request resourcev2.ActionRequest) resourcev2.ActionRequest {
+	if request.ExpectedRevision != nil {
+		request.ExpectedRevision = new(*request.ExpectedRevision)
+	}
+	return request
 }
 
 func validateHostActionRequest(ctx context.Context, request resourcev2.ActionRequest) error {
@@ -175,6 +193,8 @@ type preparedAction struct {
 	Plan
 	source  Source
 	consent *pendingConsent
+	// warnings are what the last dry run said, as the plugin said them: all of them, which the shown list may not hold.
+	warnings []string
 }
 
 func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (_ preparedAction, _ func(), retErr error) {
@@ -218,7 +238,7 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	}
 	plan.Context = restoreActionSpan(plan.Context, ctx, span)
 	source.Context = restoreActionSpan(source.Context, ctx, span)
-	return preparedAction{Plan: plan, source: source, consent: nil}, cleanup, nil
+	return preparedAction{Plan: plan, source: source, consent: nil, warnings: nil}, cleanup, nil
 }
 
 // Cache expiry is not a change in the approved evidence. Refresh only on the

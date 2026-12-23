@@ -462,6 +462,11 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = requireRuledCaller(ctx); err != nil {
 		return nil, err
 	}
+	// A fix run is held to the revision of the preview that was approved. The relay asks a person before the hub takes a preview, so an
+	// agent's approval is of no revision: its run with an origin is refused until C8 takes the pinned preview BEFORE the relay asks.
+	if request, _ := invocation.FromContext(ctx); originOf(ctx) != nil && request.Principal().Kind() == invocation.KindAgent {
+		return nil, resourcev2.NewError("FORBIDDEN", "An agent cannot run a fix yet: its approval is not of a previewed object.")
+	}
 	// Before any question, record or dispatch: a person is not asked to confirm what the provider
 	// says their credential cannot do. The answer only ever refuses; it never skips a step below.
 	if err = h.checkProviderAccess(ctx, plugin, action); err != nil {

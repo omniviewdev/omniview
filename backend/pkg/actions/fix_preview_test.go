@@ -133,15 +133,12 @@ func fixReason() access.RunContext {
 }
 
 func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
-	for _, caller := range []string{"window", "automation", "agent"} {
+	for _, caller := range []string{"window", "automation"} {
 		t.Run(caller, func(t *testing.T) {
 			r := newFixRig(t)
 			ctx := WithOrigin(previewWindow(t), fixtureOrigin())
-			switch caller {
-			case "automation":
+			if caller == "automation" {
 				ctx = WithOrigin(automationCaller(t), fixtureOrigin())
-			case "agent":
-				ctx = r.agent(t)
 			}
 			r.discover(ctx, t)
 			reason := fixReason()
@@ -163,9 +160,7 @@ func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
 					admissionID = admitted.ID()
 					require.Empty(t, r.history.starts)
 					require.Zero(t, r.person.asked.Load()+r.grant.asked.Load())
-					if caller != "agent" {
-						require.Empty(t, r.service.Snapshot().Records)
-					}
+					require.Empty(t, r.service.Snapshot().Records)
 				} else {
 					require.Equal(t, admissionID, admitted.ID())
 					require.Len(t, r.service.Snapshot().Records, 1)
@@ -195,10 +190,6 @@ func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
 			require.Equal(t, 2, r.plugin.calls)
 			require.Equal(t, 1, r.plugin.writes)
 			require.Len(t, r.service.Snapshot().Records, 1)
-			if caller == "agent" {
-				require.Zero(t, r.person.asked.Load()+r.grant.asked.Load(), "the relay asked")
-				return
-			}
 			asked, other := r.person, r.grant
 			if caller == "automation" {
 				asked, other = other, asked
@@ -225,17 +216,14 @@ func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
 }
 
 func TestFixRunBlockersPrecedeHubQuestionAndRecord(t *testing.T) {
-	for _, caller := range []string{"window", "automation", "agent"} {
+	for _, caller := range []string{"window", "automation"} {
 		t.Run(caller, func(t *testing.T) {
 			r := newFixRig(t)
 			ctx := WithOrigin(previewWindow(t), fixtureOrigin())
-			switch caller {
-			case "automation":
+			if caller == "automation" {
 				ctx = WithOrigin(automationCaller(t), fixtureOrigin())
-			case "agent":
-				ctx = r.agent(t)
 			}
-			before := r.service.Snapshot() // The relay already owns its attempt.
+			before := r.service.Snapshot()
 			r.plugin.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
 				return sdkaction.Preview{Blockers: []string{"Target is locked.", "Missing capacity."}}, nil
 			}
@@ -262,7 +250,7 @@ func TestFixRunWarmRPCCountAndNoPreviewMark(t *testing.T) {
 		wantRPCs        int
 	}{
 		{"ordinary", false, false, 1}, {"ordinary with preview", false, true, 1},
-		{"fix without preview", true, false, 1}, {"fix with preview", true, true, 3},
+		{"fix with preview", true, true, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newFixRig(t)
@@ -285,8 +273,6 @@ func TestFixRunWarmRPCCountAndNoPreviewMark(t *testing.T) {
 			require.Equal(t, 1, r.plugin.writes)
 			if !tc.fix {
 				require.Zero(t, r.person.asked.Load())
-			} else if !tc.advertises {
-				require.Equal(t, new(fixReason()), r.person.last.Load().Context)
 			}
 			_, found := r.service.PreImageOf(r.service.Snapshot().Records[0].ID)
 			require.Equal(t, tc.fix && tc.advertises, found)
