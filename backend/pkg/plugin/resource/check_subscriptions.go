@@ -182,6 +182,10 @@ func (f *checkFeed) Observe(ctx context.Context, connection checks.Connection, w
 func (f *checkFeed) join(p *checkPopulation, s *checkSubscription) {
 	p.send.Lock()
 	defer p.send.Unlock()
+	// Its successor, if there is one, has the observation among its own already.
+	if p.detached {
+		return
+	}
 	f.mu.Lock()
 	p.observers = append(p.observers, s)
 	f.mu.Unlock()

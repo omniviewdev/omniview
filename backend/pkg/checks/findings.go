@@ -761,6 +761,8 @@ func (s *Store) ForgetType(connection, typ string) {
 			delete(p.rows, key)
 		}
 	}
+	// A place in the queue would hold the sentence of a finding that is forgotten.
+	p.resolved = slices.DeleteFunc(p.resolved, func(f *Finding) bool { return f.Type == typ })
 	delete(p.relisting, typ)
 	p.view = nil
 	s.sweep(now)

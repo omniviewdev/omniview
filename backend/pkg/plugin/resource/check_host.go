@@ -260,14 +260,12 @@ func (h *CheckHost) connectionRemoved(pluginID, connection string) func() {
 }
 
 // pluginUninstalled erases what was set for the checks of the plugin's connections.
-func (h *CheckHost) pluginUninstalled(pluginID string) {
+func (h *CheckHost) pluginUninstalled(pluginID string) error {
 	if h == nil {
-		return
+		return nil
 	}
 	h.pluginStopped(pluginID)
-	if err := h.store.ErasePlugin(pluginID); err != nil {
-		h.log.Warnw(h.ctx, "checks could not erase the settings of an uninstalled plugin", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
-	}
+	return h.store.ErasePlugin(pluginID)
 }
 
 // SettingsChanged says that whether checks run in the background changed.
