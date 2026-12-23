@@ -95,6 +95,8 @@ func TestADryRunTellsNoSecretOfAFixOrItsRollback(t *testing.T) {
 		"a write-only place":             replace("/spec/token", `"`+canary+`"`),
 		"a value above a write-only one": replace("/spec", `{"other":"`+canary+`"}`),
 		"a value beneath one":            replace("/spec/token/of", `"`+canary+`"`),
+		"the value of a pair in a list":  replace("/spec/containers/0/env/0/value", `"`+canary+`"`),
+		"a string item of a list":        replace("/spec/args/1", `"`+canary+`"`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

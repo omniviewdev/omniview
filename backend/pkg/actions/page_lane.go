@@ -516,6 +516,9 @@ func (d *runDeclines) declined(key pageDeclineKey, now time.Time) {
 	}
 	memory, again := d.held[key]
 	switch {
+	case now.Before(memory.silentUntil):
+		// A question shown before the silence was set does not lift it.
+		return
 	case again && !memory.first.IsZero():
 		memory = declinedRun{first: time.Time{}, silentUntil: now.Add(pageDeclineMemory)}
 	case len(d.held) >= maxPageDeclines:
@@ -529,22 +532,51 @@ func (d *runDeclines) declined(key pageDeclineKey, now time.Time) {
 	d.held[key] = memory
 }
 
+const silencedText = "You did not approve this twice. Try again in 30 seconds."
+
 // silencedDenial is the answer to a run that is not asked for.
 func silencedDenial() error {
-	const text = "You did not approve this twice. Try again in 30 seconds."
-	denied := apperror.ForResource(resourcev2.NewError(actionDeclinedCode, text), uuid.NewString())
-	denied.Detail, denied.NotDispatched, denied.Err = text, true, errSilenced
+	denied := apperror.ForResource(resourcev2.NewError(actionDeclinedCode, silencedText), uuid.NewString())
+	denied.Detail, denied.NotDispatched, denied.Err = silencedText, true, errSilenced
 	return denied
+}
+
+// questionGate is what the context of a run that [Hub.askedRun] makes carries to the lane of its question. The lane
+// reads it while it holds its place in front of the person, so that a question that waited behind the second no of its
+// run is not shown, and a no is remembered before the next question takes the place. A nil gate holds nothing back.
+type questionGate struct {
+	declines *runDeclines
+	key      pageDeclineKey
+	now      func() time.Time
+	// refused says that a question of the run was held back.
+	refused atomic.Bool
+}
+
+type questionGateKey struct{}
+
+func (g *questionGate) holdsBack() bool {
+	if g == nil || !g.declines.silenced(g.key, g.now()) {
+		return false
+	}
+	g.refused.Store(true)
+	return true
+}
+
+// answered remembers a question that was shown and not approved: a no, or no answer in time.
+func (g *questionGate) answered(reason string) {
+	if g != nil && (reason == confirmationDenied || reason == confirmationTimedOut) {
+		g.declines.declined(g.key, g.now())
+	}
 }
 
 // askedRun runs what may put a question to a window, under the limits of the page lanes: a window has so many in flight,
 // and a run that it declined twice a moment ago is answered as a denial without asking it again (see [runDeclines]). A
 // page shares the code of its window, so a window is held so whoever calls.
-func (h *Hub) askedRun(ctx context.Context, pluginID string, input resourcev2.ActionRequest, run func() (activityLaunch, error)) (activityLaunch, error) {
+func (h *Hub) askedRun(ctx context.Context, pluginID string, input resourcev2.ActionRequest, run func(context.Context) (activityLaunch, error)) (activityLaunch, error) {
 	var none activityLaunch
 	principal, ok := invocation.PrincipalOf(ctx)
 	if !ok || principal.Kind() != invocation.KindWindow {
-		return run()
+		return run(ctx)
 	}
 	key, named := pageDeclineKeyOf(withPageLane(ctx, laneRun, principal), pluginID, input)
 	if named && h.runDeclines.silenced(key, h.registry.now()) {
@@ -555,10 +587,13 @@ func (h *Hub) askedRun(ctx context.Context, pluginID string, input resourcev2.Ac
 		return none, err
 	}
 	defer release()
-	launch, err := run()
-	var app *apperror.AppError
-	if named && (QuestionExpired(err) || errors.As(err, &app) && app.Code == actionDeclinedCode) {
-		h.runDeclines.declined(key, h.registry.now())
+	if !named {
+		return run(ctx)
+	}
+	gate := &questionGate{declines: &h.runDeclines, key: key, now: h.registry.now, refused: atomic.Bool{}}
+	launch, err := run(context.WithValue(ctx, questionGateKey{}, gate))
+	if gate.refused.Load() {
+		return launch, silencedDenial()
 	}
 	return launch, err
 }

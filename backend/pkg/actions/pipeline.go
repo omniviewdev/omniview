@@ -535,7 +535,7 @@ func (h *Hub) StartResourceAction(ctx context.Context, input sdkactivity.StartRe
 	if err := resourcev2.ValidateActivityPresentation(input.Presentation); err != nil {
 		return sdkactivity.Record{}, err
 	}
-	launch, err := h.askedRun(ctx, input.PluginID, input.Request, func() (activityLaunch, error) {
+	launch, err := h.askedRun(ctx, input.PluginID, input.Request, func(ctx context.Context) (activityLaunch, error) {
 		return h.startTrackedAction(ctx, input.PluginID, input.Request, &input.Presentation, input.ParentID, nil, false)
 	})
 	if launch.recording == nil {

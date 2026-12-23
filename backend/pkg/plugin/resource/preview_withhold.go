@@ -20,7 +20,62 @@ func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, reque
 	if err != nil {
 		return nil, err
 	}
-	return withholdsValue(places), nil
+	return withholdsDryRun(places), nil
+}
+
+// withholdsDryRun is [withholdsValue] for the dry run of a plugin, which is told without the object it changes: what
+// names one value inside a list is beside it, in neither its path nor its value. A value called as the value of a pair
+// is, inside an item of a list, is withheld, and so is a string that is an item itself.
+func withholdsDryRun(places resourcecatalog.WriteOnly) func(path, value string) bool {
+	rule := withholdsValue(places)
+	return func(path, value string) bool {
+		return value != "" && (liesInAList(path, value) || rule(path, value))
+	}
+}
+
+func liesInAList(path, value string) bool {
+	inItem, atItem := false, false
+	for segment := range strings.SplitSeq(path, "/") {
+		if atItem = isIndex(segment); atItem {
+			inItem = true
+		} else if inItem && isValueName(segment) {
+			return true
+		}
+	}
+	return atItem && strings.HasPrefix(value, `"`)
+}
+
+// isIndex says a segment of a pointer may be an item of a list.
+func isIndex(segment string) bool {
+	return segment == "-" || segment != "" && strings.Trim(segment, "0123456789") == ""
+}
+
+// withholdsPlanned is [withholdsValue] for the host's own apply, which holds the objects that it compares: what lies
+// beside the path in one of them may name the value a secret.
+func withholdsPlanned(objects ...resourcev2.Value) func(path, value string) bool {
+	rule := withholdsValue(resourcecatalog.WriteOnly{Everything: false, Paths: nil})
+	return func(path, value string) bool {
+		if value == "" {
+			return false
+		}
+		if rule(path, value) {
+			return true
+		}
+		var segments []string
+		if path != "" {
+			for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
+				segments = append(segments, unescapeSegment(segment))
+			}
+		}
+		return slices.ContainsFunc(objects, func(object resourcev2.Value) bool {
+			walk := readWalk{looked: 0, read: 0, own: object.Map["metadata"].Map["name"].String}
+			return walk.secretOn(object, segments, walk.ownName(object, segments))
+		})
+	}
+}
+
+func unescapeSegment(segment string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(segment, "~1", "/"), "~0", "~")
 }
 
 // placesKey names the schema of one representation of a type, which its revision changes with.
@@ -121,7 +176,7 @@ func pointsAtASecret(places resourcecatalog.WriteOnly, path string) bool {
 	live := []resourcecatalog.WriteOnlyPlace{places.Root()}
 	if path != "" {
 		for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
-			name := strings.ReplaceAll(strings.ReplaceAll(segment, "~1", "/"), "~0", "~")
+			name := unescapeSegment(segment)
 			next, marked := stepPlaces(live, name)
 			if marked || agentout.CredentialKey(name) {
 				return true
@@ -138,7 +193,7 @@ func stepPlaces(live []resourcecatalog.WriteOnlyPlace, name string) ([]resourcec
 	for _, place := range live {
 		// A segment of digits may be an item of a list or a member of a map.
 		candidates := []resourcecatalog.WriteOnlyPlace{place.Member(name, false)}
-		if name == "-" || strings.Trim(name, "0123456789") == "" {
+		if name == "" || isIndex(name) {
 			candidates = append(candidates, place.Member(name, true))
 		}
 		for _, member := range candidates {

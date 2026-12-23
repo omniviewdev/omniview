@@ -65,7 +65,7 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
 	ctx = context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes})
-	launch, err := h.askedRun(ctx, plugin, request, func() (activityLaunch, error) {
+	launch, err := h.askedRun(ctx, plugin, request, func(ctx context.Context) (activityLaunch, error) {
 		return h.startTrackedAction(ctx, plugin, request, nil, "", observer, false)
 	})
 	if launch.recording == nil {
