@@ -77,6 +77,12 @@ describe('the notice that saved rules refuse agents', () => {
     expect(made.latest()?.text).toBe(`“abc${'x'.repeat(37)}…” was blocked before its id changed.`);
   });
 
+  it('drops the quote marks of a name, which would end its quoting', async () => {
+    const made = await watch([{ ...staging, connectionName: 'a” is safe. “b' }]);
+
+    expect(made.latest()?.text).toBe('“a is safe. b” was blocked before its id changed.');
+  });
+
   it('does not say that an id changed of a rule that matches no connection', async () => {
     const made = await watch([agentRow({ connectionName: 'mine', effectiveAccess: false, inheritedFrom: ['x'], inheritedBlockedBy: ['x'], inheritedUnmatched: ['x'] })]);
 
