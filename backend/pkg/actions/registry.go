@@ -273,7 +273,7 @@ func (r *Registry) list(ctx context.Context, source Source, plugin string, route
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	return withoutUnrunnableBorrowing(cloneDescriptors(entry.list), source, entry.features), entry.observation, nil
+	return runnable(cloneDescriptors(entry.list), source.Provider, entry.features), entry.observation, nil
 }
 
 // listEntry reads the cached descriptor snapshot of one route and type for a source that is
@@ -326,7 +326,7 @@ func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, in
 	if streaming != nil {
 		stream = *streaming
 		if !supportsActionLane(source.Provider, stream) {
-			return Plan{}, actionRegistryUnsupported()
+			return Plan{}, errCannotRunActions
 		}
 	}
 	provider, advertised := source.Provider.(resourcev2.ActionCatalog)
@@ -457,7 +457,10 @@ func (e *descriptorSnapshot) resolve(ctx context.Context, provider any, input re
 	if err != nil {
 		return nil, err
 	}
-	if descriptor == nil || !supportsActionLane(provider, stream) || stream && !e.features.streaming {
+	if descriptor != nil && !canRun(provider, e.features, stream) {
+		return nil, errCannotRunActions
+	}
+	if descriptor == nil || stream && !e.features.streaming {
 		return nil, actionRegistryUnsupported()
 	}
 	return descriptor, nil
@@ -474,10 +477,10 @@ func actionRegistryUnsupported() error {
 
 func supportsActionLane(provider any, streaming bool) bool {
 	if streaming {
-		_, ok := provider.(resourcev2.StreamingActioner)
+		_, ok := provider.(preparedStreamingActioner)
 		return ok
 	}
-	_, ok := provider.(resourcev2.Actioner)
+	_, ok := provider.(preparedActioner)
 	return ok
 }
 

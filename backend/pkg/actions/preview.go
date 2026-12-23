@@ -103,19 +103,14 @@ type preparedActionPreviewer interface {
 // previewResolved stays inside the caller's admission and uses its exact
 // source, descriptor and catalog pin. Neither dispatch path can call Action.
 func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *preparedAction) (sdkaction.Preview, ActionObservation, error) {
-	provider, ok := action.source.Provider.(resourcev2.ActionPreviewer)
+	provider, ok := action.source.Provider.(preparedActionPreviewer)
 	if !ok || !action.ActionPreview || action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
-		return sdkaction.Preview{}, ActionObservation{}, actionRegistryUnsupported()
-	}
-	prepared, remote := provider.(preparedActionPreviewer)
-	if remote && !action.PreparedActions {
 		return sdkaction.Preview{}, ActionObservation{}, actionRegistryUnsupported()
 	}
 	ctx, cancel := context.WithTimeout(ctx, min(actionPreviewDeadline, action.deadline()))
 	defer cancel()
-	// The SDK server enforces the pin on the wire. For an ordinary native
-	// provider, validateActionDispatch rechecks its local declaration here.
-	if err := h.validateActionDispatch(ctx, pluginID, *action, remote); err != nil {
+	// The SDK server enforces the pin on the wire.
+	if err := h.validateActionDispatch(ctx, pluginID, *action, false); err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	observation := action.observation
@@ -129,15 +124,10 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	// ID. Neither dry run is that operation; send the very same input both times.
 	input := action.Request
 	input.OperationID = ""
-	var preview sdkaction.Preview
-	if remote {
-		preview, err = prepared.PreviewActionPrepared(ctx, input, action.Type)
-		if err != nil && unexpectedPreviewResult(err) {
-			h.host.Log(ctx, logging.LevelWarn, "Plugin returned a non-preview result for a dry run; action outcome unknown", logging.String("pluginID", pluginID))
-			return sdkaction.Preview{}, ActionObservation{}, MarkOutcomeUnknown(err)
-		}
-	} else {
-		preview, err = provider.PreviewAction(ctx, input)
+	preview, err := provider.PreviewActionPrepared(ctx, input, action.Type)
+	if err != nil && unexpectedPreviewResult(err) {
+		h.host.Log(ctx, logging.LevelWarn, "Plugin returned a non-preview result for a dry run; action outcome unknown", logging.String("pluginID", pluginID))
+		return sdkaction.Preview{}, ActionObservation{}, MarkOutcomeUnknown(err)
 	}
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()

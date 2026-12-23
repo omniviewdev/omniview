@@ -51,6 +51,18 @@ func (*registryTestProvider) StreamAction(context.Context, resourcev2.ActionRequ
 	panic("registry dispatched a streaming action")
 }
 
+func (*registryTestProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions}}, nil
+}
+
+func (*registryTestProvider) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
+	panic("registry dispatched a finite action")
+}
+
+func (*registryTestProvider) StreamActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType, chan<- actionStreamEvent) error {
+	panic("registry dispatched a streaming action")
+}
+
 type registryFeatureProvider struct {
 	*registryTestProvider
 	negotiations atomic.Int64
@@ -945,10 +957,8 @@ func TestRegistryWarmsExecutionFeaturesOnlyForNormalDiscovery(t *testing.T) {
 
 	initial.Invalidate()
 	provider.features = resourcev2.FeatureSet{}
-	next, err := r.Resolve(ctx, source, registryTestPlugin, input, nil)
-	require.NoError(t, err)
-	require.False(t, next.PreparedActions)
-	require.False(t, next.ActionCancellation)
+	_, err = r.Resolve(ctx, source, registryTestPlugin, input, nil)
+	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err), "the new catalog's plugin stated no prepared dispatch")
 	require.EqualValues(t, 2, provider.negotiations.Load())
 }
 

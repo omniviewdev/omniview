@@ -266,8 +266,7 @@ func checkApprovalStamp(ctx context.Context, source Source, expected Stamp) erro
 	return nil
 }
 
-// revalidate admits ordinary providers against fresh native evidence. Their
-// Action methods may ignore ExpectedDescriptor, unlike prepared transport.
+// revalidate admits the action against fresh native evidence.
 func (a preparedAction) revalidate(ctx context.Context) (retErr error) {
 	ctx, span := startActionStage(ctx, actionResolveSpan)
 	defer func() { endActionStage(span, retErr) }()

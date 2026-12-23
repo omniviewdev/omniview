@@ -63,46 +63,6 @@ func TestAgentActivityKeepsPreciseHubOutcomeInOneRow(t *testing.T) {
 	}
 }
 
-func TestAgentActivityRetainsPredispatchDenial(t *testing.T) {
-	fixture := newRegistryFixture(t, 1, 1)
-	fixture.list[0].Effect = sdkaction.EffectWrite
-	fixture.p.list = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
-		if fixture.p.calls.Load() > 1 {
-			return nil, resourcev2.NewError("FORBIDDEN", "Provider refused the fresh descriptor lookup.")
-		}
-		return fixture.list, nil
-	}
-	policy := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	hub, provider, ctx := newPipelineGuardHub(t, fixture, policy)
-	provider.ordinary = true
-	service := usePipelineGuardRecorder(t, hub)
-	input := pipelineGuardRequest(fixture)
-	ctx = invocation.NewScope(invocation.KindAgent).Context(ctx)
-	history := newTestRunHistory()
-	ctx, run, err := NewAgentRecorder(service, history).Begin(ctx, access.Confirmation{
-		PluginID: pipelineGuardPlugin, ConnectionID: input.Route.Connection,
-		SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: input.Action},
-	})
-	require.NoError(t, err)
-	exact := input
-	exact.ExpectedDescriptor = &fixture.list[0]
-	run.BindEvidence(ctx, pipelineGuardPlugin, exact)
-	_, err = hub.Action(ctx, pipelineGuardPlugin, input)
-	requirePipelineCode(t, err, "FORBIDDEN")
-	require.Zero(t, provider.dispatches.Load())
-	outcome, observed := run.Outcome()
-	require.True(t, observed)
-	require.Equal(t, sdkaction.OutcomeDenied, outcome)
-	require.NoError(t, run.Finish(sdkaction.OutcomeFailed))
-	records := service.Snapshot().Records
-	require.Len(t, records, 1)
-	require.Equal(t, run.ID(), records[0].ID)
-	require.Equal(t, "denied", records[0].Task.State)
-	require.Equal(t, run.ID(), receiveConsentTest(t, history.starts).RunID)
-	history.requireEnd(t, run.ID(), sdkaction.OutcomeDenied)
-	require.Empty(t, history.ends)
-}
-
 func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	service, err := hostactivity.NewService(root, nil)

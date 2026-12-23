@@ -25,12 +25,14 @@ type pipelineGuardProvider struct {
 	dispatches atomic.Int32
 	replyErr   error
 	stream     func(chan<- actionStreamEvent) error
-	// ordinary leaves the prepared lane unstated, for the tests of the dispatch-time lookup that only the ordinary lane has.
-	ordinary bool
+	// unprepared leaves prepared dispatch unstated, as a plugin that did not negotiate it.
+	unprepared bool
+	// onAction runs inside the plugin's one unary call.
+	onAction func(context.Context)
 }
 
 func (p *pipelineGuardProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	if p.ordinary {
+	if p.unprepared {
 		return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureStreamingActions}}, nil
 	}
 	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions}}, nil
@@ -44,8 +46,11 @@ func (p *pipelineGuardProvider) StreamActionPrepared(ctx context.Context, reques
 	return p.StreamAction(ctx, request, out)
 }
 
-func (p *pipelineGuardProvider) Action(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+func (p *pipelineGuardProvider) Action(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
 	p.dispatches.Add(1)
+	if p.onAction != nil {
+		p.onAction(ctx)
+	}
 	return resourcev2.Value{Kind: "null"}, p.replyErr
 }
 
@@ -95,57 +100,57 @@ func requirePipelineCode(t *testing.T, err error, code string) {
 	require.Equal(t, code, app.Code)
 }
 
-func TestOrdinaryActionDispatchRejectsChangedEffectWithoutReplay(t *testing.T) {
-	for _, streaming := range []bool{false, true} {
-		name := "unary"
-		if streaming {
-			name = "stream"
-		}
+const cannotRunActions = "This plugin cannot run actions with this version of Omniview. Update the plugin."
+
+// A plugin that did not state prepared dispatch verifies no pin, so nothing of it is run, asked about or recorded.
+func TestAProviderThatDidNotStatePreparedDispatchRunsNothing(t *testing.T) {
+	for name, lane := range map[string]struct{ streaming, tracked bool }{
+		"unary":   {streaming: false, tracked: false},
+		"stream":  {streaming: true, tracked: false},
+		"tracked": {streaming: false, tracked: true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			fixture := newRegistryFixture(t, 1, 1)
-			fixture.list[0].Streaming = streaming
+			requireActionConsent(fixture, lane.streaming, sdkaction.EffectWrite)
 			hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
-			provider.ordinary = true
-			request := pipelineGuardRequest(fixture)
-			_, err := hub.GetActions(ctx, pipelineGuardPlugin, request.Route, request.TypeTarget.Type)
-			require.NoError(t, err)
-			// The route revision did not change. The ordinary provider ignores
-			// ExpectedDescriptor and would now dispatch a write without a record.
-			fixture.list[0].Effect = sdkaction.EffectWrite
-			if streaming {
-				_, err = hub.StreamAction(ctx, pipelineGuardPlugin, request)
-			} else {
-				_, err = hub.Action(ctx, pipelineGuardPlugin, request)
-			}
-			requirePipelineCode(t, err, "RESET_REQUIRED")
+			provider.unprepared = true
+			service := usePipelineGuardRecorder(t, hub)
+			person := &countedApprover{approved: true}
+			hub.SetBroker(NewBroker(person))
+
+			_, err := runConsentLane(ctx, hub, pipelineGuardRequest(fixture), lane.streaming, lane.tracked)
+
+			requirePipelineCode(t, err, "UNSUPPORTED")
+			require.ErrorContains(t, err, cannotRunActions)
 			require.Zero(t, provider.dispatches.Load())
+			require.Zero(t, person.asked.Load())
+			require.Empty(t, service.Snapshot().Records)
 		})
 	}
 }
 
-func TestStagedOrdinaryActionRejectsRemovedCatalogCapability(t *testing.T) {
-	fixture := newRegistryFixture(t, 1, 1)
-	fixture.list[0].Effect = sdkaction.EffectWrite
+func TestAProviderThatDidNotStatePreparedDispatchPreviewsNothing(t *testing.T) {
+	r := newPreviewRig(t, automationAuthorizer())
+	r.provider.features = resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionPreview}}
+	r.request.ExpectedDescriptor = &r.list[0]
+
+	_, _, err := r.hub.Preview(previewWindow(t), pipelineGuardPlugin, r.request)
+
+	requirePipelineCode(t, err, "UNSUPPORTED")
+	require.ErrorContains(t, err, cannotRunActions)
+	require.Zero(t, r.provider.calls)
+}
+
+func TestAProviderThatDidNotStatePreparedDispatchListsNoAction(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 2)
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
-	provider.ordinary = true
-	service := usePipelineGuardRecorder(t, hub)
-	terminal := make(chan ActionSnapshot, 1)
-	_, start, err := hub.PrepareActivityAction(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture), func(snapshot ActionSnapshot) { terminal <- snapshot })
+	provider.unprepared = true
+	request := pipelineGuardRequest(fixture)
+
+	list, err := hub.GetActions(ctx, pipelineGuardPlugin, request.Route, request.TypeTarget.Type)
+
 	require.NoError(t, err)
-	require.NotNil(t, start)
-	fixture.catalog.Resource.Types[0].Capabilities = nil
-	start()
-	select {
-	case snapshot := <-terminal:
-		require.Equal(t, sdkaction.EventError, snapshot.Event.Type)
-		require.Equal(t, "RESET_REQUIRED", snapshot.Event.Error.Code)
-	case <-time.After(time.Second):
-		t.Fatal("staged attempt never reported its admission failure")
-	}
-	require.Zero(t, provider.dispatches.Load())
-	records := service.Snapshot().Records
-	require.Len(t, records, 1)
-	require.Equal(t, string(sdkaction.OutcomeFailed), records[0].Task.State)
+	require.Empty(t, list)
 }
 
 func TestTrackedStreamRequiresStreamAuthorityBeforeRecording(t *testing.T) {
@@ -210,110 +215,6 @@ func requireReloadedPipelineRoute(ctx context.Context, t *testing.T, hub *Hub, f
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	require.Equal(t, request.Action, list[0].ID)
-}
-
-// This client has prepared methods but has not negotiated their support with
-// the older server. Requests must use the legacy wire path.
-type legacyPipelineGuardProvider struct{ *pipelineGuardProvider }
-
-func (legacyPipelineGuardProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{
-		resourcev2.FeatureActionCatalog,
-		resourcev2.FeatureStreamingActions,
-	}}, nil
-}
-
-func (legacyPipelineGuardProvider) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
-	return resourcev2.Value{}, errors.New("legacy server cannot dispatch prepared actions")
-}
-
-func (legacyPipelineGuardProvider) StreamActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType, chan<- actionStreamEvent) error {
-	return errors.New("legacy server cannot dispatch prepared actions")
-}
-
-func TestLegacyActionResetKeepsUncertainOutcome(t *testing.T) {
-	for _, test := range []struct {
-		name          string
-		rejectLocally bool
-		ready         bool
-		stream        func(chan<- actionStreamEvent, *resourcev2.ResourceOperationError) error
-	}{
-		{name: "unary reply"},
-		{name: "local admission", rejectLocally: true},
-		{name: "pre-ready reply", stream: func(_ chan<- actionStreamEvent, reset *resourcev2.ResourceOperationError) error {
-			return reset
-		}},
-		{name: "post-ready reply", ready: true, stream: func(out chan<- actionStreamEvent, reset *resourcev2.ResourceOperationError) error {
-			out <- actionStreamEvent{Type: sdkaction.EventReady}
-			return reset
-		}},
-		{name: "terminal event", ready: true, stream: func(out chan<- actionStreamEvent, reset *resourcev2.ResourceOperationError) error {
-			out <- actionStreamEvent{Type: sdkaction.EventReady}
-			out <- actionStreamEvent{Type: sdkaction.EventError, Error: reset}
-			return nil
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			fixture := newRegistryFixture(t, 1, 1)
-			fixture.list[0].Streaming = test.stream != nil
-			fixture.list[0].Effect = sdkaction.EffectWrite
-			hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
-			host, ok := hub.host.(diagnosticHost)
-			require.True(t, ok)
-			host.source.Provider = legacyPipelineGuardProvider{provider}
-			hub.host = host
-			service := usePipelineGuardRecorder(t, hub)
-			request := pipelineGuardRequest(fixture)
-			reset := &resourcev2.ResourceOperationError{Code: "RESET_REQUIRED", Message: "The action catalog changed."}
-			if test.rejectLocally {
-				_, err := hub.GetActions(ctx, pipelineGuardPlugin, request.Route, request.TypeTarget.Type)
-				require.NoError(t, err)
-				fixture.list[0].Effect = sdkaction.EffectRead
-			}
-
-			if test.stream == nil {
-				provider.replyErr = reset
-				_, err := hub.Action(ctx, pipelineGuardPlugin, request)
-				requirePipelineCode(t, err, "RESET_REQUIRED")
-			} else {
-				provider.stream = func(out chan<- actionStreamEvent) error { return test.stream(out, reset) }
-				requireUnknownLegacyStreamReset(ctx, t, hub, request, test.ready)
-			}
-
-			records := service.Snapshot().Records
-			require.Len(t, records, 1)
-			if test.rejectLocally {
-				require.Equal(t, string(sdkaction.OutcomeFailed), records[0].Task.State)
-				require.Zero(t, provider.dispatches.Load())
-			} else {
-				require.Equal(t, string(sdkaction.OutcomeUnknown), records[0].Task.State)
-				require.EqualValues(t, 1, provider.dispatches.Load())
-			}
-			requireReloadedPipelineRoute(ctx, t, hub, fixture, request)
-		})
-	}
-}
-
-func requireUnknownLegacyStreamReset(ctx context.Context, t *testing.T, hub *Hub, request resourcev2.ActionRequest, ready bool) {
-	t.Helper()
-	terminal := make(chan ActionSnapshot, 1)
-	_, err := hub.AdoptStreamAction(ctx, pipelineGuardPlugin, request, func(snapshot ActionSnapshot) {
-		if snapshot.Terminal {
-			terminal <- snapshot
-		}
-	})
-	if ready {
-		require.NoError(t, err)
-	} else {
-		requirePipelineCode(t, err, "RESET_REQUIRED")
-	}
-	select {
-	case snapshot := <-terminal:
-		require.Equal(t, sdkaction.EventUnknown, snapshot.Event.Type)
-		require.Equal(t, "RESET_REQUIRED", snapshot.Event.Error.Code)
-	case <-time.After(time.Second):
-		t.Fatal("legacy stream did not report its terminal outcome")
-	}
 }
 
 type lostActionResultError struct{ error }
