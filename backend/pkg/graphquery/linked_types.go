@@ -120,13 +120,14 @@ func joinedTypes(declared []ConnectionDeclarations, rules []graphhistory.KeyLink
 }
 
 // typesJoin says whether something joins `self`, a type of the connection `own`, with `other`, a type of the connection `of`, and whether only weak rules do.
-func typesJoin(rules []graphhistory.KeyLinkRule, own, of *ConnectionDeclarations, self, other *TypeDeclaration) (joined, weak bool) {
+func typesJoin(rules []graphhistory.KeyLinkRule, own, of *ConnectionDeclarations, self, other *TypeDeclaration) (bool, bool) {
 	// A relationship joins the types of one connection alone.
 	if of == own && (slices.Contains(self.Targets, other.Type) || slices.Contains(other.Targets, self.Type)) {
 		return true, false
 	}
 	// A value that two resources are both known by is one thing seen twice: two types of one plugin do not share it, so it offers neither for the other.
 	siblings := of.Plugin == own.Plugin && other.Type != self.Type
+	weak := false
 	for k := range rules {
 		if siblings && rules[k].Join == graphhistory.JoinHolders || !ruleJoins(&rules[k], self, other) {
 			continue
@@ -134,9 +135,9 @@ func typesJoin(rules []graphhistory.KeyLinkRule, own, of *ConnectionDeclarations
 		if rules[k].Strength != graphhistory.KeyWeak {
 			return true, false
 		}
-		joined, weak = true, true
+		weak = true
 	}
-	return joined, weak
+	return weak, weak
 }
 
 // ruleJoins says whether a rule can join a member of one type with a member of the other, from what the two declare.
