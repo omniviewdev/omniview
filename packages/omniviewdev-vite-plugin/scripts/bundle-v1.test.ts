@@ -19,6 +19,10 @@ const installed = (name: string, files: Record<string, string>) => {
 
 installed('@wailsio/runtime', { 'index.js': 'export const Call = 1;' });
 installed('@omniviewdev/runtime', {
+  // The host index that the runtime carries: the modules these projects import, and the names they take.
+  'contract/index.json': JSON.stringify({ surfaces: [{ id: 'host/react@19', native: 'react', kind: ['shared-module'] }, { id: 'host/kit@0', native: '@omniviewdev/kit', kind: ['shared-module'] }] }),
+  'contract/snapshots/host__react@19.json': JSON.stringify({ items: [{ key: 'export:useState', since: 0 }] }),
+  'contract/snapshots/host__kit@0.json': JSON.stringify({ items: [{ key: 'export:Text', since: 0 }] }),
   'index.js': '',
   'dist/api.js': 'export const PluginManager = 1;',
   'dist/bindings/service.js': 'export const bound = 2;',

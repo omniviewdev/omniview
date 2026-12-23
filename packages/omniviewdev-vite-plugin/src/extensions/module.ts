@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { rollup } from 'rollup';
 import ts from 'typescript';
+import type { ExtensionEvidence } from '../bundle/facts';
 import { EXTENSION_DEVELOPMENT_IMPORTS_V1, EXTENSION_ROLE_IMPORTS_V1 } from '../sharedSpecifiers.gen';
 import { fail, type Role, type Watch } from './data';
 import { localFile, publishedTypes } from './resolve';
@@ -17,7 +18,7 @@ const withheldNames: Readonly<Record<string, string>> = {
 const roleEntries = ['extension.ts', 'entry.ts', 'features.ts', 'views.tsx'];
 
 /** A separate Rollup graph per role prevents shared chunks, page transforms, shared shims and CSS injection. */
-export async function moduleBytes(root: string, role: Role, program: ts.Program, development: boolean, watch: Watch): Promise<string> {
+export async function moduleBytes(root: string, role: Role, program: ts.Program, development: boolean, watch: Watch, evidence?: ExtensionEvidence): Promise<string> {
   const entry = realpathSync(path.join(root, 'src', role.source));
   const kind = role.source === 'views.tsx' ? 'views' : 'features';
   const allowed = new Set<string>([...EXTENSION_ROLE_IMPORTS_V1[kind], ...(development ? EXTENSION_DEVELOPMENT_IMPORTS_V1[kind] : [])]);
@@ -130,6 +131,7 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
       fail(`${role.asset}: exceeds 1 MiB decoded`);
     }
 
+    evidence?.roles.push({ role: kind, code: chunk.code, imports: Object.fromEntries(chunk.imports.map(name => [name, chunk.importedBindings[name] ?? []])) });
     return chunk.code;
   } finally {
     await bundle.close();
