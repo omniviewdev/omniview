@@ -119,6 +119,8 @@ type ingestSource struct {
 	// listing says that a list of a polled type is under way or asked for, and not yet begun: the connect list is under way from the moment the source is made. A request to list again
 	// that comes while it is set joins that list and makes none (see [ingestSource.busy]).
 	listing atomic.Bool
+	// listed says that the first list of the type has ended, written or refused (see [ingestSource.listingEnded]).
+	listed atomic.Bool
 	// The source's lock guards the next time a read may ask for a failed poll again.
 	pollRetry time.Time
 	pollDelay time.Duration
@@ -143,7 +145,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, writing: nil, whole: false, action: graphActionSource{interest: nil, binding: "", identity: nil}}, leftOut: 0,
 		refused: atomic.Bool{}, cut: ingestCut{edges: 0, facts: 0}, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
-		session: conn.sourceSession(), listing: atomic.Bool{}, pollRetry: time.Time{}, pollDelay: 0,
+		session: conn.sourceSession(), listing: atomic.Bool{}, listed: atomic.Bool{}, pollRetry: time.Time{}, pollDelay: 0,
 	}
 	// A polled type is listed as soon as its source runs, which is the list of its connecting.
 	source.listing.Store(t.polled)
@@ -471,6 +473,10 @@ func (s *ingestSource) run() {
 			s.unbindActionSource()
 			g.ctrl.sources.releaseInterest(interest)
 		}
+		// What ends an interest before it listed the type ended its first list.
+		if s.ctx.Err() == nil {
+			s.listingEnded()
+		}
 		if s.finish(err) != ingestRetry {
 			return
 		}
@@ -509,6 +515,29 @@ func (s *ingestSource) acquire() (*sourceInterest, error) {
 		s.bindActionSource(catalog, interest)
 	}
 	return interest, nil
+}
+
+// listingEnded says that the first list of the type has ended. When it was the last one under way of the types of the connection that make keys, the views that follow links are read once more: what they read as the
+// connection became ready named nothing of it, and a link into it is heard by no watch of theirs until a read finds it.
+func (s *ingestSource) listingEnded() {
+	if s.listed.Swap(true) || !s.typ.keys.declared() {
+		return
+	}
+	if views := s.conn.ingest.views.Load(); views != nil && s.conn.keysListed() {
+		views.connectionReady()
+	}
+}
+
+// keysListed says that no type of the connection that makes keys is on its first list.
+func (c *ingestConnection) keysListed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, source := range c.sources {
+		if source.typ.keys.declared() && !source.listed.Load() {
+			return false
+		}
+	}
+	return true
 }
 
 // ingestPass is what a pass over the interest leaves the source in.
@@ -552,6 +581,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 			if next.baseline {
 				s.failures = 0
 				s.setRetrying(false)
+				s.listingEnded()
 			}
 		}
 		select {
