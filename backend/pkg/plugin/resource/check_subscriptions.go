@@ -10,34 +10,34 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 )
 
-// graphCheckFeed follows only the populations the graph source already observes.
+// checkFeed follows only the populations the graph source already observes.
 // mu guards membership, not evaluation. Never wait for a population or an observer
 // while holding it. onDemand is set before Observe and only asks for reconciliation:
 // a newly wanted type needs a fresh whole listing from its existing local interest.
-type graphCheckFeed struct {
+type checkFeed struct {
 	mu          sync.RWMutex
-	connections map[checks.Connection]*graphCheckTargets
+	connections map[checks.Connection]*checkTargets
 	declared    map[checks.Connection]map[string]*eval.Facts
 	onDemand    func(checks.Connection)
 }
 
-var _ checks.Inputs = (*graphCheckFeed)(nil)
+var _ checks.Inputs = (*checkFeed)(nil)
 
-func newGraphCheckFeed() *graphCheckFeed {
-	f := new(graphCheckFeed)
-	f.connections = make(map[checks.Connection]*graphCheckTargets)
+func newCheckFeed() *checkFeed {
+	f := new(checkFeed)
+	f.connections = make(map[checks.Connection]*checkTargets)
 	f.declared = make(map[checks.Connection]map[string]*eval.Facts)
 	return f
 }
 
-type graphCheckTargets struct {
-	observers   []*graphCheckSubscription
-	populations map[string]*graphCheckPopulation
+type checkTargets struct {
+	observers   []*checkSubscription
+	populations map[string]*checkPopulation
 }
 
 // A replacement observation starts before the engine stops its predecessor.
 // Each has its own delivery barrier, so stopping either leaves the other live.
-type graphCheckSubscription struct {
+type checkSubscription struct {
 	ctx      context.Context
 	patterns []string
 	sink     checks.InputSink
@@ -45,7 +45,7 @@ type graphCheckSubscription struct {
 	stopped  bool
 }
 
-func (s *graphCheckSubscription) matches(typ string) bool {
+func (s *checkSubscription) matches(typ string) bool {
 	for _, pattern := range s.patterns {
 		if pattern == "*" || pattern == typ || (strings.HasSuffix(pattern, "/*") && strings.HasPrefix(typ, strings.TrimSuffix(pattern, "*"))) {
 			return true
@@ -54,7 +54,7 @@ func (s *graphCheckSubscription) matches(typ string) bool {
 	return false
 }
 
-func (s *graphCheckSubscription) deliver(send func(checks.InputSink)) {
+func (s *checkSubscription) deliver(send func(checks.InputSink)) {
 	s.calls.RLock()
 	defer s.calls.RUnlock()
 	if !s.stopped && s.ctx.Err() == nil {
@@ -62,7 +62,7 @@ func (s *graphCheckSubscription) deliver(send func(checks.InputSink)) {
 	}
 }
 
-func (t *graphCheckTargets) wants(typ string) bool {
+func (t *checkTargets) wants(typ string) bool {
 	for _, s := range t.observers {
 		if s.matches(typ) && s.ctx.Err() == nil {
 			return true
@@ -73,7 +73,7 @@ func (t *graphCheckTargets) wants(typ string) bool {
 
 // An exact target can also be covered by a prefix or a wildcard. A prefix can
 // only be covered by itself, an ancestor prefix or the wildcard.
-func (t *graphCheckTargets) adds(s *graphCheckSubscription) bool {
+func (t *checkTargets) adds(s *checkSubscription) bool {
 	for _, pattern := range s.patterns {
 		if !t.wants(pattern) {
 			return true
@@ -82,7 +82,7 @@ func (t *graphCheckTargets) adds(s *graphCheckSubscription) bool {
 	return false
 }
 
-func (f *graphCheckFeed) wants(connection checks.Connection, typ string) bool {
+func (f *checkFeed) wants(connection checks.Connection, typ string) bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	t := f.connections[connection]
@@ -93,11 +93,11 @@ func (f *graphCheckFeed) wants(connection checks.Connection, typ string) bool {
 // then changes only reach the previous observers and the new one gets their
 // result in its initial Snapshot. Types first listed after registration already
 // include the new observer, even while another type is replaying.
-func (f *graphCheckFeed) Observe(ctx context.Context, connection checks.Connection, wants []checks.Want, sink checks.InputSink) (func(), error) {
+func (f *checkFeed) Observe(ctx context.Context, connection checks.Connection, wants []checks.Want, sink checks.InputSink) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s := new(graphCheckSubscription)
+	s := new(checkSubscription)
 	// The graph has no bodies to lend: a check that wants one finds none on its subjects.
 	patterns := make([]string, len(wants))
 	for i := range wants {
@@ -107,12 +107,12 @@ func (f *graphCheckFeed) Observe(ctx context.Context, connection checks.Connecti
 	f.mu.Lock()
 	t := f.connections[connection]
 	if t == nil {
-		t = new(graphCheckTargets)
-		t.populations = make(map[string]*graphCheckPopulation)
+		t = new(checkTargets)
+		t.populations = make(map[string]*checkPopulation)
 		f.connections[connection] = t
 	}
 	changed := t.adds(s)
-	var held []*graphCheckPopulation
+	var held []*checkPopulation
 	for typ, p := range t.populations {
 		if !t.wants(typ) {
 			// A cancellation can precede its cleanup. Never replay across that gap.
@@ -124,7 +124,7 @@ func (f *graphCheckFeed) Observe(ctx context.Context, connection checks.Connecti
 	t.observers = append(t.observers, s)
 	f.mu.Unlock()
 
-	slices.SortFunc(held, func(a, b *graphCheckPopulation) int { return strings.Compare(a.typ, b.typ) })
+	slices.SortFunc(held, func(a, b *checkPopulation) int { return strings.Compare(a.typ, b.typ) })
 	for _, p := range held {
 		if ctx.Err() != nil {
 			break
@@ -153,7 +153,7 @@ func (f *graphCheckFeed) Observe(ctx context.Context, connection checks.Connecti
 	}, nil
 }
 
-func (f *graphCheckFeed) join(p *graphCheckPopulation, s *graphCheckSubscription) {
+func (f *checkFeed) join(p *checkPopulation, s *checkSubscription) {
 	p.send.Lock()
 	defer p.send.Unlock()
 	f.mu.Lock()
@@ -172,7 +172,7 @@ func (f *graphCheckFeed) join(p *graphCheckPopulation, s *graphCheckSubscription
 	})
 }
 
-func (f *graphCheckFeed) unsubscribe(connection checks.Connection, s *graphCheckSubscription) bool {
+func (f *checkFeed) unsubscribe(connection checks.Connection, s *checkSubscription) bool {
 	f.mu.Lock()
 	t := f.connections[connection]
 	i := slices.Index(t.observers, s)
@@ -199,7 +199,7 @@ func (f *graphCheckFeed) unsubscribe(connection checks.Connection, s *graphCheck
 
 // population only creates a slot for a complete snapshot, never for a delta,
 // scan or lookup. The slot survives a reset but not the last matching observer.
-func (f *graphCheckFeed) population(connection checks.Connection, typ string, create bool) *graphCheckPopulation {
+func (f *checkFeed) population(connection checks.Connection, typ string, create bool) *checkPopulation {
 	if create {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -213,7 +213,7 @@ func (f *graphCheckFeed) population(connection checks.Connection, typ string, cr
 	}
 	p := t.populations[typ]
 	if p == nil && create {
-		p = new(graphCheckPopulation)
+		p = new(checkPopulation)
 		p.typ = typ
 		for _, s := range t.observers {
 			if s.matches(typ) {

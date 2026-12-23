@@ -48,6 +48,7 @@ What a pack file may say changed in two ways.
 | --- | --- |
 | `Inputs.Observe(ctx, connection, types []string, sink)` | `Inputs.Observe(ctx, connection, wants []Want, sink)`: each want is a type pattern and whether a check on it reads bodies |
 | The budget of a plugin counts live and resolved findings | It counts live findings. Resolved ones have their own bound, `MaxResolved` of a connection, and keep no evidence |
+| `resource/graph_check_{feed,subscriptions}.go` and their `graphCheck*` types | `resource/check_{feed,subscriptions}.go`, `checkFeed`, `checkTargets`, `checkSubscription`, `checkPopulation` |
 
 ## The host engine runs the SDK's evaluator (C1)
 
