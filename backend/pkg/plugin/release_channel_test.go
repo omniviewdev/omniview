@@ -21,8 +21,41 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 	regclient "github.com/omniviewdev/registry"
 )
+
+func setUpdateMode(pm *pluginManager, mode string) {
+	pm.settingsProvider = pkgsettings.NewProvider(pkgsettings.ProviderOpts{PluginSettings: []pkgsettings.Category{{
+		ID: "general", Settings: map[string]pkgsettings.Setting{
+			"update_mode": {ID: "update_mode", Type: pkgsettings.Text, Default: mode},
+		},
+	}}})
+}
+
+func TestHostChannelSyncInstallsOnlyWhenAutomatic(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	pm.records["sample"] = plugintypes.NewPluginRecord("sample", config.PluginMeta{ID: "sample", Version: "1.0.0"}, lifecycle.PhaseInstalled)
+
+	pm.syncHostChannelPlugins(t.Context()) // No settings at all.
+	pm.settingsProvider = pkgsettings.NewProvider(pkgsettings.ProviderOpts{})
+	pm.syncHostChannelPlugins(t.Context()) // The setting is missing.
+	for _, mode := range []string{"", "check_only", "manual"} {
+		setUpdateMode(pm, mode)
+		pm.syncHostChannelPlugins(t.Context())
+	}
+	require.Zero(t, requests.Load())
+	setUpdateMode(pm, "automatic")
+	pm.syncHostChannelPlugins(t.Context())
+	require.Equal(t, int32(1), requests.Load())
+}
 
 func TestArchiveUpdateCodeConsentMatrix(t *testing.T) {
 	shapes := []struct {
@@ -138,6 +171,7 @@ func TestHostChannelSyncSkipsExplicitAndRetriesFailures(t *testing.T) {
 	defer server.Close()
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
 	pm.syncHostChannelPlugins(t.Context())
 	require.Zero(t, attempts.Load(), "an empty profile needs no discovery or install")
 
@@ -195,6 +229,7 @@ func TestHostChannelSyncRejectsIneligibleHeads(t *testing.T) {
 	defer server.Close()
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel(host)
+	setUpdateMode(pm, "automatic")
 	for id := range heads {
 		pm.records[id] = plugintypes.NewPluginRecord(id, config.PluginMeta{ID: id, Version: "2.0.0"}, lifecycle.PhaseInstalled)
 	}
@@ -267,6 +302,7 @@ func TestHostChannelUserInstallRequiresConfirmedRelease(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel(host)
+	setUpdateMode(pm, "automatic")
 	pm.registryClient.Configure(server.URL, key)
 	require.NoError(t, pm.stateRoot.WriteFile("plugin-channel-sync.json", []byte(`{"hostChannel":"feature-ui-next"}`), 0600))
 	pm.syncHostChannelPlugins(t.Context())
@@ -368,6 +404,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
 	pm.registryClient.Configure(server.URL, key)
 	for _, id := range []string{"flux", "explicit"} {
 		installPluginFixture(t, pm, id, []string{"ui"}, false)
@@ -486,6 +523,7 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
 	pm.registryClient.Configure(server.URL, key)
 	installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 	require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))

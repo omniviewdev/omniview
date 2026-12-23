@@ -1,0 +1,67 @@
+/* The body of the Software update sheet, and the end of Settings' updates group. */
+@layer ov.shell {
+  .body,
+  .app,
+  .section,
+  .news,
+  .settings {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .line {
+    margin: 0;
+  }
+
+  .body {
+    gap: var(--ov-spacing-20);
+  }
+
+  .settings {
+    align-items: flex-start;
+    padding-block: var(--ov-spacing-8);
+  }
+
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  .command {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-4);
+  }
+
+  .changes {
+    margin: 0;
+    padding-inline-start: var(--ov-spacing-20);
+  }
+
+  .news {
+    margin-block-start: var(--ov-spacing-12);
+  }
+
+  .changes li + li {
+    margin-block-start: var(--ov-spacing-4);
+  }
+
+  .rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rows li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-12);
+    padding-block: var(--ov-spacing-4);
+  }
+}

@@ -31,6 +31,7 @@ func init() {
 	application.RegisterEvent[InventoryChangedPayload](EventInventoryChanged)
 	application.RegisterEvent[string](EventThemesChanged)
 	application.RegisterEvent[application.Void](EventRailChanged)
+	application.RegisterEvent[application.Void](EventUpdatesChanged)
 	application.RegisterEvent[PluginErrorPayload](EventCrash)
 	application.RegisterEvent[PluginErrorPayload](EventCrashRecoveryFailed)
 	application.RegisterEvent[PluginErrorPayload](EventRecovered)
@@ -73,6 +74,9 @@ const (
 	EventUpdateStarted  = "plugin/update_started"
 	EventUpdateError    = "plugin/update_error"
 	EventUpdateComplete = "plugin/update_complete"
+
+	// What ListPluginUpdates reports of the start-up sync changed. It carries nothing.
+	EventUpdatesChanged = "plugin/updates_changed"
 
 	// Initialization.
 	EventInitComplete = "plugin/init_complete"

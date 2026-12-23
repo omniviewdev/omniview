@@ -150,6 +150,7 @@ type Manager interface {
 	GetPluginReleaseState(pluginID string) (PluginReleaseState, error)
 	GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error)
 	InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error)
+	ListPluginUpdates(ctx context.Context) PluginUpdates
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
 	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
@@ -322,6 +323,7 @@ type pluginManager struct {
 	settingsProvider     pkgsettings.Provider
 	registryClient       *registry.Client
 	registries           *registrySet
+	syncResults          pluginSyncResults
 	managers             map[string]plugintypes.PluginManager
 	devServerCheck       DevServerChecker
 	devServerMgr         managedDevServers

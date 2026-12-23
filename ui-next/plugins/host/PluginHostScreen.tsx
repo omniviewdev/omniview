@@ -26,6 +26,7 @@ import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
 import type { GraphSource } from './graphHost';
 import { refreshLinks } from './graphLinksClient';
@@ -375,6 +376,7 @@ export function PluginHostScreen() {
                   agentAccess={hostAgentAccess}
                   rail={rail}
                   devtools={devPlugins}
+                  updates={hostUpdateClient}
                 />
               </PluginRoleProvider>
             )}

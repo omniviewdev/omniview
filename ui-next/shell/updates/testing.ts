@@ -1,0 +1,56 @@
+import { vi } from 'vitest';
+import type { UpdateClient } from './types';
+
+// Test support only: nothing in the product imports this file. The host's update service in memory, as the wire gives it.
+
+export function wireStatus(over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
+  return { state: 'idle', mode: 'automatic', version: '1.0.0', availableVersion: '', error: '', channel: 'stable', canceled: false, releaseUrl: '', lastCheckedAt: '2026-12-20T12:00:00Z', unsupportedReason: '', ...over };
+}
+
+export const available = (over: Readonly<Record<string, unknown>> = {}) => wireStatus({ state: 'available', availableVersion: '1.1.0', ...over });
+
+export const gadgetUpdate = { pluginID: 'gadget', name: 'Gadget', installedVersion: '1.0.0', version: '1.2.0' };
+
+export type FakeHost = ReturnType<typeof fakeHost>;
+
+export function fakeHost(initial: Record<string, unknown> = wireStatus()) {
+  const listeners = new Map<string, Set<(data: unknown) => void>>();
+  const held = {
+    status: initial,
+    plugins: { available: [] as unknown[], applied: [] as unknown[], failed: [] as unknown[] },
+    work: [] as unknown[],
+  };
+  const client = {
+    status: vi.fn<UpdateClient['status']>(async () => held.status),
+    check: vi.fn<UpdateClient['check']>(async () => undefined),
+    download: vi.fn<UpdateClient['download']>(async () => undefined),
+    cancel: vi.fn<UpdateClient['cancel']>(async () => undefined),
+    activeWork: vi.fn<UpdateClient['activeWork']>(async () => held.work),
+    restart: vi.fn<UpdateClient['restart']>(async () => undefined),
+    showUpdates: vi.fn<UpdateClient['showUpdates']>(async () => undefined),
+    pluginUpdates: vi.fn<UpdateClient['pluginUpdates']>(async () => held.plugins),
+    openURL: vi.fn<UpdateClient['openURL']>(async () => undefined),
+    on: (event: string, listener: (data: unknown) => void) => {
+      const set = listeners.get(event) ?? new Set();
+      listeners.set(event, set);
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+      };
+    },
+  } satisfies UpdateClient;
+  return {
+    client,
+    held,
+    emit: (event: string, data?: unknown) => {
+      for (const listener of [...(listeners.get(event) ?? [])]) {
+        listener(data);
+      }
+    },
+    /** The host changes its status and says so. */
+    changed(status: Record<string, unknown>) {
+      held.status = status;
+      this.emit('update/status_changed', status);
+    },
+  };
+}

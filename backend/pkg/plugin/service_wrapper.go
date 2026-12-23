@@ -175,6 +175,12 @@ func (s *ServiceWrapper) InstallPluginChannelVersion(ctx context.Context, plugin
 	}
 	return s.Mgr.InstallPluginChannelVersion(pluginID, channel, version)
 }
+func (s *ServiceWrapper) ListPluginUpdates(ctx context.Context) PluginUpdates {
+	if pm, ok := s.Mgr.(*pluginManager); ok {
+		return pm.listPluginUpdates(ctx, s.permitsPrivateRegistry(ctx))
+	}
+	return s.Mgr.ListPluginUpdates(ctx)
+}
 func (s *ServiceWrapper) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	return s.Mgr.GetPluginReviews(pluginID, page)
 }

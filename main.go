@@ -1339,6 +1339,7 @@ func main() {
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService))
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
+	updateService.focusMain = raiseMainWindow
 
 	// Create the bootstrap service that wraps startup/shutdown logic
 	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
@@ -1805,10 +1806,7 @@ func main() {
 			}
 		},
 		CheckForUpdates: func() {
-			if _, openErr := windowService.OpenSettings("/settings?section=core&category=updates"); openErr != nil {
-				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open update settings", openErr)
-			}
-			if checkErr := updateService.Check(); checkErr != nil {
+			if checkErr := checkForUpdatesFromMenu(updateService, windowService.OpenSettings); checkErr != nil {
 				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
 			}
 		},

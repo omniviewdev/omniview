@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { pageOfTarget, pluginPageId, pluginTarget } from './target';
 
 describe('pageOfTarget', () => {
+  it('shows General for the updates category, which is a group of it', () => {
+    expect(pageOfTarget('/settings?section=core&category=updates')).toBe('general');
+  });
+
   it('reads the category of a settings route', () => {
     expect(pageOfTarget('/settings?category=terminal')).toBe('terminal');
     expect(pageOfTarget('/settings?category=developer&setting=developer.pprof_port')).toBe('developer');
