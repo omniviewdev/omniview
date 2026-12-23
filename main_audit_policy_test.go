@@ -527,7 +527,7 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 	}
 	require.Equal(t, []string{
 		"Ack", "AddBinding", "Catalog", "Close", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListPreferences",
-		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Query", "Read", "RemoveBinding", "SaveDatasource", "SetPreference", "Settings", "TestDatasource",
+		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "RemoveBinding", "SaveDatasource", "SetPreference", "Settings", "TestDatasource",
 		"UpdateSelection", "Watch",
 	}, pinned)
 	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")

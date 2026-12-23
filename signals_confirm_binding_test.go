@@ -21,7 +21,7 @@ func crossPreviewQuestion() hubsignals.ConfigQuestion {
 
 func TestAPreviewOfAnotherPluginsSubjectSaysWhoGetsWhat(t *testing.T) {
 	got := unwrapped(t, crossPreviewQuestion())
-	assert.Contains(t, got, "This resource's name and the query go to the plugin below, to run on its own access.\n"+
+	assert.Contains(t, got, "This resource's name and query go to the plugin below, to run on its access.\n"+
 		"Plugin: \"Beta\", id \"beta\"\nThe provider's connection: \"metrics\"\n  its id \"b1\"\n"+
 		"Resource of: \"Alpha\", id \"alpha\"\n  connection \"first\"\n  its id \"c1\"\n")
 	assert.Contains(t, got, "The access of the provider's connection is used.")
@@ -128,8 +128,8 @@ func unwrapped(t *testing.T, q hubsignals.ConfigQuestion) string {
 func TestAPreviewOfAnotherPluginShortensWithoutHidingWhichOneIsMeant(t *testing.T) {
 	got := unwrapped(t, podPreview(eksCluster, eksCluster, "team metrics"))
 	assert.Equal(t, 1, strings.Count(got, eksCluster), "a name that is the id is said once")
-	assert.Contains(t, got, `"authority": "0b6f7c0a..3c2e8b11" (36 B)`)
-	assert.Contains(t, got, `"incarnation": "9a0c2b7e..6d1c0b99" (36 B)`)
+	assert.Contains(t, got, `"authority": "0b6f7c0a-5a53-4f0d-9d55-1f0a3c2e8b11"`)
+	assert.Contains(t, got, `"incarnation": "9a0c2b7e..6d1c0b99" (cut, 36 bytes)`)
 	assert.Contains(t, got, `https://metrics.internal.example.com:443`)
 	assert.Contains(t, got, `Parameter "cluster": "production-east"`)
 
@@ -137,15 +137,74 @@ func TestAPreviewOfAnotherPluginShortensWithoutHidingWhichOneIsMeant(t *testing.
 	got = unwrapped(t, podPreview(eksCluster, renamed, "team metrics"))
 	assert.Contains(t, got, eksCluster, "an id is never cut")
 	assert.NotContains(t, got, renamed)
-	assert.Contains(t, got, `of production" (`, "a cut name keeps its end")
+	assert.Contains(t, got, `of production" (cut, `, "a cut name keeps its end")
+}
 
-	other := podPreview("kind-dev", "kind-dev", "team metrics")
-	for i := range other.Details {
-		if other.Details[i].Name == "authority" {
-			other.Details[i] = detailOf(hubsignals.DetailSubject, "authority", eksCluster)
+func TestANameOfInvalidTextIsCutWithinItsBounds(t *testing.T) {
+	name := strings.Repeat("\x80", 100)
+	assert.NotPanics(t, func() {
+		configQuestionText(podPreview("kind-dev", name, "team metrics"))
+		configQuestionText(podPreview(name, name, "team metrics"))
+	})
+}
+
+func withExpression(q hubsignals.ConfigQuestion, expression string) hubsignals.ConfigQuestion {
+	q.Details = slices.Clone(q.Details)
+	for i := range q.Details {
+		if q.Details[i].Kind == hubsignals.DetailExpression {
+			q.Details[i] = detailOf(hubsignals.DetailExpression, "", expression)
 		}
 	}
-	assert.Contains(t, unwrapped(t, other), `cluster/platform-production-use1" (67 B)`, "what tells two clusters apart is at the end")
+	return q
+}
+
+// The expression is cut no further than the room asks: what says which metric is read is kept while it can be.
+func TestAnExpressionIsCutNoFurtherThanItMustBe(t *testing.T) {
+	long := strings.Repeat("sum(x) + ", 100) + "the_metric_name"
+	_, message, fits := configQuestionText(withExpression(fullPreviewQuestion(), long))
+
+	require.True(t, fits)
+	lines := strings.Count(message, "\n") + 1
+	assert.LessOrEqual(t, lines, maxQuestionLines-spareQuestionLines)
+	assert.GreaterOrEqual(t, lines, maxQuestionLines-spareQuestionLines-1, "the room is used")
+}
+
+// fiveParams is the query of a resource as a recipe of five params has it.
+func fiveParams() hubsignals.ConfigQuestion {
+	q := podPreview(eksCluster, eksCluster, "Production metrics, us-east-1 (platform)")
+	q.Settings = []hubsignals.QuestionSetting{
+		{Name: "url", Value: "https://prometheus-prod-13-prod-us-east-0.grafana.net", URL: true, URLOrigins: []string{"https://prometheus-prod-13-prod-us-east-0.grafana.net:443"}},
+		{Name: "kind", Value: "cloud"}, {Name: "username", Value: "1234567"},
+	}
+	params := []hubsignals.QuestionDetail{
+		detailOf(hubsignals.DetailParam, "cluster", "production-east"),
+		detailOf(hubsignals.DetailParam, "namespace", "subject.scope.namespace"),
+		detailOf(hubsignals.DetailParam, "pod", "subject.id"),
+		detailOf(hubsignals.DetailParam, "container", "subject.scope.container"),
+		detailOf(hubsignals.DetailParam, "node", "subject.scope.node"),
+	}
+	q.Details = slices.DeleteFunc(slices.Clone(q.Details), func(d hubsignals.QuestionDetail) bool { return d.Kind == hubsignals.DetailParam })
+	q.Details = slices.Insert(q.Details, 3, params...)
+	return q
+}
+
+func TestParametersFilledFromTheResourceShareALine(t *testing.T) {
+	got := unwrapped(t, fiveParams())
+
+	assert.Contains(t, got, `Parameter "cluster": "production-east"`)
+	assert.Contains(t, got, `From the resource: "namespace" = "subject.scope.namespace", "pod" = "subject.id", `+
+		`"container" = "subject.scope.container", "node" = "subject.scope.node"`+"\n")
+}
+
+func TestALongAuthorityIsShownWhole(t *testing.T) {
+	q := podPreview("kind-dev", "kind-dev", "team metrics")
+	for i := range q.Details {
+		if q.Details[i].Name == "authority" {
+			q.Details[i] = detailOf(hubsignals.DetailSubject, "authority", eksCluster)
+		}
+	}
+
+	assert.Contains(t, unwrapped(t, q), `"authority": "`+eksCluster+`"`)
 }
 
 func bindQuestion() hubsignals.ConfigQuestion {

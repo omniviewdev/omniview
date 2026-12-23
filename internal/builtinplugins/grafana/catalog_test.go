@@ -2,116 +2,47 @@ package grafana
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"testing"
+	"time"
 
-	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin"
-	hostexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
-	hostlifecycle "github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
-	hostmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
-	hostnetworker "github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	hostsettings "github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
-	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
-	"github.com/omniviewdev/omniview/internal/appstate"
-	coresettings "github.com/omniviewdev/omniview/internal/settings"
-	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
-	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
-	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-func TestGrafanaNativeLifecycleIdentityAndRetirement(t *testing.T) {
+func unescape(value string) (string, error) { return url.QueryUnescape(value) }
+
+// What the host takes from the built-in is the client of a plugin's signals, which it saves a datasource through,
+// describes and reads.
+func TestTheBuiltinServesSignalsAsAPluginDoes(t *testing.T) {
 	dir := t.TempDir()
 	entry := CatalogEntry(func() (*os.Root, error) { return os.OpenRoot(dir) })
-	backend, err := entry.NewBackend(context.Background())
+	assert.Equal(t, []string{"signals", "ui"}, entry.Metadata.Capabilities)
+	require.NotNil(t, entry.Credentials)
+	backend, err := entry.Credentials.NewBackend(t.Context(), &keys{})
 	require.NoError(t, err)
-	defer backend.Stop()
-	raw, err := backend.Dispense("lifecycle")
+	t.Cleanup(func() { require.NoError(t, backend.Stop()) })
+	raw, err := backend.Dispense("signals")
 	require.NoError(t, err)
-	lifecycle := raw.(*plugintypes.NativeLifecycle)
-	info, err := lifecycle.GetInfo(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, entry.Metadata.ID, info.PluginId)
-	require.Equal(t, entry.Metadata.Version, info.Version)
-	capabilities, err := lifecycle.GetCapabilities(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, []string{"metric", "ui"}, capabilities.Capabilities)
-	capabilities.Capabilities[0] = "caller-mutation"
-	again, err := lifecycle.GetCapabilities(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, "metric", again.Capabilities[0])
-	health, err := lifecycle.HealthCheck(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, lifecyclepb.ServingStatus_SERVING_STATUS_SERVING, health.Status)
-	metric, err := backend.Dispense("metric")
-	require.NoError(t, err)
-	_, finite := metric.(sdkmetric.FiniteQueryProvider)
-	require.True(t, finite)
-	_, legacy := metric.(sdkmetric.Provider)
-	require.False(t, legacy, "lifecycle registration must not add dummy legacy metric callbacks")
-	require.NoError(t, backend.Stop())
-	health, err = lifecycle.HealthCheck(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, lifecyclepb.ServingStatus_SERVING_STATUS_NOT_SERVING, health.Status)
-}
-
-// The frontend activates the builtin with every production controller present.
-// Declared capabilities, not missing-controller shortcuts, govern provider startup.
-func TestGrafanaPluginServiceActivationWithHostActivities(t *testing.T) {
-	roots := appstate.NewTestService(t)
-	log := logging.NewNop()
-	store, err := settingsstore.Open(roots.RootDir().ResolvePath("settings.db"))
-	require.NoError(t, err)
-	defer store.Close()
-	core, err := settingsservice.Initialize(settingsservice.Options{Store: store, Categories: coresettings.Definitions(false)})
-	require.NoError(t, err)
-	settingsProvider := core.Provider()
-	settings := hostsettings.NewController(log, store)
-	core.AttachPlugins(settings)
-	boundary := invocation.NewBoundary(nil)
-	resources := resource.NewController(log, settingsProvider, roots.PluginStore, boundary)
-	metrics := hostmetric.NewController(log, settingsProvider, resources)
-	metrics.SetMetricStateRoot(roots.RootDir())
-	dir := t.TempDir()
-	catalog, err := plugin.NewCatalog([]plugin.CatalogEntry{CatalogEntry(func() (*os.Root, error) { return os.OpenRoot(dir) })})
-	require.NoError(t, err)
-	exec := hostexec.NewController(log, settingsProvider, resources)
-	networker := hostnetworker.NewController(log, settingsProvider, resources)
-	logs := hostlogs.NewController(log, settingsProvider, resources)
-	manager := plugin.NewManager(log, roots.RootDir(), roots.Plugins(), resources, settings, exec, networker, logs, nil, metrics, nil, boundary, nil, settingsProvider, nil, nil, catalog)
-	defer manager.Shutdown()
-	activities, err := hostactivity.NewService(roots.RootDir(), nil)
-	require.NoError(t, err)
-	plugin.ConfigureActivities(manager, resources, activities, nil)
-	ctx := t.Context()
-	require.NoError(t, manager.Initialize(ctx))
-	service := &plugin.ServiceWrapper{Mgr: manager}
-	info, err := service.LoadPlugin(ctx, "grafana", nil)
-	require.NoError(t, err)
-	require.Equal(t, string(hostlifecycle.PhaseRunning), info.Phase)
-	require.Equal(t, "builtin", info.Origin)
-	require.False(t, settings.HasPlugin("grafana"), "undeclared settings provider must never be dispensed")
-	connections, err := metrics.GetProviderConnections("grafana")
-	require.NoError(t, err)
-	require.Empty(t, connections)
-	secret := "private-token"
-	_, err = metrics.SaveProviderConnection("grafana", sdkmetric.ProviderConnectionInput{
-		Connection: sdkmetric.ProviderConnection{ID: "configured", Name: "Configured", Kind: "prometheus", URL: "https://metrics.example.invalid", PublicConfig: map[string]string{"credentialKind": "prometheus-token"}},
-		Credential: &secret,
+	client, ok := raw.(interface {
+		signals.Provider
+		signals.Configurer
 	})
-	require.NoError(t, err, "finite source configuration does not require a settings capability")
-	_, err = service.ReloadPlugin(ctx, "grafana")
-	require.NoError(t, err, "reload must create a fresh native lifecycle and retire the previous provider")
-	require.False(t, settings.HasPlugin("grafana"))
-	connections, err = metrics.GetProviderConnections("grafana")
+	require.True(t, ok, "%T", raw)
+
+	saved := datasourceAt("ds-1", "http://127.0.0.1:1")
+	response, err := client.Configure(t.Context(), signals.ConfigureRequest{Connection: ConnectionID, Deadline: time.Second, Save: &saved})
 	require.NoError(t, err)
-	require.Len(t, connections, 1)
-	require.Equal(t, "configured", connections[0].ID)
-	require.True(t, connections[0].HasCredentials)
+	assert.Equal(t, "ds-1", response.Saved.ID)
+	catalog, err := client.Describe(t.Context(), signals.DescribeRequest{Connection: ConnectionID})
+	require.NoError(t, err)
+	assert.True(t, catalog.Configure)
+	require.Len(t, catalog.Evaluators, 1)
+	assert.Equal(t, source(ConnectionID, "ds-1"), catalog.Evaluators[0].Source)
+
+	_, err = client.Configure(context.Background(), signals.ConfigureRequest{Connection: "other", Deadline: time.Second, List: &signals.ListDatasources{}})
+	require.Error(t, err, "the host fixes one connection")
 }

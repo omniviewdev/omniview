@@ -284,6 +284,11 @@ func (j *job) fill(rows []*bundle, seed *demand) {
 	}
 	ids := rows[0].oldestSignals(seed, min(pairs, signals.MaxSignals))
 	ids = rows[0].recipesThatFit(ids)
+	// A batch that is being split asks for one signal: a provider that could not answer several together most often
+	// could not tell them apart, which halving the subjects does not change.
+	if seed.maxBatch != 0 {
+		ids = ids[:1]
+	}
 	left, headers := signals.MaxResponseBytes, 0
 	cost := seed.subjectBytes(points)
 	for i, id := range ids {

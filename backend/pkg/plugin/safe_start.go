@@ -8,3 +8,12 @@ func SetSafeStart(manager Manager, on bool) {
 		pm.safeStart.Store(on)
 	}
 }
+
+// OnBuiltinBindingChange has changed told of the plugin each time a binding of a built-in's credential slot is saved or
+// cleared, so that what was read with the credential before is not shown again. It must be called before plugin
+// operations begin; the manager holds no lock of its own while it calls changed.
+func OnBuiltinBindingChange(manager Manager, changed func(pluginID string)) {
+	if pm, ok := manager.(*pluginManager); ok {
+		pm.builtinBindingChanged = changed
+	}
+}

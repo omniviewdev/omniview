@@ -139,6 +139,9 @@ func residueFiles() []string {
 		"plugins/p1/store/resource-authorities-v1.2c0e.tmp",
 		"plugins/p1/store/connection-profiles-v1.invalid.1700000003",
 		"builtin/grafana/connections.tmp",
+		// The plain tokens of the built-in's earlier provider, which nothing reads.
+		"builtin/grafana/connections.json",
+		"builtin/grafana/datasources.json.tmp",
 		"builtin/grafana/connections.json.invalid.1700000004",
 		"builtin/other/connections.json",
 		"metrics/.configuration-6f1a9e0c-4b7d-4c6e-9f1a-2d3e4f5a6b7c",
@@ -160,7 +163,7 @@ func neededFiles() map[string]string {
 		"plugins/p1/data/recent.json":             `["kind-kind"]`,
 		"plugins/p1/store/connection-profiles-v1": `{"profiles":[]}`,
 		credentialFile:                            "live-credential",
-		"builtin/grafana/connections.json":        `{"connections":[]}`,
+		"builtin/grafana/datasources.json":        `[]`,
 		"metrics/configuration.json":              `{"bindings":[]}`,
 	}
 }
@@ -356,7 +359,7 @@ func TestSwitchSeedMakesNoDirectoryForAFileItDoesNotCarry(t *testing.T) {
 func TestStagingAFileThatIsAbsentMakesNoDirectory(t *testing.T) {
 	source, staging := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(source, "builtin", "grafana", "connections.tmp"), sentinel)
-	staged, err := stageNestedFile(source, staging, "builtin/grafana/connections.json")
+	staged, err := stageNestedFile(source, staging, "builtin/grafana/datasources.json")
 	if err != nil || staged {
 		t.Fatalf("staged %v: %v", staged, err)
 	}

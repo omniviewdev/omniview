@@ -342,7 +342,15 @@ func (pm *pluginManager) changeBinding(
 		return refusedBinding(storedFailure(err))
 	}
 	turn := &bindingTurn{unlock: unlock, left: false}
-	defer turn.let()
+	// A built-in is not started again for a change: what was read with the token before is dropped instead, once the
+	// connection's writers wait for this change no more.
+	tell := false
+	defer func() {
+		turn.let()
+		if tell {
+			pm.builtinBindingChanged(pluginID)
+		}
+	}()
 	for range bindingChangeAttempts {
 		wrote, writeErr := pm.writeBinding(ctx, stored, pluginID, connectionID, slot, id)
 		switch {
@@ -351,6 +359,7 @@ func (pm *pluginManager) changeBinding(
 		case !wrote.changed:
 			return pm.unchangedBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		}
+		tell = tell || pm.builtinBindingChanged != nil && pm.takesBuiltinCredentials(pluginID)
 		outcome, applyErr := pm.applyBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		if !errors.Is(applyErr, errBindingsMoved) {
 			return outcome, applyErr

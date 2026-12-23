@@ -124,6 +124,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1188767979: '_metric_servicewrapper.GetResourceMetricsCatalog',
   1190334611: '_metric_servicewrapper.DeleteMetricBinding',
   1195879223: 'PluginManager.GetPluginChannelVersions',
+  1197850316: '_desktop_service.Providers',
   1199317127: 'PluginManager.PickNewLocalPlugin',
   1208356149: '_plugin_registryservice.GetRegistryReadme',
   1212190993: '_logs_servicewrapper.SendCommand',
