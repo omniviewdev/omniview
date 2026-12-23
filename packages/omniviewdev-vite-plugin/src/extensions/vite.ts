@@ -151,6 +151,7 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles }: Pres
       if (!compiles()) {
         return;
       }
+
       if (config.publicDir && reserved.some(name => existsSync(path.join(config.publicDir, 'assets', name)))) {
         this.error('Extension assets are generated; remove hand-authored copies from public/assets');
       }
