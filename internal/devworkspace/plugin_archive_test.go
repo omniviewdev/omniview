@@ -16,13 +16,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 func TestArchiveRuntimeLaunchValidation(t *testing.T) {
@@ -466,7 +466,7 @@ func TestThemeAndVisualWorkspaceArchiveUsesDeclaredFileGraph(t *testing.T) {
 	require.NoError(t, err)
 	const manifest = "id: plugin\ncapabilities: [themes, visuals]\nthemes: {families: [themes/arctic.theme.json]}\nvisuals: {packs: [visuals/nested/brand.json]}\n"
 	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
-	const visual = `{"schema":"` + derived.PackSchema + `","id":"plugin/brand","assets":[{"id":"logo","file":"icons/logo.svg","mode":"mask"}]}`
+	const visual = `{"schema":"` + visuals.PackSchema + `","id":"plugin/brand","assets":[{"id":"logo","file":"icons/logo.svg","mode":"mask"}]}`
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg"/>`
 	want := map[string][]byte{
 		"plugin.yaml":                   []byte(manifest),

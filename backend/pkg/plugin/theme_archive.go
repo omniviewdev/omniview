@@ -12,6 +12,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const (
@@ -99,7 +100,7 @@ func (entries *themeArchiveEntries) validateFile(header *tar.Header, name string
 	case name == pluginMetaFile || name == archiveReadmeFile || name == archiveLicenseFile || theme.ValidFamilyPath(name):
 		limit = theme.MaxFileSize
 	case entries.visuals:
-		limit = derived.DataPackMemberLimit(name)
+		limit = visuals.MemberLimit(name)
 	}
 	if limit == 0 || header.Mode&^archiveDataPermissions != 0 {
 		return fmt.Errorf("data-only archive disallows file %q (expected declared, non-executable data)", header.Name)
@@ -134,7 +135,7 @@ func (entries *themeArchiveEntries) validate(meta config.PluginMeta, families []
 	for _, family := range families {
 		allowed[family] = false
 	}
-	if err := derived.ValidateDataPacks(meta, func(name string, limit int) ([]byte, error) {
+	if _, err := visuals.ValidateDeclared(meta, func(name string, limit int) ([]byte, error) {
 		if dir, found := entries.members[name]; !found || dir {
 			return nil, fmt.Errorf("missing declared visual file %q", name)
 		}

@@ -255,21 +255,3 @@ func strictDecode(data []byte, into any) error {
 	}
 	return nil
 }
-
-// jsonProblem words a decoding error without echoing document content.
-func jsonProblem(err error) string {
-	var syntax *json.SyntaxError
-	var kind *json.UnmarshalTypeError
-	switch {
-	case errors.As(err, &syntax):
-		return "invalid JSON"
-	case errors.As(err, &kind):
-		if kind.Field != "" {
-			return kind.Field + " has the wrong type"
-		}
-		return "a value has the wrong type"
-	case strings.HasPrefix(err.Error(), "json: unknown field "):
-		return strings.TrimPrefix(err.Error(), "json: ")
-	}
-	return err.Error()
-}

@@ -6,11 +6,13 @@ import (
 	"net/http"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -31,6 +33,9 @@ type hostSignals struct {
 	controller plugintypes.Controller
 	// service is what a window reaches of the hub.
 	service *signalsdesktop.Service
+	log     logging.Logger
+	// uninstalls erases what was saved of a plugin that is uninstalled. The plugin manager is told of it.
+	uninstalls plugin.UninstallObserver
 	// close stops the hub and its diagnostics.
 	close func()
 }
@@ -38,6 +43,7 @@ type hostSignals struct {
 // connectionChanges is what the resource controller tells of its connections.
 type connectionChanges interface {
 	SetConnectionChangeHook(begin func(pluginID, connectionID string) func())
+	OnConnectionRemoved(callback func(pluginID, connectionID string) func() error)
 	OnCatalogRetired(callback func(pluginID, connectionID string)) func()
 }
 
@@ -48,6 +54,19 @@ type connectionChanges interface {
 func (s *hostSignals) retireOnConnectionChanges(resources connectionChanges, begin func(pluginID, connectionID string) func()) {
 	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, s.hub.Retire))
 	stop := resources.OnCatalogRetired(s.hub.Retire)
+	// A connection that is made again under a removed one's id is told to nobody that was allowed to hear of the removed one: what is shared of it ends in memory before
+	// the id can be used again, and is written afterwards.
+	resources.OnConnectionRemoved(func(pluginID, connectionID string) func() error {
+		persist := s.hub.ForgetConnection(pluginID, connectionID)
+		return func() error {
+			err := persist()
+			if err != nil {
+				s.log.Errorw(context.Background(), "the saved signal connections of a removed connection were not erased from the store",
+					"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+			}
+			return err
+		}
+	})
 	closeHub := s.close
 	s.close = func() {
 		stop()
@@ -67,20 +86,62 @@ func (s *hostSignals) payloads(next http.Handler) http.Handler {
 	return signalsdesktop.PayloadMiddleware(s.service)(next)
 }
 
+// savedUninstalls is the hub as the plugin manager tells it of uninstalls.
+type savedUninstalls struct{ hub *hubsignals.Hub }
+
+func (s savedUninstalls) OnPluginUninstalled(_ context.Context, pluginID string) error {
+	if err := s.hub.EraseSaved(pluginID); err != nil {
+		return savedEraseError{err}
+	}
+	return nil
+}
+
+// savedEraseError is an erasure of saved signal connections that failed, which an uninstall names as what it is (plugin.UninstallObserver).
+type savedEraseError struct{ error }
+
+func (savedEraseError) UninstallSubject() string {
+	return "the signal connections that were saved about it"
+}
+
+func (e savedEraseError) Unwrap() error { return e.error }
+
+// connectionNames says what a person knows a connection and its plugin by, as the window that asks is told them. A connection that is not listed has no name, and a
+// binding to it is refused.
+func connectionNames(
+	resources resource.Controller, realm invocation.ContextScope, pluginName func(id string) (string, error),
+) func(context.Context, string, string) (string, string, error) {
+	return func(ctx context.Context, pluginID, connectionID string) (string, string, error) {
+		connection, err := resources.GetConnection(realm.Context(ctx), pluginID, connectionID)
+		if err != nil {
+			return "", "", fmt.Errorf("read the connection: %w", err)
+		}
+		name, err := pluginName(pluginID)
+		if err != nil {
+			return "", "", fmt.Errorf("read the plugin: %w", err)
+		}
+		return name, connection.Name, nil
+	}
+}
+
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
 func newHostSignals(
 	log logging.Logger, policy hubsignals.Policy, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
 	current func(admitted context.Context) error, emit func(topic, payload string), retired func(func(*invocation.Scope)),
-	approver hubsignals.ConfigApprover,
+	approver hubsignals.ConfigApprover, documents signalsdesktop.Documents, names func(context.Context, string, string) (string, string, error),
 ) (hostSignals, error) {
 	providers := signalsprovider.NewController(log)
-	hub, err := hubsignals.New(hubsignals.Config{Providers: providers, Policy: policy, Sources: nil, Preferences: nil, Approver: approver})
+	saved, err := hubsignals.NewSaved(signalsdesktop.SavedStore(documents))
+	if err != nil {
+		// What cannot be read binds nothing and is left as it is.
+		log.Errorw(context.Background(), "the saved signal connections could not be read", "errorClass", telemetryutil.ErrorClass(err))
+	}
+	hub, err := hubsignals.New(hubsignals.Config{Providers: providers, Policy: policy, Sources: nil, Preferences: nil, Approver: approver, Saved: saved})
 	if err != nil {
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)
 	}
 	service, err := signalsdesktop.New(signalsdesktop.Config{
 		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithReleasableAdmissionBatch, Current: current,
-		Emit: emit, Retired: retired,
+		Emit: emit, Retired: retired, Names: names,
 	})
 	if err != nil {
 		return hostSignals{}, fmt.Errorf("build the signals service: %w", err)
@@ -97,10 +158,15 @@ func newHostSignals(
 	})
 	return hostSignals{
 		hub:        hub,
+		log:        log,
 		controller: signalsprovider.Retiring(providers, hub.Retire),
 		service:    service,
+		uninstalls: savedUninstalls{hub},
 		close: func() {
 			unregister()
+			if flushErr := hub.FlushSaved(); flushErr != nil {
+				log.Errorw(context.Background(), "the saved signal connections could not be written at close", "errorClass", telemetryutil.ErrorClass(flushErr))
+			}
 			hub.Close()
 		},
 	}, nil

@@ -217,7 +217,6 @@ func (c *ingestConnection) reconcile() <-chan time.Time {
 		c.noteDetails(run, environments)
 	}
 	c.sync(run, environments)
-	g.ruleSet.set(c.key, run.contribution)
 	g.ruleSet.send(g.ctx)
 	return nil
 }
@@ -408,6 +407,8 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 	}
 	c.mu.Lock()
 	wasOutdated := c.outdated
+	// The plan is published with its rules in force, in one step: a connection that is read as planned adds no rule later, which a read takes as proof that nothing it did not join is linked.
+	c.ingest.ruleSet.set(c.key, plan.contribution)
 	c.revision, c.outdated = plan.revision, false
 	c.plan, c.handles = plan, environments
 	defer c.ingest.hostChangedFor(c.key.pluginID)

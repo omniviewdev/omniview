@@ -78,7 +78,7 @@ func prepareLinked(arguments json.RawMessage) (prepared, error) {
 	}
 	request := graphquery.LinkedRequest{
 		Target: graphquery.Target{PluginID: args.Targets[0].Plugin, Route: resourcev2.AccessRoute{Connection: args.Targets[0].ConnectionID}, Reference: nil},
-		Roots:  roots, At: at, Types: args.Kinds, Relationships: args.Relationships, Attributes: args.Attributes, PerRoot: args.PerRoot,
+		Roots:  roots, At: at, Types: args.Kinds, Relationships: args.Relationships, Attributes: args.Attributes, PerRoot: args.PerRoot, Links: graphquery.LinksOff,
 	}
 	return prepared{
 		targets:   admissions,

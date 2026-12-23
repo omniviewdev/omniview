@@ -221,7 +221,7 @@ func TestParityFactKindChangeDoesNotReactivateARule(t *testing.T) {
 	if got := h.style("deployment", "one"); got == nil || got.Icon != "box" {
 		t.Fatalf("got %+v, want box", got)
 	}
-	h.packs(Pack{ID: "fixture/another", Plugin: fixtureProvider, Rules: []visuals.Rule{dashboardRule()}})
+	h.packs(visuals.Pack{ID: "fixture/another", Plugin: fixtureProvider, Rules: []visuals.Rule{dashboardRule()}})
 	if got := h.style("deployment", "one"); got == nil || got.Icon != "box" {
 		t.Fatalf("a pack change lost the user rule: %+v", got)
 	}
@@ -303,9 +303,9 @@ func TestTypeTargetSpecificityBeatsOrder(t *testing.T) {
 
 func TestTypeDefaultsSitBelowRulesAndBindOnlyAboveThem(t *testing.T) {
 	h := newHarness(t)
-	h.packs(Pack{ID: "fixture/kinds", Plugin: fixtureProvider,
-		Assets: []PackAsset{{ID: "pod", File: "glyphs/pod.svg", Mode: visuals.ModeMask, Data: []byte("<svg/>")}},
-		Types: []TypeStyle{
+	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider,
+		Assets: []visuals.PackAsset{{ID: "pod", File: "glyphs/pod.svg", Mode: visuals.ModeMask, Data: []byte("<svg/>")}},
+		Types: []visuals.TypeStyle{
 			{Target: target("pods"), Style: visuals.Style{Asset: "pod", Tone: visuals.ToneBlue}},
 			{Target: target("*"), Style: visuals.Style{Icon: "box", Tone: visuals.ToneNeutral}},
 		}})

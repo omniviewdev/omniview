@@ -31,13 +31,16 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 	if live {
 		return c.liveLinked(ctx, &request)
 	}
+	if err = c.followLinked(ctx, &request); err != nil {
+		return Linked{}, err
+	}
 	kinds, err := c.linkedKinds(request.Types)
 	if err != nil {
 		return Linked{}, err
 	}
 	asked := graphhistory.LinkedQuery{
 		Roots: nil, At: graphhistory.Instant(request.At), Kinds: kinds, Relationships: request.Relationships,
-		Attributes: request.Attributes, PerRoot: request.PerRoot, Links: false, Weak: false, Allow: c.allow(),
+		Attributes: request.Attributes, PerRoot: request.PerRoot, Links: c.link.hasRules(), Weak: c.link.weak(), Allow: c.allow(),
 	}
 	batch, err := c.linkedRoots(ctx, &request, &asked)
 	if err != nil {
@@ -49,7 +52,14 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 			return Linked{}, err
 		}
 	}
-	return c.linkedOf(ctx, &batch, &asked, &out)
+	answer, err := c.linkedOf(ctx, &batch, &asked, &out)
+	if err != nil || c.link == nil {
+		return answer, err
+	}
+	if err = c.completeLinked(ctx, &request, &asked, &batch, &answer); err != nil {
+		return Linked{}, c.words(ctx, err)
+	}
+	return answer, nil
 }
 
 // The history needs the whole anchor population to locate one resource. It must not spend a place
@@ -73,7 +83,8 @@ func (c *call) linkedKinds(types []string) ([]string, error) {
 
 func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery, batch *linkedBatch) (graphhistory.LinkedResult, error) {
 	narrow := !c.wholeReach(ctx)
-	if narrow || c.anchored != nil {
+	// A read that follows links counts the holders the history listed a root with against the cap, and so lists as many as it can.
+	if narrow || c.anchored != nil || c.link != nil {
 		asked.PerRoot = MaxLinkedPerRoot
 	}
 	out, err := c.hub.reader.Linked(ctx, *asked)
@@ -83,11 +94,21 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	if err = checkLinked(asked, &out); err != nil {
 		return out, err
 	}
+	if err = c.checkLinkedRules(&out); err != nil {
+		return out, err
+	}
 	if err = c.checkUnpinned(ctx, batch, asked, &out); err != nil {
 		return out, err
 	}
 	if request.Target.Reference != nil && !out.Roots[0].Found {
 		return out, notFound()
+	}
+	if c.link != nil {
+		batch.listed = make([]map[matchKey][]graphhistory.Ref, len(out.Roots))
+		for i := range batch.listed {
+			batch.listed[i] = make(map[matchKey][]graphhistory.Ref)
+		}
+		withholdFanOut(&out.Truncation)
 	}
 	// A partial list from a narrowed population cannot certify a total or a cut, even if
 	// every resource that happened to fit was admitted. Rebuild both from visible nodes only.
@@ -96,7 +117,11 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	}
 	limit := cmp.Or(request.PerRoot, DefaultLinkedPerRoot)
 	for i := range out.Roots {
-		cut, admitErr := c.admitLinked(ctx, &out.Roots[i], narrow, limit)
+		var listed map[matchKey][]graphhistory.Ref
+		if c.link != nil {
+			listed = batch.listed[i]
+		}
+		cut, admitErr := c.admitLinked(ctx, asked.Roots[i], &out.Roots[i], listed, narrow, limit)
 		if admitErr != nil {
 			return out, admitErr
 		}
@@ -110,29 +135,39 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	return out, nil
 }
 
-func (c *call) admitLinked(ctx context.Context, got *graphhistory.LinkedRoot, narrow bool, limit int) (bool, error) {
+// admitLinked keeps of the list of a root what the caller may be shown, and counts it. For a read that follows links, listed is given the holders that the caller reads of each value that
+// the history listed the root with.
+func (c *call) admitLinked(ctx context.Context, root graphhistory.Ref, got *graphhistory.LinkedRoot, listed map[matchKey][]graphhistory.Ref, narrow bool, limit int) (bool, error) {
 	if !got.Found {
 		return false, nil
 	}
-	visible := 0
+	visible, refusedDeclared := 0, false
 	for i := range got.Nodes {
 		ok, err := c.admitEnd(ctx, got.Nodes[i].Ref, true)
 		if err != nil {
 			return false, err
 		}
 		if !ok {
+			refusedDeclared = refusedDeclared || got.Links[i].Via == nil
 			continue
+		}
+		if listed != nil && got.Links[i].Via != nil {
+			c.noteListed(listed, root, got.Nodes[i].Ref, &got.Links[i])
 		}
 		if visible < limit && visible != i {
 			got.Nodes[visible], got.Links[visible] = got.Nodes[i], got.Links[i]
 		}
 		visible++
 	}
-	if narrow || visible < len(got.Nodes) {
+	switch {
+	// A holder that keys join and that is refused leaves the count as if the history had not held it, when the history listed all that it counted.
+	case narrow || (visible < len(got.Nodes) && (refusedDeclared || got.Count.N != len(got.Nodes))):
 		got.Count = graphhistory.Count{N: visible, AtLeast: true}
+	case visible < len(got.Nodes):
+		got.Count.N = visible
 	}
-	listed := min(visible, limit)
-	got.Nodes, got.Links = got.Nodes[:listed], got.Links[:listed]
+	shown := min(visible, limit)
+	got.Nodes, got.Links = got.Nodes[:shown], got.Links[:shown]
 	return visible > limit, nil
 }
 
@@ -197,6 +232,9 @@ func validateLinked(request *LinkedRequest) error {
 	if err := validateWalk(0, 0, request.Relationships); err != nil {
 		return err
 	}
+	if !request.Links.Valid() {
+		return Invalid("A linked read follows links in the mode off, strong or all.")
+	}
 	return validateAttributes(request.Attributes)
 }
 
@@ -205,6 +243,8 @@ type linkedBatch struct {
 	positions []int
 	unknown   []Population
 	unpinned  []unpinnedRoot
+	// listed holds, for each root that was asked of the history by its place there, the holders it listed the root with, by value, for a read that follows links.
+	listed []map[matchKey][]graphhistory.Ref
 }
 
 type unpinnedRoot struct {
@@ -233,7 +273,7 @@ func (c *call) checkUnpinned(ctx context.Context, batch *linkedBatch, asked *gra
 // Admit each end before the scan. Only an observed and admitted root can spend scan capacity.
 func (c *call) linkedRoots(ctx context.Context, request *LinkedRequest, asked *graphhistory.LinkedQuery) (linkedBatch, error) {
 	n := max(1, len(request.Roots))
-	batch := linkedBatch{answers: make([]LinkedRoot, n), positions: make([]int, 0, n), unknown: nil, unpinned: nil}
+	batch := linkedBatch{answers: make([]LinkedRoot, n), positions: make([]int, 0, n), unknown: nil, unpinned: nil, listed: nil}
 	asked.Roots = make([]graphhistory.Ref, 0, n)
 	for i := range batch.answers {
 		batch.answers[i] = LinkedRoot{Found: false, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}
@@ -282,7 +322,9 @@ func (c *call) singleLinkedRoot(ctx context.Context, batch *linkedBatch, asked *
 }
 
 func (c *call) addLinkedRoot(ctx context.Context, batch *linkedBatch, asked *graphhistory.LinkedQuery, ref graphhistory.Ref, root *resourcev2.ResourceReference, index int) error {
-	ok, err := c.admitEnd(ctx, ref, true)
+	// A root is admitted with the call's own context, as the root of a neighbourhood is: the bound on how long a connection that a link reaches may take is not one on the resource that was
+	// asked about.
+	ok, err := c.admitWithin(ctx, ref, true, false)
 	if err != nil || !ok {
 		return err
 	}
@@ -317,17 +359,23 @@ func checkLinked(asked *graphhistory.LinkedQuery, out *graphhistory.LinkedResult
 	limit := cmp.Or(asked.PerRoot, DefaultLinkedPerRoot)
 	stopped := false
 	for i := range out.Roots {
-		if err := checkLinkedRoot(asked, &out.Roots[i], limit); err != nil {
+		root := &out.Roots[i]
+		if err := checkLinkedRoot(asked, asked.Roots[i], root, limit); err != nil {
 			return err
 		}
-		stopped = stopped || out.Roots[i].Count.AtLeast
+		// A count past the list is of a full list that was cut, or one that stopped.
+		if !root.Count.AtLeast && root.Count.N > len(root.Nodes) && (len(root.Nodes) < limit || !slices.Contains(out.Truncation.Causes, graphhistory.CauseNodes)) {
+			return answeredWrongly("Graph history counted more resources for a root than it listed, and did not cut the list.")
+		}
+		stopped = stopped || root.Count.AtLeast
 	}
 	return checkStopped(stopped, out.Truncation)
 }
 
 // checkLinkedRoot refuses the answer for one root that lists more than a root lists, counts fewer than it lists, lists a resource that is not of a type that was asked for, or links it
 // to the root by a relationship that was not asked for or in a way that does not join the two, or holds facts that were not asked for, or lists anything of a root that was not found.
-func checkLinkedRoot(asked *graphhistory.LinkedQuery, got *graphhistory.LinkedRoot, limit int) error {
+// Every pair that was returned is held to it, past what the list of the answer keeps.
+func checkLinkedRoot(asked *graphhistory.LinkedQuery, root graphhistory.Ref, got *graphhistory.LinkedRoot, limit int) error {
 	if !got.Found {
 		if len(got.Nodes) != 0 || len(got.Links) != 0 || got.Count != (graphhistory.Count{N: 0, AtLeast: false}) {
 			return answeredWrongly("Graph history listed what a resource that it did not find links to.")
@@ -340,16 +388,80 @@ func checkLinkedRoot(asked *graphhistory.LinkedQuery, got *graphhistory.LinkedRo
 	if err := checkNodes(got.Nodes); err != nil {
 		return err
 	}
+	listed := make(map[graphhistory.Ref]bool, len(got.Nodes))
 	for i := range got.Nodes {
 		far, link := &got.Nodes[i], &got.Links[i]
-		if !slices.Contains(asked.Kinds, far.Ref.Type) || len(far.Beyond) > 0 {
-			return answeredWrongly("Graph history listed a resource of a type that was not asked for.")
+		if listed[far.Ref] {
+			return answeredWrongly("Graph history listed one resource twice for a root.")
 		}
-		if len(asked.Relationships) > 0 && !slices.Contains(asked.Relationships, link.Relationship) {
-			return answeredWrongly("Graph history returned a relationship that was not asked for.")
-		}
-		if err := checkFacts(far.Attributes, asked.Attributes); err != nil {
+		listed[far.Ref] = true
+		if err := checkLinkedPair(asked, root, far, link); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// checkLinkedPair holds one resource that the history lists for a root, and the link it lists it with, to what was asked.
+func checkLinkedPair(asked *graphhistory.LinkedQuery, root graphhistory.Ref, far *graphhistory.Node, link *graphhistory.Link) error {
+	// A link that keys made joins recorded resources, is in an answer only when it was asked for, and has no label and no facts of its own.
+	if link.Via != nil && (!asked.Links || far.Unresolved) {
+		return answeredWrongly("Graph history returned a link that keys made where none was asked for, or to a resource that is not recorded.")
+	}
+	if link.Via != nil && (link.Label != "" || len(link.Attributes) != 0) {
+		return answeredWrongly("Graph history returned a link that keys made with a label or facts.")
+	}
+	if err := checkFirstHop(root, far, link); err != nil {
+		return err
+	}
+	if !slices.Contains(asked.Kinds, far.Ref.Type) || len(far.Beyond) > 0 {
+		return answeredWrongly("Graph history listed a resource of a type that was not asked for.")
+	}
+	if len(asked.Relationships) > 0 && !slices.Contains(asked.Relationships, link.Relationship) {
+		return answeredWrongly("Graph history returned a relationship that was not asked for.")
+	}
+	return checkFacts(far.Attributes, asked.Attributes)
+}
+
+// checkFirstHop refuses a resource listed for a root that the link listed with it does not join to the root, or that is told as further or nearer than one hop, on the other side of the root
+// than the link reads to, or as standing in no known way.
+func checkFirstHop(root graphhistory.Ref, far *graphhistory.Node, link *graphhistory.Link) error {
+	held, target := 0, 1
+	switch {
+	case far.Ref == root:
+		return answeredWrongly("Graph history listed a root as linked to itself.")
+	case link.Source == root && link.Target == far.Ref:
+	case link.Source == far.Ref && link.Target == root:
+		held, target = target, held
+	default:
+		return answeredWrongly("Graph history returned a link that does not join a root and the resource it was listed with.")
+	}
+	sense, _ := edgeSense(link.Sense)
+	source, _ := edgeEnds(sense, held, target)
+	if (far.Depth != 1 && far.Depth != -1) || (sense != SenseSymmetric && (source == 0) != (far.Depth == 1)) {
+		return answeredWrongly("Graph history listed a resource at a depth that the first hop does not have.")
+	}
+	switch far.State {
+	case graphhistory.NodeLive, graphhistory.NodeHistorical, graphhistory.NodeRemoved:
+		return nil
+	}
+	return answeredWrongly("Graph history listed a resource in a state that is none.")
+}
+
+// checkLinkedRules holds every link that the history says keys made to the rules that the read follows, listed or not.
+func (c *call) checkLinkedRules(out *graphhistory.LinkedResult) error {
+	for i := range out.Roots {
+		for k := range out.Roots[i].Links {
+			link := &out.Roots[i].Links[k]
+			if link.Via == nil {
+				continue
+			}
+			if c.link == nil {
+				return answeredWrongly("Graph history returned a link that keys made when none was asked for.")
+			}
+			if _, err := c.link.rules.check(link); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -421,11 +533,15 @@ func (c *call) linkedEdge(link *graphhistory.Link, root, far graphhistory.Ref, p
 	default:
 		return Edge{}, answeredWrongly("Graph history returned a link that does not join a root and the resource it was listed with.")
 	}
-	sense, err := storedLink(link)
+	attributes, err := c.factsOfEdge(link)
 	if err != nil {
 		return Edge{}, err
 	}
-	attributes, err := c.factsOfEdge(link)
+	if link.Via != nil {
+		edge, _, keyErr := c.keyedEdge(link, held, target)
+		return edge, keyErr
+	}
+	sense, err := storedLink(link)
 	if err != nil {
 		return Edge{}, err
 	}

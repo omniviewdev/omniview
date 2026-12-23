@@ -152,17 +152,19 @@ func newHarness(t *testing.T, packRules ...visuals.Rule) *harness {
 	h.holder = h.engine.NewHolder()
 	h.holder.SetOwners([]string{"window"})
 	if len(packRules) != 0 {
-		h.packs(Pack{ID: "fixture/components", Plugin: fixtureProvider, Rules: packRules})
+		h.packs(visuals.Pack{ID: "fixture/components", Plugin: fixtureProvider, Rules: packRules})
 	}
 	return h
 }
 
-func (h *harness) packs(packs ...Pack) {
+func (h *harness) packs(packs ...visuals.Pack) {
 	h.t.Helper()
 	for i := range packs {
 		for j := range packs[i].Rules {
 			rule := &packs[i].Rules[j]
-			rule.ID = fullRuleID(packs[i].ID, rule.ID)
+			if !strings.HasPrefix(rule.ID, packs[i].ID+"/") {
+				rule.ID = packs[i].ID + "/" + rule.ID
+			}
 			if err := visuals.ValidateRule(*rule, visuals.RuleContext{Assets: assetModes(packs[i].Assets)}); err != nil {
 				h.t.Fatalf("pack rule %s: %v", rule.ID, err)
 			}
@@ -172,7 +174,7 @@ func (h *harness) packs(packs ...Pack) {
 	h.settle()
 }
 
-func assetModes(assets []PackAsset) map[string]visuals.Mode {
+func assetModes(assets []visuals.PackAsset) map[string]visuals.Mode {
 	out := map[string]visuals.Mode{}
 	for _, asset := range assets {
 		out[asset.ID] = asset.Mode

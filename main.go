@@ -957,12 +957,18 @@ func main() {
 	}
 	// Who answers both: a development instance's approver says yes, and every other instance's puts the question in a dialog, one at a time (credentialApprover).
 	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
+	// The question about a binding names plugins as the plugin manager, which is built below, knows them.
+	var pluginManager plugin.Manager
+	names := connectionNames(resourceController, resourceUIRealm, func(id string) (string, error) {
+		meta, metaErr := pluginManager.GetPluginMeta(id)
+		return meta.Name, metaErr
+	})
 	// The one signals hub reads under the same policy as the graph. It is told of each plugin stop and crash by the
 	// controller the manager runs, and here of each connection change and source retirement.
 	signals, err := newHostSignals(log, graphAccess, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver))
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver), settingsStore, names)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
@@ -1017,7 +1023,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: invalid built-in plugin catalog: %v\n", err)
 		os.Exit(1)
 	}
-	pluginManager := plugin.NewManager(
+	pluginManager = plugin.NewManager(
 		log,
 		stateDir.RootDir(),
 		stateDir.Plugins(),
@@ -1051,6 +1057,8 @@ func main() {
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
+	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
+	pluginManager.AddUninstallObserver(signals.uninstalls)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
 	// it was, and nothing of its parameters or its answer.

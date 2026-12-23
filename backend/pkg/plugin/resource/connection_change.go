@@ -23,6 +23,14 @@ func (c *controller) SetConnectionChangeHook(begin func(pluginID, connectionID s
 	c.connectionChangeHook = begin
 }
 
+// OnConnectionRemoved registers a host-only observer of the connections that the host stops holding: a removal, and a reset that leaves no connection of the id. A
+// change of a connection, a rename among them, is not told, nor is one that a watched source stops listing, whose bindings the host keeps too. removed is called once
+// the removal is committed and before the profile lock lets a connection be made under the id again, so it does no I/O and waits for nothing; what it answers is
+// called with nothing of the controller held, and writes what it must. Registration occurs before plugin loading.
+func (c *controller) OnConnectionRemoved(removed func(pluginID, connectionID string) func() error) {
+	c.connectionRemovedHook = removed
+}
+
 // AddConnectionChangeHook registers a host-only cancellation observer.
 // Registration occurs before plugin loading; callbacks run before resource locks.
 func (c *controller) AddConnectionChangeHook(begin func(pluginID, connectionID string)) {

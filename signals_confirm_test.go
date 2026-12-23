@@ -77,8 +77,8 @@ func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 	got := text(t, saveQuestion())
 	for _, line := range []string{
 		"Save a new datasource?", `Plugin: "atlas"`, `Connection: "c1"`, `New datasource: "main"`,
-		`"url" = "https://metrics.example/api"`, `It sends to https://metrics.example:443 (setting "url")`, `"tenant" = "blue"`,
-		`Credential slot: "token"`, "The plugin says it sends it only to: https://metrics.example",
+		`"url" = "https://metrics.example/api"`, "It sends to:\n  https://metrics.example:443\n  (setting \"url\")", `"tenant" = "blue"`,
+		`Credential slot: "token"`, "The plugin says it sends it only to:\n  https://metrics.example",
 	} {
 		assert.Contains(t, got, line)
 	}
@@ -87,7 +87,7 @@ func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 	got = text(t, replaceQuestion())
 	for _, line := range []string{
 		"Replace a datasource?", `Datasource: "renamed"`, `It replaces "main". The name changes.`,
-		`"url" (changed) = "https://metrics.example/api"`, `was "https://old.example/api"`, `Until now it sent to https://old.example:443 (setting "url")`,
+		`"url" (changed) = "https://metrics.example/api"`, `was "https://old.example/api"`, "Until now it sent to:\n  https://old.example:443\n  (setting \"url\")",
 		`Removed: "gone" = "was here"`, `Credential slot: "token" (was "old-token")`,
 	} {
 		assert.Contains(t, got, line)

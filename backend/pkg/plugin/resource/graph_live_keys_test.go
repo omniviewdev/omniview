@@ -92,6 +92,42 @@ func TestIngestKeysALiveWalkReadsTheConditionOfAFieldAsTheIngestReadsIt(t *testi
 	assert.Empty(t, keysOfWalk("pod-2"), "and the member that does not holds none")
 }
 
+// A linked read that follows links is joined by the hub from the keys of its roots, which the walk reads for it; one that follows none reads no key.
+func TestGraphLiveLinkedReadsTheKeysOfItsRootsOnlyWhenAskedFor(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	live := NewGraphLive(rig.ctrl, nil)
+	rig.provider.declareKeys("r1", map[string][]link.KeyField{"pods": {{Kind: link.KindAWSVPCID, Path: "spec.groups", Split: ",", Relationship: "uses"}}}, nil, nil)
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted,
+		ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupA}), nil),
+		ingestObservation(pods, "pod-2", "uid-2", keyedBody(map[string]string{"groups": groupB}), nil))
+	rig.waitFrames(t, "both types listed", func(sink *ingestSink) bool {
+		return len(sink.of("end", "nodes")) == 1 && len(sink.of("end", "pods")) == 1
+	})
+	target := admittedReadTarget(t, rig.ctrl, "p1", "conn-1", "pods")
+	gone := sourceTestRecord(target.Target, "pod-0", "uid-0").Reference
+	first := sourceTestRecord(target.Target, "pod-1", "uid-1").Reference
+	second := sourceTestRecord(target.Target, "pod-2", "uid-2").Reference
+
+	read := func(keys bool) graphquery.LiveLinked {
+		out, err := live.Linked(testInvocationContext(), graphquery.LiveRequest{
+			Operation: graphquery.OperationLinked, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &first},
+			Up: 1, Down: 1, Relationships: nil, MaxNodes: graphquery.MaxLinkedPerRoot, Admit: nil, Keys: keys,
+		}, []resourcev2.ResourceReference{gone, first, second}, []string{"nodes"})
+		require.NoError(t, err)
+		return out
+	}
+
+	got := read(true)
+	assert.Equal(t, []graphquery.LiveKeys{
+		{Node: 1, Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA, Relationship: "uses"}}},
+		{Node: 2, Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupB, Relationship: "uses"}}},
+	}, got.Keys, "by the place of the root among the ones given, and none for a root that is not listed")
+	assert.Empty(t, read(false).Keys)
+}
+
 func TestIngestKeysALiveWalkDropsTheKeysOfAMemberThatIsGone(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	live := NewGraphLive(rig.ctrl, nil)

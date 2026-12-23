@@ -14,7 +14,7 @@ import (
 
 // loadedPack is a pack with its assets stored.
 type loadedPack struct {
-	pack   *Pack
+	pack   *visuals.Pack
 	assets map[string]*assetRef
 	issues []Issue
 	// failure is set for a pack file that did not parse; it contributes nothing.
@@ -126,7 +126,7 @@ func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 
 // SetPluginPacks replaces the packs a plugin ships (nil when it unloads). Pack
 // images are stored, and retained under "pack:<id>", before the store changes.
-func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []Pack, failures []PackFailure) {
+func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []visuals.Pack, failures []PackFailure) {
 	loaded := make([]*loadedPack, 0, len(packs)+len(failures))
 	for i := range packs {
 		pack := &packs[i]
@@ -212,7 +212,7 @@ func (e *Engine) recompilePacks() {
 	for _, failure := range failures {
 		for _, held := range enabled {
 			if held.pack.ID == failure.pack {
-				held.issues = append(held.issues, Issue{Rule: held.pack.ruleIndex(failure.id), ID: failure.id, Message: failure.message})
+				held.issues = append(held.issues, Issue{Rule: ruleIndex(held.pack, failure.id), ID: failure.id, Message: failure.message})
 			}
 		}
 	}
@@ -220,7 +220,7 @@ func (e *Engine) recompilePacks() {
 	e.setTypeEntries(entries, compileGraphHints(enabled))
 }
 
-func (p *Pack) ruleIndex(id string) int {
+func ruleIndex(p *visuals.Pack, id string) int {
 	return slices.IndexFunc(p.Rules, func(rule visuals.Rule) bool { return rule.ID == id })
 }
 

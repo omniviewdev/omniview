@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    BindingsAnswer,
     CatalogAnswer,
     Claim,
     CredentialSlot,
@@ -19,10 +20,14 @@ export {
     Failure,
     Issue,
     NoData,
+    PreferencesAnswer,
     QueryAnswer,
     ReadAnswer,
     Route,
     SaveAnswer,
+    SavedBinding,
+    SavedConnection,
+    SavedPreference,
     SelectionAnswer,
     Session,
     SessionKey,
