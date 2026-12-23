@@ -27,7 +27,10 @@ const (
 	settingsBeforeKey     = "before"
 	settingsAfterKey      = "after"
 	settingsScopeKey      = "scope"
+	settingsPresetKey     = "preset"
 	confirmSourceRequired = "required"
+	// sourceSavedRule is what a tool's state and its confirmation say when a saved rule of another id decides them.
+	sourceSavedRule = "saved-rule"
 )
 
 // ServiceWrapper exposes the relay to the frontend through Wails bindings.
@@ -128,7 +131,7 @@ type ToolView struct {
 	// the last is a lent connection that the person has not allowed for agents under its owner, which no default opens.
 	EnabledSource   string `json:"enabledSource"`
 	Confirm         bool   `json:"confirm"`
-	ConfirmSource   string `json:"confirmSource"` // required | override | global-override | default
+	ConfirmSource   string `json:"confirmSource"` // required | override | global-override | saved-rule | default
 	OverrideEnabled *bool  `json:"overrideEnabled"`
 	OverrideConfirm *bool  `json:"overrideConfirm"`
 }
@@ -153,6 +156,18 @@ type ConnectionPolicyView struct {
 	EffectiveAccess bool   `json:"effectiveAccess"`
 	Preset          string `json:"preset"`
 	EffectivePreset string `json:"effectivePreset"`
+	// InheritedFrom are the ids whose saved rules restrict the connection beside its own row, each cut for display, and
+	// InheritedReason says why they do: inheritedFormer or inheritedUnmatched, or "" with none. They are for the person's
+	// window alone: no agent is told a former id.
+	InheritedFrom   []string `json:"inheritedFrom"`
+	InheritedReason string   `json:"inheritedReason"`
+	// InheritedBlock says that one of those rules keeps agents out, so that neither Default nor the connection's own block
+	// is what does it alone.
+	InheritedBlock bool `json:"inheritedBlock"`
+	// BlockAlsoBlocks are the former ids that a block of this connection is saved under too, each cut for display.
+	BlockAlsoBlocks []string `json:"blockAlsoBlocks"`
+	// Gone says that no listed connection has the id or claims it: the row is a saved rule alone, which the person can remove.
+	Gone bool `json:"gone"`
 }
 
 func (s *ServiceWrapper) GetStatus() Status {
@@ -587,7 +602,7 @@ func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error 
 			return settingsWithoutConfirmation(nil)
 		}
 		details := map[string]string{
-			"preset": name, "previous global preset": before.Global.Preset, "enabled tools": strings.Join(next.UserPresets[name].Tools, ", "),
+			settingsPresetKey: name, "previous global preset": before.Global.Preset, "enabled tools": strings.Join(next.UserPresets[name].Tools, ", "),
 		}
 		if connections := presetConnections(before, name); len(connections) > 0 {
 			details["connections already using this preset"] = strings.Join(connections, ", ")
@@ -684,7 +699,7 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 		if !grant && !unblock {
 			return settingsWithoutConfirmation(nil)
 		}
-		details := map[string]string{settingsBeforeKey: accessLabel(old), settingsAfterKey: accessLabel(level)}
+		details := map[string]string{settingsBeforeKey: describeAccess(before, scope), settingsAfterKey: describeAccess(next, scope)}
 		if scope.OwnerID != "" {
 			details[settingsScopeKey] = label
 		}
@@ -924,6 +939,14 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 	} else {
 		view.Enabled = cfg.ConnectionEnabled(scope.PluginID, scope.ConnectionID, t)
 		view.Confirm = cfg.Confirm(t.PluginID, scope.ConnectionID, t)
+		// What the global policy turns on and the connection does not set is off only by a saved rule that it inherits.
+		if view.EnabledSource == "inherited" && !view.Enabled && cfg.GlobalEnabled(t) {
+			view.EnabledSource = sourceSavedRule
+		}
+	}
+	confirmed := func(row ConnectionPolicy) bool {
+		confirm := row.ToolOverrides[t.MCPName].Confirm
+		return confirm != nil && *confirm
 	}
 
 	switch {
@@ -931,6 +954,8 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 		view.ConfirmSource = confirmSourceRequired
 	case view.OverrideConfirm != nil:
 		view.ConfirmSource = "override"
+	case !scope.global() && cfg.anyInherited(scope, confirmed):
+		view.ConfirmSource = sourceSavedRule
 	case !scope.global() && cfg.Global.ToolOverrides[t.MCPName].Confirm != nil:
 		view.ConfirmSource = "global-override"
 	default:
@@ -955,7 +980,7 @@ func (s *ServiceWrapper) ListConnectionPolicies() ([]ConnectionPolicyView, error
 	name := r.shownPluginName
 	out := []ConnectionPolicyView{}
 	seen := map[Scope]bool{}
-	add := func(scope Scope, connectionName string) {
+	add := func(scope Scope, connectionName string, gone bool) {
 		if seen[scope] {
 			return
 		}
@@ -965,15 +990,30 @@ func (s *ServiceWrapper) ListConnectionPolicies() ([]ConnectionPolicyView, error
 			PluginID: scope.PluginID, PluginName: name(scope.PluginID), OwnerID: scope.OwnerID, OwnerName: "",
 			ConnectionID: scope.ConnectionID, ConnectionName: connectionName, Access: policy.Access,
 			EffectiveAccess: cfg.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: cfg.effectivePreset(scope),
+			InheritedFrom: []string{}, InheritedReason: "", InheritedBlock: false, BlockAlsoBlocks: []string{}, Gone: gone,
 		}
 		if scope.OwnerID != "" {
 			view.OwnerName = name(scope.OwnerID)
+		} else if !gone {
+			rules := cfg.inheritedRules(scope)
+			view.InheritedFrom, view.InheritedReason, view.InheritedBlock = rules.from, rules.reason, rules.block
+			for _, former := range cfg.ids.writable(scope.PluginID, scope.ConnectionID) {
+				view.BlockAlsoBlocks = append(view.BlockAlsoBlocks, boundedID(former))
+			}
 		}
 		out = append(out, view)
 	}
 	for pluginID, connections := range all {
 		for _, connection := range connections {
-			add(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connection.ID}, connection.Name)
+			add(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connection.ID}, connection.Name, false)
+		}
+	}
+	for pluginID, rows := range cfg.Connections {
+		for id, row := range rows {
+			saved := row.Access != actions.AccessInherit || row.Preset != "" || len(row.ToolOverrides) > 0
+			if saved && cfg.ids.gone(pluginID, id) {
+				add(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: id}, boundedID(id), true)
+			}
 		}
 	}
 	for _, loan := range r.grantInventory(host) {
@@ -984,7 +1024,7 @@ func (s *ServiceWrapper) ListConnectionPolicies() ([]ConnectionPolicyView, error
 				shown = owned.Name
 			}
 		}
-		add(Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}, shown)
+		add(Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}, shown, false)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PluginID != out[j].PluginID {

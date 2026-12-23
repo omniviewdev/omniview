@@ -80,6 +80,14 @@ export function ListTools(scope: $models.Scope): $CancellablePromise<$models.Too
     });
 }
 
+/**
+ * RemoveConnectionRule deletes the saved rule of a connection that is gone. It can only take a restriction away, so it always
+ * asks.
+ */
+export function RemoveConnectionRule(pluginID: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(935472922, pluginID, connectionID);
+}
+
 export function RotateToken(): $CancellablePromise<void> {
     return $Call.ByID(3071199936);
 }

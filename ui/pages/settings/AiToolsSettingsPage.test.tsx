@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   listConnectionPolicies: vi.fn(),
   setToolOverride: vi.fn(),
   setConnectionAccess: vi.fn(),
+  removeConnectionRule: vi.fn(),
   applyPreset: vi.fn(),
   setEnabled: vi.fn(),
   setGraphReads: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('@/hooks/mcp/hostRelayClient', () => ({
     ListConnectionPolicies: mocks.listConnectionPolicies,
     SetToolOverride: mocks.setToolOverride,
     SetConnectionAccess: mocks.setConnectionAccess,
+    RemoveConnectionRule: mocks.removeConnectionRule,
     ApplyPreset: mocks.applyPreset,
     SetEnabled: mocks.setEnabled,
     SetGraphReads: mocks.setGraphReads,
@@ -102,6 +104,11 @@ const connections = [
     effectiveAccess: true,
     preset: '',
     effectivePreset: 'read-only',
+    inheritedFrom: [],
+    inheritedReason: '',
+    inheritedBlock: false,
+    blockAlsoBlocks: [],
+    gone: false,
   },
   {
     pluginID: 'gadgets',
@@ -114,6 +121,11 @@ const connections = [
     effectiveAccess: false,
     preset: '',
     effectivePreset: 'read-only',
+    inheritedFrom: [],
+    inheritedReason: '',
+    inheritedBlock: false,
+    blockAlsoBlocks: [],
+    gone: false,
   },
 ];
 
@@ -162,6 +174,7 @@ describe('AiToolsSettingsPage', () => {
     mocks.listConnectionPolicies.mockReset().mockResolvedValue(connections);
     mocks.setToolOverride.mockReset().mockResolvedValue(undefined);
     mocks.setConnectionAccess.mockReset().mockResolvedValue(undefined);
+    mocks.removeConnectionRule.mockReset().mockResolvedValue(undefined);
     mocks.applyPreset.mockReset().mockResolvedValue(undefined);
     mocks.setEnabled.mockReset().mockResolvedValue(undefined);
     mocks.setGraphReads.mockReset().mockResolvedValue(undefined);
@@ -611,5 +624,82 @@ describe('AiToolsSettingsPage', () => {
     renderPage();
     expect(await screen.findByText('Route: connection (not bound) · not ready · not advertised')).toBeInTheDocument();
     expect(screen.queryByText('Route: plugin · ready · advertised')).not.toBeInTheDocument();
+  });
+
+  const inherited = (overrides: Record<string, unknown>) => ({
+    ...connections[0],
+    inheritedFrom: ['old-name'],
+    inheritedReason: 'former',
+    inheritedBlock: true,
+    effectiveAccess: false,
+    blockAlsoBlocks: [],
+    gone: false,
+    ...overrides,
+  });
+
+  const openProduction = async () => {
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
+    const option = within(screen.getByRole('listbox')).getByRole('option', { name: 'Kubernetes · Production' });
+    fireEvent.mouseMove(option);
+    await act(async () => {
+      fireEvent.click(option);
+    });
+  };
+
+  it('says which saved rule blocks a connection, and offers no default that would not', async () => {
+    mocks.listConnectionPolicies.mockResolvedValue([inherited({})]);
+    await openProduction();
+
+    expect(screen.getByRole('combobox', { name: 'Connection access' })).toHaveTextContent('Default (blocked by a saved rule)');
+    expect(screen.getByText('Agents are blocked from this connection by a rule saved for “old-name”. Every connection that had this id is blocked by it. Choose Allowed to lift it; Default leaves it blocked.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Allow again' })).not.toBeInTheDocument();
+  });
+
+  it('says that a later block holds against an allowance, and lets the person allow again', async () => {
+    mocks.listConnectionPolicies.mockResolvedValue([inherited({ access: 'allowed' })]);
+    await openProduction();
+
+    expect(screen.getByText('Agents are blocked from this connection by a rule saved for “old-name”, after you allowed it. Every connection that had this id is blocked by it.')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Allow again' }));
+    });
+    expect(mocks.setConnectionAccess).toHaveBeenCalledWith('kubernetes', '', 'prod', 'allowed');
+  });
+
+  it('says of a rule that matches no listed connection that it does', async () => {
+    mocks.listConnectionPolicies.mockResolvedValue([inherited({ inheritedReason: 'unmatched', inheritedFrom: ['a', 'b'] })]);
+    await openProduction();
+
+    expect(screen.getByText('Agents are blocked from this connection by saved rules that match no listed connection: “a”, “b”. Choose Allowed to lift it; Default leaves it blocked.')).toBeInTheDocument();
+  });
+
+  it('says what a saved rule restricts without blocking, and what a block would also block', async () => {
+    mocks.listConnectionPolicies.mockResolvedValue([inherited({
+      inheritedBlock: false, effectiveAccess: true, effectivePreset: 'none', blockAlsoBlocks: ['old-name'],
+    })]);
+    await openProduction();
+
+    expect(screen.getByText('Rules saved for “old-name” also restrict what agents may do on this connection.')).toBeInTheDocument();
+    expect(screen.getByText('Blocked, or the preset none, is also saved for the earlier id “old-name”. Allowing this connection later does not lift it there.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Connection preset' })).toHaveTextContent('Inherit (none, by a saved rule)');
+  });
+
+  it('lists the rules of connections that are gone apart from the scopes, and removes one on request', async () => {
+    mocks.listConnectionPolicies.mockResolvedValue([
+      ...connections,
+      { ...inherited({ connectionID: 'old-name', connectionName: 'old-name', access: 'blocked', inheritedFrom: [], inheritedReason: '', inheritedBlock: false }), gone: true },
+    ]);
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+    expect(screen.getByText('Kubernetes · old-name: blocked')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
+    expect(within(screen.getByRole('listbox')).queryByRole('option', { name: 'Kubernetes · old-name' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the rule of Kubernetes · old-name' }));
+    });
+    expect(mocks.removeConnectionRule).toHaveBeenCalledWith('kubernetes', 'old-name');
   });
 });
