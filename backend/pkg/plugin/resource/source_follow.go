@@ -20,6 +20,8 @@ type sourceFollow struct {
 	revision string
 	// updates says whether the session follows its source or lists it once.
 	updates string
+	// judge, when set, is what the follower makes of the answer to the read of the catalog: its error ends the follow.
+	judge func(resourcev2.Catalog, error) error
 }
 
 // followSource opens the host's interest in the session of a type: it reads the route's catalog and the authority of the
@@ -36,6 +38,9 @@ func (c *controller) followSource(ctx context.Context, follow sourceFollow) (*so
 	}
 	defer cleanup()
 	admission, catalog, err := c.routeCatalog(work, pluginID, route)
+	if follow.judge != nil {
+		err = follow.judge(catalog, err)
+	}
 	if err != nil {
 		return nil, none, err
 	}

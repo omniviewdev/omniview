@@ -414,6 +414,14 @@ func (s diagnosticStream) StreamAction(ctx context.Context, request resourcev2.A
 	return s(ctx, request, out)
 }
 
+func (s diagnosticStream) StreamActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType, out chan<- actionStreamEvent) error {
+	return s(ctx, request, out)
+}
+
+func (diagnosticStream) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions}}, nil
+}
+
 func (diagnosticStream) GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 	return []sdkaction.Descriptor{{ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true}}, nil
 }

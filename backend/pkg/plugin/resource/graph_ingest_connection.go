@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -36,10 +35,6 @@ type ingestConnection struct {
 
 	// refreshMu orders concurrent refresh requests through selection and hand-off. It is never taken by the planner or a source.
 	refreshMu sync.Mutex
-	// checkPass lets source publications finish before a replacement planner takes the same checks partition.
-	// Readers take the immutable identity from checked without waiting on the engine.
-	checkPass sync.RWMutex
-	checked   atomic.Pointer[checks.Connection]
 	// mu guards the fields below. A source registration may take the ingest's registry lock or the record of details' lock, never the reverse.
 	mu       sync.Mutex
 	revision string
@@ -77,10 +72,9 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	ctx, cancel := context.WithCancel(g.ctx)
 	return &ingestConnection{
 		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), refreshMu: sync.Mutex{}, mu: sync.Mutex{}, revision: "", outdated: false,
-		checkPass: sync.RWMutex{}, checked: atomic.Pointer[checks.Connection]{},
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
-		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, declared: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},
+		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},
 	}
 }
 
@@ -165,9 +159,6 @@ func (c *ingestConnection) running() []*ingestSource {
 func (c *ingestConnection) run() {
 	defer c.ingest.work.Done()
 	defer c.ingest.ended(c)
-	if c.ingest.checks != nil {
-		defer c.ingest.checks.forget(c)
-	}
 	defer c.stopAll(graphhistory.ResetStopped)
 	for {
 		retry := c.reconcile()
@@ -192,9 +183,6 @@ func (c *ingestConnection) reconcile() <-chan time.Time {
 	g := c.ingest
 	recording := g.settings.Enabled(c.key.pluginID, c.key.connection)
 	indexing := g.keyFeed() != nil && g.settings.Active()
-	if !recording && g.checks != nil {
-		g.checks.forget(c)
-	}
 	if !recording && !indexing {
 		c.stopAll(graphhistory.ResetStopped)
 		return nil
@@ -402,9 +390,6 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 // the connection decides again.
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	defer c.ingest.stateChangedOf(c.key)
-	if c.ingest.checks != nil {
-		c.ingest.checks.observe(c, plan.types, plan.declared)
-	}
 	c.mu.Lock()
 	wasOutdated := c.outdated
 	// The plan is published with its rules in force, in one step: a connection that is read as planned adds no rule later, which a read takes as proof that nothing it did not join is linked.
@@ -443,9 +428,6 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		}
 		next, keep := wanted[typ]
 		if keep && source.alive() && source.ctx.Err() == nil && source.sameAs(next, environments[typ]) {
-			if c.ingest.checks != nil && source.typ.checkable() {
-				source.demandChecks()
-			}
 			delete(wanted, typ)
 			continue
 		}
@@ -549,7 +531,7 @@ func (c *ingestConnection) stopAll(reason graphhistory.ResetReason) {
 	}
 	c.mu.Lock()
 	clear(c.sources)
-	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, declared: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, nil
+	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, nil
 	c.mu.Unlock()
 	c.ingest.stateChangedOf(c.key)
 	c.ingest.hostChangedFor(c.key.pluginID)
@@ -614,9 +596,6 @@ func (g *GraphIngest) connectionKept(pluginID, connection string) {
 	}
 	if held := g.connection(pluginID, connection); held != nil {
 		held.removing.Store(false)
-		if g.checks != nil {
-			g.checks.demand(held.checkConnection())
-		}
 	}
 }
 

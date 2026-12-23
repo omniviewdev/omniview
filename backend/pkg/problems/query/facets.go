@@ -1,0 +1,163 @@
+package query
+
+import (
+	"cmp"
+	"encoding/base64"
+	"slices"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+)
+
+// Count is how many matching records have one value.
+type Count struct {
+	Value string
+	Count int
+}
+
+// Facets count the whole match by what a person narrows by.
+type Facets struct {
+	Severity, Category, Connection, Class, Scope []Count
+}
+
+// Answer is one page of a search.
+type Answer struct {
+	Rows []*problems.Record
+	// Cursor asks for the next page, and is "" when there is none.
+	Cursor string
+	Facets Facets
+	// Total counts the matching records of all pages.
+	Total int
+	// Badge counts the open errors and fatals of the whole list that are confirmed.
+	Badge int
+	// LeftOut counts the records that the bounds of the list left out.
+	LeftOut  int
+	Revision uint64
+}
+
+// The bounds of a page, of a cursor and of the values of a facet.
+const (
+	defaultLimit = 50
+	maxLimit     = 500
+	// maxCursorBytes is past the longest cursor that is given: the order of a record is of its bounded texts.
+	maxCursorBytes = 16 << 10
+	maxFacetValues = 50
+)
+
+// Access is the caller's rule of what it may see: which records, and of which sources the losses. Both are required.
+type Access struct {
+	Record func(*problems.Record) bool
+	Source func(problems.Source) bool
+}
+
+// Search answers one page of the records of snapshot that q asks for, after the cursor of the page before. A cursor is a
+// place in the order of the list, so that records that leave make no other one skipped or given twice.
+func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, limit int) (Answer, error) {
+	var none Answer
+	if access.Record == nil || access.Source == nil {
+		return none, ErrNoAccess
+	}
+	if len(cursor) > maxCursorBytes {
+		return none, ErrCursor
+	}
+	after, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+	if err != nil {
+		return none, ErrCursor
+	}
+	if limit <= 0 {
+		limit = defaultLimit
+	}
+	limit = min(limit, maxLimit)
+	out := Answer{Revision: snapshot.Revision, Rows: []*problems.Record{}} //nolint:exhaustruct // Filled below.
+	for source, lost := range snapshot.Lost {
+		if access.Source(source) {
+			out.LeftOut += lost
+		}
+	}
+	var seen facets
+	past := false
+	for _, record := range snapshot.Records {
+		// What the caller may not see is in nothing of the answer.
+		if !access.Record(record) {
+			continue
+		}
+		if confirmed(record) {
+			out.Badge++
+		}
+		if !q.Match(record) {
+			continue
+		}
+		out.Total++
+		seen.add(record)
+		switch {
+		case record.Order <= string(after):
+		case len(out.Rows) < limit:
+			out.Rows = append(out.Rows, record)
+		default:
+			past = true
+		}
+	}
+	if past {
+		out.Cursor = base64.RawURLEncoding.EncodeToString([]byte(out.Rows[len(out.Rows)-1].Order))
+	}
+	out.Facets = seen.facets()
+	return out, nil
+}
+
+// facets counts the matching records by what a person narrows by.
+type facets struct{ severities, categories, connections, classes, scopes tally }
+
+func (f *facets) add(record *problems.Record) {
+	f.severities.add(string(record.Severity))
+	f.categories.add(record.Category)
+	f.connections.add(connectionOf(record))
+	f.classes.add(record.Class)
+	for name, value := range record.Labels {
+		if strings.HasPrefix(name, scopePrefix) {
+			f.scopes.add(name + ":" + value)
+		}
+	}
+}
+
+func (f *facets) facets() Facets {
+	return Facets{
+		Severity: f.severities.counts(func(a, b Count) int {
+			return cmp.Compare(severity.Severity(b.Value).Rank(), severity.Severity(a.Value).Rank())
+		}),
+		Category: f.categories.counts(mostFirst), Connection: f.connections.counts(mostFirst), Class: f.classes.counts(mostFirst),
+		Scope: f.scopes.counts(mostFirst),
+	}
+}
+
+// confirmed says that a record counts in the badge: an open error or fatal that is neither stale nor unknown.
+func confirmed(r *problems.Record) bool {
+	return r.State == problems.StateOpen && !r.Stale && !r.Unknown && r.Severity.Rank() >= severity.Error.Rank()
+}
+
+// tally counts records by a value.
+type tally map[string]int
+
+func (t *tally) add(value string) {
+	if value == "" {
+		return
+	}
+	if *t == nil {
+		*t = tally{}
+	}
+	(*t)[value]++
+}
+
+func mostFirst(a, b Count) int {
+	return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value))
+}
+
+// counts are the values in order, no more than a facet shows.
+func (t tally) counts(order func(a, b Count) int) []Count {
+	out := make([]Count, 0, len(t))
+	for value, count := range t {
+		out = append(out, Count{Value: value, Count: count})
+	}
+	slices.SortFunc(out, order)
+	return out[:min(len(out), maxFacetValues)]
+}

@@ -121,6 +121,22 @@ function setup(options: Options = {}) {
   return { clock, feed, model, published, push };
 }
 
+describe('a list that wraps at the bound of characters', () => {
+  it('keeps a reader who scrolled back on the line they read, in px', () => {
+    const { clock, model, push } = setup();
+    const long = 'x'.repeat(1024 * 1024);
+    push(Array.from({ length: 32 }, () => long));
+    const each = (model.getSnapshot().wrap?.height ?? 0) / 32;
+    model.followOff();
+    model.onScroll(each * 20);
+    push(Array.from({ length: 5 }, () => long));
+    clock.advance(FRAME_MS * 2);
+
+    expect(each).toBeGreaterThan(ROW);
+    expect(model.getSnapshot()).toMatchObject({ following: false, count: 32, scroll: { top: each * 15 } });
+  });
+});
+
 /** What the list says it is: the height of its content and the offset of its window, from the snapshot. */
 const wrapOf = (model: LogViewModel) => {
   const wrap = model.getSnapshot().wrap;

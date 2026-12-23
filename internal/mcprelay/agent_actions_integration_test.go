@@ -294,7 +294,7 @@ func newITRig(t *testing.T) *itRig {
 		}
 	})
 	enableTools(t, rig.h, "gadgets_borrow")
-	require.NoError(t, rig.h.service.SetConnectionAccess(rig.h.settingsCtx, "gadgets", "widgets", "c1", AccessAllowed))
+	require.NoError(t, rig.h.service.SetConnectionAccess(rig.h.settingsCtx, "gadgets", "widgets", "c1", actions.AccessAllowed))
 	rediscover(rig.h.relay)
 	return rig
 }

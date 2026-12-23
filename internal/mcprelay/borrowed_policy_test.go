@@ -23,7 +23,7 @@ import (
 func mainEraDocument(t *testing.T, legacy ConnectionPolicy) []byte {
 	t.Helper()
 	cfg := DefaultConfig("main-era-token")
-	cfg.Global.Preset = PresetAll
+	cfg.Global.Preset = actions.PresetAll
 	if legacy.ToolOverrides == nil {
 		legacy.ToolOverrides = map[string]ToolOverride{}
 	}
@@ -60,11 +60,11 @@ func TestAMainEraDecisionForABorrowedConnectionNeverWidens(t *testing.T) {
 		legacy ConnectionPolicy
 		check  func(t *testing.T, row ConnectionPolicyView, cfg Config)
 	}{
-		{"a block", ConnectionPolicy{Access: AccessBlocked}, func(t *testing.T, row ConnectionPolicyView, _ Config) {
-			require.Equal(t, AccessBlocked, row.Access)
+		{"a block", ConnectionPolicy{Access: actions.AccessBlocked}, func(t *testing.T, row ConnectionPolicyView, _ Config) {
+			require.Equal(t, actions.AccessBlocked, row.Access)
 		}},
-		{"a restrictive preset", ConnectionPolicy{Policy: Policy{Preset: PresetNone}}, func(t *testing.T, row ConnectionPolicyView, _ Config) {
-			require.Equal(t, PresetNone, row.Preset)
+		{"a restrictive preset", ConnectionPolicy{Policy: Policy{Preset: actions.PresetNone}}, func(t *testing.T, row ConnectionPolicyView, _ Config) {
+			require.Equal(t, actions.PresetNone, row.Preset)
 		}},
 		{"a disabled override", ConnectionPolicy{Policy: Policy{ToolOverrides: map[string]ToolOverride{"gadgets_borrow": {Enabled: new(false), Confirm: new(true)}}}},
 			func(t *testing.T, _ ConnectionPolicyView, cfg Config) {
@@ -72,7 +72,7 @@ func TestAMainEraDecisionForABorrowedConnectionNeverWidens(t *testing.T) {
 				require.Equal(t, new(false), override.Enabled)
 				require.Equal(t, new(true), override.Confirm)
 			}},
-		{"an allowance", ConnectionPolicy{Access: AccessAllowed}, nil},
+		{"an allowance", ConnectionPolicy{Access: actions.AccessAllowed}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			document := mainEraDocument(t, tc.legacy)
@@ -91,7 +91,7 @@ func TestAMainEraDecisionForABorrowedConnectionNeverWidens(t *testing.T) {
 			require.False(t, row.EffectiveAccess)
 			cfg := relaySettingsConfig(h.relay)
 			if tc.check == nil {
-				require.NotEqual(t, AccessAllowed, cfg.scopedPolicy(Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}).Access,
+				require.NotEqual(t, actions.AccessAllowed, cfg.scopedPolicy(Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}).Access,
 					"an old allowance is not carried")
 				return
 			}
@@ -110,12 +110,12 @@ func TestOnlyARestrictivePresetIsCarriedWhateverTheGlobalPolicy(t *testing.T) {
 		preset  string
 		carried bool
 	}{
-		{"none", PresetNone, true},
-		{"read-only", PresetReadOnly, true},
-		{"all", PresetAll, false},
+		{"none", actions.PresetNone, true},
+		{"read-only", actions.PresetReadOnly, true},
+		{"all", actions.PresetAll, false},
 		{"a preset of the person's", "mine", false},
 	} {
-		for _, global := range []string{PresetAll, PresetReadOnly, PresetNone} {
+		for _, global := range []string{actions.PresetAll, actions.PresetReadOnly, actions.PresetNone} {
 			for _, other := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s under %s, another tool disabled: %t", tc.name, global, other), func(t *testing.T) {
 					cfg := DefaultConfig("token")
@@ -143,12 +143,12 @@ func TestOnlyARestrictivePresetIsCarriedWhateverTheGlobalPolicy(t *testing.T) {
 // same id.
 func TestADecisionForThePluginsOwnConnectionIsNeverCarriedToALoan(t *testing.T) {
 	h, _ := newHubHarnessWith(t, hubDeclared(), map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}, nil)
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", actions.AccessBlocked))
 	rediscover(h.relay)
 	cfg := relaySettingsConfig(h.relay)
 	borrowed := Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}
 	require.False(t, cfg.hasRow(borrowed), "the own connection's block is not a row of the loan")
-	require.Equal(t, AccessInherit, cfg.scopedPolicy(borrowed).Access)
+	require.Equal(t, actions.AccessInherit, cfg.scopedPolicy(borrowed).Access)
 }
 
 // A discovery that changes nothing of what applies does not withdraw the question that the person is answering: a settings change
@@ -174,10 +174,10 @@ func TestADiscoveryWhileThePersonDecidesKeepsTheQuestion(t *testing.T) {
 		}
 	})
 	require.NoError(t, h.service.SetBlockConnectionsByDefault(h.settingsCtx, true))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", actions.AccessAllowed))
 	rediscover(h.relay)
 	during.Store(true)
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", actions.AccessAllowed))
 	require.True(t, discovered.Load(), "the discovery published while the person decided")
 }
 
@@ -215,8 +215,8 @@ func TestListConnectionsShowsOnlyOwnersThatAToolBorrowsFrom(t *testing.T) {
 // that exists: the plugin's own, or one that its owner lends it.
 func TestAConnectionEditIsTheWindowsAndNamesALentConnection(t *testing.T) {
 	h, _ := newHubHarnessWith(t, hubDeclared(), map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}, nil)
-	require.ErrorIs(t, h.service.SetConnectionAccess(context.Background(), "gadgets", "widgets", "c1", AccessBlocked), errSettingsWindow)
-	require.ErrorIs(t, h.service.ApplyPreset(context.Background(), Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}, PresetNone), errSettingsWindow)
+	require.ErrorIs(t, h.service.SetConnectionAccess(context.Background(), "gadgets", "widgets", "c1", actions.AccessBlocked), errSettingsWindow)
+	require.ErrorIs(t, h.service.ApplyPreset(context.Background(), Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}, actions.PresetNone), errSettingsWindow)
 	require.ErrorIs(t, h.service.SetToolOverride(context.Background(), Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}, "gadgets_borrow",
 		ToolOverride{Enabled: new(false)}), errSettingsWindow, "a restrictive override comes from the window too")
 	for _, scope := range []Scope{
@@ -224,8 +224,8 @@ func TestAConnectionEditIsTheWindowsAndNamesALentConnection(t *testing.T) {
 		{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c9"},
 		{PluginID: "nobody", OwnerID: "widgets", ConnectionID: "c1"},
 	} {
-		require.Error(t, h.service.SetConnectionAccess(h.settingsCtx, scope.PluginID, scope.OwnerID, scope.ConnectionID, AccessBlocked), scope.String())
-		require.Error(t, h.service.ApplyPreset(h.settingsCtx, scope, PresetNone), scope.String())
+		require.Error(t, h.service.SetConnectionAccess(h.settingsCtx, scope.PluginID, scope.OwnerID, scope.ConnectionID, actions.AccessBlocked), scope.String())
+		require.Error(t, h.service.ApplyPreset(h.settingsCtx, scope, actions.PresetNone), scope.String())
 	}
 	cfg := relaySettingsConfig(h.relay)
 	require.Empty(t, cfg.BorrowedConnections, "nothing is kept for a connection that is not lent")
@@ -247,7 +247,7 @@ func TestTheQuestionForABorrowedConnectionNamesItsOwner(t *testing.T) {
 	mu.Lock()
 	asked = nil
 	mu.Unlock()
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", actions.AccessAllowed))
 	mu.Lock()
 	defer mu.Unlock()
 	require.Len(t, asked, 1)
@@ -273,9 +273,9 @@ func TestALoanWithdrawnWhileThePersonDecidesIsNotSaved(t *testing.T) {
 		}
 	})
 	withdrawn.Store(false)
-	require.ErrorIs(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", AccessAllowed), errNotLent)
+	require.ErrorIs(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", actions.AccessAllowed), errNotLent)
 	cfg := relaySettingsConfig(h.relay)
-	require.NotEqual(t, AccessAllowed, cfg.scopedPolicy(Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}).Access)
+	require.NotEqual(t, actions.AccessAllowed, cfg.scopedPolicy(Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}).Access)
 }
 
 // A borrowed connection that the person has not allowed says so in the settings, apart from one that is blocked.
@@ -292,7 +292,7 @@ func TestABorrowedConnectionNotAllowedYetSaysSo(t *testing.T) {
 		return views[0].EnabledSource
 	}
 	require.Equal(t, "connection-not-allowed", source())
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", actions.AccessBlocked))
 	require.Equal(t, "connection-blocked", source())
 }
 
@@ -313,7 +313,7 @@ func TestAnOwnerNamedConfiguredIsNotThePluginsOwnConfiguredConnections(t *testin
 	require.Contains(t, names, "gadgets_borrow", "the loan of the owner named configured is decided for that owner")
 
 	// The person blocks the plugin's own connection: its grouped tools go, and the loan's tool stays.
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "g1", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "g1", actions.AccessBlocked))
 	rediscover(h.relay)
 	names = toolNames(t, session)
 	require.NotContains(t, names, "gadgets_resource_read", "the loan of the owner named configured never stands for the plugin's own connection")
@@ -327,10 +327,10 @@ func TestSavingAPresetABorrowedConnectionUsesIsAskedWhenItWidens(t *testing.T) {
 	s, ctx := h.service, h.settingsCtx
 	const name = "Shared preset"
 	scope := Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}
-	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetNone))
+	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetNone))
 	require.NoError(t, s.SaveUserPreset(ctx, name))
 	require.NoError(t, s.ApplyPreset(ctx, scope, name))
-	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetAll))
+	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetAll))
 	h.relay.broker = nil
 	require.ErrorContains(t, s.SaveUserPreset(ctx, name), "approval unavailable")
 	cfg := relaySettingsConfig(h.relay)

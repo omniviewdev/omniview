@@ -334,18 +334,18 @@ func TestACommandReachesTheReporterAsWritten(t *testing.T) {
 	}
 
 	wantBegins := []activity.BeginTaskRequest{{Spec: activity.Spec{
-		Presentation: activity.Presentation{Title: "Import alpha items", Progress: units("0", "5")},
+		Presentation: resourcev2.ActivityPresentation{Title: "Import alpha items", Progress: units("0", "5")},
 	}}}
 	if !reflect.DeepEqual(reporter.begins, wantBegins) {
 		t.Errorf("BeginTask %+v, want %+v", reporter.begins, wantBegins)
 	}
 	// The record id the host gave to the begin is the id of the step and of the finish.
 	observed := "2030-01-02T03:04:05.123456789Z"
-	wantReports := []activity.ReportTaskRequest{{ID: "rec-1", State: "running", ObservedAt: observed, Presentation: activity.Presentation{Title: "Import alpha items", Progress: units("3", "5")}}}
+	wantReports := []activity.ReportTaskRequest{{ID: "rec-1", State: "running", ObservedAt: observed, Presentation: resourcev2.ActivityPresentation{Title: "Import alpha items", Progress: units("3", "5")}}}
 	if !reflect.DeepEqual(reporter.reports, wantReports) {
 		t.Errorf("ReportTask %+v, want %+v", reporter.reports, wantReports)
 	}
-	wantFinishes := []activity.FinishTaskRequest{{ID: "rec-1", State: "failed", Presentation: &activity.Presentation{Title: "Import alpha items", Message: "Acme refused item 4"}}}
+	wantFinishes := []activity.FinishTaskRequest{{ID: "rec-1", State: "failed", Presentation: &resourcev2.ActivityPresentation{Title: "Import alpha items", Message: "Acme refused item 4"}}}
 	if !reflect.DeepEqual(reporter.finishes, wantFinishes) {
 		t.Errorf("FinishTask %+v, want %+v", reporter.finishes, wantFinishes)
 	}

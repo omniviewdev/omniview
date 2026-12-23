@@ -20,7 +20,6 @@ const (
 	StatusConflict      = "conflict"
 
 	listConnectionsTool = "list_connections"
-	connectionIDArg     = actions.MCPConnectionID
 )
 
 // ToolInfo is one relay-visible tool after namespacing and schema injection.
@@ -130,14 +129,14 @@ func injectConnectionID(schema map[string]any, pluginID string) {
 		properties = map[string]any{}
 	}
 	required, _ := schema[actions.SchemaKeyRequired].([]any)
-	properties[connectionIDArg] = map[string]any{
+	properties[actions.MCPConnectionID] = map[string]any{
 		actions.SchemaKeyType: actions.SchemaTypeString,
 		actions.SchemaKeyDescription: "ID of the " + pluginID + " connection to target. Call " +
 			ident.MCPName(pluginID, listConnectionsTool) + " to list IDs.",
 	}
 	schema[actions.SchemaKeyProperties] = properties
 
-	schema[actions.SchemaKeyRequired] = append(required, connectionIDArg)
+	schema[actions.SchemaKeyRequired] = append(required, actions.MCPConnectionID)
 }
 
 // listConnectionsInfo is the tool that lists a plugin's connections. A plugin has one only when the catalog holds a connection action of it or a grouped resource tool, so its id follows the rule.

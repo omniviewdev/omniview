@@ -119,12 +119,14 @@ type graphArmRig struct {
 	refused           map[string]bool
 	refusedOperations map[string]bool
 	refusedConnection string
-	refusedTo         map[[2]string]bool
-	holds             map[string]chan struct{}
-	calls             map[string]int
-	connectionCalls   map[[2]string]int
-	invalid           error
-	readers           map[string]bool
+	// certifies says that the policy authorizes every resource of a type and scope that it admits, as the host's own does for its windows: links are then followed from the roots of a linked read.
+	certifies       bool
+	refusedTo       map[[2]string]bool
+	holds           map[string]chan struct{}
+	calls           map[string]int
+	connectionCalls map[[2]string]int
+	invalid         error
+	readers         map[string]bool
 }
 
 func newGraphArmRig(t testing.TB) *graphArmRig {
@@ -151,7 +153,7 @@ func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphI
 	ctrl.connsMu.Lock()
 	ctrl.connections["p1"] = []types.Connection{{ID: "busy"}, {ID: "quiet"}, {ID: "waiting"}}
 	ctrl.connsMu.Unlock()
-	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(rig.authorize))
+	boundary := invocation.NewBoundary(armAuthority{rig})
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error {
 		rig.mu.Lock()
 		defer rig.mu.Unlock()
@@ -163,7 +165,7 @@ func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphI
 		policy = historyWindowPolicy(admission)
 		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, nil)
 	}
-	rig.queries = NewGraphQueryService(admission, rig.hub, policy)
+	rig.queries = NewGraphQueryService(admission, rig.hub, policy, nil)
 	// The delivery asks the arm what the controller's coordinator asks it (view_owner_hooks.go).
 	rig.delivery = viewdata.NewDelivery(func(owner string) { rig.arm.ResyncOwner(owner) }, func(owner string) { rig.arm.AnnounceOwner(owner) })
 	rig.delivery.SetWindows(rig.windows)
@@ -181,6 +183,18 @@ func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphI
 		}
 	})
 	return rig
+}
+
+type armAuthority struct{ rig *graphArmRig }
+
+func (a armAuthority) Authorize(principal invocation.Principal, operation string, target invocation.Target) error {
+	return a.rig.authorize(principal, operation, target)
+}
+
+func (a armAuthority) CoversGraphPopulation(invocation.Principal, string, invocation.Target) bool {
+	a.rig.mu.Lock()
+	defer a.rig.mu.Unlock()
+	return a.rig.certifies
 }
 
 // authorize is the host's boundary for the arm: the readers that the test refuses are refused, and what a read of the hub does waits at its gate.

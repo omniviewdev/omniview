@@ -83,7 +83,7 @@ func TestHeadlessRelayRefusesSettingsAndCredentialCopy(t *testing.T) {
 
 	require.ErrorIs(t, service.SetEnabled(ctx, true), errSettingsWindow)
 	require.ErrorIs(t, service.CopyClientSetup(ctx, ClientSetupToken), errSettingsWindow)
-	require.ErrorIs(t, service.ApplyPreset(ctx, Scope{}, PresetAll), errSettingsWindow)
+	require.ErrorIs(t, service.ApplyPreset(ctx, Scope{}, actions.PresetAll), errSettingsWindow)
 	require.Empty(t, asked, "no approval question is put to anyone")
 	require.Equal(t, before, relaySettingsConfig(relay))
 }

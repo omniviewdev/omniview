@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 24,
+  "revision": 29,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:e70caaea179918bac24f978ee355df4d4cea6ad21fddd47065d67bfcefb19152",
+  "digest": "sha256:48a42e68961d772ae1f5476e1d026d869d9468db0d42b6a35f4f24a3f5afc97e",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -127,7 +127,7 @@
     },
     {
       "key": "export:BodyKinds",
-      "since": 24
+      "since": 29
     },
     {
       "key": "export:BranchCondition",
@@ -278,6 +278,10 @@
       "since": 0
     },
     {
+      "key": "export:GraphActionRunsRequest",
+      "since": 24
+    },
+    {
       "key": "export:GraphActionRunsResult",
       "since": 0
     },
@@ -286,12 +290,88 @@
       "since": 7
     },
     {
+      "key": "export:GraphCatalogRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphCatalogResult",
+      "since": 24
+    },
+    {
+      "key": "export:GraphCause",
+      "since": 24
+    },
+    {
+      "key": "export:GraphChangeKind",
+      "since": 24
+    },
+    {
+      "key": "export:GraphChanges",
+      "since": 24
+    },
+    {
+      "key": "export:GraphChangesRequest",
+      "since": 24
+    },
+    {
       "key": "export:GraphChipFormat",
       "since": 2
     },
     {
       "key": "export:GraphChipHint",
       "since": 2
+    },
+    {
+      "key": "export:GraphCoverage",
+      "since": 24
+    },
+    {
+      "key": "export:GraphCoverageRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphCoverageResult",
+      "since": 24
+    },
+    {
+      "key": "export:GraphDependents",
+      "since": 24
+    },
+    {
+      "key": "export:GraphDependentsRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphDiffRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphEdge",
+      "since": 24
+    },
+    {
+      "key": "export:GraphEdgeChange",
+      "since": 24
+    },
+    {
+      "key": "export:GraphEndReason",
+      "since": 24
+    },
+    {
+      "key": "export:GraphExplainRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphExplanation",
+      "since": 24
+    },
+    {
+      "key": "export:GraphFindRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphGap",
+      "since": 24
     },
     {
       "key": "export:GraphGroupBy",
@@ -306,26 +386,6 @@
       "since": 0
     },
     {
-      "key": "export:GraphHistoryCause",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryChangeKind",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryChanges",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryCoverage",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryCoverageResult",
-      "since": 0
-    },
-    {
       "key": "export:GraphHistoryCoveredConnection",
       "since": 0
     },
@@ -334,43 +394,15 @@
       "since": 0
     },
     {
-      "key": "export:GraphHistoryEdge",
-      "since": 0
+      "key": "export:GraphHistoryInfo",
+      "since": 24
     },
     {
-      "key": "export:GraphHistoryEdgeChange",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryEndReason",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryGap",
-      "since": 0
+      "key": "export:GraphHistoryInfoRequest",
+      "since": 24
     },
     {
       "key": "export:GraphHistoryInstant",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryMatch",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryMatches",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryNeighbourhood",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryNode",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryNodeChange",
       "since": 0
     },
     {
@@ -383,18 +415,6 @@
     },
     {
       "key": "export:GraphHistoryOlderDetailsState",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryOrigin",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryPopulation",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryPopulationCoverage",
       "since": 0
     },
     {
@@ -414,44 +434,20 @@
       "since": 0
     },
     {
-      "key": "export:GraphHistoryResource",
-      "since": 0
+      "key": "export:GraphHistoryRequest",
+      "since": 24
     },
     {
-      "key": "export:GraphHistorySense",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryTruncation",
-      "since": 0
+      "key": "export:GraphHistoryResult",
+      "since": 24
     },
     {
       "key": "export:GraphHistoryTypeState",
       "since": 0
     },
     {
-      "key": "export:GraphHistoryUnit",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryUnread",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryUnreadReason",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryVersion",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryVersions",
-      "since": 0
-    },
-    {
-      "key": "export:GraphHistoryVia",
-      "since": 0
+      "key": "export:GraphHostV1",
+      "since": 24
     },
     {
       "key": "export:GraphKit",
@@ -460,6 +456,70 @@
     {
       "key": "export:GraphLens",
       "since": 1
+    },
+    {
+      "key": "export:GraphLinked",
+      "since": 24
+    },
+    {
+      "key": "export:GraphLinkedRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphMatch",
+      "since": 24
+    },
+    {
+      "key": "export:GraphMatches",
+      "since": 24
+    },
+    {
+      "key": "export:GraphNeighbourhood",
+      "since": 24
+    },
+    {
+      "key": "export:GraphNeighbourhoodRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphNode",
+      "since": 24
+    },
+    {
+      "key": "export:GraphNodeChange",
+      "since": 24
+    },
+    {
+      "key": "export:GraphOrigin",
+      "since": 24
+    },
+    {
+      "key": "export:GraphPageActionRunsRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphPageChangesRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphPageInfo",
+      "since": 24
+    },
+    {
+      "key": "export:GraphPath",
+      "since": 24
+    },
+    {
+      "key": "export:GraphPathRequest",
+      "since": 24
+    },
+    {
+      "key": "export:GraphPopulation",
+      "since": 24
+    },
+    {
+      "key": "export:GraphPopulationCoverage",
+      "since": 24
     },
     {
       "key": "export:GraphProjection",
@@ -474,6 +534,10 @@
       "since": 4
     },
     {
+      "key": "export:GraphReadOptionsV1",
+      "since": 24
+    },
+    {
       "key": "export:GraphRelationHint",
       "since": 2
     },
@@ -482,8 +546,28 @@
       "since": 7
     },
     {
+      "key": "export:GraphResource",
+      "since": 24
+    },
+    {
+      "key": "export:GraphResourceTarget",
+      "since": 24
+    },
+    {
       "key": "export:GraphSelector",
       "since": 2
+    },
+    {
+      "key": "export:GraphSense",
+      "since": 24
+    },
+    {
+      "key": "export:GraphShowRequestV1",
+      "since": 24
+    },
+    {
+      "key": "export:GraphShowResultV1",
+      "since": 24
     },
     {
       "key": "export:GraphSignalDemand",
@@ -494,68 +578,36 @@
       "since": 4
     },
     {
+      "key": "export:GraphTarget",
+      "since": 24
+    },
+    {
+      "key": "export:GraphTruncation",
+      "since": 24
+    },
+    {
       "key": "export:GraphTypeHint",
       "since": 2
     },
     {
-      "key": "export:HistoryChangeV1",
-      "since": 0
+      "key": "export:GraphUnit",
+      "since": 24
     },
     {
-      "key": "export:HistoryChangesRequestV1",
-      "since": 0
+      "key": "export:GraphUnread",
+      "since": 24
     },
     {
-      "key": "export:HistoryCoverageRequestV1",
-      "since": 0
+      "key": "export:GraphUnreadReason",
+      "since": 24
     },
     {
-      "key": "export:HistoryDouble",
-      "since": 0
+      "key": "export:GraphVersion",
+      "since": 24
     },
     {
-      "key": "export:HistoryDoubleRead",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryFindRequestV1",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryHostV1",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryInfoV1",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryNeighbourhoodRequestV1",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryOperation",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryOperations",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryReadOptionsV1",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryShowRequestV1",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryShowResultV1",
-      "since": 0
-    },
-    {
-      "key": "export:HistoryVersionsRequestV1",
-      "since": 0
+      "key": "export:GraphVia",
+      "since": 24
     },
     {
       "key": "export:HostEnumerateRequest",
@@ -787,11 +839,11 @@
     },
     {
       "key": "export:PlainBody",
-      "since": 24
+      "since": 29
     },
     {
       "key": "export:PlainValue",
-      "since": 24
+      "since": 29
     },
     {
       "key": "export:PluginData",
@@ -1062,6 +1114,66 @@
       "since": 0
     },
     {
+      "key": "export:SignalCatalog",
+      "since": 25
+    },
+    {
+      "key": "export:SignalClaim",
+      "since": 25
+    },
+    {
+      "key": "export:SignalEventRow",
+      "since": 28
+    },
+    {
+      "key": "export:SignalEvents",
+      "since": 28
+    },
+    {
+      "key": "export:SignalEventsOptions",
+      "since": 28
+    },
+    {
+      "key": "export:SignalFailure",
+      "since": 25
+    },
+    {
+      "key": "export:SignalLabel",
+      "since": 25
+    },
+    {
+      "key": "export:SignalLogRequest",
+      "since": 26
+    },
+    {
+      "key": "export:SignalQuery",
+      "since": 25
+    },
+    {
+      "key": "export:SignalQueryOptions",
+      "since": 25
+    },
+    {
+      "key": "export:SignalRange",
+      "since": 25
+    },
+    {
+      "key": "export:SignalResult",
+      "since": 25
+    },
+    {
+      "key": "export:SignalSeries",
+      "since": 25
+    },
+    {
+      "key": "export:SignalSourceClaim",
+      "since": 25
+    },
+    {
+      "key": "export:SignalSubjectRequest",
+      "since": 25
+    },
+    {
       "key": "export:SourceContinuity",
       "since": 0
     },
@@ -1088,6 +1200,10 @@
     {
       "key": "export:TableMetricObservation",
       "since": 0
+    },
+    {
+      "key": "export:TableSignalDemand",
+      "since": 27
     },
     {
       "key": "export:TypeActionTarget",
@@ -1132,6 +1248,10 @@
     {
       "key": "export:UseTableMetricObservationOptions",
       "since": 0
+    },
+    {
+      "key": "export:UseTableSignalDemandOptions",
+      "since": 27
     },
     {
       "key": "export:Value",
@@ -1214,10 +1334,6 @@
       "since": 0
     },
     {
-      "key": "export:createHistoryDouble",
-      "since": 0
-    },
-    {
       "key": "export:defaultVersionRow",
       "since": 0
     },
@@ -1227,11 +1343,11 @@
     },
     {
       "key": "export:exactAt",
-      "since": 24
+      "since": 29
     },
     {
       "key": "export:exactBody",
-      "since": 24
+      "since": 29
     },
     {
       "key": "export:extensionRootOf",
@@ -1320,6 +1436,10 @@
     {
       "key": "export:openResource",
       "since": 0
+    },
+    {
+      "key": "export:openSignalLogs",
+      "since": 26
     },
     {
       "key": "export:parseAppError",
@@ -1422,8 +1542,24 @@
       "since": 0
     },
     {
+      "key": "export:useSignalCatalog",
+      "since": 25
+    },
+    {
+      "key": "export:useSignalEvents",
+      "since": 28
+    },
+    {
+      "key": "export:useSignalQuery",
+      "since": 25
+    },
+    {
       "key": "export:useTableMetricObservation",
       "since": 0
+    },
+    {
+      "key": "export:useTableSignalDemand",
+      "since": 27
     },
     {
       "key": "export:useVisual",
@@ -1902,6 +2038,10 @@
       "since": 19
     },
     {
+      "key": "member:BindingData.count",
+      "since": 24
+    },
+    {
       "key": "member:BindingData.counts",
       "since": 19
     },
@@ -1954,6 +2094,14 @@
       "since": 19
     },
     {
+      "key": "member:BindingData.runTruncation",
+      "since": 24
+    },
+    {
+      "key": "member:BindingData.runs",
+      "since": 24
+    },
+    {
       "key": "member:BindingData.settings",
       "since": 19
     },
@@ -1980,6 +2128,10 @@
     {
       "key": "member:BindingData.version",
       "since": 19
+    },
+    {
+      "key": "member:BindingData.versions",
+      "since": 24
     },
     {
       "key": "member:BindingDetailState.kind",
@@ -2886,6 +3038,42 @@
       "since": 0
     },
     {
+      "key": "member:GraphActionRunsRequest.attributes",
+      "since": 24
+    },
+    {
+      "key": "member:GraphActionRunsRequest.count",
+      "since": 24
+    },
+    {
+      "key": "member:GraphActionRunsRequest.cursor",
+      "since": 24
+    },
+    {
+      "key": "member:GraphActionRunsRequest.from",
+      "since": 24
+    },
+    {
+      "key": "member:GraphActionRunsRequest.limit",
+      "since": 24
+    },
+    {
+      "key": "member:GraphActionRunsRequest.target",
+      "since": 24
+    },
+    {
+      "key": "member:GraphActionRunsRequest.to",
+      "since": 24
+    },
+    {
+      "key": "member:GraphActionRunsRequest.trimRuns",
+      "since": 24
+    },
+    {
+      "key": "member:GraphActionRunsRequest.units",
+      "since": 24
+    },
+    {
       "key": "member:GraphActionRunsResult.next",
       "since": 0
     },
@@ -2952,6 +3140,46 @@
     {
       "key": "member:GraphAttributeCount.value",
       "since": 19
+    },
+    {
+      "key": "member:GraphCatalogEntry.count",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogEntry.name",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogRequest.target",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogResult.coverage",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogResult.keyKinds",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogResult.labelKeys",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogResult.relationships",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogResult.settled",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogResult.truncation",
+      "since": 24
+    },
+    {
+      "key": "member:GraphCatalogResult.types",
+      "since": 24
     },
     {
       "key": "member:GraphChangeRun.actionID",
@@ -3274,6 +3502,46 @@
       "since": 19
     },
     {
+      "key": "member:GraphDependents.byType",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependents.coverage",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependents.reason",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependents.settled",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependents.total",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependents.truncation",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependentsRequest.at",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependentsRequest.depth",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependentsRequest.relationships",
+      "since": 24
+    },
+    {
+      "key": "member:GraphDependentsRequest.target",
+      "since": 24
+    },
+    {
       "key": "member:GraphDiffRequest.down",
       "since": 19
     },
@@ -3450,6 +3718,54 @@
       "since": 19
     },
     {
+      "key": "member:GraphFeed.deltas",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.count",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.coverage",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.edges",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.next",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.nodes",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.runTruncation",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.runs",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.settled",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.truncation",
+      "since": 24
+    },
+    {
+      "key": "member:GraphFeed.first.versions",
+      "since": 24
+    },
+    {
       "key": "member:GraphFindCount.types",
       "since": 19
     },
@@ -3574,344 +3890,12 @@
       "since": 2
     },
     {
-      "key": "member:GraphHistoryAttributeCount.count",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryAttributeCount.value",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.actionID",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.actorKind",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.at",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.finished",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.incomplete",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.links",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.outcome",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.paramsHash",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.runID",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.sessionLabel",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChangeRun.started",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryChanges.coverage",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryChanges.edges",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryChanges.next",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryChanges.nodes",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryChanges.runTruncation",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryChanges.runs",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryChanges.settled",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryChanges.truncation",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCount.atLeast",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCount.n",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCountRow.connection",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCountRow.count",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCountRow.plugin",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCountRow.reason",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCountRow.type",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCounts.byAttribute",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCounts.byRelationship",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCounts.reason",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCounts.total",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryCoverage.beforeHistoryStart",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.dangling",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.historyStart",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.indexing",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.indexingTotal",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.keysLeft",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.left",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.partial",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.skipped",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.unobserved",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.unobservedTotal",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverage.unread",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverageResult.coverage",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverageResult.populations",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverageResult.settled",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryCoverageResult.truncation",
-      "since": 0
-    },
-    {
       "key": "member:GraphHistoryCoveredConnection.connection",
       "since": 0
     },
     {
       "key": "member:GraphHistoryCoveredConnection.pluginID",
       "since": 0
-    },
-    {
-      "key": "member:GraphHistoryDangling.count",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryDangling.kind",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryDangling.rule",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryEdge.attributes",
-      "since": 1
-    },
-    {
-      "key": "member:GraphHistoryEdge.conflict",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.from",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.label",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.origin",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.sense",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.source",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.target",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.to",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.type",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdge.via",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.at",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.atGap",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.depth",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.kind",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.label",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.origin",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.sense",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.source",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.target",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.type",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryEdgeChange.via",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryGap.from",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryGap.to",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryIndexing.connection",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryIndexing.dropped",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryIndexing.listedAt",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryIndexing.plugin",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryIndexing.polled",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryIndexing.stale",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryIndexing.state",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryIndexing.type",
-      "since": 19
     },
     {
       "key": "member:GraphHistoryInfo.available",
@@ -3966,178 +3950,6 @@
       "since": 19
     },
     {
-      "key": "member:GraphHistoryKeysLeft.connection",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryKeysLeft.count",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryKeysLeft.kind",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryKeysLeft.plugin",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryKeysLeft.reason",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryLeftOut.connection",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryLeftOut.plugin",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryLeftOut.type",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryLinkCut.count",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryLinkCut.rule",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryMatch.attributes",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatch.removed",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatch.removedAt",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatch.removedGap",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatch.resource",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatch.state",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatches.counts",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatches.coverage",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatches.matches",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatches.next",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatches.settled",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryMatches.truncation",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNeighbourhood.counts",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNeighbourhood.coverage",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNeighbourhood.edges",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNeighbourhood.linkCuts",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNeighbourhood.nodes",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNeighbourhood.settled",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNeighbourhood.truncation",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNode.attributes",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNode.depth",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNode.findings",
-      "since": 5
-    },
-    {
-      "key": "member:GraphHistoryNode.findings.count",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryNode.findings.severity",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryNode.resource",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNode.state",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNode.stub",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNode.unresolved",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNodeChange.at",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNodeChange.atGap",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNodeChange.depth",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNodeChange.kind",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryNodeChange.resource",
-      "since": 0
-    },
-    {
       "key": "member:GraphHistoryOlderDetails.also",
       "since": 0
     },
@@ -4190,30 +4002,6 @@
       "since": 0
     },
     {
-      "key": "member:GraphHistoryPopulation.scope",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryPopulation.type",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryPopulationCoverage.firstObserved",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryPopulationCoverage.gaps",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryPopulationCoverage.observedSince",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryPopulationCoverage.population",
-      "since": 0
-    },
-    {
       "key": "member:GraphHistoryRecordedType.details",
       "since": 0
     },
@@ -4258,26 +4046,6 @@
       "since": 0
     },
     {
-      "key": "member:GraphHistoryRelationshipCount.count",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryRelationshipCount.direction",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryRelationshipCount.relationship",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryRelationshipCount.sense",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryRelationshipCount.type",
-      "since": 19
-    },
-    {
       "key": "member:GraphHistoryRequest.attributes",
       "since": 19
     },
@@ -4304,22 +4072,6 @@
     {
       "key": "member:GraphHistoryRequest.to",
       "since": 19
-    },
-    {
-      "key": "member:GraphHistoryResource.addressKey",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryResource.pluginID",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryResource.reference",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryResource.route",
-      "since": 0
     },
     {
       "key": "member:GraphHistoryResult.count",
@@ -4366,54 +4118,6 @@
       "since": 19
     },
     {
-      "key": "member:GraphHistorySkipped.connection",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistorySkipped.plugin",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistorySkipped.reason",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryStub.plugin",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryStub.type",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryTruncation.causes",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryTruncation.truncated",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryUnit.scope",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryUnit.type",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryUnread.connection",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryUnread.reason",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryUnread.type",
-      "since": 0
-    },
-    {
       "key": "member:GraphHistoryUsage.fileBytes",
       "since": 19
     },
@@ -4434,104 +4138,60 @@
       "since": 19
     },
     {
-      "key": "member:GraphHistoryVersion.attributes",
-      "since": 0
+      "key": "member:GraphHostV1.actionRuns",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.endEventTime",
-      "since": 0
+      "key": "member:GraphHostV1.catalog",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.endReason",
-      "since": 0
+      "key": "member:GraphHostV1.changes",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.eventTime",
-      "since": 0
+      "key": "member:GraphHostV1.coverage",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.from",
-      "since": 0
+      "key": "member:GraphHostV1.dependents",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.fromGap",
-      "since": 0
+      "key": "member:GraphHostV1.diff",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.incarnation",
-      "since": 0
+      "key": "member:GraphHostV1.explain",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.labels",
-      "since": 0
+      "key": "member:GraphHostV1.find",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.sourceRevision",
-      "since": 0
+      "key": "member:GraphHostV1.history",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.to",
-      "since": 0
+      "key": "member:GraphHostV1.info",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.toGap",
-      "since": 0
+      "key": "member:GraphHostV1.linked",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersion.withheldLabels",
-      "since": 0
+      "key": "member:GraphHostV1.neighbourhood",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersions.count",
-      "since": 0
+      "key": "member:GraphHostV1.path",
+      "since": 24
     },
     {
-      "key": "member:GraphHistoryVersions.coverage",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVersions.next",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVersions.settled",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVersions.truncation",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVersions.versions",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVia.kind",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVia.rule",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVia.strength",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVia.value",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryVia.with",
-      "since": 0
-    },
-    {
-      "key": "member:GraphHistoryViaKey.kind",
-      "since": 19
-    },
-    {
-      "key": "member:GraphHistoryViaKey.value",
-      "since": 19
+      "key": "member:GraphHostV1.show",
+      "since": 24
     },
     {
       "key": "member:GraphIndexing.connection",
@@ -4564,6 +4224,22 @@
     {
       "key": "member:GraphIndexing.type",
       "since": 19
+    },
+    {
+      "key": "member:GraphKeyKind.cardinality",
+      "since": 24
+    },
+    {
+      "key": "member:GraphKeyKind.name",
+      "since": 24
+    },
+    {
+      "key": "member:GraphKeyKind.sensitive",
+      "since": 24
+    },
+    {
+      "key": "member:GraphKeyKind.strength",
+      "since": 24
     },
     {
       "key": "member:GraphKeyReason.end",
@@ -4700,6 +4376,70 @@
     {
       "key": "member:GraphLinkCut.rule",
       "since": 19
+    },
+    {
+      "key": "member:GraphLinked.coverage",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinked.roots",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinked.settled",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinked.truncation",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRequest.at",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRequest.attributes",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRequest.links",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRequest.perRoot",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRequest.relationships",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRequest.roots",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRequest.target",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRequest.types",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRoot.count",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRoot.edges",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRoot.found",
+      "since": 24
+    },
+    {
+      "key": "member:GraphLinkedRoot.nodes",
+      "since": 24
     },
     {
       "key": "member:GraphMatch.attributes",
@@ -4866,6 +4606,98 @@
       "since": 19
     },
     {
+      "key": "member:GraphPageActionRunsRequest.attributes",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageActionRunsRequest.count",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageActionRunsRequest.cursor",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageActionRunsRequest.from",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageActionRunsRequest.limit",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageActionRunsRequest.target",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageActionRunsRequest.to",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.cursor",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.down",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.from",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.limit",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.links",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.relationships",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.runs",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.target",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.to",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.trimRuns",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageChangesRequest.up",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageInfo.available",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageInfo.historyStart",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageInfo.neighbourhoodDepth",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageInfo.reason",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPageInfo.recording",
+      "since": 24
+    },
+    {
       "key": "member:GraphPath.coverage",
       "since": 19
     },
@@ -4968,6 +4800,34 @@
     {
       "key": "member:GraphPopulationCoverage.population",
       "since": 19
+    },
+    {
+      "key": "member:GraphPopulationRunsRequest.cursor",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPopulationRunsRequest.from",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPopulationRunsRequest.limit",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPopulationRunsRequest.target",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPopulationRunsRequest.to",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPopulationRunsRequest.trimRuns",
+      "since": 24
+    },
+    {
+      "key": "member:GraphPopulationRunsRequest.units",
+      "since": 24
     },
     {
       "key": "member:GraphProjection.boundaries",
@@ -5146,6 +5006,10 @@
       "since": 4
     },
     {
+      "key": "member:GraphReadOptionsV1.signal",
+      "since": 24
+    },
+    {
       "key": "member:GraphRelationHint.first",
       "since": 2
     },
@@ -5230,6 +5094,18 @@
       "since": 19
     },
     {
+      "key": "member:GraphResourceTarget.pluginID",
+      "since": 24
+    },
+    {
+      "key": "member:GraphResourceTarget.reference",
+      "since": 24
+    },
+    {
+      "key": "member:GraphResourceTarget.route",
+      "since": 24
+    },
+    {
       "key": "member:GraphSelector.field",
       "since": 2
     },
@@ -5248,6 +5124,22 @@
     {
       "key": "member:GraphSelector.values",
       "since": 2
+    },
+    {
+      "key": "member:GraphShowRequestV1.at",
+      "since": 24
+    },
+    {
+      "key": "member:GraphShowRequestV1.target",
+      "since": 24
+    },
+    {
+      "key": "member:GraphShowResultV1.ok",
+      "since": 24
+    },
+    {
+      "key": "member:GraphShowResultV1.reason",
+      "since": 24
     },
     {
       "key": "member:GraphSignalDemand.measures",
@@ -5304,6 +5196,14 @@
     {
       "key": "member:GraphTruncation.truncated",
       "since": 19
+    },
+    {
+      "key": "member:GraphTypeCount.count",
+      "since": 24
+    },
+    {
+      "key": "member:GraphTypeCount.type",
+      "since": 24
     },
     {
       "key": "member:GraphTypeHint.chips",
@@ -5458,6 +5358,134 @@
       "since": 19
     },
     {
+      "key": "member:GraphWatchDelta.coverage",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.cursor",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.edges",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.keys",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.more",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.nodes",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.reset",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.runs",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.settled",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.state",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchDelta.truncation",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.at",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.atGap",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.depth",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.kind",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.label",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.origin",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.sense",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.source",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.target",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.type",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchEdgeChange.via",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchKeyChange.at",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchKeyChange.atGap",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchKeyChange.keyKind",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchKeyChange.kind",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchKeyChange.relationship",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchKeyChange.resource",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchReset.cause",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchReset.connections",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchReset.connections.connection",
+      "since": 24
+    },
+    {
+      "key": "member:GraphWatchReset.connections.plugin",
+      "since": 24
+    },
+    {
       "key": "member:GraphWatchRunChange.actionID",
       "since": 19
     },
@@ -5510,520 +5538,12 @@
       "since": 19
     },
     {
-      "key": "member:HistoryChangeV1.data",
-      "since": 0
+      "key": "member:GraphWatchStateFlags.record",
+      "since": 24
     },
     {
-      "key": "member:HistoryChangeV1.record",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangeV1.recording",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangesRequestV1.cursor",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangesRequestV1.down",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangesRequestV1.from",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangesRequestV1.limit",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangesRequestV1.reference",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangesRequestV1.relationships",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangesRequestV1.to",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryChangesRequestV1.up",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryCoverageRequestV1.from",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryCoverageRequestV1.to",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryCoverageRequestV1.type",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryCoverageRequestV1.units",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryDouble.change",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryDouble.change.(0).data",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDouble.change.(0).record",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDouble.change.(0).recording",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDouble.host",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryDouble.listening",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryDouble.listening.().changes",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDouble.listening.().live",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDouble.live",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryDouble.reads",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryDouble.readsOf",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryDouble.shown",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryDoubleRead.aborted",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).available",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).count",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).counts",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).coverage",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).edges",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).historyStart",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).linkCuts",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).matches",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).neighbourhoodDepth",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).next",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).nodes",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).populations",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).reason",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).recording",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).runTruncation",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).runs",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).settled",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).skipped",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).trimmed",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).truncation",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.answer.(0).versions",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.fail",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.operation",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.at",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.attributes",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.cursor",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.down",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.from",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.includeRemoved",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.limit",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.maxNodes",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.prefix",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.reference",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.relationships",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.scope",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.to",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.type",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.units",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryDoubleRead.request.up",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryFindRequestV1.at",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryFindRequestV1.cursor",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryFindRequestV1.includeRemoved",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryFindRequestV1.limit",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryFindRequestV1.prefix",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryFindRequestV1.scope",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryFindRequestV1.type",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.actionRuns",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.changes",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.coverage",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.find",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.info",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.neighbourhood",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.onChange",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.onLive",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.show",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryHostV1.versions",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryInfoV1.available",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryInfoV1.historyStart",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryInfoV1.neighbourhoodDepth",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryInfoV1.reason",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryInfoV1.recording",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryNeighbourhoodRequestV1.at",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryNeighbourhoodRequestV1.attributes",
-      "since": 1
-    },
-    {
-      "key": "member:HistoryNeighbourhoodRequestV1.down",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryNeighbourhoodRequestV1.maxNodes",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryNeighbourhoodRequestV1.reference",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryNeighbourhoodRequestV1.relationships",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryNeighbourhoodRequestV1.up",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryOperations.actionRuns",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryOperations.actionRuns.answer",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.actionRuns.request",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.changes",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryOperations.changes.answer",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.changes.request",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.coverage",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryOperations.coverage.answer",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.coverage.request",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.find",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryOperations.find.answer",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.find.request",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.info",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryOperations.info.answer",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.info.request",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.neighbourhood",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryOperations.neighbourhood.answer",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.neighbourhood.request",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.versions",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryOperations.versions.answer",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryOperations.versions.request",
-      "since": 19
-    },
-    {
-      "key": "member:HistoryReadOptionsV1.signal",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryShowRequestV1.at",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryShowRequestV1.reference",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryShowResultV1.ok",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryShowResultV1.reason",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryVersionsRequestV1.cursor",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryVersionsRequestV1.from",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryVersionsRequestV1.limit",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryVersionsRequestV1.reference",
-      "since": 0
-    },
-    {
-      "key": "member:HistoryVersionsRequestV1.to",
-      "since": 0
+      "key": "member:GraphWatchStateFlags.recording",
+      "since": 24
     },
     {
       "key": "member:HostEnumerateRequest.request",
@@ -6188,6 +5708,10 @@
     {
       "key": "member:LogFacetValuePage.values",
       "since": 0
+    },
+    {
+      "key": "member:LogLine.atUs",
+      "since": 26
     },
     {
       "key": "member:LogLine.level",
@@ -6414,6 +5938,10 @@
       "since": 0
     },
     {
+      "key": "member:LogSessionSnapshot.revoked",
+      "since": 26
+    },
+    {
       "key": "member:LogSessionSnapshot.sources",
       "since": 0
     },
@@ -6524,6 +6052,10 @@
     {
       "key": "member:LogSessionSummary.total",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionSummary.unlisted",
+      "since": 26
     },
     {
       "key": "member:LogSessionSummary.waiting",
@@ -6915,11 +6447,11 @@
     },
     {
       "key": "member:PlainBody.body",
-      "since": 24
+      "since": 29
     },
     {
       "key": "member:PlainBody.bodyKinds",
-      "since": 24
+      "since": 29
     },
     {
       "key": "member:PluginData.getSnapshot",
@@ -6984,6 +6516,10 @@
     {
       "key": "member:PluginGraphBinding.request.attributes",
       "since": 19
+    },
+    {
+      "key": "member:PluginGraphBinding.request.connections",
+      "since": 24
     },
     {
       "key": "member:PluginGraphBinding.request.count",
@@ -7058,6 +6594,10 @@
       "since": 19
     },
     {
+      "key": "member:PluginGraphBinding.request.runs",
+      "since": 24
+    },
+    {
       "key": "member:PluginGraphBinding.request.scope",
       "since": 19
     },
@@ -7068,6 +6608,10 @@
     {
       "key": "member:PluginGraphBinding.request.to",
       "since": 19
+    },
+    {
+      "key": "member:PluginGraphBinding.request.trimRuns",
+      "since": 24
     },
     {
       "key": "member:PluginGraphBinding.request.type",
@@ -7579,23 +7123,23 @@
     },
     {
       "key": "member:Record_2.body",
-      "since": 24
+      "since": 29
     },
     {
       "key": "member:Record_2.coverage",
-      "since": 24
+      "since": 29
     },
     {
       "key": "member:Record_2.reference",
-      "since": 24
+      "since": 29
     },
     {
       "key": "member:Record_2.representation",
-      "since": 24
+      "since": 29
     },
     {
       "key": "member:Record_2.sourceRevision",
-      "since": 24
+      "since": 29
     },
     {
       "key": "member:RecordedFact.id",
@@ -7755,7 +7299,7 @@
     },
     {
       "key": "member:ResourceRecord.bodyKinds",
-      "since": 24
+      "since": 29
     },
     {
       "key": "member:ResourceRecord.coverage",
@@ -8542,6 +8086,438 @@
       "since": 0
     },
     {
+      "key": "member:SignalCatalog.error",
+      "since": 25
+    },
+    {
+      "key": "member:SignalCatalog.failures",
+      "since": 25
+    },
+    {
+      "key": "member:SignalCatalog.phase",
+      "since": 25
+    },
+    {
+      "key": "member:SignalCatalog.refresh",
+      "since": 25
+    },
+    {
+      "key": "member:SignalCatalog.signals",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.alternatives",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.alternativesCut",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.dimensions",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.display",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.id",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.kind",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.message",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.minIntervalMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.options",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.provider",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.source",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.status",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.stream",
+      "since": 25
+    },
+    {
+      "key": "member:SignalClaim.unit",
+      "since": 25
+    },
+    {
+      "key": "member:SignalEventRow.at",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.count",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.id",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.message",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.reason",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.severity",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.subject",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.error",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.events",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.incomplete",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.phase",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.refresh",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventsOptions.enabled",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventsOptions.signal",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventsOptions.subject",
+      "since": 28
+    },
+    {
+      "key": "member:SignalFailure.class",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.message",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.provider",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.provider.connectionId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalFailure.provider.pluginId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalLabel.0",
+      "since": 25
+    },
+    {
+      "key": "member:SignalLabel.1",
+      "since": 25
+    },
+    {
+      "key": "member:SignalLabel.length",
+      "since": 25
+    },
+    {
+      "key": "member:SignalLogRequest.connection",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.follow",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.limit",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.plugin",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.previous",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.selection",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.signal",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.since",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.sinceSeconds",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.sourceVisual",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject.part",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject.part.kind",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject.part.name",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject.reference",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.tail",
+      "since": 26
+    },
+    {
+      "key": "member:SignalQuery.error",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQuery.phase",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQuery.refresh",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQuery.resultOf",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQuery.stale",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.enabled",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.intervalMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.signals",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.subjects",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.window",
+      "since": 25
+    },
+    {
+      "key": "member:SignalQueryOptions.window.range",
+      "since": 25
+    },
+    {
+      "key": "member:SignalRange.durationMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalRange.stepMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalResult.message",
+      "since": 25
+    },
+    {
+      "key": "member:SignalResult.series",
+      "since": 25
+    },
+    {
+      "key": "member:SignalResult.status",
+      "since": 25
+    },
+    {
+      "key": "member:SignalResult.truncated",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.display",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.labels",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.times",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.unit",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSeries.values",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.dimensions",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.dimensions.key",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.dimensions.label",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.display",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.kind",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.message",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.minIntervalMs",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.options",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.options.kind",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.options.label",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.provider",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.provider.connectionId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.provider.pluginId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source.connectionId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source.native",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source.pluginId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.source.providerId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.status",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.stream",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.unit",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.part",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.part.kind",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.part.name",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.pluginId",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.reference",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.route",
+      "since": 25
+    },
+    {
+      "key": "member:SignalSubjectRequest.route.connection",
+      "since": 25
+    },
+    {
       "key": "member:SourceCoverage.consistency",
       "since": 0
     },
@@ -8620,6 +8596,38 @@
     {
       "key": "member:TableMetricObservation.tokenFor",
       "since": 0
+    },
+    {
+      "key": "member:TableSignalDemand.error",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.isFetching",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.isLoading",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.isLoadingFor",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.metrics",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.refresh",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.register",
+      "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.tokenFor",
+      "since": 27
     },
     {
       "key": "member:TypeActionTarget.authority",
@@ -8884,6 +8892,50 @@
     {
       "key": "member:UseTableMetricObservationOptions.stepMs",
       "since": 0
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.enabled",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.error",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.intervalMs",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.loading",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.ownerConnectionID",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.ownerPluginID",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.recordsByBody",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.resourceKey",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.signalIDs",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.window",
+      "since": 27
+    },
+    {
+      "key": "member:UseTableSignalDemandOptions.window.range",
+      "since": 27
     },
     {
       "key": "member:Value.kind",

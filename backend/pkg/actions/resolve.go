@@ -18,9 +18,9 @@ const (
 	actionResetRequired = "RESET_REQUIRED"
 )
 
-// checkHostActionRequest holds a request to what the host lets a caller send: the host sets the operation ID, and the host
-// alone mints the delegation token of an action that borrows a connection, after the question for that call. No caller can
-// bring either.
+// checkHostActionRequest holds a request to what the host lets a caller send: the host sets the operation ID, the host
+// alone mints the delegation token of an action that borrows a connection, after the question for that call, and the host
+// alone sets the revision a fix is held to, from the dry run that it shows. No caller can bring any of them.
 func checkHostActionRequest(request resourcev2.ActionRequest) error {
 	if request.OperationID != "" {
 		return resourcev2.NewError("INVALID_REQUEST", "Action operation IDs are reserved for the host.")
@@ -28,7 +28,28 @@ func checkHostActionRequest(request resourcev2.ActionRequest) error {
 	if request.DelegationToken != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "Action delegation is reserved for the host.")
 	}
+	if err := refuseCallerRevision(&request); err != nil {
+		return err
+	}
 	return resourcev2.ValidateActionRequest(request)
+}
+
+// refuseCallerRevision refuses a request that brings a revision. Every entry that takes a caller's request passes it before the request
+// is routed or a plugin is asked: an entry that rebuilds the request would otherwise drop the member and run unheld.
+func refuseCallerRevision(request *resourcev2.ActionRequest) error {
+	if request.ExpectedRevision != nil {
+		return resourcev2.NewError("INVALID_REQUEST", "Action revisions are reserved for the host.")
+	}
+	return nil
+}
+
+// handedRequest is a request as a provider is handed it, with its own copy of the revision: what a provider does to it changes nothing
+// that the host holds or sends again.
+func handedRequest(request resourcev2.ActionRequest) resourcev2.ActionRequest {
+	if request.ExpectedRevision != nil {
+		request.ExpectedRevision = new(*request.ExpectedRevision)
+	}
+	return request
 }
 
 func validateHostActionRequest(ctx context.Context, request resourcev2.ActionRequest) error {
@@ -172,6 +193,8 @@ type preparedAction struct {
 	Plan
 	source  Source
 	consent *pendingConsent
+	// warnings are what the last dry run said, as the plugin said them: all of them, which the shown list may not hold.
+	warnings []string
 }
 
 func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (_ preparedAction, _ func(), retErr error) {
@@ -215,7 +238,7 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	}
 	plan.Context = restoreActionSpan(plan.Context, ctx, span)
 	source.Context = restoreActionSpan(source.Context, ctx, span)
-	return preparedAction{Plan: plan, source: source, consent: nil}, cleanup, nil
+	return preparedAction{Plan: plan, source: source, consent: nil, warnings: nil}, cleanup, nil
 }
 
 // Cache expiry is not a change in the approved evidence. Refresh only on the
@@ -266,8 +289,7 @@ func checkApprovalStamp(ctx context.Context, source Source, expected Stamp) erro
 	return nil
 }
 
-// revalidate admits ordinary providers against fresh native evidence. Their
-// Action methods may ignore ExpectedDescriptor, unlike prepared transport.
+// revalidate admits the action against fresh native evidence.
 func (a preparedAction) revalidate(ctx context.Context) (retErr error) {
 	ctx, span := startActionStage(ctx, actionResolveSpan)
 	defer func() { endActionStage(span, retErr) }()

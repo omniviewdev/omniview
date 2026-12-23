@@ -385,10 +385,10 @@ func TestProvidersAProviderThatPanicsIsTheContentBeingUnavailable(t *testing.T) 
 	f := newProvidersFixture(t)
 	session := f.connect(t, nil)
 	f.resources.read = func(context.Context, BoundRead, string) (agentout.Result, error) {
-		panic("the read panicked at token=abc123")
+		panic("the read panicked at token=hunter-two")
 	}
 	f.prompts.get = func(context.Context, BoundRead, PromptRef, map[string]string) (agentout.Result, error) {
-		panic(errors.New("the prompt panicked at token=abc123"))
+		panic(errors.New("the prompt panicked at token=hunter-two"))
 	}
 	f.prompts.complete = func(context.Context, BoundRead, CompletionRef, string, string) ([]string, error) { panic(42) }
 	f.audited()
@@ -401,13 +401,13 @@ func TestProvidersAProviderThatPanicsIsTheContentBeingUnavailable(t *testing.T) 
 	require.Equal(t, []string{auditAdmitted, auditFailed}, outcomesOf(f.audited()))
 	for _, err := range []error{readErr, getErr, completeErr} {
 		require.ErrorContains(t, err, readUnavailableSentence)
-		require.NotContains(t, err.Error(), "abc123")
+		require.NotContains(t, err.Error(), "hunter-two")
 	}
 	failures := f.logged("mcp relay: a provider's read did not complete")
 	require.Len(t, failures, 3, "one report for each panic")
 	require.Equal(t, []any{"string", "*errors.errorString", "int"}, []any{failures[0]["panicType"], failures[1]["panicType"], failures[2]["panicType"]})
 	for _, record := range f.logs.Records() {
-		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "abc123", "the text of a panic is never logged")
+		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "hunter-two", "the text of a panic is never logged")
 	}
 
 	f.resources.read, f.prompts.get, f.prompts.complete = nil, nil, nil
@@ -419,7 +419,7 @@ func TestProvidersAProviderThatPanicsWhileListingLeavesWhatIsServed(t *testing.T
 	f := newProvidersFixture(t)
 	session := f.connect(t, nil)
 	f.resources.mu.Lock()
-	f.resources.listPanic = "the list panicked at token=abc123"
+	f.resources.listPanic = "the list panicked at token=hunter-two"
 	f.resources.mu.Unlock()
 	f.resources.fire()
 	f.refreshed()
@@ -446,7 +446,7 @@ func TestProvidersAProviderThatPanicsWhileListingLeavesWhatIsServed(t *testing.T
 	require.Len(t, failures, 2)
 	require.Equal(t, "int", failures[1]["panicType"])
 	for _, record := range f.logs.Records() {
-		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "abc123")
+		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "hunter-two")
 	}
 
 	f.prompts.mu.Lock()

@@ -22,7 +22,8 @@ func uiOwned(owner string) bool {
 	return owner == "ui" || strings.HasPrefix(owner, "ui:")
 }
 
-func validatePresentation(p sdk.Presentation, owner string, legacyReplay bool) error {
+//nolint:gocognit // One refusal per rule over a presentation's actions, read in order.
+func validatePresentation(p resourcev2.ActivityPresentation, owner string, legacyReplay bool) error {
 	if err := resourcev2.ValidateActivityPresentation(p); err != nil {
 		return err
 	}
@@ -56,6 +57,10 @@ func validatePresentation(p sdk.Presentation, owner string, legacyReplay bool) e
 		}
 		if action.Intent.Request.OperationID != "" {
 			return errors.New("action operation IDs are reserved for the host")
+		}
+		// A run started from a proposal is read and confirmed afresh: nothing holds it to an earlier preview.
+		if action.Intent.Request.ExpectedRevision != nil {
+			return errors.New("activity actions carry no previewed revision")
 		}
 		switch action.Intent.Request.Scope() {
 		case sdkaction.ScopeInstance, sdkaction.ScopeType:
@@ -102,7 +107,7 @@ func validateSourceResource(source *sdk.Source, pluginID string) error {
 	if err := validateNavigationIncarnation(source.Resource); err != nil {
 		return err
 	}
-	presentation := sdk.Presentation{
+	presentation := resourcev2.ActivityPresentation{
 		Title:    "Source",
 		Message:  "",
 		Details:  "",

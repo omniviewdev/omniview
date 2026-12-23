@@ -1,0 +1,136 @@
+@layer ov.components {
+  /* One column that fills the room it is given: the list is the part that scrolls. */
+  .root {
+    display: flex;
+    box-sizing: border-box;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+
+  .scroller {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 100vh;
+    overflow: hidden auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+  }
+
+  .space {
+    height: var(--_height, 0px);
+  }
+
+  /* A row is two lines of 16 px and 6 px above and below: 44 px, which the list's windowing counts on. */
+  .row {
+    display: grid;
+    box-sizing: border-box;
+    /* The reason takes its words up to two fifths of the row, so that what it is about keeps room beside it. */
+    grid-template-columns: auto auto fit-content(40%) minmax(0, 1fr) auto;
+    grid-template-rows: var(--ov-lh-16) var(--ov-lh-16);
+    column-gap: var(--ov-spacing-8);
+    align-items: center;
+    min-width: 0;
+    padding: var(--ov-spacing-6) var(--ov-spacing-12);
+  }
+
+  .row:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .row[aria-selected='true'] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .scroller:focus-visible [data-ov-active] {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+    background-color: var(--ov-selection-active);
+  }
+
+  .time {
+    grid-column: 1;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .severity {
+    display: inline-flex;
+    grid-column: 2;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    font-size: var(--ov-fs-12);
+    white-space: nowrap;
+  }
+
+  /* The ink of each step of the severity scale (`SEVERITY_PRESENTATION`). */
+  .severity[data-ov-severity='trace'] {
+    color: var(--ov-fg-secondary);
+  }
+
+  .severity[data-ov-severity='debug'] {
+    color: var(--ov-data-cyan);
+  }
+
+  .severity[data-ov-severity='info'] {
+    color: var(--ov-status-info);
+  }
+
+  .severity[data-ov-severity='warning'] {
+    color: var(--ov-status-attention);
+  }
+
+  .severity[data-ov-severity='error'] {
+    color: var(--ov-status-error);
+  }
+
+  .severity[data-ov-severity='fatal'] {
+    color: var(--ov-error-fg);
+  }
+
+  .reason {
+    grid-column: 3;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .subject {
+    grid-column: 4;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count {
+    grid-column: 5;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .message {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .empty {
+    margin: 0;
+    padding: var(--ov-spacing-12);
+    color: var(--ov-fg-muted);
+  }
+}

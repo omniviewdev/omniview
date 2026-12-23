@@ -47,7 +47,6 @@ import type {
   GraphHistoryResult,
   GraphVia,
   GraphViaKey,
-  GraphWatch,
   GraphWatchDelta,
   GraphWatchEdgeChange,
   GraphWatchKeyChange,
@@ -395,7 +394,6 @@ describe('what a window is sent', () => {
   });
 
   it('reads a watch, its delta and its nudge as the hand-written types', () => {
-    readsAs(golden('watch.json'), keysOf<GraphWatch>('token', 'cursor'));
     const delta = golden('watchDelta.json');
     readsAs(delta, keysOf<GraphWatchDelta>('cursor', 'more', 'coverage', 'truncation', 'nodes', 'edges', 'keys', 'runs', 'state'), ['settled', 'reset']);
     readsAsCoverage(delta.coverage);
@@ -465,20 +463,5 @@ describe('the calls of the graph query service', () => {
     expect(transport.call.mock.calls.map(([name]) => name)).toEqual(
       ['Info', 'History', 'ActionRuns', 'Neighbourhood', 'Find', 'Find', 'Linked', 'Dependents', 'Path', 'Explain', 'Diff', 'Changes', 'Coverage', 'Statement', 'Catalog'].map((method) => `${service}.${method}`),
     );
-  });
-
-  it('takes a watch with its request, reads it with its token and a cursor, and lets go of it with its token', async () => {
-    const request = { changes: { connections: [{ pluginID: 'p', connection: 'c' }] }, state: { pluginID: 'p', connection: 'c' }, load: 'a' };
-    const stateOnly = { state: { pluginID: '', connection: '' }, load: 'a' };
-    await client.Watch(request);
-    await client.Watch(stateOnly);
-    await client.WatchNext('token', 'cursor');
-    await client.Unwatch('token');
-    expect(transport.call.mock.calls).toEqual([
-      [`${service}.Watch`, request],
-      [`${service}.Watch`, stateOnly],
-      [`${service}.WatchNext`, 'token', 'cursor'],
-      [`${service}.Unwatch`, 'token'],
-    ]);
   });
 });

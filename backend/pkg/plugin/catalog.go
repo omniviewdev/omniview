@@ -18,6 +18,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
@@ -28,6 +29,17 @@ type CatalogEntry struct {
 	Metadata       config.PluginMeta
 	FrontendModule string
 	NewBackend     func(context.Context) (plugintypes.PluginBackend, error)
+	// Credentials, when it is not nil, is what the built-in declares of the credentials that its datasources take, and
+	// makes its backend in the place of NewBackend.
+	Credentials *BuiltinCredentials
+}
+
+// BuiltinCredentials is what a built-in that takes credentials is composed of (credential_builtin.go).
+type BuiltinCredentials struct {
+	// Declarations are the slots that a datasource of the built-in binds a credential to.
+	Declarations credential.Inventory
+	// NewBackend is CatalogEntry.NewBackend, with the port that the activation reads its secrets through.
+	NewBackend func(context.Context, plugintypes.CredentialPort) (plugintypes.PluginBackend, error)
 }
 
 // Catalog owns immutable snapshots of product descriptors and factories.
@@ -52,11 +64,19 @@ func NewCatalog(entries []CatalogEntry) (*Catalog, error) {
 		if err := entry.Metadata.Validate(); err != nil {
 			return nil, fmt.Errorf("invalid built-in %q metadata: %w", id, err)
 		}
-		if entry.Metadata.HasBackendCapabilities() && entry.NewBackend == nil {
+		if entry.Metadata.HasBackendCapabilities() && entry.NewBackend == nil && entry.Credentials == nil {
 			return nil, fmt.Errorf("built-in %q requires a backend factory", id)
 		}
 		if entry.Metadata.HasUICapabilities() && strings.TrimSpace(entry.FrontendModule) == "" {
 			return nil, fmt.Errorf("built-in %q requires a frontend module", id)
+		}
+		if entry.Credentials != nil {
+			if err := validateBuiltinCredentials(entry); err != nil {
+				return nil, fmt.Errorf("invalid built-in %q: %w", id, err)
+			}
+			declared := *entry.Credentials
+			declared.Declarations = cloneInventory(declared.Declarations)
+			entry.Credentials = &declared
 		}
 		entry.Metadata = cloneMetadata(entry.Metadata)
 		catalog.entries[id] = entry

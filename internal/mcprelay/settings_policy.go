@@ -42,7 +42,7 @@ func currentPreset(cfg *Config, scope Scope) string {
 }
 
 func accessLabel(access string) string {
-	if access == AccessInherit {
+	if access == actions.AccessInherit {
 		return "inherit default access"
 	}
 	return access
@@ -55,39 +55,46 @@ func scopedToolOverride(cfg *Config, scope Scope, name string) ToolOverride {
 	return cfg.scopedPolicy(scope).ToolOverrides[name]
 }
 
+// settingsToolPolicy is what a scope answers for a tool of any name, what it inherits included, so that an edit is judged by the
+// answer before and after it and not by the row it changes.
 type settingsToolPolicy struct {
-	cfg        *Config
-	connection Policy
+	cfg   *Config
+	scope Scope
 }
 
 func toolPolicyForSettings(cfg *Config, scope Scope) settingsToolPolicy {
-	return settingsToolPolicy{cfg: cfg, connection: cfg.scopedPolicy(scope).Policy}
+	return settingsToolPolicy{cfg: cfg, scope: scope}
 }
 
 func (p settingsToolPolicy) enables(name string, other, trustedRead bool) bool {
 	tool := actions.AgentToolPolicy{Name: name, Class: actions.AgentHostTool, ReadOnlyHint: trustedRead}
-	global, connection := p.cfg.Global.toolScope(name), p.connection.toolScope(name)
+	global, custom := p.cfg.Global.toolScope(name), p.cfg.presetTools
 	if other {
 		// The unlisted representative matches no user preset or override.
-		global.EnabledOverride, connection.EnabledOverride = nil, nil
-		return tool.Enabled(global, connection, noPresetTools)
+		global.EnabledOverride, custom = nil, noPresetTools
 	}
-	return tool.Enabled(global, connection, p.cfg.presetTools)
+	return p.cfg.enabledIn(p.scope, tool, global, custom, !other)
 }
 
 func noPresetTools(string) []string { return nil }
 
 func (p settingsToolPolicy) specialNames(into map[string]struct{}) {
-	for _, scope := range [...]Policy{p.cfg.Global, p.connection} {
-		for name, override := range scope.ToolOverrides {
+	add := func(policy Policy) {
+		for name, override := range policy.ToolOverrides {
 			if override.Enabled != nil {
 				into[name] = struct{}{}
 			}
 		}
-		for _, name := range p.cfg.presetTools(scope.Preset) {
+		for _, name := range p.cfg.presetTools(policy.Preset) {
 			into[name] = struct{}{}
 		}
 	}
+	add(p.cfg.Global)
+	add(p.cfg.scopedPolicy(p.scope).Policy)
+	p.cfg.anyInherited(p.scope, func(row ConnectionPolicy) bool {
+		add(row.Policy)
+		return false
+	})
 }
 
 // Evaluate both classes and every named exception. Comparing only catalog
@@ -95,7 +102,7 @@ func (p settingsToolPolicy) specialNames(into map[string]struct{}) {
 func presetWidens(before, after *Config, scope Scope) bool {
 	// Leaving "none" can open graph reach even when a resource-read exception
 	// already enabled the same tools in the old preset.
-	if after.GraphReads && before.effectivePreset(scope) == PresetNone && after.effectivePreset(scope) != PresetNone {
+	if after.GraphReads && before.effectivePreset(scope) == actions.PresetNone && after.effectivePreset(scope) != actions.PresetNone {
 		return true
 	}
 	old, next := toolPolicyForSettings(before, scope), toolPolicyForSettings(after, scope)
@@ -120,7 +127,7 @@ func inheritanceRemovesRestriction(before *Config, scope Scope, name string) boo
 		return false
 	}
 	old := before.scopedPolicy(scope)
-	if old.Preset != "" && old.Preset != PresetAll {
+	if old.Preset != "" && old.Preset != actions.PresetAll {
 		return true
 	}
 	for _, override := range old.ToolOverrides {

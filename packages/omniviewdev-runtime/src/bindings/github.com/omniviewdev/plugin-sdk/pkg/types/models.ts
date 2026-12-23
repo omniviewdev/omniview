@@ -67,6 +67,13 @@ export class Connection {
     "keys"?: link$0.ConnectionKey[];
 
     /**
+     * SignIn is the ways that the configuration of the connection says it signs in, at most [link.MaxSignIns]. Like
+     * Keys, it is read from the plugin's own configuration, holds no secret, is never written by a host and travels
+     * only to a host that announced the connection sign-in trait.
+     */
+    "signIn"?: link$0.SignIns;
+
+    /**
      * ID is the unique identifier for the connection that makes sense to the plugin implementation.
      * +required
      */
@@ -155,6 +162,7 @@ export class Connection {
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType1;
         const $$createField4_0 = $$createType3;
+        const $$createField5_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("data" in $$parsedSource) {
             $$parsedSource["data"] = $$createField1_0($$parsedSource["data"]);
@@ -167,6 +175,9 @@ export class Connection {
         }
         if ("keys" in $$parsedSource) {
             $$parsedSource["keys"] = $$createField4_0($$parsedSource["keys"]);
+        }
+        if ("signIn" in $$parsedSource) {
+            $$parsedSource["signIn"] = $$createField5_0($$parsedSource["signIn"]);
         }
         return new Connection($$parsedSource as Partial<Connection>);
     }
@@ -199,7 +210,7 @@ export class ConnectionAutoConnect {
      * Creates a new ConnectionAutoConnect instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionAutoConnect {
-        const $$createField1_0 = $$createType4;
+        const $$createField1_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("triggers" in $$parsedSource) {
             $$parsedSource["triggers"] = $$createField1_0($$parsedSource["triggers"]);
@@ -264,7 +275,7 @@ export class ConnectionLifecycle {
      * Creates a new ConnectionLifecycle instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionLifecycle {
-        const $$createField0_0 = $$createType6;
+        const $$createField0_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("auto_connect" in $$parsedSource) {
             $$parsedSource["auto_connect"] = $$createField0_0($$parsedSource["auto_connect"]);
@@ -319,7 +330,7 @@ export class ConnectionStatus {
      * Creates a new ConnectionStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionStatus {
-        const $$createField0_0 = $$createType8;
+        const $$createField0_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
@@ -408,8 +419,16 @@ const $$createType0 = $Create.Map($Create.Any, $Create.Any);
 const $$createType1 = ConnectionLifecycle.createFrom;
 const $$createType2 = link$0.ConnectionKey.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $Create.Array($Create.Any);
-const $$createType5 = ConnectionAutoConnect.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
-const $$createType7 = Connection.createFrom;
-const $$createType8 = $Create.Nullable($$createType7);
+var $$createType4 = (function $$initCreateType4(...args: any[]): any {
+    if ($$createType4 === $$initCreateType4) {
+        $$createType4 = $$createType6;
+    }
+    return $$createType4(...args);
+});
+const $$createType5 = link$0.SignIn.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $Create.Array($Create.Any);
+const $$createType8 = ConnectionAutoConnect.createFrom;
+const $$createType9 = $Create.Nullable($$createType8);
+const $$createType10 = Connection.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);

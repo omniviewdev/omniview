@@ -1,7 +1,7 @@
 import { GraphCanvas, ListRows, Notice, type GraphFlowDirection, type GraphView, type ListRow } from '@omniviewdev/kit';
 import { graphLenses, idOfEdge, openResource, projectGraph, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
 import type { GraphNode } from '@omniviewdev/runtime/models';
-import { addressKey, unobservedSet, type HistoryShowResultV1 } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, unobservedSet, type GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
 import { SCENE_WORDS } from '../../../graph/words';
 import type { Row } from './model';
@@ -92,7 +92,7 @@ type Props = {
   readonly direction: GraphFlowDirection | undefined;
   readonly onDirectionChange: (direction: GraphFlowDirection) => void;
   readonly onViewChange: (view: GraphView) => void;
-  readonly openInGraph: (() => HistoryShowResultV1) | undefined;
+  readonly openInGraph: (() => GraphShowResultV1) | undefined;
   readonly rowOf: (row: Row) => ListRow;
 };
 

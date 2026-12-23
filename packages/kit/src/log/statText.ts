@@ -23,6 +23,8 @@ export type StatInput = {
   readonly unread: number;
   /** The most lines the view keeps: only the note says it. */
   readonly capacity: number;
+  /** The most characters of text the view holds, where that is what pushed the lines out: only the note says it. */
+  readonly charBound?: number | undefined;
 };
 
 const NUMBER = new Intl.NumberFormat('en-US');
@@ -41,7 +43,7 @@ export const NO_RATE = 'No rate';
  * total in the mock's words ("N older lines dropped"); a person who wants to know whether the lines were ever on screen finds it here: the lines the feed dropped never were, and the ones
  * the view evicted had been.
  */
-export function droppedNote({ dropped, unread, capacity }: Pick<StatInput, 'dropped' | 'unread' | 'capacity'>): string | undefined {
+export function droppedNote({ dropped, unread, capacity, charBound }: Pick<StatInput, 'dropped' | 'unread' | 'capacity' | 'charBound'>): string | undefined {
   if (dropped <= 0) {
     return undefined;
   }
@@ -53,7 +55,7 @@ export function droppedNote({ dropped, unread, capacity }: Pick<StatInput, 'drop
   }
 
   if (evicted > 0) {
-    sentences.push(`${plural(evicted, 'older line')} ${evicted === 1 ? 'was' : 'were'} pushed out of the view, which keeps the latest ${NUMBER.format(capacity)}.`);
+    sentences.push(`${plural(evicted, 'older line')} ${evicted === 1 ? 'was' : 'were'} pushed out of the view, which keeps ${charBound === undefined ? `the latest ${NUMBER.format(capacity)}` : `at most ${NUMBER.format(charBound)} characters of text`}.`);
   }
 
   return sentences.join(' ');

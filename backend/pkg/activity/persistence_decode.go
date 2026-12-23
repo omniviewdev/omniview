@@ -36,7 +36,7 @@ type savedActivityRecord struct {
 }
 
 type savedActivityPresentation struct {
-	sdk.Presentation
+	resourcev2.ActivityPresentation
 	Actions []json.RawMessage `json:"actions,omitempty"`
 }
 
@@ -375,8 +375,8 @@ func decodeSavedActionPin(data json.RawMessage, legacy bool) (sdk.ActionPin, err
 	return pin, nil
 }
 
-func (p *savedActivityPresentation) decode(owner string, legacy bool) (sdk.Presentation, error) {
-	presentation := p.Presentation
+func (p *savedActivityPresentation) decode(owner string, legacy bool) (resourcev2.ActivityPresentation, error) {
+	presentation := p.ActivityPresentation
 	if len(p.Actions) == 0 {
 		return presentation, nil
 	}
@@ -385,18 +385,18 @@ func (p *savedActivityPresentation) decode(owner string, legacy bool) (sdk.Prese
 		// budget before removing any obsolete payloads.
 		encoded, err := json.Marshal(p)
 		if err != nil || len(encoded) > resourcev2.MaxActivityPresentationBytes {
-			return sdk.Presentation{}, errors.New("legacy activity presentation exceeds limit")
+			return resourcev2.ActivityPresentation{}, errors.New("legacy activity presentation exceeds limit")
 		}
 	}
 	presentation.Actions = make([]resourcev2.ActivityAction, len(p.Actions))
 	for i, data := range p.Actions {
 		if err := decodeSavedActivityControl(data, &presentation.Actions[i], legacy); err != nil {
-			return sdk.Presentation{}, err
+			return resourcev2.ActivityPresentation{}, err
 		}
 	}
 	if legacy {
 		if err := validatePresentation(presentation, owner, true); err != nil {
-			return sdk.Presentation{}, err
+			return resourcev2.ActivityPresentation{}, err
 		}
 		presentation.Actions = slices.DeleteFunc(presentation.Actions, func(a resourcev2.ActivityAction) bool {
 			return a.Kind == "resource-action" || a.Kind == "cancel-task"

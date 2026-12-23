@@ -192,6 +192,9 @@ describe('the footer of the picker', () => {
 
   it('says the list of sources is no longer updated when the feed stopped following its catalog', () => {
     expect(footerText(summary({ selected: 20, catalogStopped: true }), false)).toBe(`20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
+    expect(footerText(summary({ selected: 20, unlisted: 12 }), false)).toBe('20 of 340 selected, 20 stream (limit 20). 12 sources are not listed');
+    expect(footerText(summary({ selected: 20, unlisted: 1 }), false)).toBe('20 of 340 selected, 20 stream (limit 20). 1 source is not listed');
+    expect(footerText(summary({ selected: 20, unlisted: 0 }), false)).toBe('20 of 340 selected, 20 stream (limit 20)');
     expect(footerText(summary({ selected: 20, catalogStopped: true }), true)).toBe(`Changes not applied. 20 of 340 selected, 20 stream (limit 20). ${CATALOG_STOPPED}`);
     expect(CATALOG_STOPPED).toBe('The list of sources is no longer updated');
   });

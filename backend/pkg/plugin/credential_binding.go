@@ -342,7 +342,15 @@ func (pm *pluginManager) changeBinding(
 		return refusedBinding(storedFailure(err))
 	}
 	turn := &bindingTurn{unlock: unlock, left: false}
-	defer turn.let()
+	// A built-in is not started again for a change: what was read with the token before is dropped instead, once the
+	// connection's writers wait for this change no more.
+	tell := false
+	defer func() {
+		turn.let()
+		if tell {
+			pm.builtinBindingChanged(pluginID)
+		}
+	}()
 	for range bindingChangeAttempts {
 		wrote, writeErr := pm.writeBinding(ctx, stored, pluginID, connectionID, slot, id)
 		switch {
@@ -351,6 +359,7 @@ func (pm *pluginManager) changeBinding(
 		case !wrote.changed:
 			return pm.unchangedBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		}
+		tell = tell || pm.builtinBindingChanged != nil && pm.takesBuiltinCredentials(pluginID)
 		outcome, applyErr := pm.applyBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		if !errors.Is(applyErr, errBindingsMoved) {
 			return outcome, applyErr
@@ -391,11 +400,13 @@ func (pm *pluginManager) unchangedBinding(
 }
 
 // underConnectionCall runs change under the registration of the plugin's connection, and says whether the host takes the
-// connection to be running when it is done. A manager that has no controller runs it as it is, and takes nothing to run.
+// connection to be running when it is done. A manager that has no controller runs it as it is, and takes nothing to run; so
+// does a change for a built-in, whose ids are its datasources': no connection is started again for it, and its port reads
+// the binding at the next request.
 func (pm *pluginManager) underConnectionCall(
 	ctx context.Context, pluginID, connectionID string, change func(context.Context) error,
 ) (bool, error) {
-	if changes := pm.credentialBinds.changes; changes != nil {
+	if changes := pm.credentialBinds.changes; changes != nil && !pm.takesBuiltinCredentials(pluginID) {
 		return changes.ChangeConnectionCredentials(ctx, pluginID, connectionID, change)
 	}
 	return false, change(ctx)

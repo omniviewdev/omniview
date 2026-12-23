@@ -42,7 +42,7 @@ func finiteTestProvider(provider string) *mockProvider {
 
 func TestFiniteOperations_Success(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	registerMockPlugin(ctrl, "p1", finiteTestProvider("native"))
+	registerMockPlugin(ctrl, "p1", preparedMock{finiteTestProvider("native")})
 	get := admittedGetRequest(t, ctrl, "p1", "conn-1", "pods", "pod-1")
 	record, err := ctrl.Get(testInvocationContext(), "p1", get)
 	require.NoError(t, err)
@@ -102,7 +102,7 @@ func TestFiniteOperations_ProviderErrors(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
 			p := finiteTestProvider("native")
-			registerMockPlugin(ctrl, "p1", p)
+			registerMockPlugin(ctrl, "p1", preparedMock{p})
 			get := admittedGetRequest(t, ctrl, "p1", "conn-1", "pods", "pod-1")
 			target := admittedReadTarget(t, ctrl, "p1", "conn-1", "pods")
 			failure := resource.NewError(code, "provider detail")

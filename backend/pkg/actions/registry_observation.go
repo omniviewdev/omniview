@@ -282,7 +282,8 @@ func (o ActionObservation) checkAgainst(actual ActionObservation, id string) err
 // descriptor passed to the provider as well as the registry's declaration.
 // The host assigns an operation ID only after recording the previewed run.
 func (r *Registry) previewRequestHash(request resourcev2.ActionRequest) (string, error) {
-	request.OperationID = ""
+	// Neither is of what was asked: the host adds the revision of the first dry run between the two.
+	request.OperationID, request.ExpectedRevision = "", nil
 	encoded, err := request.MarshalJSON()
 	if err != nil {
 		return "", err

@@ -123,6 +123,24 @@ func TestWatchLiveAWatchOfWhatTheHistoryRecordsFollowsNoSource(t *testing.T) {
 	assert.Zero(t, ticks.asked())
 }
 
+// A watch that follows recorded state alone opens no source, whatever it names, and shares nothing with the watch of the same selection that does.
+func TestWatchLiveAWatchOfRecordedStateAloneFollowsNoSource(t *testing.T) {
+	rig, ticks := newLiveRig(t)
+	window, ctx := rig.window()
+	recorded := rolesWatch("roles")
+	recorded.Changes.Recorded = true
+	_, err := rig.hub.Watch(ctx, window, recorded, DetailTrimmed)
+	require.NoError(t, err)
+	rig.step()
+	assert.Zero(t, ticks.asked())
+
+	_, err = rig.hub.Watch(ctx, window, rolesWatch("roles"), DetailTrimmed)
+	require.NoError(t, err)
+	rig.step()
+	assert.Len(t, ticks.held(), 1, "the other watch of the same selection still follows the source")
+	require.NoError(t, rig.hub.watches.invariants())
+}
+
 func TestWatchLiveATickNudgesTheWatchAndTheDeltaSaysToReadAgain(t *testing.T) {
 	rig, ticks := newLiveRig(t)
 	window, ctx := rig.window()

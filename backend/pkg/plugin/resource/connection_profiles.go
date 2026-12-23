@@ -416,6 +416,7 @@ func listConnectionProfiles(state desiredConnectionState, native, effective, can
 	for _, connection := range native {
 		copy := connection
 		copy.SetSensitiveData(nil)
+		copy.SignIn = nil
 		_, exists := active[connection.ID]
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: "native", Connection: &copy, Active: exists}
 	}
@@ -426,6 +427,7 @@ func listConnectionProfiles(state desiredConnectionState, native, effective, can
 			connection = current
 		}
 		connection.SetSensitiveData(nil)
+		connection.SignIn = nil
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: desired.Source, Connection: &connection, Active: exists}
 	}
 	for _, id := range state.DisabledIDs {
@@ -761,8 +763,19 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return slices.ContainsFunc(connections, func(connection types.Connection) bool { return connection.ID == id })
 	}
 	// Told under the lock: a connection that is made under the id from here on is another one.
-	if c.connectionRemovedHook != nil && (operation == "remove" || operation == "reset" && !listedUnder(native) && !listedUnder(effective)) {
-		writeRemoval = c.connectionRemovedHook(pluginID, id)
+	if operation == "remove" || operation == "reset" && !listedUnder(native) && !listedUnder(effective) {
+		var share func() error
+		if c.connectionRemovedHook != nil {
+			share = c.connectionRemovedHook(pluginID, id)
+		}
+		eraseChecks := c.checkHost.Load().connectionRemoved(pluginID, id)
+		writeRemoval = func() error {
+			eraseChecks()
+			if share == nil {
+				return nil
+			}
+			return share()
+		}
 	}
 	if err = c.publishListedConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err

@@ -3,6 +3,7 @@ import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { OutputAsset, OutputBundle } from 'rollup';
 import type { Plugin, ResolvedConfig } from 'vite';
+import { noEvidence, type ExtensionEvidence } from '../bundle/facts';
 import { configureWorkspaceOutput } from '../workspace';
 import { attachExtensionDevServer, devPageBuildMarker } from './dev';
 
@@ -76,6 +77,8 @@ export type PresetOptions = {
   readonly page: string;
   /** Whether this build compiles the descriptor. A build under another plugin id serves its page and declares nothing. */
   readonly descriptor: () => boolean;
+  /** Told at the start of each build what the extension files will say of themselves; the object is filled as they are built. */
+  readonly evidence: (read: ExtensionEvidence) => void;
 };
 
 /**
@@ -83,7 +86,7 @@ export type PresetOptions = {
  * A build writes what it compiles into the package. A dev server serves it to the host, with the page, at /__omniview (see ./dev).
  * It is the last part of `omniviewBundleV1()`.
  */
-export function extensionsPreset({ page: entryPath, descriptor: compiles }: PresetOptions): Plugin {
+export function extensionsPreset({ page: entryPath, descriptor: compiles, evidence }: PresetOptions): Plugin {
   let config: ResolvedConfig;
   let assets = new Map<string, string>();
   let routeLess = false;
@@ -101,12 +104,15 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles }: Pres
         return cache;
       }
 
+      // The host's managed build owns where the output goes, of every project: applied here, after the config of the project's own plugins, so none of them takes the build elsewhere. The dev server's build of the page writes to a directory of its own.
+      if (!user.plugins?.some(plugin => plugin && 'name' in plugin && plugin.name === devPageBuildMarker)) {
+        configureWorkspaceOutput(user);
+      }
+
       const root = path.resolve(user.root ?? process.cwd());
       if (!existsSync(path.join(root, 'src/extension.ts'))) {
         return cache;
       }
-
-      configureWorkspaceOutput(user);
 
       const build = user.build ??= {}, rollup = build.rollupOptions ??= {};
       const page = path.resolve(root, entryPath);
@@ -143,6 +149,8 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles }: Pres
       this.addWatchFile(descriptor);
       assets = new Map();
       routeLess = false;
+      const read = noEvidence();
+      evidence(read);
       if (!existsSync(descriptor)) {
         return;
       }
@@ -160,7 +168,7 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles }: Pres
       const { prepareExtensions } = await import('./build');
       assets = await prepareExtensions(root, descriptor, !config.isProduction, file => {
         this.addWatchFile(file);
-      });
+      }, read);
     },
     generateBundle: { order: 'post', handler(_options, bundle, isWrite) {
       if (pageBuild) {

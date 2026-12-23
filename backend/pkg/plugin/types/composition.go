@@ -4,7 +4,9 @@ import (
 	"fmt"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -27,6 +29,9 @@ type NativeProviders struct {
 	Metric interface {
 		GetSupportedResources(*types.PluginContext) (*metric.ProviderInfo, []metric.Handler)
 	}
+	// Signals is the client of the plugin's signals provider, which the host's controller dispenses as it does a
+	// process's.
+	Signals     signals.Provider
 	Networker   networker.Provider
 	Settings    settings.Provider
 	Lifecycle   *NativeLifecycle
@@ -41,6 +46,10 @@ func ComposeNativeBackend(native NativeProviders) (*InProcessBackend, error) {
 	providers := make(map[string]interface{})
 	if native.Resource != nil {
 		providers["resource"] = native.Resource
+	}
+	// Signals takes its connections from its own server, and no resource connection context.
+	if native.Signals != nil {
+		providers[string(capability.Signals)] = native.Signals
 	}
 	utilities := []struct {
 		name     string

@@ -63,6 +63,9 @@ type sourceSession struct {
 	warm atomic.Bool
 	// failed says that the status of the session is a failure, where the coordinator can read it under its own lock alone.
 	failed atomic.Bool
+	// removed says that the coordinator has let the session go: it takes no frame from then on, though it may not be closed
+	// yet and may have let go of what a frame would be put in.
+	removed atomic.Bool
 	// superseded says that a session of a newer contract has the key that readers ask for. It changes under the coordinator's lock.
 	superseded bool
 	// confirmed is when the session last read its snapshot to its end, as nanoseconds of the coordinator's clock: when the host last confirmed the rows it holds. It is the time that

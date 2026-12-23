@@ -26,6 +26,7 @@ func reachFixture(t *testing.T) (*Authority, Config) {
 	config := DefaultConfig("shared-secret")
 	config.Enabled = true
 	config.GraphReads = true
+	config.ids = viewOf(map[string][]string{"p1": {"a", "b"}, "p2": {"a", "c"}}) // The plugins list what the tests ask about.
 	authority.UpdatePolicy(config)
 	t.Cleanup(authority.Retire)
 	return authority, config
@@ -102,18 +103,18 @@ func TestGraphReachFollowsTheEffectiveResourceReadGroup(t *testing.T) {
 	check(true)
 	require.NoError(t, config.SetToolOverride(Scope{}, read, ToolOverride{Enabled: new(false)}))
 	check(false)
-	require.NoError(t, config.ApplyPreset(scope, PresetReadOnly))
+	require.NoError(t, config.ApplyPreset(scope, actions.PresetReadOnly))
 	check(true)
 	require.NoError(t, config.SetToolOverride(scope, read, ToolOverride{Enabled: new(false)}))
 	check(false)
-	require.NoError(t, config.ApplyPreset(scope, PresetNone))
+	require.NoError(t, config.ApplyPreset(scope, actions.PresetNone))
 	require.NoError(t, config.SetToolOverride(scope, read, ToolOverride{Enabled: new(true)}))
 	check(false)
 	config.UserPresets["limited"] = UserPreset{Tools: []string{"kubernetes_resource_discover"}}
 	require.NoError(t, config.ApplyPreset(scope, "limited"))
 	check(false)
 	require.NoError(t, config.ApplyPreset(scope, ""))
-	require.NoError(t, config.ApplyPreset(Scope{}, PresetNone))
+	require.NoError(t, config.ApplyPreset(Scope{}, actions.PresetNone))
 	config.GraphReads = true
 	require.NoError(t, config.SetToolOverride(Scope{}, read, ToolOverride{Enabled: new(true)}))
 	check(false)

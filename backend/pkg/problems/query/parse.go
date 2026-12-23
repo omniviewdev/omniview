@@ -1,0 +1,174 @@
+// Package query reads a search of the problems list and answers it. The grammar is in docs/problems/SEARCH.md.
+package query
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/querylex"
+	"github.com/omniviewdev/omniview/backend/pkg/textfold"
+)
+
+// The bounds of a query.
+const (
+	maxQueryBytes = 2048
+	maxTerms      = 32
+)
+
+// The errors of a search. Their texts hold no value of a query.
+var (
+	ErrTooLong  = errors.New("the query is too long")
+	ErrTerms    = errors.New("the query has too many terms")
+	ErrSyntax   = errors.New("the query cannot be read")
+	ErrCursor   = errors.New("the cursor is not one of a search")
+	ErrNoAccess = errors.New("a search needs the rules of what its caller sees")
+)
+
+// UnknownKeyError is a key that the search does not have.
+type UnknownKeyError struct{ Key string }
+
+func (e *UnknownKeyError) Error() string {
+	return "there is no search key " + e.Key + "; text with a colon needs quotes"
+}
+
+// ValueError is a value that a key does not take.
+type ValueError struct{ Key string }
+
+// Error says what the key takes, and nothing of what was given.
+func (e *ValueError) Error() string {
+	const comparisons = ", after >=, >, <=, < or nothing"
+	switch e.Key {
+	case "is":
+		return "is takes open, suppressed, resolving, snoozed, stale, unknown or flapping"
+	case keySeverity:
+		return "severity takes trace, debug, info, warning, error or fatal" + comparisons
+	case keyCount:
+		return "count takes a number" + comparisons
+	case keySince, keyUntil:
+		return e.Key + " takes a time, a date or how long ago as 30m, 3h, 2d or 1w"
+	default:
+		return e.Key + " takes a value"
+	}
+}
+
+// pred says one thing of a record.
+type pred func(*problems.Record) bool
+
+// Query is a search as read: every one of all holds, one of each group, and none of the excluded.
+type Query struct {
+	all, none []pred
+	groups    map[string][]pred
+}
+
+// The longest label that is read as a key, and the longest name of a label or a dimension after its prefix: a longer
+// "a:b" is a word.
+const (
+	maxKeyBytes   = 64
+	maxLabelBytes = 128
+)
+
+// labelled says that a label reads as a key: a letter, then letters, digits, dots, dashes and underscores.
+func labelled(label string) bool {
+	limit := maxKeyBytes
+	for _, prefix := range [...]string{scopePrefix, labelPrefix} {
+		if len(label) > len(prefix) && strings.EqualFold(label[:len(prefix)], prefix) {
+			limit = len(prefix) + maxLabelBytes
+		}
+	}
+	if label == "" || len(label) > limit {
+		return false
+	}
+	const lower = 'a' - 'A'
+	for i := range len(label) {
+		c := label[i] | lower
+		letter := c >= 'a' && c <= 'z'
+		if !letter && (i == 0 || !strings.ContainsRune("0123456789.-_", rune(label[i]))) {
+			return false
+		}
+	}
+	return true
+}
+
+// Parse reads text. Durations of since and until are counted back from now, and a date is a day of zone, the person's.
+func Parse(text string, now time.Time, zone *time.Location) (Query, error) {
+	out := Query{all: nil, none: nil, groups: map[string][]pred{}}
+	if zone == nil {
+		zone = time.UTC
+	}
+	if len(text) > maxQueryBytes {
+		return out, ErrTooLong
+	}
+	control := func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }
+	if !utf8.ValidString(text) || strings.ContainsFunc(text, control) {
+		return out, ErrSyntax
+	}
+	terms := 0
+	for rest := text; strings.TrimSpace(rest) != ""; {
+		atom, next, ok := querylex.Next(rest, labelled, true)
+		if !ok {
+			return out, ErrSyntax
+		}
+		rest = next
+		if terms++; terms > maxTerms {
+			return out, ErrTerms
+		}
+		if err := out.add(atom, now, zone); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// add takes one atom into the query.
+func (q *Query) add(atom querylex.Atom, now time.Time, zone *time.Location) error {
+	if atom.Key == "" {
+		word := textfold.Fold(atom.Value)
+		if word != "" {
+			q.take("", atom.Negated, func(r *problems.Record) bool { return strings.Contains(r.Words, word) })
+		}
+		return nil
+	}
+	term, group, err := compile(atom.Key, atom.Value, now, zone)
+	if err != nil {
+		return err
+	}
+	q.take(group, atom.Negated, term)
+	return nil
+}
+
+// take files a term: of a group, of which one is to hold, or alone, in which case it is to hold itself.
+func (q *Query) take(group string, negated bool, term pred) {
+	switch {
+	case negated:
+		q.none = append(q.none, term)
+	case group == "":
+		q.all = append(q.all, term)
+	default:
+		q.groups[group] = append(q.groups[group], term)
+	}
+}
+
+// Match says whether record is one the query asks for.
+func (q Query) Match(record *problems.Record) bool {
+	for _, term := range q.all {
+		if !term(record) {
+			return false
+		}
+	}
+	for _, term := range q.none {
+		if term(record) {
+			return false
+		}
+	}
+	for _, group := range q.groups {
+		if !slices.ContainsFunc(group, func(term pred) bool { return term(record) }) {
+			return false
+		}
+	}
+	return true
+}

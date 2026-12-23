@@ -100,7 +100,7 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 func runConsentLane(ctx context.Context, hub *Hub, input resourcev2.ActionRequest, streaming, tracked bool) (sdkactivity.Record, error) {
 	if tracked {
 		return hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-			PluginID: pipelineGuardPlugin, Request: input, Presentation: sdkactivity.Presentation{Title: "Run action"},
+			PluginID: pipelineGuardPlugin, Request: input, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 		})
 	}
 	if streaming {
@@ -387,18 +387,11 @@ func TestApprovedTrackedUnaryOutlivesAcknowledgedCaller(t *testing.T) {
 	validating, resume := make(chan struct{}), make(chan struct{})
 	continueValidation := sync.OnceFunc(func() { close(resume) })
 	defer continueValidation()
-	var requests atomic.Int32
-	list := fixture.p.list
-	fixture.p.list = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
-		if requests.Add(1) == 2 {
-			close(validating)
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-resume:
-			}
-		}
-		return list(ctx, route, typ)
+	detached := make(chan error, 1)
+	provider.onAction = func(call context.Context) {
+		close(validating)
+		<-resume
+		detached <- call.Err()
 	}
 	request := pipelineGuardRequest(fixture)
 	acknowledged := make(chan error, 1)
@@ -412,6 +405,7 @@ func TestApprovedTrackedUnaryOutlivesAcknowledgedCaller(t *testing.T) {
 	receiveConsentTest(t, validating)
 	cancel()
 	continueValidation()
+	require.NoError(t, receiveConsentTest(t, detached))
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), receiveConsentTest(t, recorded).Task.State)
 	require.EqualValues(t, 1, provider.dispatches.Load())
 }
@@ -465,7 +459,11 @@ type consentOperationIDProvider struct {
 }
 
 func (p consentOperationIDProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionCancellation}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionCancellation}}, nil
+}
+
+func (p consentOperationIDProvider) ActionPrepared(ctx context.Context, req resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, req)
 }
 
 func (p consentOperationIDProvider) Action(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {

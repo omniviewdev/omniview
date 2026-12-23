@@ -9,7 +9,7 @@ import { clipText } from '../../../page/sectionClip';
 import { useReportSettled, type Route } from '../../../shell';
 import { routeKey, textParamsOf } from '../contributions';
 import type { PageFrames } from '../frameLifetime';
-import { useHistory, type HistoryHosts } from '../historyHost';
+import { useGraphShow, type WindowGraph } from '../graphHost';
 import { detailAbout, listAbout } from '../pageAbout';
 import { SelectionCleared } from '../pageSelection';
 import { createRefreshes } from '../relationships/refreshes';
@@ -52,11 +52,11 @@ type ObjectPageProps = {
   readonly target: ReadTarget;
   readonly object: Pick<ResourceAddress, 'id' | 'scope'>;
   readonly frames: PageFrames;
-  readonly historyHosts: HistoryHosts | undefined;
+  readonly graph: WindowGraph | undefined;
   readonly memory: PageMemory;
 };
 
-function ObjectPage({ plugin, contribution, route, connection, connectionName, type, target, object, frames, historyHosts, memory }: ObjectPageProps) {
+function ObjectPage({ plugin, contribution, route, connection, connectionName, type, target, object, frames, graph, memory }: ObjectPageProps) {
   const address: ResourceAddress = { provider: target.provider, authority: target.authority, type: type.type, ...object };
   const withheld = type.history?.sensitive === true ? SENSITIVE : type.queryDimensions.some(({ selectsId }) => selectsId === true) ? undefined : NOT_BY_ID;
   // The catalog held here may be older than the host's: the host is told what it has to find in its own, at every open.
@@ -158,10 +158,10 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   };
 
   // A neighbourhood is read from the collections the object stands among, so only an object whose values the page shows has one.
-  const history = useHistory(historyHosts, plugin, connection);
-  const graph = historyHosts?.relationships;
-  const relationships = graph === undefined || record === undefined || body === undefined ? undefined : (
-    <RelationshipsSlot source={graph} request={{ plugin, connection, reference: record.record.reference }} refreshes={refreshes} history={state.phase === 'ready' ? history : undefined} />
+  const show = useGraphShow(graph, plugin, connection);
+  const relationshipsSource = graph?.relationships;
+  const relationships = relationshipsSource === undefined || record === undefined || body === undefined ? undefined : (
+    <RelationshipsSlot source={relationshipsSource} request={{ plugin, connection, reference: record.record.reference }} refreshes={refreshes} show={state.phase === 'ready' ? show : undefined} />
   );
 
   const pluginName = contribution.plugin.name;
@@ -205,7 +205,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   );
 }
 
-export type SchemaObjectProps = Pick<ObjectPageProps, 'plugin' | 'contribution' | 'route' | 'connectionName' | 'frames' | 'historyHosts' | 'memory'> & {
+export type SchemaObjectProps = Pick<ObjectPageProps, 'plugin' | 'contribution' | 'route' | 'connectionName' | 'frames' | 'graph' | 'memory'> & {
   /** The connection the page is read in. */
   readonly connection: string | undefined;
 };

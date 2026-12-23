@@ -11,10 +11,15 @@ function invoke<T>(method: string, ...args: unknown[]): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
 }
 
+/** Names this document of the window: another after a reload, under the same window. */
+export const DOCUMENT = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
 /** What a window asks to open. */
 export interface OpenRequest {
   /** The binding as text: the JSON value `omniview.binding/v1`. */
   binding: string;
+  /** The document that asks ({@link DOCUMENT}): the host retires the views that a window opened from the document before. */
+  document?: string;
   /** What the reader takes of each record, as the text of a JSON value. Absent names nothing: the reader takes whole records. */
   projection?: string;
   /**

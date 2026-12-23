@@ -37,7 +37,12 @@ type typeFace struct{ typ, face string }
 // declarations walks what the connections of one plugin declare.
 type declarations struct {
 	states []*routeState
-	scope  declarationKey
+	// ids are the connections that the states are of.
+	ids    []string
+	plugin string
+	// connected says of each whether it is still connected.
+	connected []bool
+	scope     declarationKey
 }
 
 // each visits the declarations in the order of the connections.
@@ -66,6 +71,7 @@ type survey struct {
 	unindexed map[typeFace]bool
 	left      map[[sha256.Size]byte]struct{}
 	more      int
+	gaps      gapSet // what has no entry, or lacks a connection, by the connection that declares it
 }
 
 func (s *survey) count(o omissions) {
@@ -75,16 +81,43 @@ func (s *survey) count(o omissions) {
 	s.more += o.more
 }
 
+// lacks adds a gap of what one connection of d declares.
+func (s *survey) lacks(d *declarations, at int, typ string, missing Missing) {
+	s.gaps.add(Gap{Plugin: d.plugin, Owner: "", Connection: d.ids[at], Type: typ}, missing)
+}
+
+func (o omissions) any() bool { return len(o.keys) > 0 || o.more > 0 }
+
+// typeID is the type that a declaration is of, or "".
+func (d declaration) typeID() string {
+	if d.typ == nil {
+		return ""
+	}
+	return d.typ.id
+}
+
 func (d *declarations) survey() survey {
 	out := survey{
-		keys: nil, actions: map[declarationKey]typeFace{}, unindexed: map[typeFace]bool{}, left: map[[sha256.Size]byte]struct{}{}, more: 0,
+		keys: nil, actions: map[declarationKey]typeFace{}, unindexed: map[typeFace]bool{},
+		left: map[[sha256.Size]byte]struct{}{}, more: 0, gaps: nil,
 	}
-	for _, state := range d.states {
+	for at, state := range d.states {
 		out.count(state.omitted)
+		if state.omitted.any() {
+			out.lacks(d, at, "", MissingEntries)
+		}
 		for _, t := range state.types {
 			out.count(t.left)
 			if !t.indexed {
 				out.unindexed[typeFace{t.id, t.face}] = true
+			}
+			// What has no entry of a type is an action, and a type whose actions are not read lacks them all. A connection that
+			// is gone says nothing of what is still to be read.
+			switch {
+			case t.left.any():
+				out.lacks(d, at, t.id, MissingEntries|MissingActions)
+			case !t.indexed && t.actionable && d.connected[at]:
+				out.lacks(d, at, t.id, MissingActions)
 			}
 		}
 	}
@@ -99,28 +132,43 @@ func (d *declarations) survey() survey {
 	return out
 }
 
-// cut is the first room keys. What is past them is counted, and the type of an action among it lacks some.
-func (s *survey) cut(room int) []declarationKey {
+// cut is the first room keys of what d declares. What is past them is counted, on each connection that declares it, and
+// the type of an action among it lacks some.
+func (s *survey) cut(d *declarations, room int) []declarationKey {
 	fits := min(len(s.keys), max(room, 0))
-	for _, key := range s.keys[fits:] {
+	past := s.keys[fits:]
+	if len(past) == 0 {
+		return s.keys
+	}
+	for _, key := range past {
 		s.left[key.digest()] = struct{}{}
 		if of, action := s.actions[key]; action {
 			s.unindexed[of] = true
 		}
 	}
+	d.each(func(at int, key declarationKey, what declaration) {
+		if _, left := slices.BinarySearchFunc(past, key, compareDeclarations); !left {
+			return
+		}
+		missing := MissingEntries
+		if what.action != nil {
+			missing |= MissingActions
+		}
+		s.lacks(d, at, what.typeID(), missing)
+	})
 	return s.keys[:fits]
 }
 
 // choice is one entry that fits the plugin's room, with the connections that declare it.
 type choice struct {
 	declaration
-	connections []string
-	more, last  int // last is the position after the last connection counted
+	connections, offline []string
+	more, last           int // last is the position after the last connection counted
 }
 
 // choose fills in the first declaration and the connections of the entries of keys, which are the ones that fit: nothing is
 // gathered for what does not.
-func (d *declarations) choose(keys []declarationKey, connections []string, limit int) []choice {
+func (d *declarations) choose(keys []declarationKey, connections []string, limit int, found *survey) []choice {
 	chosen := make([]choice, len(keys))
 	d.each(func(at int, key declarationKey, what declaration) {
 		i, fits := slices.BinarySearchFunc(keys, key, compareDeclarations)
@@ -131,60 +179,110 @@ func (d *declarations) choose(keys []declarationKey, connections []string, limit
 		if c.op == "" && c.action == nil {
 			c.declaration = what
 		}
-		if connections[at] == "" || c.last == at+1 {
+		if c.last == at+1 {
 			return
 		}
 		c.last = at + 1
-		if len(c.connections) >= limit {
-			c.more++
-			return
+		// What has no room on the entry is not on its row either: of an action, the type's actions are not all listed there.
+		cut := MissingConnections
+		if what.action != nil {
+			cut |= MissingActions
 		}
-		c.connections = append(c.connections, connections[at])
+		switch {
+		case connections[at] == "" && len(c.offline) < limit:
+			c.offline = append(c.offline, d.ids[at])
+		case connections[at] == "":
+			found.lacks(d, at, what.typeID(), cut)
+		case len(c.connections) >= limit:
+			c.more++
+			found.lacks(d, at, what.typeID(), cut)
+		default:
+			c.connections = append(c.connections, connections[at])
+		}
 	})
 	return chosen
 }
 
 // selectionStamp is the hold and the marks that a selection was made under, and what it proves
-// (Snapshot.ResourcesComplete and Snapshot.ResourcesReading).
+// (Snapshot.ResourcesHost and Snapshot.ResourcesByPlugin).
 type selectionStamp struct {
-	hold, marks       uint64
-	complete, reading bool
+	hold, marks uint64
+	host        Proof
+	connections map[ConnectionRef]Proof
 }
 
-// proveLocked says whether the resource entries over inventory are all there is, and whether more is still to be read.
-// It is the one proof of both, and what it does not prove is incomplete: a hold runs, the inventory was read in full, every
-// running plugin with connections answered for them, every connected one was read since it connected and was marked, its
-// catalog is a whole one, and every type of it is proven. Reading is what waiting can bring: not a type past the types
-// whose actions are read, nor what was refused. publish and mu are held.
-func (b *Builder) proveLocked(inventory Inventory, names map[string]string) (bool, bool) {
+// routeProofLocked is the proof of one connection of a plugin. publish and mu are held.
+func (b *Builder) routeProofLocked(route resourceRoute) Proof {
+	state := b.fill.routes[route]
+	if state == nil || state.lost || b.fill.failed[route] || b.markOf(route) > state.seen {
+		return Proof{Complete: false, Reading: true}
+	}
+	proof := Proof{Complete: !state.partial, Reading: false}
+	for _, t := range state.types {
+		proof = proof.and(Proof{Complete: t.proven(), Reading: t.pending})
+	}
+	return proof
+}
+
+// proofInto writes what the selection proves into a snapshot that is not published yet.
+func (s *selectionStamp) proofInto(snapshot *Snapshot) {
+	all := s.host
+	for _, proof := range s.connections {
+		all = all.and(proof)
+	}
+	snapshot.ResourcesComplete, snapshot.ResourcesReading = all.Complete, all.Reading
+	snapshot.ResourcesHost, snapshot.ResourcesByConnection = s.host, s.connections
+}
+
+// proves says that snapshot holds what the selection proves already.
+func (s *selectionStamp) proves(snapshot *Snapshot) bool {
+	return s.host == snapshot.ResourcesHost && maps.Equal(s.connections, snapshot.ResourcesByConnection)
+}
+
+// proveLocked says whether the resource entries over inventory are all there is, and whether more is still to be read:
+// for the host, and for each connection of which not all is. It is the one proof of both, and what it does not prove is
+// incomplete: a hold runs, the inventory was read in full, every running plugin with connections answered for them, every
+// connected one was read since it connected and was marked, its catalog is a whole one, and every type of it is proven.
+// Reading is what waiting can bring: not a type past the types whose actions are read, nor what was refused. publish and
+// mu are held.
+func (b *Builder) proveLocked(inventory Inventory, names map[string]string) (Proof, map[ConnectionRef]Proof) {
 	if b.holds == 0 {
-		return false, false
+		return Proof{Complete: false, Reading: false}, nil
 	}
 	if b.fill.hold != b.holdEpoch || inventory.Unread || names == nil {
-		return false, true
+		return Proof{Complete: false, Reading: true}, nil
 	}
-	complete, reading := inventory.Complete, !inventory.Complete
+	var connections map[ConnectionRef]Proof
+	prove := func(of ConnectionRef, proof Proof) {
+		if proof == (Proof{Complete: true, Reading: false}) {
+			return
+		}
+		if connections == nil {
+			connections = make(map[ConnectionRef]Proof)
+		}
+		if held, ok := connections[of]; ok {
+			proof = proof.and(held)
+		}
+		connections[of] = proof
+	}
 	for _, plugin := range inventory.Unanswered {
-		if _, running := names[plugin]; running {
-			complete, reading = false, true
+		if _, running := names[plugin]; !running {
+			continue
+		}
+		configured := inventory.Configured[plugin]
+		if len(configured) == 0 {
+			configured = []string{""}
+		}
+		for _, connection := range configured {
+			prove(ConnectionRef{plugin, connection}, Proof{Complete: false, Reading: true})
 		}
 	}
 	for plugin := range names {
 		for _, connection := range inventory.Connected[plugin] {
-			route := resourceRoute{plugin, connection}
-			state := b.fill.routes[route]
-			if state == nil || state.lost || b.fill.failed[route] || b.markOf(route) > state.seen {
-				complete, reading = false, true
-				continue
-			}
-			complete = complete && !state.partial
-			for _, t := range state.types {
-				complete = complete && t.proven()
-				reading = reading || t.pending
-			}
+			prove(ConnectionRef{plugin, connection}, b.routeProofLocked(resourceRoute{plugin, connection}))
 		}
 	}
-	return complete, reading
+	return Proof{Complete: inventory.Complete, Reading: !inventory.Complete}, connections
 }
 
 // proven says that nothing of the type's actions is missing without being counted: they were all read, it declares none, or
@@ -197,8 +295,9 @@ func (t *typeState) proven() bool {
 func (b *Builder) completenessMoved() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	complete, reading := b.proveLocked(confirmedOnly(b.inventory, b.confirmed), b.names)
-	return complete != b.snapshot.ResourcesComplete || reading != b.snapshot.ResourcesReading
+	var now selectionStamp
+	now.host, now.connections = b.proveLocked(confirmedOnly(b.inventory, b.confirmed), b.names)
+	return !now.proves(&b.snapshot)
 }
 
 // selectionInput reads under one hold of mu what a selection is made under: its stamp, whether what the fill holds is of
@@ -207,8 +306,8 @@ func (b *Builder) completenessMoved() bool {
 func (b *Builder) selectionInput(inventory Inventory, names map[string]string, routes map[string][]resourceRoute) (selectionStamp, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq, complete: false, reading: false}
-	stamp.complete, stamp.reading = b.proveLocked(inventory, names)
+	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq, host: Proof{Complete: false, Reading: false}, connections: nil}
+	stamp.host, stamp.connections = b.proveLocked(inventory, names)
 	if b.holds == 0 || b.fill.hold != b.holdEpoch {
 		return stamp, false
 	}
@@ -273,21 +372,24 @@ func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, connect
 	number uint64,
 ) part {
 	b.selections++
-	declared := declarations{states: make([]*routeState, len(routes)), scope: scopeKey(plugin)}
+	declared := declarations{
+		states: make([]*routeState, len(routes)), ids: make([]string, len(routes)), connected: make([]bool, len(routes)),
+		plugin: plugin, scope: scopeKey(plugin),
+	}
 	connections := make([]string, len(routes))
 	live := make(map[string]bool, len(connected))
 	for _, id := range connected {
 		live[id] = true
 	}
 	for at, route := range routes {
-		declared.states[at] = b.fill.routes[route]
+		declared.states[at], declared.ids[at], declared.connected[at] = b.fill.routes[route], route.connection, live[route.connection]
 		if live[route.connection] {
 			connections[at] = route.connection
 		}
 	}
 	found := declared.survey()
-	keys := found.cut(room)
-	chosen := declared.choose(keys, connections, b.limits.connections)
+	keys := found.cut(&declared, room)
+	chosen := declared.choose(keys, connections, b.limits.connections, &found)
 
 	entries := make([]*Entry, len(chosen))
 	for i := range chosen {
@@ -298,13 +400,13 @@ func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, connect
 			name = variantID(key.id, key.content)
 		}
 		content := resourceContent(plugin, key, c.declaration, found.unindexed, previous)
-		entries[i] = settle(content, name, c.connections, c.more, previous, number)
+		entries[i] = settle(content, name, c.connections, c.offline, c.more, previous, number)
 	}
 	slices.SortFunc(entries, func(a, b *Entry) int { return cmp.Compare(a.ID, b.ID) })
 	if slices.Equal(entries, previous) {
 		entries = previous
 	}
-	return part{entries: entries, omitted: len(found.left) + found.more, offered: nil}
+	return part{entries: entries, omitted: len(found.left) + found.more, gaps: found.gaps, offered: nil}
 }
 
 // resourceContent is the entry that what declares under key: the published one when it says the same, or a new one.
@@ -330,5 +432,7 @@ func resourceContent(plugin string, key declarationKey, what declaration, uninde
 
 // sameResources says that two selections publish the same.
 func sameResources(a, b map[string]part) bool {
-	return maps.EqualFunc(a, b, func(x, y part) bool { return x.omitted == y.omitted && slices.Equal(x.entries, y.entries) })
+	return maps.EqualFunc(a, b, func(x, y part) bool {
+		return x.omitted == y.omitted && maps.Equal(x.gaps, y.gaps) && slices.Equal(x.entries, y.entries)
+	})
 }

@@ -43,7 +43,7 @@ func benchmarkQuestion(b *testing.B, kind string) *access.Confirmation {
 	ctx := invocation.NewScope(invocation.KindWindow).Context(b.Context())
 	source := fixture.source(ctx)
 	p := &previewProvider{registryFeatureProvider: &registryFeatureProvider{
-		registryTestProvider: &fixture.p, features: resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionPreview}},
+		registryTestProvider: &fixture.p, features: resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionPreview}},
 	}}
 	source.Provider = p
 	hub := New(diagnosticHost{source: source, boundary: invocation.NewBoundary(nil)}, nil)
@@ -64,7 +64,7 @@ func benchmarkQuestion(b *testing.B, kind string) *access.Confirmation {
 			for i := range changes {
 				changes[i] = sdkaction.Change{Path: fmt.Sprintf("/limits/%d", i), Op: sdkaction.ChangeReplace, Before: "1", After: "2"}
 			}
-			return sdkaction.Preview{Changes: changes}, nil
+			return sdkaction.Preview{Revision: "r1", Changes: changes}, nil
 		}
 	}
 	d.Bulk = kind == "batch50"

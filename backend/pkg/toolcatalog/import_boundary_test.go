@@ -11,7 +11,8 @@ import (
 
 // TestToolCatalogImportBoundary keeps the catalog a leaf that the actions package
 // and the host's families import: it imports the standard library, the plugin SDK
-// packages and the text rules of agentout, and never the actions package, the
+// packages and the text rules of agentout and textfold and the query
+// lexer, and never the actions package, the
 // resource services or anything under internal/.
 func TestToolCatalogImportBoundary(t *testing.T) {
 	files, err := filepath.Glob("*.go")
@@ -35,7 +36,9 @@ func TestToolCatalogImportBoundary(t *testing.T) {
 			}
 			first, _, _ := strings.Cut(path, "/")
 			if strings.Contains(first, ".") && !strings.HasPrefix(path, "github.com/omniviewdev/plugin-sdk/pkg/") &&
-				path != "github.com/omniviewdev/omniview/backend/pkg/agentout" {
+				path != "github.com/omniviewdev/omniview/backend/pkg/agentout" &&
+				path != "github.com/omniviewdev/omniview/backend/pkg/textfold" &&
+				path != "github.com/omniviewdev/omniview/backend/pkg/querylex" {
 				t.Errorf("%s imports %q, which is outside the tool catalog boundary", file, path)
 			}
 		}

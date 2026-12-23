@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,21 +38,27 @@ type generatedNativeSource struct {
 	integerInputs             bool
 	actions                   bool
 	writes                    bool
-	history                   *resourcev2.HistoryPolicy
-	actionDescriptors         []sdkaction.Descriptor
-	actionDiscoveryError      error
-	actionCalls               int
-	expectedAction            *sdkaction.Descriptor
-	validateAction            func(resourcev2.ActionRequest) error
-	gets                      bool
-	catalogCalls              int
-	typeCount                 int
-	displayName               string
-	onActions                 func()
-	onMutation                func()
-	mutationIncarnation       *string
+	// unprepared leaves prepared dispatch unstated, as a plugin that did not negotiate it.
+	unprepared           bool
+	unmarked             bool
+	history              *resourcev2.HistoryPolicy
+	agentValues          resourcev2.AgentValues
+	actionDescriptors    []sdkaction.Descriptor
+	actionDiscoveryError error
+	actionCalls          int
+	expectedAction       *sdkaction.Descriptor
+	validateAction       func(resourcev2.ActionRequest) error
+	gets                 bool
+	catalogCalls         int
+	typeCount            int
+	displayName          string
+	onActions            func()
+	onMutation           func()
+	mutationIncarnation  *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
+	// body, when set, is the body of the record that Get answers.
+	body *resourcev2.Value
 }
 
 func (source *generatedNativeSource) Catalog(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -69,6 +76,7 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 		descriptor.DisplayName = source.displayName
 	}
 	descriptor.History = source.history
+	descriptor.AgentValues = source.agentValues
 	if request.Route.Connection == "route-a" {
 		descriptor.NativeQueries = []resourcev2.NativeQueryDescriptor{{Language: "fixture.filter.v1", InputSchema: sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"selector": {Type: sdkaction.SchemaString}}, Required: []string{"selector"}}}}
 	}
@@ -150,6 +158,9 @@ func (source *generatedNativeSource) Enumerate(ctx context.Context, request reso
 func (source *generatedNativeSource) Get(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 	record := generatedRecord(addressTarget(request.Route, request.Reference.Address), request.Reference.Address.ID)
 	record.Derived = source.facts
+	if source.body != nil {
+		record.Body = *source.body
+	}
 	return record, nil
 }
 func addressTarget(route resourcev2.AccessRoute, address resourcev2.ResourceAddress) resourcev2.ReadTarget {
@@ -442,6 +453,23 @@ func (source *generatedNativeSource) GetActions(context.Context, resourcev2.Acce
 		ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"amount": {Type: sdkaction.SchemaInteger}}, "amount"),
 	}}, nil
 }
+func (source *generatedNativeSource) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return source.Action(ctx, request)
+}
+
+func (source *generatedNativeSource) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	return preparedFeatures(ctx, struct {
+		*generatedNativeSource
+		noFeatures
+	}{generatedNativeSource: source})
+}
+
+// withoutPrepared is the features of the same plugin as one that did not negotiate prepared dispatch.
+func withoutPrepared(features resourcev2.FeatureSet, err error) (resourcev2.FeatureSet, error) {
+	features.Traits = slices.DeleteFunc(features.Traits, func(f resourcev2.Feature) bool { return f == resourcev2.FeaturePreparedActions })
+	return features, err
+}
+
 func (source *generatedNativeSource) Action(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	source.actionCalls++
 	source.expectedAction = request.ExpectedDescriptor

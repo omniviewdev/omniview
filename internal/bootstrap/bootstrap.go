@@ -46,6 +46,8 @@ type Service struct {
 	ResourceVisuals *derived.Engine
 	// GraphHistory is told when the Resource history settings change, so that what is recorded follows them. Nil records nothing.
 	GraphHistory interface{ SettingsChanged() }
+	// Checks is told when the settings of the checks change, so that what they read follows them. Nil runs none.
+	Checks interface{ SettingsChanged() }
 	// Network is told when the proxy settings change. Nil does nothing.
 	Network *netconfig.Controller
 	// Keymap is told what a person bound for host commands when the keyboard bindings change, so that the native menu shows it. Nil does nothing.
@@ -133,6 +135,12 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 		if category == coresettings.GraphHistory.ID {
 			if b.GraphHistory != nil {
 				b.GraphHistory.SettingsChanged()
+			}
+			return nil
+		}
+		if category == coresettings.Checks.ID {
+			if b.Checks != nil {
+				b.Checks.SettingsChanged()
 			}
 			return nil
 		}

@@ -83,7 +83,7 @@ func newClearReachRig(t *testing.T, root *appstate.ScopedRoot) *clearReachRig {
 	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
 		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
 	policy := access.New(rig.ingest)
-	rig.service, rig.admin = NewGraphQueryService(admission, NewGraphHub(history, admission, policy, nil), policy), adminOver(admission, history, nil)
+	rig.service, rig.admin = NewGraphQueryService(admission, NewGraphHub(history, admission, policy, nil), policy, nil), adminOver(admission, history, nil)
 	return &clearReachRig{reachRig: rig, history: history, details: details}
 }
 

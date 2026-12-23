@@ -22,9 +22,9 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 	require.NoError(t, s.SetEnabled(ctx, false))
 	require.NoError(t, s.SetBlockConnectionsByDefault(ctx, true))
 	require.NoError(t, s.SetPluginEnabled(ctx, scope.PluginID, false))
-	require.NoError(t, s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessBlocked))
+	require.NoError(t, s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, actions.AccessBlocked))
 	require.NoError(t, s.SetToolOverride(ctx, scope, "kubernetes_resource_write", ToolOverride{Enabled: new(false), Confirm: new(true)}))
-	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetNone))
+	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetNone))
 	require.NoError(t, s.SetContextSharing(ctx, SharingOff))
 	require.NoError(t, s.SetAgentContent(ctx, fixturePlugin, false))
 
@@ -39,9 +39,11 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 		{"enable graph reads", func() error { return s.SetGraphReads(ctx, true) }},
 		{"open connection default", func() error { return s.SetBlockConnectionsByDefault(ctx, false) }},
 		{"enable plugin", func() error { return s.SetPluginEnabled(ctx, scope.PluginID, true) }},
-		{"allow connection", func() error { return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessAllowed) }},
+		{"allow connection", func() error {
+			return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, actions.AccessAllowed)
+		}},
 		{"remove explicit block under blocking default", func() error {
-			return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessInherit)
+			return s.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, actions.AccessInherit)
 		}},
 		{"enable absent tool", func() error {
 			return s.SetToolOverride(ctx, scope, "kubernetes_future_tool", ToolOverride{Enabled: new(true), Confirm: nil})
@@ -52,7 +54,7 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 		{"waive confirmation", func() error {
 			return s.SetToolOverride(ctx, scope, "kubernetes_resource_write", ToolOverride{Enabled: new(false), Confirm: new(false)})
 		}},
-		{"widen preset", func() error { return s.ApplyPreset(ctx, Scope{}, PresetAll) }},
+		{"widen preset", func() error { return s.ApplyPreset(ctx, Scope{}, actions.PresetAll) }},
 		{"raise context sharing", func() error { return s.SetContextSharing(ctx, SharingPage) }},
 		{"include search text", func() error { return s.SetContextSearchText(ctx, true) }},
 		{"raise the size of a reply", func() error { return s.SetResponseBytes(ctx, 65536) }},
@@ -80,14 +82,14 @@ func TestGraphReadConsentAndPersistence(t *testing.T) {
 	require.NoError(t, json.Unmarshal(store.data, &stored))
 	require.True(t, stored.GraphReads)
 	scope := Scope{PluginID: "kubernetes", ConnectionID: "prod"}
-	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessBlocked))
-	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, AccessAllowed))
+	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, actions.AccessBlocked))
+	require.NoError(t, service.SetConnectionAccess(ctx, scope.PluginID, "", scope.ConnectionID, actions.AccessAllowed))
 	require.NoError(t, service.SetBlockConnectionsByDefault(ctx, true))
 	require.NoError(t, service.SetBlockConnectionsByDefault(ctx, false))
 	require.NoError(t, service.SetPluginEnabled(ctx, scope.PluginID, false))
 	require.NoError(t, service.SetPluginEnabled(ctx, scope.PluginID, true))
-	require.NoError(t, service.ApplyPreset(ctx, scope, PresetNone))
-	require.NoError(t, service.ApplyPreset(ctx, scope, PresetReadOnly))
+	require.NoError(t, service.ApplyPreset(ctx, scope, actions.PresetNone))
+	require.NoError(t, service.ApplyPreset(ctx, scope, actions.PresetReadOnly))
 	require.NoError(t, service.SetToolOverride(ctx, scope, "kubernetes_resource_read", ToolOverride{Enabled: new(false)}))
 	require.NoError(t, service.SetToolOverride(ctx, scope, "kubernetes_resource_read", ToolOverride{}))
 	require.NoError(t, service.SetEnabled(ctx, false))
@@ -105,15 +107,15 @@ func TestGraphReadConsentAndPersistence(t *testing.T) {
 func TestRelaySettingsPresetProtectsDisabledUndiscoveredTool(t *testing.T) {
 	h := newHarness(t)
 	s, ctx := h.service, h.settingsCtx
-	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetAll))
+	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetAll))
 	require.NoError(t, s.SetToolOverride(ctx, Scope{}, "kubernetes_future_tool", ToolOverride{Enabled: new(false), Confirm: nil}))
 	h.relay.broker = nil
 
 	// “read-only” looks narrower than “all”, but applying it drops the
 	// named deny. A later host-classified read tool could use that name.
-	require.ErrorContains(t, s.ApplyPreset(ctx, Scope{}, PresetReadOnly), "approval unavailable")
-	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetNone))
-	require.Equal(t, PresetNone, s.GetConfig().GlobalPreset)
+	require.ErrorContains(t, s.ApplyPreset(ctx, Scope{}, actions.PresetReadOnly), "approval unavailable")
+	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetNone))
+	require.Equal(t, actions.PresetNone, s.GetConfig().GlobalPreset)
 }
 
 func TestRelaySettingsCannotInheritOverDormantConnectionRestrictions(t *testing.T) {
@@ -121,15 +123,15 @@ func TestRelaySettingsCannotInheritOverDormantConnectionRestrictions(t *testing.
 	s, ctx := h.service, h.settingsCtx
 	byPreset := Scope{PluginID: "kubernetes", ConnectionID: "prod"}
 	byOverride := Scope{PluginID: "kubernetes", ConnectionID: "test"}
-	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetNone))
-	require.NoError(t, s.ApplyPreset(ctx, byPreset, PresetNone))
+	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetNone))
+	require.NoError(t, s.ApplyPreset(ctx, byPreset, actions.PresetNone))
 	require.NoError(t, s.SetToolOverride(ctx, byOverride, "kubernetes_future_tool", ToolOverride{Enabled: new(false), Confirm: nil}))
 	h.relay.broker = nil
 
 	require.ErrorContains(t, s.ApplyPreset(ctx, byPreset, ""), "approval unavailable")
 	require.ErrorContains(t, s.ApplyPreset(ctx, byOverride, ""), "approval unavailable")
 	cfg := relaySettingsConfig(h.relay)
-	require.Equal(t, PresetNone, cfg.scopedPolicy(byPreset).Preset)
+	require.Equal(t, actions.PresetNone, cfg.scopedPolicy(byPreset).Preset)
 	require.Equal(t, new(false), scopedToolOverride(&cfg, byOverride, "kubernetes_future_tool").Enabled)
 }
 
@@ -138,10 +140,10 @@ func TestRelaySettingsSavedPresetCannotWidenExistingConnectionWithoutApproval(t 
 	s, ctx := h.service, h.settingsCtx
 	const name = "Shared preset"
 	scope := Scope{PluginID: "kubernetes", ConnectionID: "prod"}
-	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetNone))
+	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetNone))
 	require.NoError(t, s.SaveUserPreset(ctx, name))
 	require.NoError(t, s.ApplyPreset(ctx, scope, name))
-	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetAll))
+	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetAll))
 	h.relay.broker = nil
 
 	// Applying the replacement globally is restrictive; the expansion is
@@ -155,14 +157,14 @@ func TestRelaySettingsSavedPresetCannotWidenExistingConnectionWithoutApproval(t 
 func TestRelaySettingsDeniedGrantNamesOperationWithoutCredential(t *testing.T) {
 	h := newHarness(t)
 	s, ctx := h.service, h.settingsCtx
-	require.NoError(t, s.SetConnectionAccess(ctx, "kubernetes", "", "prod", AccessBlocked))
+	require.NoError(t, s.SetConnectionAccess(ctx, "kubernetes", "", "prod", actions.AccessBlocked))
 	shown := make(chan access.Confirmation, 1)
 	h.relay.broker = actions.NewBroker(settingsApproverFunc(func(_ context.Context, req access.Confirmation) (bool, error) {
 		shown <- req
 		return false, nil
 	}))
 
-	require.ErrorContains(t, s.SetConnectionAccess(ctx, "kubernetes", "", "prod", AccessAllowed), "approval denied")
+	require.ErrorContains(t, s.SetConnectionAccess(ctx, "kubernetes", "", "prod", actions.AccessAllowed), "approval denied")
 	req := awaitSettingsEvent(t, shown)
 	_, caller, err := s.Windows.AdmitCaller(ctx)
 	require.NoError(t, err)
@@ -211,13 +213,13 @@ func TestRelaySettingsNativeWindowClosureRevokesPendingApproval(t *testing.T) {
 	windows, ctx, closeWindow := newSettingsTestWindow(t)
 	s := &ServiceWrapper{Relay: h.relay, Windows: windows}
 	result := make(chan error, 1)
-	go func() { result <- s.ApplyPreset(ctx, Scope{}, PresetAll) }()
+	go func() { result <- s.ApplyPreset(ctx, Scope{}, actions.PresetAll) }()
 	awaitSettingsEvent(t, started)
 
 	closeWindow()
 	require.ErrorIs(t, awaitSettingsEvent(t, result), context.Canceled)
 	awaitSettingsEvent(t, revoked)
-	require.Equal(t, PresetReadOnly, s.GetConfig().GlobalPreset)
+	require.Equal(t, actions.PresetReadOnly, s.GetConfig().GlobalPreset)
 }
 
 func TestRelaySettingsRevisionRevokesPendingApproval(t *testing.T) {
@@ -226,7 +228,7 @@ func TestRelaySettingsRevisionRevokesPendingApproval(t *testing.T) {
 		started, revoked := blockSettingsApproval(h.relay)
 		ctx := h.settingsCtx
 		result := make(chan error, 1)
-		go func() { result <- h.service.ApplyPreset(ctx, Scope{}, PresetAll) }()
+		go func() { result <- h.service.ApplyPreset(ctx, Scope{}, actions.PresetAll) }()
 		awaitSettingsEvent(t, started)
 
 		disabled := make(chan error, 1)
@@ -235,7 +237,7 @@ func TestRelaySettingsRevisionRevokesPendingApproval(t *testing.T) {
 		require.ErrorIs(t, awaitSettingsEvent(t, result), errSettingsStale)
 		awaitSettingsEvent(t, revoked)
 		require.False(t, h.service.GetStatus().Running)
-		require.Equal(t, PresetReadOnly, h.service.GetConfig().GlobalPreset)
+		require.Equal(t, actions.PresetReadOnly, h.service.GetConfig().GlobalPreset)
 	})
 
 	t.Run("rotation revokes a clipboard copy", func(t *testing.T) {

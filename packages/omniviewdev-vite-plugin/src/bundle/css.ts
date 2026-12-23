@@ -1,5 +1,8 @@
 import type { Plugin } from 'vite';
 
+/** A comment of a stylesheet, or (kept) what may hold the two characters that open one: a string or an unquoted `url()`. */
+const comments = /("(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|url\([^)"']*\))|\/\*[\s\S]*?\*\//gu;
+
 /**
  * The host loads `assets/entry.js` alone, so the CSS a build emits is folded into it, as a `<style>` named by the plugin
  * that is added when the bundle is evaluated. It sits in the kit's plugin layer: below the kit's components, so a
@@ -17,7 +20,8 @@ export function foldCssIntoLayer(pluginId: () => string): Plugin {
         return;
       }
 
-      const css = sheets.map(sheet => (sheet.type === 'asset' ? String(sheet.source) : '')).join('\n');
+      // Comments go before the sheets become a string of the chunk, where nothing tells them from the code: the build's facts read the host's tokens from that string.
+      const css = sheets.map(sheet => (sheet.type === 'asset' ? String(sheet.source).replace(comments, (_, kept: string | undefined) => kept ?? ' ') : '')).join('\n');
       for (const sheet of sheets) {
         Reflect.deleteProperty(bundle, sheet.fileName);
       }

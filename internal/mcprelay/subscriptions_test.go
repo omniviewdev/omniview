@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
@@ -1635,7 +1636,7 @@ func TestSubscriptionsAnEntryOfAPluginIsAdmittedAgainWhenAConnectionIsBlocked(t 
 	require.True(t, first.call.Sees(fixturePlugin, connection), "the connection is allowed")
 	f.quiet(t, c)
 
-	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", connection, AccessBlocked))
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", connection, actions.AccessBlocked))
 	first.wait(t) // Its bound read no longer says what the policy says: the subscription is admitted again, and its provider refuses.
 	f.relay.subs.attempts.Wait()
 	first.updated()
@@ -2107,18 +2108,18 @@ func TestSubscriptionsOnTheStatelessProtocol(t *testing.T) {
 func TestSubscriptionsAWatchThatPanicsIsTheContentBeingUnavailable(t *testing.T) {
 	f := newSubscriptionsFixture(t)
 	c := f.connectWatching(t, "")
-	f.watched.watchHook = func(string, func()) { panic("the watch panicked at token=abc123") }
+	f.watched.watchHook = func(string, func()) { panic("the watch panicked at token=hunter-two") }
 	f.audited()
 	err := c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: fixtureContext})
 	require.ErrorContains(t, err, readUnavailableSentence)
-	require.NotContains(t, err.Error(), "abc123")
+	require.NotContains(t, err.Error(), "hunter-two")
 	require.Equal(t, []string{auditAdmitted, auditFailed}, outcomesOf(f.audited()))
 	failures := f.logged("mcp relay: a provider's read did not complete")
 	require.Len(t, failures, 1)
 	require.Equal(t, "string", failures[0]["panicType"])
 	require.Equal(t, string(ResourcesSubscribe), failures[0]["operation"])
 	for _, record := range f.logs.Records() {
-		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "abc123", "the text of a panic is never logged")
+		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "hunter-two", "the text of a panic is never logged")
 	}
 	total, keys, sessions := f.held()
 	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
@@ -2164,7 +2165,7 @@ func TestSubscriptionsAWatchThatDoesNotReturnHasADeadlineAndNothingElseWaitsForI
 func TestSubscriptionsAWatchThatCannotBeStoppedIsReportedByClassOnly(t *testing.T) {
 	f := newSubscriptionsFixture(t)
 	c := f.connectWatching(t, "")
-	f.watched.cancelHook = func(string) { panic("the watch could not be stopped at token=abc123") }
+	f.watched.cancelHook = func(string) { panic("the watch could not be stopped at token=hunter-two") }
 	c.subscribe(t, fixtureContext)
 	watch := f.watched.next(t)
 	require.NoError(t, c.Unsubscribe(t.Context(), &mcp.UnsubscribeParams{URI: fixtureContext}))
@@ -2174,7 +2175,7 @@ func TestSubscriptionsAWatchThatCannotBeStoppedIsReportedByClassOnly(t *testing.
 	require.Len(t, failures, 1)
 	require.Equal(t, "string", failures[0]["panicType"])
 	for _, record := range f.logs.Records() {
-		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "abc123")
+		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "hunter-two")
 	}
 	c.subscribe(t, fixtureContext)
 	f.watched.next(t)

@@ -171,7 +171,8 @@ func (r *routeHints) currentAnswer(connection resourcecatalog.ConnectionKey, rea
 }
 
 // SensitiveType says that the plugin declared the type to hold credentials, secret material or arbitrary user configuration:
-// no value of an object of it is recorded, or leaves for an agent.
+// no value of an object of it is recorded. What agents read of it is ResourceType.HiddenFromAgents, which follows this
+// only where the plugin says nothing of agents.
 func SensitiveType(descriptor *resourcev2.ResourceType) bool {
 	return descriptor.History != nil && descriptor.History.Sensitive
 }

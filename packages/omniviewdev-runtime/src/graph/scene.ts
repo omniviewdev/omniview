@@ -1,5 +1,5 @@
 import type { CanvasEdge, CanvasNode, DataColor, GraphBoundary, GraphChip, GraphEdgeRole, GraphEdgeState, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphMark, GraphNodeState, VisualRef } from '@omniviewdev/kit';
-import { unobservedSet } from '../ui/historyScope';
+import { unobservedSet } from './scope';
 import { resourceVisualKey, typeVisualKey } from '../visuals/keys';
 import type { GraphChipHint, GraphHints, GraphRelationHint, VisualReader } from '../visuals/types';
 import { graphChips } from './graphChips';

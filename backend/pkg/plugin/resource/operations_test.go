@@ -594,13 +594,30 @@ func TestHostActionsRejectCallerSuppliedOperationIDs(t *testing.T) {
 	require.Nil(t, start)
 }
 
+// preparedMock is the mock as an action plugin: it states what the mock's interfaces do, and the prepared lane.
+type preparedMock struct{ *mockProvider }
+
+func (p preparedMock) Features(ctx context.Context) (resource.FeatureSet, error) {
+	features, err := resource.DetectFeatures(ctx, p.mockProvider)
+	features.Traits = append(features.Traits, resource.FeaturePreparedActions)
+	return features, err
+}
+
+func (p preparedMock) ActionPrepared(ctx context.Context, request resource.ActionRequest, _ resource.ResourceType) (resource.Value, error) {
+	return p.Action(ctx, request)
+}
+
+func (p preparedMock) StreamActionPrepared(ctx context.Context, request resource.ActionRequest, _ resource.ResourceType, stream chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+	return p.StreamAction(ctx, request, stream)
+}
+
 func registerActionTestPlugin(ctrl *controller, pluginID string, provider *mockProvider) {
 	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := canonicalTestCatalog(pluginID, "pods")
 		catalog.Types = append(catalog.Types, canonicalTestCatalog(pluginID, "opaque").Types...)
 		return catalog, nil
 	})
-	registerMockPlugin(ctrl, pluginID, provider)
+	registerMockPlugin(ctrl, pluginID, preparedMock{provider})
 }
 
 func TestPresentationAncillaryForwardsCanonicalRouteAndDocumentReference(t *testing.T) {
