@@ -750,6 +750,9 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	}
 	info.Title = agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) + " " + agentout.Inline(titled, agentout.LabelBytes)
 	info.Description = "Values use canonical tagged resource Value encoding; source metadata is not host query membership."
+	if binding.Operation == opResourceMutate && binding.Verb == verbUpdate {
+		info.Description += " " + replacesWhole
+	}
 	info.ReadOnly, info.Destructive, info.Idempotent, info.OpenWorld = readOnly, !readOnly, readOnly, true
 	info.InputSchema = map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyProperties: properties, actions.SchemaKeyRequired: required, actions.SchemaKeyAdditionalProperties: false}
 	return info
@@ -1009,7 +1012,7 @@ func dispatchBoundResource(ctx context.Context, service resource.Service, tool T
 		if getErr != nil {
 			return nil, getErr
 		}
-		return describeRecords(binding.Facts, binding.Descriptor, []viewdata.HostRecord{record})[0], nil
+		return describeRecords(binding.Facts, binding.declared(args), []viewdata.HostRecord{record})[0], nil
 	case "resource.Enumerate", "resource.NativeQuery":
 		return collectResources(ctx, service, tool, args, target)
 	case opResourceMutate:
@@ -1019,11 +1022,24 @@ func dispatchBoundResource(ctx context.Context, service resource.Service, tool T
 			// the relay's activity and audit classification.
 			return nil, err
 		}
+		if declared := binding.declared(args); withholdsValues(&declared) {
+			record = withheldRecord(record)
+		}
 		return ResourceOperationResult{Operation: binding.Verb, Route: binding.Route, Reference: args.Reference, Record: &record}, nil
 	case opResourceAction:
 		return dispatchResourceAction(ctx, service, binding, args, target)
 	}
 	return nil, actions.MCPPreflightError(resourcev2.NewError(codeUnsupported, "unsupported resource tool lane"))
+}
+
+// declared is the declaration of the type that the call reads or writes: a tool of several types holds one for each.
+func (binding *ResourceBinding) declared(args resourceArguments) resourcev2.ResourceType {
+	if binding.Types != nil && args.Reference != nil {
+		if held, ok := binding.Types[args.Reference.Address.Type]; ok {
+			return held.Descriptor
+		}
+	}
+	return binding.Descriptor
 }
 
 func (binding *ResourceBinding) actionRequest(args resourceArguments, target resourcev2.ReadTarget) (resourcev2.ActionRequest, error) {
@@ -1053,9 +1069,14 @@ func dispatchResourceAction(ctx context.Context, service resource.Service, bindi
 	if err != nil {
 		return nil, err
 	}
+	// What an action of a sensitive type answers may be the object itself, or a part of it.
+	var withheld string
+	if declared := binding.declared(args); withholdsValues(&declared) {
+		value, withheld = withheldBody(value, identityOf(args.Reference)), answerWithheld
+	}
 	return ResourceOperationResult{
 		Operation: binding.Operation, Route: binding.Route, TypeTarget: request.TypeTarget,
-		Reference: args.Reference, Action: binding.Action, Record: nil, Value: &value,
+		Reference: args.Reference, Action: binding.Action, Record: nil, Value: &value, Withheld: withheld,
 	}, nil
 }
 

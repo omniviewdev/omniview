@@ -114,7 +114,7 @@ func (c *controller) admitPresentations(ctx context.Context, pluginID string, ro
 				answer.known(descriptor.Type, verdict.writeOnly)
 			}
 		case declared != nil:
-			admitted, dropped = admitPresentation(ctx, declared, nil, sensitiveHistory(descriptor))
+			admitted, dropped = admitPresentation(ctx, declared, nil, SensitiveType(descriptor))
 		}
 		if schemaless {
 			answer.known(descriptor.Type, resourcecatalog.WriteOnly{Everything: false, Paths: nil})
@@ -170,7 +170,9 @@ func (r *routeHints) currentAnswer(connection resourcecatalog.ConnectionKey, rea
 	return current
 }
 
-func sensitiveHistory(descriptor *resourcev2.ResourceType) bool {
+// SensitiveType says that the plugin declared the type to hold credentials, secret material or arbitrary user configuration:
+// no value of an object of it is recorded, or leaves for an agent.
+func SensitiveType(descriptor *resourcev2.ResourceType) bool {
 	return descriptor.History != nil && descriptor.History.Sensitive
 }
 

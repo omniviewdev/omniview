@@ -17,13 +17,20 @@ type ResourceRecord struct {
 	Derived *derived.EntityFacts `json:"derived,omitempty"`
 }
 
-// describeRecords pairs records with what the store derived of them, in one
-// bounded store read. Plugin facts that do not match the type's declaration
-// are not read.
+// describeRecords makes the records that leave for an agent: it pairs them with what the store derived of them, in one
+// bounded store read. Plugin facts that do not match the type's declaration are not read. A record of a sensitive type
+// leaves with no value: its names only, and nothing derived of it.
 func describeRecords(reader ResourceFactsReader, descriptor resourcev2.ResourceType, records []viewdata.HostRecord) []ResourceRecord {
 	out := make([]ResourceRecord, len(records))
 	for i := range records {
 		out[i].HostRecord = records[i]
+	}
+	if withholdsValues(&descriptor) {
+		for i := range records {
+			held := &records[i]
+			out[i].HostRecord = viewdata.NewHostRecord(held.Key, held.AddressKey, held.TargetID, withheldRecord(held.Record), held.Route, nil)
+		}
+		return out
 	}
 	if reader == nil || len(records) == 0 {
 		return out
@@ -52,6 +59,8 @@ type ResourceOperationResult struct {
 	Action     string                        `json:"action,omitempty"`
 	Record     *resourcev2.Record            `json:"record,omitempty"`
 	Value      *resourcev2.Value             `json:"value,omitempty"`
+	// Withheld says that the values of the answer are not shown, and why.
+	Withheld string `json:"withheld,omitempty"`
 }
 
 // The results of a read that has a list say, in the member Cut, when the reply left some of the list out (see reply.go).

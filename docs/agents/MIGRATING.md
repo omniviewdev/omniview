@@ -187,3 +187,32 @@ A tool name is unchanged. A title keeps the plugin's name (`List <name> connecti
 | A connection id, the plugin's own or borrowed (512) | the connection, in `list_connections` and in a call | `list_connections`' `notOffered` |
 
 The plugin still loads. A clean identifier, its tool name and every digest and approval are unchanged.
+
+## An object of a sensitive type has no values
+
+A plugin declares a resource type sensitive when it holds credentials, secret material or arbitrary user configuration. Before, an agent read such an object like any other, with only the strings under credential-like names replaced, so a value called `tls.key` or `dsn` left as it was stored.
+
+- **What an agent reads now.** In a `get`, `enumerate` and `query` answer, in the record that a `create`, `update` or `delete` returns, and in the value that an action of the type answers, every name is there and every value is `"[REDACTED]"`, numbers and booleans too; nulls and the lengths of lists stay. The exceptions are the texts of `apiVersion`, `kind` and `type` at the top of the body, and under `metadata`: `name`, `generateName`, `uid`, `resourceVersion`, `generation`, `creationTimestamp`, `deletionTimestamp`, and a member that repeats the id or a scope value of the record's reference. Every other member there, labels and annotations too, keeps its names and no value. The reference of the record is unchanged.
+- **Nothing derived.** Such a record has no `derived` member and no `visuals`.
+
+## A write that holds `[REDACTED]` is refused
+
+`[REDACTED]` stands for a value the host does not show. Before, an agent that edited an object it had read and sent it back stored the placeholder over the value.
+
+- **What is refused.** Any call that writes and whose arguments hold the placeholder: in a string or a part of one, in a key, or in a document of JSON or YAML that a string holds. That is a resource `create`, `update` or `delete`, a resource action that does not only read, and the action of a plugin or a connection that is not read-only. Nobody is asked about the change and nothing is sent. A resource action is known to write only after its group is resolved, so the question about the `action` group, which a person can waive, is asked first.
+- **The placeholder in other writings** is refused too: its base64 (`W1JFREFDVEVEXQ==`) as a whole string, and a list whose only entry is `REDACTED`, which is what YAML makes of it without quotes.
+- **What the reply says.** `INVALID_REQUEST`, the path of the first such field (`/arguments/input/spec/…`, or `a field` when a name in it cannot be shown) and no value. An `update` replaces the whole object, so a field that is left out is removed: a caller asks the person for the value. A text that really holds the word is written by the person in their own window. The description of `update` and of the `write` tool says that it replaces the whole object.
+- **A hidden value is still a value.** A number or a time that is hidden under a credential name is a tagged string (`{"kind":"string","value":"[REDACTED]"}`), so what an agent reads decodes. The answer of an action of a sensitive type has a `withheld` member that says so.
+- **What an agent cannot do now.** An object that has a hidden value can only be updated if the person gives that value. There is no patch for agents. An action of the type that changes one thing is not affected.
+
+## The names of referred secrets are read
+
+Before, every string under a member that names a credential was `"[REDACTED]"`, a reference by name too, and an agent could not send such an object back.
+
+In the body of a record of a type that is not sensitive, and never under a member called `metadata` at any depth, a text is now shown when it has no shape of a credential and:
+
+- its member names a credential, says `secret` or `credential` and ends in `Name`, `Names`, `Ref` or `Refs` (`secretName`, `credentialName`);
+- it is the `name` of an object that refers to a secret: one under `secret`, under a credential member that ends in `Ref`, or an entry of a list under a member that ends in `secrets` (`imagePullSecrets`);
+- it is the `key` or the `namespace` of such an object that has a name (`secretKeyRef.key`), or the `key` or `path` of an entry of its `items`.
+
+Of numbers, only the `defaultMode` of such an object and the `mode` of its items are shown. The exception is for one place of one record: the same text elsewhere in the reply stays hidden. Everything else there is hidden as before, and logs, events and every other reply are unchanged.

@@ -176,7 +176,8 @@ func (r *Relay) dispatchHubAction(ctx context.Context, tool ToolInfo, attempt *a
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := json.Marshal(value)
+	// What is hidden under a name of a credential stays a value (see [withoutNames]).
+	encoded, err := json.Marshal(withoutNames(value))
 	if err != nil {
 		return nil, err
 	}
