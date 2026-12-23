@@ -477,6 +477,228 @@ func TestASnoozedConnectionStaysSnoozedUntilTheClassOfItsFailureChanges(t *testi
 	})
 }
 
+// spoken is one alert a test changes, and the list a source says it in.
+type spoken struct {
+	mu     sync.Mutex
+	alert  sdkactivity.Record
+	list   *problems.Registry
+	source *sources.Alerts
+}
+
+func speak(t *testing.T) *spoken {
+	t.Helper()
+	out := &spoken{alert: alert("1", "firing", "Disk"), list: list(t)}
+	out.alert.Presentation.Message = "91% full"
+	out.source = alerts(t, out.list, func() []sdkactivity.Record {
+		out.mu.Lock()
+		defer out.mu.Unlock()
+		return []sdkactivity.Record{out.alert}
+	})
+	return out
+}
+
+func (s *spoken) say(change func(*sdkactivity.Record)) problems.State {
+	s.mu.Lock()
+	change(&s.alert)
+	s.mu.Unlock()
+	s.source.Changed()
+	settle()
+	return s.list.Snapshot().Records[0].State
+}
+
+func (s *spoken) seen(t *testing.T) problems.Seen {
+	t.Helper()
+	record := s.list.Snapshot().Records[0]
+	seen, ok := s.list.Seen(record.Source, record.Key)
+	require.True(t, ok)
+	return seen
+}
+
+func unconfirmed(a *sdkactivity.Record) { a.Alert = &sdkactivity.Alert{Key: "1", State: "unknown"} }
+
+func TestASnoozedAlertWithNoEndIsHeldToAllThatThePluginWrote(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := speak(t)
+		require.NoError(t, s.list.SnoozeSeen(s.seen(t), time.Time{}, true))
+
+		require.Equal(t, problems.StateSnoozed, s.say(unconfirmed), "not confirmed is the host's word")
+		require.Equal(t, problems.StateOpen, s.say(func(a *sdkactivity.Record) { a.Presentation.Message = "99% full" }))
+	})
+}
+
+func TestASnoozedAlertWithAnEndIsHeldToItsTitle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := speak(t)
+		require.NoError(t, s.list.SnoozeSeen(s.seen(t), time.Now().Add(time.Hour), true))
+
+		require.Equal(t, problems.StateOpen, s.say(func(a *sdkactivity.Record) { a.Presentation.Title = "Inodes" }))
+	})
+}
+
+func TestAYesToAnAlertHoldsWhatWasShownAndNotWhetherItIsConfirmed(t *testing.T) {
+	for name, until := range map[string]time.Duration{"with an end": time.Hour, "with none": 0} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := speak(t)
+				end := time.Time{}
+				if until != 0 {
+					end = time.Now().Add(until)
+				}
+				seen := s.seen(t)
+				s.say(func(a *sdkactivity.Record) { a.Presentation.Message = "99% full" })
+				require.ErrorIs(t, s.list.SnoozeSeen(seen, end, true), problems.ErrChanged)
+
+				seen = s.seen(t)
+				s.say(unconfirmed)
+				require.NoError(t, s.list.SnoozeSeen(seen, end, true))
+			})
+		})
+	}
+}
+
+func TestASnoozedConnectionShowsAgainWhenItsCredentialIsRefused(t *testing.T) {
+	for name, until := range map[string]time.Duration{"with an end": time.Hour, "with none": 0} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				failedWith := func(code, detail string) map[string][]resource.ConnectionState {
+					one := connection("a", "FAILED")
+					one.ReadinessError = &apperror.AppError{Status: 500, Code: code, Detail: detail}
+					return map[string][]resource.ConnectionState{"demo": {one}}
+				}
+				host := hostOf(failedWith("", "The connection did not start."))
+				r := list(t)
+				source := connections(t, r, host, nil)
+				record := r.Snapshot().Records[0]
+				say := func(value map[string][]resource.ConnectionState) problems.State {
+					host.set(func() { host.value = value })
+					source.Changed()
+					settle()
+					return r.Snapshot().Records[0].State
+				}
+				end := time.Time{}
+				if until != 0 {
+					end = time.Now().Add(until)
+				}
+				seen, ok := r.Seen(record.Source, record.Key)
+				require.True(t, ok)
+				say(failedWith("", "Something else went wrong."))
+				require.ErrorIs(t, r.SnoozeSeen(seen, end, true), problems.ErrChanged, "the yes holds the sentence that was shown")
+				seen, ok = r.Seen(record.Source, record.Key)
+				require.True(t, ok)
+				require.NoError(t, r.SnoozeSeen(seen, end, true))
+
+				require.Equal(t, problems.StateSnoozed, say(failedWith("", "And another.")))
+				require.Equal(t, problems.StateOpen, say(failedWith("CREDENTIAL_TARGET_MISMATCH", "")))
+			})
+		})
+	}
+}
+
+func TestOnlyThePluginThatDidNotAnswerIsAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{"bad": {connection("a", "FAILED")}, "good": {connection("g", "FAILED")}})
+		host.fails["bad"] = true
+		connections(t, list(t), host, nil)
+
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+
+		host.set(func() {
+			require.Equal(t, 1, host.reads["good"])
+			require.InDelta(t, 14, host.reads["bad"], 4)
+			host.reads["bad"] = 0
+		})
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		host.set(func() { require.InDelta(t, 10, host.reads["bad"], 1, "the pause grows to a minute and no longer") })
+	})
+}
+
+func TestAChangeDuringAReadIsOneMoreReadAndNeverASecondBesideIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED")}})
+		held := make(chan struct{})
+		host.held["demo"] = held
+		r := list(t)
+		source := connections(t, r, host, nil)
+
+		for range 3 {
+			source.Changed()
+			settle()
+		}
+		host.set(func() {
+			require.Equal(t, 1, host.reads["demo"], "one read of a plugin at a time")
+			delete(host.held, "demo")
+		})
+		close(held)
+		settle()
+
+		host.set(func() { require.Equal(t, 2, host.reads["demo"]) })
+	})
+}
+
+func TestALateAnswerOfAPluginThatIsListedNoMoreIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED")}})
+		held := make(chan struct{})
+		host.held["demo"] = held
+		r := list(t)
+		source := connections(t, r, host, nil)
+		listed := host.value
+		host.set(func() { host.value = map[string][]resource.ConnectionState{} })
+		source.Changed()
+		settle()
+		// It is listed again with another connection, and the first read answers only now, with what it was asked then.
+		host.set(func() { host.value = map[string][]resource.ConnectionState{"demo": {connection("b", "FAILED")}} })
+		host.set(func() { delete(host.held, "demo") })
+		source.Changed()
+		settle()
+		host.set(func() { host.value = listed })
+		close(held)
+		settle()
+
+		require.Equal(t, map[string]problems.State{"name b: Connection failed": problems.StateOpen}, stateOfTitles(r))
+	})
+}
+
+func TestAPluginThatLeftDuringItsReadIsNotReadAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED")}})
+		held := make(chan struct{})
+		host.held["demo"] = held
+		r := list(t)
+		source := connections(t, r, host, nil)
+		source.Changed()
+		settle()
+		host.set(func() {
+			host.value = map[string][]resource.ConnectionState{}
+			delete(host.held, "demo")
+		})
+		source.Changed()
+		settle()
+
+		close(held)
+		settle()
+
+		require.Empty(t, stateOfTitles(r), "its late answer is dropped")
+		host.set(func() { require.Equal(t, 1, host.reads["demo"]) })
+	})
+}
+
+func TestCloseAsksNoPluginAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{"bad": {connection("a", "FAILED")}})
+		host.fails["bad"] = true
+		source := connections(t, list(t), host, nil)
+
+		source.Close()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		host.set(func() { require.Equal(t, 1, host.reads["bad"]) })
+	})
+}
+
 func TestAlertsAreWordedAgainWithTheNamesThatWereRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host := hostOf(map[string][]resource.ConnectionState{})

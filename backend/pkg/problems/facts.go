@@ -34,10 +34,10 @@ type item struct {
 	count int
 	// coolUntil is when a record that is no longer said leaves. It is zero for one that is said.
 	coolUntil time.Time
-	// fingerprint is what a snooze holds of the record, of what was published and not of what is kept of it, and raw tells
-	// a change of what is not kept.
-	fingerprint string
-	raw         uint64
+	// marks are what a snooze holds of the record, of what was published and not of what is kept of it, and raw tells a
+	// change of what is not kept.
+	marks marks
+	raw   uint64
 	// published is the last publication of its source that said it.
 	published uint64
 	// shown is what the list last said of it: nil for one that it has said nothing of yet.
@@ -61,7 +61,7 @@ func present(it *item, clears []time.Time, snoozed *snooze, now time.Time) Recor
 	switch {
 	case !it.coolUntil.IsZero():
 		out.State = StateResolving
-	case out.State == StateOpen && snoozed != nil && snoozed.holds(it.fingerprint, now):
+	case out.State == StateOpen && snoozed != nil && snoozed.holds(it.marks, now):
 		out.State = StateSnoozed
 	}
 	return out
@@ -85,12 +85,29 @@ func recent(clears []time.Time, now time.Time) []time.Time {
 	return clears[at:]
 }
 
-// fingerprint is what a snooze holds of a record: its severity, its sentence and the digest of its evidence.
-func fingerprint(record *Record) string {
-	held := string(record.Severity) + "\x00" + record.Title + "\x00" + record.EvidenceDigest
-	if record.Tie != "" {
-		held = "tie\x00" + record.Tie
+// marks are the fingerprints of a record: of what the yes to a question holds, and of what a snooze with an end and one
+// without are held to.
+type marks struct{ shown, timed, open string }
+
+// marksOf takes the marks of a record: of its severity, its sentence and the digest of its evidence, and of what its
+// tie says in place of those.
+func marksOf(record *Record) marks {
+	said := fingerprint(string(record.Severity) + "\x00" + record.Title + "\x00" + record.EvidenceDigest)
+	out := marks{shown: said, timed: said, open: said}
+	if tie := record.Tie; tie != nil {
+		for _, one := range []struct {
+			to   *string
+			tied string
+		}{{&out.shown, tie.Shown}, {&out.timed, tie.Timed}, {&out.open, tie.Open}} {
+			if one.tied != "" {
+				*one.to = fingerprint("tie\x00" + one.tied)
+			}
+		}
 	}
+	return out
+}
+
+func fingerprint(held string) string {
 	sum := sha256.Sum256([]byte(held))
 	return hex.EncodeToString(sum[:])
 }

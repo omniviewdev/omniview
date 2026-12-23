@@ -41,11 +41,19 @@ type snooze struct {
 	taken int64
 }
 
-func (s snooze) holds(fingerprint string, now time.Time) bool {
+func (s snooze) holds(of marks, now time.Time) bool {
 	if !s.until.IsZero() && !s.until.After(now) {
 		return false
 	}
-	return !s.changes() || s.fingerprint == fingerprint
+	return !s.changes() || s.fingerprint == s.against(of)
+}
+
+// against is the mark of a record that the snooze is compared with.
+func (s snooze) against(of marks) string {
+	if s.until.IsZero() {
+		return of.open
+	}
+	return of.timed
 }
 
 // changes says it ends when the record says something else.
@@ -78,9 +86,9 @@ func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func(
 		}
 		r.taken = max(r.taken+1, now.UnixNano())
 		plugin, connection := ownerOf(&it.said, id.source)
-		r.snoozes[id] = snooze{
-			until: until.Round(0), fingerprint: it.fingerprint, tied: tied, plugin: plugin, connection: connection, taken: r.taken,
-		}
+		held := snooze{until: until.Round(0), fingerprint: "", tied: tied, plugin: plugin, connection: connection, taken: r.taken}
+		held.fingerprint = held.against(it.marks)
+		r.snoozes[id] = held
 		r.moved[id] = true
 		// One whose end has passed already is no snooze, and takes no place under the bound.
 		r.settle(now)

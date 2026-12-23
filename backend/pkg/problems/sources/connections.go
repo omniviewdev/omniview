@@ -223,13 +223,27 @@ func (c *Connections) read(ctx context.Context) {
 			held.again = true
 			continue
 		}
-		held.busy = true
-		held.stop()
-		go c.readPlugin(ctx, plugin, held)
+		c.ask(ctx, plugin, held)
 	}
 	c.publish()
 	c.mu.Unlock()
 	c.told()
+}
+
+// ask starts a read of one plugin. mu is held, and no read of it is under way.
+func (c *Connections) ask(ctx context.Context, plugin string, held *readPlugin) {
+	held.busy = true
+	held.stop()
+	go c.readPlugin(ctx, plugin, held)
+}
+
+// retry asks again the one plugin that did not answer.
+func (c *Connections) retry(ctx context.Context, plugin string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if held := c.plugins[plugin]; held != nil && !held.busy && ctx.Err() == nil {
+		c.ask(ctx, plugin, held)
+	}
 }
 
 func (c *Connections) told() {
@@ -290,10 +304,10 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 	switch {
 	case held.again:
 		held.again = false
-		c.run.changed()
+		c.ask(ctx, plugin, held)
 	case held.failures > 0:
 		pause := min(retryAfter<<min(held.failures-1, maxDoublings), retryAtMost)
-		held.retry = time.AfterFunc(pause, c.run.changed)
+		held.retry = time.AfterFunc(pause, func() { c.retry(ctx, plugin) })
 	}
 }
 
@@ -319,13 +333,18 @@ func (p *readPlugin) take(pluginName, plugin string, states []resource.Connectio
 			continue
 		}
 		of, line := failure(state.ReadinessError)
+		// A sentence can differ at each try, a local port in it: a snooze holds the kind of the failure, and of a refusal
+		// of the credential, which the host words, which one it is.
+		kind := of.word
+		if e := state.ReadinessError; e != nil && refusals[e.Code] != "" {
+			kind += "\x00" + e.Code
+		}
 		p.records = append(p.records, problems.Record{ //nolint:exhaustruct // A connection has no resource, check or evidence.
 			Key:      key,
 			Subject:  problems.Subject{Kind: problems.SubjectConnection, Plugin: plugin, Connection: id}, //nolint:exhaustruct // Of a connection.
 			Severity: of.severity, Label: of.word, Title: name + ": " + line,
 			SourceName: pluginName, TargetName: name, ConnectionName: name,
-			// A sentence can differ at each try, a local port in it: a snooze holds the kind of the failure.
-			Tie: of.word,
+			Tie: &problems.Tie{Timed: kind, Open: kind, Shown: ""},
 		})
 	}
 }

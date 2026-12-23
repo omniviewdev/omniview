@@ -176,6 +176,38 @@ func TestASnoozeOfWhatAPluginWordedEndsWhenItSaysAnotherThing(t *testing.T) {
 	}
 }
 
+func TestTheQuestionSaysWhatEndsTheSnooze(t *testing.T) {
+	until := "2000-01-01T01:00:00Z"
+	for name, one := range map[string]struct{ open, timed string }{
+		"checks":      {"until what it says changes.", "until " + until + "."},
+		"alerts":      {"until what it says changes.", "until " + until + ", or until its title or severity changes."},
+		"devtools":    {"until what it says changes.", "until " + until + ", or until what it says changes."},
+		"connections": {"until it fails in another way.", "until " + until + ", or until it fails in another way."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				kind := problems.SubjectConnection
+				if name == "alerts" || name == "devtools" {
+					kind = problems.SubjectPlugin
+				}
+				r.registry.Publish(problems.Source{Name: name}, []problems.Record{{
+					Key: "k", Severity: severity.Error, Label: "Connection failed", Title: "it",
+					Subject: problems.Subject{Kind: kind, Plugin: "demo", Connection: "c1"},
+				}}, nil)
+
+				open, _ := r.ask(t, "", "")
+				require.Contains(t, open.Message, "this one problem is hidden "+one.open)
+				timed, _ := r.ask(t, "", `,"until":"`+until+`"`)
+				require.Contains(t, timed.Message, "this one problem is hidden "+one.timed)
+				if name == "connections" {
+					require.NotContains(t, open.Message, "reported", "the word of a connection's failure is the host's")
+				}
+			})
+		})
+	}
+}
+
 func TestASnoozeGoesWithItsConnectionAndItsPlugin(t *testing.T) {
 	for name, remove := range map[string]func(r *problems.Registry) error{
 		"connection": func(r *problems.Registry) error { return r.Forget("demo", "c1") },

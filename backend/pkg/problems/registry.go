@@ -366,6 +366,11 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	hash.SetSeed(r.seed)
 	_, _ = hash.WriteString(said.Title)
 	_, _ = hash.WriteString(said.EvidenceDigest)
+	if tie := said.Tie; tie != nil {
+		_, _ = hash.WriteString(tie.Timed)
+		_, _ = hash.WriteString(tie.Open)
+		_, _ = hash.WriteString(tie.Shown)
+	}
 	raw := hash.Sum64()
 	id := identity{record.Source, record.Key}
 	opens := 0
@@ -395,10 +400,10 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	}, "\n"))
 	record.Target = textfold.Fold(record.TargetName)
 	record.ClassLower = strings.ToLower(record.Class)
-	it.said, it.saidAt, it.raw, it.fingerprint = record, now, raw, fingerprint(said)
+	it.said, it.saidAt, it.raw, it.marks = record, now, raw, marksOf(said)
 	r.moved[id] = true
 	// A snooze that a change ends does so whether or not the record is one that shows it.
-	if s, ok := r.snoozes[id]; ok && s.changes() && s.fingerprint != it.fingerprint {
+	if s, ok := r.snoozes[id]; ok && s.changes() && s.fingerprint != s.against(it.marks) {
 		delete(r.snoozes, id)
 		return true
 	}

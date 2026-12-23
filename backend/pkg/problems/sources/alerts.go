@@ -82,10 +82,13 @@ func (a *Alerts) row(key string, record *sdkactivity.Record) problems.Record {
 	out := problems.Record{ //nolint:exhaustruct // An alert has no resource, check or evidence.
 		Key: key, Subject: source, Severity: severity.Info, Label: title, Title: title,
 		SourceName: name, TargetName: target, ConnectionName: target,
-		// A snooze holds what the plugin wrote, its severity and title: a number in the message is no new alert, and
-		// that nothing confirms it any more is the host's word and not the plugin's.
-		Tie: record.Severity + "\x00" + title,
 	}
+	// A snooze holds what the plugin wrote, and not that nothing confirms it any more, which is the host's word. One with
+	// an end is held to severity and title, since a number in the message is no new alert; one with none, and the yes,
+	// to the message too.
+	brief := record.Severity + "\x00" + title
+	whole := brief + "\x00" + message
+	out.Tie = &problems.Tie{Timed: brief, Open: whole, Shown: whole}
 	switch record.Severity {
 	case "error":
 		out.Severity = severity.Error
