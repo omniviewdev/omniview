@@ -88,6 +88,7 @@ const recordOf = (row: Row) => {
     },
   };
 };
+
 const rowsOf = (from: number, to: number): readonly Row[] => Array.from({ length: to - from }, (_, i) => ({ name: `w${String(from + i)}` }));
 
 let weak = false;
@@ -378,8 +379,9 @@ it.each([
 it('marks a column as indexing for its own type alone', async () => {
   host.answer = (request) => {
     const made = answered({ found: true, n: 0 }, true)(request);
-    return { ...made, data: { ...made.data, coverage: { ...made.data.coverage, indexing: [{ plugin: 'acme', connection: 'east', type: 'cogs', state: 'cold' }] } } as never };
+    return { ...made, data: { ...made.data, coverage: { ...made.data.coverage, indexing: [{ plugin: 'acme', connection: 'east', type: 'cogs', state: 'cold' }] } } };
   };
+
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 

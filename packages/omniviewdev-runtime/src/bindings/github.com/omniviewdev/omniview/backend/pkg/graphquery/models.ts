@@ -3285,7 +3285,8 @@ export enum LinkedTypesState {
     $zero = "",
 
     /**
-     * LinkedTypesListed means the list is every type that what the types declare can join to the one asked about. A type may also report links that it does not declare, which no list has.
+     * LinkedTypesListed means the list is every type that what the types declare can join to the one asked about, but those that only a value both are known by would join, where both are of one plugin. A type may also report links
+     * that it does not declare, which no list has.
      */
     LinkedTypesListed = "listed",
 
