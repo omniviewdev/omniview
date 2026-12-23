@@ -25,7 +25,8 @@ type CheckSignals struct {
 
 // CheckSourceCoverage is a source of signals that keeps something from the checks of a connection.
 type CheckSourceCoverage struct {
-	// Check and Binding are the binding that reads nothing, and are empty for a saved source that is not connected.
+	// Check and Binding are the binding that reads nothing, and are empty in the entry of a saved source that is not
+	// connected.
 	Check, Binding string
 	Kind           check.Kind
 	Reason         CheckCoverageReason

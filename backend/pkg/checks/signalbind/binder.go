@@ -156,6 +156,9 @@ type Binder struct {
 	changed map[string]bool
 	// stopped are the connections of the engine that were stopped since the loop last took them as changed.
 	stopped map[string]bool
+	// quiet says of each saved source whose catalog was seen whether it had no live events signal: one that had none
+	// reports none while it is away, and one that was never seen may.
+	quiet map[savedSource]bool
 	// hurry brings the next round forward for readings that were let go of.
 	hurry           bool
 	running, closed bool
@@ -180,6 +183,7 @@ func New(ctx context.Context, config Config) *Binder {
 	b.connections = make(map[string]*connection)
 	b.changed = make(map[string]bool)
 	b.stopped = make(map[string]bool)
+	b.quiet = make(map[savedSource]bool)
 	return b
 }
 

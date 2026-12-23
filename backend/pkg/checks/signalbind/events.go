@@ -66,6 +66,8 @@ type watch struct {
 	// counts the catalogs in a row that could not be had whole.
 	listed bool
 	gap    Reason
+	// away says that a saved source that may report events is not connected, so that the list is not whole.
+	away   bool
 	misses int
 	// told is what Sources says of the events for each check, and since when.
 	told map[string]stamped
@@ -187,7 +189,7 @@ func (b *Binder) holdEvents(id string, c *connection, reads []checks.Read) {
 	if w == nil {
 		w = &watch{
 			id: id, route: c.route, uses: nil, asked: nil, windows: nil, subjects: 0, sessions: make(map[string]*session),
-			store: newEventStore(), listed: false, gap: "", misses: 0, told: make(map[string]stamped),
+			store: newEventStore(), listed: false, gap: "", away: false, misses: 0, told: make(map[string]stamped),
 			confirmed: make(map[string]time.Time), notify: false, noticed: time.Time{},
 		}
 		c.events = w
@@ -260,7 +262,7 @@ func (b *Binder) survey(c *planned) bool {
 // follow makes the sessions of a connection those of the events signals that its catalog names. One catalog that could
 // not be had whole leaves the last good answer as it was. From the next one on, it says that there may be sources that
 // are not followed, and a session whose signal it does not name goes on, since it may be what failed.
-func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error) {
+func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error, present, away []access.Key) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	w := j.watch
@@ -268,6 +270,10 @@ func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error) {
 		return
 	}
 	defer b.noticeLocked(w)
+	if failure == nil {
+		b.sightedLocked(j.conn.held, &catalog, present)
+	}
+	b.awayLocked(j.conn.held, away, b.config.Clock.Now())
 	if failure != nil || len(catalog.Failures) > 0 {
 		w.misses++
 	} else {
@@ -287,25 +293,17 @@ func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error) {
 		w.gap = gap
 	}
 	if !spared {
-		b.closeLocked(w, sources, j.conn.held.unreached, len(catalog.Failures) == 0)
+		b.closeLocked(w, sources, len(catalog.Failures) == 0)
 	}
 	b.openLocked(w, sources)
 }
 
 // closeLocked ends the sessions whose signal another connection serves now, and, where the catalog is all of them,
 // those whose signal is not among the sources.
-func (b *Binder) closeLocked(
-	w *watch, sources map[string]access.Key, unreached map[access.Key]time.Time, all bool,
-) {
+func (b *Binder) closeLocked(w *watch, sources map[string]access.Key, all bool) {
 	for signal, s := range w.sessions {
 		// A signal that the catalog names no more, or that another connection serves now.
 		source, named := sources[signal]
-		// The hub leaves a saved source that is not connected out of its catalog without a word, so its session is held
-		// as an ended one, and what it reports is not known.
-		if _, gone := unreached[s.source]; gone && !named {
-			s.endLocked("")
-			continue
-		}
 		if named && source != s.source || !named && all {
 			s.cancel()
 			w.store.drop(signal)
@@ -329,6 +327,28 @@ func (b *Binder) openLocked(w *watch, sources map[string]access.Key) {
 		default:
 			w.sessions[signal] = b.newSession(w, signal, sources[signal], 0)
 		}
+	}
+}
+
+// savedSource is a saved source of a connection's signals.
+type savedSource struct{ subject, source access.Key }
+
+// sightedLocked records of each saved source that was there for a catalog, and that the catalog does not say failed,
+// whether it reports events that can be followed. One that was away when the round was planned may not have been asked.
+// b.mu is held.
+func (b *Binder) sightedLocked(c *connection, catalog *hubsignals.Catalog, present []access.Key) {
+	for _, source := range present {
+		_, was := c.unreached[source]
+		failed := slices.ContainsFunc(catalog.Failures, func(f hubsignals.CatalogFailure) bool { return f.Provider == source })
+		if was || failed {
+			continue
+		}
+		reports := func(claim hubsignals.Claim) bool {
+			return claim.Provider == source && claim.Descriptor.Kind == signals.KindEvents && claim.Descriptor.Stream
+		}
+		b.quiet[savedSource{subject: c.route.Key, source: source}] = !slices.ContainsFunc(catalog.Descriptors, func(of hubsignals.Choice) bool {
+			return reports(of.Selected) || slices.ContainsFunc(of.Alternatives, reports)
+		})
 	}
 }
 
@@ -726,6 +746,9 @@ func (w *watch) answer(subject *checks.Subject, declared *check.Events, window t
 
 // state is why the events of a connection from an instant on, in microseconds, are not known, and empty when they are.
 func (w *watch) state(from int64) Reason {
+	if w.listed && w.away {
+		return ReasonNotConnected
+	}
 	if w.gap != "" {
 		return w.gap
 	}

@@ -468,3 +468,26 @@ func TestACheckReadsARecipeThroughTheBuiltInGrafana(t *testing.T) {
 		require.Empty(t, binder.Sources(connection.ID))
 	})
 }
+
+// The fixed connection of a built-in is connected while its plugin serves signals, and what the hub retires, by any way
+// of it, is told to whoever the host's wiring gives the retirements to.
+func TestTheWiringOfTheChecksFollowsThePluginAndTheHub(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		signals := hostSignalsOf(t)
+		fixed := access.Key{Plugin: grafana.ID, Connection: grafana.ConnectionID}
+		var told []string
+		signals.checks.OnRetired(func(plugin, connection string) { told = append(told, plugin+"/"+connection) })
+		require.False(t, signals.checks.Connected(fixed), "a built-in that serves no signals yet")
+
+		require.NoError(t, signals.controller.OnPluginStart(grafana.ID, config.PluginMeta{}, signalsBackend{provider: hubtest.NewFake()}))
+		require.True(t, signals.checks.Connected(fixed))
+		require.Equal(t, []string{grafana.ID + "/"}, told)
+		resources := &toldConnections{}
+		signals.retireOnConnectionChanges(resources, func(string, string) func() { return nil })
+		resources.begin(hubtest.Alpha, "a")
+		require.Equal(t, []string{grafana.ID + "/", hubtest.Alpha + "/a"}, told, "a connection that changes")
+
+		require.NoError(t, signals.controller.OnPluginStop(grafana.ID, config.PluginMeta{}))
+		require.False(t, signals.checks.Connected(fixed))
+	})
+}

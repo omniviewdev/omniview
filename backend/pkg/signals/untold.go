@@ -11,10 +11,17 @@ type untoldEnd struct {
 	ready bool
 }
 
-// RetireOffLock is [Hub.Retire] for a caller that holds a lock of its own, which a sink may need: nothing of what is retired is delivered once it returns, it runs no code
-// of a caller of the hub, and the sinks are told on a goroutine of the hub, in the order that their sessions ended, a session whose delivery is still being made in its
-// place. [Hub.Close] waits for them to be told, for [DrainTimeout] at most, and gives up those that are not told by then.
+// RetireOffLock is [Hub.Retire] for a caller that holds a lock of its own, which a sink may need: nothing of what is retired is delivered once it returns, it calls no
+// sink and no port, and the sinks are told on a goroutine of the hub, in the order that their sessions ended, a session whose delivery is still being made in its
+// place. [Hub.Close] waits for them to be told, for [DrainTimeout] at most, and gives up those that are not told by then. What [Hub.OnRetired] registered is told
+// before it returns, on the caller's goroutine, which it must not keep waiting.
 func (h *Hub) RetireOffLock(plugin, connection string) {
+	if told := h.retireUntoldOffLock(plugin, connection); told != nil {
+		told(plugin, connection)
+	}
+}
+
+func (h *Hub) retireUntoldOffLock(plugin, connection string) func(string, string) {
 	cause := retiredBy(connection)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -35,6 +42,7 @@ func (h *Hub) RetireOffLock(plugin, connection string) {
 		}
 	}
 	h.tellLocked()
+	return h.retired
 }
 
 func (h *Hub) queueEndLocked(l *Live, ready bool) {

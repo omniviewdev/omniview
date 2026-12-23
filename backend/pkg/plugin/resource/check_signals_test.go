@@ -439,7 +439,9 @@ func (r *signalRig) wantSources(t *testing.T, want []string) {
 	sources := r.host.Coverage("p1", checkRigConnection).Sources
 	assert.Equal(t, want, r.why(), "%+v", sources)
 	for _, source := range sources {
-		if source.Reason == CheckCoverageNotConnected {
+		// The entry of no check names the saved source that is not connected.
+		if source.Check == "" {
+			assert.Equal(t, CheckCoverageNotConnected, source.Reason)
 			assert.Equal(t, "p2/metrics", source.Plugin+"/"+source.Connection)
 			continue
 		}

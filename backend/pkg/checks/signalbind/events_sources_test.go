@@ -89,3 +89,91 @@ func TestTheBinderSaysThatTheReasonsOfAConnectionChangedAndNotTheirCounts(t *tes
 		}
 	})
 }
+
+// saving is a world whose connection "one" has a saved source that may serve events, and one signal of its own.
+func saving(w *world, descriptors ...signals.Descriptor) access.Key {
+	watcher := access.Key{Plugin: "source-plugin", Connection: "watcher"}
+	w.hub.set(func() {
+		w.hub.descriptors = descriptors
+		w.hub.providers = map[string]access.Key{elsewhere: watcher}
+	})
+	w.saved = []hubsignals.Binding{{Subject: access.Key{Plugin: plugin, Connection: "one"}, Provider: watcher}}
+	return watcher
+}
+
+func (w *world) reading() checks.Connection {
+	c := w.connect("one", []checks.Read{seen(quarter, nil, nil)}, "a")
+	pass(time.Second)
+	return c
+}
+
+// A list is not known while a saved source that may report events is away, whether or not it ever had a session.
+func TestASavedSourceThatWasNeverSeenKeepsTheEventsUnknown(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		watcher := saving(w, eventsSignal(happened))
+		w.host.set(func() { w.host.off[watcher] = true })
+		c := w.reading()
+		w.session("one", happened).ready()
+		w.wantUnknown(c, "a")
+		if got := w.reasons(c); got != "map[not-connected:1]" {
+			t.Errorf("sources %v", got)
+		}
+	})
+}
+
+func TestChecksTurnedOffAndOnWhileASourceIsAwayDoNotClear(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		watcher := saving(w, eventsSignal(happened), eventsSignal(elsewhere))
+		c := w.reading()
+		w.session("one", happened).ready()
+		w.session("one", elsewhere).ready()
+		w.wantMessages(c, "a", seen(quarter, nil, nil))
+		w.host.set(func() { w.host.off[watcher] = true })
+		w.hub.set(func() { w.hub.descriptors = w.hub.descriptors[:1] })
+		pass(time.Minute)
+
+		w.binder.Stopped(c.ID)
+		w.binder.Changed(c.ID)
+		pass(2 * time.Minute)
+		w.session("one", happened).ready()
+
+		w.wantUnknown(c, "a")
+	})
+}
+
+// One whose catalog was seen with no live events signal reports none, and is nothing the list waits for.
+func TestASavedSourceThatServesNoEventsIsNotWaitedFor(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		watcher := saving(w, eventsSignal(happened))
+		c := w.reading()
+		w.session("one", happened).ready()
+		w.host.set(func() { w.host.off[watcher] = true })
+		pass(2 * time.Minute)
+		w.wantMessages(c, "a", seen(quarter, nil, nil))
+		// And so after checks are turned off and on.
+		w.binder.Stopped(c.ID)
+		w.binder.Changed(c.ID)
+		pass(2 * time.Minute)
+		w.session("one", happened).ready()
+		w.wantMessages(c, "a", seen(quarter, nil, nil))
+	})
+}
+
+// What is away is read again once the catalog is there: it may have left while the catalog was asked.
+func TestASourceThatLeavesWhileTheCatalogIsAskedKeepsTheEventsUnknown(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		watcher := saving(w, eventsSignal(happened), eventsSignal(elsewhere))
+		c := w.reading()
+		w.session("one", happened).ready()
+		w.session("one", elsewhere).ready()
+		held := make(chan struct{})
+		w.hub.set(func() { w.hub.held = held })
+		pass(time.Minute)
+		w.host.set(func() { w.host.off[watcher] = true })
+		w.hub.set(func() { w.hub.held, w.hub.descriptors = nil, w.hub.descriptors[:1] })
+		close(held)
+		synctest.Wait()
+
+		w.wantUnknown(c, "a")
+	})
+}
