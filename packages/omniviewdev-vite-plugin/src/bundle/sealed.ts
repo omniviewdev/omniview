@@ -92,6 +92,7 @@ export function sealedImports(bundle: readonly string[]): Plugin {
           contract.add(resolved.id);
           return resolved;
         }
+
         // What no bundle may hold is refused with every other module of it, in `buildEnd`.
         if (found && !NEVER_BUNDLED.includes(found.name) && !bundled.has(found.name) && found.name !== owner(from)?.name) {
           this.error(`"${source}" in ${shown(from)} is a file of "${found.name}". Name that package in \`bundle\` to compile it into the plugin, or remove the import.`);
