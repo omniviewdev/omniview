@@ -14,6 +14,14 @@ Plugin SDK v0.47.0, surface `sdk/link@2`. The host reads what a plugin declares 
 | `SG-0123abcd`, `I-0123456789ABCDEF0` and `Vol-…` read as the lower-case identifier. | AWS writes its identifiers in lower case, and the controller of a load balancer reads `SG-0123abcd` as a name, so `aws.vpc.id`, `aws.ec2.instance`, `aws.ebs.volume`, `aws.efs.filesystem` and `aws.efs.accesspoint` refuse a value with a capital in it. The field counts it as a value its kind refuses. |
 | The provider ID of a node, the in-tree identifier of a volume, the handle of a volume of the EFS CSI driver and the `dualstack.` alias of Route 53 were values no kind accepted. | `aws.ec2.instance` and `aws.ebs.volume` read `aws:///<zone>/<id>` and `aws://<zone>/<id>`. `aws.efs.filesystem` reads the handle of a volume of the CSI driver of EFS, and `aws.efs.accesspoint` the handle that names an access point. `aws.elb.dns` reads `dualstack.<name>` as `<name>`. |
 | The AWS plugin kept a second manifest, `plugin.json`, beside `plugin.yaml`, and its release workflow read the version from both and from `ui/package.json`. | The plugin has `plugin.yaml` and `ui/package.json` only: `plugin.json` is deleted, and the release workflow reads the version from the two that remain and refuses a mismatch. A tool that read `plugin.json` of the AWS plugin reads `plugin.yaml`. |
+## Linked resources on a destructive question (L8)
+
+No plugin change: what a plugin declares of keys is what is read.
+
+| Before | Now |
+| --- | --- |
+| The question before a destructive run or a delete from a window counted what depends on the target, over declared relationships only, and said nothing of what a key links to it. | It also names the resources that strong key links join to the target, one hop either way: at most eight, those of other plugins first, the rest counted. One the person cannot read is a plugin and a type. Where the links could not be read it says they were not checked, and where only a part was read it says so. The read shares the count's 5 s bound and never blocks the question. An agent's, an automation's and a write's question carry nothing of it. |
+
 ## Connection keys (L5)
 
 Plugin SDK v0.47.0. A connection has keys of its own, known before it connects. The host records them in the host environment, with the node of the connection, and keeps the rules that join them in force while the connection is closed.

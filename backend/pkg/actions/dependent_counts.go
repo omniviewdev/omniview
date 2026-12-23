@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -18,6 +19,9 @@ import (
 // dependentsReadBound is how long a confirmation waits, in all, for the graph to count what depends on its targets. A confirmation never waits on a read that is slower than this: it
 // says that the graph gave no count, and asks. The review of a deletion counts after its verified evidence is read, under what is left of its own deadline, and ends at whichever is sooner.
 const dependentsReadBound = 5 * time.Second
+
+// linkReadMargin is how far inside the bound of a question its link read is told to stop, so that a slow walk has answered that it read nothing before the question stops waiting, and never costs the count.
+const linkReadMargin = 500 * time.Millisecond
 
 // A count that never returns keeps what it holds: a place of the pool that every read of the views shares (16 reads, 8 for a window). The caller stops waiting at its bound, so the places are
 // held by the reads and not by the questions, and a person who deletes again and again while the graph hangs would take the whole pool. The hub caps the counts that are still outstanding, for
@@ -69,6 +73,19 @@ type DependentCounter interface {
 	CountDependents(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts
 }
 
+// LinkReader reads what keys link to one resource, for the same question. A [DependentCounter] that is one too is asked both about a target, side by side and in one place of the counts that are outstanding. It reads as the person who is asked, and
+// answers [access.LinksNotChecked] for anything that kept it from an answer, and nil where it read everything and nothing is linked.
+type LinkReader interface {
+	LinkedResources(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) *access.LinkedEvidence
+}
+
+// TargetEvidence is what the graph says of one target of a question.
+type TargetEvidence struct {
+	Counts access.DependentCounts
+	// Linked is nil where the question carries no linked resources.
+	Linked *access.LinkedEvidence
+}
+
 // SetDependents installs the counter of what depends on the target of a destructive action before the hub begins serving requests. A hub with none says that nothing was counted.
 func (h *Hub) SetDependents(counter DependentCounter) { h.dependents = counter }
 
@@ -78,21 +95,25 @@ type DependentTarget struct {
 	Reference resourcev2.ResourceReference
 }
 
-// CountDependents counts what depends on one resource for a confirmation, as the caller of ctx. See [Hub.CountEach].
-func (h *Hub) CountDependents(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts {
-	return h.CountEach(ctx, plugin, []DependentTarget{{Route: route, Reference: reference}})[0]
+// Evidence is what the graph says of one resource for a confirmation, as the caller of ctx. See [Hub.EvidenceEach].
+func (h *Hub) Evidence(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) TargetEvidence {
+	return h.EvidenceEach(ctx, plugin, []DependentTarget{{Route: route, Reference: reference}})[0]
 }
 
-// CountEach counts what depends on each of the targets, in order, as the caller of ctx, under one bound for all of them. A target whose count did not finish by then, and every target after
+// EvidenceEach reads what depends on each of the targets, and what keys link to it, in order, as the caller of ctx, under one bound for all of them. A target whose count did not finish by then, and every target after
 // it, is [access.NotCounted]. What it returns is the counter's answer cut to what a question may carry (see [access.DependentCounts]); a hub with no counter gives [access.NotCounted]. The wait
 // of the caller ends at the bound whether or not the counter returns: a count that is still running is asked to stop, and keeps what it holds until it does.
-func (h *Hub) CountEach(ctx context.Context, plugin string, targets []DependentTarget) []access.DependentCounts {
-	counts := make([]access.DependentCounts, len(targets))
-	for i := range counts {
-		counts[i] = access.NotCounted()
+func (h *Hub) EvidenceEach(ctx context.Context, plugin string, targets []DependentTarget) []TargetEvidence {
+	evidence := make([]TargetEvidence, len(targets))
+	links, _ := h.dependents.(LinkReader)
+	for i := range evidence {
+		evidence[i] = TargetEvidence{Counts: access.NotCounted(), Linked: nil}
+		if links != nil {
+			evidence[i].Linked = new(access.LinksNotChecked())
+		}
 	}
 	if h.dependents == nil {
-		return counts
+		return evidence
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.dependentsBound)
 	defer cancel()
@@ -100,34 +121,108 @@ func (h *Hub) CountEach(ctx context.Context, plugin string, targets []DependentT
 		if ctx.Err() != nil {
 			break
 		}
-		counts[i] = h.countOne(ctx, plugin, targets[i])
+		h.readTarget(ctx, plugin, targets[i], &evidence[i])
 	}
-	return counts
+	return evidence
 }
 
-// countOne runs the counter and waits for it only as long as ctx lasts. The counter runs on its own goroutine, which ends when the counter returns, so that whatever it holds (a place of the
-// graph's read pool) is held until the work is over, and the caller is not held with it.
-func (h *Hub) countOne(ctx context.Context, plugin string, target DependentTarget) access.DependentCounts {
+// readTarget asks the counter about one target, and what keys link to it beside it, and waits for them only as long as ctx lasts. Each runs on its own goroutine, which ends when the read returns, so that whatever it holds (a place of the graph's
+// read pool) is held until the work is over, and the caller is not held with it. The two share one place of the outstanding counts, given back when both have returned. evidence holds what a read that gave nothing is answered with, and keeps it
+// for such a read.
+func (h *Hub) readTarget(ctx context.Context, plugin string, target DependentTarget, evidence *TargetEvidence) {
 	request, _ := invocation.FromContext(ctx)
 	owner := request.Principal()
 	if !h.countSlots.take(owner) {
-		return access.NotCounted()
+		return
 	}
-	done := make(chan access.DependentCounts, 1)
+	var reads sync.WaitGroup
+	counted := make(chan access.DependentCounts, 1)
 	counter := h.dependents
-	go func() {
-		defer h.countSlots.give(owner)
-		done <- counter.CountDependents(ctx, plugin, target.Route, target.Reference)
-	}()
-	select {
-	case counts := <-done:
-		if ctx.Err() != nil {
-			return access.NotCounted()
-		}
-		return boundDependentCounts(counts)
-	case <-ctx.Done():
-		return access.NotCounted()
+	reads.Go(func() {
+		counted <- counter.CountDependents(ctx, plugin, target.Route, target.Reference)
+	})
+	var linked chan *access.LinkedEvidence
+	if links, ok := counter.(LinkReader); ok {
+		linked = make(chan *access.LinkedEvidence, 1)
+		reads.Go(func() {
+			deadline, _ := ctx.Deadline()
+			reading, stop := context.WithDeadline(ctx, deadline.Add(-linkReadMargin))
+			defer stop()
+			linked <- links.LinkedResources(reading, plugin, target.Route, target.Reference)
+		})
 	}
+	go func() {
+		reads.Wait()
+		h.countSlots.give(owner)
+	}()
+	for counted != nil || linked != nil {
+		select {
+		case counts := <-counted:
+			counted = nil
+			if ctx.Err() == nil {
+				evidence.Counts = boundDependentCounts(counts)
+			}
+		case found := <-linked:
+			linked = nil
+			if ctx.Err() == nil {
+				evidence.Linked = h.boundLinkedEvidence(found)
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// boundLinkedEvidence cuts what a reader answered to what a question may carry, and names each connection as the host's list does. A resource with a string that is not plain display text, or that is over its bound, is left out and counted; and what
+// cannot be true after that is the word that nothing was checked, so that the window never refuses, and so never blocks, the question.
+func (h *Hub) boundLinkedEvidence(found *access.LinkedEvidence) *access.LinkedEvidence {
+	if found == nil {
+		return nil
+	}
+	if found.Reason != "" {
+		if found.Consistent() {
+			return found
+		}
+		return new(access.LinksNotChecked())
+	}
+	names, _ := h.host.(interface{ ConsentConnectionName(string, string) string })
+	bounded := access.LinkedEvidence{Items: nil, Omitted: found.Omitted, Partial: found.Partial, Reason: ""}
+	for _, item := range found.Items {
+		if len(bounded.Items) == access.MaxLinkedEvidence {
+			bounded.Omitted++
+			continue
+		}
+		if names != nil && item.Connection != "" {
+			if name := names.ConsentConnectionName(item.Plugin, item.Connection); name != "" && plainLinked(name) {
+				item.Connection = name
+			}
+		}
+		one := access.LinkedEvidence{Items: []access.LinkedResource{item}, Omitted: 0, Partial: false, Reason: ""}
+		if !one.Consistent() || !plainLinked(item.Relationship) || !plainLinked(item.Plugin) || !plainLinked(item.Type) || !plainLinked(item.Connection) || !plainLinked(item.Name) {
+			bounded.Omitted++
+			continue
+		}
+		bounded.Items = append(bounded.Items, item)
+	}
+	if len(bounded.Items) == 0 && bounded.Omitted == 0 && !bounded.Partial {
+		return nil
+	}
+	if !bounded.Consistent() {
+		return new(access.LinksNotChecked())
+	}
+	return &bounded
+}
+
+// maxLinkedRunes is over every bound of a string of a linked resource, so that nothing is ever cut.
+const maxLinkedRunes = 512
+
+// plainLinked says whether a string of a linked resource is drawn as it is: plain public text that holds no secret. The bounds of its length are [access.LinkedEvidence.Consistent]'s.
+func plainLinked(text string) bool {
+	if text == "" {
+		return true
+	}
+	clean, ok := apperror.PublicText(text, maxLinkedRunes)
+	return ok && clean == text && agentout.Redact(text) == text
 }
 
 // countingContext ties the counts of a confirmation to the window that is asked: they stop when the window's lifetime ends. The returned function ends the tie.
