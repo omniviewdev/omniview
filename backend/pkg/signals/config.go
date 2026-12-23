@@ -98,18 +98,19 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if err != nil {
 		return none, err
 	}
-	var cross *crossPreview
+	if request.Preview != nil && !previewable(request.Preview) {
+		return none, NewError(ClassInvalid)
+	}
 	var also []access.Key
-	if request.Preview != nil {
-		if !previewable(request.Preview) {
-			return none, NewError(ClassInvalid)
+	if subject != nil {
+		// Before anything says that the connection is busy, or what is bound to it.
+		if !h.policy.Permits(caller, *subject) {
+			return none, denied()
 		}
-		if subject != nil {
-			if cross, err = h.crossPreview(caller, key, *subject, request.Preview, call.Names); err != nil {
-				return none, err
-			}
-			also = append(also, cross.key)
+		if err = checkKey(*subject); err != nil {
+			return none, err
 		}
+		also = append(also, *subject)
 	}
 	// The connection is taken before its provider is looked for, so that a retirement from here on finds the operation.
 	op, err := h.beginConfig(ctx, key, also...)
@@ -117,6 +118,16 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		return none, err
 	}
 	defer h.endConfig(op)
+	// Both connections are held from here on, so that a retirement of either ends what is read of them.
+	var cross *crossPreview
+	if subject != nil {
+		if cross, err = h.crossPreview(key, *subject, request.Preview, call.Names); err != nil {
+			return none, err
+		}
+		if err = h.configGone(op); err != nil {
+			return none, err
+		}
+	}
 	target, err := h.configTarget(op, caller, call.Current)
 	if err != nil {
 		return none, err

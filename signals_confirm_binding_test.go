@@ -20,14 +20,12 @@ func crossPreviewQuestion() hubsignals.ConfigQuestion {
 }
 
 func TestAPreviewOfAnotherPluginsSubjectSaysWhoGetsWhat(t *testing.T) {
-	_, message, fits := configQuestionText(crossPreviewQuestion())
-	require.True(t, fits)
-	unwrapped := strings.ReplaceAll(message, "\n    ↪ ", "")
-	assert.Contains(t, unwrapped, "This resource's name and the query go to the plugin below, which runs it with its own connection's access.\n"+
-		"Plugin: \"\u2068Beta\u2069\", id \"\u2068beta\u2069\"\nThe provider's connection: \"\u2068metrics\u2069\"\n  its id \"\u2068b1\u2069\"\n"+
-		"Resource of plugin: \"\u2068Alpha\u2069\", id \"\u2068alpha\u2069\"\n  connection \"\u2068first\u2069\"\n  its id \"\u2068c1\u2069\"\n")
-	assert.Contains(t, unwrapped, "The access of the provider's connection is used.")
-	assert.NotContains(t, unwrapped, "The connection's own access")
+	got := unwrapped(t, crossPreviewQuestion())
+	assert.Contains(t, got, "This resource's name and the query go to the plugin below, to run on its own access.\n"+
+		"Plugin: \"Beta\", id \"beta\"\nThe provider's connection: \"metrics\"\n  its id \"b1\"\n"+
+		"Resource of: \"Alpha\", id \"alpha\"\n  connection \"first\"\n  its id \"c1\"\n")
+	assert.Contains(t, got, "The access of the provider's connection is used.")
+	assert.NotContains(t, got, "The connection's own access")
 }
 
 // fullPreviewQuestion is a preview of another plugin's subject with a saved datasource and a subject of a usual shape.
@@ -60,6 +58,94 @@ func TestAFullPreviewQuestionOfAnotherPluginFits(t *testing.T) {
 
 	require.True(t, fits)
 	assert.LessOrEqual(t, strings.Count(message, "\n")+1, maxQuestionLines)
+}
+
+const eksCluster = "arn:aws:eks:us-east-1:123456789012:cluster/platform-production-use1"
+
+// podPreview is a preview by one plugin of another's recipe about a pod of a cluster's connection, as a person would meet
+// it: a saved datasource with several settings and no pinned address.
+func podPreview(cluster, connection, datasource string) hubsignals.ConfigQuestion {
+	q := fullPreviewQuestion()
+	q.Datasource = datasource
+	q.Receiver = &hubsignals.NamedConnection{Plugin: "grafana", PluginName: "Grafana", Connection: "default", ConnectionName: "Grafana"}
+	q.Subject = &hubsignals.NamedConnection{Plugin: "kubernetes", PluginName: "Kubernetes", Connection: cluster, ConnectionName: connection}
+	q.Settings = []hubsignals.QuestionSetting{
+		{Name: "url", Value: "https://metrics.internal.example.com", URL: true, URLOrigins: []string{"https://metrics.internal.example.com:443"}},
+		{Name: "kind", Value: "grafana"}, {Name: "datasource_uid", Value: "PBFA97CFB590B2093"}, {Name: "allow_insecure_http", Value: "false"},
+	}
+	q.Origins = nil
+	q.Details = slices.Clone(q.Details)
+	for i := range q.Details {
+		switch q.Details[i].Name {
+		case "type":
+			q.Details[i] = detailOf(hubsignals.DetailSubject, "type", "core::v1::Pod")
+		case "area":
+			q.Details[i] = detailOf(hubsignals.DetailSubject, "namespace", "payments-production")
+		}
+	}
+	return q
+}
+
+func TestOrdinaryPreviewsOfAnotherPluginFitWithRoomToSpare(t *testing.T) {
+	long := "Production metrics, us-east-1 (platform)"
+	expression := `sum by (cluster,namespace,pod,container) (rate(container_cpu_usage_seconds_total{cluster=~"$cluster",namespace="$namespace",pod="$name",` +
+		`container!="",container!="POD",image!=""}[$window])) / on (cluster,namespace,pod,container) group_left sum by (cluster,namespace,pod,container) ` +
+		`(kube_pod_container_resource_limits{resource="cpu"})`
+	wordy := podPreview(eksCluster, eksCluster, long)
+	for i := range wordy.Details {
+		if wordy.Details[i].Kind == hubsignals.DetailExpression {
+			wordy.Details[i] = detailOf(hubsignals.DetailExpression, "", expression)
+		}
+	}
+	for name, c := range map[string]struct {
+		question hubsignals.ConfigQuestion
+		most     int
+	}{
+		"a kind cluster":            {podPreview("kind-dev", "kind-dev", "team metrics"), maxQuestionLines - 3},
+		"an EKS cluster":            {podPreview(eksCluster, eksCluster, "team metrics"), maxQuestionLines - 3},
+		"a renamed EKS connection":  {podPreview(eksCluster, "production", "team metrics"), maxQuestionLines - 3},
+		"a long datasource name":    {podPreview(eksCluster, eksCluster, long), maxQuestionLines},
+		"a long expression as well": {wordy, maxQuestionLines},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, message, fits := configQuestionText(c.question)
+
+			require.True(t, fits)
+			assert.LessOrEqual(t, strings.Count(message, "\n")+1, c.most)
+			t.Logf("%d lines", strings.Count(message, "\n")+1)
+		})
+	}
+}
+
+// unwrapped is the message with its wrapped lines joined and without the marks around quoted text.
+func unwrapped(t *testing.T, q hubsignals.ConfigQuestion) string {
+	t.Helper()
+	_, message, fits := configQuestionText(q)
+	require.True(t, fits)
+	return strings.NewReplacer("\n"+continuation, "", isolate, "", isolateEnd, "", string(hardSpace), " ").Replace(message)
+}
+
+func TestAPreviewOfAnotherPluginShortensWithoutHidingWhichOneIsMeant(t *testing.T) {
+	got := unwrapped(t, podPreview(eksCluster, eksCluster, "team metrics"))
+	assert.Equal(t, 1, strings.Count(got, eksCluster), "a name that is the id is said once")
+	assert.Contains(t, got, `"authority": "0b6f7c0a..3c2e8b11" (36 B)`)
+	assert.Contains(t, got, `"incarnation": "9a0c2b7e..6d1c0b99" (36 B)`)
+	assert.Contains(t, got, `https://metrics.internal.example.com:443`)
+	assert.Contains(t, got, `Parameter "cluster": "production-east"`)
+
+	renamed := strings.Repeat("a very long connection name ", 4) + "of production"
+	got = unwrapped(t, podPreview(eksCluster, renamed, "team metrics"))
+	assert.Contains(t, got, eksCluster, "an id is never cut")
+	assert.NotContains(t, got, renamed)
+	assert.Contains(t, got, `of production" (`, "a cut name keeps its end")
+
+	other := podPreview("kind-dev", "kind-dev", "team metrics")
+	for i := range other.Details {
+		if other.Details[i].Name == "authority" {
+			other.Details[i] = detailOf(hubsignals.DetailSubject, "authority", eksCluster)
+		}
+	}
+	assert.Contains(t, unwrapped(t, other), `cluster/platform-production-use1" (67 B)`, "what tells two clusters apart is at the end")
 }
 
 func bindQuestion() hubsignals.ConfigQuestion {
@@ -193,7 +279,7 @@ func TestASettingThatMayAlsoNameAnAddressIsSaidAtTheTop(t *testing.T) {
 		{Name: "note", Value: "see https://docs.example", URL: true, URLOrigins: []string{"https://docs.example:443"}},
 	}
 	got := text(t, q)
-	said := strings.Index(got, "Other settings, below, may also name an address.")
+	said := strings.Index(got, "Other settings may also name an address.")
 	require.GreaterOrEqual(t, said, 0, got)
 	assert.Less(t, said, strings.Index(got, "Plugin: "))
 

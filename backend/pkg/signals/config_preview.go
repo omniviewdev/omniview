@@ -22,16 +22,7 @@ type crossPreview struct {
 }
 
 // crossPreview admits a preview of another plugin's subject by the provider of key, and fills the recipe from the binding.
-func (h *Hub) crossPreview(
-	caller invocation.Principal, key, subject access.Key, request *signals.PreviewRequest, names ConnectionNames,
-) (*crossPreview, error) {
-	// Before the bindings are read, which the rules for the subject's connection keep from a caller.
-	if !h.policy.Permits(caller, subject) {
-		return nil, denied()
-	}
-	if err := checkKey(subject); err != nil {
-		return nil, err
-	}
+func (h *Hub) crossPreview(key, subject access.Key, request *signals.PreviewRequest, names ConnectionNames) (*crossPreview, error) {
 	values, shared := h.sharedWith(subject, key, request.Datasource)
 	if !shared || names == nil {
 		return nil, NewError(ClassInvalid)

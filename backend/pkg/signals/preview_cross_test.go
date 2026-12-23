@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
@@ -24,6 +25,8 @@ type crossed struct {
 	config *hubtest.ConfigFake
 	// sent are the previews that the provider was given.
 	sent []*signals.PreviewRequest
+	// frames are those of the provider's last answer.
+	frames []signals.Frame
 	// answers replaces the subject that the provider's frame is about.
 	answers func(signals.QuerySubject) signals.QuerySubject
 	who     invocation.Principal
@@ -45,7 +48,8 @@ func newCrossed(t *testing.T) *crossed {
 		}
 		source := signals.Source{PluginID: beta, ConnectionID: told().Connection, DatasourceUID: request.Preview.Datasource}
 		frame := numeric(source, "recipe", []signals.QuerySubject{subject}, time.Now().UnixMicro())
-		return signals.ConfigureResponse{Preview: &signals.QueryResponse{Frames: []signals.Frame{frame}}}, nil
+		c.frames = []signals.Frame{frame}
+		return signals.ConfigureResponse{Preview: &signals.QueryResponse{Frames: c.frames}}, nil
 	})
 	return c
 }
@@ -145,6 +149,55 @@ func TestARetiredSubjectConnectionEndsTheQuestion(t *testing.T) {
 	})
 }
 
+// The subject's connection is held before anything is read of it, so that a retirement from there on ends the operation.
+func TestARetirementWhileTheNamesAreReadAsksNobody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newCrossed(t)
+		c.shared(t, bound())
+		names := c.call(bound()).Names
+
+		_, err := c.hub.Configure(t.Context(), c.who, hub.ConfigCall{
+			Plugin:  beta,
+			Request: signals.ConfigureRequest{Connection: told().Connection, Preview: crossPreview("ds-1")},
+			Current: stillThere,
+			Names: func(key access.Key) (string, string, error) {
+				c.hub.Retire(hubtest.Alpha, connection)
+				return names(key)
+			},
+		})
+
+		require.Equal(t, hub.ClassUnavailable, hub.ClassOf(err))
+		require.Empty(t, c.person.got)
+		c.requireNothingSent(t)
+	})
+}
+
+func TestAPermissionLostWhileAPreviewStandsEndsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, during := range []string{"question", "call"} {
+			c := newCrossed(t)
+			c.shared(t, bound())
+			refuse := func() { c.policy.refuse(c.who, about()) }
+			if during == "question" {
+				c.person.during = func(context.Context, hub.ConfigQuestion) { refuse() }
+			} else {
+				c.answers = func(s signals.QuerySubject) signals.QuerySubject {
+					refuse()
+					return s
+				}
+			}
+
+			response, err := c.preview(t, crossPreview("ds-1"))
+
+			require.Equal(t, hub.ClassDenied, hub.ClassOf(err), during)
+			require.Nil(t, response.Preview, during)
+			if during == "question" {
+				c.requireNothingSent(t)
+			}
+		}
+	})
+}
+
 func TestADatasourceTheBindingDoesNotNameIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCrossed(t)
@@ -176,6 +229,7 @@ func TestPreviewFramesCarryTheSubjectsRoute(t *testing.T) {
 		entry := response.Preview.Frames[0].Meta.Subjects[0]
 		assert.Equal(t, connection, entry.Subject.Route.Connection)
 		assert.Equal(t, hubtest.Alpha, entry.PluginID)
+		assert.Equal(t, told().Connection, c.frames[0].Meta.Subjects[0].Subject.Route.Connection, "the provider's own frame is as it was")
 
 		// A frame about something else than what was sent is nothing that was asked.
 		c.answers = func(signals.QuerySubject) signals.QuerySubject {
