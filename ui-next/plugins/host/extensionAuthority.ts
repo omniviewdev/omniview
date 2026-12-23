@@ -743,7 +743,10 @@ export class ExtensionAuthority {
   /** Why the window has no extensions of a plugin: its manifest was refused (the host's sentence), it is installed and not running, or it runs and the host reads none (started with every extension off). Nothing for a plugin that simply has none. The Plugins page says it where the plugin's extensions would be. */
   absence(id: string): string | undefined {
     const source = this.#sources.get(id);
-    if (source?.refusal !== undefined) return `Its extension manifest was refused: ${source.refusal}`;
+    if (source?.refusal !== undefined) {
+      return `Its extension manifest was refused: ${source.refusal}`;
+    }
+
     return source?.prepared?.newer ? `Needs a newer Omniview. ${leftOutOf(source)!}` : [...this.#notRunning, ...this.#notRead].find((plugin) => plugin.id === id)?.sentence;
   }
 

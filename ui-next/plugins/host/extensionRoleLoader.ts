@@ -98,7 +98,11 @@ function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Re
   const partial = inPart.has(names);
   let publishing = true;
   const add = (name: string, value: unknown) => {
-    if (publishing && partial && !names.includes(name)) return; // The code of what this version left out: it is never asked for.
+    // The code of what this version left out is never asked for.
+    if (publishing && partial && !names.includes(name)) {
+      return;
+    }
+
     if (!publishing || typeof value !== 'function' || functions.size >= names.length || functions.has(name)) {
       throw unavailable();
     }
