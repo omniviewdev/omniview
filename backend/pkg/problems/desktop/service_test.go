@@ -1,0 +1,271 @@
+package desktop_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+)
+
+type windows struct {
+	refuse  error
+	retired func(invocation.WindowIdentity)
+}
+
+func (w *windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
+	var identity invocation.WindowIdentity
+	return identity, nil, w.refuse
+}
+
+func (w *windows) OnRetire(retired func(invocation.WindowIdentity)) { w.retired = retired }
+
+type host struct {
+	mu                 sync.Mutex
+	connected, serving bool
+}
+
+func (h *host) Connected(string, string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.connected
+}
+
+func (h *host) Serves(string, string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.serving
+}
+
+type rig struct {
+	registry *problems.Registry
+	windows  *windows
+	host     *host
+	service  *desktop.Service
+	mu       sync.Mutex
+	events   []string
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	r := &rig{registry: problems.New(nil), windows: &windows{}, host: &host{connected: true, serving: true}}
+	service, err := desktop.New(desktop.Config{
+		Registry: r.registry, Windows: r.windows, Host: r.host,
+		Emit: func(topic, payload string) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.events = append(r.events, topic+" "+payload)
+		},
+	})
+	require.NoError(t, err)
+	r.service = service
+	t.Cleanup(func() {
+		require.NoError(t, service.ServiceShutdown())
+		r.registry.Close()
+	})
+	return r
+}
+
+func (r *rig) sent() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.events)
+}
+
+// found publishes a finding and a row that says what was not checked, of one connection.
+func (r *rig) found() {
+	source := problems.Source{Name: "checks", Plugin: "demo", Connection: "c1"}
+	r.registry.Publish(source, []problems.Record{
+		{Key: "f:1", Severity: severity.Error, Title: "it failed", Subject: problems.Subject{
+			Kind: problems.SubjectResource, Plugin: "demo", Connection: "c1", AddressKey: "one",
+		}},
+		{Key: "unread", Severity: severity.Info, Title: "not read", Unknown: true},
+	}, nil)
+}
+
+func (r *rig) titles(t *testing.T) []string {
+	t.Helper()
+	answer, err := r.service.Search(t.Context(), `{}`)
+	require.NoError(t, err)
+	titles := []string{}
+	for _, row := range answer.Rows {
+		titles = append(titles, row.Title)
+	}
+	return titles
+}
+
+const published = `{"source":"plugins","rows":[{"key":"checks:f:1","severity":"error","title":"bad\u202e bundle","subject":{"kind":"plugin","plugin":"demo"}}]}`
+
+func TestSearchGetAndForSubjectServeOnlyWhatStillHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.found()
+		require.ElementsMatch(t, []string{"it failed", "not read"}, r.titles(t))
+		answer, err := r.service.Search(t.Context(), `{"query":"severity:error"}`)
+		require.NoError(t, err)
+		require.Equal(t, 1, answer.Badge)
+		id := answer.Rows[0].ID
+		subject := `{"plugin":"demo","connection":"c1","addressKey":"one"}`
+
+		// Checks are off on the connection and the list is not told yet.
+		r.host.mu.Lock()
+		r.host.serving = false
+		r.host.mu.Unlock()
+
+		require.Equal(t, []string{"not read"}, r.titles(t))
+		_, err = r.service.Get(t.Context(), `{"id":"`+id+`"}`)
+		require.Error(t, err)
+		of, err := r.service.ForSubject(t.Context(), subject)
+		require.NoError(t, err)
+		require.Empty(t, of.Rows)
+
+		// The connection is retired.
+		r.host.mu.Lock()
+		r.host.connected = false
+		r.host.mu.Unlock()
+		require.Empty(t, r.titles(t))
+		gone, err := r.service.Search(t.Context(), `{}`)
+		require.NoError(t, err)
+		require.Zero(t, gone.Badge)
+	})
+}
+
+func TestAWindowPublishesItsOwnRowsUntilItCloses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		_, err := r.service.Publish(t.Context(), published)
+		require.NoError(t, err)
+
+		answer, err := r.service.Search(t.Context(), `{}`)
+		require.NoError(t, err)
+		require.Len(t, answer.Rows, 1)
+		require.Equal(t, "bad bundle", answer.Rows[0].Title)
+		require.Equal(t, "window:plugins", answer.Rows[0].Source)
+		require.Equal(t, "reportedByWindow", answer.Rows[0].Reason)
+
+		// One that the window stopped saying cools, and is the window's all the same.
+		_, err = r.service.Publish(t.Context(), `{"source":"plugins","rows":[]}`)
+		require.NoError(t, err)
+		require.Len(t, r.titles(t), 1)
+
+		var identity invocation.WindowIdentity
+		r.windows.retired(identity)
+
+		require.Empty(t, r.titles(t))
+	})
+}
+
+func TestAPageForgesNoHostRow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		long := strings.Repeat("x", 3000)
+		for name, request := range map[string]string{
+			"the checks":       `{"source":"checks","rows":[]}`,
+			"the alerts":       `{"source":"alerts","rows":[]}`,
+			"an unknown name":  `{"source":"mine","rows":[]}`,
+			"a resource":       `{"source":"plugins","rows":[{"key":"k","severity":"error","subject":{"kind":"resource"}}]}`,
+			"a reference":      `{"source":"plugins","rows":[{"key":"k","severity":"error","subject":{"reference":{}}}]}`,
+			"no key":           `{"source":"plugins","rows":[{"severity":"error"}]}`,
+			"no severity":      `{"source":"plugins","rows":[{"key":"k","severity":"loud"}]}`,
+			"a long title":     `{"source":"plugins","rows":[{"key":"k","severity":"error","title":"` + long + `"}]}`,
+			"a long label":     `{"source":"plugins","rows":[{"key":"k","severity":"error","label":"` + long + `"}]}`,
+			"too many rows":    `{"source":"plugins","rows":[` + strings.Repeat(`{"key":"k","severity":"error"},`, 500) + `{"key":"k","severity":"error"}]}`,
+			"an unknown field": `{"source":"plugins","window":"other","rows":[]}`,
+		} {
+			_, err := r.service.Publish(t.Context(), request)
+			require.Error(t, err, name)
+			require.NotContains(t, err.Error(), long, name)
+		}
+		require.Empty(t, r.titles(t))
+	})
+}
+
+func TestOnlyAWindowReadsTheList(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.found()
+		r.windows.refuse = errors.New("not a window")
+		for name, call := range map[string]func() error{
+			"search": func() error { _, err := r.service.Search(t.Context(), `{}`); return err },
+			"get":    func() error { _, err := r.service.Get(t.Context(), `{"id":"a"}`); return err },
+			"subject": func() error {
+				_, err := r.service.ForSubject(t.Context(), `{"plugin":"demo","connection":"c1","addressKey":"one"}`)
+				return err
+			},
+			"publish": func() error { _, err := r.service.Publish(t.Context(), published); return err },
+		} {
+			require.Error(t, call(), name)
+		}
+	})
+}
+
+func TestManyChangesAreAtMostTenEventsASecondAndCarryNoRow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		for range 100 {
+			r.found()
+			r.registry.Publish(problems.Source{Name: "checks", Plugin: "demo", Connection: "c1"}, nil, []string{"f:1", "unread"})
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		require.InDelta(t, 10, r.sent(), 1)
+		require.NotContains(t, r.events[0], "it failed")
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		require.InDelta(t, 10, r.sent(), 1)
+	})
+}
+
+func TestASnoozeIsAskedAndHidesTheProblem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.found()
+		entry := desktop.SnoozeEntry(r.registry)
+		catalog := actions.NewHostCatalog()
+		t.Cleanup(catalog.Close)
+		require.NoError(t, catalog.RegisterHub(entry))
+		answer, err := r.service.Search(t.Context(), `{"query":"severity:error"}`)
+		require.NoError(t, err)
+		id := answer.Rows[0].ID
+		state := func() string {
+			row, getErr := r.service.Get(t.Context(), `{"id":"`+id+`"}`)
+			require.NoError(t, getErr)
+			return row.State
+		}
+
+		past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+		for _, input := range []string{`{"id":"nope"}`, `{"id":"` + id + `","until":"` + past + `"}`, `{}`} {
+			_, err = entry.Run.Prepare(t.Context(), []byte(input))
+			require.Error(t, err, input)
+		}
+		call, err := entry.Run.Prepare(t.Context(), []byte(`{"id":"`+id+`"}`))
+		require.NoError(t, err)
+		require.Contains(t, string(call.Arguments), "it failed")
+		require.Equal(t, "open", state(), "nothing is hidden before the yes")
+		require.NoError(t, call.Commit(t.Context()))
+		require.Equal(t, "snoozed", state())
+
+		ending, err := entry.Run.Prepare(t.Context(), []byte(`{"id":"`+id+`","clear":true}`))
+		require.NoError(t, err)
+		require.NoError(t, ending.Commit(t.Context()))
+		require.Equal(t, "open", state())
+
+		showing, err := entry.Run.Prepare(t.Context(), []byte(`{"id":"`+id+`","clear":true}`))
+		require.NoError(t, err)
+		r.registry.Publish(problems.Source{Name: "checks", Plugin: "demo", Connection: "c1"}, nil, []string{"f:1", "unread"})
+		require.ErrorIs(t, call.Commit(t.Context()), actions.ErrNothingWritten)
+		require.ErrorIs(t, showing.Commit(t.Context()), actions.ErrNothingWritten)
+	})
+}

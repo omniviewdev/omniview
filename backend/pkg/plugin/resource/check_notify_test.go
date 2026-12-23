@@ -150,6 +150,28 @@ func TestOnChangeHearsFindingsSettingsPacksAndStops(t *testing.T) {
 	})
 }
 
+func TestARemovedConnectionIsToldOnceItsSettingsAreErased(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		var removed []string
+		rig.host.removed = func(pluginID, connection string) { removed = append(removed, pluginID+"/"+connection) }
+		rig.start(t, "p1", checkRigConnection)
+		heard := hearChecks(t, rig.host)
+
+		erase := rig.host.connectionRemoved("p1", checkRigConnection)
+		require.Empty(t, removed, "nothing is told under the controller's lock")
+		erase()
+
+		require.Equal(t, []string{"p1/conn-1"}, removed)
+		rig.judge()
+		require.Positive(t, heard.take())
+		rig.host.SettingsChanged()
+		heard.mu.Lock()
+		defer heard.mu.Unlock()
+		require.Positive(t, heard.told[ingestConnectionKey{pluginID: "", connection: ""}], "also with no connection held")
+	})
+}
+
 func TestTypeNamesAreTheDisplayNameAndTheShortNames(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)

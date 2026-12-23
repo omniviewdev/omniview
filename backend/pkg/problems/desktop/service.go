@@ -1,0 +1,570 @@
+// Package desktop is the window service of the list of problems: what a window of the host searches and reads, and what
+// only a window knows and says to it.
+//
+// A call is admitted as a window before anything of it is read. A record is served only while what it is of still holds,
+// asked when it is served: a connection that is connected, a finding of one that checks read, a window that is open. The
+// event [Topic] says only that something changed; no row rides it.
+//
+// Any page in the window realm can call these, plugin pages included. Agents and browser pages of the audit gateway have
+// no way to them.
+package desktop
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/query"
+	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+)
+
+// Topic is the event that says the list changed. It carries a revision alone.
+const Topic = "problems:changes"
+
+// quiet is how long after a change it is told, and so the least time between two events.
+const quiet = 100 * time.Millisecond
+
+// The names of the sources of the list that the service tells apart.
+const (
+	// checksSource is the checks' own name, and findingKey begins the key of one of its findings.
+	checksSource = "checks"
+	findingKey   = "f:"
+	// windowSource begins the name of what a window says.
+	windowSource = "window:"
+	// reportedByWindow marks a record that a window said, which anything on its page can say.
+	reportedByWindow = "reportedByWindow"
+)
+
+// The bounds of a request and of what a window publishes.
+const (
+	maxRequestBytes = 32 << 10
+	maxPublishBytes = 2 << 20
+	maxWindowRows   = 500
+	maxKeyBytes     = 256
+	maxLabelBytes   = 256
+	maxTitleBytes   = 2 << 10
+	maxNameBytes    = 128
+	maxIDBytes      = 4 << 10
+
+	codeForbidden = "FORBIDDEN"
+	codeNotFound  = "NOT_FOUND"
+	codeInvalid   = "INVALID_REQUEST"
+	codeLimit     = "RESOURCE_LIMIT"
+)
+
+// windowSaid says a source is one whose facts only a window has.
+func windowSaid(name string) bool {
+	return name == "plugins" || name == "extensions" || name == "activity"
+}
+
+// Windows admits the window that makes a call and says when one is gone. [invocation.AuthenticatedWindows] implements
+// it.
+type Windows interface {
+	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
+	OnRetire(retired func(invocation.WindowIdentity))
+}
+
+// Host is what the service asks about the connections of the checks' records. The check host implements it.
+type Host interface {
+	Connected(pluginID, connection string) bool
+	Serves(pluginID, connection string) bool
+}
+
+// Config is what the service stands on. Every member is required.
+type Config struct {
+	Registry *problems.Registry
+	Windows  Windows
+	Host     Host
+	// Emit tells every window of a change. It does not block.
+	Emit func(topic, payload string)
+}
+
+// Service is the Wails service of the list. Each exported method is bound to the page.
+type Service struct {
+	config Config
+
+	mu sync.Mutex
+	// windows are the open windows that have published, and what each said last by source.
+	windows map[invocation.WindowIdentity]*window
+	live    map[string]bool
+	// revision is the one to tell, and timer is set while a change waits to be told.
+	revision uint64
+	timer    *time.Timer
+	closed   bool
+	leave    func()
+}
+
+type window struct {
+	token string
+	keys  map[string][]string
+}
+
+// New returns the service over the ports of config.
+func New(config Config) (*Service, error) {
+	if config.Registry == nil || config.Windows == nil || config.Host == nil || config.Emit == nil {
+		return nil, errors.New("problems: the window service needs the list, windows, the check host and what sends an event")
+	}
+	s := &Service{ //nolint:exhaustruct // Nothing has been said or told yet.
+		config: config, windows: map[invocation.WindowIdentity]*window{}, live: map[string]bool{},
+	}
+	s.leave = config.Registry.Subscribe(s.changed)
+	config.Windows.OnRetire(s.retired)
+	return s, nil
+}
+
+// ServiceShutdown stops the events.
+func (s *Service) ServiceShutdown() error {
+	s.leave()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	return nil
+}
+
+func (s *Service) changed(revision uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.revision = revision
+	if s.timer == nil {
+		s.timer = time.AfterFunc(quiet, s.tell)
+	}
+}
+
+func (s *Service) tell() {
+	s.mu.Lock()
+	revision, closed := s.revision, s.closed
+	s.timer = nil
+	s.mu.Unlock()
+	if !closed {
+		s.config.Emit(Topic, fmt.Sprintf(`{"revision":%d}`, revision))
+	}
+}
+
+// retired drops what a window that is gone had said.
+func (s *Service) retired(identity invocation.WindowIdentity) {
+	s.mu.Lock()
+	gone := s.windows[identity]
+	if gone != nil {
+		delete(s.windows, identity)
+		delete(s.live, gone.token)
+	}
+	s.mu.Unlock()
+	if gone == nil {
+		return
+	}
+	for name, keys := range gone.keys {
+		s.config.Registry.Publish(sourceOf(name, gone.token), nil, keys)
+	}
+}
+
+func sourceOf(name, token string) problems.Source {
+	return problems.Source{Name: windowSource + name, Plugin: "", Connection: "", Window: token}
+}
+
+// request is one decoded request, which says whether it is within its bounds.
+type request interface{ check() error }
+
+func refusal(code, sentence string) error {
+	out := apperror.ForResource(resourcev2.NewError(code, ""), "")
+	out.Detail = sentence
+	return out
+}
+
+func errInvalid() error  { return refusal(codeInvalid, "The request is not valid.") }
+func errTooLarge() error { return refusal(codeLimit, "The request is too large.") }
+func errNotFound() error { return refusal(codeNotFound, "The problem was not found.") }
+
+// admit refuses a call that no window made, and then reads its request strictly.
+func (s *Service) admit(ctx context.Context, encoded string, limit int, out request) (invocation.WindowIdentity, error) {
+	identity, _, err := s.config.Windows.AdmitCaller(ctx)
+	if err != nil {
+		return identity, refusal(codeForbidden, "The call is not allowed.")
+	}
+	if len(encoded) > limit {
+		return identity, errTooLarge()
+	}
+	if err = transportjson.Decode(encoded, out); err != nil {
+		return identity, errInvalid()
+	}
+	return identity, out.check()
+}
+
+// access says what is served at the moment it is asked, asking the host once of each connection.
+func (s *Service) access() query.Access {
+	type of struct{ plugin, connection string }
+	connected, serves := map[of]bool{}, map[of]bool{}
+	ask := func(held map[of]bool, one of, holds func(string, string) bool) bool {
+		answer, known := held[one]
+		if !known {
+			answer = holds(one.plugin, one.connection)
+			held[one] = answer
+		}
+		return answer
+	}
+	source := func(src problems.Source) bool {
+		if src.Window != "" {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.live[src.Window]
+		}
+		return src.Name != checksSource || src.Plugin == "" || ask(connected, of{src.Plugin, src.Connection}, s.config.Host.Connected)
+	}
+	return query.Access{
+		Source: source,
+		Record: func(r *problems.Record) bool {
+			if !source(r.Source) {
+				return false
+			}
+			// A finding of a connection that checks no longer read is not served, however late the list is told.
+			return r.Source.Name != checksSource || !strings.HasPrefix(r.Key, findingKey) ||
+				ask(serves, of{r.Source.Plugin, r.Source.Connection}, s.config.Host.Serves)
+		},
+	}
+}
+
+// Subject is what a row is about, and where it goes.
+type Subject struct {
+	Kind       string                        `json:"kind,omitempty"`
+	Plugin     string                        `json:"plugin,omitempty"`
+	Connection string                        `json:"connection,omitempty"`
+	Page       string                        `json:"page,omitempty"`
+	Reference  *resourcev2.ResourceReference `json:"reference,omitempty"`
+	AddressKey string                        `json:"addressKey,omitempty"`
+	Part       *resourcev2.Part              `json:"part,omitempty"`
+}
+
+// Row is one problem. Every text of it is drawn as text.
+type Row struct {
+	ID             string            `json:"id"`
+	Source         string            `json:"source"`
+	Key            string            `json:"key"`
+	Subject        Subject           `json:"subject"`
+	Severity       string            `json:"severity"`
+	Category       string            `json:"category,omitempty"`
+	Class          string            `json:"class,omitempty"`
+	Label          string            `json:"label,omitempty"`
+	Title          string            `json:"title"`
+	SourceName     string            `json:"sourceName,omitempty"`
+	TargetName     string            `json:"targetName,omitempty"`
+	ConnectionName string            `json:"connectionName,omitempty"`
+	Labels         map[string]string `json:"labels,omitempty"`
+	FirstSeen      time.Time         `json:"firstSeen"`
+	LastSeen       time.Time         `json:"lastSeen"`
+	Count          int               `json:"count"`
+	State          string            `json:"state"`
+	Stale          bool              `json:"stale,omitempty"`
+	Unknown        bool              `json:"unknown,omitempty"`
+	Flapping       bool              `json:"flapping,omitempty"`
+	Reason         string            `json:"reason,omitempty"`
+}
+
+// idOf names one record to a window: its source and key.
+func idOf(r *problems.Record) string {
+	// Texts alone, which always encode.
+	encoded, _ := json.Marshal([]string{r.Source.Name, r.Source.Plugin, r.Source.Connection, r.Source.Window, r.Key})
+	return base64.RawURLEncoding.EncodeToString(encoded)
+}
+
+func rowOf(r *problems.Record) Row {
+	s := &r.Subject
+	return Row{
+		ID: idOf(r), Source: r.Source.Name, Key: r.Key,
+		Subject: Subject{
+			Kind: string(s.Kind), Plugin: s.Plugin, Connection: s.Connection, Page: s.Page, Reference: s.Reference,
+			AddressKey: s.AddressKey, Part: s.Part,
+		},
+		Severity: string(r.Severity), Category: r.Category, Class: r.Class, Label: r.Label, Title: r.Title,
+		SourceName: r.SourceName, TargetName: r.TargetName, ConnectionName: r.ConnectionName, Labels: r.Labels,
+		FirstSeen: r.FirstSeen, LastSeen: r.LastSeen, Count: r.Count, State: string(r.State), Stale: r.Stale,
+		Unknown: r.Unknown, Flapping: r.Flapping, Reason: r.Reason,
+	}
+}
+
+func rowsOf(records []*problems.Record) []Row {
+	rows := make([]Row, len(records))
+	for i, r := range records {
+		rows[i] = rowOf(r)
+	}
+	return rows
+}
+
+type searchRequest struct {
+	Query  string `json:"query"`
+	Cursor string `json:"cursor"`
+	Limit  int    `json:"limit"`
+}
+
+func (r *searchRequest) check() error {
+	if r.Limit < 0 {
+		return errInvalid()
+	}
+	return nil
+}
+
+// Count is how many matching problems have one value.
+type Count struct {
+	Value string `json:"value"`
+	Count int    `json:"count"`
+}
+
+// Facets count the whole match by what a person narrows by.
+type Facets struct {
+	Severity   []Count `json:"severity"`
+	Category   []Count `json:"category"`
+	Connection []Count `json:"connection"`
+	Class      []Count `json:"class"`
+	Scope      []Count `json:"scope"`
+}
+
+// SearchAnswer is one page of a search.
+type SearchAnswer struct {
+	Rows []Row `json:"rows"`
+	// Cursor asks for the next page, and is empty on the last.
+	Cursor string `json:"cursor"`
+	Facets Facets `json:"facets"`
+	Total  int    `json:"total"`
+	// Badge counts the open errors and fatals that are confirmed, of the whole list.
+	Badge    int    `json:"badge"`
+	LeftOut  int    `json:"leftOut"`
+	Revision uint64 `json:"revision"`
+}
+
+func counts(of []query.Count) []Count {
+	out := make([]Count, len(of))
+	for i, one := range of {
+		out[i] = Count(one)
+	}
+	return out
+}
+
+// Search answers one page of the problems that the query asks for.
+func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, error) {
+	var in searchRequest
+	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
+		return nil, err
+	}
+	asked, err := query.Parse(in.Query, time.Now(), time.Local)
+	if err != nil {
+		// The errors of a query are of the host's words and name a key of the host.
+		return nil, refusal(codeInvalid, err.Error())
+	}
+	found, err := query.Search(s.config.Registry.Snapshot(), s.access(), asked, in.Cursor, in.Limit)
+	if err != nil {
+		return nil, errInvalid()
+	}
+	return &SearchAnswer{
+		Rows: rowsOf(found.Rows), Cursor: found.Cursor, Total: found.Total, Badge: found.Badge, LeftOut: found.LeftOut,
+		Revision: found.Revision,
+		Facets: Facets{
+			Severity: counts(found.Facets.Severity), Category: counts(found.Facets.Category),
+			Connection: counts(found.Facets.Connection), Class: counts(found.Facets.Class), Scope: counts(found.Facets.Scope),
+		},
+	}, nil
+}
+
+type getRequest struct {
+	ID string `json:"id"`
+}
+
+func (r *getRequest) check() error {
+	if len(r.ID) > maxIDBytes {
+		return errTooLarge()
+	}
+	if r.ID == "" {
+		return errInvalid()
+	}
+	return nil
+}
+
+// Get answers one problem.
+func (s *Service) Get(ctx context.Context, encoded string) (*Row, error) {
+	var in getRequest
+	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
+		return nil, err
+	}
+	access := s.access()
+	if r := find(s.config.Registry, in.ID); r != nil && access.Record(r) {
+		row := rowOf(r)
+		return &row, nil
+	}
+	return nil, errNotFound()
+}
+
+// find is the record of an id, or nil.
+func find(registry *problems.Registry, id string) *problems.Record {
+	for _, r := range registry.Snapshot().Records {
+		if idOf(r) == id {
+			return r
+		}
+	}
+	return nil
+}
+
+type subjectRequest struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+	AddressKey string `json:"addressKey"`
+}
+
+func (r *subjectRequest) check() error {
+	if len(r.Plugin) > maxNameBytes || len(r.Connection) > ident.MaxConnectionIDBytes || len(r.AddressKey) > maxIDBytes {
+		return errTooLarge()
+	}
+	if r.Plugin == "" || r.Connection == "" || r.AddressKey == "" {
+		return errInvalid()
+	}
+	return nil
+}
+
+// SubjectAnswer is what is wrong with one resource.
+type SubjectAnswer struct {
+	Rows []Row `json:"rows"`
+}
+
+// ForSubject answers the problems of one resource on one connection.
+func (s *Service) ForSubject(ctx context.Context, encoded string) (*SubjectAnswer, error) {
+	var in subjectRequest
+	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
+		return nil, err
+	}
+	access := s.access()
+	rows := []Row{}
+	for _, r := range s.config.Registry.ForSubject(in.Plugin, in.Connection, in.AddressKey) {
+		if access.Record(r) {
+			rows = append(rows, rowOf(r))
+		}
+	}
+	return &SubjectAnswer{Rows: rows}, nil
+}
+
+type publishedSubject struct {
+	Kind       problems.SubjectKind `json:"kind"`
+	Plugin     string               `json:"plugin"`
+	Connection string               `json:"connection"`
+	Page       string               `json:"page"`
+}
+
+type publishedRow struct {
+	Key        string            `json:"key"`
+	Severity   severity.Severity `json:"severity"`
+	Category   string            `json:"category"`
+	Label      string            `json:"label"`
+	Title      string            `json:"title"`
+	SourceName string            `json:"sourceName"`
+	TargetName string            `json:"targetName"`
+	Subject    publishedSubject  `json:"subject"`
+}
+
+type publishRequest struct {
+	Source string         `json:"source"`
+	Rows   []publishedRow `json:"rows"`
+	// Gone are the keys that ended on purpose, which do not cool down.
+	Gone []string `json:"gone"`
+}
+
+func (r *publishRequest) check() error {
+	if len(r.Rows) > maxWindowRows || len(r.Gone) > maxWindowRows {
+		return errTooLarge()
+	}
+	if !windowSaid(r.Source) {
+		return errInvalid()
+	}
+	for i := range r.Rows {
+		row := &r.Rows[i]
+		subject := &row.Subject
+		if len(row.Key) > maxKeyBytes || len(row.Label) > maxLabelBytes || len(row.Title) > maxTitleBytes ||
+			len(row.Category) > maxNameBytes || len(row.SourceName) > maxNameBytes || len(row.TargetName) > maxNameBytes ||
+			len(subject.Plugin) > maxNameBytes || len(subject.Connection) > ident.MaxConnectionIDBytes || len(subject.Page) > maxKeyBytes {
+			return errTooLarge()
+		}
+		// A window speaks of no resource: a row of one is the host's to say.
+		switch subject.Kind {
+		case problems.SubjectNone, problems.SubjectPlugin, problems.SubjectConnection, problems.SubjectPage:
+		case problems.SubjectResource:
+			return errInvalid()
+		default:
+			return errInvalid()
+		}
+		if row.Key == "" || !row.Severity.Valid() {
+			return errInvalid()
+		}
+	}
+	for _, key := range r.Gone {
+		if len(key) > maxKeyBytes {
+			return errTooLarge()
+		}
+	}
+	return nil
+}
+
+// clean is a text of a page as a row draws it: one line.
+func clean(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// PublishAnswer says a publication was taken.
+type PublishAnswer struct {
+	Rows int `json:"rows"`
+}
+
+// Publish replaces what one window says of one of its sources.
+func (s *Service) Publish(ctx context.Context, encoded string) (*PublishAnswer, error) {
+	var in publishRequest
+	identity, err := s.admit(ctx, encoded, maxPublishBytes, &in)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]problems.Record, len(in.Rows))
+	keys := make([]string, len(in.Rows))
+	for i := range in.Rows {
+		row := &in.Rows[i]
+		keys[i] = row.Key
+		records[i] = problems.Record{ //nolint:exhaustruct // A window says nothing of a resource or of evidence.
+			Key: row.Key,
+			Subject: problems.Subject{ //nolint:exhaustruct // Not of a resource.
+				Kind: row.Subject.Kind, Plugin: clean(row.Subject.Plugin), Connection: clean(row.Subject.Connection),
+				Page: clean(row.Subject.Page),
+			},
+			Severity: row.Severity, Category: clean(row.Category), Label: clean(row.Label), Title: clean(row.Title),
+			SourceName: clean(row.SourceName), TargetName: clean(row.TargetName), Reason: reportedByWindow,
+		}
+	}
+	s.mu.Lock()
+	held := s.windows[identity]
+	if held == nil {
+		held = &window{token: uuid.NewString(), keys: map[string][]string{}}
+		s.windows[identity] = held
+		s.live[held.token] = true
+	}
+	held.keys[in.Source] = keys
+	token := held.token
+	s.mu.Unlock()
+	s.config.Registry.Publish(sourceOf(in.Source, token), records, in.Gone)
+	return &PublishAnswer{Rows: len(records)}, nil
+}
