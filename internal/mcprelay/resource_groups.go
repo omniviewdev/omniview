@@ -50,9 +50,9 @@ func resourceGroupOperations() []resourceGroupOperation {
 		{name: "get", group: resourceReadGroup, operation: "resource.Get", readOnly: true},
 		{name: "enumerate", group: resourceReadGroup, operation: "resource.Enumerate", readOnly: true},
 		{name: "native_query", group: resourceReadGroup, operation: "resource.NativeQuery", readOnly: true, selector: "language"},
-		{name: "create", group: "write", operation: opResourceMutate, verb: "create"},
-		{name: "update", group: "write", operation: opResourceMutate, verb: "update"},
-		{name: "delete", group: "write", operation: opResourceMutate, verb: "delete"},
+		{name: "create", group: resourceWriteGroup, operation: opResourceMutate, verb: "create"},
+		{name: "update", group: resourceWriteGroup, operation: opResourceMutate, verb: "update"},
+		{name: "delete", group: resourceWriteGroup, operation: opResourceMutate, verb: "delete"},
 		{name: "action", group: resourceActionGroup, operation: opResourceAction, selector: "action"},
 		{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
 		{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
@@ -64,7 +64,7 @@ func resourceGroupOperations() []resourceGroupOperation {
 
 // resourceGroups are the groups, in the order their tools are listed.
 func resourceGroups() []string {
-	return []string{"discover", resourceReadGroup, "write", resourceActionGroup, "telemetry"}
+	return []string{"discover", resourceReadGroup, resourceWriteGroup, resourceActionGroup, "telemetry"}
 }
 
 // resourceGroupTools are the grouped resource tools of one plugin.
@@ -101,7 +101,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 		}
 		description := "Call " + ident.MCPName(pluginID, "resource_discover") + " with operation catalog to discover live types, operations and argument schemas. " +
 			"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority."
-		if group == "write" {
+		if group == resourceWriteGroup {
 			description += " " + replacesWhole
 		}
 		out = append(out, ToolInfo{

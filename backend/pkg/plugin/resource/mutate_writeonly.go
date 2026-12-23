@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"reflect"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -10,23 +11,65 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// AgentWriteOnlySentence is what an agent is told of an update of a type that has write-only values. It may not read the
+// stored object inside its update, so the host cannot check one.
+const AgentWriteOnlySentence = "This type has write-only values, so an agent cannot update it."
+
+// ErrAgentWriteOnly refuses such an update.
+var ErrAgentWriteOnly = resourcev2.NewError(forbiddenCode, AgentWriteOnlySentence)
+
+var errSchemaMoved = resourcev2.NewError(scopeCodeResetRequired, "The schema changed while this write was checked. Read the object again.")
+
 const (
 	// mutationUpdate is the operation of a public mutation that changes a stored object.
 	mutationUpdate  = "update"
 	mutateUnchecked = "The stored object could not be read whole with its revision, so this write cannot be checked."
 )
 
+// KnowsWriteOnly says that a read of the type's schema marked a value write-only, for the catalog that the connection
+// has now. It asks no plugin: false is also what is not known.
+func (c *controller) KnowsWriteOnly(pluginID, connection, typ string) bool {
+	writeOnly, _, known := c.readMarks(pluginID, connection, typ)
+	return known && writeOnly.Root().Within()
+}
+
 // guardWriteOnly holds a public update to the rule of the host's apply (see [actions.WriteOnlyRefusal]). A type whose
 // schema marks no write-only place is sent as it is. Of one that marks a place, the stored object is read as the caller,
-// and the request that is answered is fenced to the revision that was checked. What cannot be checked is refused.
-func (c *controller) guardWriteOnly(ctx context.Context, source actionCatalogSource, generation *pluginState, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest) (resourcev2.MutationRequest, error) {
-	stamp, err := source.stamp(ctx)
+// and the request that is answered is fenced to the revision that was checked. What cannot be checked is refused. Right
+// before the answer, what cleared the write is looked at once more. admitted is the stamp of the mutation's admission.
+func (c *controller) guardWriteOnly(ctx context.Context, source actionCatalogSource, generation *pluginState, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, admitted actions.Stamp) (resourcev2.MutationRequest, error) {
+	places, err := c.markedPlaces(ctx, source, generation, descriptor, request)
 	if err != nil {
 		return request, err
 	}
-	places, err := c.markedPlaces(ctx, source, generation, descriptor, request)
-	if err != nil || !places.Root().Within() {
-		return request, err
+	if places.Root().Within() {
+		if request, err = c.checkStored(ctx, source, descriptor, request, places); err != nil {
+			return request, err
+		}
+	}
+	return request, c.stillCleared(ctx, source, generation, descriptor, request, admitted, places)
+}
+
+// stillCleared says that the schema marks what it marked when the write was cleared, under the catalog that admitted it.
+// A warm schema asks the plugin for nothing. The host saving an authority stops only a write of a marked type.
+func (c *controller) stillCleared(ctx context.Context, source actionCatalogSource, generation *pluginState, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, admitted actions.Stamp, places resourcecatalog.WriteOnly) error {
+	current, err := c.markedPlaces(ctx, source, generation, descriptor, request)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(current, places) {
+		return errSchemaMoved
+	}
+	if places.Root().Within() {
+		return source.checkStamp(ctx, admitted)
+	}
+	return source.sameCatalog(ctx, admitted)
+}
+
+// checkStored holds the update of a type that marks a place to what is stored.
+func (c *controller) checkStored(ctx context.Context, source actionCatalogSource, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, places resourcecatalog.WriteOnly) (resourcev2.MutationRequest, error) {
+	if invoked, ok := invocation.FromContext(ctx); ok && invoked.Principal().Kind() == invocation.KindAgent {
+		return request, ErrAgentWriteOnly
 	}
 	getter, ok := source.provider.(resourcev2.Getter)
 	if !ok {
@@ -39,9 +82,6 @@ func (c *controller) guardWriteOnly(ctx context.Context, source actionCatalogSou
 			return request, err
 		}
 		return request, resourcev2.NewError(code, mutateUnchecked)
-	}
-	if err = source.checkStamp(ctx, stamp); err != nil {
-		return request, err
 	}
 	if refusal := actions.WriteOnlyRefusal(places, stored.Body, request.Patch); refusal != "" {
 		return request, resourcev2.NewError("INVALID_REQUEST", refusal)
@@ -60,9 +100,9 @@ func (c *controller) markedPlaces(ctx context.Context, source actionCatalogSourc
 		if whole != "" && representation.ID != whole {
 			continue
 		}
-		schema, withheld := c.applySchema(host, source.plugin, source.provider, generation, request, representation)
+		schema, withheld, cause := c.applySchema(host, source.plugin, source.provider, generation, request, representation)
 		var err error
-		if places, err = c.writeOnlyOf(host, source.plugin, request, representation, schema, withheld); err != nil || places.Root().Within() {
+		if places, err = c.writeOnlyOf(host, source.plugin, request, representation, schema, withheld, cause); err != nil || places.Root().Within() {
 			return places, err
 		}
 	}

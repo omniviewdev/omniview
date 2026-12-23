@@ -168,6 +168,200 @@ func TestAPatchChangesAWriteOnlyValueOnlyByANewValueAtItsPlace(t *testing.T) {
 	}
 }
 
+// emptied removes the write-only values from the stored object, so that an update of it passes the rule.
+func (f *applyFixture) emptied() {
+	for _, name := range []string{"creds", "box", "accounts"} {
+		delete(f.stored.Body.Map, name)
+	}
+}
+
+// changeBinding edits what the host holds of the route's catalog, as another read or a saver of it would.
+func (f *applyFixture) changeBinding(change func(state *catalogBindingState)) {
+	f.ctrl.pluginsMu.Lock()
+	defer f.ctrl.pluginsMu.Unlock()
+	bindings := f.ctrl.plugins["p1"].catalogBindings
+	state := bindings["conn-1"]
+	change(&state)
+	bindings["conn-1"] = state
+}
+
+func TestACatalogThatChangesWhileTheSchemaIsReadStopsTheUpdate(t *testing.T) {
+	for name, stored := range map[string]func(f *applyFixture){"nothing marked": nil, "a place marked": (*applyFixture).emptied} {
+		t.Run(name, func(t *testing.T) {
+			f, _, input := writeOnlyApply(t, applyModes{}, nil)
+			marked := f.provider.ResolveSchemaFunc
+			if stored == nil {
+				marked = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+					return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`), nil
+				}
+			} else {
+				stored(f)
+			}
+			f.provider.ResolveSchemaFunc = func(ctx context.Context, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+				f.changeBinding(func(state *catalogBindingState) { state.revision, state.changes = "moved", state.changes+1 })
+				return marked(ctx, request)
+			}
+
+			_, err := f.ctrl.Mutate(applyWindow(t), "p1", f.update(input, new("r1")))
+
+			require.Error(t, err)
+			assert.Empty(t, f.mutations)
+		})
+	}
+}
+
+func TestASchemaPublishedWhileTheObjectIsReadStopsTheWrite(t *testing.T) {
+	// The newer schema marks the name too, which holds a stored value.
+	const more = `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"name":{"type":"string","writeOnly":true}}}`
+	publish := func(f *applyFixture) {
+		time.Sleep(resourcecatalog.Freshness)
+		f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+			return inlineSchemaBinding(more), nil
+		}
+	}
+	// The update reads the object after the schema; the apply asks the person after it.
+	for name, write := range map[string]func(t *testing.T, f *applyFixture) error{
+		"update": func(t *testing.T, f *applyFixture) error {
+			get := f.provider.GetFunc
+			f.provider.GetFunc = func(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+				publish(f)
+				return get(ctx, request)
+			}
+			_, err := f.ctrl.Mutate(applyWindow(t), "p1", f.update(f.request(t, "r1", nil), new("r1")))
+			return err
+		},
+		"apply": func(t *testing.T, f *applyFixture) error {
+			f.onAsk = func() { publish(f) }
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f, _, _ := writeOnlyApply(t, applyModes{}, nil)
+				f.emptied()
+
+				err := write(t, f)
+
+				require.Error(t, err)
+				assert.Empty(t, f.mutations)
+			})
+		})
+	}
+}
+
+func TestAnAuthoritySaveDoesNotStopTheUpdateOfATypeThatMarksNothing(t *testing.T) {
+	f := newApplyFixture(t)
+	input := f.request(t, "r1", nil)
+	saving := func(writing bool) {
+		f.changeBinding(func(state *catalogBindingState) { state.authorityWriting = writing })
+	}
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`), nil
+	}
+	catalog := f.provider.currentCatalog()
+	f.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		saving(true)
+		return catalog(ctx, request)
+	})
+	defer saving(false)
+
+	_, err := f.ctrl.Mutate(applyWindow(t), "p1", f.update(input, new("r1")))
+
+	require.NoError(t, err)
+	assert.Len(t, f.mutations, 1)
+}
+
+func TestAWarmUpdateOfATypeThatMarksNothingAsksThePluginForTheCatalogOnce(t *testing.T) {
+	f := newApplyFixture(t)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`), nil
+	}
+	input := f.request(t, "r1", nil)
+	_, err := f.ctrl.Mutate(applyWindow(t), "p1", f.update(input, new("r1")))
+	require.NoError(t, err)
+	var catalogs, schemas int
+	catalog := f.provider.currentCatalog()
+	f.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalogs++
+		return catalog(ctx, request)
+	})
+	resolve := f.provider.ResolveSchemaFunc
+	f.provider.ResolveSchemaFunc = func(ctx context.Context, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		schemas++
+		return resolve(ctx, request)
+	}
+
+	_, err = f.ctrl.Mutate(applyWindow(t), "p1", f.update(input, new("r1")))
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, catalogs)
+	assert.Zero(t, schemas)
+	assert.Zero(t, f.gets)
+}
+
+func TestAnAbsentAnswerThatFailsValidationTakesBackNoMark(t *testing.T) {
+	for name, write := range map[string]func(t *testing.T, f *applyFixture, input actions.ApplyRequest) error{
+		"update": func(t *testing.T, f *applyFixture, input actions.ApplyRequest) error {
+			_, err := f.ctrl.Mutate(applyWindow(t), "p1", f.update(input, new("r1")))
+			return err
+		},
+		"apply": func(t *testing.T, f *applyFixture, input actions.ApplyRequest) error {
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f, _, input := writeOnlyApply(t, applyModes{}, nil)
+				_, err := f.preview(t, input)
+				require.NoError(t, err)
+				time.Sleep(resourcecatalog.Freshness)
+				f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+					revision := "schema:r2"
+					return resourcev2.SchemaBinding{State: "absent", Revision: &revision}, nil
+				}
+
+				err = write(t, f, input)
+
+				require.ErrorContains(t, err, actions.ApplyWriteOnlyRefusal)
+				assert.Empty(t, f.mutations)
+			})
+		})
+	}
+}
+
+func TestACancelledSchemaReadStaysACancellation(t *testing.T) {
+	f, _, input := writeOnlyApply(t, applyModes{}, nil)
+	ctx, cancel := context.WithCancel(applyWindow(t))
+	defer cancel()
+	release := make(chan struct{})
+	defer close(release)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		cancel()
+		<-release
+		return resourcev2.SchemaBinding{}, resourcev2.NewError("UNAVAILABLE", "late")
+	}
+
+	_, err := f.ctrl.Mutate(ctx, "p1", f.update(input, new("r1")))
+
+	require.Equal(t, "CANCELLED", resourcev2.ErrorCode(err))
+	assert.Empty(t, f.mutations)
+}
+
+func TestASchemaThatIsBrokenForGoodDoesNotAskForARetry(t *testing.T) {
+	f, _, input := writeOnlyApply(t, applyModes{}, nil)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return inlineSchemaBinding(`{`), nil
+	}
+
+	_, err := f.ctrl.Mutate(applyWindow(t), "p1", f.update(input, new("r1")))
+
+	require.ErrorContains(t, err, "The schema of this type cannot be read, so this write cannot be checked.")
+	assert.NotContains(t, err.Error(), "Try again")
+	assert.Empty(t, f.mutations)
+}
+
 func TestAnUpdateIsRefusedWhenItsSchemaCannotBeRead(t *testing.T) {
 	const unread = "The schema could not be read, so this write cannot be checked. Try again."
 	t.Run("never read", func(t *testing.T) {

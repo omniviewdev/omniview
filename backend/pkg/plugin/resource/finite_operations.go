@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -603,13 +604,15 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		return _result, err
 	}
 	needsConsent := human && actions.MutationRequiresConfirmation(request.Operation)
+	if request.Operation == mutationUpdate {
+		// The schema that guards the update is read under the catalog that admits it, not another of its own.
+		var release func()
+		ctx, release = WithReleasableAdmissionBatch(ctx)
+		defer release()
+	}
 	source := actionCatalogSource{ctrl: c, plugin: pluginID, route: request.Route, provider: provider, admission: captureCatalogAdmission(ctx, generation)}
 	var stamp actions.Stamp
-	var proof *actions.Stamp
-	if needsConsent {
-		proof = &stamp
-	}
-	ctx, descriptor, err := c.admitMutation(ctx, source, request, proof)
+	ctx, descriptor, err := c.admitMutation(ctx, source, request, &stamp)
 	if err != nil {
 		return _result, err
 	}
@@ -621,9 +624,13 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		}
 	}
 	if request.Operation == mutationUpdate {
-		if request, err = c.guardWriteOnly(ctx, source, generation, descriptor, request); err != nil {
+		if request, err = c.guardWriteOnly(ctx, source, generation, descriptor, request, stamp); err != nil {
 			return _result, err
 		}
+	}
+	var proof *actions.Stamp
+	if needsConsent {
+		proof = &stamp
 	}
 	if err = c.commitMutation(ctx, source, proof, human, consent); err != nil {
 		return _result, err
@@ -712,7 +719,17 @@ func (c *controller) admitMutation(ctx context.Context, source actionCatalogSour
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	address := request.Reference.Address
-	return c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, read, address.Authority, address.Provider, request, expected, stamp)
+	ctx, descriptor, err := c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, read, address.Authority, address.Provider, request, expected, stamp)
+	if batch := admissionBatchFrom(ctx); batch != nil && err == nil {
+		admitted := captureCatalogAdmission(ctx, source.admission.generation)
+		// The schema that is read under this catalog is judged against it, so it is the route's as any other read's is.
+		if graphextract.AdmitKeys(source.plugin, catalog) == nil {
+			c.observeHintCatalog(source.plugin, request.Route, admitted, catalog, read)
+		}
+		key := admissionBatchKey{plugin: source.plugin, route: request.Route, generation: source.admission.generation, epoch: admitted.epoch, typ: address.Type}
+		batch.store(key, ancillaryCatalogAdmission{catalog: catalog, authority: address.Authority, read: read})
+	}
+	return ctx, descriptor, err
 }
 
 func (c *controller) confirmDelete(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, input resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.MutationRequest, resourcev2.ResourceType, *actions.DeleteConsent, error) {

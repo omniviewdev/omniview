@@ -86,24 +86,80 @@ func (allowEveryCall) RegisterDelegation(context.Context, invocation.Delegation)
 	return func() {}, nil
 }
 
-// An agent is shown no write-only value, so its update of an object that holds one never reaches the plugin.
+const writeOnlyAgentSentence = "This type has write-only values, so an agent cannot update it."
+
+// agentUpdate is a relay over the controller and the call of an agent's update of the source's object.
+func agentUpdate(t *testing.T, h *harness, service resource.Service, observer catalogObserver) *mcp.CallToolParams {
+	t.Helper()
+	serveResources(h, service, observer)
+	update := findGenerated(t, laneTools(t, service, ResourceReaders{}), "route-a", opResourceMutate)
+	stored := generatedRecord(resourcev2.ReadTarget{}, "item")
+	return &mcp.CallToolParams{Name: "fixture_resource_write", Arguments: map[string]any{
+		"connection_id": "route-a", "operation": "update", "resource_type": update.Resource.Type,
+		"arguments": map[string]any{"reference": laneReference(update, update.Resource.Type), "input": stored.Body},
+	}}
+}
+
+// marksKnown is the relay's connections with what the controller, which is them in the app, knows of a type's marks.
+type marksKnown struct {
+	*laneHTTPConnections
+	writeOnlyMarks
+}
+
+// An agent is shown no write-only value, so its update of a type that marks one never reaches the plugin, and once the
+// host knows the mark nobody is asked about it.
 func TestAnAgentUpdateNeverWritesOverAWriteOnlyValue(t *testing.T) {
 	h := newHarness(t)
 	ctrl, source := writeOnlyController(t, invocation.NewBoundary(h.relay.authority))
+	marks, ok := ctrl.(writeOnlyMarks)
+	require.True(t, ok)
 	service := newLaneService(t, ctrl)
-	serveResources(h, service, service)
-	const group = "fixture_resource_write"
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, group, ToolOverride{Enabled: new(true), Confirm: new(false)}))
-	update := findGenerated(t, laneTools(t, service, ResourceReaders{}), "route-a", opResourceMutate)
+	call := agentUpdate(t, h, service, service)
+	connections, ok := h.relay.connections.(*laneHTTPConnections)
+	require.True(t, ok)
+	h.relay.connections = marksKnown{laneHTTPConnections: connections, writeOnlyMarks: marks}
+	set := func(confirm bool) {
+		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, call.Name, ToolOverride{Enabled: new(true), Confirm: &confirm}))
+	}
+	set(false)
 	session := h.connect(t, nil)
-	stored := generatedRecord(resourcev2.ReadTarget{}, "item")
 
-	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: group, Arguments: map[string]any{
-		"connection_id": "route-a", "operation": "update", "resource_type": update.Resource.Type,
-		"arguments": map[string]any{"reference": laneReference(update, update.Resource.Type), "input": stored.Body},
-	}})
+	result, err := session.CallTool(context.Background(), call)
 
-	require.NoError(t, err)
-	require.True(t, result.IsError)
+	text, failed := toolText(t, result, err)
+	require.True(t, failed)
+	require.Equal(t, writeOnlyAgentSentence, text)
 	require.Zero(t, source.mutations)
+
+	set(true)
+	text, failed = requireUnasked(t, h, asyncRelayTool(t.Context(), h.connect(t, nil), call))
+	require.True(t, failed)
+	require.Equal(t, writeOnlyAgentSentence, text)
+	require.Zero(t, source.mutations)
+}
+
+// A type that marks nothing is updated by an agent as before, with no read of the object.
+func TestAnAgentUpdateOfATypeThatMarksNothingReadsNothingMore(t *testing.T) {
+	h := newHarness(t)
+	epoch, err := resourcev2.NewCatalogBindingEpoch()
+	require.NoError(t, err)
+	source := &generatedNativeSource{epoch: epoch, revision: "one", writes: true}
+	ctrl := resource.NewController(logging.NewNop(), nil, appstate.NewTestService(t).PluginStore, invocation.NewBoundary(h.relay.authority))
+	ctrl.Run(context.Background())
+	require.NoError(t, ctrl.OnPluginStart("fixture", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": source}})))
+	t.Cleanup(func() {
+		require.NoError(t, ctrl.OnPluginStop("fixture", config.PluginMeta{}))
+		closing, ok := ctrl.(interface{ ServiceShutdown() error })
+		require.True(t, ok)
+		require.NoError(t, closing.ServiceShutdown())
+	})
+	service := newLaneService(t, ctrl)
+	call := agentUpdate(t, h, service, service)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, call.Name, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	result, err := h.connect(t, nil).CallTool(context.Background(), call)
+
+	text, failed := toolText(t, result, err)
+	require.False(t, failed, text)
+	require.Equal(t, 1, source.mutations)
 }

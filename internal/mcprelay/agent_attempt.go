@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -9,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -17,6 +19,7 @@ import (
 const (
 	agentRecordUnavailable = "could not record the agent operation"
 	resourceActionGroup    = "action"
+	resourceWriteGroup     = "write"
 )
 
 var errAgentRecordUnavailable = errors.New(agentRecordUnavailable)
@@ -58,6 +61,11 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 			return refusal, toolResultError{code: codeInvalidRequest}
 		}
 	}
+	// An update that the host already knows it cannot check is refused before anyone is asked about it.
+	if r.updatesWriteOnly(tool, attempt, args) {
+		r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
+		return r.refusalResult(resource.AgentWriteOnlySentence), toolResultError{code: resourcev2.ErrorCode(resource.ErrAgentWriteOnly)}
+	}
 	confirm, authErr := r.authority.Confirm(ctx)
 	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, nil, confirm, r.authority.Approve)
 	if err == nil {
@@ -81,6 +89,20 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	}
 	r.finishAgentAttempt(ctx, attempt, err)
 	return result, err
+}
+
+// updatesWriteOnly says that the call updates an object of a type that is known to have write-only values.
+func (r *Relay) updatesWriteOnly(tool ToolInfo, attempt *agentAttempt, args []byte) bool {
+	marks, ok := r.connections.(writeOnlyMarks)
+	if !ok || tool.Group != resourceWriteGroup || attempt.connection == nil {
+		return false
+	}
+	var call struct {
+		Operation    string `json:"operation"`
+		ResourceType string `json:"resource_type"`
+	}
+	return json.Unmarshal(args, &call) == nil && call.Operation == verbUpdate &&
+		marks.KnowsWriteOnly(tool.PluginID, attempt.connection.ID, call.ResourceType)
 }
 
 // refusedHidden is the refusal of a write whose arguments hold the placeholder of a hidden value, nil for any other.

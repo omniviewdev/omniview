@@ -693,6 +693,21 @@ func (s actionCatalogSource) stamp(ctx context.Context) (actions.Stamp, error) {
 	return stamp, nil
 }
 
+// sameCatalog says that the route still has the catalog of the stamp. Unlike [actionCatalogSource.checkStamp] it says
+// nothing of the authorities, which the host may be saving.
+func (s actionCatalogSource) sameCatalog(ctx context.Context, expected actions.Stamp) error {
+	s.ctrl.pluginsMu.RLock()
+	defer s.ctrl.pluginsMu.RUnlock()
+	state, err := s.ctrl.catalogStateLocked(ctx, s.plugin, s.admission, nil)
+	if err != nil {
+		return err
+	}
+	if now := state.stamp(); now.revision != expected.Revision || now.changes != expected.Changes {
+		return errCatalogRevisionChanged
+	}
+	return nil
+}
+
 func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Catalog, error) {
 	before, err := s.stamp(ctx)
 	if err != nil {
