@@ -39,9 +39,9 @@
 //   - a population is not written to while the history of its environment is being cleared ([Host.Stop], [Gate.Clearing]), and is listed again when something wakes the host
 //     after the clearing;
 //   - what the history asks to be listed again ([Host.Relist], [Host.Forget]) is listed again, and what fails is tried again after a wait ([RetryAfter]), never by a timer
-//     that lists what nothing changed;
-//   - what an earlier run left in the history is read back through the seam ([Gate.Live]) once in each run, before the first listing, and handed to the writer
-//     ([Writer.Remembers]), so that it ends what no run lists any more: the history keeps live state for good, and nothing else closes it;
+//     that lists what nothing changed (see [Host] for what the host owes);
+//   - what the history holds is read back through the seam ([Gate.Live]) before the first listing of a run, and again when the history asks, and handed to the writer
+//     ([Writer.Remembers]), so that it ends what nothing lists any more: the history keeps live state for good, and nothing else closes it;
 //   - a scope whose listing holds what the history was last given is not written again, and an owner's updates of scopes that exist are bounded in an interval
 //     ([ChangesPerInterval], [ChangeInterval]) on the clock of the gate, so that one owner's churn does not age out the history of the others in the cap they share;
 //   - the gate is told once when what the host observes changes ([Gate.Observing]), so that what follows the reach of a reader can follow it;

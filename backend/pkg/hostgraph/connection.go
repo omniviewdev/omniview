@@ -145,7 +145,7 @@ func NewConnectionWriter(source Source, installed Installed) *ConnectionWriter {
 	}
 }
 
-// Remembers takes in the connections the history holds a live node of from the runs before this one, as connections the writer listed: it ends those that nothing lists now.
+// Remembers takes in the connections the history holds a live node of, as connections the writer listed: it ends those that nothing lists now.
 func (w *ConnectionWriter) Remembers(scopes []string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
