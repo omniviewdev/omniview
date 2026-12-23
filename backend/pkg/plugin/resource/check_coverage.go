@@ -34,8 +34,19 @@ type CheckTypeCoverage struct {
 	Reason CheckCoverageReason
 }
 
+// CheckTypeSkip is a type that is read and that some checks do not judge: it is sensitive, and they reach it by a
+// wildcard or a prefix.
+type CheckTypeSkip struct {
+	Type   string
+	Checks []string
+}
+
 // CheckConnectionCoverage is what the checks of a connection covered. A type is covered only when the connection is
 // neither off nor unread and Types does not name it.
+//
+// Coverage is what a consumer may take as proof, within two limits. A finding that was withdrawn is never one whose
+// subject is gone: nothing was seen of it. A covered type does not say that each check has judged it: Skipped names the
+// checks that never do, and the engine's row of a check says what it has judged.
 type CheckConnectionCoverage struct {
 	// Off says no check runs on the connection.
 	Off bool
@@ -44,6 +55,8 @@ type CheckConnectionCoverage struct {
 	// Types are ordered by name. While Unread is set they name what the checks that are on read, as the checks write it,
 	// a wildcard or a prefix among them, and the types known from an earlier catalog.
 	Types []CheckTypeCoverage
+	// Skipped are ordered by type, and the checks of each by id.
+	Skipped []CheckTypeSkip
 	// Engine is what the engine counted: nothing for a connection it does not watch.
 	Engine checks.Coverage
 }
@@ -63,20 +76,19 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	}
 	types := held.types
 	h.followed(types, held.followers)
-	if held.observed != nil {
-		// What the packs want since the table was computed is not read yet.
-		if held.applied && held.catalog != nil {
-			for typ := range checkTable(*held.catalog, h.feed.patterns(*held.observed)) {
-				if _, computed := types[typ]; !computed {
-					types[typ] = CheckCoverageWaiting
-				}
-			}
-		}
+	// What the checks that are on read, whatever the engine or the table know of them yet.
+	targets := h.targets(key, held.observed)
+	if held.catalog != nil {
+		nameWanted(types, held.catalog, targets)
+		coverage.Skipped = checkSkips(held.catalog, held.followers, targets)
+	}
+	// What the engine counted stands only beside the table it was counted under.
+	if held.applied && held.observed != nil {
 		coverage.Engine = h.engine.Coverage(held.observed.ID)
 	}
 	if coverage.Unread != "" {
 		// An empty list would read as all covered.
-		h.wanted(types, key, coverage.Unread)
+		nameUnread(types, targets, coverage.Unread)
 	}
 	for typ, reason := range types {
 		if reason != "" {
@@ -85,6 +97,28 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	}
 	slices.SortFunc(coverage.Types, func(a, b CheckTypeCoverage) int { return cmp.Compare(a.Type, b.Type) })
 	return coverage
+}
+
+// nameWanted names as waiting what the checks want of a catalog and the table does not hold.
+func nameWanted(types map[string]CheckCoverageReason, catalog *resourcev2.Catalog, targets []checks.Target) {
+	patterns := make([]string, len(targets))
+	for i := range targets {
+		patterns[i] = targets[i].Type
+	}
+	for typ := range checkTable(*catalog, patterns) {
+		if _, computed := types[typ]; !computed {
+			types[typ] = CheckCoverageWaiting
+		}
+	}
+}
+
+// nameUnread names, while a connection is unread, what each check targets, as the check writes it.
+func nameUnread(types map[string]CheckCoverageReason, targets []checks.Target, reason CheckCoverageReason) {
+	for _, target := range targets {
+		if types[target.Type] == "" {
+			types[target.Type] = reason
+		}
+	}
 }
 
 // heldTable is what a connection holds of its table at one instant.
@@ -104,11 +138,15 @@ func (h *CheckHost) tableOf(key ingestConnectionKey) heldTable {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	c := h.connections[key]
+	c := h.liveLocked(key)
 	if c == nil {
 		return held
 	}
-	held.observed, held.catalog, held.applied, held.unread = c.observed, c.catalog, c.applied, c.unread
+	held.observed, held.catalog, held.applied, held.unread = c.observed, c.state.catalog, c.state.applied, c.state.unread
+	// A revision that is known and not yet read may hold what nothing follows.
+	if held.unread == "" && held.catalog != nil && c.seen != "" && c.seen != held.catalog.Revision {
+		held.unread = CheckCoverageWaiting
+	}
 	for typ, entry := range c.table {
 		if entry.follower != nil {
 			held.followers[typ] = entry.follower
@@ -131,12 +169,33 @@ func (h *CheckHost) followed(types map[string]CheckCoverageReason, followers map
 	}
 }
 
-// wanted names what the checks that are on read of a connection, as the checks write it, and is not named yet.
-func (h *CheckHost) wanted(types map[string]CheckCoverageReason, key ingestConnectionKey, reason CheckCoverageReason) {
+// targets lists what the loaded checks that are on read of a connection, of its provider once that is known.
+func (h *CheckHost) targets(key ingestConnectionKey, observed *checks.Connection) []checks.Target {
 	document := h.store.For(key.pluginID, key.connection)
-	for _, target := range h.engine.Targets(key.pluginID) {
-		if types[target.Type] == "" && document.Check(target.Check, h.development).Enabled {
-			types[target.Type] = reason
+	return slices.DeleteFunc(h.engine.Targets(key.pluginID), func(target checks.Target) bool {
+		return observed != nil && target.Provider != observed.Provider || !document.Check(target.Check, h.development).Enabled
+	})
+}
+
+// checkSkips names, for each sensitive type that is read, the checks that reach it without naming it.
+func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower, targets []checks.Target) []CheckTypeSkip {
+	var skips []CheckTypeSkip
+	for i := range catalog.Types {
+		descriptor := &catalog.Types[i]
+		if followed[descriptor.Type] == nil || descriptor.History == nil || !descriptor.History.Sensitive {
+			continue
+		}
+		var ids []string
+		for _, target := range targets {
+			if target.Type != descriptor.Type && checkPatternMatches(target.Type, descriptor.Type) {
+				ids = append(ids, target.Check.ID)
+			}
+		}
+		if len(ids) != 0 {
+			slices.Sort(ids)
+			skips = append(skips, CheckTypeSkip{Type: descriptor.Type, Checks: ids})
 		}
 	}
+	slices.SortFunc(skips, func(a, b CheckTypeSkip) int { return cmp.Compare(a.Type, b.Type) })
+	return skips
 }

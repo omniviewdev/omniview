@@ -22,6 +22,13 @@ type sourceFollow struct {
 	updates string
 }
 
+// followCatalogError is why the catalog of the route could not be read for a follow, which is of the connection and not
+// of the type.
+type followCatalogError struct{ err error }
+
+func (e *followCatalogError) Error() string { return e.err.Error() }
+func (e *followCatalogError) Unwrap() error { return e.err }
+
 // followSource opens the host's interest in the session of a type: it reads the route's catalog and the authority of the
 // type, has the host admit the open, and returns an interest that reads the session, with the catalog it was opened from.
 // The caller releases the interest. A catalog that is not the planned one is errIngestCatalogChanged. No page waits for
@@ -37,7 +44,7 @@ func (c *controller) followSource(ctx context.Context, follow sourceFollow) (*so
 	defer cleanup()
 	admission, catalog, err := c.routeCatalog(work, pluginID, route)
 	if err != nil {
-		return nil, none, err
+		return nil, none, &followCatalogError{err: err}
 	}
 	if catalog.Revision != follow.revision {
 		return nil, none, errIngestCatalogChanged

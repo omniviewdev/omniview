@@ -36,7 +36,9 @@ type catalogGate struct {
 	fail error
 	// failOpen fails the next call that opens a follow.
 	failOpen atomic.Bool
-	// ownReads holds the reads of the checks alone, and late answers what was so before the hold.
+	// openError is what failOpen answers, when it is not that the plugin is unavailable.
+	openError error
+	// ownReads holds and fails the reads of the checks alone, and late answers what was so before the hold.
 	ownReads, late bool
 	// entered is told of a call that is held.
 	entered chan struct{}
@@ -51,11 +53,14 @@ func gateCatalog(provider *ingestProvider) *catalogGate {
 		gate.mu.Lock()
 		held, fail, late := gate.held, gate.fail, gate.late
 		if gate.ownReads && !readingForChecks() {
-			held = nil
+			held, fail = nil, nil
 		}
 		gate.mu.Unlock()
 		if opening() && gate.failOpen.CompareAndSwap(true, false) {
 			fail = resourcev2.NewError("UNAVAILABLE", "not now")
+			if gate.openError != nil {
+				fail = gate.openError
+			}
 		}
 		var answer resourcev2.Catalog
 		var err error
@@ -114,13 +119,13 @@ func (g *catalogGate) release() {
 	}
 }
 
-// releaseHeld answers the calls that are held, and holds the next ones.
-func (g *catalogGate) releaseHeld() {
+// holdNext holds the calls from now on apart from the ones that are held, which the returned channel releases.
+func (g *catalogGate) holdNext() chan struct{} {
 	g.mu.Lock()
+	defer g.mu.Unlock()
 	held := g.held
 	g.held = make(chan struct{})
-	g.mu.Unlock()
-	close(held)
+	return held
 }
 
 func (g *catalogGate) refuse(err error) {
@@ -747,12 +752,23 @@ func TestAChangeReadsWhatChangedAndNotTheType(t *testing.T) {
 		ingestSnapshot(open, resourcev2.EnumerationExhausted, ingestObservation(open, "one", "uid-1", nil, nil),
 			ingestObservation(open, "two", "uid-2", nil, nil), ingestObservation(open, "three", "uid-3", nil, nil))
 		rig.judge()
-		read := rig.host.members.Load()
+		f, _ := rig.host.follower(checkRigKey(), "pods")
+		f.mu.Lock()
+		session := f.interest.session
+		f.mu.Unlock()
+		// A member that did not change cannot be told any more: a read of the whole type would find that out.
+		session.mu.Lock()
+		for _, member := range session.members {
+			if member.header.reference.Address.ID == "two" {
+				member.header.memberRevision = ""
+			}
+		}
+		session.mu.Unlock()
 
 		ingestChanged(open, ingestObservation(open, "one", "uid-1", nil, map[string]string{"app": "api"}))
 		rig.judge()
 
-		require.EqualValues(t, 1, rig.host.members.Load()-read)
+		require.Empty(t, rig.coverage(), "only what changed was read")
 		require.Equal(t, 3, rig.findings().Len())
 	})
 }
@@ -940,10 +956,11 @@ func TestACatalogAskedBeforeTheConnectionNarrowedIsNotUsed(t *testing.T) {
 		require.NoError(t, rig.host.store.SetOff("p1", checkRigConnection, true))
 		synctest.Wait()
 		secretPods(rig.provider)
+		prior := gate.holdNext()
 		require.NoError(t, rig.host.store.SetOff("p1", checkRigConnection, false))
 		synctest.Wait()
-		// The old read is answered, and the one that follows it is not yet.
-		gate.releaseHeld()
+		// The old read is answered, and the one that was asked since is not yet.
+		close(prior)
 		synctest.Wait()
 
 		require.Empty(t, rig.provider.opens, "nothing is followed from what was read before")
@@ -984,11 +1001,11 @@ func TestWhatNarrowedAConnectionVoidsTheTableBeingComputed(t *testing.T) {
 		key := ingestConnectionKey{pluginID: "p1", connection: checkRigConnection}
 		rig.host.mu.Lock()
 		c := rig.host.connections[key]
-		catalog, asked := c.catalog, c.narrowed
+		catalog, asked := c.state.catalog, c.epoch
 		c.narrowLocked()
 		rig.host.mu.Unlock()
 
-		c.apply(catalog, asked)
+		c.apply(asked, catalog)
 
 		follower, _ := rig.host.follower(key, "pods")
 		require.Nil(t, follower)
@@ -1028,6 +1045,10 @@ func TestABadgeIsOnlyOfWhatIsReadNow(t *testing.T) {
 		follower.mu.Lock()
 		follower.rows[address] = row
 		follower.mu.Unlock()
+
+		// Ended while the badge was being read, when the table had already answered it.
+		follower.cancel()
+		require.Zero(t, rig.host.badge(resource).Count, "an ended follower serves nothing")
 
 		// The switch is off before the host is told of it.
 		rig.background.Store(false)

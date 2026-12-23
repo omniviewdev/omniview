@@ -333,6 +333,27 @@ func TestANarrowingHoldsBeforeAnyWriteLands(t *testing.T) {
 	})
 }
 
+// An erasure for a removed connection is in force before it is written, also for the answer of Off.
+func TestAnErasureToBeWrittenLaterIsInForceAtOnce(t *testing.T) {
+	db := &database{}
+	store := settings.Open(db)
+	if err := store.SetOff("p", "one", true); err != nil {
+		t.Fatal(err)
+	}
+
+	write := store.EraseLater("p", "one")
+
+	if store.Off("p", "one") || store.For("p", "one").Off || !settings.Open(db).For("p", "one").Off {
+		t.Fatal("the erasure is not in force before its write, or wrote early")
+	}
+	if err := write(); err != nil {
+		t.Fatal(err)
+	}
+	if settings.Open(db).For("p", "one").Off {
+		t.Fatal("the erasure was not written")
+	}
+}
+
 // A widening that waits its turn to be written was asked for before the narrowing made meanwhile: the narrowing stands.
 func TestALaterNarrowingStandsOverAWaitingWidening(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

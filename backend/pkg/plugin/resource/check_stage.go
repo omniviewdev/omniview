@@ -43,7 +43,7 @@ type checkPass struct {
 // member whose receipt is the one published keeps its subject, without projecting its facts again.
 func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot, since sourceReadWatermark) (checkPass, error) {
 	var pass checkPass
-	if err := snapshot.err(); err != nil {
+	if err := checkReadFailure(snapshot); err != nil {
 		return pass, err
 	}
 	switch snapshot.state {
@@ -97,6 +97,16 @@ func (f *checkFollower) stage(ctx context.Context, snapshot *sourceReadSnapshot,
 	return pass, nil
 }
 
+// checkReadFailure is why a snapshot cannot be read. A session that failed is not one whose reset is under way, though
+// both ask for a new baseline.
+func checkReadFailure(snapshot *sourceReadSnapshot) error {
+	err := snapshot.err()
+	if snapshot.state == sourceStateFailed && errors.Is(err, errSourceReadResetRequired) {
+		return errCheckGaveUp
+	}
+	return err
+}
+
 func (f *checkFollower) stageChanges(ctx context.Context, snapshot *sourceReadSnapshot, since sourceReadWatermark, attempt string, held map[string]checkRow, pass *checkPass) error {
 	var upserted []string
 	err := snapshot.changed(since, func(change sourceReadChange) error {
@@ -144,7 +154,6 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	if h == nil && !read.stale {
 		return row, false, true
 	}
-	f.conn.host.members.Add(1)
 	if read.stale || m.admission == nil || m.admission.generation != attempt || h.memberRevision == "" ||
 		h.reference.Address.Provider != f.connection.Provider || h.reference.Address.Type != f.typ {
 		return row, false, false
@@ -213,9 +222,6 @@ func sameCheckFacts(before, after derived.CheckFacts) bool {
 // of it. A source that does not tell the whole type leaves its findings stale.
 func (f *checkFollower) publish(pass checkPass) {
 	switch {
-	case f.ctx.Err() != nil:
-		// Ended: it publishes nothing.
-		return
 	case pass.waiting:
 		f.setReason(CheckCoverageWaiting)
 		return

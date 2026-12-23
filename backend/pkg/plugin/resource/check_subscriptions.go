@@ -111,13 +111,6 @@ func (f *checkFeed) letGo(connection checks.Connection, t *checkTargets) {
 	}
 }
 
-func (f *checkFeed) wants(connection checks.Connection, typ string) bool {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	t := f.connections[connection]
-	return t != nil && t.wants(typ)
-}
-
 // Observe joins each held type at its delivery barrier, in type order. Until
 // then changes only reach the previous observers and the new one gets their
 // result in its initial Snapshot. Types first listed after registration already

@@ -297,7 +297,7 @@ func TestGraphFindingsRedeliveryRejectsLostObservationWithoutRetiringTheReader(t
 		requireGraphFindings(t, []byte(viewAnswerOf(t, first)), &graphquery.FindingBadge{Count: 1, Severity: "warning"})
 		cached := rig.upstreamOf(own).picture().admission
 		connection := checkConnectionOf(ingestConnectionKey{pluginID: "p1", connection: "busy"}, "p1")
-		rig.queries.checks.feed.claim(connection, "pods").reset()
+		rig.queries.checks.feed.claim(connection, "pods", nil).reset()
 		require.False(t, cached.AdmitDelivery(own.owner), "a queued answer may not retain a count from the previous listing")
 		synctest.Wait()
 		last := lastTold(own, opened)

@@ -14,7 +14,7 @@ import (
 
 const graphCheckBatch = 64
 
-var errGraphCheckUnlisted = errors.New("the graph source has no complete listing for checks")
+var errGraphCheckUnlisted = errors.New("the type has no complete listing for checks")
 
 // A population has one ordered stream of source events and initial replays
 // (send). A scan borrows one whole version (pass): no scan from before a reset
@@ -40,10 +40,12 @@ type checkWriter struct {
 	connection checks.Connection
 	population *checkPopulation
 	turn       uint64
+	// stands says the writer's follower may still publish.
+	stands func() bool
 }
 
 // claim gives the population of a type to one writer.
-func (f *checkFeed) claim(connection checks.Connection, typ string) *checkWriter {
+func (f *checkFeed) claim(connection checks.Connection, typ string, stands func() bool) *checkWriter {
 	f.mu.Lock()
 	t := f.targets(connection)
 	p := t.populations[typ]
@@ -61,7 +63,7 @@ func (f *checkFeed) claim(connection checks.Connection, typ string) *checkWriter
 	p.send.Lock()
 	defer p.send.Unlock()
 	p.turn++
-	return &checkWriter{feed: f, connection: connection, population: p, turn: p.turn}
+	return &checkWriter{feed: f, connection: connection, population: p, turn: p.turn, stands: stands}
 }
 
 // publish commits all changes together before lending the event to the engine.
@@ -74,14 +76,15 @@ func (w *checkWriter) publish(whole bool, apply func(*checkPopulation) bool, sen
 	if p.turn != w.turn {
 		return
 	}
-	w.feed.deliver(p, whole, apply, send)
+	w.feed.deliver(p, whole, w.stands, apply, send)
 }
 
-// deliver applies a change to a population and tells its observers. p.send is held.
-func (f *checkFeed) deliver(p *checkPopulation, whole bool, apply func(*checkPopulation) bool, send func(checks.InputSink)) {
+// deliver applies a change to a population and tells its observers, unless stands, when set, says no once no scan of the
+// type is in the way. p.send is held.
+func (f *checkFeed) deliver(p *checkPopulation, whole bool, stands func() bool, apply func(*checkPopulation) bool, send func(checks.InputSink)) {
 	p.pass.Lock()
 	p.mu.Lock()
-	changed := (whole || p.byKey != nil) && apply(p)
+	changed := (stands == nil || stands()) && (whole || p.byKey != nil) && apply(p)
 	p.mu.Unlock()
 	p.pass.Unlock()
 	if !changed {
@@ -112,7 +115,7 @@ func (f *checkFeed) retire(connection checks.Connection, typ string) {
 	p.send.Lock()
 	defer p.send.Unlock()
 	p.turn++
-	f.deliver(p, false, clearPopulation, func(sink checks.InputSink) { sink.Reset(typ) })
+	f.deliver(p, false, nil, clearPopulation, func(sink checks.InputSink) { sink.Reset(typ) })
 }
 
 // drop ends the populations of a connection that the engine forgets, and tells nobody.

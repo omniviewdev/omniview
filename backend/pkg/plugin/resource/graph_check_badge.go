@@ -41,7 +41,7 @@ func (h *CheckHost) badge(res graphquery.Resource) checks.Badge {
 	badge := h.engine.OpenBadge(observed.ID, row.subject.Key, *res.Reference, row.subject.Version)
 	// A replacement or removal can reach the session before the follower reads it, and what narrowed the connection ends
 	// the follower before anything else.
-	if badge.Count == 0 || !currentCheckMember(interest, attempt, res.AddressKey, row.receipt) || f.ctx.Err() != nil {
+	if badge.Count == 0 || !currentCheckMember(interest, attempt, res.AddressKey, row.receipt) || !f.stands() {
 		return none
 	}
 	return badge
@@ -51,7 +51,7 @@ func (h *CheckHost) badge(res graphquery.Resource) checks.Badge {
 func (h *CheckHost) follower(key ingestConnectionKey, typ string) (*checkFollower, checks.Connection) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	c := h.connections[key]
+	c := h.liveLocked(key)
 	if c == nil || c.table[typ] == nil || c.table[typ].follower == nil {
 		return nil, checks.Connection{ID: "", Provider: ""}
 	}

@@ -156,8 +156,9 @@ func (e *Engine) LoadPacks(plugin string, packs []check.Pack) []check.Issue {
 // Target is a loaded check and the type it reads.
 type Target struct {
 	Check CheckInfo
-	// Type is the type pattern of the check's target.
-	Type string
+	// Type is the type pattern of the check's target, and Provider the provider it targets.
+	Type     string
+	Provider string
 }
 
 // Targets lists what the loaded checks of an owner read, whether or not a connection is watched.
@@ -165,7 +166,9 @@ func (e *Engine) Targets(owner string) []Target {
 	var targets []Target
 	for _, ck := range e.lib.checks() {
 		if data := ck.Data(); ck.Owner() == owner {
-			targets = append(targets, Target{Check: CheckInfo{ID: data.ID, Maturity: data.Maturity}, Type: data.Target.Type})
+			targets = append(targets, Target{
+				Check: CheckInfo{ID: data.ID, Maturity: data.Maturity}, Type: data.Target.Type, Provider: data.Target.Provider,
+			})
 		}
 	}
 	return targets

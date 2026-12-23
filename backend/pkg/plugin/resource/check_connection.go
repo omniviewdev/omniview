@@ -18,8 +18,12 @@ import (
 // How long a connection whose catalog could not be read is left before it is read again.
 const checkCatalogRetry = 10 * time.Second
 
-// checkConnection is one connected connection. Its goroutine alone computes its table and tells the engine of it, and
-// its successor starts to after it has ended.
+// checkConnection is one connected connection. Its goroutine alone computes its table and tells the engine of it; its
+// successor's goroutine starts after it has ended. What narrows ends the followers from the goroutine of the event.
+//
+// An epoch is what may be done until the next narrowing: its context is cancelled by it. Whatever waits (a catalog
+// read, an open, a pass) is asked under it or under a child of it, and whatever has an effect asks stands, after its
+// last wait, whether the context it was asked under still allows it.
 type checkConnection struct {
 	host *CheckHost
 	key  ingestConnectionKey
@@ -33,14 +37,25 @@ type checkConnection struct {
 
 	// What follows is guarded by host.mu.
 
-	// retired is set once the connection stops.
-	retired bool
-	// narrowed counts the times the connection narrowed. An answer asked before the last one is of what was.
-	narrowed uint64
-	// stale says the catalog is to be read, and reading that a read is under way.
-	stale, reading bool
-	// seen is the newest revision that a source session observed.
-	seen string
+	epoch      context.Context
+	closeEpoch context.CancelFunc
+	// stale says the catalog is to be read. reading is the epoch that a read is under way for: a later epoch reads for
+	// itself and waits for no earlier call.
+	stale   bool
+	reading context.Context
+	// seen is the newest revision that a source session observed, or that was read since.
+	seen     string
+	state    checkCatalog
+	observed *checks.Connection
+	table    map[string]*checkEntry
+	// known holds, for each type that was read, what it was read under, until what was found on it is withdrawn.
+	known map[string]checkSpec
+	// pending holds the types with a transition since the last badge wake.
+	pending map[string]struct{}
+}
+
+// checkCatalog is what a connection knows of its catalog.
+type checkCatalog struct {
 	// catalog is what the table is computed from, nil while none is held: unread then says why, empty for one not read
 	// yet, and denied that the connection is refused, so that nothing read of it holds.
 	catalog *resourcev2.Catalog
@@ -49,11 +64,7 @@ type checkConnection struct {
 	// retry says the last read failed, and is to be made again after a while.
 	retry bool
 	// applied says the table was computed from the catalog held.
-	applied  bool
-	observed *checks.Connection
-	table    map[string]*checkEntry
-	// pending holds the types with a transition since the last badge wake.
-	pending map[string]struct{}
+	applied bool
 }
 
 // checkEntry is one row of the table: a type the checks want, and the follower that reads it or why none does.
@@ -61,8 +72,6 @@ type checkEntry struct {
 	spec     checkSpec
 	follower *checkFollower
 	reason   CheckCoverageReason
-	// read says a follower published under this entry's sensitivity, so that there may be findings of it.
-	read bool
 }
 
 // checkSpec is what a type's follower is made from. A follower is kept while it does not change.
@@ -91,15 +100,9 @@ func checkTable(catalog resourcev2.Catalog, patterns []string) map[string]checkW
 		if !exact && !slices.ContainsFunc(patterns, func(pattern string) bool { return checkPatternMatches(pattern, descriptor.Type) }) {
 			continue
 		}
-		capability, advertised := ingestCapabilityOf(*descriptor, resourcev2.OperationSourceUpdates)
-		w := checkWant{spec: checkSpec{
-			target: resourcev2.ReadTarget{
-				Route: resourcev2.AccessRoute{Connection: ""}, Provider: "", Authority: "", Type: descriptor.Type, Scope: capability.Scope,
-				Representation: descriptor.DefaultRepresentation,
-			},
-			environment: descriptor.Environment, history: ingestPolicyOf(descriptor.History),
-		}, reason: ""}
-		if (w.spec.sensitive() && !exact) || advertised != 1 || descriptor.DefaultRepresentation == "" || descriptor.Type == "" {
+		spec, followable := checkSpecOf(descriptor)
+		w := checkWant{spec: spec, reason: ""}
+		if (spec.sensitive() && !exact) || !followable {
 			w.reason = CheckCoverageUnsupported
 		}
 		want[descriptor.Type] = w
@@ -112,6 +115,18 @@ func checkTable(catalog resourcev2.Catalog, patterns []string) map[string]checkW
 		}
 	}
 	return want
+}
+
+// checkSpecOf is what a type of a catalog is read under, and whether it can be followed.
+func checkSpecOf(descriptor *resourcev2.ResourceType) (checkSpec, bool) {
+	capability, advertised := ingestCapabilityOf(*descriptor, resourcev2.OperationSourceUpdates)
+	return checkSpec{
+		target: resourcev2.ReadTarget{
+			Route: resourcev2.AccessRoute{Connection: ""}, Provider: "", Authority: "", Type: descriptor.Type, Scope: capability.Scope,
+			Representation: descriptor.DefaultRepresentation,
+		},
+		environment: descriptor.Environment, history: ingestPolicyOf(descriptor.History),
+	}, advertised == 1 && descriptor.DefaultRepresentation != "" && descriptor.Type != ""
 }
 
 func checkPatternMatches(pattern, typ string) bool {
@@ -137,10 +152,18 @@ func checkConnectionOf(key ingestConnectionKey, provider string) checks.Connecti
 func newCheckConnection(h *CheckHost, key ingestConnectionKey, generation *pluginState, after *checkConnection) *checkConnection {
 	ctx, cancel := context.WithCancel(h.ctx)
 	//nolint:exhaustruct // A connection starts with nothing read of it, and its catalog to be read.
-	return &checkConnection{
+	c := &checkConnection{
 		host: h, key: key, generation: generation, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), done: make(chan struct{}),
-		after: after, stale: true,
+		after: after, stale: true, known: make(map[string]checkSpec),
 	}
+	c.epoch, c.closeEpoch = context.WithCancel(ctx)
+	return c
+}
+
+// stands says that what was asked under ctx may still have its effect: nothing narrowed it since, and the plugin
+// generation that connected the connection is not stopping. It is the one test of an effect.
+func (c *checkConnection) stands(ctx context.Context) bool {
+	return ctx.Err() == nil && c.generation.ctx.Err() == nil
 }
 
 func (c *checkConnection) wake() {
@@ -150,18 +173,25 @@ func (c *checkConnection) wake() {
 	}
 }
 
-// narrowLocked ends every follower, at once. host.mu is held.
+// narrowLocked ends the epoch, and with it every follower and every call asked under it, at once. host.mu is held.
 func (c *checkConnection) narrowLocked() {
-	c.narrowed++
+	c.closeEpoch()
+	c.epoch, c.closeEpoch = context.WithCancel(c.ctx)
 	for _, entry := range c.table {
 		entry.end(CheckCoverageWaiting)
 	}
 }
 
+// failedLocked narrows a connection whose catalog could not be had. host.mu is held.
+func (c *checkConnection) failedLocked(reason CheckCoverageReason, denied bool) {
+	c.narrowLocked()
+	c.state = checkCatalog{catalog: nil, unread: reason, denied: denied, retry: true, applied: false}
+}
+
 // offLocked narrows a connection that checks no longer read, and lets go of its catalog. host.mu is held.
 func (c *checkConnection) offLocked() {
 	c.narrowLocked()
-	c.catalog, c.unread, c.denied, c.applied, c.stale = nil, "", false, false, true
+	c.state, c.stale = checkCatalog{catalog: nil, unread: "", denied: false, retry: false, applied: false}, true
 }
 
 // end ends the follower of an entry, which then says why nothing reads it.
@@ -192,7 +222,11 @@ func (c *checkConnection) run() {
 	defer c.withdraw()
 	var retry <-chan time.Time
 	for c.ctx.Err() == nil {
-		if c.reconcile() && retry == nil {
+		switch again := c.reconcile(); {
+		case !again:
+			// It was read since, or is not to be: the wait for it is dropped.
+			retry = nil
+		case retry == nil:
 			retry = h.clock.After(checkCatalogRetry)
 		}
 		select {
@@ -202,7 +236,7 @@ func (c *checkConnection) run() {
 		case <-retry:
 			retry = nil
 			h.mu.Lock()
-			c.stale = true
+			c.stale, c.state.retry = true, false
 			h.mu.Unlock()
 		}
 	}
@@ -211,63 +245,72 @@ func (c *checkConnection) run() {
 // reconcile computes the table from what holds now. It reports whether the catalog is to be read again after a while.
 func (c *checkConnection) reconcile() bool {
 	h := c.host
-	if !h.enabled(c.key) {
-		h.mu.Lock()
+	h.mu.Lock()
+	epoch := c.epoch
+	h.mu.Unlock()
+	on := h.enabled(c.key)
+	h.mu.Lock()
+	if c.epoch != epoch {
+		// Narrowed while it was asked whether checks run, which woke the goroutine: the answer is of what was.
+		retry := c.state.retry
+		h.mu.Unlock()
+		return retry
+	}
+	if !on {
 		c.offLocked()
 		h.mu.Unlock()
 		c.withdraw()
 		return false
 	}
-	h.mu.Lock()
-	if c.stale && !c.reading && !c.retired {
-		c.stale, c.reading, c.seen = false, true, ""
-		go c.read(c.narrowed)
+	if c.stale && c.reading != c.epoch && c.stands(c.epoch) {
+		c.stale, c.reading = false, c.epoch
+		go c.read(c.epoch, c.seen)
 	}
-	// What the table is computed from is taken in one hold, the count of narrowings with it: a later narrowing voids it.
-	catalog, unread, denied, asked, retry := c.catalog, c.unread, c.denied, c.narrowed, c.retry
-	c.retry = false
+	// What the table is computed from is taken in one hold, its epoch with it: a later narrowing voids it.
+	state, asked := c.state, c.epoch
 	h.mu.Unlock()
 	switch {
-	case catalog != nil:
-		c.apply(catalog, asked)
-	case unread != "":
-		c.lose(unread)
-		if denied {
+	case state.catalog != nil:
+		c.apply(asked, state.catalog)
+	case state.unread != "":
+		c.lose(state.unread)
+		if state.denied {
 			c.withdraw()
 		}
 	default:
 		// Nothing is followed until the catalog is read, so nothing that was found is confirmed.
 		c.lose(CheckCoverageWaiting)
 	}
-	return retry
+	return state.retry
 }
 
 // read reads the catalog, off the connection's goroutine: a plugin may take for ever to answer.
-func (c *checkConnection) read(asked uint64) {
+func (c *checkConnection) read(asked context.Context, seen string) {
 	h := c.host
-	_, catalog, err := h.ctrl.routeCatalog(invocation.HostContext(c.ctx), c.key.pluginID, resourcev2.AccessRoute{Connection: c.key.connection})
-	if err != nil && c.ctx.Err() == nil {
+	_, catalog, err := h.ctrl.routeCatalog(invocation.HostContext(asked), c.key.pluginID, resourcev2.AccessRoute{Connection: c.key.connection})
+	if err != nil && c.stands(asked) {
 		h.log.Warnw(c.ctx, "checks could not read the catalog of a connection", "pluginID", c.key.pluginID, "connection_id", c.key.connection, "errorClass", telemetryutil.ErrorClass(err))
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	c.reading = false
+	if c.reading == asked {
+		c.reading = nil
+	}
 	switch {
-	case c.retired:
+	case !c.stands(asked):
 		return
-	case c.narrowed != asked:
-		// Asked before the connection last narrowed: the answer is of what was.
-		c.stale = true
 	case err != nil:
-		c.narrowLocked()
-		c.catalog, c.unread, c.denied, c.applied, c.retry = nil, checkCoverageOf(err), checkRefused(err), false, true
+		c.failedLocked(checkCoverageOf(err), checkRefused(err))
 	case catalog.Coverage.Kind != readCoverageComplete:
-		c.narrowLocked()
-		c.catalog, c.unread, c.denied, c.applied, c.retry = nil, CheckCoverageIncomplete, false, false, true
+		c.failedLocked(CheckCoverageIncomplete, false)
 	default:
-		c.catalog, c.unread, c.denied = &catalog, "", false
-		// A newer revision was observed while this one was being read.
-		c.stale = c.stale || c.seen != "" && c.seen != catalog.Revision
+		c.state = checkCatalog{catalog: &catalog, unread: "", denied: false, retry: false, applied: false}
+		if c.seen != seen && c.seen != catalog.Revision {
+			// A newer revision was observed while this one was being read.
+			c.stale = true
+		} else {
+			c.seen = catalog.Revision
+		}
 	}
 	c.wake()
 }
@@ -296,11 +339,11 @@ func (c *checkConnection) withdraw() {
 	h := c.host
 	h.mu.Lock()
 	observed := c.observed
-	c.observed, c.pending, c.applied = nil, nil, false
+	c.observed, c.pending, c.state.applied = nil, nil, false
 	for _, entry := range c.table {
 		entry.end(entry.reason)
-		entry.read = false
 	}
+	clear(c.known)
 	h.mu.Unlock()
 	if observed == nil {
 		return
@@ -314,8 +357,8 @@ func (c *checkConnection) withdraw() {
 	h.findingsChanged(c.key)
 }
 
-// apply brings the engine and the table in line with a catalog that is held, unless the connection narrowed after asked.
-func (c *checkConnection) apply(catalog *resourcev2.Catalog, asked uint64) {
+// apply brings the engine and the table in line with a catalog that is held, unless the epoch it was taken in ended.
+func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catalog) {
 	h := c.host
 	connection := checkConnectionOf(c.key, catalog.Provider)
 	h.mu.Lock()
@@ -331,7 +374,7 @@ func (c *checkConnection) apply(catalog *resourcev2.Catalog, asked uint64) {
 	want := checkTable(*catalog, h.feed.patterns(connection))
 
 	h.mu.Lock()
-	if c.retired || c.narrowed != asked {
+	if !c.stands(asked) {
 		// What narrowed it has woken the goroutine.
 		h.mu.Unlock()
 		return
@@ -371,14 +414,14 @@ func (c *checkConnection) tell(connection checks.Connection, catalog *resourcev2
 // tableChange is what a new table asks to be done once the lock is let go.
 type tableChange struct {
 	start []*checkFollower
-	// ended are the types that are not followed, and tightened those of which what was found may not be kept.
-	ended, tightened []string
+	// ended are the types that are not followed, and withdrawn those that are not what they were when they were read.
+	ended, withdrawn []string
 }
 
 // retableLocked makes what the checks want the table of the connection, keeping the followers that would be made the same
 // again. host.mu is held.
 func (c *checkConnection) retableLocked(connection checks.Connection, catalog *resourcev2.Catalog, want map[string]checkWant) tableChange {
-	var change tableChange
+	change := tableChange{start: nil, ended: nil, withdrawn: c.changedLocked(catalog)}
 	table := make(map[string]*checkEntry, len(want))
 	for typ, w := range want {
 		held := c.table[typ]
@@ -386,20 +429,17 @@ func (c *checkConnection) retableLocked(connection checks.Connection, catalog *r
 			table[typ] = held
 			continue
 		}
-		entry := &checkEntry{spec: w.spec, follower: nil, reason: w.reason, read: false}
+		entry := &checkEntry{spec: w.spec, follower: nil, reason: w.reason}
 		if w.reason == "" {
-			entry.follower, entry.reason, entry.read = newCheckFollower(c, connection, typ, w.spec), CheckCoverageWaiting, true
+			entry.follower, entry.reason = newCheckFollower(c, connection, typ, w.spec), CheckCoverageWaiting
 			change.start = append(change.start, entry.follower)
+			c.known[typ] = w.spec
 		} else {
 			change.ended = append(change.ended, typ)
 		}
 		table[typ] = entry
-		if held == nil {
-			continue
-		}
-		held.end(held.reason)
-		if held.tightenedBy(w) {
-			change.tightened = append(change.tightened, typ)
+		if held != nil {
+			held.end(held.reason)
 		}
 	}
 	for typ, held := range c.table {
@@ -408,24 +448,34 @@ func (c *checkConnection) retableLocked(connection checks.Connection, catalog *r
 		}
 		held.end(held.reason)
 		change.ended = append(change.ended, typ)
-		if held.read && (held.spec.sensitive() || sensitiveType(catalog, typ)) {
-			change.tightened = append(change.tightened, typ)
+	}
+	c.table, c.state.applied = table, true
+	return change
+}
+
+// changedLocked returns the types that were read under something else than the catalog declares now, or that left it, and
+// forgets what was known of them. What was found on one is withdrawn: its evidence may not be kept, and a subject that
+// is outside what is read now is not gone. host.mu is held.
+func (c *checkConnection) changedLocked(catalog *resourcev2.Catalog) []string {
+	var changed []string
+	declared := make(map[string]checkSpec, len(c.known))
+	for i := range catalog.Types {
+		if _, known := c.known[catalog.Types[i].Type]; known {
+			declared[catalog.Types[i].Type], _ = checkSpecOf(&catalog.Types[i])
 		}
 	}
-	c.table, c.applied = table, true
-	return change
+	for typ, under := range c.known {
+		if now, there := declared[typ]; !there || !reflect.DeepEqual(under, now) {
+			changed = append(changed, typ)
+			delete(c.known, typ)
+		}
+	}
+	return changed
 }
 
 // keeps says the follower of the entry is the one that would be made for what is wanted.
 func (e *checkEntry) keeps(w checkWant) bool {
 	return e != nil && e.follower != nil && w.reason == "" && !e.follower.parked() && reflect.DeepEqual(e.spec, w.spec)
-}
-
-// tightenedBy says what was found under the entry may not be kept under what is wanted now: the type declares something
-// else of what may be kept of it, or it is sensitive and no longer read.
-func (e *checkEntry) tightenedBy(w checkWant) bool {
-	redeclared := w.spec.target.Type != "" && !reflect.DeepEqual(e.spec.history, w.spec.history)
-	return e.read && (redeclared || w.spec.sensitive() && w.reason != "")
 }
 
 // carryOut ends and starts what a new table asks, with no lock held.
@@ -436,22 +486,13 @@ func (c *checkConnection) carryOut(connection checks.Connection, change tableCha
 		h.feed.retire(connection, typ)
 	}
 	for _, f := range change.start {
-		// What a predecessor published is not confirmed until this one has listed.
-		f.writer = h.feed.claim(connection, f.typ)
-		f.writer.reset()
+		f.writer = h.feed.claim(connection, f.typ, f.stands)
 	}
-	// What was found while a type read otherwise is not kept.
-	slices.Sort(change.tightened)
-	for _, typ := range change.tightened {
+	slices.Sort(change.withdrawn)
+	for _, typ := range change.withdrawn {
 		h.engine.WithdrawType(connection.ID, typ)
 	}
 	for _, f := range change.start {
 		go f.run()
 	}
-}
-
-func sensitiveType(catalog *resourcev2.Catalog, typ string) bool {
-	return slices.ContainsFunc(catalog.Types, func(d resourcev2.ResourceType) bool {
-		return d.Type == typ && d.History != nil && d.History.Sensitive
-	})
 }

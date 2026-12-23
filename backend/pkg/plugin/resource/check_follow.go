@@ -16,6 +16,9 @@ import (
 // errCheckUnread says the connection holds no catalog to open a follower from.
 var errCheckUnread = errors.New("the catalog of the connection is not held")
 
+// errCheckGaveUp says the session of a follower gave up and reads nothing more: another one is to be opened.
+var errCheckGaveUp = errors.New("the source session gave up")
+
 // checkFollower reads one type of a connection for the checks and writes its one population. A follower that was ended,
 // or that another replaced, holds nothing and publishes nothing.
 type checkFollower struct {
@@ -41,8 +44,12 @@ type checkFollower struct {
 	interest *sourceInterest
 }
 
+// stands says the follower may still have an effect.
+func (f *checkFollower) stands() bool { return f.conn.stands(f.ctx) }
+
+// newCheckFollower is a follower of the epoch the connection is in. host.mu is held.
 func newCheckFollower(c *checkConnection, connection checks.Connection, typ string, spec checkSpec) *checkFollower {
-	ctx, cancel := context.WithCancel(c.ctx)
+	ctx, cancel := context.WithCancel(c.epoch)
 	//nolint:exhaustruct // A follower starts with nothing read.
 	return &checkFollower{conn: c, connection: connection, typ: typ, spec: spec, ctx: ctx, cancel: cancel, reason: CheckCoverageWaiting}
 }
@@ -51,7 +58,7 @@ func newCheckFollower(c *checkConnection, connection checks.Connection, typ stri
 func (f *checkFollower) open() (*sourceInterest, error) {
 	h := f.conn.host
 	h.mu.Lock()
-	catalog := f.conn.catalog
+	catalog := f.conn.state.catalog
 	h.mu.Unlock()
 	if catalog == nil {
 		return nil, errCheckUnread
@@ -83,14 +90,28 @@ func checkCoverageOf(err error) CheckCoverageReason {
 	return CheckCoverageUnavailable
 }
 
+// checkEndOfOpen says an open was refused for good, so that another try is pointless until the connection decides again.
+func checkEndOfOpen(err error) bool {
+	reason := checkCoverageOf(err)
+	return reason == CheckCoverageDenied || reason == CheckCoverageOverLimit || reason == CheckCoverageUnsupported
+}
+
+// checkEndOfRead says the session ended for good. A read that the host has no room for at the moment has not.
+func checkEndOfRead(err error) bool {
+	return errors.Is(err, errSourceReadDenied) || errors.Is(err, errSourceReadUnsupported) || sourceReadFailureCode(err) == errorCodeForbidden
+}
+
 // run opens the follower's interest and reads it until the follower is ended, opening it again when it is lost or could
-// not be opened. An open that is refused ends it; a read that is refused does not.
+// not be opened. A session or an open that is refused for good ends it, and a catalog that is refused to the open ends
+// the whole connection.
 func (f *checkFollower) run() {
 	h := f.conn.host
 	backoff := graphIngestBackoffFloor
 	for {
 		interest, err := f.open()
+		ended := checkEndOfOpen
 		if err == nil {
+			ended = checkEndOfRead
 			if !h.hold(f) {
 				h.ctrl.sources.releaseInterest(interest)
 				return
@@ -99,12 +120,18 @@ func (f *checkFollower) run() {
 			f.setInterest(nil)
 			h.ctrl.sources.releaseInterest(interest)
 			h.holds.Done()
-		} else if reason := checkCoverageOf(err); reason == CheckCoverageDenied || reason == CheckCoverageOverLimit || reason == CheckCoverageUnsupported {
-			f.lost(reason)
-			f.refused.Store(true)
+		}
+		if !f.stands() {
 			return
 		}
-		if f.ctx.Err() != nil {
+		var catalog *followCatalogError
+		if errors.As(err, &catalog) && checkRefused(err) {
+			h.refused(f, err)
+			return
+		}
+		if ended(err) {
+			f.lost(checkCoverageOf(err))
+			f.refused.Store(true)
 			return
 		}
 		if errors.Is(err, errIngestCatalogChanged) {
@@ -145,6 +172,17 @@ func (f *checkFollower) lost(reason CheckCoverageReason) {
 	if published {
 		f.writer.reset()
 	}
+}
+
+// refused ends a connection whose catalog was refused to a follower that opened.
+func (h *CheckHost) refused(f *checkFollower, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !f.stands() {
+		return
+	}
+	f.conn.failedLocked(checkCoverageOf(err), true)
+	f.conn.wake()
 }
 
 // read reads the interest whenever it says something changed, and returns the error that ended it: the whole type the
