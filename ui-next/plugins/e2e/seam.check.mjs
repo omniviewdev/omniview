@@ -1289,26 +1289,6 @@ async function checkHealthy(page, base, engine) {
   const theme = (await page.locator('[data-fixture=theme]').first().innerText()).trim();
   const attribute = await page.evaluate(() => document.documentElement.getAttribute('data-ov-theme'));
   assert.ok(theme.length > 0 && attribute !== null, `${engine}: the Theme cell reads the host's provider (${theme} / ${String(attribute)})`);
-  const identity = await page.evaluate(async (entry) => {
-    const bundle = System.get(entry);
-    const kit = System.get('shared://@omniviewdev/kit');
-    const react = System.get('shared://react');
-    const runtime = System.get('shared://@omniviewdev/runtime/ui/v2');
-    return {
-      bundleLoaded: bundle !== null,
-      sameReact: bundle.imports.useState === react.useState,
-      sameKitText: bundle.imports.Text === kit.Text,
-      sameKitUseTheme: bundle.imports.useTheme === kit.useTheme,
-      sameRuntimeUseConnections: bundle.imports.useConnections === runtime.useConnections,
-      registered: [...System.entries()].map(([id]) => id).filter((id) => id.startsWith('shared://')),
-    };
-  }, `${base}/_/plugins/${OK}/assets/entry.js`);
-  assert.deepEqual(
-    { ...identity, registered: undefined },
-    { bundleLoaded: true, sameReact: true, sameKitText: true, sameKitUseTheme: true, sameRuntimeUseConnections: true, registered: undefined },
-    `${engine}: the bundle holds the registry's instances`,
-  );
-
   // The runtime read: the plugin's `useConnections()` is the host's shared one, so it ran in the host's QueryClient and activity provider, asked the real host over
   // the Wails runtime and got its answer back (the fixture has no backend, so the answer is an empty list). Until then the cell says `reading`.
   await page.waitForFunction(() => /^\d+ connections$/.test(document.querySelector('[data-fixture=connections]')?.textContent?.trim() ?? ''), null, { timeout: 20_000 });
@@ -1386,16 +1366,19 @@ async function checkRefusals(page, base, engine) {
   await go(DUP);
   await page.getByRole('alert').waitFor();
   assert.match(await page.getByRole('alert').innerText(), /Couldn't load Items[\s\S]*This page failed to display\./, `${engine}: a plugin with its own kit fails the Theme read`);
-  const duplicate = await page.evaluate((entry) => {
-    const bundle = System.get(entry);
-    const kit = System.get('shared://@omniviewdev/kit');
-    const react = System.get('shared://react');
+  // Each load has a registry of its own, so what is compared is what the two bundles were given: one React and one runtime from the host, `useConnections` bound to each plugin (#1568), and a kit of its own in the control's.
+  const duplicate = await page.evaluate(([ok, dup]) => {
+    const [healthy, control] = [window.__fixtureImports[ok], window.__fixtureImports[dup]];
     return {
-      sameReact: bundle.imports.useState === react.useState,
-      sameKitUseTheme: bundle.imports.useTheme === kit.useTheme,
+      sameReact: control.useState === healthy.useState,
+      // A function of the runtime that is bound to no plugin; `typeof` too, so that two absent ones are not one instance.
+      sameRuntime: typeof healthy.detailStateOf === 'function' && control.detailStateOf === healthy.detailStateOf,
+      sameUseConnections: control.useConnections === healthy.useConnections,
+      sameKitText: control.Text === healthy.Text,
+      sameKitUseTheme: control.useTheme === healthy.useTheme,
     };
-  }, `${base}/_/plugins/${DUP}/assets/entry.js`);
-  assert.deepEqual(duplicate, { sameReact: true, sameKitUseTheme: false }, `${engine}: the duplicate control uses the host's React and its own kit`);
+  }, [OK, DUP]);
+  assert.deepEqual(duplicate, { sameReact: true, sameRuntime: true, sameUseConnections: false, sameKitText: false, sameKitUseTheme: false }, `${engine}: the two loads are given one React and one runtime, each its own connections hook, and the control uses its own kit`);
 
   // e. an old-shell bundle is refused before it ran; a plugin with no bundle says so.
   await go(OLD);
@@ -1429,11 +1412,11 @@ async function checkRail(page, base, engine) {
 
   // One entry for each plugin that contributes, in the declared order; the window opened on the first, and its entry is the current one.
   const entries = page.getByRole('group', { name: 'Plugins', exact: true }).getByRole('button');
-  // The plugins that contribute, in their declared order, then the ones that did not load (the old-shell bundle, the plugin with no bundle), by name, each named for what happened.
+  // Every plugin where the host placed it (#1009), the ones that did not load among them, each named for what happened. A new window's host places them by when they were installed, which it does not know of these four, then by id.
   assert.deepEqual(
     await entries.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-    ['Seam Fixture', 'Seam Fixture Copy', 'Seam Fixture Missing, did not load', 'Seam Fixture Old, did not load'],
-    `${engine}: the rail lists the two plugins that contribute, in their declared order, and then the two that did not load`,
+    ['Seam Fixture', 'Seam Fixture Copy', 'Seam Fixture Old, did not load', 'Seam Fixture Missing, did not load'],
+    `${engine}: the rail lists the four plugins in the host's order, and names the two that did not load`,
   );
   const current = (name) => page.locator(`[data-shell-part="rail"] [aria-label="${name}"][aria-current="true"]`);
   await current('Seam Fixture').waitFor();
@@ -1776,13 +1759,13 @@ async function checkPalette(page, base, engine) {
   assert.ok(await dialog.isVisible(), `${engine}: the palette stayed open`);
   assert.equal(await page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab').count(), 1, `${engine}: and opened nothing (the palette's own kinds are tabs too, so the strip is counted)`);
 
-  // Enter opens the page in the tab on screen (the same plugin: smart open), and the palette gives the focus back.
+  // Enter opens the page in the tab on screen (the same plugin: smart open), and the page it shows takes the keyboard (#1413).
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'detached' });
   await page.getByRole('tab', { name: 'Crash' }).waitFor();
   await page.getByRole('alert').waitFor();
   assert.equal(await page.getByRole('tab').count(), 1, `${engine}: a page of the same plugin opened in the tab on screen`);
-  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'tab');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'region' && document.activeElement.getAttribute('aria-label') === 'Crash');
 
   // Command (Control elsewhere) Enter opens a place in a background tab: the tab on screen stays. The first plugin's home is a place of the plugin the tab on screen is of, so a plain Enter would navigate that tab.
   await ask('items');
@@ -1833,7 +1816,19 @@ async function checkPalette(page, base, engine) {
   assert.deepEqual(
     labels.filter((label) => !tabLabels.includes(label)),
     // Written out, not derived: this list is the oracle. Read from `commandsOf` (plugins/host/palette.ts) it would compare the palette with its own source and could never fail; a new command is added here by the pull request that adds it (rule 39: run the seam before the push).
-    [`Command: Toggle maximized panel, Panel, ${mac ? '⌃⌥⇧J' : 'Ctrl+Alt+Shift+J'}`, `Command: Toggle panel, Panel, ${mac ? '⌃⌥J' : 'Ctrl+Alt+J'}`, `Command: Toggle sidebar, Sidebar, ${mac ? '⌘B' : 'Ctrl+B'}`, 'Command: Reset sidebar width, Sidebar', 'Command: New terminal, Panel', 'Command: Terminal: Toggle Screen Reader Mode, Panel', `Command: Settings, Window, ${mac ? '⌃⌥,' : 'Ctrl+Alt+,'}`, 'Command: Change theme, Window', 'Command: Plugins, Window', 'Command: Home, Window'],
+    [
+      'Command: Search this page, Window, /', // #1562
+      `Command: Toggle maximized panel, Panel, ${mac ? '⌃⌥⇧J' : 'Ctrl+Alt+Shift+J'}`, `Command: Toggle panel, Panel, ${mac ? '⌃⌥J' : 'Ctrl+Alt+J'}`, `Command: Toggle sidebar, Sidebar, ${mac ? '⌘B' : 'Ctrl+B'}`, 'Command: Reset sidebar width, Sidebar', 'Command: New terminal, Panel', 'Command: Terminal: Toggle Screen Reader Mode, Panel',
+      `Command: Terminal: Open Accessible Scrollback, Panel, ${mac ? '⌥F2' : 'Alt+F2'}`, // #837
+      `Command: Settings, Window, ${mac ? '⌃⌥,' : 'Ctrl+Alt+,'}`,
+      'Command: Keymap, Window', // #1423
+      'Command: Change theme, Window',
+      `Command: Show extension slots, Window, ${mac ? '⌘⇧E' : 'Ctrl+Shift+E'}`, // #865
+      'Command: Plugins, Window', 'Command: Home, Window',
+      'Command: Extensions, Window', // #865
+      'Command: Credentials, Window', // #977
+      'Command: Dev plugins, Window', // #1011
+    ],
     `${engine}: the other commands are the host's, and only those`,
   );
   await shot('commands');
@@ -1960,13 +1955,14 @@ async function checkConnection(page, base, engine) {
   // The shell's own surfaces (C1g), read as a person and a screen reader read them: the text of the window and every attribute that names or describes an element (a tab's accessible name, its tooltip, a title).
   // The tab's tooltip is the rich card the hover host draws (`[data-ov-part="tab-tooltip"]`), so the tab is hovered and the card's text is read.
   const shellOf = async () => {
-    await page.locator('[role="tablist"] [role="tab"][aria-selected="true"]').hover();
+    // The strip of pages is named: the panel's tools are a tab list too.
+    await page.locator('[role="tablist"][aria-label="Open tabs"] [role="tab"][aria-selected="true"]').hover();
     await page.locator('[data-ov-part="tab-tooltip"]').waitFor({ state: 'visible', timeout: 10_000 });
     const tip = await page.locator('[data-ov-part="tab-tooltip"]').innerText();
     const shell = await page.evaluate(() => {
       const named = ['aria-label', 'title', 'alt', 'placeholder'];
       const attributes = [...document.querySelectorAll('*')].flatMap((node) => named.flatMap((name) => (node.hasAttribute(name) ? [`${name}: ${node.getAttribute(name)}`] : [])));
-      const tab = document.querySelector('[role="tablist"] [role="tab"][aria-selected="true"]');
+      const tab = document.querySelector('[role="tablist"][aria-label="Open tabs"] [role="tab"][aria-selected="true"]');
       return {
         drawn: [document.body.innerText, ...attributes],
         tab: { name: tab?.getAttribute('aria-label') ?? null },
@@ -2012,7 +2008,8 @@ async function reloadPlugin(page, id) {
         const value = hook.memoizedState;
         if (value !== null && typeof value === 'object' && typeof value.retry === 'function' && typeof value.getSnapshot === 'function') {
           const entry = value.getSnapshot().find((candidate) => candidate.id === plugin);
-          void value.retry({ id: plugin, name: entry.name });
+          // What the store holds of the plugin, as a reload of the host's gives it: whether it has a resource provider decides what the window asks of the host (#1088).
+          void value.retry(entry);
           return true;
         }
       }
@@ -2262,7 +2259,7 @@ async function checkKept(page, base, engine) {
         const value = hook.memoizedState;
         if (value !== null && typeof value === 'object' && typeof value.retry === 'function' && typeof value.getSnapshot === 'function') {
           const entry = value.getSnapshot().find((candidate) => candidate.id === id);
-          void value.retry({ id, name: entry.name });
+          void value.retry(entry); // the whole entry, as above (#1088)
           return true;
         }
       }
@@ -6594,7 +6591,10 @@ async function checkCentre(page, base, engine) {
   for (let attempt = 0; attempt < 60 && !(await slot()).includes('Operation failed'); attempt += 1) await page.waitForTimeout(250);
   assert.match(await slot(), /Operation failed/, `${engine}: the window service holds the history (the saver's 400 ms, then the write)`);
   await page.waitForTimeout(1500);
+  // The page that goes away flushes its telemetry on `pagehide` (#1346) and the reload cuts that request: the batcher handles the rejection, and WebKit reports it as a page error all the same. It is the check's own reload, so only what the reload itself raised of that kind is left out.
+  const beforeReload = errors.length;
   await page.reload({ waitUntil: 'load' });
+  errors.push(...errors.splice(beforeReload).filter((message) => !/\/wails\/runtime due to access control checks\.$/.test(message)));
   await bell.waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1500);
   assert.equal(await bellName(), 'Notifications', `${engine}: the restored history is read, as it was saved: the bell has no dot`);
