@@ -119,7 +119,7 @@ import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView,
 import { homePage } from './homePage';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
 import { createLinkHandler } from './links';
-import { createResourceLinks } from './resources';
+import { createResourceLinks, resourceRoute } from './resources';
 import { NoTabs } from './NoTabs';
 import { contributorName, createHostNotices, type HostNotices } from './notices';
 import type { HostValue } from '../../shell/settings/hostValue';
@@ -2337,6 +2337,7 @@ function useSidebarMenuNavigation(
 
     return {
       ...detailNavigation,
+      opensResource: resource => resourceRoute(plugins, resource) !== undefined,
       canOpenSidebar: (menu, connection) => destination(menu, connection) !== undefined,
       openSidebar(menu, connection, current) {
         const found = current() ? destination(menu, connection) : undefined;

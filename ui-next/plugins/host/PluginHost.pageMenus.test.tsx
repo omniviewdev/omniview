@@ -553,6 +553,11 @@ it('offers on the row of a list what opens the links of the object its record na
   expect(contribution).not.toHaveBeenCalled();
 
   openRow('beta');
+  expect(contribution).not.toHaveBeenCalled();
+  act(() => {
+    screen.getByRole('menuitem', { name: 'Open linked' }).focus();
+  });
+  await userEvent.setup().keyboard('{ArrowRight}');
 
   expect(await screen.findByRole('menuitem', { name: 'Open w1' })).toBeVisible();
   expect(contribution.mock.calls).toEqual([['peer', { pluginID: 'owner', route: { connection: 'west' }, reference: rows[1].record?.record.reference }, { asks: [{ id: '0', kinds: ['widgets'] }] }]]);

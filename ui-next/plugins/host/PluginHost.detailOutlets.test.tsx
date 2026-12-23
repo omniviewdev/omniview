@@ -30,6 +30,8 @@ import { NO_ROUTE } from './route';
 const readAsset = vi.fn();
 const confirmation = vi.hoisted(() => vi.fn());
 const contribution = vi.hoisted(() => vi.fn());
+// The host's own Relationships section, drawn as the place it takes: what it reads is its own tests' to say.
+vi.mock('./relationships/ConnectedSection', () => ({ ConnectedSection: () => <section data-detail-section="host/relationships">Relationships</section> }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
   ...await original<Record<string, unknown>>(),
   Contribution: contribution,
@@ -223,7 +225,8 @@ it('offers on the page of a resource what opens its links, read for the contribu
   const linking: ExtensionSource = { ...peer, generation: 'peer-linking', manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
     offers: [...offers, { ...mp, id: 'open', label: 'Open', requests: [], action: { kind: 'openLinked' } }], bindings: [...edges, { target: 'owner/actions', offer: 'open', when: [{ linked: 'widgets' }] }] }) };
   const widget = { pluginID: 'peer', route: { connection: 'north' }, reference: { address: { provider: 'peer', authority: 'a', type: 'widgets', scope: [], id: 'w1' } } };
-  contribution.mockImplementation(async () => ({ asks: [{ id: '0', linked: 'yes', nodes: [{ resource: widget }], truncated: false }] }));
+  const nodes = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'].map(id => ({ resource: { ...widget, reference: { address: { ...widget.reference.address, id } } } }));
+  contribution.mockImplementation(async () => ({ asks: [{ id: '0', linked: 'yes', nodes, truncated: false }] }));
   // oxlint-disable-next-line typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own
   const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
   const recorded = { phase: 'loading', weakLinks: false } satisfies Partial<ReturnType<GraphSource['recorded']['getSnapshot']>>;
@@ -233,12 +236,29 @@ it('offers on the page of a resource what opens its links, read for the contribu
   });
   contribution.mockClear();
 
-  await userEvent.setup().click(screen.getByRole('button', { name: 'More actions for wheel' }));
+  // Another tab of the page is on screen.
+  fireEvent.click(tab('Activity'));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'More actions for wheel' }));
+  expect(contribution).not.toHaveBeenCalled();
+  act(() => {
+    screen.getByRole('menuitem', { name: 'Open linked' }).focus();
+  });
+  await user.keyboard('{ArrowRight}');
 
-  expect(await screen.findByRole('menuitem', { name: 'Open w1' })).toBeVisible();
+  // The window has no page for another plugin's resource here, and says so.
+  expect(await screen.findByRole('menuitem', { name: 'Open w1' })).toHaveAttribute('data-ov-tip', 'No page shows it.');
   expect(contribution).toHaveBeenCalledWith('peer', { pluginID: 'owner', route: { connection: 'west' }, reference: OBJECT }, { asks: [{ id: '0', kinds: ['widgets'] }] });
   // The header's own items are there once.
   expect(screen.getAllByRole('menuitem', { name: 'Copy name' })).toHaveLength(1);
+
+  // The rest are on this page: its Overview is selected, and the focus is on the Relationships section.
+  await user.click(screen.getByRole('menuitem', { name: '+1 more' }));
+
+  await waitFor(() => {
+    expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(document.querySelector('[data-detail-section="host/relationships"]'));
+  });
 });
 
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {

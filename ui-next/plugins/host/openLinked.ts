@@ -3,13 +3,18 @@ import { openResource, PluginGraphClient } from '@omniviewdev/runtime/api';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { line } from '../../shell/core/notices/text';
 import type { ExtensionBinding } from './extensionAuthority';
-import type { LinkedObject, MenuActs } from './extensionMenu';
+import type { LinkedObject } from './extensionMenu';
 
-// The entries of a menu item that opens what its menu's object is linked to (`openLinked`): loaded with the first such menu, so that the entry of the window holds none of it. The host reads, names and opens each resource; the plugin that
-// offers the item is told nothing of them.
+// What a menu lists of what its object is linked to, under the one "Open linked" row of a contributor (`openLinked`): loaded when such a submenu first opens, so that the entry of the window holds none of it. The host reads, names and
+// opens each resource; the plugin that offers the items is told nothing of them.
 
-/** The most resources one item lists; what there is beyond them is counted. */
+/** The most resources a contributor's submenu lists; what there is beyond them is counted. */
 const LISTED = 5;
+/** The longest name an entry says whole; a longer one keeps both its ends, which is where two long ones differ. */
+const WHOLE = 40;
+
+/** An item of the contributor's: its binding, and the types that its conditions name. */
+export type LinkedOffer = { readonly binding: ExtensionBinding; readonly kinds: readonly string[] };
 
 /** The reference of the menu's object; a list's record of a row names it only in the connection the menu is in, and an adapter of the page's that fails names none. */
 function referenceOf({ reference, connection }: LinkedObject): ResourceReference | undefined {
@@ -25,46 +30,109 @@ function referenceOf({ reference, connection }: LinkedObject): ResourceReference
   }
 }
 
-/** Shows the Relationships section of the page in a tab, which lists every link of its object. */
-function revealRelationships(tab: string): void {
-  const page = [...document.querySelectorAll('[data-page-slot]')].find(one => one.getAttribute('data-tab-id') === tab);
-  page?.querySelector('[data-detail-section="host/relationships"]')?.scrollIntoView({ block: 'start' });
+/**
+ * Shows the Relationships section of the detail page of a tab, which lists every link of its object, and moves the focus to it. The page's first tab, its Overview, is selected if the section is not on screen. The page may still be on its way
+ * (a row's object was just opened), and the section is drawn again when its code has come, so it is followed until the person does something else.
+ */
+function revealRelationships(tabId: string): void {
+  let selected: Element | undefined;
+  let shown: Element | undefined;
+  const show = (): void => {
+    const page = [...document.querySelectorAll('[data-page-slot]')].find(one => one.getAttribute('data-tab-id') === tabId);
+    if (!page?.querySelector('[data-detail-part="header"]') || page.hasAttribute('data-holding')) {
+      return;
+    }
+
+    const section = page.querySelector<HTMLElement>('[data-detail-section="host/relationships"]');
+    if (section === null) {
+      const overview = page.querySelector<HTMLElement>('[role="tab"]');
+      if (overview !== null && overview !== selected) {
+        selected = overview;
+        overview.click();
+      }
+    } else if (section !== shown) {
+      shown = section;
+      section.tabIndex = -1;
+      section.scrollIntoView?.({ block: 'start' });
+      section.focus({ preventScroll: true });
+    }
+  };
+
+  const observer = new MutationObserver(show);
+  const stop = (): void => {
+    observer.disconnect();
+    removeEventListener('pointerdown', stop, true);
+    removeEventListener('keydown', stop, true);
+  };
+
+  addEventListener('pointerdown', stop, true);
+  addEventListener('keydown', stop, true);
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-holding'] });
+  show();
 }
 
-/** The resources of the contributor's own of these types that the object is linked to, as menu items; none unless it is linked to each type, as the item's conditions say. */
-export async function linkedEntries({ linked: object, name }: MenuActs, binding: ExtensionBinding, kinds: readonly string[], choose: (open: () => void) => void): Promise<readonly MenuItem[]> {
-  const reference = object && referenceOf(object);
+const middle = (text: string): string => (text.length <= WHOLE ? text : `${text.slice(0, 22)}…${text.slice(1 - WHOLE + 22)}`);
+
+/**
+ * The entries of a contributor's submenu: the resources of its own that the object is linked to, of the types of each of its items all of whose types are linked. None where nothing is; it throws where that could not be told.
+ */
+export async function linkedEntries(object: LinkedObject, offers: readonly LinkedOffer[], choose: (binding: ExtensionBinding, open: () => void) => void): Promise<readonly MenuItem[]> {
+  const { plugin, connection, tab, opens } = object;
+  const reference = referenceOf(object);
+  const contributor = offers[0].binding.offer.slice(0, offers[0].binding.offer.indexOf('/'));
   if (reference === undefined) {
-    return [];
+    throw new Error('the menu names no object');
   }
 
-  const { plugin, connection, tab } = object!;
-  const contributor = binding.offer.slice(0, binding.offer.indexOf('/'));
-
+  const kinds = [...new Set(offers.flatMap(offer => offer.kinds))];
   const { asks } = await PluginGraphClient.Contribution(contributor, { pluginID: plugin, route: { connection }, reference }, { asks: kinds.map((kind, index) => ({ id: String(index), kinds: [kind] })) });
-  if (!asks.every(ask => ask.linked === 'yes')) {
+  const answers = new Map(asks.map(ask => [kinds[Number(ask.id)], ask]));
+  const held = offers.filter(offer => offer.kinds.every(kind => answers.get(kind)?.linked === 'yes'));
+  // Each type once, chosen through the first item that holds it.
+  const listed = new Map(held.flatMap(offer => offer.kinds.map(kind => [kind, offer.binding] as const)).reverse());
+  const nodes = [...listed].reverse().flatMap(([kind, binding]) => answers.get(kind)!.nodes.map(({ resource }) => ({ resource, binding, name: line(resource.reference.address.id, 512) })));
+  if (nodes.length === 0) {
+    if (asks.some(ask => ask.linked === 'unknown')) {
+      throw new Error('the links are not known');
+    }
+
     return [];
   }
 
-  const metadata = name(contributor);
-  const entry = (id: string, label: string, open: () => void): MenuItem => ({ id: `extension:${binding.point}:${binding.offer}:${id}`, kind: 'action', label, metadata, onSelect: () => {
-    choose(open);
-  } });
-  const nodes = asks.flatMap(ask => ask.nodes);
-  const entries = nodes.slice(0, LISTED).map(({ resource }, index) => entry(String(index), `Open ${line(resource.reference.address.id, 64)}`, () => {
-    openResource({ plugin: resource.pluginID, connection: resource.route.connection ?? '', reference: resource.reference });
-  }));
+  const shown = nodes.slice(0, LISTED);
+  const entries: MenuItem[] = shown.map(({ resource, binding, name }, index) => {
+    const { type, scope } = resource.reference.address;
+    const label = middle(name);
+    const other = { plugin: resource.pluginID, connection: resource.route.connection ?? '', reference: resource.reference };
+    const unopened = opens !== undefined && !opens(other);
+    return {
+      id: `extension:linked:${contributor}:${String(index)}`, kind: 'action', label: `Open ${label}`, tip: label === name ? undefined : name, disabled: unopened ? 'No page shows it.' : undefined,
+      // Two of one name are told apart by what else they are.
+      metadata: shown.some((one, at) => at !== index && one.name === name) ? line([type, ...scope.map(entry => entry.value), other.connection].filter(Boolean).join(' · '), 128) : undefined,
+      onSelect: () => {
+        choose(binding, () => {
+          openResource(other);
+        });
+      },
+    };
+  });
   const beyond = nodes.length - LISTED;
-  const cut = asks.some(ask => ask.truncated);
+  const cut = held.some(offer => offer.kinds.some(kind => answers.get(kind)!.truncated));
   if (cut || beyond > 0) {
-    entries.push(entry('more', cut ? 'More…' : `+${String(beyond)} more`, () => {
-      // On the object's own page the rest are in a section of it; elsewhere its page is opened.
-      if (tab === undefined) {
-        openResource({ plugin, connection, reference });
-      } else {
-        revealRelationships(tab);
-      }
-    }));
+    entries.push({
+      id: `extension:linked:${contributor}:more`, kind: 'action', label: cut ? 'More…' : `+${String(beyond)} more`, onSelect: () => {
+        choose(held[0].binding, () => {
+          // The rest are in a section of the object's own page, which a list's menu has to open first.
+          if (typeof object.reference === 'function') {
+            openResource({ plugin, connection, reference });
+          }
+
+          if (tab !== undefined) {
+            revealRelationships(tab);
+          }
+        });
+      },
+    });
   }
 
   return entries;

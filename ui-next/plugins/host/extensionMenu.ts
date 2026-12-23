@@ -1,4 +1,4 @@
-import type { MenuItem, MenuSource } from '@omniviewdev/kit';
+import type { LinkedResource, MenuItem, MenuSource } from '@omniviewdev/kit';
 import type { HostRecord, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 
 import type { NoticesStore } from '../../shell';
@@ -90,6 +90,8 @@ export type LinkedObject = {
   readonly connection: string;
   readonly reference: ResourceReference | (() => Pick<HostRecord, 'route' | 'record'> | undefined);
   readonly tab?: string | undefined;
+  /** Whether the window has a page for a resource: what it has none for is not to be chosen. */
+  readonly opens?: ((resource: LinkedResource) => boolean) | undefined;
 };
 
 const contributorOf = (binding: ExtensionBinding) => binding.offer.slice(0, binding.offer.indexOf('/'));
@@ -278,11 +280,18 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
 
   const reserved = new Set(own.flatMap(item => 'label' in item && typeof item.label === 'string' ? [item.label] : []));
   const rows = offered.map(binding => ({ binding, label: bindingLabel(binding, offered, reserved), metadata: acts.name(contributorOf(binding)) }));
-  // What an item that opens what is linked lists, once its read has answered; nothing of it is drawn before.
-  const linkedItems = new Map<ExtensionBinding, readonly MenuItem[]>();
+  // The items that open what is linked are one row for each contributor, there from the start, whose submenu is filled when it first opens: an open menu never changes its height.
+  const openersOf = (contributor: string) => offered.filter(binding => opensLinked(binding.declaration) && contributorOf(binding) === contributor);
+  const linkedItems = new Map<string, readonly MenuItem[]>();
+  const state = (label: string): readonly MenuItem[] => [{ id: 'extension:linked:state', kind: 'action', label, disabled: true, onSelect: () => undefined }];
   const itemsNow = (): MenuItem[] => rows.flatMap(({ binding, label, metadata }): MenuItem | readonly MenuItem[] => {
     if (opensLinked(binding.declaration)) {
-      return linkedItems.get(binding) ?? [];
+      const contributor = contributorOf(binding);
+      return openersOf(contributor)[0] === binding ? {
+        id: `extension:linked:${contributor}`, kind: 'submenu', label: 'Open linked', metadata, items: linkedItems.get(contributor) ?? state('Reading…'), onOpen: () => {
+          readLinked(contributor);
+        },
+      } : [];
     }
 
     const backend = actionItems?.get(binding);
@@ -307,22 +316,23 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     }
   };
 
-  // Read when the menu is on screen. A read that fails draws nothing, as a condition that is not known to hold.
-  const readLinked = (binding: ExtensionBinding) => {
-    if (!opensLinked(binding.declaration)) {
+  const readLinked = (contributor: string) => {
+    const { linked } = acts;
+    if (!linked || linkedItems.has(contributor)) {
       return;
     }
 
+    linkedItems.set(contributor, state('Reading…'));
+    const offers = openersOf(contributor).map(binding => ({ binding, kinds: authority.linkedKinds(binding) }));
     void import('./openLinked')
-      .then(async ({ linkedEntries }) => linkedEntries(acts, binding, authority.linkedKinds(binding), open => {
-        choose(binding, open);
-      }))
+      .then(async ({ linkedEntries }) => linkedEntries(linked, offers, choose))
+      .then(entries => (entries.length > 0 ? entries : state('Nothing linked')), () => state('Could not be read'))
       .then(entries => {
         if (!ended) {
-          linkedItems.set(binding, entries);
+          linkedItems.set(contributor, entries);
           update?.(itemsNow());
         }
-      }, () => undefined);
+      });
   };
 
   return {
@@ -347,7 +357,6 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       }
 
       update = notify;
-      offered.forEach(readLinked);
       stops.push(authority.subscribePoint(point, check), acts.watch(check));
       if (acts.command) {
         stops.push(acts.command.commands.subscribe(redraw));
@@ -373,7 +382,8 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       redraw(); // A run may have started or ended since the items were made.
       return (selected) => {
         update = undefined;
-        if (!itemsNow().some(item => item.id === selected)) {
+        // An entry of a submenu is none of the items listed here.
+        if (!selected?.startsWith('extension:linked:') && !itemsNow().some(item => item.id === selected)) {
           retire();
         }
       };
