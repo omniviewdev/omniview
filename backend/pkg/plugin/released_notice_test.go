@@ -26,7 +26,5 @@ func TestTheNoticeOfAnEarlierManifestSaysOnlyWhatWasRead(t *testing.T) {
 			warnings = append(warnings, record.Message)
 		}
 	}
-	require.Len(t, warnings, 1)
-	assert.Contains(t, warnings[0], "`theme` read as `accent`")
-	assert.NotContains(t, warnings[0], "tools")
+	assert.Equal(t, []string{"plugin manifest is of an earlier host: `theme` read as `accent`"}, warnings)
 }

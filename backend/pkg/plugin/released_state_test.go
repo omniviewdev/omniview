@@ -49,7 +49,7 @@ func TestTheStateFileOfTheReleasedHostKeepsWhatAPersonChose(t *testing.T) {
 func TestAStateEntryThatListsADependencyKeepsItsChoicesWithoutTheMember(t *testing.T) {
 	pm := newTestManager(t)
 	require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte(`[{"id":"acme","phase":"Stopped","enabled":false,"devMode":true,"devPath":"/src/acme",
-		"metadata":{"id":"acme","version":"1.2.0","dependencies":["other"],"schema_version":2,"components":{"resource":[{"name":"x"}]},"sdk_protocol_version":1}}]`), 0o644))
+		"metadata":{"id":"acme","version":"1.2.0","theme":{},"dependencies":["other"],"schema_version":2,"components":{"resource":[{"name":"x"}]},"sdk_protocol_version":1}}]`), 0o644))
 
 	states, err := pm.readPluginStateJSON()
 
