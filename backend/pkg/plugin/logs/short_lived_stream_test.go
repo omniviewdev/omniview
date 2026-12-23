@@ -525,7 +525,7 @@ func TestShortLivedStreamUpdateOfAnEndedSessionIsRefused(t *testing.T) {
 		envelope := apperror.ForResource(allErr, "")
 		t.Logf("the Wails call returns %s; apperror.ForResource: code=%q type=%q status=%d title=%q detail=%q recovery=%q",
 			allErr, envelope.Code, envelope.Type, envelope.Status, envelope.Title, envelope.Detail, envelope.Recovery)
-		assert.Equal(t, apperror.AppError{Err: allErr, Type: apperror.TypeResourceConflict, Status: 409, Code: shortLivedConflict, Title: "Conflict",
+		assert.Equal(t, apperror.AppError{Err: allErr, Type: apperror.TypeResourceConflict, Status: 409, Code: shortLivedConflict, Class: apperror.ClassRetrying, Title: "Conflict",
 			Detail: "The operation conflicts with current state.", Recovery: "refreshContract"}, *envelope)
 	}
 
