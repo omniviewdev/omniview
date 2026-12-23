@@ -1000,6 +1000,9 @@ describe('registry', () => {
     const local = hostAlone({ installFile: vi.fn<Local['installFile']>().mockReturnValue(answer.promise) });
     const { h } = await mount(four, { local });
     await fromFile();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Add a plugin' })).toHaveAttribute('aria-disabled', 'true');
+    });
     // Until the person has answered the host there is nothing to say.
     expect(screen.queryByText(/^Installing /)).toBeNull();
 

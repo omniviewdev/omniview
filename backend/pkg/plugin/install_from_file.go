@@ -141,16 +141,16 @@ func isGzip(path string) bool {
 		return false
 	}
 	defer file.Close()
-	magic := make([]byte, 2)
-	_, err = io.ReadFull(file, magic)
-	return err == nil && magic[0] == 0x1f && magic[1] == 0x8b
+	var magic [2]byte
+	_, err = io.ReadFull(file, magic[:])
+	return err == nil && magic == [2]byte{0x1f, 0x8b}
 }
 
 // unreadablePackage says, of a file that inspection could not read, what the person can do about it.
 func unreadablePackage(err error) error {
 	var problem *apperror.AppError
 	var corrupt flate.CorruptInputError
-	detail := ""
+	var detail string
 	switch {
 	case errors.As(err, &problem):
 		return err
@@ -225,28 +225,9 @@ func installQuestion(selection *localPluginSelection, installed installedIdentit
 		// The plugin that is replaced is named as it is installed, whatever the file calls itself.
 		offered := name
 		name = shownName(installed.name, meta.ID)
-		var age string
-		verb, age = replacement(installed.version, meta.Version)
-		message = append(message, fmt.Sprintf("This replaces “%s” (%s) %s. The new code gets its data and saved credentials.",
-			name, meta.ID, installed.version))
-		if offered != name {
-			message = append(message, fmt.Sprintf("This file calls itself “%s”.", offered))
-		}
-		if installed.fromRegistry {
-			message = append(message, "The installed copy came from a registry; this file did not.")
-		}
-		if age != "" {
-			message = append(message, age)
-		}
-		if installed.devPath != "" {
-			message = append(message, "It also removes the link to its development folder.")
-		}
-		switch {
-		case !installed.enabled:
-			message = append(message, "The plugin is turned off and stays off.")
-		case installed.running:
-			message = append(message, "Omniview restarts it.")
-		}
+		var said []string
+		verb, said = replacementSentences(installed, meta, name, offered)
+		message = append(message, said...)
 	} else {
 		message = append(message, fmt.Sprintf("Plugin id: %s.", meta.ID))
 	}
@@ -283,6 +264,33 @@ func installQuestion(selection *localPluginSelection, installed installedIdentit
 		Subject: &access.Subject{Name: name, Kind: "Plugin package", Meta: filepath.Base(selection.path)},
 		Origin:  nil, PageOf: "", Context: nil, DependentCounts: nil, LinkedEvidence: nil,
 	}, nil
+}
+
+// replacementSentences are the verb of a question about a package of an installed plugin, called name, and what is said of
+// the replacement. offered is what the package calls itself.
+func replacementSentences(installed installedIdentity, meta *config.PluginMeta, name, offered string) (string, []string) {
+	verb, age := replacement(installed.version, meta.Version)
+	said := []string{fmt.Sprintf("This replaces “%s” (%s) %s. The new code gets its data and saved credentials.",
+		name, meta.ID, installed.version)}
+	if offered != name {
+		said = append(said, fmt.Sprintf("This file calls itself “%s”.", offered))
+	}
+	if installed.fromRegistry {
+		said = append(said, "The installed copy came from a registry; this file did not.")
+	}
+	if age != "" {
+		said = append(said, age)
+	}
+	if installed.devPath != "" {
+		said = append(said, "It also removes the link to its development folder.")
+	}
+	switch {
+	case !installed.enabled:
+		said = append(said, "The plugin is turned off and stays off.")
+	case installed.running:
+		said = append(said, "Omniview restarts it.")
+	}
+	return verb, said
 }
 
 // replacement is the verb of a question about a package of a plugin that is installed at version have, and what is to be said

@@ -46,9 +46,11 @@ func TestThePluginInstallQuestionGoesWithItsWindow(t *testing.T) {
 	answered := make(chan string, 1)
 	go func() {
 		var question access.Confirmation
-		approved, reason := ask(ctx, question)
-		require.False(t, approved)
-		answered <- reason
+		if approved, reason := ask(ctx, question); !approved {
+			answered <- reason
+		} else {
+			answered <- "approved"
+		}
 	}()
 	question := <-asked
 	require.Equal(t, string(invocation.KindWindow), question.Kind)

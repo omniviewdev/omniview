@@ -84,12 +84,8 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 			return nil, err
 		}
 		name := filepath.ToSlash(filepath.Clean(header.Name))
-		if programs != nil && (name == "bin/plugin" || name == "bin/plugin.exe") {
-			head, headErr := io.ReadAll(io.LimitReader(tarReader, binaryHeaderSize))
-			if headErr != nil {
-				return nil, headErr
-			}
-			programs[name] = head
+		if err = keepProgramHead(programs, name, tarReader); err != nil {
+			return nil, err
 		}
 		// check for required files and executable
 		switch name {
@@ -104,20 +100,33 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 		}
 	}
 
-	if metadata == nil {
-		return nil, errMissingManifest
-	}
-	if notExecutable {
-		return metadata, fmt.Errorf("bin/%s is not executable: %w", binaryName, errMissingBinary)
-	}
+	return metadata, checkPackaged(metadata, binaryName, hasBinPlugin, notExecutable)
+}
 
+// keepProgramHead reads into programs the first bytes of an entry that is a program of the package.
+func keepProgramHead(programs map[string][]byte, name string, entry io.Reader) error {
+	if programs == nil || (name != "bin/plugin" && name != "bin/plugin.exe") {
+		return nil
+	}
+	head, err := io.ReadAll(io.LimitReader(entry, binaryHeaderSize))
+	programs[name] = head
+	return err
+}
+
+// checkPackaged refuses a package that misses its manifest, or the program that its manifest needs.
+func checkPackaged(metadata *config.PluginMeta, binaryName string, hasBinary, notExecutable bool) error {
+	switch {
+	case metadata == nil:
+		return errMissingManifest
+	case notExecutable:
+		return fmt.Errorf("bin/%s is not executable: %w", binaryName, errMissingBinary)
 	// Only plugins with backend capabilities ship a binary; UI-only plugins
 	// consist of plugin.yaml and their compiled assets.
-	if metadata.HasBackendCapabilities() && !hasBinPlugin {
-		return metadata, errMissingBinary
+	case metadata.HasBackendCapabilities() && !hasBinary:
+		return errMissingBinary
+	default:
+		return nil
 	}
-
-	return metadata, nil
 }
 
 func decodeArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, error) {

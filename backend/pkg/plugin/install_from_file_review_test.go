@@ -132,8 +132,7 @@ func TestCheckBinaryPlatform(t *testing.T) {
 func TestInstallFromFileRefusesAPackageForAnotherSystemWithoutAsking(t *testing.T) {
 	pm := newTestManager(t)
 	other, name := "linux", "plugin"
-	switch runtime.GOOS {
-	case "linux":
+	if runtime.GOOS == "linux" {
 		other = "darwin"
 	}
 	for entry, system := range map[string]string{name: other, "plugin.exe": "windows"} {
@@ -207,16 +206,16 @@ func TestInstallFromFileSaysWhatIsWrongWithAFile(t *testing.T) {
 	nearlyWhole := t.TempDir() + "/nearly.tar.gz"
 	require.NoError(t, os.WriteFile(nearlyWhole, whole[:len(whole)-12], 0600))
 	for name, test := range map[string]struct{ path, detail string }{
-		"cut short":  {cutShort, "The file is damaged."},
+		"cut short":      {cutShort, "The file is damaged."},
 		"cut at the end": {nearlyWhole, "The file is damaged."},
-		"no plugin": {writeTestTarball(t, []tarEntry{{name: "readme.txt", mode: 0644, body: "hello"}}), "This is not a plugin package."},
+		"no plugin":      {writeTestTarball(t, []tarEntry{{name: "readme.txt", mode: 0644, body: "hello"}}), "This is not a plugin package."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			someone := &person{allow: true}
-			_, err := newTestManager(t).installPickedFile(t.Context(), test.path, someone.ask)
+			_, installErr := newTestManager(t).installPickedFile(t.Context(), test.path, someone.ask)
 
 			var problem *apperror.AppError
-			require.ErrorAs(t, err, &problem)
+			require.ErrorAs(t, installErr, &problem)
 			assert.Equal(t, test.detail, problem.Detail)
 			assert.Empty(t, someone.asked)
 		})
