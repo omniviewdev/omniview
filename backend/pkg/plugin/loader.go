@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +66,9 @@ const (
 	// The SDK reads these two for its build info, its profile tags and the diagnostics reply.
 	pluginVersionEnv = "OMNIVIEW_PLUGIN_VERSION"
 	hostVersionEnv   = "OMNIVIEW_HOST_VERSION"
+
+	// The SDK's packager asks a binary to describe itself and exit with this one.
+	pluginDescribeEnv = "OMNIVIEW_DESCRIBE"
 )
 
 // pluginVersionEntries are the environment entries that tell a plugin its own version (from its
@@ -76,15 +80,26 @@ func pluginVersionEntries(pluginVersion string) []string {
 	return []string{pluginVersionEnv + "=" + pluginVersion, hostVersionEnv + "=" + version.Version}
 }
 
+// asksToDescribe reports whether an environment name, as the system of goos reads names, is the one that asks a plugin
+// to describe itself. Windows reads a name without its case.
+func asksToDescribe(goos, key string) bool {
+	if goos == goosWindows {
+		return strings.EqualFold(key, pluginDescribeEnv)
+	}
+	return key == pluginDescribeEnv
+}
+
 // pluginLaunchEnv is the base environment of a plugin process, with host-set entries added. It
-// drops the OTLP credentials and exporter configuration, any log format and any plugin or host
-// version of the host's own environment, so that none reaches a plugin, and then sets the log format.
+// drops the OTLP credentials and exporter configuration, any log format, any plugin or host
+// version and the request to describe of the host's own environment, so that none reaches a plugin,
+// and then sets the log format.
 func pluginLaunchEnv(base, hostSet []string) []string {
 	filtered := make([]string, 0, len(base)+len(hostSet)+1)
 	for _, entry := range base {
 		key, _, _ := strings.Cut(entry, "=")
 		if strings.HasPrefix(key, "OMNIVIEW_TELEMETRY_") || strings.HasPrefix(key, "OTEL_EXPORTER_OTLP_") ||
-			key == pluginLogFormatEnv || key == pluginVersionEnv || key == hostVersionEnv {
+			key == pluginLogFormatEnv || key == pluginVersionEnv || key == hostVersionEnv ||
+			asksToDescribe(runtime.GOOS, key) {
 			continue
 		}
 		filtered = append(filtered, entry)

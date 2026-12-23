@@ -30,6 +30,25 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### Packaging (K4): plugin archives (host unreleased / SDK unreleased)
+
+**What broke.** Nothing: no surface changes its major. A release archive is now made by `ov plugin pack`, which adds `contract.json`, what the plugin uses, at its root.
+
+**Why.** Each archive then says what it needs, and one packager decides what an archive holds.
+
+**Before.**
+
+    # your own script: copy files into a folder, then tar it
+    tar -C stage -czf dist/my-plugin-linux_amd64.tar.gz .
+
+**After.**
+
+    ov plugin pack --binaries build --version 1.2.3
+
+**Plugin changes.** Take the SDK release that has `ov plugin`; build the binaries as `build/<os>_<arch>/plugin[.exe]` and the UI with `omniviewBundleV1()`; run `ov plugin pack`; remove your own tar steps. A host from before this entry installs such an archive, except a theme bundle, whose strict member rule refuses the file.
+
+**First-party plugins.** Kubernetes, AWS and Vault move in their own changes.
+
 ### `sdk/tools@3` → removed (host unreleased / SDK v0.59.0)
 
 **What broke.** The tools lane is gone: the SDK's `pkg/v1/tools`, `proto/v1/tools`, the `omniview.sdk.tools.v3` service and the `tools` capability, and the host's tools controller. A manifest that lists `tools` is refused with `unknown capability "tools"`, and a process that announces it fails its start.
