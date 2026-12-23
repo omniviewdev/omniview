@@ -101,6 +101,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
 	"github.com/omniviewdev/omniview/internal/wkperf"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
@@ -1376,6 +1377,11 @@ func main() {
 		os.Exit(1)
 	}
 	hubEntries = append(hubEntries, checkEntries...)
+	checkBackground := coresettings.Checks.ID + ".background"
+	hubEntries = append(hubEntries, hostactions.BackgroundOffEntry(func() error {
+		_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{checkBackground: false})
+		return commitErr
+	}))
 	for _, entry := range hubEntries {
 		if registerErr := hostCatalog.RegisterHub(entry); registerErr != nil {
 			fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
@@ -1445,6 +1451,11 @@ func main() {
 	// service, because bootstrap calls pluginManager.Initialize() which triggers
 	// OnPluginStart on all controllers — they need ctx for gRPC streams.
 	actionService := actions.NewService(resourceController, authenticatedWindows, pluginManager, hostCatalog)
+	// Turning the background checks off narrows what is checked: the person is asked, as for every other narrowing.
+	appearanceService.Before = hostactions.AskBeforeBackgroundOff(checkBackground, checksInBackground, func(ctx context.Context) error {
+		_, runErr := actionService.Run(ctx, ident.HostPlugin, "host", `{"action":"`+hostactions.BackgroundOffID+`","input":{}}`)
+		return runErr
+	})
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actionService),
