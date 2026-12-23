@@ -491,8 +491,7 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 }
 
 // prepare says which of the checks of a pass the facts of the type refuse, before the pass judges an object, so that a
-// type with none says it too. A refused check judges nothing, so the findings it has on the type are no longer
-// confirmed: one unknown verdict for each of their subjects marks them stale.
+// type with none says it too.
 func (p *pass) prepare(runs []*checkRun) {
 	ts := p.ts
 	// A run is retired, and its findings and coverage withdrawn, only while no turn is under way.
@@ -503,39 +502,24 @@ func (p *pass) prepare(runs []*checkRun) {
 	if !ts.envRead {
 		p.e.readSchema(p.e.ctx, p.c, ts)
 	}
-	for i, prog := range p.e.programs(ts, runs, nil) {
-		if run := runs[i]; len(prog.refused) > 0 && !run.retired.Load() {
-			p.e.store.Refuse(p.c.conn.ID, ts.typ, run.fc.ID, prog.refused)
-			p.e.store.Apply(p.unconfirmed(run))
-		}
-	}
+	p.refuse(runs, p.e.programs(ts, runs, nil))
 }
 
-// unconfirmed is the verdicts of a refused check on the subjects of the type that it has a live finding on.
-func (p *pass) unconfirmed(run *checkRun) []Verdict {
-	var verdicts []Verdict
-	seen := make(map[string]struct{})
-	for f := range p.e.store.Findings(connectionQuery(p.c.conn.ID)).All() {
-		if f.Type != p.ts.typ || f.Check != run.fc.ID || (f.IsStale() && f.Stale.Detail == detailRefused) {
+// refuse tells the store which of the runs the facts of the type refuse. c.turns and ts.mu are held.
+func (p *pass) refuse(runs []*checkRun, programs []typeProgram) {
+	var refused map[string][]check.Issue
+	for i, prog := range programs {
+		if len(prog.refused) == 0 || runs[i].retired.Load() {
 			continue
 		}
-		if _, ok := seen[f.Key]; ok {
-			continue
+		if refused == nil {
+			refused = make(map[string][]check.Issue)
 		}
-		seen[f.Key] = struct{}{}
-		result := check.Result{
-			Outcome: check.OutcomeUnknown, Reason: check.ReasonInvalid, Detail: detailRefused, Message: "", Evidence: nil, Cost: 0,
-		}
-		verdicts = append(verdicts, Verdict{
-			Subject: &Subject{
-				Connection: p.c.conn.ID, Provider: p.c.conn.Provider, Type: p.ts.typ, Key: f.Key, Durable: false,
-				Reference: f.Reference, Version: 0, BodyRevision: "", Sensitive: false, Facts: nil, Body: nil,
-			},
-			Check:       run.fc,
-			Evaluations: []eval.Evaluation{{Check: run.fc.ID, Part: nil, Result: result}},
-		})
+		refused[runs[i].fc.ID] = prog.refused
 	}
-	return verdicts
+	if refused != nil {
+		p.e.store.Refuse(p.c.conn.ID, p.ts.typ, refused)
+	}
 }
 
 // relistStale returns the objects of the type that have a finding the relist marked stale. ts.mu is held.

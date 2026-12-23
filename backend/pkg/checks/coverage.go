@@ -138,12 +138,25 @@ func (s *Store) PassDone(connection string) {
 	s.partition(connection).passes++
 }
 
-// Refuse records that a check does not judge the objects of a type, because it reads what the type does not declare.
-// The issues are of the check, and name each fact.
-func (s *Store) Refuse(connection, typ, checkID string, issues []check.Issue) {
+// Refuse records the checks that do not judge the objects of a type, by their ids, each with why: the facts it reads
+// that the type does not declare. A refused check confirms nothing, so the live findings it has on the type are marked
+// stale. That counts no evaluation, since none was made.
+func (s *Store) Refuse(connection, typ string, refused map[string][]check.Issue) {
+	now := s.clock.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row := s.partition(connection).row(typ, checkID)
+	p := s.partition(connection)
+	for checkID, issues := range refused {
+		p.row(typ, checkID).refuse(issues)
+	}
+	p.each(func(f *Finding) {
+		if _, ok := refused[f.Check]; ok && f.Type == typ {
+			s.markStale(p, f, Cause(check.ReasonInvalid), detailRefused, now)
+		}
+	})
+}
+
+func (row *coverageRow) refuse(issues []check.Issue) {
 	if row.refused != nil {
 		return
 	}
@@ -180,7 +193,8 @@ func (s *Store) Relist(connection, typ string) {
 	p := s.partition(connection)
 	p.relisting[typ] = struct{}{}
 	p.each(func(f *Finding) {
-		if f.Type == typ && f.State.Live() {
+		// A finding of a check that the type refuses is stale for that reason, which a relist does not change.
+		if f.Type == typ && f.State.Live() && (!f.IsStale() || f.Stale.Detail != detailRefused) {
 			s.markStale(p, f, CauseRelist, "", now)
 		}
 	})

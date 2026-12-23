@@ -83,6 +83,57 @@ func TestACheckTheHostCannotComputeHoldsNoID(t *testing.T) {
 	}
 }
 
+// Nothing that the engine leaves out of a compile takes an id a real check has, or moves what an issue of another
+// check calls it.
+func TestWhatTheHostLeavesOutTakesNoIDAndMovesNoPosition(t *testing.T) {
+	for _, list := range [][]check.Check{
+		{bound(named("a")), named("zz-placeholder.0")},
+		{named("zz-placeholder.0"), bound(named("a"))},
+	} {
+		lib := newLibrary()
+		issues := lib.load(testPlugin, []check.Pack{packOf(list...)})
+		if len(issues) != 1 || issues[0].Field != "bind" {
+			t.Fatalf("issues = %v, want the binding alone", issues)
+		}
+		if got := loadedIDs(lib); !slices.Equal(got, []string{"demo/zz-placeholder.0"}) {
+			t.Fatalf("loaded %v", got)
+		}
+	}
+
+	broken := widgetCheck()
+	broken.ID, broken.When = "demo/Broken", "1 +"
+	issues := newLibrary().load(testPlugin, []check.Pack{
+		packOf(bound(named("a"))),
+		packOf(bound(named("b")), broken),
+	})
+	at := slices.IndexFunc(issues, func(i check.Issue) bool { return i.Field == "when" })
+	if at < 0 || issues[at].Check != "packs[1].checks[1]" {
+		t.Fatalf("issues = %v, want the predicate of packs[1].checks[1]", issues)
+	}
+	// A pack left with nothing to compile moves no later pack either.
+	issues = newLibrary().load(testPlugin, []check.Pack{packOf(bound(named("a"))), {Schema: "other", Checks: nil}})
+	if !slices.ContainsFunc(issues, func(i check.Issue) bool { return i.Field == "packs[1].schema" }) {
+		t.Fatalf("issues = %v, want the schema of packs[1]", issues)
+	}
+}
+
+func TestAnOverflowOfAdviceAloneIsNoRefusal(t *testing.T) {
+	list := make([]check.Check, 0, check.MaxIssues+1)
+	for i := range check.MaxIssues + 1 {
+		list = append(list, named("Upper"+strconv.Itoa(i)))
+	}
+	lib := newLibrary()
+	issues := lib.load(testPlugin, []check.Pack{packOf(list...)})
+	if len(lib.checks()) != len(list) || len(issues) != check.MaxIssues+1 {
+		t.Fatalf("%d loaded, %d issues", len(lib.checks()), len(issues))
+	}
+	for _, issue := range issues {
+		if !issue.AuthorOnly {
+			t.Fatalf("%+v is a refusal", issue)
+		}
+	}
+}
+
 func TestThePackBoundsHoldBeforeOwnersAreSplit(t *testing.T) {
 	theirs := widgetCheck()
 	theirs.ID = "user/widget.mine"
@@ -180,6 +231,7 @@ func TestARetiredRunGetsNoCoverageRowBack(t *testing.T) {
 	run.retired.Store(true)
 	p := e.newPass(c, newTypeState("widget"), classBackground, modeScan)
 	p.scan = []*checkRun{run}
+	p.prepare(p.scan)
 	if err := p.run(t.Context(), []Subject{widget(facts{"other": resourcev2.StringFact("x")})}); err != nil {
 		t.Fatal(err)
 	}

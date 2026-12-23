@@ -5,14 +5,12 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 // library is the set of loaded checks, by plugin. It is safe for concurrent use.
@@ -160,79 +158,111 @@ func labelOf(plugin string, packs []check.Pack, id string) string {
 // compile compiles the packs of a plugin, whose checks are its own or a person's, into checks ordered by id.
 func compile(plugin string, packs []check.Pack) ([]*eval.Check, []check.Issue) {
 	loaded, issues := compileFor(plugin, plugin, packs)
-	person := func(p check.Pack) bool {
-		return slices.ContainsFunc(p.Checks, func(c check.Check) bool { return ownerOf(plugin, &c) == userOwner })
+	if plugin == userOwner {
+		return loaded, issues
 	}
-	if plugin != userOwner && slices.ContainsFunc(packs, person) {
-		theirs, more := compileFor(userOwner, plugin, packs)
-		loaded, issues = append(loaded, theirs...), append(issues, more...)
+	theirs, more := compileFor(userOwner, plugin, packs)
+	if len(theirs) > 0 {
+		loaded = append(loaded, theirs...)
 		slices.SortFunc(loaded, func(a, b *eval.Check) int { return compareCheckID(a, b.Data().ID) })
 	}
-	return loaded, issues
+	return loaded, append(issues, more...)
 }
 
-// compileFor compiles the checks of one owner that the engine can compute. Every other check gives up its place to a
-// placeholder, so that the evaluator holds no id for it, and the positions its issues name are those of the packs.
+// origin is where a pack of a compile is among the packs of the plugin, and where its checks are in that pack: checks is
+// nil for a pack that is compiled whole.
+type origin struct {
+	pack   int
+	checks []int
+}
+
+// compileFor compiles the checks of one owner that the engine can compute, and nothing besides, so that no check that is
+// left out holds an id. The positions that the issues name are those of the packs of the plugin.
 func compileFor(owner, plugin string, packs []check.Pack) ([]*eval.Check, []check.Issue) {
-	placeholders := make(map[string]struct{})
-	placeholder := func() check.Check {
-		id := owner + "/zz-placeholder." + strconv.Itoa(len(placeholders))
-		placeholders[id] = struct{}{}
-		return check.Check{
-			ID: id, Version: "1.0.0", Title: "Placeholder", Category: check.CategoryReliability, Severity: severity.Info,
-			Maturity: check.MaturityStable, Target: check.Target{Provider: owner, Type: "placeholder"}, When: "false",
-			Description: "", Class: "", Params: nil, Needs: nil, Bind: nil, Each: nil, Clock: "", Evidence: nil, Message: "",
-			Fixes: nil, Explains: nil, SameAs: nil, Controls: nil, Skill: "", Docs: "", Tests: nil,
-		}
-	}
-	view := slices.Clone(packs)
-	for i := range view {
-		// The compile of the plugin's own checks has said what is wrong with a pack as a whole.
-		if view[i].Schema != check.PackSchema || len(view[i].Checks) == 0 {
-			if owner != plugin {
-				view[i] = check.Pack{Schema: check.PackSchema, Checks: []check.Check{placeholder()}}
+	var view []check.Pack
+	var origins []origin
+	for i := range packs {
+		pack := packs[i]
+		// The compile of the plugin's own checks says what is wrong with a pack as a whole.
+		if pack.Schema != check.PackSchema || len(pack.Checks) == 0 {
+			if owner == plugin {
+				view, origins = append(view, pack), append(origins, origin{pack: i, checks: nil})
 			}
 			continue
 		}
-		cloned := false
-		for j := range packs[i].Checks {
-			if c := &packs[i].Checks[j]; ownerOf(plugin, c) == owner && computable(c) {
-				continue
-			}
-			if !cloned {
-				view[i].Checks, cloned = slices.Clone(view[i].Checks), true
-			}
-			view[i].Checks[j] = placeholder()
+		kept, at := pick(owner, plugin, pack.Checks)
+		if len(kept) == 0 {
+			continue
 		}
+		pack.Checks = kept
+		view, origins = append(view, pack), append(origins, origin{pack: i, checks: at})
+	}
+	if len(view) == 0 {
+		return nil, nil
 	}
 	compiled, issues := eval.Compile(owner, view...)
-	loaded := slices.DeleteFunc(compiled.Checks(), func(c *eval.Check) bool {
-		_, held := placeholders[c.Data().ID]
-		return held
-	})
-	return loaded, issues
+	for i := range issues {
+		restore(&issues[i], origins)
+	}
+	return compiled.Checks(), issues
 }
 
-// capped keeps the first check.MaxIssues issues and counts the rest in a last one, as check.Validate does.
+// pick returns the checks of a pack that are of an owner and that the engine can compute, and where each is in the pack:
+// nil when they are all of the pack's, which is then returned as it is.
+func pick(owner, plugin string, checks []check.Check) ([]check.Check, []int) {
+	at := make([]int, 0, len(checks))
+	for j := range checks {
+		if c := &checks[j]; ownerOf(plugin, c) == owner && computable(c) {
+			at = append(at, j)
+		}
+	}
+	if len(at) == len(checks) {
+		return checks, nil
+	}
+	kept := make([]check.Check, len(at))
+	for k, j := range at {
+		kept[k] = checks[j]
+	}
+	return kept, at
+}
+
+// restore rewrites the positions an issue of a compile names into those of the packs of the plugin. A well formed id has
+// no bracket, so none is taken for a position.
+func restore(issue *check.Issue, origins []origin) {
+	var pack, at int
+	if _, err := fmt.Sscanf(issue.Check, "packs[%d].checks[%d]", &pack, &at); err == nil {
+		from := origins[pack]
+		if from.checks != nil {
+			at = from.checks[at]
+		}
+		issue.Check = fmt.Sprintf("packs[%d].checks[%d]", from.pack, at)
+	}
+	if _, err := fmt.Sscanf(issue.Field, "packs[%d]", &pack); err == nil {
+		_, field, _ := strings.Cut(issue.Field, "]")
+		issue.Field = fmt.Sprintf("packs[%d]%s", origins[pack].pack, field)
+	}
+}
+
+// capped keeps the first check.MaxIssues issues and counts the rest in a last one, as check.Validate does: it is advice
+// when every issue it counts is.
 func capped(issues []check.Issue) []check.Issue {
-	left := 0
+	left, advice := 0, true
 	kept := issues[:0]
 	for _, issue := range issues {
-		var counted int
+		counted := 1
+		summary := false
 		if issue.Check == "" && issue.Field == "" {
-			if _, err := fmt.Sscanf(issue.Message, "and %d more", &counted); err == nil {
-				left += counted
-				continue
-			}
+			_, err := fmt.Sscanf(issue.Message, "and %d more", &counted)
+			summary = err == nil
 		}
-		if len(kept) == check.MaxIssues {
-			left++
+		if !summary && len(kept) < check.MaxIssues {
+			kept = append(kept, issue)
 			continue
 		}
-		kept = append(kept, issue)
+		left, advice = left+counted, advice && issue.AuthorOnly
 	}
 	if left > 0 {
-		kept = append(kept, check.Issue{Check: "", Field: "", Message: fmt.Sprintf("and %d more", left), AuthorOnly: false})
+		kept = append(kept, check.Issue{Check: "", Field: "", Message: fmt.Sprintf("and %d more", left), AuthorOnly: advice})
 	}
 	return kept
 }

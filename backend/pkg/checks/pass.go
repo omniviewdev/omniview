@@ -130,7 +130,8 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	defer p.c.turns.RUnlock()
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	if !ts.envRead {
+	first := !ts.envRead
+	if first {
 		p.e.readSchema(ctx, p.c, ts)
 	}
 	runs, epoch := p.runsAt()
@@ -138,6 +139,10 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	accts := p.accountsFor(runs)
 	w.programs = p.e.programs(ts, runs, w.programs[:0])
 	defer p.release(w)
+	// A type that is first seen through a change has had no list or scan to say what it refuses.
+	if first {
+		p.refuse(runs, w.programs)
+	}
 	evaluations, consumed := 0, 0
 	for consumed < len(subjects) && consumed < p.e.turn && evaluations < p.e.turn && len(w.evals) < p.e.turn {
 		count, err := p.subject(ctx, w, &subjects[consumed], runs, accts)
