@@ -2201,13 +2201,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 4,
+      "revision": 5,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:0507d059161fb7a1ab213b1ea6f8ae1137deaa908a72ced5e7dc4aef1914e3bb",
+      "digest": "sha256:b32f075cdb77545c56b05b282419f28855289b6c8971b3a8256d5b752783668f",
       "items": [
         {
           "key": "export:CommandConfirmV1",

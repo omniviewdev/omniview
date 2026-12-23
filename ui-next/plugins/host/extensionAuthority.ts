@@ -1844,6 +1844,11 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
+        } else if (published.source.row.id === HOST_OWNER && !isPlacementOf('item', declaration.placement)) {
+          // Of the points of the host, the window places the items of its bars. A point of a resource is in the catalogue before any page places it.
+          state = 'waiting';
+          sentence = `${who} is listed, and Omniview places nothing at ${said(declaration.label)} yet.`;
+          brief = { problem: 'Nothing places it yet.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           const { edgeWindow } = PLACEMENTS[declaration.placement].caps;

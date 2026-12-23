@@ -99,11 +99,12 @@ export type ExtensionEdge = {
 };
 
 // Warning: (ae-forgotten-export) The symbol "Named" needs to be exported by the entry point wire.d.ts
-// Warning: (ae-forgotten-export) The symbol "Item" needs to be exported by the entry point wire.d.ts
+// Warning: (ae-forgotten-export) The symbol "Published" needs to be exported by the entry point wire.d.ts
 //
 // @public
-export type ExtensionHostPoint = Named & Item & {
-    readonly placement: PlacementOf<'item'>;
+export type ExtensionHostPoint = Named & Published & {
+    readonly kind: PlacementKind;
+    readonly placement: (typeof HOST_POINTS)[keyof typeof HOST_POINTS]['placement'];
     readonly contract?: undefined;
 };
 
@@ -119,18 +120,30 @@ export type ExtensionManifest = {
 // Warning: (ae-forgotten-export) The symbol "Section" needs to be exported by the entry point wire.d.ts
 // Warning: (ae-forgotten-export) The symbol "Menu" needs to be exported by the entry point wire.d.ts
 // Warning: (ae-forgotten-export) The symbol "View" needs to be exported by the entry point wire.d.ts
+// Warning: (ae-forgotten-export) The symbol "Item" needs to be exported by the entry point wire.d.ts
 //
 // @public (undocumented)
 export type ExtensionOffer = Named & {
     readonly requests: readonly string[];
 } & ((Section & {
     readonly linked?: Linked;
+    readonly order?: never;
 }) | (Menu & {
     readonly action: Action;
+    readonly order?: never;
 }) | (View & {
     readonly linked?: Linked;
+    readonly order?: never;
 }) | (Item & {
     readonly action?: Action;
+    readonly order?: number;
+}) | (Published & {
+    readonly kind: 'section' | 'view';
+    readonly linked?: Linked;
+    readonly order?: number;
+}) | (Published & {
+    readonly kind: 'menu';
+    readonly action: Action;
     readonly order?: number;
 }));
 
@@ -179,7 +192,7 @@ class ExtensionRootV1 {
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 // @public
-export const HOST_GENERATION = "bc2b3e2489fd2568";
+export const HOST_GENERATION = "b7a9926df15406f1";
 
 // @public
 export const HOST_OWNER = "host";
@@ -222,6 +235,78 @@ export const HOST_POINTS: Readonly<{
         }>;
         readonly placement: "top-bar";
     }>;
+    readonly resourceTab: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-tab";
+        readonly label: "Resource tab";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-tab@1";
+            readonly published: true;
+            readonly kind: "view";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-tab";
+    }>;
+    readonly resourceItem: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-item";
+        readonly label: "Resource item";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-item@1";
+            readonly published: true;
+            readonly kind: "menu";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-item";
+    }>;
+    readonly resourceSection: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-section";
+        readonly label: "Resource section";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-section@1";
+            readonly published: true;
+            readonly kind: "section";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-section";
+    }>;
 }>;
 
 // @public
@@ -242,13 +327,10 @@ export function isPlacementOf<K extends PlacementKind>(kind: K, value: unknown):
 // @public
 export function isReservedOwner(owner: string): boolean;
 
-// @public
+// @public (undocumented)
 type Item = {
     readonly kind: 'item';
-    readonly fields?: never;
-    readonly optional?: never;
-    readonly schema?: never;
-};
+} & Published;
 
 // @public
 type Linked = {
@@ -323,8 +405,8 @@ export type Outlet = {
 
 // @public
 export type OutletTests = {
-    readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
-    readonly untestable: (test: object, placement: Placement) => string | undefined;
+    readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
+    readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
     readonly wordsOf: (test: Comparison) => string;
     readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
     readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
@@ -533,18 +615,121 @@ export const PLACEMENTS: Readonly<{
         readonly orderable: false;
         readonly hideable: false;
     }>;
+    readonly 'resource-tab': Readonly<{
+        readonly placement: "resource-tab";
+        readonly kind: "view";
+        readonly hostPoint: Readonly<{
+            readonly id: "resource-tab";
+            readonly protocol: "host/resource-tab@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        readonly actions: readonly [];
+        readonly linked: true;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 4;
+            readonly contributor: 3;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "visible";
+        readonly orderable: true;
+        readonly hideable: true;
+    }>;
+    readonly 'resource-item': Readonly<{
+        readonly placement: "resource-item";
+        readonly kind: "menu";
+        readonly hostPoint: Readonly<{
+            readonly id: "resource-item";
+            readonly protocol: "host/resource-item@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
+        readonly linked: false;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 12;
+            readonly contributor: 3;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "chosen";
+        readonly orderable: false;
+        readonly hideable: false;
+    }>;
+    readonly 'resource-section': Readonly<{
+        readonly placement: "resource-section";
+        readonly kind: "section";
+        readonly hostPoint: Readonly<{
+            readonly id: "resource-section";
+            readonly protocol: "host/resource-section@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        readonly actions: readonly [];
+        readonly linked: true;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 6;
+            readonly contributor: 2;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "visible";
+        readonly orderable: false;
+        readonly hideable: false;
+    }>;
 }>;
 
 // @public
 export const PLACEMENTS_BY_KIND: Readonly<{
-    section: readonly ["overview-section"];
-    menu: readonly ["context-menu"];
-    view: readonly ["detail-tab", "sidebar", "settings-editor", "settings-page"];
+    section: readonly ["overview-section", "resource-section"];
+    menu: readonly ["context-menu", "resource-item"];
+    view: readonly ["detail-tab", "sidebar", "settings-editor", "settings-page", "resource-tab"];
     item: readonly ["status-bar", "top-bar"];
 }>;
 
 // @public
 export function placementTakes(placement: Placement, action: ActionKind): boolean;
+
+// @public
+type Published = {
+    readonly fields?: never;
+    readonly optional?: never;
+    readonly schema?: never;
+};
 
 // @public
 export const PUBLISHED_PROTOCOLS: Readonly<{
@@ -571,6 +756,60 @@ export const PUBLISHED_PROTOCOLS: Readonly<{
             readonly resourceKey: "string";
         }>;
         readonly optional: readonly ["plugin", "connection", "resourceType", "resourceKey"];
+    }>;
+    readonly 'host/resource-tab@1': Readonly<{
+        readonly id: "host/resource-tab@1";
+        readonly published: true;
+        readonly kind: "view";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
+    readonly 'host/resource-item@1': Readonly<{
+        readonly id: "host/resource-item@1";
+        readonly published: true;
+        readonly kind: "menu";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
+    readonly 'host/resource-section@1': Readonly<{
+        readonly id: "host/resource-section@1";
+        readonly published: true;
+        readonly kind: "section";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
     }>;
 }>;
 
@@ -668,10 +907,10 @@ type View = {
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:24:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:56:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:86:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:88:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:144:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:58:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:88:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:91:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:158:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 
