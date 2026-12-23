@@ -880,6 +880,11 @@ export type GraphActionRunsResult = {
 };
 
 // @public
+export type GraphAnchorV1 = {
+    readonly anchor: 'page';
+};
+
+// @public
 export interface GraphAnswers {
     // (undocumented)
     readonly changes: GraphChanges;
@@ -1380,7 +1385,7 @@ type GraphHistoryUsage = {
 export type GraphHostV1 = {
     readonly info: (request: GraphByHandleV1<GraphHistoryInfoRequest>, options?: GraphReadOptionsV1) => Promise<GraphPageInfo>;
     readonly neighbourhood: (request: GraphByHandleV1<GraphNeighbourhoodRequest>, options?: GraphReadOptionsV1) => Promise<GraphNeighbourhood>;
-    readonly linked: (request: GraphByHandleV1<GraphLinkedRequest>, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
+    readonly linked: (request: GraphLinkedByHandleV1, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
     readonly history: (request: GraphByHandleV1<GraphHistoryRequest>, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;
     readonly changes: (request: GraphByHandleV1<GraphPageChangesRequest>, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
     readonly find: (request: GraphFindRequest, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
@@ -1494,6 +1499,11 @@ export type GraphLinked = {
     readonly coverage: GraphCoverage;
     readonly truncation: GraphTruncation;
     readonly settled?: GraphHistoryInstant;
+};
+
+// @public
+export type GraphLinkedByHandleV1 = {
+    readonly [Member in keyof GraphLinkedRequest]: Member extends 'target' ? GraphByHandleV1<GraphLinkedRequest>[Member] | GraphAnchorV1 : GraphByHandleV1<GraphLinkedRequest>[Member];
 };
 
 // @public
@@ -1682,7 +1692,7 @@ export type GraphProjectionOptions = Pick<SceneOptions, 'kindName' | 'words' | '
 
 // @public (undocumented)
 export type GraphReadOptionsV1 = {
-    readonly signal?: AbortSignal | undefined;
+    readonly signal?: Signal | undefined;
 };
 
 // @public
@@ -3321,6 +3331,13 @@ export function scopeKeyOf(scope: readonly ScopeEntry[]): string;
 // @public
 export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>, kit: Pick<GraphKit, 'parseInstant'>): number | undefined;
 
+// @public
+type Signal = typeof globalThis extends {
+    readonly AbortSignal: {
+        readonly prototype: infer S;
+    };
+} ? S : never;
+
 // @public (undocumented)
 export interface SignalCatalog {
     // (undocumented)
@@ -4197,6 +4214,7 @@ export interface WriteOnlyValues {
 // dist/ui-v2/resource/v2/graph-history.d.ts:1255:5 - (ae-forgotten-export) The symbol "GraphTypeCount" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1371:5 - (ae-forgotten-export) The symbol "GraphCatalogEntry" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1375:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:47:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

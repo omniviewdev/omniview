@@ -1,4 +1,5 @@
 import type { GraphCoverage } from '../../resource/v2/graph-history.js';
+import type { GraphAnchorV1, GraphHostV1, Signal } from '../graphHost.js';
 import { HOST_POINTS, type HostPoint, type Placement, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
 
 export type { ItemV1, TopItemV1 } from './placements.js';
@@ -254,7 +255,6 @@ export type OfferResult<O extends Offer> = O extends { readonly protocol: { read
   : never;
 
 // The platform's `AbortSignal`, wherever the author's project has one (the DOM or the Node types). This file is checked with neither, so it cannot name the type; where the project has none the member is `never`.
-type Signal = typeof globalThis extends { readonly AbortSignal: { readonly prototype: infer S } } ? S : never;
 /**
  * What the host hands a command besides the facts of the point. It is all a command can do to the window: the owner's page, credentials and connection are not here, and what a command reads of its own plugin it reads through `@omniviewdev/runtime/ui/v2`.
  * `signal` aborts when the host stops the run: its contributor's load ends (it was reloaded or removed, or the window is going), its offer or every offer is turned off, the window's connection to the host is lost, or 60 s pass. Once the run has started, leaving the page it was chosen in,
@@ -292,6 +292,8 @@ export type LinkedV2 = { readonly state: 'unavailable' | 'loading' | 'failed' | 
   readonly truncated: boolean;
 };
 type LinkedMember<O> = O extends { readonly linked: OfferLinkedV2 } ? { readonly linked: LinkedV2 } : unknown;
+/** What a mounted Body reads the graph through: `graph` is `ctx.graph` for its plugin, and on the page of a resource `anchor` names that resource as the target of `graph.linked`, which answers the plugin's own resources that a key links to it. */
+export type ViewGraphV2 = { readonly graph: GraphHostV1; readonly anchor?: GraphAnchorV1 };
 /** Props of a synchronous mounted Body. An offer that declares no `linked` has no linked member. */
 export type ViewProps<O extends Offer> = O extends { readonly protocol: { readonly kind: 'view' } }
-  ? { readonly input: OfferInput<O> } & LinkedMember<O> : never;
+  ? { readonly input: OfferInput<O> } & ViewGraphV2 & LinkedMember<O> : never;

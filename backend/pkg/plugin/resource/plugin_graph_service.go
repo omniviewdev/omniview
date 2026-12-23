@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"reflect"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -73,6 +74,9 @@ func (s *PluginGraphService) Neighbourhood(ctx context.Context, caller PluginGra
 
 // Linked is [GraphQueryService.Linked] of resources of one connection of the plugin.
 func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCaller, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	if anchored(caller, request.Target) {
+		return s.anchoredLinked(ctx, caller, request)
+	}
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.Linked{}, err
 	}
@@ -83,6 +87,28 @@ func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCalle
 		withoutEdgeFacts(result.Roots[i].Edges)
 	}
 	return result, err
+}
+
+// A view of a contributor names one resource of another plugin, the subject of its page, and reads from it what is linked to it of the contributor's own resources alone.
+
+// anchored says whether a read is rooted at the subject of the page, which is another plugin's.
+func anchored(caller PluginGraphCaller, target graphquery.Target) bool {
+	subject := caller.Subject
+	return subject != nil && subject.Reference != nil && subject.PluginID != caller.Plugin &&
+		target.PluginID == subject.PluginID && target.Route == subject.Route && reflect.DeepEqual(target.Reference, subject.Reference)
+}
+
+// anchoredLinked answers `linked` from the subject of a page as [PluginGraphService.Contribution] answers its view's offers, for the same caller and under the same checks.
+func (s *PluginGraphService) anchoredLinked(ctx context.Context, caller PluginGraphCaller, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	asked, err := graphquery.ContributionOfLinked(&request)
+	if err != nil {
+		return graphquery.Linked{}, err
+	}
+	answer, err := s.Contribution(ctx, caller, asked)
+	if err != nil {
+		return graphquery.Linked{}, err
+	}
+	return answer.Linked(request.PerRoot)
 }
 
 // Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources alone, each with

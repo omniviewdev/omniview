@@ -563,7 +563,7 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     exports: ['Binding.first', 'ResourcesBinding.first'],
     pr: 1,
     reason: 'A list has one way to show its rows while it loads, so the option goes in place, with no new major (DQ13).',
-    revision: 32,
+    revision: 33,
   },
 ];
 

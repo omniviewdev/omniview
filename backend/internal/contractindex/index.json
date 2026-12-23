@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 32,
+      "revision": 33,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:08c0c8db5f6b186cf012d3178661ff3271d2bbfff005d7d3cdc0cebad54eb972",
+      "digest": "sha256:970ee2ad9b12be1fce03a6c773fc3a9576911b91d1af69b6b803072198ecb438",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -293,6 +293,10 @@
           "since": 0
         },
         {
+          "key": "export:GraphAnchorV1",
+          "since": 32
+        },
+        {
           "key": "export:GraphAnswers",
           "since": 7
         },
@@ -475,6 +479,10 @@
         {
           "key": "export:GraphLinked",
           "since": 24
+        },
+        {
+          "key": "export:GraphLinkedByHandleV1",
+          "since": 32
         },
         {
           "key": "export:GraphLinkedRequest",
@@ -2193,13 +2201,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:6f42fde4f2dda0b1a4c31e26ac8b1d1e8beca6bb761fe84d1f89bc735626d7e9",
+      "digest": "sha256:c596918c050f01610b3c0251c98cbcaf49d434bfd463c8239b3ea178ebe83321",
       "items": [
         {
           "key": "export:CommandConfirmV1",
@@ -2312,6 +2320,10 @@
         {
           "key": "export:TopItemV1",
           "since": 0
+        },
+        {
+          "key": "export:ViewGraphV2",
+          "since": 1
         },
         {
           "key": "export:ViewProps",

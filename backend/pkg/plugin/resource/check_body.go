@@ -160,9 +160,13 @@ func (f *checkFollower) newAdmissions() *checkAdmissions {
 }
 
 // reread asks for the schema of the type to be read, under the catalog of a revision, in place of one asked for before
-// and not yet taken. Only the connection's goroutine calls it, so the send has room.
+// and not yet taken. Only the connection's goroutine calls it, so the send has room. From here on the bodies are not
+// covered: the schema that waits may mark what the one in use does not.
 func (f *checkFollower) reread(revision, representation string) {
 	f.revision = revision
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.bodyReason = CheckCoverageWaiting
 	select {
 	case <-f.asks:
 	default:
@@ -174,7 +178,8 @@ func (f *checkFollower) reread(revision, representation string) {
 // confirmed: the type waits.
 func (f *checkFollower) replaceSchema(ask checkSchemaAsk) {
 	if f.schema.document != nil {
-		f.rereading = true
+		// Nor does what was adopted before and is still to be staged cover them.
+		f.rereading, f.adopted = true, false
 		f.setBodyReason(CheckCoverageWaiting)
 	}
 	f.readSchema(ask)

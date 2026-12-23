@@ -56,7 +56,19 @@ export type GraphHandleTargetV1 = { readonly handle: string };
 /** A request of the graph in which a target may be named by a handle. */
 export type GraphByHandleV1<Request> = { readonly [Member in keyof Request]: NonNullable<Request[Member]> extends GraphTarget ? Request[Member] | GraphHandleTargetV1 : Request[Member] };
 
-export type GraphReadOptionsV1 = { readonly signal?: AbortSignal | undefined };
+/**
+ * The resource of the page a view is drawn on, which is another plugin's: the host gives it to the view as `anchor`, without saying which it is. `linked` reads from it what is linked to it of the
+ * view's own plugin, and no other read is offered from it.
+ */
+export type GraphAnchorV1 = { readonly anchor: 'page' };
+
+/** What `linked` is asked: of a resource, of the resource a handle names, or of the page's resource. */
+export type GraphLinkedByHandleV1 = { readonly [Member in keyof GraphLinkedRequest]: Member extends 'target' ? GraphByHandleV1<GraphLinkedRequest>[Member] | GraphAnchorV1 : GraphByHandleV1<GraphLinkedRequest>[Member] };
+
+/** The window's `AbortSignal`, where the code is compiled with the DOM: a contributor's features are compiled without it, and name these types too. */
+export type Signal = typeof globalThis extends { readonly AbortSignal: { readonly prototype: infer S } } ? S : never;
+
+export type GraphReadOptionsV1 = { readonly signal?: Signal | undefined };
 
 /** What `show` is asked: the resource, and the instant to show it as of (now when left out). */
 export type GraphShowRequestV1 = { readonly target: GraphTarget; readonly at?: GraphHistoryInstant | undefined };
@@ -74,8 +86,11 @@ export type GraphHostV1 = {
   readonly info: (request: GraphByHandleV1<GraphHistoryInfoRequest>, options?: GraphReadOptionsV1) => Promise<GraphPageInfo>;
   /** The resources around one resource, and the relationships between them, as of an instant. */
   readonly neighbourhood: (request: GraphByHandleV1<GraphNeighbourhoodRequest>, options?: GraphReadOptionsV1) => Promise<GraphNeighbourhood>;
-  /** The resources one declared relationship away from each of up to 50 resources of one connection. A page is told no link that keys make, whatever `links` says. */
-  readonly linked: (request: GraphByHandleV1<GraphLinkedRequest>, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
+  /**
+   * The resources one declared relationship away from each of up to 50 resources of one connection. A page is told no link that keys make, whatever `links` says, except from the page's resource
+   * ([GraphAnchorV1]), where it is told the plugin's own resources that keys link to it, and nothing else.
+   */
+  readonly linked: (request: GraphLinkedByHandleV1, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
   /** The versions of one resource, newest first. */
   readonly history: (request: GraphByHandleV1<GraphHistoryRequest>, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;
   /** What changed among one resource and its neighbours in a window, a page at a time. No runs. */
