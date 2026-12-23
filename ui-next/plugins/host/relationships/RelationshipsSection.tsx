@@ -40,7 +40,7 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
     case 'outside':
       return (
         <SectionCard title={TITLE} data-detail-section={SECTION_ID}>
-          <Text as="p" variant="caption" tone="muted">{OUTSIDE.section}</Text>
+          <Text as="p" variant="caption" tone="muted">{OUTSIDE}</Text>
         </SectionCard>
       );
     case 'failed':

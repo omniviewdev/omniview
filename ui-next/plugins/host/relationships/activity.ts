@@ -21,7 +21,7 @@ export function useRelationshipActivity(result: RelationshipsState, bound: boole
       read.current?.finish('cancelled');
       read.current = undefined;
     } else if (outside) {
-      read.current?.finish('done', OUTSIDE.activity);
+      read.current?.finish('done', OUTSIDE);
       read.current = undefined;
     } else if (pending) {
       read.current ??= activity.start('Reading relationships');

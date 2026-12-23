@@ -52,7 +52,7 @@ func (r ReadReason) Details() (string, string) {
 	case ReadBusy:
 		return "admission", "Too many graph requests are running. Retry in a moment."
 	case ReadOutsideGraph:
-		return "live_declarations", "Omniview reads no relationships for this kind."
+		return "live_declarations", "Omniview has no live relationships for this kind."
 	default:
 		return "", ""
 	}
