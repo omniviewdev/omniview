@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -137,6 +139,9 @@ type call struct {
 	request resourcev2.ActionRequest
 	// listed holds the actions that the offer was made of: the one that runs and the one that undoes it.
 	listed listing
+	undo   *undo
+	// notes is what the question of the fix says of undoing it.
+	notes []access.Note
 }
 
 // build is the offer of one declared fix, and what it would run when it can be applied. It reads only what it is given,
@@ -177,26 +182,32 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	if err != nil {
 		return refuse(ReasonParams)
 	}
-	var undo json.RawMessage
-	undoer := rollbackAction(f, declared, listed)
+	var undoParams json.RawMessage
+	undoer, cannot := rollbackAction(f, declared, listed)
 	if undoer != nil && made.Rollback != nil {
-		if undo, _, reason = readParams(made.Rollback); reason != "" {
+		if undoParams, _, reason = readParams(made.Rollback); reason != "" {
 			return refuse(reason)
 		}
 	}
 	used := []sdkaction.Descriptor{*descriptor}
 	undoes := ""
-	if undo != nil {
+	if undoParams != nil {
 		offer.Rollback, undoes = RollbackBound, undoer.ID
 		used = append(used, *undoer)
 	}
 	// The hash is set last: an offer with one is an offer of what is sent.
-	offer.Hash, err = hashOffer(f, judged, declared.ID, params, undoes, undo, descriptor)
+	offer.Hash, err = hashOffer(f, judged, declared.ID, params, undoes, undoParams, descriptor)
 	if err != nil {
 		return refuse(ReasonParams)
 	}
+	var undone *undo
+	if undoParams != nil {
+		undone = &undo{action: undoes, params: undoParams, hash: offer.Hash, wrote: nil, failed: false}
+	}
 	return offer, &call{
 		listed: listing{actions: used, failed: false},
+		undo:   undone,
+		notes:  noUndo(declared, cannot),
 		//nolint:exhaustruct // An instance action that nothing pins yet: the hub adds the revision it previews.
 		request: resourcev2.ActionRequest{
 			Route: resourcev2.AccessRoute{Connection: f.Connection}, Reference: judged.Reference, Action: declared.Action.ID,
@@ -235,14 +246,37 @@ func runnable(f Finding, judged checks.Judgement, declared *check.Fix, listed li
 	return descriptor, ""
 }
 
-// rollbackAction is the listed action that undoes a fix, or nil when the check names none that could run.
-func rollbackAction(f Finding, declared *check.Fix, listed listing) *sdkaction.Descriptor {
+// rollbackAction is the listed action that undoes a fix. It is nil when the check names none, and then cannot is empty,
+// or when the one it names could not run, and then cannot says why.
+func rollbackAction(f Finding, declared *check.Fix, listed listing) (*sdkaction.Descriptor, string) {
 	rollback := declared.Rollback
-	if rollback == nil || rollback.Action == nil || !onSelf(f, rollback.Action, rollback.Target) {
-		return nil
+	switch {
+	case rollback == nil || rollback.Action == nil:
+		return nil, ""
+	case !onSelf(f, rollback.Action, rollback.Target):
+		return nil, "cannot run on this object"
 	}
-	if descriptor := listedAction(listed, rollback.Action.ID); descriptor != nil && changesOneObject(descriptor) {
-		return descriptor
+	descriptor := listedAction(listed, rollback.Action.ID)
+	switch {
+	case descriptor == nil:
+		return nil, "is not listed"
+	case !changesOneObject(descriptor):
+		return nil, "cannot run on this object"
+	case descriptor.Preview != sdkaction.PreviewDryRun:
+		return nil, "has no dry run"
+	}
+	return descriptor, ""
+}
+
+// noUndo is what the question of a fix that cannot be undone says of that: the check's own words when it says so, and
+// the host's when the action that the check names cannot run.
+func noUndo(declared *check.Fix, cannot string) []access.Note {
+	switch {
+	case declared.Rollback != nil && declared.Rollback.None:
+		text := cut(agentout.Redact(noUndoNote+declared.Rollback.Reason), actions.MaxRunNoteBytes)
+		return []access.Note{{Text: text, Source: access.NoteFromCheck}}
+	case cannot != "":
+		return []access.Note{{Text: noRunNote + cannot + ".", Source: access.NoteFromHost}}
 	}
 	return nil
 }
