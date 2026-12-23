@@ -129,7 +129,8 @@ func (g *GraphIngest) liveScopes(ctx context.Context, environment graphhistory.E
 func (g *GraphIngest) holdsPopulation(ctx context.Context, population graphhistory.Population, fence graphhistory.Instant) (bool, bool, error) {
 	result, err := g.sink.Find(ctx, graphhistory.FindQuery{
 		Environment: population.Environment, Type: population.Type, Scope: population.Scope, Prefix: "", Name: "", Labels: nil,
-		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: "", Limit: 1, Cursor: "", Allow: []graphhistory.Population{population}, IncludeRemoved: false,
+		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: "", Attributes: nil, Limit: 1, Cursor: "", Allow: []graphhistory.Population{population},
+		IncludeRemoved: false,
 	})
 	if errors.Is(err, graphhistory.ErrNotFound) {
 		return true, false, nil

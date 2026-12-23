@@ -498,10 +498,10 @@ func (h *Host) withdraw(ctx context.Context, epoch uint64, index int, environmen
 	return applied, nil
 }
 
-// seen reads back the closing of a population that the host wrote, when it wrote one and the history has not asked for the population since. waits says that the history
-// has not answered it yet. An answered closing is taken out of what is owed when the history holds nothing live of the population, and applied says so; otherwise the history
-// refused it, and it is to be written again.
-func (h *Host) seen(ctx context.Context, epoch uint64, index int, population graphhistory.Population) (applied, waits bool, err error) {
+// seen reads back the closing of a population that the host wrote, when it wrote one and the history has not asked for the population since. It says whether the closing was
+// applied, and whether it waits for the history to answer it. An answered closing is taken out of what is owed when the history holds nothing live of the population;
+// otherwise the history refused it, and it is to be written again.
+func (h *Host) seen(ctx context.Context, epoch uint64, index int, population graphhistory.Population) (bool, bool, error) {
 	h.mu.Lock()
 	fence, written := h.sent[index][population.Scope]
 	h.mu.Unlock()
