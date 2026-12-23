@@ -33,6 +33,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -55,6 +56,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settingseffects"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -192,6 +195,7 @@ func boundServiceTypes() []any {
 		(*viewdata.Service)(nil),
 		(*signalsdesktop.Service)(nil),
 		(*checksdesktop.Service)(nil),
+		(*problemsdesktop.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.GraphQueryService)(nil),
@@ -1008,12 +1012,28 @@ func main() {
 	checkEvents := checksdesktop.NewEvents(func(topic, payload string) { app.Event.Emit(topic, payload) })
 	var checkHostErr error
 	checkStore := checksettings.Open(checkDatabase)
+	// The list of problems keeps what a person snoozed beside the other settings.
+	var problemDatabase problems.Database
+	if settingsStore != nil {
+		problemDatabase = settingsStore
+	}
+	problemList := problems.New(problemDatabase)
+	defer problemList.Close()
 	checksInBackground := func() bool {
 		on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
 		return on
 	}
 	checkHost, checkHostErr = resource.NewCheckHost(resourceController, resource.CheckHostOptions{
-		Settings:    checkStore,
+		Settings: checkStore,
+		// A removed connection leaves no snooze, and an uninstalled plugin, told with no connection, none of its own. One
+		// that could not be written is ended here all the same.
+		Removed: func(pluginID, connection string) {
+			if connection == "" {
+				_ = problemList.ForgetPlugin(pluginID)
+				return
+			}
+			_ = problemList.Forget(pluginID, connection)
+		},
 		Background:  checksInBackground,
 		Development: profile.Descriptor.Kind == developmentKind,
 		Clock:       checks.SystemClock(),
@@ -1025,6 +1045,21 @@ func main() {
 	})
 	if checkHostErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
+		os.Exit(1)
+	}
+	checkProblems := problemsource.New(problemsource.Config{
+		Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks, Damaged: checkStore.Damaged,
+		Background: checksInBackground,
+	})
+	defer checkProblems.Close()
+	checkHost.OnChange(checkProblems.Changed)
+	checkProblems.Changed("", "")
+	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
+		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
+		Emit: func(topic, payload string) { app.Event.Emit(topic, payload) },
+	})
+	if problemServiceErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", problemServiceErr)
 		os.Exit(1)
 	}
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
@@ -1377,6 +1412,7 @@ func main() {
 		os.Exit(1)
 	}
 	hubEntries = append(hubEntries, checkEntries...)
+	hubEntries = append(hubEntries, problemsdesktop.SnoozeEntry(problemService))
 	checkBackground := coresettings.Checks.ID + ".background"
 	hubEntries = append(hubEntries, hostactions.BackgroundOffEntry(func() error {
 		_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{checkBackground: false})
@@ -1474,6 +1510,7 @@ func main() {
 		application.NewService(viewData),
 		application.NewService(signals.service),
 		application.NewService(checkService),
+		application.NewService(problemService),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(resourceVisuals),
@@ -1594,6 +1631,8 @@ func main() {
 	// A stall across a system sleep is the sleep, not the host (plans/06 section 2.4).
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { stalls.SystemWake() })
+	// What came due while the machine slept is settled now.
+	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { problemList.Wake() })
 	// The detectors pause while no window is on screen, from the main window's first show on.
 	visibility := newWindowVisibility(app.Window.GetAll, stalls.SetVisible)
 	// The IPC heartbeat pings the main window's page every 5 s while that window is on screen and the level is local or

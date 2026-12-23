@@ -52,6 +52,8 @@ type CheckHost struct {
 	fixes       CheckFixes
 	// covered is told that what some connection covers changed. It may be nil.
 	covered func()
+	// removed is told of a removed connection. It may be nil.
+	removed func(pluginID, connection string)
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -93,6 +95,9 @@ type CheckHostOptions struct {
 	// Covered is told that what some connection covers changed: a type's reason, or what of it is unread. It may be
 	// nil, and does not block.
 	Covered func()
+	// Removed is told that a connection was removed, with nothing of the controller held, and with no connection that a
+	// plugin was uninstalled. It may be nil.
+	Removed func(pluginID, connection string)
 	// Sinks hear every transition of a finding, after the host has. A finding that is withdrawn is told with the sentence
 	// it had, also when what its type may keep changed: a sink drops that text and stores none of it.
 	Sinks []checks.FindingSink
@@ -140,7 +145,7 @@ func NewCheckHost(ctrl Controller, options CheckHostOptions) (*CheckHost, error)
 func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h := new(CheckHost)
 	h.ctrl, h.store, h.background, h.development = ctrl, options.Settings, options.Background, options.Development
-	h.log, h.clock, h.wake, h.covered = options.Log, options.Clock, options.Wake, options.Covered
+	h.log, h.clock, h.wake, h.covered, h.removed = options.Log, options.Clock, options.Wake, options.Covered, options.Removed
 	h.fixes = options.Fixes
 	if h.fixes == nil {
 		h.fixes = noCheckFixes{}
@@ -414,6 +419,9 @@ func (h *CheckHost) connectionRemoved(pluginID, connection string) func() {
 		if err := write(); err != nil {
 			h.log.Warnw(h.ctx, "checks could not erase the settings of a removed connection", "pluginID", pluginID, "connection_id", connection, "errorClass", telemetryutil.ErrorClass(err))
 		}
+		if h.removed != nil {
+			h.removed(pluginID, connection)
+		}
 	}
 }
 
@@ -424,6 +432,9 @@ func (h *CheckHost) pluginUninstalled(pluginID string) error {
 	}
 	h.pluginStopped(pluginID)
 	h.fixes.Removed(pluginID, "")
+	if h.removed != nil {
+		h.removed(pluginID, "")
+	}
 	return h.store.ErasePlugin(pluginID)
 }
 
@@ -473,6 +484,10 @@ func (h *CheckHost) settingsOf(pluginID, connection string) {
 	}
 	for _, c := range held {
 		h.notify(c.key)
+	}
+	// Whether background checks run is said also where no connection is held.
+	if pluginID == "" {
+		h.notify(ingestConnectionKey{pluginID: "", connection: ""})
 	}
 }
 

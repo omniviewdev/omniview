@@ -49,19 +49,31 @@ func (s snooze) holds(fingerprint string, now time.Time) bool {
 // Snooze hides one record until a time, or, with a zero time, until its sentence, severity or evidence changes. It is in
 // force also where it cannot be saved.
 func (r *Registry) Snooze(source Source, key string, until time.Time) error {
-	id := identity{source, key}
-	found := false
+	return r.snoozeIf(identity{source, key}, until, func() error { return nil })
+}
+
+// SnoozeSeen is [Registry.Snooze] of a problem that still is what it was when it was seen.
+func (r *Registry) SnoozeSeen(seen Seen, until time.Time) error {
+	id := identity{seen.Record.Source, seen.Record.Key}
+	return r.snoozeIf(id, until, func() error { return r.holds(seen) })
+}
+
+// snoozeIf takes a snooze where asked, under mu, says nothing against it.
+func (r *Registry) snoozeIf(id identity, until time.Time, asked func() error) error {
+	// A closed registry runs no change, and holds nothing to snooze.
+	refused := ErrNoRecord
 	err := r.mutate(func(now time.Time) bool {
-		it := r.sources[source][key]
+		it := r.sources[id.source][id.key]
 		if it == nil {
 			return false
 		}
-		found = true
+		if refused = asked(); refused != nil {
+			return false
+		}
 		r.taken = max(r.taken+1, now.UnixNano())
-		of := it.said.Subject
+		plugin, connection := ownerOf(&it.said, id.source)
 		r.snoozes[id] = snooze{
-			until: until.Round(0), fingerprint: it.fingerprint, plugin: cmp.Or(of.Plugin, source.Plugin),
-			connection: cmp.Or(of.Connection, source.Connection), taken: r.taken,
+			until: until.Round(0), fingerprint: it.fingerprint, plugin: plugin, connection: connection, taken: r.taken,
 		}
 		r.moved[id] = true
 		// One whose end has passed already is no snooze, and takes no place under the bound.
@@ -69,8 +81,8 @@ func (r *Registry) Snooze(source Source, key string, until time.Time) error {
 		r.trim()
 		return true
 	})
-	if !found {
-		return ErrNoRecord
+	if refused != nil {
+		return refused
 	}
 	return err
 }
@@ -92,16 +104,27 @@ func (r *Registry) trim() {
 
 // Unsnooze ends the snooze of one record. It is in force once saved.
 func (r *Registry) Unsnooze(source Source, key string) error {
-	err := r.unsnooze(identity{source, key})
+	err := r.unsnooze(identity{source, key}, func() error { return nil })
+	r.deliver()
+	return err
+}
+
+// UnsnoozeSeen is [Registry.Unsnooze] of a problem that still is what it was when it was seen.
+func (r *Registry) UnsnoozeSeen(seen Seen) error {
+	err := r.unsnooze(identity{seen.Record.Source, seen.Record.Key}, func() error { return r.holds(seen) })
 	r.deliver()
 	return err
 }
 
 // unsnooze is the one writer from the write to the change in memory, so that no other writes the removed one back.
-func (r *Registry) unsnooze(id identity) error {
+func (r *Registry) unsnooze(id identity, asked func() error) error {
 	r.writing.Lock()
 	defer r.writing.Unlock()
 	r.mu.Lock()
+	if err := asked(); err != nil {
+		r.mu.Unlock()
+		return err
+	}
 	held, ok := r.snoozes[id]
 	values := r.encode()
 	closed := r.closed
@@ -133,15 +156,7 @@ func (r *Registry) unsnooze(id identity) error {
 
 // Forget drops the snoozes of what was about a connection that was removed.
 func (r *Registry) Forget(plugin, connection string) error {
-	return r.mutate(func(time.Time) bool {
-		for id, held := range r.snoozes {
-			if held.plugin == plugin && held.connection == connection {
-				delete(r.snoozes, id)
-				r.moved[id] = true
-			}
-		}
-		return true
-	})
+	return r.forget(removal{plugin, connection}, func(held snooze) bool { return held.plugin == plugin && held.connection == connection })
 }
 
 // name is the key of a snooze in the category: the parts as a list, so that no two records spell one key.

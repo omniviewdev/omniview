@@ -539,6 +539,26 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 	require.Equal(t, auditgate.Deny, rule.Decision)
 }
 
+// TestProblemsStayDeniedToARemoteWindow pins that the audit gateway reads, says and hears nothing of the list of
+// problems.
+func TestProblemsStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const service = "github.com/omniviewdev/omniview/backend/pkg/problems/desktop.Service."
+	methods := 0
+	for _, fqn := range reflectedFQNs(t) {
+		if strings.HasPrefix(fqn, service) {
+			rule, ok := policy.Method(fqn)
+			require.True(t, ok, fqn)
+			require.Equal(t, auditgate.Deny, rule.Decision, fqn)
+			methods++
+		}
+	}
+	require.Equal(t, 4, methods)
+	decision, _, matched := policy.ClassifyEvent("problems:changes")
+	require.True(t, matched)
+	require.Equal(t, auditgate.Deny, decision)
+}
+
 // TestCheckFindingsStayDeniedToARemoteWindow pins that the audit gateway reads no finding, which holds text of the objects
 // of a connection, and hears nothing of them. It does read what the checks cover and which there are.
 func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
