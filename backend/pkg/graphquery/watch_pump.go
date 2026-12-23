@@ -758,7 +758,7 @@ func (r *registry) peek(ctx context.Context, work *peekWork) peekDone {
 
 // ran says whether a run of an action touched the neighbourhood of the entry after what it last read, and says nothing of the run.
 func (r *registry) ran(ctx context.Context, work *peekWork, walk graphhistory.ChangesQuery) (bool, error) {
-	c := r.hub.begin(OperationWatch, work.e.principal, work.walk.Target, options{targets: nil, size: false, person: false, stubs: false, detail: DetailTrimmed, anchor: nil})
+	c := r.hub.begin(OperationWatch, work.e.principal, work.walk.Target, options{targets: nil, size: false, person: false, stubs: false, recorded: false, detail: DetailTrimmed, anchor: nil})
 	c.root, c.reach = work.root, work.reach
 	scope := c.changeScope(nil)
 	var page graphhistory.ChangesResult

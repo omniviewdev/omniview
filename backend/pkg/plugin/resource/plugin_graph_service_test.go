@@ -428,8 +428,8 @@ func TestPluginGraphIsToldNoFactOfAnEdge(t *testing.T) {
 				return reads.service.Explain(own.ctx, caller, graphquery.ExplainRequest{From: reads.busy, To: to})
 			},
 		} {
-			answer, err := read()
-			require.NoError(t, err, name)
+			answer, readErr := read()
+			require.NoError(t, readErr, name)
 			told := jsonOf(t, answer)
 			require.Contains(t, told, "pod-mounted", "%s tells the edge", name)
 			assert.NotContains(t, told, "/etc/creds", name)
