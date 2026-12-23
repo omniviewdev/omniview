@@ -278,8 +278,7 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		// A schema of a newer catalog is asked for before anything more is staged.
 		select {
 		case ask := <-f.asks:
-			f.rereading = f.schema.document != nil
-			f.readSchema(ask)
+			f.replaceSchema(ask)
 		default:
 		}
 		var pass checkPass
@@ -307,8 +306,7 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		case <-f.ctx.Done():
 			return f.ctx.Err()
 		case ask := <-f.asks:
-			f.rereading = f.schema.document != nil
-			f.readSchema(ask)
+			f.replaceSchema(ask)
 		case schema := <-f.schemas:
 			f.adopt(schema)
 			since = sourceReadWatermark{epoch: "", revision: 0}

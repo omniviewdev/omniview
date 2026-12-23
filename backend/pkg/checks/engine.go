@@ -1303,8 +1303,8 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	for step := range steps {
 		if e.cadences[step] == nil {
 			last := now.Truncate(step)
-			// Under a floor, a step that begins inside one waits out the next: what starts the clock has just judged.
-			if e.minStep > 0 && !last.Equal(now) {
+			// What starts the clock has just judged: a step that would follow it closer than the floor is left out.
+			if last.Add(step).Sub(now) < e.minStep {
 				last = last.Add(step)
 			}
 			e.cadences[step] = &cadence{last: last}

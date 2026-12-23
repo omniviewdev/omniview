@@ -157,6 +157,16 @@ func (f *checkFollower) reread(revision, representation string) {
 	f.asks <- checkSchemaAsk{representation: resourcev2.Representation{ID: f.spec.target.Representation, Revision: representation}}
 }
 
+// replaceSchema reads the schema of a newer catalog. Until it is answered, what was read under the one before it is not
+// confirmed: the type waits.
+func (f *checkFollower) replaceSchema(ask checkSchemaAsk) {
+	if f.schema.document != nil {
+		f.rereading = true
+		f.setBodyReason(CheckCoverageWaiting)
+	}
+	f.readSchema(ask)
+}
+
 // readSchema ends the read of a schema that was asked for before, and reads this one off the follower's goroutine.
 func (f *checkFollower) readSchema(ask checkSchemaAsk) {
 	if f.stopRead != nil {
@@ -189,7 +199,7 @@ func (f *checkFollower) resolveSchema(ctx context.Context, ask checkSchemaAsk, a
 		}
 		f.setBodyReason(CheckCoverageNoBody)
 		h.log.Warnw(ctx, "checks could not read the schema of a type", "pluginID", f.conn.key.pluginID, "connection_id", f.conn.key.connection, "type", f.typ, "errorClass", telemetryutil.ErrorClass(err))
-		if refusedForGood(err) {
+		if resourcecatalog.Permanent(err) {
 			// Nothing says what of the type is sensitive now, so nothing read under an earlier schema is kept, and the
 			// next revision asks again.
 			//nolint:exhaustruct // A schema that admits nothing has nothing but its places.
@@ -203,15 +213,6 @@ func (f *checkFollower) resolveSchema(ctx context.Context, ask checkSchemaAsk, a
 		}
 		backoff = min(backoff+backoff, graphIngestBackoffCeiling)
 	}
-}
-
-// refusedForGood says asking again for the schema of the same revision cannot help.
-func refusedForGood(err error) bool {
-	switch resourcev2.ErrorCode(err) {
-	case scopeCodeUnsupported, scopeCodeInvalidRequest, scopeCodeResourceLimit:
-		return true
-	}
-	return false
 }
 
 func (f *checkFollower) setBodyReason(reason CheckCoverageReason) {
