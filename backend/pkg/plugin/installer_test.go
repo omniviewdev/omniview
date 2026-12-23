@@ -1469,7 +1469,7 @@ func TestRegistryArchive_WrongIdentityLeavesBothInstallationsUntouched(t *testin
 func TestRegistryArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testing.T) {
 	pm := newTestManager(t)
 	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.1.0\ncapabilities: [ui]\ndescription: preserved\n"},
+		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.14.0\ncapabilities: [ui]\ndescription: preserved\n"},
 		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	archiveBefore, err := os.ReadFile(archive)
@@ -1529,7 +1529,7 @@ func TestRegistryArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", archiveVerification{}, nil)
+	_, installErr := pm.installPluginArchive(context.Background(), archive, "flux", "0.3.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)
@@ -1560,7 +1560,7 @@ func TestRegistryArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), fromRegistry, "flux", "0.14.0", "", archiveVerification{}, nil)
+	_, installErr := pm.installPluginArchive(context.Background(), fromRegistry, "flux", "0.3.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)
