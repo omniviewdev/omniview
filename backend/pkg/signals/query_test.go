@@ -316,7 +316,7 @@ func TestDeadlinePreservesPartialFramesAndDropsLateReply(t *testing.T) {
 		advance(hub.CoalesceDelay)
 		require.Equal(t, []string{"memory"}, fake.Queries()[1].Signals)
 		require.Equal(t, hub.MetricDeadline, fake.Queries()[1].Deadline)
-		advance(hub.MetricDeadline - time.Nanosecond)
+		advance(hub.MetricDeadline + hub.DeadlineGrace - time.Nanosecond)
 		require.Empty(t, read)
 		advance(time.Nanosecond)
 		reply := <-read
@@ -349,7 +349,7 @@ func TestRowsUseTheirDeadlineAndRejectUnsealedCursor(t *testing.T) {
 		q.Window = rowsAsk(q.Subjects[0]).Request.Window
 		startTime := time.Now()
 		answer := mustQuery(t, h, q)
-		require.Equal(t, hub.RowsDeadline+hub.CoalesceDelay, time.Since(startTime))
+		require.Equal(t, hub.RowsDeadline+hub.DeadlineGrace+hub.CoalesceDelay, time.Since(startTime))
 		require.Equal(t, hub.RowsDeadline, fake.Queries()[0].Deadline)
 		require.Equal(t, signals.StatusFailed, answer.Frames[0].Meta.Status)
 		q.Window.Rows.Cursor = "untrusted"
