@@ -563,6 +563,7 @@ func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input res
 	return launch, err
 }
 
+//nolint:gocognit // The steps of one tracked launch are read in the order they run.
 func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), staged bool, target invocation.Target) (activityLaunch, error) {
 	var launch activityLaunch
 	request, admitted := invocation.FromContext(ctx)

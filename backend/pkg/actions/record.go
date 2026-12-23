@@ -65,6 +65,7 @@ func (r *nativeRecorder) reportProgressError(owner, id string, err error) {
 	r.onError(strings.TrimPrefix(owner, nativeActionOwnerPrefix), id, err, lookupErr == nil && current.FinishedAt == "")
 }
 
+//nolint:gocognit // One record is opened, step by step, with its deferred report.
 func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string) (_ Recording, retErr error) {
 	recordCtx, span, diagnostic := traceStageFilterFromContext(ctx).beginRecordStage(ctx)
 	defer func() { endActionStage(span, retErr) }()

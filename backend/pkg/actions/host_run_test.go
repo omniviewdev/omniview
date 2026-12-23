@@ -20,7 +20,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -343,7 +342,7 @@ type afterBeginRecorder struct {
 	after func()
 }
 
-func (r afterBeginRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error) {
+func (r afterBeginRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string) (Recording, error) {
 	recording, err := r.Recorder.Begin(ctx, plugin, input, presentation, parentID)
 	r.after()
 	return recording, err
