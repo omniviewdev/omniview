@@ -16,6 +16,8 @@ type batchRead struct {
 	// from, to and points are the grid of a window read, in microseconds. A current read has none.
 	from, to int64
 	points   int
+	// landed is when the answer of the read came.
+	landed time.Time
 }
 
 // reading is what one read told of one subject.
@@ -24,6 +26,8 @@ type reading struct {
 	incarnation *string
 	// reason says why there is nothing to reduce, and is empty when there is.
 	reason check.Reason
+	// source is why the source could not be read, and is empty for what it says of the subject itself.
+	source Reason
 	series series
 }
 

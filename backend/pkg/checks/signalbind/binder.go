@@ -83,16 +83,34 @@ type tally struct {
 	since    time.Time
 }
 
+// refused is what keeps a whole type from being read: it is held once, and not for each of its objects.
+type refused struct {
+	reason check.Reason
+	source Reason
+	at     time.Time
+}
+
 // group is what is held of one group. The binder's lock guards it.
 type group struct {
 	uses []use
 	// values are the readings by subject key.
 	values  map[string]reading
 	reports map[Reason]tally
-	// last is the start of the round that last read the group.
-	last time.Time
-	// provider is the plugin of the source that serves the signal, once a catalog has named it.
-	provider string
+	refused refused
+	// source is the connection that serves the signal, once a catalog has named it.
+	source access.Key
+	// subjects is how many objects the type had when it was last listed, and since when the group is held.
+	subjects int
+	since    time.Time
+	// landed is when an answer of the group last came.
+	landed time.Time
+}
+
+// forget drops what was read of a group.
+func (g *group) forget() {
+	clear(g.values)
+	g.refused = refused{reason: "", source: "", at: time.Time{}}
+	g.landed = time.Time{}
 }
 
 // connection is what is held of one connection that a check reads a signal of. The binder's lock guards it.
@@ -122,7 +140,9 @@ type Binder struct {
 	engine      Engine
 	connections map[string]*connection
 	// changed are the connections of the engine whose reads are to be asked again.
-	changed         map[string]bool
+	changed map[string]bool
+	// hurry brings the next round forward for readings that were let go of.
+	hurry           bool
 	running, closed bool
 	// lastRound and lastRead are the loop's alone, and are kept from one goroutine of it to the next.
 	lastRound, lastRead time.Time
@@ -178,6 +198,11 @@ func (b *Binder) wakeLocked() {
 		b.work.Go(b.run)
 		return
 	}
+	b.pokeLocked()
+}
+
+// pokeLocked wakes a loop that waits.
+func (b *Binder) pokeLocked() {
 	select {
 	case b.poke <- struct{}{}:
 	default:
@@ -200,7 +225,13 @@ func (b *Binder) Binding(_ context.Context, subject *checks.Subject, request eva
 		return unread, nil
 	}
 	held, ok := g.values[subject.Key]
-	if !ok || !sameIncarnation(held.incarnation, subject.Reference.Incarnation) {
+	if !ok {
+		if g.refused.reason != "" && request.Now.Sub(g.refused.at) <= staleAfter*minCadence {
+			unread.Reason = g.refused.reason
+		}
+		return unread, nil
+	}
+	if !sameIncarnation(held.incarnation, subject.Reference.Incarnation) {
 		return unread, nil
 	}
 	return held.answer(metric.Aggregate, request.Now), nil
@@ -223,11 +254,10 @@ func (b *Binder) retire(pluginID string) (Engine, map[string][]string) {
 		own := c.route.Key.Plugin == pluginID
 		var checkIDs []string
 		for _, g := range c.groups {
-			if !own && g.provider != pluginID {
+			if !own && g.source.Plugin != pluginID {
 				continue
 			}
-			clear(g.values)
-			g.last = time.Time{}
+			g.forget()
 			checkIDs = appendChecks(checkIDs, g.uses)
 		}
 		if len(checkIDs) == 0 {
@@ -240,6 +270,7 @@ func (b *Binder) retire(pluginID string) (Engine, map[string][]string) {
 		b.changed[id] = true
 	}
 	if len(judge) > 0 {
+		b.hurry = true
 		b.wakeLocked()
 	}
 	return b.engine, judge
@@ -271,7 +302,12 @@ func (b *Binder) Sources(connection string) []Source {
 	}
 	for _, key := range slices.SortedFunc(maps.Keys(c.groups), compareGroups) {
 		g := c.groups[key]
-		for reason, t := range g.reports {
+		reports := g.reports
+		if len(reports) == 0 && g.landed.IsZero() {
+			reports = make(map[Reason]tally, 1)
+			reports[ReasonWaiting] = tally{subjects: g.subjects, since: g.since}
+		}
+		for reason, t := range reports {
 			for _, u := range g.uses {
 				out = append(out, Source{
 					Check: u.check, Binding: u.binding, Kind: check.KindMetric, Reason: reason, Subjects: t.subjects, Since: t.since,
@@ -291,6 +327,51 @@ func compareSources(a, b Source) int {
 	)
 }
 
+// Stopped drops what is held of a connection of the engine, and ends the calls made for it, before it returns: nothing
+// read from it answers for a connection that takes its place. It is for a host that is about to let go of one.
+func (b *Binder) Stopped(connection string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if c := b.connections[connection]; c != nil {
+		c.cancel()
+		delete(b.connections, connection)
+		b.pokeLocked()
+	}
+}
+
+// earliest is the sooner of two times, of which a zero one is none.
+func earliest(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// LastRound is a time since which all that is held of a connection of the engine was read: every answer of its groups
+// came at or after it. It is zero while a group has had none.
+func (b *Binder) LastRound(connection string) time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var oldest time.Time
+	c := b.connections[connection]
+	if c == nil {
+		return oldest
+	}
+	for _, g := range c.groups {
+		landed := g.landed
+		for _, held := range g.values {
+			if held.read.landed.Before(landed) {
+				landed = held.read.landed
+			}
+		}
+		if landed.IsZero() {
+			return landed
+		}
+		oldest = earliest(oldest, landed)
+	}
+	return oldest
+}
+
 // Close ends the calls of the binder, drops what it holds, and returns when its goroutines have ended.
 func (b *Binder) Close() {
 	b.shut()
@@ -304,8 +385,5 @@ func (b *Binder) shut() {
 	b.cancel()
 	clear(b.connections)
 	clear(b.changed)
-	select {
-	case b.poke <- struct{}{}:
-	default:
-	}
+	b.pokeLocked()
 }

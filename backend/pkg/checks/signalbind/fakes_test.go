@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -27,6 +28,7 @@ import (
 const (
 	plugin  = "fixture-plugin"
 	widgets = "widgets"
+	gadgets = "gadgets"
 	usage   = "cpu.usage"
 	busy    = plugin + "/widget.busy"
 	quarter = 15 * time.Minute
@@ -55,6 +57,7 @@ type call struct {
 	at         time.Time
 	query      hubsignals.QueryRequest
 	mode       hubsignals.ReadMode
+	current    func() error
 	background bool
 	host       bool
 }
@@ -70,9 +73,14 @@ type fakeHub struct {
 	sample      func(connection, id string) sample
 	held        chan struct{}
 	calls       []call
-	inflight    map[string]int
-	most        int
-	mostOfOne   int
+	// providers serve a signal from another connection than provider, and delay is how long a read of values takes.
+	providers map[string]access.Key
+	delay     time.Duration
+	failures  []hubsignals.CatalogFailure
+	refuses   func(connection string) error
+	inflight  map[string]int
+	most      int
+	mostOfOne int
 }
 
 func newFakeHub() *fakeHub {
@@ -120,9 +128,16 @@ func (h *fakeHub) enter(ctx context.Context, c call) (func(), error) {
 	}
 	h.inflight[c.connection]++
 	h.most, h.mostOfOne = max(h.most, total), max(h.mostOfOne, h.inflight[c.connection])
-	held := h.held
+	held, delay := h.held, h.delay
 	h.mu.Unlock()
 	leave := func() { h.set(func() { h.inflight[c.connection]-- }) }
+	if delay > 0 && c.kind != "catalog" {
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return leave, context.Cause(ctx)
+		}
+	}
 	if held == nil {
 		return leave, nil
 	}
@@ -146,7 +161,9 @@ func callOf(kind string, caller invocation.Principal, subjects []signals.QuerySu
 }
 
 func (h *fakeHub) Catalog(ctx context.Context, caller invocation.Principal, request hubsignals.CatalogRequest) (hubsignals.Catalog, error) {
-	leave, err := h.enter(ctx, callOf("catalog", caller, []signals.QuerySubject{request.Subject}))
+	c := callOf("catalog", caller, []signals.QuerySubject{request.Subject})
+	c.current = request.Current
+	leave, err := h.enter(ctx, c)
 	defer leave()
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -157,12 +174,22 @@ func (h *fakeHub) Catalog(ctx context.Context, caller invocation.Principal, requ
 	if h.catalogErr != nil {
 		return out, h.catalogErr
 	}
+	if h.refuses != nil {
+		if err = h.refuses(c.connection); err != nil {
+			return out, err
+		}
+	}
+	out.Failures = h.failures
 	provider := h.provider
 	if provider == (access.Key{}) {
 		provider = access.Key{Plugin: request.Subject.PluginID, Connection: request.Subject.Subject.Route.Connection}
 	}
 	for _, d := range h.descriptors {
-		out.Descriptors = append(out.Descriptors, hubsignals.Choice{Selected: hubsignals.Claim{Descriptor: d, Provider: provider, Status: h.claim}})
+		from := provider
+		if other, ok := h.providers[d.ID]; ok {
+			from = other
+		}
+		out.Descriptors = append(out.Descriptors, hubsignals.Choice{Selected: hubsignals.Claim{Descriptor: d, Provider: from, Status: h.claim}})
 	}
 	return out, nil
 }
@@ -299,6 +326,8 @@ type fakeHost struct {
 	off     map[access.Key]bool
 	silent  map[string]bool
 	retired map[string]bool
+	// generation is moved to replace a population.
+	generation map[string]int
 }
 
 func (h *fakeHost) Route(connection string) (signalbind.Route, bool) {
@@ -321,10 +350,14 @@ func (h *fakeHost) Serves(pluginID string) bool {
 }
 
 func (h *fakeHost) Population(connection, typ string) func() error {
+	key := connection + "/" + typ
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	taken := h.generation[key]
 	return func() error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if h.retired[connection+"/"+typ] {
+		if h.generation[key] != taken || h.retired[key] {
 			return context.Canceled
 		}
 		return nil
@@ -374,10 +407,24 @@ func metric(id, typ, signal string, aggregate check.Aggregate, window time.Durat
 	return checks.Read{Check: id, Type: typ, Name: "cpu", Binding: check.Binding{Metric: declared}, Window: window}
 }
 
+// listing is told of a listing of subjects.
+type listing func(connection, typ string) error
+
 // listed gives the subjects of memports the authority that an object of a host has, which the hub asks of a subject.
-type listed struct{ *memports.Inputs }
+type listed struct {
+	*memports.Inputs
+	// listing is told of each listing before it is made, and fails it.
+	listing *atomic.Pointer[listing]
+}
 
 func (l listed) Subjects(ctx context.Context, connection checks.Connection, typ string, visit func([]checks.Subject) bool) error {
+	if l.listing != nil {
+		if told := l.listing.Load(); told != nil {
+			if err := (*told)(connection.ID, typ); err != nil {
+				return err
+			}
+		}
+	}
 	return l.Inputs.Subjects(ctx, connection, typ, func(batch []checks.Subject) bool {
 		out := slices.Clone(batch)
 		for i := range out {
@@ -396,7 +443,11 @@ type world struct {
 	engine *stubEngine
 	saved  []hubsignals.Binding
 	binder *signalbind.Binder
+	// listing is called at each listing of subjects, and fails it.
+	listing atomic.Pointer[listing]
 }
+
+func (w *world) onListing(told listing) { w.listing.Store(&told) }
 
 type savedBindings struct{ w *world }
 
@@ -412,18 +463,25 @@ func newWorld(t *testing.T) *world {
 // worldOver is a world whose binder reads from hub, and from the fake of the world for a nil one.
 func worldOver(t *testing.T, hub signalbind.Hub) *world {
 	t.Helper()
+	w := worldUnstarted(t, hub)
+	w.binder.Start(w.engine)
+	return w
+}
+
+// worldUnstarted is worldOver whose binder has no engine yet, so it reads nothing until Start.
+func worldUnstarted(t *testing.T, hub signalbind.Hub) *world {
+	t.Helper()
 	w := &world{
 		t: t, hub: newFakeHub(), inputs: memports.NewInputs(),
-		host:   &fakeHost{routes: map[string]signalbind.Route{}, off: map[access.Key]bool{}, silent: map[string]bool{}, retired: map[string]bool{}},
+		host:   &fakeHost{routes: map[string]signalbind.Route{}, off: map[access.Key]bool{}, silent: map[string]bool{}, retired: map[string]bool{}, generation: map[string]int{}},
 		engine: &stubEngine{reads: map[string][]checks.Read{}, rejudged: map[string][]string{}},
 	}
 	if hub == nil {
 		hub = w.hub
 	}
 	w.binder = signalbind.New(t.Context(), signalbind.Config{
-		Hub: hub, Inputs: listed{w.inputs}, Clock: checks.SystemClock(), Host: w.host, Saved: savedBindings{w: w},
+		Hub: hub, Inputs: listed{Inputs: w.inputs, listing: &w.listing}, Clock: checks.SystemClock(), Host: w.host, Saved: savedBindings{w: w},
 	})
-	w.binder.Start(w.engine)
 	t.Cleanup(func() {
 		w.binder.Close()
 		if violations := w.inputs.Violations(); len(violations) > 0 {

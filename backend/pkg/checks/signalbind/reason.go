@@ -71,6 +71,22 @@ func claimed(status signals.Status) (check.Reason, Reason) {
 	return statusReason(status), ReasonUnavailable
 }
 
+// statusSource is why a status of a row or a frame says that the source could not be read, and empty for one that says
+// something of the subject.
+func statusSource(status signals.Status) Reason {
+	switch status {
+	case signals.StatusDenied:
+		return ReasonDenied
+	case signals.StatusFailed:
+		return ReasonUnavailable
+	case signals.StatusUnsupported:
+		return ReasonUnsupported
+	case signals.StatusOK, signals.StatusMissing, signals.StatusInvalidContext, signals.StatusInvalidMapping,
+		signals.StatusAmbiguous:
+	}
+	return ""
+}
+
 // statusReason is the reason of a row or a frame whose status is not ok.
 func statusReason(status signals.Status) check.Reason {
 	reason, ok := hubsignals.ReasonOf(status)

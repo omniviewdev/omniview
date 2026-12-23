@@ -49,8 +49,9 @@ func TestAReadOfAWindowReducesItsSummary(t *testing.T) {
 		}{{check.AggregateLast, 0.4}, {check.AggregateMin, 0.1}, {check.AggregateMax, 0.4}, {check.AggregateAvg, 0.25}} {
 			w.wantValue(c, "a", metric(busy, widgets, usage, test.aggregate, quarter), test.want)
 		}
-		if got := w.ask(c, "a", avg()); got.Metric.Unit != "ratio" || !got.Metric.At.Equal(time.Now().Add(-time.Second)) {
-			t.Errorf("unit %q at %v, want ratio at the read", got.Metric.Unit, got.Metric.At)
+		// The grid ends at the newest step of 30 seconds that is over.
+		if got := w.ask(c, "a", avg()); got.Metric.Unit != "ratio" || !got.Metric.At.Equal(time.Now().Add(-31*time.Second)) {
+			t.Errorf("unit %q at %v, want ratio at the end of the grid", got.Metric.Unit, got.Metric.At)
 		}
 		reads := w.hub.reads()
 		if len(reads) != 1 {
@@ -76,7 +77,7 @@ func TestACurrentReadAsksForARecentSample(t *testing.T) {
 			t.Errorf("unit %q of a signal with none", got.Metric.Unit)
 		}
 		current := w.hub.reads()[0].query.Window.Current
-		if current == nil || current.MaxSampleAge != 2*time.Minute {
+		if current == nil || current.MaxSampleAge != 3*time.Minute {
 			t.Errorf("current read %+v", current)
 		}
 	})
@@ -134,7 +135,7 @@ func TestWhatKeepsAValueFromACheck(t *testing.T) {
 		"read unsupported":           {hub: refuse(hubsignals.ClassUnsupported), read: avg(), want: check.ReasonMissing},
 		"read unavailable":           {hub: refuse(hubsignals.ClassUnavailable), read: avg(), want: check.ReasonUnavailable},
 		"read too large at one":      {hub: refuse(hubsignals.ClassTooLarge), read: avg(), want: check.ReasonUnavailable},
-		"sample too old":             {hub: say(sample{value: 1, age: 2*time.Minute + time.Second}), read: now(), want: check.ReasonMissing},
+		"sample too old":             {hub: say(sample{value: 1, age: 3*time.Minute + time.Second}), read: now(), want: check.ReasonMissing},
 		"two series of now":          {hub: say(sample{value: 1, series: 1}), read: now(), want: check.ReasonInvalid},
 		"two series of a window":     {hub: say(sample{value: 1, series: 1}), read: avg(), want: check.ReasonInvalid},
 		"cut by bytes":               {hub: say(sample{value: 1, cut: []signals.Cause{signals.CauseBytes}}), read: avg(), want: check.ReasonUnavailable},
@@ -236,13 +237,17 @@ func TestARoundStartsAMinuteAfterTheLastAndAChangeBringsItForward(t *testing.T) 
 		start := time.Now()
 		c := w.connect("one", []checks.Read{avg()}, "a")
 		pass(3 * time.Second)
+		// A change that leaves the groups as they are brings no round.
 		w.change(c.ID, []checks.Read{avg()})
+		pass(time.Minute)
+		w.change(c.ID, []checks.Read{avg(), now()})
 		pass(70 * time.Second)
 		var at []time.Duration
 		for _, r := range w.hub.reads() {
 			at = append(at, r.at.Sub(start))
 		}
-		want := []time.Duration{0, 10 * time.Second, 70 * time.Second}
+		// The second group is read a second after the first of its round.
+		want := []time.Duration{0, time.Minute, 70 * time.Second, 71 * time.Second, 130 * time.Second, 131 * time.Second}
 		if !slices.Equal(at, want) {
 			t.Errorf("reads at %v, want %v", at, want)
 		}
@@ -296,15 +301,14 @@ func idsOf(reads []call) []string {
 }
 
 func TestConnectionsTakeTurnsAndNoneHasTwoReadsInFlight(t *testing.T) {
-	inWorld(t, func(t *testing.T, w *world) {
+	synctest.Test(t, func(t *testing.T) {
+		w := worldUnstarted(t, nil)
+		release := w.hub.hold()
 		for _, name := range []string{"one", "three", "two"} {
 			w.connect(name, []checks.Read{avg()}, keysOf(600)...)
 		}
-		// A round that has all three starts within 30 seconds, and the next one a minute after it.
-		pass(30 * time.Second)
-		w.hub.forget()
-		release := w.hub.hold()
-		pass(50 * time.Second)
+		w.binder.Start(w.engine)
+		pass(5 * time.Second)
 		w.hub.set(func() {
 			if w.hub.most != 2 || w.hub.mostOfOne != 1 {
 				t.Errorf("%d calls in flight, %d of one connection", w.hub.most, w.hub.mostOfOne)
@@ -316,8 +320,14 @@ func TestConnectionsTakeTurnsAndNoneHasTwoReadsInFlight(t *testing.T) {
 		for _, r := range w.hub.reads() {
 			order = append(order, r.connection)
 		}
-		if want := []string{"one", "three", "two", "one", "three", "two", "one", "three", "two"}; !slices.Equal(order, want) {
-			t.Errorf("reads in the order %v, want %v", order, want)
+		// Which catalog comes first is not decided, so each turn is told by who is in it.
+		if len(order) != 9 {
+			t.Fatalf("reads of %v", order)
+		}
+		for turn := range slices.Chunk(order, 3) {
+			if got := slices.Sorted(slices.Values(turn)); !slices.Equal(got, []string{"one", "three", "two"}) {
+				t.Errorf("reads in the order %v, want one of each connection in each turn", order)
+			}
 		}
 	})
 }
@@ -468,7 +478,7 @@ func TestARetiredPluginsReadingsAreDroppedAndReadAgain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			inWorld(t, func(t *testing.T, w *world) {
 				w.hub.set(func() { w.hub.provider = access.Key{Plugin: "source-plugin", Connection: "metrics"} })
-				w.hub.set(func() { w.hub.descriptors = []signals.Descriptor{descriptor(usage, unit.Ratio, time.Hour)} })
+				w.hub.set(func() { w.hub.descriptors = []signals.Descriptor{descriptor(usage, unit.Ratio, 10*time.Minute)} })
 				c := w.connect("one", []checks.Read{avg()}, "a")
 				pass(time.Second)
 				w.wantValue(c, "a", avg(), 0.5)

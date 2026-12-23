@@ -38,10 +38,10 @@ func highCPU() check.Check {
 func checking(t *testing.T, hub signalbind.Hub) (*checks.Engine, *signalbind.Binder) {
 	t.Helper()
 	inputs := memports.NewInputs()
-	host := &fakeHost{routes: map[string]signalbind.Route{}, off: map[access.Key]bool{}, silent: map[string]bool{}, retired: map[string]bool{}}
+	host := &fakeHost{routes: map[string]signalbind.Route{}, off: map[access.Key]bool{}, silent: map[string]bool{}, retired: map[string]bool{}, generation: map[string]int{}}
 	connection := checks.Connection{ID: engineID("one"), Provider: plugin}
 	host.routes[connection.ID] = signalbind.Route{Connection: connection, Key: access.Key{Plugin: plugin, Connection: "one"}}
-	binder := signalbind.New(t.Context(), signalbind.Config{Hub: hub, Inputs: listed{inputs}, Clock: checks.SystemClock(), Host: host, Saved: nil})
+	binder := signalbind.New(t.Context(), signalbind.Config{Hub: hub, Inputs: listed{Inputs: inputs}, Clock: checks.SystemClock(), Host: host, Saved: nil})
 	engine := checks.New(t.Context(), checks.Ports{
 		Inputs: inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
 		Redactor: memports.NewRedactor(), Bindings: binder,

@@ -21,13 +21,12 @@ const (
 // answer reduces the reading to what aggregate asks of it at now.
 func (r *reading) answer(aggregate check.Aggregate, now time.Time) eval.BindingValue {
 	var out eval.BindingValue
-	old := staleAfter * r.read.cadence
 	switch {
-	case now.Sub(r.read.at) > old:
+	case now.Sub(r.read.at) > staleAfter*r.read.cadence:
 		out.Reason = check.ReasonUnavailable
 	case r.reason != "":
 		out.Reason = r.reason
-	case r.series.values == 0 || now.Sub(time.UnixMicro(r.series.lastAt)) > old:
+	case r.series.values == 0 || r.behind(now):
 		out.Reason = check.ReasonMissing
 	default:
 		value, of, reason := r.reduce(aggregate)
@@ -41,6 +40,16 @@ func (r *reading) answer(aggregate check.Aggregate, now time.Time) eval.BindingV
 		out.Metric = &check.MetricValue{Value: value, At: time.UnixMicro(r.series.lastAt), Unit: string(of)}
 	}
 	return out
+}
+
+// behind says that the last sample is too old to say anything: of a current read against now, as a source may date a
+// value at the start of its period, and of a window against the end of its grid, which is behind now by itself.
+func (r *reading) behind(now time.Time) bool {
+	last := time.UnixMicro(r.series.lastAt)
+	if r.read.points == 0 {
+		return now.Sub(last) > currentStaleAfter*r.read.cadence
+	}
+	return time.UnixMicro(r.read.to).Sub(last) > staleAfter*r.read.cadence
 }
 
 func (r *reading) reduce(aggregate check.Aggregate) (float64, unit.ID, check.Reason) {
@@ -71,6 +80,10 @@ func (r *reading) reduce(aggregate check.Aggregate) (float64, unit.ID, check.Rea
 		return 0, "", check.ReasonInvalid
 	default:
 		return 0, "", check.ReasonInvalid
+	}
+	// A counter that started again within the window falls, and says nothing of its rate.
+	if s.last < s.first {
+		return 0, "", check.ReasonMissing
 	}
 	seconds := (time.Duration(s.lastAt-s.firstAt) * time.Microsecond).Seconds()
 	return (s.last - s.first) / seconds, of, ""
@@ -123,7 +136,8 @@ func (r *results) take(i int) (*reading, bool) {
 func (r *results) refused(answer *hubsignals.Answer) {
 	for _, none := range answer.NoData {
 		if out, ok := r.take(none.Subject); ok {
-			out.reason = statusReason(answer.Frames[none.Frame].Meta.Status)
+			status := answer.Frames[none.Frame].Meta.Status
+			out.reason, out.source = statusReason(status), statusSource(status)
 		}
 	}
 }
@@ -150,7 +164,7 @@ func (r *results) current(answer *hubsignals.Answer, byAddress map[string]int) {
 			case cut(frame.Meta.Truncated):
 				out.reason = check.ReasonUnavailable
 			case status != signals.StatusOK:
-				out.reason = statusReason(status)
+				out.reason, out.source = statusReason(status), statusSource(status)
 			case !frame.Fields[valueColumn].IsNull(row) && !frame.Fields[observedColumn].IsNull(row):
 				value, at := frame.Fields[valueColumn].Numbers[row], frame.Fields[observedColumn].Times[row]
 				out.series = series{first: value, last: value, min: value, max: value, mean: value, firstAt: at, lastAt: at, values: 1}

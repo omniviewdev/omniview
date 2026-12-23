@@ -18,6 +18,9 @@ type CatalogRequest struct {
 	Subject signals.QuerySubject
 	// Current has the meaning of [QueryRequest.Current].
 	Current func() error
+	// Window, when set, has each signal select the claim that a read of the window takes, which may be another than the
+	// one that is selected for no window: a claim that cannot answer the window is selected only when none can.
+	Window *signals.ReadWindow
 }
 
 // Catalog lists one choice per signal. Failures includes providers that could not describe even one signal.
@@ -68,7 +71,7 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 	if err = h.admitted(r, request.Current); err != nil {
 		return Catalog{}, err
 	}
-	out, err := h.catalogFor(r, request.Subject)
+	out, err := h.catalogFor(r, request.Subject, request.Window)
 	if err == nil {
 		err = h.current(r)
 	}
@@ -78,7 +81,7 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 	return out, nil
 }
 
-func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, error) {
+func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject, window *signals.ReadWindow) (Catalog, error) {
 	owner := ownerOf(subject)
 	var out Catalog
 	out.Failures = r.failuresOf(owner)
@@ -90,7 +93,7 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 		if !allowed[owner] {
 			return Catalog{}, denied()
 		}
-		out.Descriptors = r.choicesFor(subject, published, allowed)
+		out.Descriptors = r.choicesFor(subject, published, allowed, window)
 		revoked := false
 		for key, still := range h.permissions(r) {
 			if allowed[key] && !still {
@@ -151,13 +154,18 @@ func (r *reader) publishedFor(subject signals.QuerySubject) published {
 
 // choicesFor makes the choice of each signal among the claims of the providers that are allowed. A signal that none of
 // them claims, and that the subject's plugin does not publish, is not listed.
-func (r *reader) choicesFor(subject signals.QuerySubject, from published, allowed map[access.Key]bool) []Choice {
+func (r *reader) choicesFor(
+	subject signals.QuerySubject, from published, allowed map[access.Key]bool, window *signals.ReadWindow,
+) []Choice {
 	owner := ownerOf(subject)
 	refused := func(option candidate) bool { return !allowed[option.provider.key] }
 	out := make([]Choice, 0, len(from.order))
 	for _, id := range from.order {
 		options := append(slices.Clone(from.claims[id]), r.recipeClaims(owner, subject, id)...)
 		options = slices.DeleteFunc(options, refused)
+		if window != nil {
+			options = answering(options, *window)
+		}
 		if len(options) == 0 {
 			// The signal is there, and nothing can read it.
 			defined, ok := from.unserved[id]
@@ -202,6 +210,24 @@ type candidate struct {
 }
 
 func (c candidate) readable() bool { return c.why == "" }
+
+// taking keeps the claims that take a read, when any does. It is the one rule of which claims a read is made of: what a
+// read selects and what a catalog says a read selects are the same.
+func taking(options []candidate, takes func(*signals.Descriptor) bool) []candidate {
+	able := func(option candidate) bool { return takes(option.desc) }
+	if slices.ContainsFunc(options, able) {
+		return slices.DeleteFunc(options, func(option candidate) bool { return !able(option) })
+	}
+	return options
+}
+
+// answering is taking for the claims that answer a window.
+func answering(options []candidate, window signals.ReadWindow) []candidate {
+	return taking(options, func(desc *signals.Descriptor) bool {
+		_, ok := desc.FrameKind(window)
+		return ok
+	})
+}
 
 func btoi(b bool) int {
 	if b {
