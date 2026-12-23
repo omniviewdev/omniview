@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 1,
+  "revision": 2,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:4684d532cbe5a983fb26c56c9f4a6ab476a54c9cd543240b2b13d33550b41161",
+  "digest": "sha256:ce7be1d188100ae8d88ad0badfd77c0ee18989c8032af29afd329c00b5cc794c",
   "items": [
     {
       "key": "export:AccessChip",
@@ -676,6 +676,18 @@
     {
       "key": "export:ErrorBody",
       "since": 0
+    },
+    {
+      "key": "export:EventList",
+      "since": 2
+    },
+    {
+      "key": "export:EventListEntry",
+      "since": 2
+    },
+    {
+      "key": "export:EventListProps",
+      "since": 2
     },
     {
       "key": "export:ExpandState",
@@ -6048,6 +6060,50 @@
     {
       "key": "member:ErrorBody.(0).title",
       "since": 0
+    },
+    {
+      "key": "member:EventListEntry.at",
+      "since": 2
+    },
+    {
+      "key": "member:EventListEntry.count",
+      "since": 2
+    },
+    {
+      "key": "member:EventListEntry.id",
+      "since": 2
+    },
+    {
+      "key": "member:EventListEntry.message",
+      "since": 2
+    },
+    {
+      "key": "member:EventListEntry.reason",
+      "since": 2
+    },
+    {
+      "key": "member:EventListEntry.severity",
+      "since": 2
+    },
+    {
+      "key": "member:EventListEntry.subject",
+      "since": 2
+    },
+    {
+      "key": "member:EventListProps.aria-label",
+      "since": 2
+    },
+    {
+      "key": "member:EventListProps.events",
+      "since": 2
+    },
+    {
+      "key": "member:EventListProps.onSelect",
+      "since": 2
+    },
+    {
+      "key": "member:EventListProps.timeZone",
+      "since": 2
     },
     {
       "key": "member:ExpandState.defaultOpen",

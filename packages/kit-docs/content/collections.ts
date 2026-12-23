@@ -229,6 +229,15 @@ export const entries = {
       'Pass zone (local or utc) and timeZone the way you pass them to TimeAxis, so the day groups and clocks read in the zone the screen uses. Use ChangeList for the changes of many things.',
     ],
   },
+  EventList: {
+    summary: 'Scan many events in a window, one row each: time, severity, reason, subject, how often, and the message.',
+    guidance: [
+      'Pass each id once, newest first, and replace an entry with a new object when its version changes: only that row is drawn again.',
+      'Give the list a box with a height. It mounts only the rows around the viewport, so tens of thousands cost a screenful.',
+      'Reasons, messages and subjects are shown as text. A row shows one line of the message.',
+      'Use ChangeList for what was created, removed and updated over days; an event is a report, not a change.',
+    ],
+  },
   ChangeList: {
     summary: 'Scan the changes of many things in a window, grouped by day, with the same gap and truncation rows as HistoryList.',
     guidance: [
