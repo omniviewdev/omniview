@@ -9,12 +9,17 @@ import type { CredentialsClient } from '../credentials-page/core/types';
 import { createCredentialsStore, type ConnectionSource, type CredentialsStore } from '../credentials-page/store';
 import { useMaybeNotices } from '../notices/context';
 import styles from './DataSourcesPage.module.css';
+import { oneAtATime } from './oneAtATime';
+import { RoutesSection } from './Routes';
 import type { Datasource, DatasourcesClient, Form, Provider, SettingField, Target, TestResult } from './types';
+import { sentenceOf } from './words';
 
 // The Data sources page of the host: for every connection of a plugin that serves signals and answers a form, the datasources saved for it, and the form to add, test, change and delete one. It is a host page and knows no plugin: what a datasource
 // takes, what it is called and what it may be bound to are what the plugin's form says. No setting is a secret; a credential is bound to a slot of a SAVED datasource with the sheet of the Credentials page, and never passes through this one.
 //
 // The host asks a person before it saves, deletes or tests. Nothing is shown as saved until the list says so. A connection runs one call at a time. What the page read it keeps only while it is drawn.
+//
+// Under the datasources, the saved routes of a connection (`Routes.tsx`).
 //
 // What a person is told is what the page knows: which credential each datasource has, read again after every save and delete (a plugin may forget one without an event), where a credential goes before it is bound, and what a test did and did not prove.
 
@@ -42,7 +47,6 @@ const ISSUES: Readonly<Record<string, string>> = {
   failed: 'The test failed.',
 };
 const UNPROVEN = 'The address answered. The credential is tested after you save and bind it.';
-const sentenceOf = (error: unknown): string => parseAppError(error).detail || 'Omniview did not answer.';
 const nameOf = (text: string): string => plain(text, BOUNDS.label);
 
 /** A connection the page shows. `fixed`: the host fixes it for the plugin, and a credential is then bound to each datasource; else to the connection. */
@@ -168,7 +172,11 @@ function Editor({ client, target, form, saved, busy, run, listed, saving, reread
 
   /** What an issue says: a credential that was not sent was not refused. */
   const wordsOf = (code: string): string => {
-    if (code === 'unauthorized' && (tested?.unsaved === true || !hasCredential(id, slot))) {
+    if (code === 'unauthorized' && tested?.unsaved === true) {
+      return 'The credential is tested after you save.';
+    }
+
+    if (code === 'unauthorized' && !hasCredential(id, slot)) {
       return 'No credential is bound.';
     }
 
@@ -243,13 +251,15 @@ type CardProps = {
   readonly turn: number;
   /** Says whether the connection turned out to take no datasource. */
   readonly onHidden: (hidden: boolean) => void;
+  /** Says what the connection's list holds, or that it was not read: the rest of the page asks it no second time. */
+  readonly onListed: (target: Target, datasources: readonly Datasource[] | undefined) => void;
   readonly openCredentials: (() => void) | undefined;
 };
 
 type Listed = { readonly datasources: readonly Datasource[]; readonly droppedValues: number };
 type FormState = { readonly kind: 'loading' } | { readonly kind: 'hidden' } | { readonly kind: 'failed'; readonly sentence: string } | { readonly kind: 'ready'; readonly form: Form };
 
-function ConnectionCard({ client, shown: { target, title, connectionName, fixed, connected }, credentials, turn, onHidden, openCredentials }: CardProps) {
+function ConnectionCard({ client, shown: { target, title, connectionName, fixed, connected }, credentials, turn, onHidden, onListed, openCredentials }: CardProps) {
   const [state, setState] = useState<FormState>({ kind: 'loading' });
   const [list, setList] = useState<Listed | undefined>(undefined);
   const [unread, setUnread] = useState<string | undefined>(undefined);
@@ -291,20 +301,29 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
       const next = await client.list({ plugin, connection });
       setList(next);
       setUnread(undefined);
+      onListed({ plugin, connection }, next.datasources);
       return next.datasources;
     } catch (error) {
       setList(undefined);
       setUnread(sentenceOf(error));
+      onListed({ plugin, connection }, undefined);
       return undefined;
     }
-  }, [client, plugin, connection]);
+  }, [client, plugin, connection, onListed]);
   const load = useCallback(async (): Promise<void> => {
     let form: Form;
     try {
       form = await client.settings({ plugin, connection });
     } catch (error) {
-      // Only a plugin that serves no datasources has none to show: every other failure may pass.
-      setState(parseAppError(error).code === 'UNSUPPORTED' ? { kind: 'hidden' } : { kind: 'failed', sentence: sentenceOf(error) });
+      // Only a plugin that serves no datasources has none to show: every other failure may pass. A form that was answered before stays, with what a person typed in it.
+      if (parseAppError(error).code === 'UNSUPPORTED') {
+        setState({ kind: 'hidden' });
+        return;
+      }
+
+      const sentence = sentenceOf(error);
+      setState((before) => (before.kind === 'ready' ? before : { kind: 'failed', sentence }));
+      setUnread(sentence);
       return;
     }
 
@@ -406,9 +425,11 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
     const pins = form.credentialSlots.find((candidate) => candidate.name === slot)?.origins ?? [];
     const takes = declared?.slots.find((candidate) => candidate.name === slot);
     const none = takes !== undefined && credentialsFor(snapshot.rows, plugin, takes).length === 0;
+    const sent = destinations(form, binding.datasource);
     note = (
       <Stack gap={8}>
-        {destinations(form, binding.datasource).map((line) => <Text key={line}>{line}</Text>)}
+        {sent.map((line) => <Text key={line}>{line}</Text>)}
+        {sent.length === 0 && pins.length === 0 ? <Text>Where it is sent cannot be read from these settings.</Text> : null}
         {pins.length === 0 ? null : <Text>{`It goes only to ${pins.map((pin) => plain(pin, BOUNDS.label)).join(', ')}.`}</Text>}
         {fixed ? null : <Text>{`Every data source on ${connectionName} that uses this slot gets the credential.`}</Text>}
         {none && openCredentials !== undefined ? <Button onClick={openCredentials}>Open Credentials</Button> : null}
@@ -436,8 +457,8 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
           const name = nameOf(datasource.name);
           const slot = datasource.credentialSlot;
           const held = slot === '' ? undefined : heldBy(datasource.id, slot);
-          // Said once the plugin's credentials have been read: before that, nobody knows.
-          const known = slot !== '' && declared !== undefined;
+          // Said once the plugin's credentials and bindings were read without a problem: before that, nobody knows.
+          const known = slot !== '' && declared !== undefined && !snapshot.statusFailed && !snapshot.problems.some((problem) => problem.plugin === plugin);
           return (
             <div key={datasource.id} className={styles.row}>
               <span className={styles.name}>{name}</span>
@@ -470,6 +491,21 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
 const keyOf = (target: Target): string => `${target.plugin}\n${target.connection}`;
 
 function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourcesPageDeps; readonly connections: HostPageProps['connections']; readonly tabs: TabsStore }) {
+  const [client] = useState(() => oneAtATime(deps.client));
+  const [lists, setLists] = useState<ReadonlyMap<string, readonly Datasource[]>>(() => new Map());
+  const onListed = useCallback((target: Target, datasources: readonly Datasource[] | undefined): void => {
+    setLists((before) => {
+      const next = new Map(before);
+      if (datasources === undefined) {
+        next.delete(keyOf(target));
+      } else {
+        next.set(keyOf(target), datasources);
+      }
+
+      return next;
+    });
+  }, []);
+  const listOf = (target: Target): readonly Datasource[] | undefined => lists.get(keyOf(target));
   const source = connections?.store ?? NO_CONNECTIONS;
   const { connections: listed } = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const notices = useMaybeNotices();
@@ -552,20 +588,21 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
       setProviders(undefined);
       refresh();
     }} />;
-  } else if (shown.length === 0) {
+  } else if (shown.length === 0 && listed.length === 0) {
     body = none;
   } else {
     body = (
       <Stack gap={24}>
         {shown.map((each) => (
           <ConnectionCard
-            key={keyOf(each.target)} client={deps.client} shown={each} credentials={credentials} turn={turn} onHidden={reporterOf(keyOf(each.target))}
+            key={keyOf(each.target)} client={client} shown={each} credentials={credentials} turn={turn} onHidden={reporterOf(keyOf(each.target))} onListed={onListed}
             openCredentials={openCredentials === undefined ? undefined : () => {
               openCredentials(tabs);
             }}
           />
         ))}
-        {shown.every((each) => hidden.has(keyOf(each.target))) ? none : null}
+        {shown.every((each) => hidden.has(keyOf(each.target))) && listed.length === 0 ? none : null}
+        {listed.length === 0 ? null : <RoutesSection turn={turn} client={client} listOf={listOf} serving={providers} connections={listed} providers={shown} />}
       </Stack>
     );
   }

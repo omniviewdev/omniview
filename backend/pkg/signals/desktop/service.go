@@ -79,6 +79,25 @@ func New(config Config) (*Service, error) {
 	return service, nil
 }
 
+// ConnectionCatalog answers, for each signal of a connection, the sources that claim it on any of its subjects, for a person to choose among.
+func (s *Service) ConnectionCatalog(ctx context.Context, request string) (*CatalogAnswer, error) {
+	var in connectionRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := s.config.Hub.ConnectionCatalog(ctx, caller, in.key(), func() error {
+		if !s.config.Windows.CallerCurrent(ctx, caller) {
+			return classError(hub.ClassUnavailable)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, appError(err)
+	}
+	return catalogAnswer(catalog), nil
+}
+
 // Catalog answers what can be read for one subject.
 func (s *Service) Catalog(ctx context.Context, request string) (*CatalogAnswer, error) {
 	caller, err := s.window(ctx)

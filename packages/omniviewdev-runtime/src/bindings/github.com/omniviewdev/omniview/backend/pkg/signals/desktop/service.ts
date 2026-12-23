@@ -46,6 +46,15 @@ export function Close(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * ConnectionCatalog answers, for each signal of a connection, the sources that claim it on any of its subjects, for a person to choose among.
+ */
+export function ConnectionCatalog(request: string): $CancellablePromise<$models.CatalogAnswer | null> {
+    return $Call.ByID(3379648213, request).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * DeleteDatasource removes a datasource, after a person has allowed it.
  */
 export function DeleteDatasource(request: string): $CancellablePromise<void> {

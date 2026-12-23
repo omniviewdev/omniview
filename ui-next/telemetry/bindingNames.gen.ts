@@ -356,6 +356,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3281215916: 'WindowClient.GetReportLaunch',
   3285525846: '_resource_servicewrapper.CloseScopeValuesWatch',
   3375338148: '_plugin_registryservice.GetRegistryReviews',
+  3379648213: '_desktop_service.ConnectionCatalog',
   3383117069: 'PluginManager.GetPluginReleaseState',
   3387047509: '_metric_servicewrapper.SaveMetricBinding',
   3392641053: '_plugin_credentialservice.ListCredentialCandidates',
