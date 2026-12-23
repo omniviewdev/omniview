@@ -117,6 +117,8 @@ func (c *Coordinator) approve(run *entry, judged checks.Judgement) bool {
 		return false
 	}
 	run.state, run.bound, c.changed = StateRunning, boundTo(judged), true
+	// The run is admitted: it takes a place among those that are remembered.
+	c.ledger.trim()
 	c.wake()
 	return true
 }

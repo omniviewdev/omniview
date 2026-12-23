@@ -47,8 +47,9 @@ func (c *Coordinator) Changed(plugin, connection, findingID string) {
 	}
 }
 
-// Retired says that nothing of a connection is judged any more: it stopped, or its checks are off. A run that was
-// approved and is not decided is unproven from now on. It asks nothing of anyone, so a caller may hold its own lock.
+// Retired says that nothing of a connection is judged any more: it stopped, or its checks are off. A run that is
+// verified is unproven from now on, and one that is running will be when it ends: until then its write is under way
+// and the finding stays held. It asks nothing of anyone, so a caller may hold its own lock.
 func (c *Coordinator) Retired(plugin, connection string) {
 	c.unprove(func(e *entry) bool { return e.finding.Plugin == plugin && e.finding.Connection == connection })
 }
@@ -65,7 +66,11 @@ func (c *Coordinator) unprove(of func(*entry) bool) {
 	defer c.mu.Unlock()
 	for _, e := range c.ledger {
 		// A run that still asks is refused by its fence, which judges again.
-		if (e.state == StateRunning || e.state == StateVerifying) && of(e) {
+		switch {
+		case !of(e):
+		case e.state == StateRunning:
+			e.lost = true
+		case e.state == StateVerifying:
 			c.decideLocked(e, StateUnproven)
 		}
 	}
@@ -105,7 +110,18 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 		return
 	}
 	if kind := snapshot.Event.Type; kind != sdkaction.EventComplete && kind != sdkaction.EventUnknown {
+		// A question that was declined, that expired or whose window closed leaves no run.
+		if e.state == StateAsking {
+			c.ledger.forget(e)
+			c.changed = true
+			c.wake()
+			return
+		}
 		c.decideLocked(e, StateRunFailed)
+		return
+	}
+	if e.lost {
+		c.decideLocked(e, StateUnproven)
 		return
 	}
 	e.state, e.ended, e.dirty = StateVerifying, c.clock.Now(), true
@@ -177,20 +193,34 @@ func (c *Coordinator) next() turn {
 		if e.state != StateVerifying {
 			continue
 		}
-		if late := !now.Before(e.deadline); late || e.dirty {
-			e.dirty = false
-			t.due, t.atDeadline = e, late
+		due := e.deadline
+		if !e.again.IsZero() && e.again.Before(due) {
+			due = e.again
+		}
+		if !now.Before(due) || e.dirty {
+			e.dirty, e.again = false, time.Time{}
+			t.due, t.atDeadline = e, !now.Before(e.deadline)
 			return t
 		}
-		if t.next.IsZero() || e.deadline.Before(t.next) {
-			t.next = e.deadline
+		if t.next.IsZero() || due.Before(t.next) {
+			t.next = due
 		}
 	}
 	return t
 }
 
+// judgeLimit is how long one judgement may wait, so that a type that cannot be locked holds up no other run for longer.
+// A judgement that ran out of it proves nothing.
+const judgeLimit = 10 * time.Second
+
+// askAgain is after how long a clear that rests on data older than its run is asked again: the signals are read on
+// their own, and nothing says when.
+const askAgain = time.Minute
+
 func (c *Coordinator) verify(ctx context.Context, e *entry, atDeadline bool) {
-	judged, err := c.judge.Judge(ctx, e.finding.Plugin, e.finding.Connection, e.finding.ID)
+	limited, cancel := context.WithTimeout(ctx, judgeLimit)
+	defer cancel()
+	judged, err := c.judge.Judge(limited, e.finding.Plugin, e.finding.Connection, e.finding.ID)
 	if ctx.Err() != nil {
 		return
 	}
@@ -205,7 +235,14 @@ func (c *Coordinator) verify(ctx context.Context, e *entry, atDeadline bool) {
 	}
 	if state := outcome(judged, e, atDeadline); state != StateVerifying {
 		c.decideLocked(e, state)
+	} else if judged.State == checks.JudgeClear && old(judged, e) {
+		e.again = c.clock.Now().Add(askAgain)
 	}
+}
+
+// old says a judgement rests on data that was read before the run ended, and so says nothing of what the run wrote.
+func old(judged checks.Judgement, e *entry) bool {
+	return !judged.DataFrom.IsZero() && !judged.DataFrom.After(e.ended)
 }
 
 // outcome is what a judgement says of a run that is verified. Only a clear of an object that changed, by the check and
@@ -214,13 +251,13 @@ func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 	now := boundTo(judged)
 	replaced := now.incarnation != "" && e.bound.incarnation != "" && now.incarnation != e.bound.incarnation
 	switch {
-	case judged.State == checks.JudgeGone || judged.State == checks.JudgeFires && replaced:
+	case judged.State == checks.JudgeGone || replaced:
 		return StateGone
 	case judged.State == checks.JudgeClear && proves(judged, now, e):
 		return StateCleared
 	case !atDeadline:
 		return StateVerifying
-	case judged.State == checks.JudgeFires:
+	case judged.State == checks.JudgeFires && !old(judged, e):
 		return StateNotCleared
 	}
 	return StateUnproven
@@ -229,8 +266,6 @@ func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 func proves(judged checks.Judgement, now bound, e *entry) bool {
 	sameCheck := now.checkVersion == e.bound.checkVersion && maps.EqualFunc(now.params, e.bound.params,
 		func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
-	// Data that was read before the run ended says nothing of what it wrote.
-	old := !judged.DataFrom.IsZero() && !judged.DataFrom.After(e.ended)
 	changedSince := now.version != e.bound.version || now.bodyRevision != e.bound.bodyRevision
-	return sameCheck && !old && (changedSince || judged.Clocked)
+	return sameCheck && !old(judged, e) && (changedSince || judged.Clocked)
 }

@@ -3,7 +3,9 @@ package fix_test
 import (
 	"context"
 	"encoding/json"
+	"math/rand/v2"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // timers counts the timers that are asked of the clock.
@@ -34,6 +37,8 @@ func (c *timers) After(delay time.Duration) <-chan time.Time {
 type guarded struct {
 	*rig
 	mu sync.Mutex
+	// during runs inside a judgement, after what it answers was taken, with no lock of the test held.
+	during func(ctx context.Context, finding string) error
 }
 
 func (g *guarded) set(change func(*rig)) {
@@ -47,6 +52,8 @@ type verified struct {
 	c         *fix.Coordinator
 	clock     *timers
 	published *atomic.Int32
+	// firstObserver is that of the first run.
+	firstObserver func(actions.ActionSnapshot)
 }
 
 func ended(kind sdkaction.EventType) actions.ActionSnapshot {
@@ -69,15 +76,21 @@ func running(t *testing.T, prepare ...func(*rig)) verified {
 	require.NoError(t, err)
 	require.NoError(t, g.runs[0].Fence(t.Context()))
 	synctest.Wait()
-	return verified{guarded: g, c: c, clock: clock, published: published}
+	return verified{guarded: g, c: c, clock: clock, published: published, firstObserver: g.observer}
 }
 
 type judging struct{ g *guarded }
 
-func (j *judging) Judge(context.Context, string, string, string) (checks.Judgement, error) {
+func (j *judging) Judge(ctx context.Context, _, _, finding string) (checks.Judgement, error) {
 	j.g.mu.Lock()
-	defer j.g.mu.Unlock()
-	return j.g.judged, nil
+	judged, during := j.g.judged, j.g.during
+	j.g.mu.Unlock()
+	if during != nil {
+		if err := during(ctx, finding); err != nil {
+			return checks.Judgement{}, err
+		}
+	}
+	return judged, nil
 }
 
 func (v verified) end(kind sdkaction.EventType) {
@@ -141,6 +154,22 @@ func TestARunIsVerifiedAfterItEnds(t *testing.T) {
 			other := "uid-2"
 			r.judged.Reference.Incarnation = &other
 		}, fix.StateGone, fix.StateGone},
+		"a replacement that clears": {sdkaction.EventComplete, func(r *rig) {
+			clearedOnAChangedObject(r)
+			other := "uid-2"
+			r.judged.Reference.Incarnation = &other
+		}, fix.StateGone, fix.StateGone},
+		"still fires on data older than the run": {sdkaction.EventComplete, func(r *rig) {
+			r.judged.DataFrom = time.Now().Add(-time.Hour)
+		}, fix.StateVerifying, fix.StateUnproven},
+		"data as old as the end of the run": {sdkaction.EventComplete, func(r *rig) {
+			clearedOnAChangedObject(r)
+			r.judged.DataFrom = time.Now()
+		}, fix.StateVerifying, fix.StateUnproven},
+		"data just after the end of the run": {sdkaction.EventComplete, func(r *rig) {
+			clearedOnAChangedObject(r)
+			r.judged.DataFrom = time.Now().Add(time.Nanosecond)
+		}, fix.StateCleared, fix.StateCleared},
 		"unproven": {sdkaction.EventComplete, func(r *rig) { r.judged.State = checks.JudgeUnproven }, fix.StateVerifying, fix.StateUnproven},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -182,30 +211,243 @@ func TestATransitionDecidesAWaitingRunAndOnlyOneDecisionIsMade(t *testing.T) {
 	})
 }
 
-func TestARunThatLosesItsSourceIsUnproven(t *testing.T) {
-	for name, lose := range map[string]func(c *fix.Coordinator){
-		"retired":     func(c *fix.Coordinator) { c.Retired(finding.Plugin, finding.Connection) },
-		"quarantined": func(c *fix.Coordinator) { c.Quarantined(finding.Plugin, finding.Connection, "fixture-plugin/stopped") },
-	} {
-		for _, when := range []string{"running", "verifying"} {
-			t.Run(name+" while "+when, func(t *testing.T) {
+var losses = map[string]func(c *fix.Coordinator){ //nolint:gochecknoglobals // The ways a source is lost.
+	"retired":     func(c *fix.Coordinator) { c.Retired(finding.Plugin, finding.Connection) },
+	"quarantined": func(c *fix.Coordinator) { c.Quarantined(finding.Plugin, finding.Connection, "fixture-plugin/stopped") },
+}
+
+func TestAVerifiedRunThatLosesItsSourceIsUnprovenAtOnce(t *testing.T) {
+	for name, lose := range losses {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.end(sdkaction.EventComplete)
+
+				lose(v.c)
+
+				require.Equal(t, fix.StateUnproven, v.state(t))
+				v.now(clearedOnAChangedObject)
+				require.Equal(t, fix.StateUnproven, v.state(t))
+			})
+		})
+	}
+}
+
+// The write is still under way: nothing may start beside it, and what becomes of it is not proven.
+func TestARunningRunThatLosesItsSourceHoldsTheFindingUntilItEnds(t *testing.T) {
+	for name, lose := range losses {
+		for kind, state := range map[sdkaction.EventType]fix.State{ //nolint:exhaustive // The two ways a run ends here.
+			sdkaction.EventComplete: fix.StateUnproven, sdkaction.EventError: fix.StateRunFailed,
+		} {
+			t.Run(name+", "+string(kind), func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					v := running(t)
-					if when == "verifying" {
-						v.end(sdkaction.EventComplete)
-					}
+					answer, err := v.c.Offers(window(t), finding)
+					require.NoError(t, err)
 
 					lose(v.c)
 
-					// At once, before anything judges.
-					require.Equal(t, fix.StateUnproven, v.state(t))
+					during, err := v.c.Offers(window(t), finding)
+					require.NoError(t, err)
+					assert.Equal(t, fix.ReasonRunning, during.Offers[0].Reason)
+					_, err = v.c.ApplyFix(window(t), finding, "resume", answer.Offers[0].Hash)
+					require.Error(t, err)
+					assert.Len(t, v.requests, 1, "one write")
 					v.set(clearedOnAChangedObject)
-					v.end(sdkaction.EventComplete)
-					require.Equal(t, fix.StateUnproven, v.state(t))
+					v.end(kind)
+					require.Equal(t, state, v.state(t))
 				})
 			})
 		}
 	}
+}
+
+func TestARunThatStillAsksIsLeftAloneByAStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		c := r.coordinator()
+		_, err := apply(t, c, offer(t, c).Hash)
+		require.NoError(t, err)
+
+		c.Retired(finding.Plugin, finding.Connection)
+
+		runs, err := c.Runs(window(t), finding)
+		require.NoError(t, err)
+		require.Len(t, runs, 1)
+		assert.Equal(t, fix.StateAsking, runs[0].State)
+	})
+}
+
+// A question that was declined, that expired or whose window closed leaves nothing.
+func TestARunThatEndsWhileItAsksIsForgotten(t *testing.T) {
+	for _, kind := range []sdkaction.EventType{sdkaction.EventError, sdkaction.EventCancelled} {
+		t.Run(string(kind), func(t *testing.T) {
+			r := newRig(t)
+			c := r.coordinator()
+			hash := offer(t, c).Hash
+			_, err := apply(t, c, hash)
+			require.NoError(t, err)
+
+			r.observer(ended(kind))
+
+			runs, err := c.Runs(window(t), finding)
+			require.NoError(t, err)
+			assert.Empty(t, runs)
+			assert.Equal(t, hash, offer(t, c).Hash)
+		})
+	}
+}
+
+func TestARunForgottenWhileAskedIsRefused(t *testing.T) {
+	r := newRig(t)
+	c := r.coordinator()
+	_, err := apply(t, c, offer(t, c).Hash)
+	require.NoError(t, err)
+
+	c.Removed(finding.Plugin, finding.Connection)
+
+	require.Error(t, r.runs[0].Fence(t.Context()))
+}
+
+// held makes the next judgements wait until the test lets them answer.
+func (v verified) held() func() {
+	gate := make(chan struct{})
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.during = func(context.Context, string) error {
+		<-gate
+		return nil
+	}
+	return func() {
+		close(gate)
+		synctest.Wait()
+	}
+}
+
+func TestWhatDecidesARunWhileItIsJudgedStands(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.end(sdkaction.EventComplete)
+		release := v.held()
+		// A clear would be refused by the params that a decided run no longer holds: gone would not.
+		v.now(func(r *rig) { r.judged.State = checks.JudgeGone })
+
+		v.c.Retired(finding.Plugin, finding.Connection)
+		release()
+
+		require.Equal(t, fix.StateUnproven, v.state(t), "a late answer about a connection that stopped")
+	})
+}
+
+func TestARunForgottenWhileItIsJudgedStaysForgotten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.end(sdkaction.EventComplete)
+		release := v.held()
+		v.now(clearedOnAChangedObject)
+
+		v.c.Removed(finding.Plugin, finding.Connection)
+		release()
+
+		runs, err := v.c.Runs(window(t), finding)
+		require.NoError(t, err)
+		assert.Empty(t, runs)
+	})
+}
+
+func TestAJudgementThatWaitsHoldsNoOtherRunForLong(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		other := finding
+		other.ID = "finding-2"
+		answer, err := v.c.Offers(window(t), other)
+		require.NoError(t, err)
+		_, err = v.c.ApplyFix(window(t), other, "resume", answer.Offers[0].Hash)
+		require.NoError(t, err)
+		require.NoError(t, v.runs[1].Fence(t.Context()))
+		second := v.observer
+		v.set(func(*rig) {})
+		v.mu.Lock()
+		v.during = func(ctx context.Context, id string) error {
+			if id != finding.ID {
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		v.mu.Unlock()
+		v.set(clearedOnAChangedObject)
+		// The first run is the one whose population cannot be locked.
+		first := v.firstObserver
+		first(ended(sdkaction.EventComplete))
+		second(ended(sdkaction.EventComplete))
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		runs, err := v.c.Runs(window(t), other)
+		require.NoError(t, err)
+		assert.Equal(t, fix.StateCleared, runs[0].State)
+		assert.Equal(t, fix.StateVerifying, v.state(t), "a judgement that ran out of time proves nothing")
+	})
+}
+
+// A signal check's first clear rests on data read before the run ended, and nothing changes to ask it again.
+func TestAClearOnOldDataIsAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.set(func(r *rig) {
+			clearedOnAChangedObject(r)
+			r.judged.DataFrom = time.Now().Add(-time.Second)
+		})
+		v.end(sdkaction.EventComplete)
+		require.Equal(t, fix.StateVerifying, v.state(t))
+		v.set(func(r *rig) { r.judged.DataFrom = time.Now().Add(30 * time.Second) })
+
+		time.Sleep(90 * time.Second)
+		synctest.Wait()
+
+		require.Equal(t, fix.StateCleared, v.state(t))
+	})
+}
+
+func TestTheOrderOfTransitionsChangesNoOutcome(t *testing.T) {
+	for seed := range uint64(32) {
+		synctest.Test(t, func(t *testing.T) {
+			v := running(t)
+			v.set(clearedOnAChangedObject)
+			told := func() { v.c.Changed(finding.Plugin, finding.Connection, finding.ID) }
+			events := []func(){
+				func() { v.observer(ended(sdkaction.EventComplete)) }, told, told, told,
+				func() { v.c.Changed(finding.Plugin, finding.Connection, "finding-2") },
+				func() { v.c.Retired(finding.Plugin, "two") },
+				func() { v.c.Quarantined(finding.Plugin, finding.Connection, "fixture-plugin/other") },
+			}
+			rand.New(rand.NewPCG(seed, 0)).Shuffle(len(events), func(i, j int) { events[i], events[j] = events[j], events[i] })
+
+			for i, event := range events {
+				event()
+				if (seed+uint64(i))%2 == 0 {
+					synctest.Wait()
+				}
+			}
+			synctest.Wait()
+
+			require.Equal(t, fix.StateCleared, v.state(t), "seed %d", seed)
+		})
+	}
+}
+
+func TestTheRunsOfAllConnectionsAreBounded(t *testing.T) {
+	r := newRig(t)
+	c := r.coordinator()
+	for id := range 256 {
+		require.NoError(t, applyTo(t, c, "connection-"+strconv.Itoa(id/32), id))
+	}
+
+	err := applyTo(t, c, "another", 256)
+
+	assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
 }
 
 func TestAnotherConnectionOrCheckLeavesARunAlone(t *testing.T) {
@@ -267,30 +509,47 @@ func TestNothingIsAppliedAfterClose(t *testing.T) {
 	assert.Empty(t, r.requests)
 }
 
-func TestTheOldestFinishedRunGivesWayAndNeverALiveOne(t *testing.T) {
+func TestTheOldestFinishedRunGivesWayToAnAdmittedOneAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		c := r.coordinator()
-		// The first stays live, the second is the first to finish.
-		require.NoError(t, applyTo(t, c, "one", 0))
-		for id := 1; id < 256; id++ {
-			require.NoError(t, applyTo(t, c, "one", id))
-			r.observer(ended(sdkaction.EventError))
+		approve := func() { require.NoError(t, r.runs[len(r.runs)-1].Fence(t.Context())) }
+		// The first stays live. The others finish from the last to the second, so the oldest finished is not the oldest.
+		var ends []func(actions.ActionSnapshot)
+		for id := range 256 {
+			require.NoError(t, applyTo(t, c, "connection-"+strconv.Itoa(id/32), id))
+			approve()
+			ends = append(ends, r.observer)
+		}
+		for id := 255; id > 0; id-- {
+			ends[id](ended(sdkaction.EventError))
 			time.Sleep(time.Second)
 		}
-
-		require.NoError(t, applyTo(t, c, "one", 256))
-
 		kept := func(id int) int {
 			f := finding
-			f.ID = "finding-" + strconv.Itoa(id)
+			f.Connection, f.ID = "connection-"+strconv.Itoa(id/32), "finding-"+strconv.Itoa(id)
+			if id >= 256 {
+				f.Connection = "one"
+			}
 			runs, err := c.Runs(window(t), f)
 			require.NoError(t, err)
 			return len(runs)
 		}
+
+		// A stale offer and a declined question take no run's place.
+		f := finding
+		_, err := c.ApplyFix(window(t), f, "resume", strings.Repeat("a", 64))
+		require.Error(t, err)
+		require.NoError(t, applyTo(t, c, "one", 256))
+		r.observer(ended(sdkaction.EventCancelled))
+		assert.Equal(t, 1, kept(255), "nothing was admitted")
+
+		require.NoError(t, applyTo(t, c, "one", 257))
+		approve()
+
 		assert.Equal(t, 1, kept(0), "a live run")
-		assert.Zero(t, kept(1), "the oldest finished")
-		assert.Equal(t, 1, kept(2))
-		assert.Equal(t, 1, kept(256))
+		assert.Zero(t, kept(255), "the oldest finished")
+		assert.Equal(t, 1, kept(254))
+		assert.Equal(t, 1, kept(257))
 	})
 }

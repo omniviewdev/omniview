@@ -68,8 +68,12 @@ type entry struct {
 	verify  time.Duration
 	// ended is when the run ended, deadline when it has had its time to clear, and finished when the entry was decided.
 	ended, deadline, finished time.Time
-	// dirty says the finding is to be judged again.
+	// dirty says the finding is to be judged again, and again when, zero while nothing but a change asks.
 	dirty bool
+	again time.Time
+	// lost says the source was lost while the run was running: the finding stays held until the run ends, and what
+	// became of it is not proven.
+	lost bool
 }
 
 // ledger holds the runs, oldest first. It is in memory: a restart forgets them, with the findings. Coordinator.mu guards
@@ -85,31 +89,43 @@ func (l ledger) live(f Finding) *entry {
 	return l[at]
 }
 
-// reserve holds the finding for one run.
+// reserve holds the finding for one run. No run that is remembered gives way yet: what is asked may be declined.
 func (l *ledger) reserve(f Finding, fixID string) (*entry, error) {
 	if l.live(f) != nil {
 		return nil, resourcev2.NewError("CONFLICT", "A run of this finding is under way.")
 	}
-	live, oldest := 0, -1
-	for i, e := range *l {
-		switch {
-		case !e.state.live():
-			if oldest < 0 || e.finished.Before((*l)[oldest].finished) {
-				oldest = i
-			}
-		case e.finding.Plugin == f.Plugin && e.finding.Connection == f.Connection:
-			live++
+	live, ofConnection := 0, 0
+	for _, e := range *l {
+		if !e.state.live() {
+			continue
+		}
+		live++
+		if e.finding.Plugin == f.Plugin && e.finding.Connection == f.Connection {
+			ofConnection++
 		}
 	}
-	if live >= maxLivePerConnection || len(*l) >= maxRuns && oldest < 0 {
+	if ofConnection >= maxLivePerConnection || live >= maxRuns {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many fixes are under way.")
-	}
-	if len(*l) >= maxRuns {
-		*l = slices.Delete(*l, oldest, oldest+1)
 	}
 	e := &entry{finding: f, fixID: fixID, state: StateAsking} //nolint:exhaustruct // The rest is set as the run goes on.
 	*l = append(*l, e)
 	return e, nil
+}
+
+// trim lets the oldest finished runs give way while more are held than are remembered. No live run gives way.
+func (l *ledger) trim() {
+	for len(*l) > maxRuns {
+		oldest := -1
+		for i, e := range *l {
+			if !e.state.live() && (oldest < 0 || e.finished.Before((*l)[oldest].finished)) {
+				oldest = i
+			}
+		}
+		if oldest < 0 {
+			return
+		}
+		*l = slices.Delete(*l, oldest, oldest+1)
+	}
 }
 
 // forget drops one entry.
