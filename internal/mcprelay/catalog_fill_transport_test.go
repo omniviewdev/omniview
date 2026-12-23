@@ -212,7 +212,7 @@ func (s asTheController) Catalog(ctx context.Context, plugin string, request res
 // Every denial reaches the fill as one, from a plugin's transport and as the controller answers it, and drops what an
 // accepted catalog had given.
 func TestADeniedCatalogReachesTheFillAsADenial(t *testing.T) {
-	for _, code := range []string{"FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED", "NOT_FOUND"} {
+	for _, code := range []string{"FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED"} {
 		for name, controller := range map[string]bool{"transport": false, "controller": true} {
 			t.Run(code+"/"+name, func(t *testing.T) {
 				epoch, err := resourcev2.NewCatalogBindingEpoch()
@@ -247,6 +247,29 @@ func TestADeniedCatalogReachesTheFillAsADenial(t *testing.T) {
 			})
 		}
 	}
+}
+
+// isolatingConnections answers the states of the connections of every plugin but one, as the controller does when a read
+// of that one's fails.
+type isolatingConnections struct{ *fakeConnections }
+
+func (s isolatingConnections) DiscoverConnectionStates(context.Context, string) (map[string][]resource.ConnectionState, error) {
+	return map[string][]resource.ConnectionState{"answered": {}}, nil
+}
+
+// The plugins with connections whose states were not answered are named, and the inventory is complete all the same.
+func TestTheInventoryNamesThePluginsThatDidNotAnswer(t *testing.T) {
+	service := isolatingConnections{&fakeConnections{connections: map[string][]sdktypes.Connection{
+		"silent": {{ID: "c1", Name: "one"}}, "answered": {{ID: "c2", Name: "two"}}, "also-silent": {{ID: "c3", Name: "three"}},
+	}}}
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: service, Version: "test"})
+	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
+	require.NoError(t, relay.loadConfig())
+
+	inventory := catalogSource{relay: relay}.Inventory(t.Context())
+
+	assert.Equal(t, []string{"also-silent", "silent"}, inventory.Unanswered)
+	assert.True(t, inventory.Complete)
 }
 
 // A read of a type's actions that the transport timed out, ended or lost says nothing of the type: it is made again.

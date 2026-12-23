@@ -28,6 +28,8 @@ const (
 	fillReads = 2
 	// failuresInARow is how many reads of a connection that may succeed later, one after another, end its reads for the pass.
 	failuresInARow = 3
+	// coverageComplete is what a catalog says of itself when it is a whole one.
+	coverageComplete = "complete"
 	// maxMarks is the most connections that are marked apart. Past it, everything is marked.
 	maxMarks = 1024
 	// The codes of a read that may succeed later: it says nothing of the type.
@@ -423,9 +425,10 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	if read, pass := b.current(ctx, stamp, route); !read {
 		return outcome{kept: false, over: !pass, failed: false}
 	}
-	// A denial is an answer: the connection has nothing.
+	// A denial is an answer: the connection has nothing, and that is all of it.
 	if err != nil {
 		var nothing ResourceTypes
+		nothing.Catalog.Coverage.Kind = coverageComplete
 		answer = nothing
 	}
 	next := admitTypes(route.plugin, answer, b.limits)
@@ -549,7 +552,7 @@ func (b *Builder) readType(ctx context.Context, stamp fillStamp, route resourceR
 // denied says that a catalog is refused for good, so that nothing read of its connection before holds.
 func denied(err error) bool {
 	switch resourcev2.ErrorCode(err) {
-	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED", "NOT_FOUND":
+	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED":
 		return true
 	}
 	return false

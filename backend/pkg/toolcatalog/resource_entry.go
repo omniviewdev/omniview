@@ -54,6 +54,8 @@ type routeState struct {
 	// omitted are the types and query languages that have no entry.
 	omitted     omissions
 	scopeValues bool
+	// partial says that the catalog was not a whole one.
+	partial bool
 	// lost says that the connection was disconnected since this was read: it says nothing of the connection once that is
 	// connected again.
 	lost bool
@@ -142,7 +144,7 @@ type actionFact struct {
 func admitTypes(plugin string, answer ResourceTypes, l limits) *routeState {
 	out := &routeState{
 		provider: answer.Catalog.Provider, revision: answer.Catalog.Revision, types: nil, omitted: omissions{keys: nil, more: 0},
-		scopeValues: false, lost: false, seen: 0,
+		scopeValues: false, partial: answer.Catalog.Coverage.Kind != coverageComplete, lost: false, seen: 0,
 	}
 	declared := answer.Catalog.Types
 	admitted := make(map[string]bool, min(len(declared), l.types))

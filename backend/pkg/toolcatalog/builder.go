@@ -50,6 +50,9 @@ type Snapshot struct {
 	// theirs were read or are none. Actions that could not be read, or that are of a type past the types whose actions are
 	// read, leave it false. It does not speak of what the limits left out, which Omitted counts.
 	ResourcesComplete bool
+	// ResourcesReading says that something is still to be read that a later generation can bring: ask again then. It is
+	// false when what keeps the entries from being complete will not change by waiting.
+	ResourcesReading bool
 
 	// The fields below are what was read, for a consumer that judges each declaration itself: nothing is left out of them
 	// for a limit of the index or a rule of admission.
@@ -368,7 +371,7 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	resources, selected := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
 	snapshot := b.compose(number, read.names, host, plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
-	snapshot.ResourcesComplete = selected.complete
+	snapshot.ResourcesComplete, snapshot.ResourcesReading = selected.complete, selected.reading
 	return generation{
 		read: read, plugins: plugins, resources: resources, selected: selected, host: host, hostApplied: applied, families: hosted,
 		snapshot: snapshot,
@@ -733,12 +736,12 @@ func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family, onl
 	resources, selected := b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, number)
 	snapshot := b.compose(number, b.names, host, b.plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, b.inventory, b.actions, hosted
-	snapshot.ResourcesComplete = selected.complete
+	snapshot.ResourcesComplete, snapshot.ResourcesReading = selected.complete, selected.reading
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil {
 		// Nobody is told any more. What a release or the shutdown drops is dropped all the same.
-		if resources == nil && (b.resources != nil || b.snapshot.ResourcesComplete) {
+		if resources == nil && (b.resources != nil || b.snapshot.ResourcesComplete || b.snapshot.ResourcesReading) {
 			b.resources, b.snapshot = nil, snapshot
 		}
 		return true
@@ -746,7 +749,8 @@ func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family, onl
 	if !b.selectionCurrent(selected) {
 		return false
 	}
-	if onlyChanged && selected.complete == b.snapshot.ResourcesComplete && sameResources(resources, b.resources) {
+	if onlyChanged && selected.complete == b.snapshot.ResourcesComplete && selected.reading == b.snapshot.ResourcesReading &&
+		sameResources(resources, b.resources) {
 		return true
 	}
 	b.host, b.hostApplied, b.hostRead = host, applied, hosted
