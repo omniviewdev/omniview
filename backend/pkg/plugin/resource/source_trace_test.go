@@ -152,22 +152,6 @@ func TestSourceTraceDistinguishesProviderCancellationFromClose(t *testing.T) {
 	}
 }
 
-func TestSourceTraceProviderCancellationDuringHandover(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		exporter := recordResourceSpans(t)
-		rig := newAudienceRig(t, nil)
-		_, ctx := rig.window(t)
-		list, _, _ := openedBeside(ctx, t, rig, "a", "", "a")
-		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
-		own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
-		exporter.Reset()
-		sourceSend(own.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "CANCELLED"}})
-		synctest.Wait()
-		require.True(t, streamClosed(own))
-		requireCanceledSnapshot(t, exporter.GetSpans(), true)
-	})
-}
-
 func requireCanceledSnapshot(t *testing.T, spans tracetest.SpanStubs, providerFailure bool) {
 	t.Helper()
 	for _, span := range spans {

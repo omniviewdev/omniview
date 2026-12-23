@@ -3,6 +3,8 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"iter"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -110,8 +112,8 @@ type sourceView struct {
 	loaded func()
 	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
 	hidden *viewdata.Hidden
-	// scope is what the reader asked for of a session that reads more (joinWider), and nil when the session reads just that. It does not change after publication.
-	scope resourcev2.QueryScope
+	// part is nil when the session reads just what the reader asked for. It does not change after publication.
+	part *sourcePart
 	// quiet says that the reader is not told that the view closed: its panel is hidden (hiddenView), or it was asked to open its binding again (leaveLocked). The mu guards it.
 	quiet bool
 	// A binding's listener is installed between Open and Sync. Under session.mu,
@@ -226,16 +228,95 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 	return v
 }
 
+// sourcePart is what the reader of a view asked for of a session that reads more (joinWider): the rows of a scope, or one object. The host tells the reader that part alone, and its count.
+type sourcePart struct {
+	scope resourcev2.QueryScope
+	// object is the one object, with its phase in what the session holds, and nil for a list. The session's lock guards the phase.
+	object *sourceObject
+}
+
 // holds says that the row is one the reader asked for.
-func (v *sourceView) holds(address resourcev2.ResourceAddress) bool {
-	return v.scope == nil || addressWithinScope(address, v.scope)
+func (v *sourceView) holds(header *sourceMemberHeader) bool {
+	switch {
+	case v.part == nil:
+		return true
+	case v.part.object != nil:
+		return header.key == v.part.object.key && v.part.object.phase == viewdata.PhaseReady
+	default:
+		return addressWithinScope(header.reference.Address, v.part.scope)
+	}
+}
+
+// rowsLocked are the rows of the session that the reader asked for, and how many there are. The caller holds the session's lock.
+func (v *sourceView) rowsLocked() (iter.Seq[sourceMember], int) {
+	members := v.session.members
+	if v.part == nil {
+		return maps.Values(members), len(members)
+	}
+	if object := v.part.object; object != nil {
+		members = map[string]sourceMember{}
+		if member := v.session.members[object.key]; member.header != nil {
+			members[object.key] = member
+		}
+	}
+	count := 0
+	for _, member := range members {
+		if v.holds(member.header) {
+			count++
+		}
+	}
+	return func(yield func(sourceMember) bool) {
+		for _, member := range members {
+			if v.holds(member.header) && !yield(member) {
+				return
+			}
+		}
+	}, count
+}
+
+// changesOfPartLocked is what of a change of the session the reader is told, and whether it is told anything: an object that goes, comes back or is replaced is told with its new phase
+// even when no row is. The caller holds the session's lock, and the change is made.
+func (v *sourceView) changesOfPartLocked(members []sourceMember, refs []resourcev2.ResourceReference) ([]sourceMember, []resourcev2.ResourceReference, bool) {
+	object := v.part.object
+	if object == nil {
+		members = slices.DeleteFunc(slices.Clone(members), func(member sourceMember) bool { return !v.holds(member.header) })
+		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !addressWithinScope(ref.Address, v.part.scope) })
+		return members, refs, len(members)+len(refs) != 0
+	}
+	address := object.reference.Address
+	refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool {
+		return ref.Address.ID != address.ID || !slices.Equal(ref.Address.Scope, address.Scope)
+	})
+	at := slices.IndexFunc(members, func(member sourceMember) bool { return member.header.key == object.key })
+	if at < 0 && len(refs) == 0 {
+		return nil, nil, false
+	}
+	if object.phase != viewdata.PhaseReady {
+		refs = nil // The reader was told no row that could go.
+	}
+	if at < 0 {
+		object.observe(nil, true)
+		return nil, refs, true
+	}
+	if !object.observe(members[at].header, true) {
+		return nil, refs, true
+	}
+	return members[at : at+1], refs, true
+}
+
+// object is the one object that the view reads, and nil for a list.
+func (v *sourceView) object() *sourceObject {
+	if v.part != nil {
+		return v.part.object
+	}
+	return v.session.object
 }
 
 // leaveLocked asks the reader of a part to open its binding again, because the session no longer reads the whole for it: the session failed, or the host refuses the reader all that the
 // session reads. The new view then reads a session of its own, which fails or is refused for what the reader asked and for nothing else. It does nothing for a view that reads
 // all of its session. The caller holds the session's lock.
 func (v *sourceView) leaveLocked() {
-	if v.scope == nil {
+	if v.part == nil {
 		return
 	}
 	v.resetLocked(sourceResetReopen, "The source of this view reads more than it, and ended.")
@@ -248,15 +329,14 @@ func (v *sourceView) leaveLocked() {
 func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
 	status.Degraded = v.degraded()
-	if v.scope != nil && status.Count.Kind == sourceCountExact {
-		rows := 0
-		for _, member := range v.session.members {
-			if v.holds(member.header.reference.Address) {
-				rows++
-			}
-		}
+	if v.part != nil && status.Count.Kind == sourceCountExact {
+		_, rows := v.rowsLocked()
 		count := strconv.Itoa(rows)
 		status.Count.Value = &count
+	}
+	if v.part != nil && v.part.object != nil && status.Coverage != nil {
+		coverage := pointCoverage(*status.Coverage)
+		status.Coverage = &coverage
 	}
 	return status
 }
@@ -264,7 +344,7 @@ func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 // Capture the object's disposition with the rows, under the session lock. A
 // later update can replace or remove the object before the worker emits them.
 func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewdata.DataState {
-	object := v.session.object
+	object := v.object()
 	if object == nil || status.State != sourceStateFollowing && status.State != sourceStateFinished {
 		return nil
 	}
@@ -989,7 +1069,7 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 }
 
 func (v *sourceView) syncLocked(reason string) {
-	if v.scope != nil && v.session.status.State == sourceStateFailed {
+	if v.part != nil && v.session.status.State == sourceStateFailed {
 		v.leaveLocked()
 		return
 	}
@@ -1028,7 +1108,10 @@ func (v *sourceView) syncLocked(reason string) {
 	v.releaseQueueLocked()
 	v.releaseSnapshotLocked()
 	v.snapshotMode = v.session.mode
-	count := len(v.session.members)
+	if object := v.object(); v.part != nil && object != nil {
+		object.observe(v.session.members[object.key].header, v.session.provenance != nil && v.session.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted)
+	}
+	rows, count := v.rowsLocked()
 	limit := v.transientLedger.limit()
 	if count > 0 {
 		const arrayOverhead = 256
@@ -1057,10 +1140,7 @@ func (v *sourceView) syncLocked(reason string) {
 	chunkTransient := 0
 	chunkTransientLimit := limit - v.snapshotArrayBytes
 	chunkStart := 0
-	for _, member := range v.session.members {
-		if !v.holds(member.header.reference.Address) {
-			continue
-		}
+	for member := range rows {
 		cost, valid := v.snapshotMemberTransient(member)
 		if !valid || cost > chunkTransientLimit {
 			v.failSnapshotLocked("Source view record transient exceeds host limits.")
@@ -1125,7 +1205,7 @@ func (v *sourceView) statusLocked() {
 		return
 	}
 	failed := v.session.status.State == sourceStateFailed
-	if !v.synced || v.scope != nil && failed {
+	if !v.synced || v.part != nil && failed {
 		v.mu.Unlock()
 		if failed {
 			v.syncLocked("")
@@ -1241,10 +1321,9 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 	if !v.session.admitsLocked(v.owner) {
 		return
 	}
-	if v.scope != nil {
-		members = slices.DeleteFunc(slices.Clone(members), func(member sourceMember) bool { return !v.holds(member.header.reference.Address) })
-		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !v.holds(ref.Address) })
-		if len(members)+len(refs) == 0 {
+	if v.part != nil {
+		var told bool
+		if members, refs, told = v.changesOfPartLocked(members, refs); !told {
 			return
 		}
 	}
@@ -1286,7 +1365,7 @@ func (v *sourceView) queueChangesLocked(members []sourceMember, refs []resourcev
 		return len(members), false
 	}
 	event := v.nextLocked("changes")
-	if v.session.object != nil {
+	if v.object() != nil {
 		event.State = v.objectStateLocked(v.statusNowLocked())
 	}
 	size, told, ok := v.changeOutputSize(event, members)

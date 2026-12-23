@@ -145,30 +145,23 @@ func TestASessionThatFailedBeforeItsReaderLeftClosesWithIt(t *testing.T) {
 	})
 }
 
-// The key of an object session names the window that opened it, so once the window is gone nobody can ask for it: it goes with the window, also when its reader left before.
-func TestTheObjectSessionsOfAWindowThatClosesGoWithIt(t *testing.T) {
-	for name, leaveFirst := range map[string]bool{"while it is read": false, "after its reader left": true} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, true)
-				scope, ctx := windowScope(t, ctrl)
-				opened := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
-				open := readPoint(t, provider)
-				synctest.Wait()
-				if leaveFirst {
-					require.NoError(t, ctrl.ViewArm().Close(ctx, opened.ViewID))
-					synctest.Wait()
-					require.False(t, streamClosed(open), "the window can come back to it")
-				}
-				ctrl.RetireSourceOwner(scope.Principal().Owner())
-				synctest.Wait()
-				require.True(t, streamClosed(open))
-				ctrl.sources.mu.Lock()
-				defer ctrl.sources.mu.Unlock()
-				require.Empty(t, ctrl.sources.sessions)
-			})
-		})
-	}
+// A read of one object is shared by the windows of its audience, as a list is: a window that closes takes nothing from the next one.
+func TestAnObjectSessionOutlivesTheWindowThatOpenedIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, true)
+		scope, ctx := windowScope(t, ctrl)
+		openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+		open := readPoint(t, provider)
+		synctest.Wait()
+		ctrl.RetireSourceOwner(scope.Principal().Owner())
+		synctest.Wait()
+		require.False(t, streamClosed(open))
+		_, next := windowScope(t, ctrl)
+		opened := openBinding(next, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+		noOpens(t, provider, "the next window")
+		require.NoError(t, ctrl.ViewArm().Sync(next, opened.ViewID))
+		synctest.Wait()
+	})
 }
 
 func TestAListIsNeverRefusedForWhatTheGraphFollows(t *testing.T) {

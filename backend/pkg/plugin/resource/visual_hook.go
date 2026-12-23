@@ -60,9 +60,6 @@ func (s *sourceSession) memberFacts(o resourcev2.SourceObservation, prior *deriv
 	if s.visuals == nil {
 		return prior
 	}
-	if frame.tapped {
-		return frame.facts
-	}
 	if prior.Same(o.Derived, &s.links) {
 		return prior
 	}

@@ -254,13 +254,8 @@ func pointFrame(frame resourcev2.SourceFrame) resourcev2.SourceFrame {
 // the session lock, never inferred later from the number of delivered rows.
 //
 // A point read (point) reads the one record and nothing else, and its readers are admitted for that record (grant) alone: the plugin declared the dimension that
-// selects its id, the open names the record, and the plugin's first frame confirms it (resourcev2.SourcePhaseTracker fails the session otherwise). It never reads
-// from a covering list, and it never covers another reader.
+// selects its id, the open names the record, and the plugin's first frame confirms it (resourcev2.SourcePhaseTracker fails the session otherwise). It never covers another reader.
 type sourceObject struct {
-	// A tapped object must never carry one window's list into another
-	// window's detail, including a later join or binding recovery.
-	window      string
-	covered     bool
 	point       bool
 	guarded     bool // the binding requires a point read of a type that is not sensitive
 	key         string

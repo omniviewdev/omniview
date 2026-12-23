@@ -127,9 +127,6 @@ func (s *sourceSession) dropOwnerLocked(interest *sourceInterest) {
 		next[interest.owner] = held
 	}
 	s.owners.Store(&next)
-	if interest.holdsView && next[interest.owner].views == 0 && s.object == nil {
-		s.settleTaps(interest.owner)
-	}
 	if visual && held.visualReaders == 0 {
 		s.coordinator.ctrl.visualDemand.readersChanged(s)
 	}

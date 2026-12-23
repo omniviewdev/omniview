@@ -51,7 +51,7 @@ func (sc *sourceCoordinator) unreachableLocked(s *sourceSession) bool {
 	if class := s.audience.Class(); class != access.ClassPerson && class != access.ClassPlugin {
 		return true
 	}
-	return s.superseded || s.object != nil && s.object.window != "" && sc.delivery.Retired(s.object.window)
+	return s.superseded
 }
 
 // closeUnreachableLocked takes the idle sessions that no reader can ask for any more out of the coordinator. The caller holds the coordinator's lock, and closes what it answers once it

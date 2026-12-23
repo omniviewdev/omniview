@@ -9,9 +9,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Only the requesting window's own list can serve a query or a detail. A list that a page narrows is served by any list of its audience that the host may show the reader whole
-// (joinWider). A finite query reads the rows of a list that the caller holds open, and the detail page of a Pod
-// reads the one Pod that the list beside it holds: the plugin is asked once, for the wider read, and not again for the narrower one.
+// The plugin is asked once, for the wider read, and not again for a narrower one. A finite query reads the rows of a list that its own window holds open (attachCover). A view of a list that
+// its reader narrows, and the page of one object, read any list of their audience that the host may show the reader whole (joinWider).
 //
 // A session covers a reader when it is of the same plugin, audience and plugin generation, reads the same representation under the same binding epoch, and reads a target that
 // contains the reader's: the same route, provider, authority and type, and a scope that holds every row of the reader's. Only identity dimensions are compared by what they hold,
@@ -30,10 +29,8 @@ type sourceCover struct {
 	binding sourceBinding
 	// target is the reader's own target.
 	target resourcev2.ReadTarget
-	// live asks for a session that follows its source: a reader that is fed with the changes of its cover needs one. A reader that reads once takes any session that has read its
-	// snapshot.
-	live bool
-	// exact asks for a snapshot that a finite query may evaluate: complete, taken at one point in time, and small enough to scan.
+	// exact asks for a snapshot that a finite query may evaluate: complete, taken at one point in time, and small enough to scan. It may be of a session that read its source once. Any
+	// other reader is fed with the changes of its cover, and needs a session that follows its source.
 	exact bool
 }
 
@@ -46,12 +43,12 @@ func (w sourceCover) fits(have resourcev2.ReadTarget) bool {
 
 // coverCandidates are the sessions that might cover the reader, the one whose scope is the reader's own first. It takes the coordinator's lock, and the sessions it returns are
 // checked again under their own (coverUsableLocked), since a candidate may have gone by then.
-func (sc *sourceCoordinator) coverCandidates(want sourceCover, exclude *sourceSession) []*sourceSession {
+func (sc *sourceCoordinator) coverCandidates(want sourceCover) []*sourceSession {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	var found []*sourceSession
 	for _, s := range sc.sessions {
-		if s == exclude || s.object != nil || s.pluginID != want.pluginID || s.audience.String() != want.audience.String() ||
+		if s.object != nil || s.pluginID != want.pluginID || s.audience.String() != want.audience.String() ||
 			s.pluginGeneration != want.generation || want.window != "" && !s.canCoverWindowLocked(want.window) || !want.fits(s.target) {
 			continue
 		}
@@ -113,11 +110,7 @@ func (sc *sourceCoordinator) coverCurrentLocked(s *sourceSession, want sourceCov
 		return false
 	}
 	state := s.status.State
-	synced := state == sourceStateFollowing || state == sourceStateFinished
-	if want.live {
-		synced = state == sourceStateFollowing && s.mode == resourcev2.SourceModeSnapshotAndUpdates
-	}
-	if !synced {
+	if !want.exact && (state != sourceStateFollowing || s.mode != resourcev2.SourceModeSnapshotAndUpdates) {
 		return false
 	}
 	if want.exact {
@@ -133,7 +126,7 @@ func (sc *sourceCoordinator) coverCurrentLocked(s *sourceSession, want sourceCov
 // attachCover makes the interest read a session that covers it, and reports whether one did. The interest reads the session as it joins a session of its own key: the session's
 // lock is taken before the coordinator's, the cover is checked again under both, and nothing is asked of the plugin.
 func (sc *sourceCoordinator) attachCover(opctx context.Context, interest *sourceInterest, want sourceCover) bool {
-	for _, s := range sc.coverCandidates(want, nil) {
+	for _, s := range sc.coverCandidates(want) {
 		s.mu.Lock()
 		sc.mu.Lock()
 		attached := sc.sessions[s.key] == s && sc.checkOpeningLocked(opctx, interest, s.pluginID, want.generation) == nil && sc.coverUsableLocked(s, want)
@@ -152,23 +145,39 @@ func (sc *sourceCoordinator) attachCover(opctx context.Context, interest *source
 
 // joinWider makes the interest read a session that follows more than the reader asks for, and reports whether one did: nothing is asked of the plugin, and the reader's view tells it the
 // rows it asked for. The host is asked first whether it may show the reader all that the session reads, as it asks at every frame. A reader that it may not, reads a session of its own.
-func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceInterest, want sourceCover) (bool, error) {
-	for _, s := range sc.coverCandidates(want, nil) {
+// An object is read so only while the session holds it. Whether an object that a list lacks exists is a question for the plugin.
+func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceInterest, want sourceCover, object *sourceObject) (bool, error) {
+	for _, s := range sc.coverCandidates(want) {
 		s.mu.Lock()
 		sc.mu.Lock()
 		// A list that says that rows are missing may miss those that the reader asks for.
 		whole := !s.superseded && s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
+		if object != nil {
+			whole = whole && s.members[object.key].header != nil
+		}
 		key, target, usable := s.key, s.target, whole && sc.coverUsableLocked(s, want)
 		sc.mu.Unlock()
 		s.mu.Unlock()
-		if !usable || scopeSame(target.Scope, want.target.Scope) || s.admitReader(context.WithoutCancel(interest.ctx), observedWatchOperation, target) != nil {
+		if !usable || object == nil && scopeSame(target.Scope, want.target.Scope) || s.admitReader(context.WithoutCancel(interest.ctx), observedWatchOperation, target) != nil {
 			continue
 		}
 		if joined, err := sc.joinSession(opctx, s, key, interest, want.binding); joined || err != nil {
+			interest.part = &sourcePart{scope: want.target.Scope, object: object}
 			return joined, err
 		}
 	}
 	return false, nil
+}
+
+// withoutID is the scope with every value of the dimension that selects the id of an object: the rows of a list, of which the host picks the one by its address (sourcePart.object).
+func withoutID(scope resourcev2.QueryScope, descriptor resourcev2.ResourceType) resourcev2.QueryScope {
+	scope = slices.Clone(scope)
+	for _, dimension := range descriptor.QueryDimensions {
+		if constraint := scopeConstraintOf(scope, dimension.Name); constraint != nil && dimension.SelectsID {
+			*constraint = resourcev2.ScopeConstraint{Dimension: dimension.Name, Match: resourcev2.ScopeAny, Values: nil}
+		}
+	}
+	return scope
 }
 
 func scopeConstraintOf(scope resourcev2.QueryScope, dimension string) *resourcev2.ScopeConstraint {

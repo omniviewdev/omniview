@@ -350,7 +350,7 @@ func (w *liveWalk) countType(ctx context.Context, catalog *resourcev2.Catalog, t
 	read.cover = sourceCover{
 		pluginID: w.pluginID, window: request.Principal().Owner(), audience: audience, generation: w.admission.generation,
 		binding: sourceBinding{Descriptor: *descriptor, Representation: representation, CatalogRevision: w.revision, Epoch: w.admission.epoch},
-		target:  target, live: false, exact: true,
+		target:  target, exact: true,
 	}
 	native := liveNativeScope(descriptor, scope)
 	if native {
@@ -383,7 +383,7 @@ func (w *liveWalk) countType(ctx context.Context, catalog *resourcev2.Catalog, t
 // No interest or row escapes the session lock. A token is useful only for
 // validating this count; it cannot keep a retired view alive or readable.
 func (r *liveCountRead) openCount(ctx context.Context, sc *sourceCoordinator, locally []resourcev2.ScopeEntry, remaining *int) (graphquery.Count, bool) {
-	for _, s := range sc.coverCandidates(r.cover, nil) {
+	for _, s := range sc.coverCandidates(r.cover) {
 		s.mu.Lock()
 		if !r.usableLocked(sc, s) {
 			s.mu.Unlock()

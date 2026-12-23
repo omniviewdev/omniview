@@ -330,7 +330,7 @@ func TestAPointReadIsBoundAgainForItsRecordAlone(t *testing.T) {
 		first := openBinding(actx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
 		readPoint(t, provider)
 		second := openBinding(bctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
-		readPoint(t, provider)
+		noOpens(t, provider, "the second reader of the record")
 		synctest.Wait()
 
 		policy.revoke(b.Principal().Owner())
@@ -340,7 +340,7 @@ func TestAPointReadIsBoundAgainForItsRecordAlone(t *testing.T) {
 		want := pointWidgetAddress(open.request.Target, "w1")
 		require.Equal(t, &want, open.request.Point, "the recovered session opens the record, named")
 		require.ElementsMatch(t, pointWidgetScope("w1"), open.request.Target.Scope)
-		noOpens(t, provider, "the recovery of the revoked reader's session")
+		noOpens(t, provider, "the revoked reader")
 		beginPoint(open)
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: pointWidgetObservations(open.request.Target, "again", "w1")}})
 		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))

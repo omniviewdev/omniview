@@ -354,7 +354,7 @@ func (s *sourceSession) settleOpen(answers *openAnswers, generation string) ([]o
 	case unheld:
 		return nil, openDropped
 	case step == openReady && answers.refusal != nil:
-		s.receiveError(generation, nil, answers.refusal)
+		s.receiveError(generation, answers.refusal)
 		return nil, openDropped
 	}
 	return holders, step
@@ -696,7 +696,7 @@ func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admit
 	if shared && s.readsForReaderLocked() {
 		return ctx.Err()
 	}
-	if s.recordedLocked() {
+	if s.recordedLocked() || v.part != nil && v.part.object != nil && s.status.State == sourceStateFollowing {
 		v.resetLocked("sourceReset", "Source refreshed.")
 		v.syncLocked("")
 		return ctx.Err()

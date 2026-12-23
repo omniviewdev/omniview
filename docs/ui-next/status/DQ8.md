@@ -13,7 +13,14 @@
 - 2026-12-23: an independent review (rule 36) found no way to be told a row, a removal or a count of another namespace. It found that a watch of the graph joined wider lists too, with no view to filter them; that a page stayed on the failure of the wide list until someone pressed Refresh; that a reader refused the wide list was closed; and that a list with rows missing served narrower ones. All are fixed, each with a test.
 - What a plugin picks itself (a dimension that is not part of an object's identity) is not in the row, so a list narrowed by it still asks the plugin.
 
+- 2026-12-23, details: the page of one object is a view of the list that holds it (`sourcePart.object`), with a phase of its own: ready, replaced, not found. Types that are read by name, which every Kubernetes type is, are served as well. `source_tap.go`, the hand-over from a list to a stream of the page's own, and their tests are gone: about 620 lines of code and 1,250 of tests.
+- 2026-12-23: the rules of #1567 hold. A reader of a list is admitted for the list, so an object is read from it only for a reader that no policy can refuse the object (`invocation.Boundary.Unconditional`: the windows). Every other reader has a point read, admitted for the one record at every frame. A binding that requires a type that is not sensitive has a point read too. What a list says that it left out is told as the host's own sentence.
+- 2026-12-23: a list serves an object only while it holds it. Whether an object that a list lacks exists is asked of the plugin.
+- 2026-12-23: a point read is no longer of one window. The key named the window because a page could read the list of its window, and no page does that now.
+
 ## Costs
+
+- Refresh on the page of one object tells it again what the list that follows it holds, and asks the cluster nothing.
 
 - Refresh on a page of one namespace lists again what its session reads, which may be every namespace.
 - A page of one namespace keeps the wide list it reads alive after the page of that list is closed.
@@ -28,7 +35,14 @@ Linux, 4 cores, load average 2. The app: the host in browser server mode with th
 | Two namespaces | 227 ms, 2 new watches and 2 lists | 104 ms, none |
 | The first of them alone again | 135 ms | 86 ms |
 
-The one request left in both is the picker's own list of namespaces. The local API server answers in about 10 ms; a remote cluster adds its own time to the numbers of "Before" only.
+The page of a Pod, opened from its list:
+
+| | Before | After |
+|---|---|---|
+| Requests to the cluster | 2 lists and 2 watches | none |
+| From the press to the page | 121 to 145 ms | 141 to 149 ms (the page draws from the row in both) |
+
+The one request left for a namespace, before and after, is the picker's own list of namespaces. The local API server answers in about 10 ms; a remote cluster adds its own time to the numbers of "Before" only.
 
 ## NOT verified
 

@@ -115,7 +115,6 @@ type sourceSession struct {
 	sessionID             string
 	generationCancel      context.CancelFunc
 	stream                resourcev2.SourceStream
-	handover              *sourceTapStream // Supplies rows until Begin; monitors continuity until snapshot commit.
 	done                  chan struct{}
 	attempts              []time.Time
 	attemptParent         trace.SpanContext
@@ -143,11 +142,6 @@ type sourceSession struct {
 	runTimer       *sourceRunTimer
 	runKeys        map[string]struct{}
 	runQueued      bool
-	// The registry has its own lock so a closing detail need not lock the
-	// list while holding its own session or the coordinator (source_tap.go).
-	tapsMu sync.Mutex
-	taps   map[*sourceTap]struct{}
-
 	// Arrival order of the first staged members, for readers that request an early page.
 	stagingOrder []string
 }
@@ -179,7 +173,6 @@ func (s *sourceSession) discardStagingLocked() {
 }
 
 func (s *sourceSession) retireMembersLocked() {
-	s.endTapsLocked()
 	s.visualDetachLocked()
 	releaseSourceMembers(s.members)
 	releaseSourceMembers(s.stale)
@@ -205,16 +198,6 @@ func (s *sourceSession) statusLocked(state string, err error) {
 
 func (s *sourceSession) publishStatusLocked(state string, err error) {
 	lostContinuity := s.status.State == sourceStateFollowing && (state == sourceStateFailed || state == sourceStateResetRequired)
-	if state == sourceStateFailed || state == sourceStateResetRequired {
-		s.endTapsLocked()
-		if s.handover != nil {
-			// Either receiver lost continuity. Fence both before scheduling
-			// the normal reconnect; neither may publish the pending snapshot.
-			s.retireAttemptLocked()
-			s.stream.Close()
-			s.stream = nil
-		}
-	}
 	s.status.State = state
 	s.failed.Store(state == sourceStateFailed)
 	if state == sourceStateFailed {
@@ -296,7 +279,6 @@ func (s *sourceSession) startLocked() {
 }
 
 func (s *sourceSession) retireAttemptLocked() {
-	s.detachTapLocked()
 	s.readAt = time.Time{}
 	if s.generationCancel != nil {
 		s.generationCancel()
@@ -392,8 +374,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	// End at the snapshot boundary, not when a long-lived watch closes.
 	// A later terminal failure gets a separate, short span on the same trace.
 	var failure, stage string
-	// A failed handover retires its own attempt. Capture liveness before
-	// handling the failure, not when the deferred span ends.
+	// Capture liveness before handling the failure, not when the deferred span ends.
 	var liveFailure bool
 	recordFailure := func(code, at string) {
 		failure, stage, liveFailure = code, at, attempt.Err() == nil
@@ -428,7 +409,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	if err != nil {
 		recordFailure(sourceTraceError(err), "admission")
 		if c.currentGeneration(ctx, s.pluginID, expected) == nil {
-			s.receiveError(request.Generation, nil, err)
+			s.receiveError(request.Generation, err)
 		}
 		return
 	}
@@ -452,7 +433,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		case !searchResnapshot && resourcev2.ErrorCode(err) == scopeCodeResetRequired:
 			s.invalidateBinding(request.Generation, expected, binding.Epoch)
 		default:
-			s.receiveError(request.Generation, nil, err)
+			s.receiveError(request.Generation, err)
 		}
 		return
 	}
@@ -478,7 +459,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			go s.coordinator.ctrl.retireFatalSourceTransport(s.pluginID, expected, err)
 			return
 		}
-		s.receiveError(request.Generation, nil, err)
+		s.receiveError(request.Generation, err)
 		return
 	}
 	s.mu.Lock()
@@ -486,11 +467,6 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		s.mu.Unlock()
 		stream.Close()
 		return
-	}
-	tap, _ := stream.(*sourceTapStream)
-	if tap != nil {
-		tap.attempt = attempt
-		s.object.covered = true
 	}
 	s.stream = stream
 	s.mu.Unlock()
@@ -535,7 +511,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				go s.coordinator.ctrl.retireFatalSourceTransport(s.pluginID, expected, err)
 				return
 			}
-			s.receiveError(request.Generation, tap, err)
+			s.receiveError(request.Generation, err)
 			return
 		}
 		if firstFrame {
@@ -559,14 +535,9 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			// Every reader of the session is refused: nobody is left to read it.
 			return
 		}
-		if !s.receivingLocked(request.Generation, tap) {
+		if s.closed || s.generation != request.Generation {
 			s.unlockAdmitted()
 			return
-		}
-		if tap != nil && tap.tap.fenced {
-			// This row was already being decoded or admitted at Begin.
-			s.unlockAdmitted()
-			continue
 		}
 		// Reserve frame and tracker scratch before constructing the wire tree.
 		frameBytes, err := sourceFrameTransientEstimate(frame, maxSourceTransientBytes)
@@ -609,10 +580,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				return true, true
 			}
 			frameContext := sourceFrameContext{
-				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: s.ticket.search, tapped: false, facts: nil, omitted: "",
-			}
-			if tap != nil {
-				frameContext.tapped, frameContext.facts, frameContext.omitted = true, tap.facts, tap.omitted
+				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: s.ticket.search,
 			}
 			if frame.Failed != nil {
 				recordFailure(frame.Failed.Code, "provider_failure")
@@ -667,7 +635,7 @@ func (s *sourceSession) checkBindingMismatch(ctx context.Context, request resour
 		s.invalidateBinding(request.Generation, expected, binding.Epoch)
 		return
 	}
-	s.receiveError(request.Generation, nil, err)
+	s.receiveError(request.Generation, err)
 }
 
 // invalidateBinding retires only the route epoch that observed the mismatch.
@@ -720,13 +688,13 @@ func (s *sourceSession) retireMismatchedBindingLocked(detail string) {
 	}
 }
 
-func (s *sourceSession) receiveError(generation string, tap *sourceTapStream, err error) {
+func (s *sourceSession) receiveError(generation string, err error) {
 	// A reset sends the snapshot the session holds again, to the owners that the host admits.
 	if !s.lockAdmitted(true, false) {
 		return
 	}
 	defer s.unlockAdmitted()
-	if !s.receivingLocked(generation, tap) {
+	if s.closed || s.generation != generation {
 		return
 	}
 	if s.ctx.Err() != nil {
@@ -948,7 +916,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 	}
 	changed := target.Provider != s.target.Provider || target.Authority != s.target.Authority || target.Route != s.target.Route
 	s.target = target
-	s.setOpener(opener, mode)
+	s.opener = opener
 	s.pluginGeneration = generation
 	s.ctx = ctx
 	s.cancel = cancel
@@ -970,7 +938,6 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 // Caller holds both coordinator and session locks.
 func (s *sourceSession) rebindFailedLocked(err error) {
 	s.cancelRunRefreshLocked()
-	s.detachTapLocked()
 	s.dropSearchSourceLocked()
 	if s.generationCancel != nil {
 		s.generationCancel()
@@ -1006,7 +973,6 @@ func (s *sourceSession) closeWithoutJoin() <-chan struct{} {
 	}
 	s.closed = true
 	s.cancel()
-	s.detachTapLocked()
 	if s.generationCancel != nil {
 		s.generationCancel()
 	}
@@ -1043,19 +1009,6 @@ type sourceFrameContext struct {
 	// search are the window owners whose search stores the frame may be published to: the owners that the host admits to observe the source, asked of each one's own
 	// principal (frameAdmission).
 	search readerSet
-	// tapped says that the frame came from a tap on another session (source_tap.go), and facts are the facts of its member: a row that is read back from the session that holds it does
-	// not carry the facts that the plugin derived, so they travel beside the frame.
-	tapped  bool
-	facts   *derived.FactSet
-	omitted string // Enumeration of a replacement that omitted the object.
-}
-
-// A tap sends at most one observation, and carries its retained facts
-// outside the wire observation charged by sourceMemberEstimate.
-func (f sourceFrameContext) memberEstimate(o resourcev2.SourceObservation, limit int) (int, error) {
-	facts := f.facts.Bytes()
-	size, err := sourceMemberEstimate(o, limit-facts)
-	return size + facts, err
 }
 
 // searches says that the frame may be published to the search store of the owner.
@@ -1135,23 +1088,13 @@ func (s *sourceSession) prevalidateFrameMember(frame sourceFrameContext, key str
 
 func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *resourcev2.SourceSnapshotEnd) error {
 	exhausted := end.Coverage.Enumeration == resourcev2.EnumerationExhausted
-	if frame.omitted != "" {
-		// A later coverage change merged into this tap item can neither
-		// establish nor withdraw the empty snapshot's evidence of absence.
-		exhausted = frame.omitted == resourcev2.EnumerationExhausted
-	}
 	if err := s.prevalidateSnapshotLocked(frame, exhausted); err != nil {
 		return err
-	}
-	handover := s.handover != nil && !frame.tapped
-	coverage := end.Coverage
-	if handover {
-		coverage = tapCoverage(coverage)
 	}
 	identity := sourceProvenanceIdentity{
 		bindingKey: s.key, pluginGeneration: s.pluginGeneration.generationID, sessionID: s.sessionID, generation: s.generation,
 	}
-	provenance, err := reserveSourceProvenance(&s.memberLedger, identity, coverage)
+	provenance, err := reserveSourceProvenance(&s.memberLedger, identity, end.Coverage)
 	if err != nil {
 		return err
 	}
@@ -1171,28 +1114,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 		provenance.release()
 		return errObjectReadChanged
 	}
-	var upserts []sourceMember
-	var removes []resourcev2.ResourceReference
-	if handover {
-		if !s.detachTapLocked() {
-			c.pluginsMu.RUnlock()
-			provenance.release()
-			s.retireAttemptLocked()
-			s.stream.Close()
-			s.stream = nil
-			s.resetLocked("Source continuity lost.")
-			return nil
-		}
-		phase := s.object.phase
-		exhausted = s.selectObjectSnapshotLocked(exhausted)
-		if phase == s.object.phase && s.provenance.matches(coverage) && sameTapMember(s.members[s.object.key], s.staging[s.object.key]) {
-			c.pluginsMu.RUnlock()
-			s.discardStagingLocked()
-			provenance.release()
-			return nil
-		}
-		upserts, removes = s.handoverChangesLocked()
-	} else if s.object != nil {
+	if s.object != nil {
 		exhausted = s.selectObjectSnapshotLocked(exhausted)
 	}
 	previous := s.provenance
@@ -1209,12 +1131,6 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	s.status.Continuity = end.Continuity
 	s.readObservedAt = s.coordinator.now()
 	s.readLastRefreshAt = s.readObservedAt
-	if handover {
-		s.emitStateLocked()
-		s.notifyReadLocked()
-		s.deliverChangesLocked(upserts, removes)
-		return nil
-	}
 	if s.mode == resourcev2.SourceModeSnapshot {
 		s.publishStatusLocked("finished", nil)
 	} else {
@@ -1285,7 +1201,6 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 		member.stamp(provenance)
 	}
 	// The transaction is committed. Compare while both populations are still owned, before a partial replacement reuses the old table.
-	s.tapSnapshotLocked(&provenance.coverage)
 	if exhausted {
 		releaseSourceMembers(s.members)
 		releaseSourceMembers(s.stale)
@@ -1405,12 +1320,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	}
 	switch {
 	case frame.Begin != nil:
-		if s.handover == nil {
-			s.statusLocked("snapshotting", nil)
-		} else {
-			s.handover.tap.fenceRowsLocked()
-			s.staging = make(map[string]sourceMember)
-		}
+		s.statusLocked("snapshotting", nil)
 	case frame.Snapshot != nil:
 		// Reserve every new member before constructing any key or wire tree.
 		// Existing members remain charged until their replacements are installed.
@@ -1425,7 +1335,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		maxEncoding := 0
 		for i, o := range frame.Snapshot.Observations {
-			size, estimateErr := frameContext.memberEstimate(o, defaultSourceStagingBytes)
+			size, estimateErr := sourceMemberEstimate(o, defaultSourceStagingBytes)
 			if estimateErr != nil || size > defaultSourceStagingBytes-reserved {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot exceeds host limits.")
 			}
@@ -1497,12 +1407,6 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			return true, err
 		}
 		return s.mode == resourcev2.SourceModeSnapshot, nil
-	case frameContext.omitted != "":
-		// An omission is an empty replacement snapshot, not a deletion.
-		// This also moves unconfirmed evidence to stale membership.
-		s.staging = make(map[string]sourceMember)
-		err := s.commitSnapshotLocked(frameContext, &resourcev2.SourceSnapshotEnd{Coverage: *frame.Changes.Coverage, Continuity: s.status.Continuity})
-		return err != nil, err
 	case frame.Changes != nil:
 		// Reserve the full batch before any address key or packed member is
 		// built. Old members remain live through prevalidation and commit.
@@ -1517,7 +1421,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			if change.Observation == nil {
 				continue
 			}
-			size, estimateErr := frameContext.memberEstimate(*change.Observation, maxSourceSessionBytes)
+			size, estimateErr := sourceMemberEstimate(*change.Observation, maxSourceSessionBytes)
 			if estimateErr != nil || size > maxSourceSessionBytes-reserved {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 			}
@@ -1758,7 +1662,6 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		s.emitStateLocked()
 		if s.object == nil || len(touched) != 0 || provenance != previous {
 			s.deliverChangesLocked(upserts, removes)
-			s.tapChangesLocked(touched, frame.Changes.Coverage)
 		}
 	case frame.Reset != nil:
 		s.resetLocked("Source continuity lost.")
