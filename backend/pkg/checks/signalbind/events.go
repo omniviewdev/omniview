@@ -54,21 +54,23 @@ type watch struct {
 	id    string
 	route Route
 	uses  []use
-	// types are the types whose objects the checks read events of, and subjects how many objects they had at the last
-	// round.
-	types    map[string]bool
+	// asked are the events that the checks ask for, windows the longest window of them that each check reads, and subjects
+	// how many objects their types had at the last round.
+	asked    asked
+	windows  map[string]time.Duration
 	subjects int
 	// sessions are the sessions of the events signals, by signal.
 	sessions map[string]*session
 	store    eventStore
-	// listed says that the sessions there are to be are known, and gap why they may not be all of the sources.
+	// listed says that the sessions there are to be are known, and gap why they may not be all of the sources. misses
+	// counts the catalogs in a row that could not be had whole.
 	listed bool
 	gap    Reason
-	// reason is what Sources says of the events, and since when.
-	reason Reason
-	since  time.Time
-	// confirmed is when a round last found the list whole.
-	confirmed time.Time
+	misses int
+	// told is what Sources says of the events for each check, and since when.
+	told map[string]stamped
+	// confirmed is when a round last found the list of each check whole.
+	confirmed map[string]time.Time
 	// notify says that the checks are to judge again, and noticed when they were last asked to.
 	notify  bool
 	noticed time.Time
@@ -80,19 +82,26 @@ type session struct {
 	binder *Binder
 	watch  *watch
 	signal string
-	// source is the connection that serves the signal.
-	source access.Key
-	ctx    context.Context //nolint:containedctx // The life of the hub's session.
-	cancel context.CancelFunc
+	// source is the connection that serves the signal, provider that of the objects, and asked what is held of what it
+	// sends: none of them changes.
+	source   access.Key
+	provider string
+	asked    asked
+	ctx      context.Context //nolint:containedctx // The life of the hub's session.
+	cancel   context.CancelFunc
 	// table is what the subjects that the session has named are, by their number.
 	table map[uint32]eventSubject
 
 	ready, ended bool
-	// refusal is why the source will not serve the session until the connection's reads are asked again.
-	refusal Reason
-	// partial says that the source left something of itself out, and lost is when a frame last lacked something.
-	partial bool
-	lost    int64
+	// refusal is why the source would not serve the session, and broken why a frame said that it failed, which holds for
+	// as long as the session does.
+	refusal, broken Reason
+	// What the last summary that said so counts of the parts of the source that are not followed, the states of the
+	// sources that are not, and when a frame last lacked something.
+	failed, waiting, pending, dropped int
+	stopped                           bool
+	unfollowed                        map[string]bool
+	lost                              int64
 	// openAt is when the session is to be opened, and zero once it has been. wait is how long the last end waited.
 	openAt time.Time
 	wait   time.Duration
@@ -107,11 +116,68 @@ func wholeOf(route Route) signals.QuerySubject {
 	}}
 }
 
-// holdEvents makes what is held of the events of a connection match what the checks read of them. A source that refused
-// is asked again. b.mu is held.
-func (b *Binder) holdEvents(id string, c *connection, uses []use, types map[string]bool) {
+// stamped is a reason and since when it is said.
+type stamped struct {
+	reason Reason
+	since  time.Time
+}
+
+// asked are the events that some binding asks for: the reasons by type, nil for every reason.
+type asked map[string]map[string]bool
+
+func askedFor(reads []checks.Read) asked {
+	out := make(asked)
+	for _, read := range reads {
+		reasons := read.Binding.Events.Reasons
+		held, seen := out[read.Type]
+		switch {
+		case len(reasons) == 0:
+			out[read.Type] = nil
+		case seen && held == nil:
+		default:
+			if held == nil {
+				held = make(map[string]bool, len(reasons))
+				out[read.Type] = held
+			}
+			for _, reason := range reasons {
+				held[reason] = true
+			}
+		}
+	}
+	return out
+}
+
+func (a asked) wants(typ, reason string) bool {
+	reasons, ok := a[typ]
+	return ok && (reasons == nil || reasons[reason])
+}
+
+// asksMore says that a asks for an event that before did not.
+func (a asked) asksMore(before asked) bool {
+	for typ, reasons := range a {
+		held, ok := before[typ]
+		switch {
+		case !ok:
+			return true
+		case held == nil:
+		case reasons == nil:
+			return true
+		default:
+			for reason := range reasons {
+				if !held[reason] {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// holdEvents makes what is held of the events of a connection match what the checks read of them. A session that was not
+// asked for all of it, or whose source refused or failed, is opened again. b.mu is held.
+func (b *Binder) holdEvents(id string, c *connection, reads []checks.Read) {
 	w := c.events
-	if len(uses) == 0 {
+	if len(reads) == 0 {
 		if w != nil {
 			w.forget()
 			c.events = nil
@@ -120,19 +186,37 @@ func (b *Binder) holdEvents(id string, c *connection, uses []use, types map[stri
 	}
 	if w == nil {
 		w = &watch{
-			id: id, route: c.route, uses: nil, types: nil, subjects: 0, sessions: make(map[string]*session), store: newEventStore(),
-			listed: false, gap: "", reason: ReasonWaiting, since: b.config.Clock.Now(), confirmed: time.Time{}, notify: false,
-			noticed: time.Time{},
+			id: id, route: c.route, uses: nil, asked: nil, windows: nil, subjects: 0, sessions: make(map[string]*session),
+			store: newEventStore(), listed: false, gap: "", misses: 0, told: make(map[string]stamped),
+			confirmed: make(map[string]time.Time), notify: false, noticed: time.Time{},
 		}
 		c.events = w
 	}
-	w.route, w.uses, w.types = c.route, uses, types
-	// A source that refused is opened again. Its session stays an ended one until then, so that the list is not whole.
+	wanted := askedFor(reads)
+	more := wanted.asksMore(w.asked)
+	w.route, w.asked = c.route, wanted
+	w.uses, w.windows = w.uses[:0:0], make(map[string]time.Duration)
+	for _, read := range reads {
+		w.uses = append(w.uses, use{check: read.Check, binding: read.Name})
+		w.windows[read.Check] = max(w.windows[read.Check], read.Window)
+	}
 	for _, s := range w.sessions {
-		if s.refusal != "" {
-			s.refusal, s.openAt = "", b.config.Clock.Now()
+		if more || s.refusal != "" || s.broken != "" {
+			b.replaceLocked(s)
 		}
 	}
+	w.stamp(b.config.Clock.Now())
+}
+
+// replaceLocked ends a session and holds one that is to be opened at once in its place. What the source refused is
+// said of it until the new one is ready.
+func (b *Binder) replaceLocked(s *session) {
+	s.cancel()
+	s.watch.store.drop(s.signal)
+	next := b.newSession(s.watch, s.signal, s.source, s.wait)
+	next.refusal = s.refusal
+	s.watch.sessions[s.signal] = next
+	b.wakeLocked()
 }
 
 // forget ends the sessions of a connection and drops what they brought.
@@ -141,8 +225,9 @@ func (w *watch) forget() {
 		s.cancel()
 	}
 	clear(w.sessions)
+	clear(w.confirmed)
 	w.store = newEventStore()
-	w.listed, w.gap, w.confirmed = false, "", time.Time{}
+	w.listed, w.gap, w.misses = false, "", 0
 }
 
 // servedBy says that a session of the connection is served by a plugin.
@@ -159,7 +244,7 @@ func (w *watch) servedBy(pluginID string) bool {
 // asked which signals there are.
 func (b *Binder) survey(c *planned) bool {
 	b.mu.Lock()
-	types := slices.Sorted(maps.Keys(c.watch.types))
+	types := slices.Sorted(maps.Keys(c.watch.asked))
 	b.mu.Unlock()
 	subjects := 0
 	for _, typ := range types {
@@ -182,8 +267,9 @@ func (b *Binder) survey(c *planned) bool {
 	return false
 }
 
-// follow makes the sessions of a connection those of the events signals that its catalog names. A catalog that failed
-// leaves them as they are, and says that there may be sources that are not followed.
+// follow makes the sessions of a connection those of the events signals that its catalog names. One catalog that could
+// not be had whole leaves the last good answer as it was. From the next one on, it says that there may be sources that
+// are not followed, and a session whose signal it does not name goes on, since it may be what failed.
 func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -192,24 +278,46 @@ func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error) {
 		return
 	}
 	defer b.noticeLocked(w)
+	if failure != nil || len(catalog.Failures) > 0 {
+		w.misses++
+	} else {
+		w.misses = 0
+	}
+	spared := w.misses == 1 && w.listed && w.gap == ""
 	w.listed = true
 	if failure != nil {
-		_, w.gap = refusal(failure)
+		if !spared {
+			_, w.gap = refusal(failure)
+		}
 		return
 	}
-	var sources map[string]access.Key
-	w.gap, sources = eventSources(&catalog)
+	gap, sources := eventSources(&catalog)
+	if !spared {
+		w.gap = gap
+	}
+	b.matchLocked(w, sources, len(catalog.Failures) == 0)
+}
+
+// matchLocked makes the sessions those of the sources. A session whose signal is not among them goes on where the
+// catalog is not all of them.
+func (b *Binder) matchLocked(w *watch, sources map[string]access.Key, all bool) {
 	for signal, s := range w.sessions {
 		// A signal that the catalog names no more, or that another connection serves now.
-		if source, named := sources[signal]; !named || source != s.source {
+		source, named := sources[signal]
+		if named && source != s.source || !named && all {
 			s.cancel()
 			w.store.drop(signal)
 			delete(w.sessions, signal)
 		}
 	}
 	for _, signal := range slices.Sorted(maps.Keys(sources)) {
-		switch {
-		case w.sessions[signal] != nil:
+		switch s := w.sessions[signal]; {
+		case s != nil:
+			// A session that was refused is tried once a round while the catalog says that its source is fine. A source
+			// that said of itself that it refuses is left until a change.
+			if s.ended && s.refusal != "" && s.broken != ReasonDenied {
+				b.replaceLocked(s)
+			}
 		case b.sessionsLocked() >= maxSessions:
 			w.gap = ReasonOverLimit
 		default:
@@ -256,23 +364,27 @@ func (b *Binder) sessionsLocked() int {
 // newSession is a session that is to be opened at once. b.mu is held.
 func (b *Binder) newSession(w *watch, signal string, source access.Key, wait time.Duration) *session {
 	s := &session{
-		binder: b, watch: w, signal: signal, source: source, ctx: nil, cancel: nil, table: make(map[uint32]eventSubject),
-		ready: false, ended: false, refusal: "", partial: false, lost: 0, openAt: b.config.Clock.Now(), wait: wait,
+		binder: b, watch: w, signal: signal, source: source, provider: w.route.Connection.Provider, asked: w.asked, ctx: nil,
+		cancel: nil, table: make(map[uint32]eventSubject), ready: false, ended: false, refusal: "", broken: "", failed: 0,
+		waiting: 0, pending: 0, dropped: 0, stopped: false, unfollowed: make(map[string]bool), lost: 0,
+		openAt: b.config.Clock.Now(), wait: wait,
 	}
 	s.ctx, s.cancel = context.WithCancel(b.ctx)
 	return s
 }
 
 // recheck has the checks of a connection judge its events again after a round, so that events age out of their windows,
-// and records the round that found them whole.
+// and records the round for the checks whose events it found whole.
 func (b *Binder) recheck(c *planned, started time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.liveLocked(c, nil) && c.held.events == c.watch {
 		now := b.config.Clock.Now()
 		c.watch.store.expire(now.Add(-eventsKept).UnixMicro())
-		if c.watch.state(now) == "" {
-			c.watch.confirmed = started
+		for checkID, window := range c.watch.windows {
+			if c.watch.state(now.Add(-window).UnixMicro()) == "" {
+				c.watch.confirmed[checkID] = started
+			}
 		}
 		b.noticeLocked(c.watch)
 	}
@@ -368,6 +480,9 @@ func (s *session) endLocked(refusal Reason) {
 	if !s.liveLocked() {
 		return
 	}
+	if s.broken == ReasonDenied {
+		refusal = ReasonDenied
+	}
 	s.ended, s.ready, s.refusal = true, false, refusal
 	s.cancel()
 	s.watch.store.drop(s.signal)
@@ -392,13 +507,21 @@ func (s *session) Frame(frame signals.Frame) {
 		return
 	}
 	news := false
-	if cut(frame.Meta.Truncated) || frame.Meta.Status != signals.StatusOK && frame.Meta.Status != signals.StatusMissing {
+	switch status := frame.Meta.Status; {
+	case status == signals.StatusDenied:
+		s.broken, news = ReasonDenied, true
+	case status == signals.StatusFailed:
+		s.broken, news = cmp.Or(s.broken, ReasonUnavailable), true
+	case status != signals.StatusOK && status != signals.StatusMissing:
+		s.lost, news = now.UnixMicro(), true
+	}
+	if cut(frame.Meta.Truncated) {
 		s.lost, news = now.UnixMicro(), true
 	}
 	w := s.watch
 	w.store.expire(now.Add(-eventsKept).UnixMicro())
 	for _, event := range events {
-		if w.store.put(event) && w.types[event.about.typ] && event.about.provider == w.route.Connection.Provider {
+		if w.store.put(event) {
 			news = true
 		}
 	}
@@ -407,7 +530,8 @@ func (s *session) Frame(frame signals.Frame) {
 	}
 }
 
-// read adds the subjects that a frame introduces to the table of the session, and returns the events that are about one.
+// read adds the subjects that a frame introduces to the table of the session, and returns the events about one that
+// some binding asks for.
 func (s *session) read(frame *signals.Frame) []*storedEvent {
 	for i := range frame.Meta.Subjects {
 		entry := &frame.Meta.Subjects[i]
@@ -431,15 +555,19 @@ func (s *session) read(frame *signals.Frame) []*storedEvent {
 	events := make([]*storedEvent, 0, frame.Rows)
 	for row := range frame.Rows {
 		about, known := s.table[frame.Fields[aboutColumn].Refs[row]]
-		if !known {
+		if !known || about.provider != s.provider {
 			continue
 		}
-		events = append(events, s.event(frame, row, about))
+		reason := eventText(frame.Fields[reasonColumn].Bytes(row))
+		if !s.asked.wants(about.typ, reason) {
+			continue
+		}
+		events = append(events, s.event(frame, row, about, reason))
 	}
 	return events
 }
 
-func (s *session) event(frame *signals.Frame, row int, about eventSubject) *storedEvent {
+func (s *session) event(frame *signals.Frame, row int, about eventSubject, reason string) *storedEvent {
 	at := frame.Fields[timeColumn].TimeAt(row)
 	if !frame.Fields[lastColumn].IsNull(row) {
 		at = frame.Fields[lastColumn].TimeAt(row)
@@ -454,7 +582,7 @@ func (s *session) event(frame *signals.Frame, row int, about eventSubject) *stor
 		id:    eventID{signal: s.signal, id: string(frame.Fields[idColumn].Bytes(row))},
 		about: about, at: at, place: 0,
 		value: check.EventValue{
-			At: time.UnixMicro(at), Reason: eventText(frame.Fields[reasonColumn].Bytes(row)), Severity: level,
+			At: time.UnixMicro(at), Reason: reason, Severity: level,
 			Message: eventText(frame.Fields[messageColumn].Bytes(row)), Count: count,
 		},
 	}
@@ -486,19 +614,48 @@ func (s *session) Report(event signals.SessionEvent) {
 	if !s.liveLocked() {
 		return
 	}
+	lacked := s.lacks()
 	switch event.Kind {
 	case signals.SessionReady:
-		s.ready, s.wait = true, 0
+		s.ready, s.wait, s.refusal = true, 0, ""
 	case signals.SessionSummary:
-		partial := event.Summary.Dropped != nil && *event.Summary.Dropped > 0
-		if partial == s.partial {
-			return
-		}
-		s.partial = partial
-	case signals.SessionSource, signals.SessionCaughtUp, signals.SessionEnded, signals.SessionRetired:
+		s.summarize(&event.Summary)
+	case signals.SessionSource:
+		s.observe(&event.Source)
+	case signals.SessionCaughtUp, signals.SessionEnded, signals.SessionRetired:
 		return
 	}
-	s.binder.noticeLocked(s.watch)
+	if event.Kind == signals.SessionReady || lacked != s.lacks() {
+		s.binder.noticeLocked(s.watch)
+	}
+}
+
+// summarize takes the counts of a summary. A count that it does not know leaves what was known.
+func (s *session) summarize(summary *signals.Summary) {
+	for _, count := range [...]struct {
+		said *int
+		held *int
+	}{{summary.Failed, &s.failed}, {summary.Waiting, &s.waiting}, {summary.Pending, &s.pending}, {summary.Dropped, &s.dropped}} {
+		if count.said != nil {
+			*count.held = *count.said
+		}
+	}
+	s.stopped = summary.CatalogStopped
+}
+
+// observe takes the state of one source of the session.
+func (s *session) observe(source *signals.SourceInfo) {
+	switch source.State {
+	case signals.StateWaiting, signals.StatePending, signals.StateConnecting, signals.StateReconnecting, signals.StateFailed:
+		s.unfollowed[strings.Clone(source.ID)] = true
+	case signals.StateAvailable, signals.StateStreaming, signals.StateEnded, signals.StateRemoved:
+		delete(s.unfollowed, source.ID)
+	}
+}
+
+// lacks says that some part of the source is not known to be followed.
+func (s *session) lacks() bool {
+	return s.failed > 0 || s.waiting > 0 || s.pending > 0 || s.dropped > 0 || s.stopped || len(s.unfollowed) > 0
 }
 
 // End implements signals.LiveSink.
@@ -513,28 +670,21 @@ func (s *session) End(cause hubsignals.EndCause) {
 }
 
 // whole says that no event from an instant on, in microseconds, can be missing.
-func (w *watch) whole(from int64) bool {
-	if !w.listed || w.gap != "" || len(w.sessions) == 0 || w.store.lost >= from {
-		return false
-	}
-	for _, s := range w.sessions {
-		if !s.ready || s.ended || s.partial || s.lost >= from {
-			return false
-		}
-	}
-	return true
-}
+func (w *watch) whole(from int64) bool { return len(w.sessions) > 0 && w.state(from) == "" }
 
 // answer is the events of an object that a binding asks for, oldest first.
-func (w *watch) answer(
-	object *resourcev2.ResourceReference, declared *check.Events, window time.Duration, now time.Time,
-) eval.BindingValue {
+func (w *watch) answer(subject *checks.Subject, declared *check.Events, window time.Duration, now time.Time) eval.BindingValue {
 	var out, unknown eval.BindingValue
 	unknown.Reason = check.ReasonUnavailable
 	from := now.Add(-window).UnixMicro()
+	object := &subject.Reference
 	key, ok := matchKey(object.Address)
 	if !ok || !w.whole(from) {
 		return unknown
+	}
+	// An event from before the object was made is of one that had its name.
+	if !subject.Created.IsZero() {
+		from = max(from, subject.Created.UnixMicro())
 	}
 	var found []*storedEvent
 	for _, event := range w.store.bySubject[key] {
@@ -556,28 +706,29 @@ func (w *watch) answer(
 	return out
 }
 
-// state is why the events of a connection are not known, and empty when they are.
-func (w *watch) state(now time.Time) Reason {
+// state is why the events of a connection from an instant on, in microseconds, are not known, and empty when they are.
+func (w *watch) state(from int64) Reason {
 	if w.gap != "" {
 		return w.gap
 	}
 	if !w.listed {
 		return ReasonWaiting
 	}
-	from := now.Add(-eventsKept).UnixMicro()
 	var waiting, ended bool
 	incomplete := w.store.lost >= from
 	for _, signal := range slices.Sorted(maps.Keys(w.sessions)) {
 		s := w.sessions[signal]
 		switch {
+		case s.refusal == ReasonDenied || s.broken == ReasonDenied:
+			return ReasonDenied
 		case s.refusal != "":
 			return s.refusal
-		case s.ended:
+		case s.ended || s.broken != "":
 			ended = true
 		case !s.ready:
 			waiting = true
 		}
-		incomplete = incomplete || s.partial || s.lost >= from
+		incomplete = incomplete || s.lacks() || s.lost >= from
 	}
 	switch {
 	case ended:
@@ -590,22 +741,26 @@ func (w *watch) state(now time.Time) Reason {
 	return ""
 }
 
-// stamp records since when the state is what it is.
+// stamp records since when the state of each check is what it is.
 func (w *watch) stamp(now time.Time) {
-	if state := w.state(now); state != w.reason {
-		w.reason, w.since = state, now
+	for checkID, window := range w.windows {
+		reason := w.state(now.Add(-window).UnixMicro())
+		if told, known := w.told[checkID]; !known || told.reason != reason {
+			w.told[checkID] = stamped{reason: reason, since: now}
+		}
 	}
 }
 
 // sources adds what keeps the checks from the events to out.
 func (w *watch) sources(out []Source, now time.Time) []Source {
 	w.stamp(now)
-	if w.reason == "" {
-		return out
-	}
 	for _, u := range w.uses {
+		told := w.told[u.check]
+		if told.reason == "" {
+			continue
+		}
 		out = append(out, Source{
-			Check: u.check, Binding: u.binding, Kind: check.KindEvents, Reason: w.reason, Subjects: w.subjects, Since: w.since,
+			Check: u.check, Binding: u.binding, Kind: check.KindEvents, Reason: told.reason, Subjects: w.subjects, Since: told.since,
 			Source: access.Key{Plugin: "", Connection: ""},
 		})
 	}

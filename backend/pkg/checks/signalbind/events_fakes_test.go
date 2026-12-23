@@ -198,3 +198,33 @@ func (w *world) wantMessages(c checks.Connection, key string, read checks.Read, 
 		w.t.Fatalf("events of %s = %v reason %q, want %v", key, got, reason, want)
 	}
 }
+
+func (s *fakeSession) report(event signals.SessionEvent) { s.sink.Report(event) }
+
+// summary reports the counts of the session's catalog, as a source says them.
+func (s *fakeSession) summary(change func(*signals.Summary)) {
+	var event signals.SessionEvent
+	event.Kind = signals.SessionSummary
+	change(&event.Summary)
+	s.report(event)
+}
+
+// state reports the state of one source of the session.
+func (s *fakeSession) state(id string, state signals.SourceState) {
+	var event signals.SessionEvent
+	event.Kind, event.Source.ID, event.Source.State = signals.SessionSource, id, state
+	s.report(event)
+}
+
+// status sends a frame that holds nothing but a status.
+func (s *fakeSession) status(status signals.Status) {
+	s.sink.Frame(signals.NoData(signals.KindEvents, status, "hostile provider text"))
+}
+
+// reads is a world whose connection "one" reads events with each of the reads, for the objects.
+func (w *world) follows(reads []checks.Read, keys ...string) checks.Connection {
+	w.hub.set(func() { w.hub.descriptors = []signals.Descriptor{eventsSignal(happened)} })
+	c := w.connect("one", reads, keys...)
+	pass(time.Second)
+	return c
+}

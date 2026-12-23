@@ -25,9 +25,9 @@ func matchKey(address resourcev2.ResourceAddress) (string, bool) {
 	return key, err == nil
 }
 
-// ofObject says that an event whose key matches an object is about it: where the object has an incarnation, the event is
-// of the same one.
-func ofObject(object, event *string) bool { return object == nil || event != nil && *event == *object }
+// ofObject says that an event whose key matches an object is about it: not where both name an incarnation and the two
+// differ. A source that names none is taken by the address alone.
+func ofObject(object, event *string) bool { return object == nil || event == nil || *event == *object }
 
 // passes says that a binding asks for the event.
 func passes(declared *check.Events, event *check.EventValue) bool {

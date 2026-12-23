@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
@@ -31,6 +32,8 @@ type Object struct {
 	BodyRevision string
 	// Sensitive says the type of the object may hold secrets.
 	Sensitive bool
+	// Created is when the object was made, and zero for one that does not say.
+	Created time.Time
 }
 
 // stored is an object as Inputs holds it: a copy that no call hands out, and the version of its facts.
@@ -382,6 +385,7 @@ func (*Inputs) subject(pop *population, held *stored, copied *Object) checks.Sub
 		Version:      held.version,
 		BodyRevision: copied.BodyRevision,
 		Sensitive:    copied.Sensitive,
+		Created:      copied.Created,
 		Facts:        factReader(copied.Facts),
 		Body:         nil,
 	}
@@ -446,6 +450,10 @@ func copyValue(v reflect.Value) reflect.Value {
 		}
 		return copied
 	case reflect.Struct:
+		// A time is a value, and its members are not for a caller to set.
+		if v.Type() == reflect.TypeFor[time.Time]() {
+			return v
+		}
 		copied := reflect.New(v.Type()).Elem()
 		for i := range v.NumField() {
 			if copied.Field(i).CanSet() {

@@ -2,10 +2,15 @@ package resource
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 func TestGraphCheckSubjectIdentityFollowsScopeAndEnvironmentNotIncarnation(t *testing.T) {
@@ -53,4 +58,35 @@ func TestGraphCheckSubjectInvalidDurableIdentityCannotFallBackToLocalAddress(t *
 	require.Error(t, err)
 	require.False(t, durable)
 	require.Empty(t, key)
+}
+
+// An event that names no incarnation is told from one of an older object of the same name by when the object was made.
+func TestASubjectSaysWhenItsObjectWasMade(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{{
+			ID: "p1/named", Version: "1.0.0", Title: "Named", Category: check.CategoryReliability,
+			Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: "pods"},
+			When: `self.facts.phase == "Running"`, Message: "it runs",
+		}}}}))
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.open(t, "pods")
+		made := time.Date(2001, time.February, 3, 4, 5, 6, 0, time.UTC)
+		dated := ingestObservation(open, "one", "uid-1", map[string]resourcev2.Value{}, nil)
+		dated.Metadata.CreatedAt = &made
+		ingestSnapshot(open, resourcev2.EnumerationExhausted, dated, ingestObservation(open, "two", "uid-2", map[string]resourcev2.Value{}, nil))
+		rig.judge()
+
+		got := map[string]time.Time{}
+		require.Len(t, rig.host.feed.connections, 1)
+		for connection := range rig.host.feed.connections {
+			require.NoError(t, rig.host.feed.Subjects(t.Context(), connection, "pods", func(batch []checks.Subject) bool {
+				for i := range batch {
+					got[batch[i].Reference.Address.ID] = batch[i].Created
+				}
+				return true
+			}))
+		}
+		require.Equal(t, map[string]time.Time{"one": made, "two": {}}, got)
+	})
 }

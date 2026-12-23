@@ -233,7 +233,7 @@ func (b *Binder) Binding(_ context.Context, subject *checks.Subject, request eva
 		if c.events == nil {
 			return unread, nil
 		}
-		return c.events.answer(&subject.Reference, declared, request.Window, request.Now), nil
+		return c.events.answer(subject, declared, request.Window, request.Now), nil
 	}
 	metric := request.Binding.Metric
 	g := c.groups[groupKey{typ: subject.Type, signal: metric.Signal, window: request.Window}]
@@ -412,10 +412,11 @@ func (b *Binder) LastRound(connection, checkID string) time.Time {
 	}
 	if w := c.events; w != nil && reads(w.uses, checkID) {
 		// The events count from the start of the last round that found them whole, and as long as they are.
-		if w.confirmed.IsZero() || w.state(b.config.Clock.Now()) != "" {
+		confirmed := w.confirmed[checkID]
+		if confirmed.IsZero() || !w.whole(b.config.Clock.Now().Add(-w.windows[checkID]).UnixMicro()) {
 			return time.Time{}
 		}
-		oldest = earliest(oldest, w.confirmed)
+		oldest = earliest(oldest, confirmed)
 	}
 	return oldest
 }

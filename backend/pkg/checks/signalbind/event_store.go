@@ -11,6 +11,8 @@ const (
 	// maxEvents is the most events held of a connection, and eventsKept how long one is.
 	maxEvents  = 10_000
 	eventsKept = time.Hour
+	// maxEventBytes is the most bytes of the texts and ids of the events held of a connection.
+	maxEventBytes = 16 << 20
 )
 
 // eventID names an event: its source gives the id, which it upserts by.
@@ -31,6 +33,9 @@ func (e *storedEvent) same(o *storedEvent) bool {
 		e.value.Reason == o.value.Reason && e.value.Message == o.value.Message && e.about.key == o.about.key &&
 		sameIncarnation(e.about.incarnation, o.about.incarnation)
 }
+
+// size is the bytes that an event counts against the store.
+func (e *storedEvent) size() int { return len(e.value.Message) + len(e.value.Reason) + len(e.id.id) }
 
 // oldestFirst orders the events for the heap that gives up the oldest.
 type oldestFirst []*storedEvent
@@ -62,13 +67,15 @@ type eventStore struct {
 	byID      map[eventID]*storedEvent
 	bySubject map[string]map[eventID]*storedEvent
 	oldest    oldestFirst
+	bytes     int
 	// lost is when the latest event that was given up for room happened.
 	lost int64
 }
 
 func newEventStore() eventStore {
 	return eventStore{
-		byID: make(map[eventID]*storedEvent), bySubject: make(map[string]map[eventID]*storedEvent), oldest: nil, lost: 0,
+		byID: make(map[eventID]*storedEvent), bySubject: make(map[string]map[eventID]*storedEvent), oldest: nil, bytes: 0,
+		lost: 0,
 	}
 }
 
@@ -81,7 +88,7 @@ func (s *eventStore) put(event *storedEvent) bool {
 		}
 		s.remove(held)
 	}
-	if len(s.byID) >= maxEvents {
+	for len(s.byID) >= maxEvents || s.bytes+event.size() > maxEventBytes {
 		oldest := s.oldest[0]
 		if event.at < oldest.at {
 			s.lost = max(s.lost, event.at)
@@ -91,6 +98,7 @@ func (s *eventStore) put(event *storedEvent) bool {
 		s.remove(oldest)
 	}
 	s.byID[event.id] = event
+	s.bytes += event.size()
 	of := s.bySubject[event.about.key]
 	if of == nil {
 		of = make(map[eventID]*storedEvent, 1)
@@ -104,6 +112,7 @@ func (s *eventStore) put(event *storedEvent) bool {
 func (s *eventStore) remove(event *storedEvent) {
 	heap.Remove(&s.oldest, event.place)
 	delete(s.byID, event.id)
+	s.bytes -= event.size()
 	of := s.bySubject[event.about.key]
 	delete(of, event.id)
 	if len(of) == 0 {

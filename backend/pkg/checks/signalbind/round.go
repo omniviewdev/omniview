@@ -259,16 +259,14 @@ func (b *Binder) reconcile() bool {
 // hold makes what is held of a connection match what is read of it, and reports whether its groups changed.
 func (b *Binder) hold(id string, route Route, reads []checks.Read) bool {
 	wanted := make(map[groupKey][]use)
-	var events []use
-	types := make(map[string]bool)
+	var events []checks.Read
 	for _, read := range reads {
 		switch declared := read.Binding; {
 		case declared.Metric != nil:
 			key := groupKey{typ: read.Type, signal: declared.Metric.Signal, window: read.Window}
 			wanted[key] = append(wanted[key], use{check: read.Check, binding: read.Name})
 		case declared.Events != nil:
-			events = append(events, use{check: read.Check, binding: read.Name})
-			types[read.Type] = true
+			events = append(events, read)
 		}
 	}
 	b.mu.Lock()
@@ -300,7 +298,7 @@ func (b *Binder) hold(id string, route Route, reads []checks.Read) bool {
 		b.connections[id] = c
 	}
 	listening := c.events != nil
-	b.holdEvents(id, c, events, types)
+	b.holdEvents(id, c, events)
 	held := len(c.groups)
 	maps.DeleteFunc(c.groups, func(key groupKey, _ *group) bool { return wanted[key] == nil })
 	changed = changed || len(c.groups) != held || listening != (c.events != nil)

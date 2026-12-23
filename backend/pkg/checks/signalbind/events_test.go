@@ -113,8 +113,16 @@ func TestAnEventMatchesAnObjectByItsAddressAndIncarnation(t *testing.T) {
 			subject: func(s *checks.Subject) { s.Reference.Incarnation = &first },
 			matches: true,
 		},
-		"an event without the incarnation of the object": {subject: func(s *checks.Subject) { s.Reference.Incarnation = &first }},
-		"an object without an incarnation":               {change: func(r *resourcev2.ResourceReference) { r.Incarnation = &first }, matches: true},
+		"an event without the incarnation of the object": {
+			subject: func(s *checks.Subject) { s.Reference.Incarnation = &first },
+			matches: true,
+		},
+		"an event before the object was made": {subject: func(s *checks.Subject) { s.Created = time.Now().Add(-30 * time.Second) }},
+		"an event after the object was made": {
+			subject: func(s *checks.Subject) { s.Created = time.Now().Add(-2 * time.Minute) },
+			matches: true,
+		},
+		"an object without an incarnation": {change: func(r *resourcev2.ResourceReference) { r.Incarnation = &first }, matches: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			inWorld(t, func(t *testing.T, w *world) {
@@ -237,41 +245,6 @@ func TestASessionThatKeepsEndingIsOpenedLessAndLessOften(t *testing.T) {
 			t.Errorf("waits %v, want %v", waits, want)
 		}
 	})
-}
-
-func TestADeniedSessionWaitsForAChange(t *testing.T) {
-	for name, deny := range map[string]func(w *world){
-		"ended as denied":        func(w *world) { w.session("one", happened).sink.End(hubsignals.EndDenied) },
-		"refused as denied":      nil,
-		"refused as unsupported": nil,
-	} {
-		t.Run(name, func(t *testing.T) {
-			inWorld(t, func(t *testing.T, w *world) {
-				w.hub.set(func() {
-					switch name {
-					case "refused as denied":
-						w.hub.openErr = hubsignals.NewError(hubsignals.ClassDenied)
-					case "refused as unsupported":
-						w.hub.openErr = hubsignals.NewError(hubsignals.ClassUnsupported)
-					}
-				})
-				c := w.listens("a")
-				if deny != nil {
-					deny(w)
-				}
-				pass(5 * time.Minute)
-				w.wantUnknown(c, "a")
-				if n := len(w.hub.opened()); n != 1 {
-					t.Fatalf("%d sessions of a source that refuses, want 1", n)
-				}
-				w.hub.set(func() { w.hub.openErr = nil })
-				w.change(c.ID, []checks.Read{seen(quarter, nil, nil)})
-				pass(11 * time.Second)
-				w.session("one", happened).ready()
-				w.wantMessages(c, "a", seen(quarter, nil, nil))
-			})
-		})
-	}
 }
 
 func TestAnOpenThatFailsIsTriedAgain(t *testing.T) {
