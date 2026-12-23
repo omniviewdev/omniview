@@ -59,6 +59,8 @@ export type ContributionAnswer = { readonly unrecorded?: boolean; readonly asks:
 /** The read of a page's subject for a plugin that contributes to the page: the plugin's own resources that the subject is linked to, per ask (`PluginGraphService.Contribution`). */
 export const Contribution = (plugin: string, subject: GraphTarget, request: ContributionRequest): CancellablePromise<ContributionAnswer> =>
   Call.ByName(`${service}.Contribution`, { plugin, subject }, request);
+/** What the handle of a row of [Contribution] names, for the plugin the row was given to (`PluginGraphService.Open`): a resource of that plugin, by its route and reference. */
+export const Open = (plugin: string, handle: string): CancellablePromise<GraphTarget> => Call.ByName(`${service}.Open`, { plugin }, handle);
 export const History = (plugin: string, request: GraphHistoryRequest): CancellablePromise<GraphHistoryResult> => read('History', plugin, request);
 export const Changes = (plugin: string, request: GraphChangesRequest): CancellablePromise<GraphChanges> => read('Changes', plugin, request);
 export const Find = (plugin: string, request: GraphFindRequest): CancellablePromise<GraphMatches> => read('Find', plugin, request);

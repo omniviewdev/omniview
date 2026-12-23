@@ -82,7 +82,7 @@ const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => u
 function source() {
   const history = vi.fn<PageGraphSource['reads']['history']>(() => answered({ versions: [], next: '', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, truncation: { truncated: false, causes: [] } }));
   const pageGraph: PageGraphSource = {
-    reads: { info: never, neighbourhood: never, linked: never, history, changes: never, find: never, path: never, diff: never, explain: never, dependents: never, coverage: never, catalog: never, actionRuns: never },
+    reads: { info: never, neighbourhood: never, linked: never, history, changes: never, find: never, path: never, diff: never, explain: never, dependents: never, coverage: never, catalog: never, actionRuns: never, open: never },
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
   };
   return { pageGraph, history };

@@ -22,7 +22,7 @@ export type LinkedSource = {
   readonly labelOf: (plugin: string, connection: string) => string;
 };
 
-type Read = { readonly of: unknown; readonly ask: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer> };
+type Read = { readonly of: unknown; readonly ask: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer>; readonly handles: Map<string, string> };
 
 const NONE = '[]';
 const idle = () => () => undefined;
@@ -159,11 +159,11 @@ export function useLinkedContributions(
       before?.call.cancel();
       const { read, labelOf } = latest.current!;
       const call = read(contributor, binding.request.target, request);
-      const current: Read = { of: data, ask, call };
+      const current: Read = { of: data, ask, call, handles: before?.handles ?? new Map<string, string>() };
       reads.current.set(key, current);
       Promise.resolve(call).then((result) => {
         if (reads.current.get(key) === current) {
-          authority.setLinked(visit, contributor, load, linkedAnswerOf(result, labelOf));
+          authority.setLinked(visit, contributor, load, linkedAnswerOf(result, labelOf, current.handles));
         }
       }, (error: unknown) => {
         if (reads.current.get(key) !== current) {

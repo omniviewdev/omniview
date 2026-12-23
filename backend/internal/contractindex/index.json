@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 29,
+      "revision": 30,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:c44ffbdceb02d1ef910d06f8de6e6a7149835f7b32cc0d66296739f32ea5ef3b",
+      "digest": "sha256:0525837120267591b5a4a460b26e3f72c2c77a6bfc30e1958b51c688b7959e63",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -293,6 +293,10 @@
           "since": 7
         },
         {
+          "key": "export:GraphByHandleV1",
+          "since": 30
+        },
+        {
           "key": "export:GraphCatalogRequest",
           "since": 24
         },
@@ -379,6 +383,10 @@
         {
           "key": "export:GraphGroupBy",
           "since": 1
+        },
+        {
+          "key": "export:GraphHandleTargetV1",
+          "since": 30
         },
         {
           "key": "export:GraphHints",
@@ -611,6 +619,10 @@
         {
           "key": "export:GraphVia",
           "since": 24
+        },
+        {
+          "key": "export:HandleBinding",
+          "since": 30
         },
         {
           "key": "export:HostEnumerateRequest",

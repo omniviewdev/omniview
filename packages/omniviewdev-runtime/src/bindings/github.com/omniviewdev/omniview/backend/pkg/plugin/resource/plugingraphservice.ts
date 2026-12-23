@@ -144,11 +144,21 @@ export function Neighbourhood(caller: $models.PluginGraphCaller, request: graphq
 }
 
 /**
+ * Open names the resource that the handle of a row of [PluginGraphService.Contribution] was given for, so that the plugin's page or view reads its own resource by its route and reference. It
+ * answers the plugin UI the handle was given to alone, the same plugin in the same window, and grants nothing: the read that follows is held to its own reach.
+ */
+export function Open(caller: $models.PluginGraphCaller, handle: graphquery$0.Handle): $CancellablePromise<graphquery$0.Target> {
+    return $Call.ByID(2398345319, caller, handle).then(($result: any) => {
+        return $$createType12($result);
+    });
+}
+
+/**
  * Path is [GraphQueryService.Path] between two resources of one connection of the plugin.
  */
 export function Path(caller: $models.PluginGraphCaller, request: graphquery$0.PathRequest): $CancellablePromise<graphquery$0.Path> {
     return $Call.ByID(2536442476, caller, request).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
@@ -165,4 +175,5 @@ const $$createType8 = graphquery$0.HistoryResult.createFrom;
 const $$createType9 = $models.GraphQueryInfo.createFrom;
 const $$createType10 = graphquery$0.Linked.createFrom;
 const $$createType11 = graphquery$0.Neighbourhood.createFrom;
-const $$createType12 = graphquery$0.Path.createFrom;
+const $$createType12 = graphquery$0.Target.createFrom;
+const $$createType13 = graphquery$0.Path.createFrom;
