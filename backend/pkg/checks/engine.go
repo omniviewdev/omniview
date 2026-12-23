@@ -350,6 +350,23 @@ func (e *Engine) Evaluate(ctx context.Context, subject Subject) ([]eval.Evaluati
 	return p.out, nil
 }
 
+// LoadedCheck is one check the engine has loaded. Its data is not to be changed.
+type LoadedCheck struct {
+	Owner string
+	Major int
+	Data  check.Check
+}
+
+// Checks lists every loaded check, ordered by id.
+func (e *Engine) Checks() []LoadedCheck {
+	compiled := e.lib.checks()
+	loaded := make([]LoadedCheck, len(compiled))
+	for i, one := range compiled {
+		loaded[i] = LoadedCheck{Owner: one.Owner(), Major: one.Major(), Data: one.Data()}
+	}
+	return loaded
+}
+
 // Findings answers a query with the findings of every connection, in the order of a Snapshot.
 func (e *Engine) Findings(query Query) Snapshot { return e.store.Findings(query) }
 

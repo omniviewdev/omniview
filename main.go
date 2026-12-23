@@ -31,6 +31,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -173,6 +174,7 @@ func boundServiceTypes() []any {
 		(*resource.ServiceWrapper)(nil),
 		(*viewdata.Service)(nil),
 		(*signalsdesktop.Service)(nil),
+		(*checksdesktop.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.GraphQueryService)(nil),
@@ -938,6 +940,8 @@ func main() {
 	if settingsStore != nil {
 		checkDatabase = settingsStore
 	}
+	// Every window and socket is told that findings changed, and reads again what it shows.
+	checkEvents := checksdesktop.NewEvents(func(topic, payload string) { app.Event.Emit(topic, payload) })
 	checkHost, checkHostErr := resource.NewCheckHost(resourceController, resource.CheckHostOptions{
 		Settings: checksettings.Open(checkDatabase),
 		Background: func() bool {
@@ -947,11 +951,21 @@ func main() {
 		Development: profile.Descriptor.Kind == developmentKind,
 		Clock:       checks.SystemClock(),
 		Log:         log.Named("checks"),
-		Wake:        graphIngest.FindingsChanged,
-		Sinks:       nil,
+		Wake: func(pluginID, connection string) {
+			graphIngest.FindingsChanged(pluginID, connection)
+			checkEvents.Changed()
+		},
+		Sinks: nil,
 	})
 	if checkHostErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
+		os.Exit(1)
+	}
+	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
+		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
+	})
+	if checkServiceErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)
 		os.Exit(1)
 	}
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess, checkHost)
@@ -1416,6 +1430,7 @@ func main() {
 		}),
 		application.NewService(viewData),
 		application.NewService(signals.service),
+		application.NewService(checkService),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(resourceVisuals),

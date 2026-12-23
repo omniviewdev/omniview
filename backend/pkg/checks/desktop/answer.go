@@ -1,0 +1,148 @@
+package desktop
+
+import (
+	"encoding/json"
+	"time"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Finding is one finding as a window lists it: what it is and where it stands, without its evidence. Its connection is
+// named as a window names it, by plugin and connection.
+type Finding struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+	// ID is the fingerprint. Two connections can hold the same one.
+	ID    string `json:"id"`
+	Check string `json:"check"`
+	// CheckVersion is the version of the check at the last firing.
+	CheckVersion string           `json:"checkVersion"`
+	Type         string           `json:"type"`
+	SubjectKey   string           `json:"subjectKey"`
+	Part         *resourcev2.Part `json:"part,omitempty"`
+	Severity     string           `json:"severity"`
+	// DeclaredSeverity is the severity the check declares, when a person set another.
+	DeclaredSeverity string `json:"declaredSeverity,omitempty"`
+	// Message and the values of the evidence are text of the subject: draw them as text.
+	Message string `json:"message"`
+	State   string `json:"state"`
+	// StaleCause says why a live finding is not confirmed.
+	StaleCause   string     `json:"staleCause,omitempty"`
+	StaleAt      *time.Time `json:"staleAt,omitempty"`
+	SuppressedBy string     `json:"suppressedBy,omitempty"`
+	FirstSeen    time.Time  `json:"firstSeen"`
+	LastSeen     time.Time  `json:"lastSeen"`
+	ResolvedAt   *time.Time `json:"resolvedAt,omitempty"`
+	Count        int        `json:"count"`
+}
+
+// ListAnswer is one page of findings.
+type ListAnswer struct {
+	Findings []Finding `json:"findings"`
+	// Next is the cursor of the next page, and empty on the last.
+	Next string `json:"next"`
+}
+
+// Subject is the object a finding is on.
+type Subject struct {
+	Route     resourcev2.AccessRoute       `json:"route"`
+	Reference resourcev2.ResourceReference `json:"reference"`
+	Part      *resourcev2.Part             `json:"part,omitempty"`
+}
+
+// Transition is one step of a finding.
+type Transition struct {
+	Kind string    `json:"kind"`
+	At   time.Time `json:"at"`
+}
+
+// Evidence is one named value of a finding, or why there is none.
+type Evidence struct {
+	Name   string          `json:"name"`
+	Value  json.RawMessage `json:"value,omitempty"`
+	Reason string          `json:"reason,omitempty"`
+}
+
+// Detail is one finding with everything that is held of it.
+type Detail struct {
+	Finding     Finding      `json:"finding"`
+	Subject     Subject      `json:"subject"`
+	Transitions []Transition `json:"transitions"`
+	Evidence    []Evidence   `json:"evidence"`
+}
+
+// Check is one loaded check as a connection runs it.
+type Check struct {
+	ID          string `json:"id"`
+	Version     string `json:"version"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Category    string `json:"category"`
+	Class       string `json:"class,omitempty"`
+	Maturity    string `json:"maturity"`
+	Enabled     bool   `json:"enabled"`
+	// Severity is the severity on this connection, and DeclaredSeverity the one of the check.
+	Severity         string `json:"severity"`
+	DeclaredSeverity string `json:"declaredSeverity"`
+	// Params are the values the check runs with: its defaults, and what a person set over them.
+	Params map[string]json.RawMessage `json:"params"`
+}
+
+// Explanation is a finding and the check it came from.
+type Explanation struct {
+	Detail Detail `json:"detail"`
+	// Check is absent when the check is no longer loaded.
+	Check *Check `json:"check,omitempty"`
+}
+
+// ChecksAnswer are the checks of the plugin of a connection.
+type ChecksAnswer struct {
+	Checks []Check `json:"checks"`
+}
+
+// TypeCoverage is a type that checks read and that is not fully read.
+type TypeCoverage struct {
+	Type   string `json:"type"`
+	Reason string `json:"reason"`
+}
+
+// SkippedType is a sensitive type that some checks do not judge.
+type SkippedType struct {
+	Type   string   `json:"type"`
+	Checks []string `json:"checks"`
+}
+
+// CoverageRow is what one check did on one type since its last pass began.
+type CoverageRow struct {
+	Type           string            `json:"type"`
+	Check          string            `json:"check"`
+	Evaluated      uint64            `json:"evaluated"`
+	Fired          uint64            `json:"fired"`
+	Cleared        uint64            `json:"cleared"`
+	Unknown        map[string]uint64 `json:"unknown"`
+	Skipped        uint64            `json:"skipped"`
+	EvidenceErrors uint64            `json:"evidenceErrors"`
+	Quarantined    bool              `json:"quarantined"`
+	Refused        []string          `json:"refused"`
+}
+
+// Quarantine is a check that does not run on the connection.
+type Quarantine struct {
+	Check string    `json:"check"`
+	Cause string    `json:"cause"`
+	At    time.Time `json:"at"`
+}
+
+// CoverageAnswer is what the checks of a connection covered.
+type CoverageAnswer struct {
+	// Off says no check runs on the connection.
+	Off bool `json:"off"`
+	// Unread says why which types the checks want is not known, or none of them is read.
+	Unread      string         `json:"unread,omitempty"`
+	Types       []TypeCoverage `json:"types"`
+	Skipped     []SkippedType  `json:"skipped"`
+	Passes      uint64         `json:"passes"`
+	Stale       bool           `json:"stale"`
+	Rows        []CoverageRow  `json:"rows"`
+	Quarantines []Quarantine   `json:"quarantines"`
+}

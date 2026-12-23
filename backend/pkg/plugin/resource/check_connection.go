@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -202,8 +201,7 @@ func checkRefused(err error) bool {
 // The engine partitions by ID alone. Length prefixes keep the namespaces
 // separate even when a route contains the separators or the provider name.
 func checkConnectionOf(key ingestConnectionKey, provider string) checks.Connection {
-	id := fmt.Sprintf("%d:%s%d:%s%s", len(key.pluginID), key.pluginID, len(key.connection), key.connection, provider)
-	return checks.Connection{ID: id, Provider: provider}
+	return checks.Connection{ID: CheckConnectionID(key.pluginID, key.connection, provider), Provider: provider}
 }
 
 func newCheckConnection(h *CheckHost, key ingestConnectionKey, generation *pluginState, after *checkConnection) *checkConnection {

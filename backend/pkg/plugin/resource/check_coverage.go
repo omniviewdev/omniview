@@ -2,6 +2,7 @@ package resource
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -61,6 +62,41 @@ type CheckConnectionCoverage struct {
 	Skipped []CheckTypeSkip
 	// Engine is what the engine counted: nothing for a connection it does not watch.
 	Engine checks.Coverage
+}
+
+// CheckWatched is a connection whose findings are served, and the id the engine knows it by.
+type CheckWatched struct{ PluginID, Connection, ID string }
+
+// CheckConnectionID is the id the engine knows a connection by. With no provider it sorts just before every id of the
+// connection, and between the same ids of other connections.
+func CheckConnectionID(pluginID, connection, provider string) string {
+	// Each part says its length, so no connection's id begins with another's.
+	return fmt.Sprintf("%d:%s%d:%s%s", len(pluginID), pluginID, len(connection), connection, provider)
+}
+
+// Watched lists the connections whose findings are served: the ones that are connected, that checks read, and that the
+// engine watches. A connection leaves the list before what narrowed it returns.
+func (h *CheckHost) Watched() []CheckWatched {
+	h.mu.Lock()
+	watched := make([]CheckWatched, 0, len(h.connections))
+	for key := range h.connections {
+		if c := h.liveLocked(key); c != nil && c.observed != nil {
+			watched = append(watched, CheckWatched{PluginID: key.pluginID, Connection: key.connection, ID: c.observed.ID})
+		}
+	}
+	h.mu.Unlock()
+	return slices.DeleteFunc(watched, func(one CheckWatched) bool {
+		return !h.enabled(ingestConnectionKey{pluginID: one.PluginID, connection: one.Connection})
+	})
+}
+
+// CheckSettings is what holds of a check on a connection.
+func (h *CheckHost) CheckSettings(pluginID, connection string, info checks.CheckInfo) checks.CheckSettings {
+	if !h.enabled(ingestConnectionKey{pluginID: pluginID, connection: connection}) {
+		var off checks.CheckSettings
+		return off
+	}
+	return h.store.For(pluginID, connection).Check(info, h.development)
 }
 
 // Coverage says what the checks of a connection read, computed from its table when asked.
