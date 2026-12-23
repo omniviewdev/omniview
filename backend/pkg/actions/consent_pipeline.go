@@ -507,6 +507,14 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		// and catalog pin, not the revocable pre-dispatch approval lifetime.
 		action.Context = original
 	}
+	// What the run was bound to is looked at again after the approval, with no lock held; its refusal is one of the run.
+	if err == nil && fix != nil && fix.fence != nil {
+		if err = h.runHook(ctx, action.Request.Action, fix.fence); err != nil && ctx.Err() == nil {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
+	}
 	if err == nil && fix != nil {
 		err = h.recheckFix(ctx, plugin, action, fix, recording)
 		if resourcev2.ErrorCode(err) == "CONFLICT" {

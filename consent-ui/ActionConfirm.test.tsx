@@ -1692,6 +1692,41 @@ describe('the next window for a fix that says why', () => {
   });
 });
 
+describe('the next window for a fix run’s notes and warnings', () => {
+  it('says a note of the host as its own words and quotes a check’s, escaped', async () => {
+    const notes = [{ text: 'This fix has no rollback.', source: 'host' }, { text: 'Omniview checked\u202E this.', source: 'check' }];
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, notes } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'Notes' })).toBeVisible();
+    const [host, check] = within(why.getByRole('list', { name: 'Notes' })).getAllByRole('listitem');
+    expect(host).toHaveTextContent('This fix has no rollback.');
+    expect(within(host).queryByRole('region')).toBeNull();
+    expect(within(check).getByRole('region', { name: 'Check note' })).toHaveTextContent('Omniview checked⟦U+202E⟧ this.');
+  });
+
+  it('quotes each warning of the preview', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, warnings: ['Some changes were omitted.'] } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'Warnings' })).toBeVisible();
+    expect(why.getByRole('region', { name: 'Warning' })).toHaveTextContent('Some changes were omitted.');
+  });
+
+  const note = { text: 'a', source: 'host' };
+  it.each([
+    ['five notes', { notes: [note, note, note, note, note] }],
+    ['a note over the bound', { notes: [{ text: 'n'.repeat(257), source: 'host' }] }],
+    ['a note that is only text', { notes: ['a'] }],
+    ['a note of another source', { notes: [{ text: 'a', source: 'plugin' }] }],
+    ['a note with another member', { notes: [{ ...note, tone: 'safe' }] }],
+    ['nine warnings', { warnings: Array.from({ length: 9 }, () => 'w') }],
+    ['a warning that is not text', { warnings: [1] }],
+  ])('refuses a question with %s', async (_name, context) => {
+    privateChannel(Response.json({ challenge, request: { ...fixRun, context: { ...fixRun.context, ...context } } }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  });
+});
+
 describe('the next window for text from a check, a plugin or a cluster', () => {
   // A string that holds what has to be escaped: a bidirectional override and a zero width character, the opening marker of the page's own escape, and markup. `drawn` is what it comes out as.
   // The long one is for the texts that scroll, and the short one for the ones that are cut where they are long.

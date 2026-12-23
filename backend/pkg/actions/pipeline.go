@@ -610,22 +610,39 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 	launch.recording = recording
 	if err != nil {
 		release()
+		tellNeverStarted(action.Context, recording, observer, err)
 		return launch, err
 	}
 	if err = action.Context.Err(); err == nil {
 		err = action.consent.detachCaller()
 	}
+	// A shutdown waits for a fix run until the observer was told how it ended.
+	done := func() {}
+	if _, fix := ctx.Value(fixHooksKey{}).(fixHooks); fix && err == nil {
+		done, err = h.countAccepted()
+	}
 	if err != nil {
 		release()
 		recordPredispatchFailure(action.Context, recording, err)
 		action.consent.end()
+		tellNeverStarted(action.Context, recording, observer, err)
 		return launch, err
 	}
 	go func() {
+		defer done()
 		defer release()
 		h.runTrackedAction(pluginID, action, recording, observer)
 	}()
 	return launch, nil
+}
+
+// tellNeverStarted tells the observer of a run that has a record and never started how it was recorded.
+func tellNeverStarted(ctx context.Context, recording Recording, observer func(ActionSnapshot), err error) {
+	if recording == nil || observer == nil {
+		return
+	}
+	request, _ := invocation.FromContext(ctx)
+	observer(predispatchSnapshot(err, request.ID()))
 }
 
 func (h *Hub) startTrackedStream(pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), publication streamPublication, target invocation.Target) (activityLaunch, error) {
@@ -651,6 +668,13 @@ func (h *Hub) startTrackedStream(pluginID string, action preparedAction, present
 func (h *Hub) runTrackedAction(pluginID string, action preparedAction, recording Recording, observer func(ActionSnapshot)) {
 	ctx, stop := action.detachedContext()
 	defer stop()
+	if _, fix := ctx.Value(fixHooksKey{}).(fixHooks); fix {
+		// A shutdown ends the observation of the run it waits for: the one notice then says that the outcome is unknown.
+		counted, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer watchCancellation(h.consentLifetime, cancel)()
+		ctx = counted
+	}
 	ctx, diagnostic := h.startActionDiagnostic(ctx, "resource.Action", actionDiagnosticFromContext(ctx).target)
 	var err error
 	defer func() { diagnostic.finish(ctx, "completion", err) }()

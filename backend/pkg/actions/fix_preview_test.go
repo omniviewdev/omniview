@@ -25,6 +25,8 @@ type fixProvider struct {
 	*previewProvider
 	writes int
 	run    func(context.Context, resourcev2.ActionRequest)
+	// fail is what a write answers.
+	fail error
 }
 
 func (p *fixProvider) PreviewActionPrepared(ctx context.Context, input resourcev2.ActionRequest, _ resourcev2.ResourceType) (sdkaction.Preview, error) {
@@ -36,7 +38,7 @@ func (p *fixProvider) ActionPrepared(ctx context.Context, input resourcev2.Actio
 	if p.run != nil {
 		p.run(ctx, input)
 	}
-	return resourcev2.Value{Kind: "null"}, nil
+	return resourcev2.Value{Kind: "null"}, p.fail
 }
 
 type fixRig struct {
