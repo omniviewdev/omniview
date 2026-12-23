@@ -561,7 +561,7 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
   {
     surface: 'host/ui-runtime@2',
     exports: ['Binding.first', 'ResourcesBinding.first'],
-    pr: 1,
+    pr: 1761,
     reason: 'A list has one way to show its rows while it loads, so the option goes in place, with no new major (DQ13).',
     revision: 33,
   },
