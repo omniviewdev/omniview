@@ -959,9 +959,9 @@ func main() {
 		Development: profile.Descriptor.Kind == developmentKind,
 		Clock:       checks.SystemClock(),
 		Log:         log.Named("checks"),
-		Wake:    checkWake(graphIngest.FindingsChanged, checkEvents),
-		Covered: checkEvents.Changed,
-		Sinks:   nil,
+		Wake:        checkWake(graphIngest.FindingsChanged, checkEvents),
+		Covered:     checkEvents.Changed,
+		Sinks:       nil,
 	})
 	if checkHostErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)

@@ -119,8 +119,8 @@ type SkippedType struct {
 
 // CoverageRow is what one check did on one type since its last pass began.
 type CoverageRow struct {
-	Type           string            `json:"type"`
-	Check          string            `json:"check"`
+	Type  string `json:"type"`
+	Check string `json:"check"`
 	// Evaluated and Fired are not told to a browser page.
 	Evaluated      uint64            `json:"evaluated,omitempty"`
 	Fired          uint64            `json:"fired,omitempty"`

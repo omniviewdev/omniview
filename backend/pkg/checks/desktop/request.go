@@ -194,8 +194,8 @@ type cursor struct {
 	Subject    string           `json:"k"`
 	Hash       []byte           `json:"h,omitempty"`
 	Part       *resourcev2.Part `json:"p,omitempty"`
-	Plugin     string            `json:"o"`
-	Connection string            `json:"n"`
+	Plugin     string           `json:"o"`
+	Connection string           `json:"n"`
 }
 
 func cursorOf(pluginID, connection string, f *checks.Finding) string {
