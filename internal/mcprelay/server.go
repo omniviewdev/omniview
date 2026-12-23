@@ -113,6 +113,9 @@ type Options struct {
 	Instructions InstructionSource
 }
 
+// errWindowsAddressInUse is what Windows says of a port that is taken, which syscall.EADDRINUSE there is not.
+const errWindowsAddressInUse = syscall.Errno(10048)
+
 // Relay owns the MCP server, the policy document and the HTTP listener.
 type Relay struct {
 	// after runs a function once a duration has passed, and answers what calls it off.
@@ -120,44 +123,44 @@ type Relay struct {
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
 	stopCopied, removeCopied func()
 	log                      logging.Logger
-	store                ConfigStore
-	connections          resource.Service
-	version              string
-	gens                 *generations // the servers that sessions are served by, newest last (generations.go)
-	listing              toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
-	notifier             Notifier
-	authority            *Authority
-	broker               *actions.Broker
-	recorder             *actions.AgentRecorder
-	logs                 ResourceLogsReader
-	logsV2               ResourceLogsV2Reader
-	metrics              ResourceMetricsReader
-	facts                ResourceFactsReader
-	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
-	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
-	hostTools            []toolcatalog.HostTools
-	names                func(pluginID string) string
-	refusedPluginIDs     func() ([]string, error)
-	quarantineSettled    func(ids []string)
-	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
-	viewUnsaved          bool // nor the rows kept for connections (takeView)
-	access               *access.Policy
-	resourceProviders    []ResourceProvider
-	promptProviders      []PromptProvider
-	unsubscribeProviders []func()
-	refresh              listRefresh    // runs the passes that read the providers' lists
-	subs                 *subscriptions // the subscriptions to resources (subscriptions.go); its lock is taken with mu held, never the other way
-	readTimeout          time.Duration
-	discoveryTimeout     time.Duration
-	clock                Clock // the time the relay reads for the trust in its inventory (discovery.go) and for its notifications (subscriptions.go)
-	transitionMu         sync.Mutex
-	stopped              bool
-	listenerCancel       context.CancelFunc
-	unsubscribeInventory func()
-	unsubscribeRetired   func()
-	lifecycleCtx         context.Context
-	lifecycleCancel      context.CancelFunc
-	unsubscribeBorrowed  func()
+	store                    ConfigStore
+	connections              resource.Service
+	version                  string
+	gens                     *generations // the servers that sessions are served by, newest last (generations.go)
+	listing                  toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
+	notifier                 Notifier
+	authority                *Authority
+	broker                   *actions.Broker
+	recorder                 *actions.AgentRecorder
+	logs                     ResourceLogsReader
+	logsV2                   ResourceLogsV2Reader
+	metrics                  ResourceMetricsReader
+	facts                    ResourceFactsReader
+	borrowedConnections      func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
+	watchBorrowedRoute       func(context.Context, string, string, string) context.Context
+	hostTools                []toolcatalog.HostTools
+	names                    func(pluginID string) string
+	refusedPluginIDs         func() ([]string, error)
+	quarantineSettled        func(ids []string)
+	quarantineUnsaved        bool // the saved document does not yet hold a quarantine that is in effect in memory
+	viewUnsaved              bool // nor the rows kept for connections (takeView)
+	access                   *access.Policy
+	resourceProviders        []ResourceProvider
+	promptProviders          []PromptProvider
+	unsubscribeProviders     []func()
+	refresh                  listRefresh    // runs the passes that read the providers' lists
+	subs                     *subscriptions // the subscriptions to resources (subscriptions.go); its lock is taken with mu held, never the other way
+	readTimeout              time.Duration
+	discoveryTimeout         time.Duration
+	clock                    Clock // the time the relay reads for the trust in its inventory (discovery.go) and for its notifications (subscriptions.go)
+	transitionMu             sync.Mutex
+	stopped                  bool
+	listenerCancel           context.CancelFunc
+	unsubscribeInventory     func()
+	unsubscribeRetired       func()
+	lifecycleCtx             context.Context
+	lifecycleCancel          context.CancelFunc
+	unsubscribeBorrowed      func()
 
 	instructionSource       InstructionSource
 	unsubscribeInstructions func()
@@ -403,8 +406,7 @@ func (r *Relay) startListenerLocked() {
 	listener, err := net.Listen("tcp4", addr)
 	if err != nil {
 		r.listenErr = err.Error()
-		// The first is Unix's, the second what Windows says of a port that is taken.
-		if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.Errno(10048)) {
+		if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, errWindowsAddressInUse) {
 			r.listenErr = fmt.Sprintf("Another program uses port %d.", r.cfg.Port)
 		}
 		r.log.Errorw(context.Background(), "mcp relay listen failed", errorLogFields(err, "port", r.cfg.Port)...)

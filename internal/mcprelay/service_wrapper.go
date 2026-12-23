@@ -976,7 +976,7 @@ func (s *ServiceWrapper) ListTools(ctx context.Context, scope Scope) ([]ToolView
 	return s.toolViews(scope)
 }
 
-func (s *ServiceWrapper) toolViews(scope Scope) ([]ToolView, error) {
+func (s *ServiceWrapper) toolViews(scope Scope) ([]ToolView, error) { //nolint:gocognit,gocyclo,cyclop,funlen // the listing as it was, without the admission of its caller
 	if err := scope.validate(); err != nil {
 		return nil, err
 	}

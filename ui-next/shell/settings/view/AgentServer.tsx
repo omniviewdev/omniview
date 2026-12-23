@@ -139,6 +139,7 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
     setPort(undefined);
     say('port', undefined);
   };
+
   /** The port in `text` is applied: what a step or Enter gives, which is newer than what was typed before it. */
   const commitPort = (text: string): void => {
     const next = Number(text);
@@ -153,6 +154,7 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
       void change('port', async () => client.setPort(next), 'Couldn’t change the port', next === state.port ? undefined : PORT_CHANGED);
     }
   };
+
   const clientSaid = said.get('copy');
   const toolsSaid = said.get('tools');
 

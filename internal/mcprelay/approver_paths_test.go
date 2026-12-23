@@ -277,7 +277,7 @@ func openCredentialRig(t *testing.T, person *relayApprover) relayRig {
 				ArgumentsJSON: string(arguments), Stage: "credential", Title: "Copy MCP relay credential",
 				Message: "The clipboard will contain a credential. Anyone with it can use this relay as allowed by its policy. " +
 					"It is taken off the clipboard after a minute, if it is still there.",
-				Label:   "Copy credential", Effect: "write",
+				Label: "Copy credential", Effect: "write",
 			}
 		},
 		effects: func() int { return int(copied.Load()) },

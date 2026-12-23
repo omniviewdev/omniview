@@ -29,7 +29,7 @@ func strangers(t *testing.T, h *harness) map[string]context.Context {
 }
 
 // server is what a refused change must leave alone: the document, its revision and the listener with its sessions.
-func server(relay *Relay) (port int, token string, revision uint64, listener net.Listener, enabled bool) {
+func server(relay *Relay) (int, string, uint64, net.Listener, bool) {
 	relay.mu.Lock()
 	defer relay.mu.Unlock()
 	return relay.cfg.Port, relay.cfg.Token, relay.configRevision, relay.listener, relay.cfg.Enabled
@@ -43,7 +43,7 @@ func requireUntouched(t *testing.T, relay *Relay, change func() error, want func
 	require.Equal(t, port, gotPort)
 	require.Equal(t, token, gotToken)
 	require.Equal(t, revision, gotRevision, "nothing is saved")
-	require.True(t, listener == gotListener, "no session is dropped")
+	require.Same(t, listener, gotListener, "no session is dropped")
 	require.Equal(t, enabled, gotEnabled)
 }
 
@@ -205,7 +205,9 @@ func TestAPortThatAnotherProgramHoldsIsSaidSoAndIsTriedAgain(t *testing.T) {
 	h.relay.listenAddr = ""
 	taken, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
-	port := taken.Addr().(*net.TCPAddr).Port
+	address, ok := taken.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	port := address.Port
 
 	require.NoError(t, h.service.SetPort(h.settingsCtx, port))
 	status := h.service.statusView()
