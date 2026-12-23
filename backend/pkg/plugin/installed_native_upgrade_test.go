@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -24,9 +29,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 )
 
 const installedNativeChildEnv = "OMNIVIEW_INSTALLED_NATIVE_TEST_CHILD"
@@ -213,11 +215,17 @@ func TestInstalledNativeWire3RejectsAndRecovers(t *testing.T) {
 	var public apperror.AppError
 	require.NoError(t, json.Unmarshal([]byte(loadErr.Error()), &public), "load failure must remain a frontend-safe problem")
 	assert.Equal(t, id, public.Instance)
-	assert.Equal(t, "UNSUPPORTED", resource.ErrorCode(loadErr), "preserve the native transport rejection classification")
+	assert.Equal(t, http.StatusUnprocessableEntity, public.Status)
+	assert.Equal(t, plugintypes.IncompatibleSentence, public.Detail)
+	facts, refused := plugintypes.IncompatibilityOf(loadErr)
+	require.True(t, refused, "a refused wire is a plugin that needs an update")
+	assert.True(t, facts.ResourceWire)
 	failed, err := pm.GetPlugin(id)
 	require.NoError(t, err)
 	assert.Equal(t, string(lifecycle.PhaseFailed), failed.Phase)
-	assert.NotEmpty(t, failed.LastError)
+	assert.Equal(t, plugintypes.IncompatibleSentence, failed.LastError)
+	require.NotNil(t, failed.Incompatible)
+	assert.True(t, failed.Incompatible.ResourceWire)
 	require.Nil(t, pm.records[id].Backend, "rejected native process must not remain an owned runtime")
 	present, err := controller.HasPlugin(invocation.HostContext(context.Background()), id)
 	require.NoError(t, err)
