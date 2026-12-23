@@ -59,8 +59,9 @@ type fillState struct {
 type fillStamp struct{ hold, signals, commits, marks uint64 }
 
 // HoldResources asks for the resource entries: the fill reads them until every hold is released. The release drops them
-// and ends the reads under way, and returns without waiting for them. It is safe to call more than once. It takes the
-// builder's locks and tells its subscribers, so a caller must hold no lock that a subscriber takes.
+// from the published snapshot and ends the reads under way, and returns without waiting for those reads or for the
+// subscribers, which are told on a goroutine of the builder's. It is safe to call more than once. It takes the builder's
+// locks.
 func (b *Builder) HoldResources() func() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -86,19 +87,23 @@ func (b *Builder) releaseResources() {
 	b.marks = nil
 	b.busy++
 	b.mu.Unlock()
-	defer b.leave()
 	b.dropResources(hold)
+	// The caller may hold a lock that a subscriber takes.
+	go func() {
+		defer b.leave()
+		b.deliver()
+	}()
 }
 
-// dropResources drops what was read under hold. A hold that was taken since keeps what its own fill read.
+// dropResources drops what was read under hold and publishes that, for deliver to tell of. A hold that was taken since
+// keeps what its own fill read.
 func (b *Builder) dropResources(hold uint64) {
 	b.publish.Lock()
+	defer b.publish.Unlock()
 	if b.fill.hold == hold {
 		b.fill = fillState{hold: 0, routes: nil, failed: nil, failures: 0}
 		b.publishResources()
 	}
-	b.publish.Unlock()
-	b.deliver()
 }
 
 // Invalidate says that what was read of a connection, of every connection of a plugin (connection ""), or of all of them
@@ -409,6 +414,8 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	// what was read of it.
 	if err != nil && !denied(err) {
 		b.unanswered(stamp, route)
+		// What is published may no longer be all there is.
+		b.publishFill(ctx, stamp)
 		_, pass := b.current(ctx, stamp, route)
 		return outcome{kept: false, over: !pass, failed: true}
 	}
@@ -428,7 +435,7 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 		return outcome{kept: false, over: !pass, failed: false}
 	}
 	delete(b.fill.failed, route)
-	if b.apply(route, next, stamp) {
+	if b.apply(route, next, stamp) || b.completenessMoved() {
 		b.publishResources()
 	}
 	b.publish.Unlock()

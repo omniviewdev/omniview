@@ -144,16 +144,47 @@ func (d *declarations) choose(keys []declarationKey, connections []string, limit
 	return chosen
 }
 
-// selectionStamp is the hold and the marks that a selection was made under.
-type selectionStamp struct{ hold, marks uint64 }
+// selectionStamp is the hold and the marks that a selection was made under, and whether it is all there is
+// (Snapshot.ResourcesComplete).
+type selectionStamp struct {
+	hold, marks uint64
+	complete    bool
+}
+
+// completeLocked says whether the resource entries over inventory are all there is: a hold runs, the inventory was read in
+// full, every connected connection of a running plugin was read since it connected and was marked, and no actions are
+// still to be read. publish and mu are held.
+func (b *Builder) completeLocked(inventory Inventory, names map[string]string) bool {
+	if b.holds == 0 || b.fill.hold != b.holdEpoch || inventory.Unread || !inventory.Complete || names == nil {
+		return false
+	}
+	for plugin := range names {
+		for _, connection := range inventory.Connected[plugin] {
+			route := resourceRoute{plugin, connection}
+			state := b.fill.routes[route]
+			if state == nil || state.lost || b.fill.failed[route] || b.markOf(route) > state.seen ||
+				slices.ContainsFunc(state.types, func(t *typeState) bool { return t.pending }) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// completenessMoved says that the published snapshot no longer says rightly whether it is all there is. publish is held.
+func (b *Builder) completenessMoved() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.completeLocked(confirmedOnly(b.inventory, b.confirmed), b.names) != b.snapshot.ResourcesComplete
+}
 
 // selectionInput reads under one hold of mu what a selection is made under: its stamp, whether what the fill holds is of
 // the running hold, and the connections of routes that contribute. A connection contributes what it declared only while
 // that was read since it last connected and since it was marked; a denial leaves it nothing to contribute. publish is held.
-func (b *Builder) selectionInput(inventory Inventory, routes map[string][]resourceRoute) (selectionStamp, bool) {
+func (b *Builder) selectionInput(inventory Inventory, names map[string]string, routes map[string][]resourceRoute) (selectionStamp, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq}
+	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq, complete: b.completeLocked(inventory, names)}
 	if b.holds == 0 || b.fill.hold != b.holdEpoch {
 		return stamp, false
 	}
@@ -200,7 +231,7 @@ func (b *Builder) heldRoutes(inventory Inventory, names map[string]string) map[s
 // nothing of the fill. publish is held.
 func (b *Builder) resourceParts(inventory Inventory, names map[string]string, plugins map[string]part, number uint64) (map[string]part, selectionStamp) {
 	routes := b.heldRoutes(inventory, names)
-	stamp, held := b.selectionInput(inventory, routes)
+	stamp, held := b.selectionInput(inventory, names, routes)
 	if !held || len(routes) == 0 {
 		return nil, stamp
 	}
