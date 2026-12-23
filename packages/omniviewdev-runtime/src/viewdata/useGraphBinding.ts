@@ -47,7 +47,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
 
   React.useEffect(() => {
     if (text === undefined || read === undefined) return;
-    let active = true;
+    const stop = new AbortController();
     let unsubscribe = () => {};
     let view: GraphViewClient | undefined;
     const tell = (snapshot: GraphSnapshot) => {
@@ -59,9 +59,9 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
     };
     const open = () => {
       // The client of a graph view comes with the first graph binding, and not with the entry of every window: a static import would put it in the entry, which `check:ui-build` holds to a budget.
-      import('./graph').then(async ({ openGraphView }) => active ? openWhenFree(() => openGraphView({ binding: text }, read), () => active) : undefined).then((client) => {
+      import('./graph').then(async ({ openGraphView }) => stop.signal.aborted ? undefined : openWhenFree(() => openGraphView({ binding: text }, read, stop.signal), stop.signal)).then((client) => {
         if (!client) return;
-        if (!active) {
+        if (stop.signal.aborted) {
           void client.close();
           return;
         }
@@ -70,7 +70,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
         unsubscribe = client.subscribe(() => { tell(client.getSnapshot()); });
         tell(client.getSnapshot());
       }, (error: unknown) => {
-        if (!active) return;
+        if (stop.signal.aborted) return;
         const problem = parseAppError(error);
         tell({ data: undefined, state: refusedState(problem, openSourceDenial(error)), answers: 0 });
       });
@@ -89,7 +89,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
       open();
     }
     return () => {
-      active = false;
+      stop.abort();
       stopWaiting();
       unsubscribe();
       opened.current = undefined;

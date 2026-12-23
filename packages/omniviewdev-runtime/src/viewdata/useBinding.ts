@@ -64,7 +64,7 @@ const emptyRecords: readonly HostRecord[] = [];
 
 /** What the shared registry holds a binding's view by. The view of a schema or a counts binding holds one answer and no records. */
 const specOf = (open: ViewOpen, source: Binding['source'], bindingKey: string): ViewSpec => ({
-  pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => source === 'schema' || source === 'counts' ? openAnswerView(open, source) : openView(open), bindingKey,
+  pluginID: open.pluginID, connectionID: open.connection ?? '', open: (signal) => source === 'schema' || source === 'counts' ? openAnswerView(open, source, signal) : openView(open, signal), bindingKey,
 });
 
 /**

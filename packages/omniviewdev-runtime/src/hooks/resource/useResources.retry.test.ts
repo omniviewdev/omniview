@@ -655,7 +655,7 @@ it('lists no row of another authority under the label of the target the page hol
   const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
   const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
   await waitFor(() => expect(parseAppError(result.current.resources.error).code).toBe('RESET_REQUIRED'));
-  expect(native.open).toHaveBeenCalledWith(expect.objectContaining({ targetId: 'target', expectedProvider: 'provider', expectedAuthority: 'authority' }));
+  expect(native.open).toHaveBeenCalledWith(expect.objectContaining({ targetId: 'target', expectedProvider: 'provider', expectedAuthority: 'authority' }), expect.any(AbortSignal));
   expect(result.current.acquired?.page.records ?? []).toEqual([]);
   expect(native.close).toHaveBeenCalledWith('stranger');
   expect(native.sync).not.toHaveBeenCalled();

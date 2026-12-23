@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
@@ -178,12 +178,15 @@ describe('what the host is told of the panel', () => {
     expect(mocks.visible.mock.calls, 'and the reader that leaves with its panel hidden changes nothing').toEqual([['view', false]]);
   });
 
-  it('is told that a view that opens after its reader left is hidden, as the host opens every view shown', async () => {
+  it('is told that a view that opens after its panel was hidden is hidden, as the host opens every view shown', async () => {
     const open = Promise.withResolvers<{ viewId: string; mode: string; pullCursor: string; target: typeof target }>();
     mocks.open.mockReturnValueOnce(open.promise);
-    const view = renderHook(() => useBinding(binding), { wrapper });
+    let shown = true;
+    const panel = ({ children }: { children: React.ReactNode }) => <PanelVisibility visible={shown}>{wrapper({ children })}</PanelVisibility>;
+    const view = renderHook(() => useBinding(binding), { wrapper: panel });
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
-    view.unmount();
+    shown = false;
+    view.rerender();
     expect(mocks.visible).not.toHaveBeenCalled();
 
     open.resolve({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
@@ -705,9 +708,9 @@ describe('the views it holds', () => {
     const second = renderHook(() => useBinding(reordered), { wrapper });
     await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
     expect(mocks.open).toHaveBeenCalledTimes(1);
+    await snapshot('one', [row('a')]);
     first.unmount();
     second.unmount();
-    await snapshot('one', [row('a')]);
     await advance(VIEW_LINGER_MS / 2);
     expect(mocks.close).not.toHaveBeenCalled();
     // A return in that time finds the rows that the view holds, in its first commit.
@@ -736,6 +739,60 @@ describe('the views it holds', () => {
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
   });
 
+  it('leaves one view open and no open pending after ten moves in a second, and tells no page of an open that was cancelled', async () => {
+    /** The opens that the host has neither answered nor been told to give up. */
+    let pending = 0;
+    const open = new Set<string>();
+    mocks.open.mockImplementation(({ binding: asked }: { binding: string }, signal: AbortSignal) => new Promise((resolve, reject) => {
+      const viewId = (JSON.parse(asked) as { type: string }).type;
+      pending++;
+      const answered = setTimeout(() => {
+        pending--;
+        open.add(viewId);
+        resolve({ viewId, mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
+      }, 250);
+      signal.addEventListener('abort', () => {
+        clearTimeout(answered);
+        pending--;
+        reject(Object.assign(new Error('cancelled'), { name: 'CancelError' }));
+      }, { once: true });
+    }));
+    mocks.close.mockImplementation(async (viewId: string) => { open.delete(viewId); });
+    const phases = new Set<string>();
+    const page = renderHook(({ type }) => {
+      const read = useBinding({ ...binding, type });
+      phases.add(read.state.phase);
+      return read;
+    }, { wrapper, initialProps: { type: 'page-0' } });
+    for (let move = 1; move <= 10; move++) {
+      await advance(100);
+      page.rerender({ type: `page-${move}` });
+    }
+    await advance(0);
+    expect(mocks.open).toHaveBeenCalledTimes(11);
+    expect(pending, 'only the page on screen still waits for its open').toBe(1);
+    await advance(300);
+    expect([...open]).toEqual(['page-10']);
+    expect(pending).toBe(0);
+    expect(registryFor(client).views.size).toBe(1);
+    expect([...phases], 'a page waits, and is told of no failure').toEqual(['idle', 'loading']);
+  });
+
+  it('keeps an open that a reader takes up in the commit that the last one leaves it in', async () => {
+    const pending = Promise.withResolvers<{ viewId: string; mode: string; pullCursor: string; target: typeof target }>();
+    mocks.open.mockReturnValueOnce(pending.promise);
+    const Reader = () => { useBinding(binding); return null; };
+    const view = render(<Reader key="prefetch" />, { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledOnce(); });
+    view.rerender(<Reader key="page" />);
+    await advance(0);
+    expect((mocks.open.mock.calls[0] as [unknown, AbortSignal])[1].aborted).toBe(false);
+    pending.resolve({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
+    await advance(0);
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.close).not.toHaveBeenCalled();
+  });
+
   it('closes a read released before its open resolves without waiting for a linger timer', async () => {
     const pending = Promise.withResolvers<{ viewId: string; mode: string; pullCursor: string; target: typeof target }>();
     mocks.open.mockReturnValueOnce(pending.promise);
@@ -755,11 +812,13 @@ describe('the views it holds', () => {
   });
 
   it('is held in the registry that `useResources` holds its own views in, so the linger and its bounds are one', async () => {
+    mocks.open.mockResolvedValueOnce({ viewId: 'other', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
     const page = renderHook(() => {
       const admission = { targetId: 'target', request: { target, pageSize: 1 } };
       return { bound: useBinding(binding), collection: useResources({ pluginID: 'plugin', request: admission, collection: true }) };
     }, { wrapper });
-    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(2); });
+    for (const viewId of ['view', 'other']) await tell({ viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshotEnd', status: following, state: live });
     expect(registryFor(client).views.size).toBe(2);
     page.unmount();
     expect(registryFor(client).lingering.size).toBe(2);

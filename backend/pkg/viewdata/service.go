@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -103,11 +104,15 @@ type Service struct {
 	windows invocation.AuthenticatedWindows
 	puller  Puller
 	arms    []Arm
+
+	mu sync.Mutex
+	// unasked are the views that no Sync has asked for yet, each with the pause that closes it. The mu guards the map.
+	unasked map[string]*Hidden
 }
 
 // NewService makes the service over the arms of the data plane. Every call must come from an authenticated window.
 func NewService(windows invocation.AuthenticatedWindows, puller Puller, arms ...Arm) *Service {
-	return &Service{windows: windows, puller: puller, arms: slices.Clone(arms)}
+	return &Service{windows: windows, puller: puller, arms: slices.Clone(arms), mu: sync.Mutex{}, unasked: make(map[string]*Hidden)}
 }
 
 // Authenticate before decoding a request or looking up a view, even when no arm holds it.
@@ -139,6 +144,9 @@ func (s *Service) armOf(source Source) Arm {
 // Open opens one view of a binding for the calling window. The binding is read strictly: a member it does not define, a member of another source, a value over a cap is refused as
 // INVALID_REQUEST naming the field, and a source that no arm serves (or that the format only reserves) is refused as UNSUPPORTED. A projection that names fields for a source that
 // delivers no records is refused too.
+//
+// A window that no longer wants the view cancels the call, which ends ctx: the arm stops what it does for it. An answer that was already on its way is lost with the call, and the window never
+// learns the id to close: a view that its window has not asked to sync within [HiddenPause] is closed, as that of a hidden panel is.
 func (s *Service) Open(ctx context.Context, request OpenRequest) (Opened, error) {
 	ctx, err := s.windowContext(ctx)
 	if err != nil {
@@ -161,15 +169,53 @@ func (s *Service) Open(ctx context.Context, request OpenRequest) (Opened, error)
 	if arm == nil {
 		return Opened{}, refuseUnsupported(memberSource, "has no arm that reads it yet")
 	}
-	return arm.Open(ctx, binding, Reader{
+	opened, err := arm.Open(ctx, binding, Reader{
 		Projection: projection, TargetID: request.TargetID,
 		ExpectedProvider: request.ExpectedProvider, ExpectedAuthority: request.ExpectedAuthority,
 	})
+	if err == nil {
+		s.awaitSync(context.WithoutCancel(ctx), arm, opened.ViewID)
+	}
+	return opened, err
+}
+
+// awaitSync closes the view if its window does not ask for it within the pause.
+func (s *Service) awaitSync(ctx context.Context, arm Arm, id string) {
+	pause := new(Hidden)
+	s.mu.Lock()
+	s.unasked[id] = pause
+	s.mu.Unlock()
+	pause.Hide(AfterFunc, func() {
+		_ = arm.Close(ctx, id)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.unasked, id)
+	})
+}
+
+// asked ends the pause of a view that its window asks for. It says false when the pause had ended: the view is closed or is being closed.
+func (s *Service) asked(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pause := s.unasked[id]
+	if pause == nil {
+		return true
+	}
+	if !pause.Show() {
+		return false
+	}
+	delete(s.unasked, id)
+	return true
 }
 
 // Sync tells the window the snapshot of one of its views again. It is how a view that is new, that lost the sequence of its events or that was reset is made whole.
 func (s *Service) Sync(ctx context.Context, id string) error {
-	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Sync(ctx, id) })
+	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error {
+		if !s.asked(id) {
+			return resourcev2.NewError(codeNotFound, "Source view not found.")
+		}
+		return arm.Sync(ctx, id)
+	})
 }
 
 // Refresh reads the upstream of one of the window's views again. Every reader of the upstream is told the new snapshot: one read serves them all.
@@ -189,6 +235,7 @@ func (s *Service) Close(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	s.asked(id)
 	for _, arm := range s.arms {
 		if err = arm.Close(ctx, id); err != nil {
 			return err

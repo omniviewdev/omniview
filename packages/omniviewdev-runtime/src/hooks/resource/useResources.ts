@@ -34,7 +34,7 @@ const inactiveGenerationStore = { getSnapshot: () => undefined, subscribe: () =>
 
 /** What the shared registry holds a collection's view by: the view that `openSourceView` makes of the resolved target. */
 const specOf = (pluginID: string, request: HostSourceViewRequest): ViewSpec => ({
-  pluginID, connectionID: request.target.route.connection, open: () => openSourceView(pluginID, request),
+  pluginID, connectionID: request.target.route.connection, open: (signal) => openSourceView(pluginID, request, signal),
 });
 
 const retainedPages = new WeakMap<SourceViewSnapshot, ResourceView>();
