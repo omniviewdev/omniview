@@ -3,7 +3,7 @@
 
 import { BOUNDS, MEMBERS } from './manifest.gen.js';
 import { AT_RESOURCE, IN_CONNECTION } from './outlets.gen.js';
-import { PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
+import { HOST_OWNER, PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
 import { matches, overlaps, valid, type Selector } from './typeselect.js';
 
 /** What the catalog of a connection says of what it serves: the types that are there, and the selectors of those that could not be read (`Catalog.Unread`). */
@@ -12,11 +12,44 @@ export type Served = { readonly provider: string; readonly types: readonly strin
 /** A list of unread selectors longer than this says nothing by itself: every type that is not listed is not known. */
 const UNREAD_LIMIT = 64;
 
+/** An outlet as the tests read it: whose it is, the connection it is read in, and its context, which for a point of the host says what the tab is at (`placements/chromeFacts.ts`). */
+export type Outlet = { readonly owner: string; readonly connection?: string | undefined; readonly context: unknown };
+/** What a connection serves, and the tests of it that held last: kept for as long as the connection is the one it was. */
+export type Connected = { readonly catalog: Served; readonly held: WeakSet<object> };
+
+type Facts = { readonly plugin?: string; readonly connection?: string; readonly resourceType?: string };
+
+/** Only a point of the host says these, and its context is the host's own: an outlet of a plugin's point has none. */
+const factsOf = ({ owner, context }: Outlet): Facts => (owner === HOST_OWNER ? context as Facts : {});
+
+/** The connection an outlet is read in, and the plugin whose it is, as one key; nothing where it has none. */
+function connectionOf(at: Outlet): string | undefined {
+  const facts = factsOf(at);
+  const plugin = at.owner === HOST_OWNER ? facts.plugin : at.owner;
+  const connection = at.connection ?? facts.connection;
+  return plugin && connection ? JSON.stringify([plugin, connection]) : undefined;
+}
+
+/** The connection whose catalog a condition asks about at an outlet, if it asks about one. */
+export function neededBy(when: readonly Asked[] | undefined, at: Outlet): string | undefined {
+  return when?.some((test) => test.serves !== undefined) ? connectionOf(at) : undefined;
+}
+
 /**
- * The answer of a `type` or `serves` test: yes, no, or nothing where it is not known. `resourceType` is the key of the resource the outlet is at (`type:<provider>/<type>`), and `served` what the catalog of its connection says; each is
- * absent until the host holds it. A type that is listed is there, also where an unread selector matches it.
+ * Whether a `type` or `serves` test holds at an outlet. It has three answers: yes, no and not known. What is not known does not hold, but for a `serves` test that held last on the same connection: what is there stays until there is an
+ * answer. `served` is what the connections that were asked about say, by their keys.
  */
-export function answerOf(test: { readonly type?: readonly Selector[]; readonly serves?: readonly Selector[] }, resourceType: string | undefined, served: Served | undefined): boolean | undefined {
+export function holds(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>): boolean {
+  const connected = test.serves ? served.get(connectionOf(at) ?? '') : undefined;
+  const answer = answerOf(test, factsOf(at).resourceType, connected?.catalog);
+  if (connected && answer !== undefined) connected.held[answer ? 'add' : 'delete'](test);
+  return answer ?? !!connected?.held.has(test);
+}
+
+type Asked = { readonly type?: readonly Selector[]; readonly serves?: readonly Selector[] };
+
+/** Yes, no, or nothing where it is not known. A type that is listed is there, also where an unread selector matches it. */
+export function answerOf(test: Asked, resourceType: string | undefined, served: Served | undefined): boolean | undefined {
   if (test.type) {
     if (resourceType === undefined) return undefined;
     return test.type.some(({ provider, type }) => resourceType.startsWith(`type:${provider}/`) && matches(type, resourceType.slice(`type:${provider}/`.length)));

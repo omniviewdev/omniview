@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import type { ExtensionAuthority } from './extensionAuthority';
@@ -20,7 +20,8 @@ function Follow({ authority, need }: { readonly authority: ExtensionAuthority; r
   return null;
 }
 
-/** `needs` is `ExtensionAuthority.servedNeeds`: a line for each connection. */
-export default function ServesFollowers({ authority, needs }: { readonly authority: ExtensionAuthority; readonly needs: string }) {
-  return needs.split('\n').map(need => <Follow key={need} authority={authority} need={need} />);
+/** A reader for each line of `ExtensionAuthority.servedNeeds`: nothing is read while no placement asks. */
+export default function ServesFollowers({ authority }: { readonly authority: ExtensionAuthority }) {
+  const needs = useSyncExternalStore(useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]), () => authority.servedNeeds());
+  return needs === '' ? null : needs.split('\n').map(need => <Follow key={need} authority={authority} need={need} />);
 }

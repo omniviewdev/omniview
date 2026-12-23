@@ -71,6 +71,12 @@ type Comparison = {
     readonly label?: never;
 };
 
+// @public
+export type Connected = {
+    readonly catalog: Served;
+    readonly held: WeakSet<object>;
+};
+
 // @public (undocumented)
 export function decodeExtensionManifest(installedId: string, json: string, outlet?: OutletTests): ExtensionManifest;
 
@@ -306,10 +312,19 @@ export const OFFER_ORDER: Readonly<{
 export function offerExports(offer: ExtensionOffer): readonly string[];
 
 // @public
+export type Outlet = {
+    readonly owner: string;
+    readonly connection?: string | undefined;
+    readonly context: unknown;
+};
+
+// @public
 export type OutletTests = {
     readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
     readonly untestable: (test: object, placement: Placement) => string | undefined;
     readonly wordsOf: (test: Comparison) => string;
+    readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>) => boolean;
+    readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string | undefined;
 };
 
 // @public
@@ -621,6 +636,13 @@ export type Selector = {
 };
 
 // @public
+export type Served = {
+    readonly provider: string;
+    readonly types: readonly string[];
+    readonly unread: readonly string[];
+};
+
+// @public
 export const SETTINGS_EDITOR_V2_POINT_ID = "omniview/settings/editor@2";
 
 // @public
@@ -642,11 +664,11 @@ type View = {
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:23:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:55:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:85:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:87:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:143:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:24:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:56:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:86:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:88:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:144:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

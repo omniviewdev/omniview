@@ -203,7 +203,7 @@ describe('a test of the resource or of the connection', () => {
   ])('of %s holds only where it is answered, and then beside whatever else holds', (_name, asked) => {
     for (const when of [[asked], [{ field: 'fact', equals: 'a' }, asked], [{ linked: 'widgets' }, asked]]) {
       const rule: ProjectionRule = { ...one, when };
-      const unanswered = (test: object) => 'linked' in test;
+      const unanswered = (test: { readonly linked?: string }) => test.linked !== undefined;
       expect(matchesExtension(rule, { fact: 'a' }, live, unanswered)).toBe(false);
       expect(projectExtension(rule, { fact: 'a' }, live, undefined, unanswered)).toBeUndefined();
       expect(matchesExtension(rule, { fact: 'a' }, live)).toBe(false);

@@ -1,4 +1,4 @@
-import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Served } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Served } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
@@ -15,12 +15,6 @@ import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOff
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement };
-
-/** A member of an outlet's context that is a text of its own: no getter is run for it. */
-function textOf(context: unknown, member: string): string | undefined {
-  const value: unknown = typeof context === 'object' && context !== null ? Reflect.getOwnPropertyDescriptor(context, member)?.value : undefined;
-  return typeof value === 'string' && value !== '' ? value : undefined;
-}
 
 type ExtensionPair = { readonly point: string; readonly offer: string };
 
@@ -293,7 +287,7 @@ export class ExtensionAuthority {
   /** The loads that were withdrawn since the last refresh: their signals end once every demand bound to them is fenced. */
   readonly #ending: AbortController[] = [];
   /** By needed connection: what its catalog says, and the tests of it that were last answered yes. */
-  readonly #served = new Map<string, { catalog: Served; held: WeakSet<object> }>();
+  readonly #served = new Map<string, Connected>();
   #selectedView?: Demand;
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
@@ -1205,43 +1199,23 @@ export class ExtensionAuthority {
         return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak);
       }
 
-      const served = test.serves ? this.#served.get(this.#servedKey(lease) ?? '') : undefined;
-      const answer = row.peer.edge.answer?.(test, textOf(lease.outlet.context, 'resourceType'), served?.catalog);
-      if (!served || answer === true) {
-        served?.held.add(test);
-        return answer === true;
-      }
-
-      if (answer === false) {
-        served.held.delete(test);
-        return false;
-      }
-
-      // Not known stays as it is: what was there is there until there is an answer.
-      return served.held.has(test);
+      return !!row.peer.edge.rules?.holds(test, lease.outlet, this.#served);
     };
-  }
-
-  /** The connection a placement is read in, and the plugin whose it is: the outlet's own, and for a point of the host what its facts say of the tab. */
-  #servedKey(lease: Lease): string | undefined {
-    const { owner, context } = lease.outlet;
-    const host = owner === HOST_OWNER;
-    const plugin = host ? textOf(context, 'plugin') : owner;
-    const connection = lease.outlet.connection ?? (host ? textOf(context, 'connection') : undefined);
-    return plugin && connection ? JSON.stringify([plugin, connection]) : undefined;
   }
 
   /** The connections whose catalog a placement asks something of, as one text that is the same while they are: a line for each, which `setServed` answers. */
   servedNeeds(): string {
     const needs = new Set<string>();
     for (const lease of this.#leases.values()) {
-      const key = this.#servedKey(lease);
-      if (key && this.#cache.get(lease.token.point)?.list.some(row => row.rule.when?.some(test => test.field === undefined && test.serves !== undefined))) {
-        needs.add(key);
+      for (const row of this.#cache.get(lease.token.point)?.list ?? []) {
+        const key = row.peer.edge.rules?.neededBy(row.rule.when, lease.outlet);
+        if (key) {
+          needs.add(key);
+        }
       }
     }
 
-    return [...needs].sort().join('\n');
+    return [...needs].join('\n');
   }
 
   /** What the catalog of one needed connection says; nothing when the connection has no catalog now, which takes every answer of it. */
@@ -1251,15 +1225,13 @@ export class ExtensionAuthority {
       return;
     }
 
-    if (!catalog) {
-      this.#served.delete(key);
-    } else if (served) {
-      served.catalog = catalog;
+    if (catalog) {
+      this.#served.set(key, { catalog, held: served?.held ?? new WeakSet() });
     } else {
-      this.#served.set(key, { catalog, held: new WeakSet() });
+      this.#served.delete(key);
     }
 
-    this.#reanswer(lease => this.#servedKey(lease) === key);
+    this.#reanswer(() => true);
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {
