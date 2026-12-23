@@ -43,8 +43,6 @@ type Claim struct {
 	Message    string
 	// Inputs are the names of the values that a person supplies for the recipe that serves the claim.
 	Inputs []string
-	// foreign is candidate.foreign, for the choice among what is left after a refusal.
-	foreign bool
 }
 
 // CatalogFailure names only a source that the caller may read. Its words come from [Table].
@@ -109,12 +107,45 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 			}
 		}
 	}
+	// The claims are authorized first, and a signal's claim is chosen and its list cut among those alone, so that a refused
+	// one neither decides the choice nor is counted. Prefer is a host call: a grant that is taken away while it runs has
+	// the choice made again over what is left, which only shrinks.
+	for allowed := h.permissions(r); ; {
+		if !allowed[owner] {
+			return Catalog{}, denied()
+		}
+		out.Descriptors = r.choicesFor(subject, order, claims, unserved, allowed)
+		revoked := false
+		for key, still := range h.permissions(r) {
+			if allowed[key] && !still {
+				allowed[key], revoked = false, true
+			}
+		}
+		if !revoked {
+			out.Failures = slices.Clip(slices.DeleteFunc(out.Failures, func(f CatalogFailure) bool { return !allowed[f.Provider] }))
+			return out, nil
+		}
+	}
+}
+
+// choicesFor makes the choice of each signal among the claims of the providers that are allowed. A signal that none of
+// them claims, and that the subject's plugin does not publish, is not listed.
+func (r *reader) choicesFor(
+	subject signals.QuerySubject, order []string, claims map[string][]candidate, unserved map[string]candidate, allowed map[access.Key]bool,
+) []Choice {
+	owner := ownerOf(subject)
+	refused := func(option candidate) bool { return !allowed[option.provider.key] }
+	out := make([]Choice, 0, len(order))
 	for _, id := range order {
-		options := claims[id]
-		options = append(options, r.recipeClaims(owner, subject, id)...)
+		options := append(slices.Clone(claims[id]), r.recipeClaims(owner, subject, id)...)
+		options = slices.DeleteFunc(options, refused)
 		if len(options) == 0 {
 			// The signal is there, and nothing can read it.
-			claim := unserved[id].claim()
+			published, ok := unserved[id]
+			if !ok {
+				continue
+			}
+			claim := published.claim()
 			claim.Inputs = nil
 			if claim.Status == signals.StatusOK {
 				claim.Status, claim.Message = ClassUnsupported.Status(), ClassUnsupported.row().Sentence
@@ -122,57 +153,14 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 					claim.Message = sentenceNeedsSource
 				}
 			}
-			out.Descriptors = append(out.Descriptors, Choice{Selected: claim, Alternatives: nil, Cut: false})
+			out = append(out, Choice{Selected: claim, Alternatives: nil, Cut: false})
 			continue
 		}
 		best := choose(r.preferences, owner, id, options)
 		others, cut := alternatives(options, best)
-		out.Descriptors = append(out.Descriptors, Choice{Selected: options[best].claim(), Alternatives: others, Cut: cut})
+		out = append(out, Choice{Selected: options[best].claim(), Alternatives: others, Cut: cut})
 	}
-	// Prefer is a host call too. Check after it, not before it: a grant may have changed while it ran.
-	allowed := h.permissions(r)
-	if !allowed[owner] {
-		return Catalog{}, denied()
-	}
-	out.filter(allowed)
-	return out, nil
-}
-
-func (c *Catalog) filter(allowed map[access.Key]bool) {
-	c.Failures = slices.Clip(slices.DeleteFunc(c.Failures, func(f CatalogFailure) bool { return !allowed[f.Provider] }))
-	kept := c.Descriptors[:0]
-	for _, choice := range c.Descriptors {
-		choice.Alternatives = slices.DeleteFunc(choice.Alternatives, func(a Claim) bool { return !allowed[a.Provider] })
-		if !allowed[choice.Selected.Provider] {
-			if len(choice.Alternatives) == 0 {
-				continue
-			}
-			choice.fallback()
-		}
-		choice.Alternatives = slices.Clip(choice.Alternatives)
-		kept = append(kept, choice)
-	}
-	// Do not disclose even the number of removed claims through a slice's capacity.
-	clear(c.Descriptors[len(kept):])
-	c.Descriptors = slices.Clip(kept)
-}
-
-func (c *Choice) fallback() {
-	// The preferred source is no longer a candidate. Use the normal native-first fallback.
-	best := 0
-	ranked := func(claim *Claim) signals.Source {
-		source := claim.Descriptor.Source
-		source.Native = source.Native && !claim.foreign
-		return source
-	}
-	for i := range c.Alternatives {
-		candidate, current := ranked(&c.Alternatives[i]), ranked(&c.Alternatives[best])
-		if nativeBefore(&candidate, &current) {
-			best = i
-		}
-	}
-	c.Selected = c.Alternatives[best]
-	c.Alternatives = slices.Delete(c.Alternatives, best, best+1)
+	return slices.Clip(out)
 }
 
 type candidate struct {
@@ -190,9 +178,7 @@ func (c candidate) claim() Claim {
 	desc.Recipe = nil
 	desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
 	desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
-	claim := Claim{
-		Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: inputsOf(c.desc.Recipe), foreign: c.foreign,
-	}
+	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: inputsOf(c.desc.Recipe)}
 	if failure := c.failed; failure != "" {
 		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
 	}

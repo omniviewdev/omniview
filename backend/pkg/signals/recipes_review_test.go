@@ -239,6 +239,75 @@ func TestTheAlternativesAreCutAndKeepEveryProvider(t *testing.T) {
 	})
 }
 
+// revokedDuringTheChoice is a catalog over two providers of which the first loses the caller's grant while the person's
+// preference is asked: the preference is for first, and then for second, when each is offered.
+func revokedDuringTheChoice(t *testing.T, second *hubtest.Fake, first, then func(signals.Source) bool) hub.Choice {
+	t.Helper()
+	const gamma = "gamma"
+	policy, who := &rules{}, window()
+	config := hub.Config{
+		Providers: hubtest.Providers{
+			hubtest.Alpha: plain(owned(recipeDescriptor("cpu", "a"))), hubtest.Beta: manyDatasources(hubtest.Beta), gamma: second,
+		},
+		Policy: policy,
+		Sources: func(access.Key) []access.Key {
+			return []access.Key{route(hubtest.Beta, "provider-route"), route(gamma, "provider-route")}
+		},
+		Preferences: prefersEach(func(sources []signals.Source) int {
+			policy.refuse(who, route(hubtest.Beta, "provider-route"))
+			if at := slices.IndexFunc(sources, first); at >= 0 {
+				return at
+			}
+			return slices.IndexFunc(sources, then)
+		}),
+	}
+	h := configured(t, config)
+
+	catalog, err := h.Catalog(t.Context(), who, catalogRequest(connection))
+
+	require.NoError(t, err)
+	require.Len(t, catalog.Descriptors, 1)
+	choice := catalog.Descriptors[0]
+	require.Equal(t, gamma, choice.Selected.Provider.Plugin)
+	for _, claim := range choice.Alternatives {
+		require.Equal(t, gamma, claim.Provider.Plugin)
+	}
+	return choice
+}
+
+type prefersEach func([]signals.Source) int
+
+func (p prefersEach) Prefer(_ access.Key, _ string, sources []signals.Source) int { return p(sources) }
+
+func TestAGrantRevokedDuringTheChoiceLeavesTheChoiceOverWhatIsAllowed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		choice := revokedDuringTheChoice(t, manyDatasources("gamma"),
+			func(s signals.Source) bool { return s.PluginID == hubtest.Beta },
+			func(s signals.Source) bool { return s.DatasourceUID == uid(40) })
+
+		require.Equal(t, uid(40), choice.Selected.Descriptor.Source.DatasourceUID)
+		require.Len(t, choice.Alternatives, hub.MaxAlternatives)
+		require.True(t, choice.Cut)
+	})
+}
+
+// Claims that were revoked are not counted as cut.
+func TestARevokedClaimIsNotSaidToBeCut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		single := hubtest.NewFake()
+		single.SetCatalog(signals.Catalog{Epoch: "1", Evaluators: []signals.Evaluator{
+			{Name: evaluatorName, Source: signals.Source{PluginID: "gamma", DatasourceUID: uid(0)}},
+		}})
+
+		choice := revokedDuringTheChoice(t, single,
+			func(s signals.Source) bool { return s.PluginID == hubtest.Beta },
+			func(signals.Source) bool { return false })
+
+		require.Empty(t, choice.Alternatives)
+		require.False(t, choice.Cut)
+	})
+}
+
 // A recipe that answers as of now alone does not hide, from a range read, one of the same datasource that has a history.
 func TestARangeReadTakesTheSeriesRecipeOfADatasource(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
