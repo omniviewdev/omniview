@@ -38,6 +38,7 @@ func pages() map[string]navPage {
 		"general":         {"", 30, "General"},
 		"notifications":   {"general", 10, "Notifications"},
 		"network":         {"general", 20, "Network & Proxy"},
+		"checks":          {"general", 30, "Checks"},
 		"editor":          {"", 40, "Editor"},
 		"terminal":        {"", 50, "Terminal"},
 		"graphHistory":    {"", 60, "Resource History"},
