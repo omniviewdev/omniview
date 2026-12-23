@@ -60,6 +60,10 @@ func (s *Service) Suppressions(ctx context.Context, request string) (*Suppressio
 	if err := s.admit(ctx, request, &in); err != nil {
 		return nil, err
 	}
+	// A page of a browser is told no value a person set.
+	if browserPage(ctx) {
+		return nil, refusal(codeForbidden, "The call is not allowed.")
+	}
 	held := s.config.Settings.For(in.Plugin, in.Connection).Suppressions
 	if in.Cursor != "" {
 		at, found := slices.BinarySearchFunc(held, in.Cursor, func(one settings.Suppression, id string) int { return strings.Compare(one.ID, id) })
@@ -117,6 +121,9 @@ func (s *Service) ExportSuppressions(ctx context.Context, request string) (*Expo
 	var in connectionRequest
 	if err := s.admit(ctx, request, &in); err != nil {
 		return nil, err
+	}
+	if browserPage(ctx) {
+		return nil, refusal(codeForbidden, "The call is not allowed.")
 	}
 	held := s.config.Settings.For(in.Plugin, in.Connection).Suppressions
 	out := exported{Plugin: in.Plugin, Connection: in.Connection, Suppressions: make([]exportedSuppression, len(held))}

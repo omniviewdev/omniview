@@ -7,6 +7,8 @@
 package hostactions
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,6 +54,8 @@ type Config struct {
 
 const (
 	maxNameBytes = 128
+	// ofConnection is the member that names a connection, and what a question about one is about.
+	ofConnection = "connection"
 	// author is who a suppression says made it: the one person of the desktop, whom the consent window asked.
 	author = "person"
 	// maxShownBytes bounds a text of a plugin in what a person is shown.
@@ -99,13 +103,13 @@ func Entries(config Config) ([]actions.HubEntry, error) {
 // entry declares one action on the checks of a connection.
 func entry(verb, label string, run prepare, required []string, properties map[string]sdkaction.SchemaProperty) actions.HubEntry {
 	properties["plugin"] = property(sdkaction.SchemaString)
-	properties["connection"] = property(sdkaction.SchemaString)
+	properties[ofConnection] = property(sdkaction.SchemaString)
 	//nolint:exhaustruct // What an action of the host lane does not declare is left out.
 	descriptor := sdkaction.Descriptor{
 		ID: ident.HostActionID{Area: "checks", Verb: verb, Major: 1}.String(), Label: label, Description: label + ".",
 		Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectWrite,
 		ParamsSchema: sdkaction.Schema{
-			Properties: properties, Required: append([]string{"plugin", "connection"}, required...), AdditionalProperties: new(false),
+			Properties: properties, Required: append([]string{"plugin", ofConnection}, required...), AdditionalProperties: new(false),
 		}.Ptr(),
 		Presentation: &sdkaction.Presentation{Palette: new(false), Agent: new(false)},
 	}
@@ -196,6 +200,70 @@ func (a *runner) loaded(pluginID, id string) (checks.LoadedCheck, bool) {
 	return none, false
 }
 
+// ready says why nothing can be changed on a connection, before anybody is asked.
+func (a *runner) ready(t target) error {
+	if a.config.Store.Damaged(t.Plugin, t.Connection) {
+		return actions.Refuse(codeUnavailable, "The check settings of the connection cannot be read. Reset them first.")
+	}
+	if !a.config.Host.Connected(t.Plugin, t.Connection) {
+		return notConnected()
+	}
+	return nil
+}
+
+// reach is what a suppression of a scope hides, in the host's words.
+func reach(scope checks.SuppressionScope) string {
+	switch scope {
+	case checks.SuppressByFinding:
+		return "this finding"
+	case checks.SuppressBySubject:
+		return "every finding on this object"
+	case checks.SuppressByCheck:
+		return "every finding of this check"
+	case checks.SuppressByCheckIn:
+		return "this check within a part of the connection"
+	case checks.SuppressByConnection:
+		return "every finding on this connection"
+	}
+	return ""
+}
+
+func until(expires time.Time) string {
+	if expires.IsZero() {
+		return "until you remove it"
+	}
+	return "until " + expires.UTC().Format(time.RFC3339)
+}
+
+// named is what a question of a suppression is about, and what kind of thing that is. object is the name of the object
+// it was read from, or empty when none holds a finding now.
+func named(t target, one checks.Suppression, object string) (string, string) {
+	if object == "" {
+		object = "an object with no finding now"
+	}
+	switch one.Scope {
+	case checks.SuppressByFinding:
+		return object, "finding on an object"
+	case checks.SuppressBySubject:
+		return object, "object"
+	case checks.SuppressByCheck:
+		return shown(one.Check), "check"
+	case checks.SuppressByCheckIn:
+		return shown(one.Check + " within " + one.Dimension + " " + one.Value), "check"
+	case checks.SuppressByConnection:
+		return t.Connection, ofConnection
+	}
+	return t.Connection, ofConnection
+}
+
+// objectOf is the name a finding gives its object, or empty for none.
+func objectOf(f *checks.Finding) string {
+	if f == nil {
+		return ""
+	}
+	return shown(f.Reference.Address.Type + " " + f.Reference.Address.ID)
+}
+
 // finding is the live finding of an id on a connection that is served.
 func (a *runner) finding(t target, id string) *checks.Finding {
 	var query checks.Query
@@ -255,9 +323,10 @@ func (in *suppressInput) check() error {
 	return nil
 }
 
-// suppressArguments is what the person is shown of a suppression.
+// suppressArguments is what the person is shown of a suppression: what it covers, and nothing that reads narrower.
 type suppressArguments struct {
 	Scope     checks.SuppressionScope  `json:"scope"`
+	Object    string                   `json:"object,omitempty"`
 	Check     string                   `json:"check,omitempty"`
 	Title     string                   `json:"title,omitempty"`
 	Finding   string                   `json:"finding,omitempty"`
@@ -266,6 +335,28 @@ type suppressArguments struct {
 	Reason    checks.SuppressionReason `json:"reason,omitempty"`
 	Note      string                   `json:"note,omitempty"`
 	Expires   string                   `json:"expires,omitempty"`
+}
+
+// shownOf are the arguments of a suppression. f is the live finding it was read from, or nil.
+func (a *runner) shownOf(pluginID string, one checks.Suppression, note string, f *checks.Finding) suppressArguments {
+	arguments := suppressArguments{
+		Scope: one.Scope, Object: "", Check: shown(one.Check), Title: "", Finding: "", Dimension: shown(one.Dimension),
+		Value: shown(one.Value), Reason: one.Reason, Note: shown(note), Expires: "",
+	}
+	if !one.Expires.IsZero() {
+		arguments.Expires = one.Expires.UTC().Format(time.RFC3339)
+	}
+	if f != nil && (one.Scope == checks.SuppressByFinding || one.Scope == checks.SuppressBySubject) {
+		arguments.Object = objectOf(f)
+	}
+	// Only a suppression of one finding is of one check and one sentence.
+	if f != nil && one.Scope == checks.SuppressByFinding {
+		arguments.Check, arguments.Finding = shown(f.Check), shown(f.Message)
+	}
+	if loaded, ok := a.loaded(pluginID, arguments.Check); ok {
+		arguments.Title = shown(loaded.Data.Title)
+	}
+	return arguments
 }
 
 // cover sets what a suppression covers from the live finding that the input names, and answers that finding.
@@ -310,8 +401,8 @@ func (a *runner) suppress(_ context.Context, encoded []byte) (actions.HubCall, e
 	if err := decode(encoded, &in); err != nil {
 		return none, err
 	}
-	if !a.config.Host.Connected(in.Plugin, in.Connection) {
-		return none, notConnected()
+	if err := a.ready(in.target); err != nil {
+		return none, err
 	}
 	now := a.config.Clock.Now()
 	//nolint:exhaustruct // What the scope covers is set from the live finding.
@@ -339,20 +430,14 @@ func (a *runner) suppress(_ context.Context, encoded []byte) (actions.HubCall, e
 	if hidden == 1 {
 		noun = "finding"
 	}
-	arguments := suppressArguments{
-		Scope: one.Scope, Check: shown(one.Check), Title: "", Finding: "", Dimension: shown(one.Dimension), Value: shown(one.Value),
-		Reason: one.Reason, Note: in.Note, Expires: in.Expires,
-	}
-	if f != nil {
-		arguments.Check, arguments.Finding = shown(f.Check), shown(f.Message)
-	}
-	if loaded, ok := a.loaded(in.Plugin, arguments.Check); ok {
-		arguments.Title = shown(loaded.Data.Title)
-	}
 	stored := settings.Suppression{Suppression: one, Author: author, Note: in.Note, Created: now.UTC()}
-	call, err := a.call(in.target, one.ID, "suppression", "Suppress findings?",
-		fmt.Sprintf("What matches is hidden until the suppression ends. It hides %d open %s now.", hidden, noun),
-		arguments, func(since settings.Since) error { return since.PutSuppression(stored) })
+	if settings.ValidSuppression(stored) != nil {
+		return none, actions.Refuse(codeInvalid, "What the finding says of itself cannot be named in a suppression.")
+	}
+	subject, kind := named(in.target, one, objectOf(f))
+	call, err := a.call(in.target, subject, kind, "Suppress "+reach(one.Scope)+"?",
+		fmt.Sprintf("It hides %s %s. %d open %s match now.", reach(one.Scope), until(one.Expires), hidden, noun),
+		a.shownOf(in.Plugin, one, in.Note, f), func(since settings.Since) error { return since.PutSuppression(stored) })
 	if err != nil || f == nil {
 		return call, err
 	}
@@ -389,18 +474,27 @@ func (a *runner) unsuppress(_ context.Context, encoded []byte) (actions.HubCall,
 	if err := decode(encoded, &in); err != nil {
 		return none, err
 	}
-	if !a.config.Host.Connected(in.Plugin, in.Connection) {
-		return none, notConnected()
+	if err := a.ready(in.target); err != nil {
+		return none, err
 	}
 	for _, held := range a.config.Store.For(in.Plugin, in.Connection).Suppressions {
 		if held.ID != in.Suppression {
 			continue
 		}
-		return a.call(in.target, held.ID, "suppression", "Remove this suppression?", "What it hid is shown again.",
-			suppressArguments{
-				Scope: held.Scope, Check: shown(held.Check), Title: "", Finding: "", Dimension: shown(held.Dimension),
-				Value: shown(held.Value), Reason: held.Reason, Note: shown(held.Note), Expires: "",
-			},
+		var f *checks.Finding
+		if held.Scope == checks.SuppressByFinding || held.Scope == checks.SuppressBySubject {
+			var live checks.Query
+			for one := range a.config.Host.Findings(in.Plugin, in.Connection, live).All() {
+				if held.Covers(one) {
+					f = one
+					break
+				}
+			}
+		}
+		subject, kind := named(in.target, held.Suppression, objectOf(f))
+		return a.call(in.target, subject, kind, "Stop suppressing "+reach(held.Scope)+"?",
+			"What was hidden is shown again. The suppression holds "+until(held.Expires)+".",
+			a.shownOf(in.Plugin, held.Suppression, held.Note, f),
 			func(since settings.Since) error { return since.RemoveSuppression(held.ID) })
 	}
 	return none, actions.Refuse(codeNotFound, "The suppression was not found.")
@@ -440,11 +534,57 @@ func (in *enabledInput) check() error {
 }
 
 type changeArguments struct {
-	Check    string                     `json:"check,omitempty"`
-	Title    string                     `json:"title,omitempty"`
-	Enabled  *bool                      `json:"enabled,omitempty"`
-	Severity severity.Severity          `json:"severity,omitempty"`
-	Params   map[string]json.RawMessage `json:"params,omitempty"`
+	Check    string          `json:"check,omitempty"`
+	Title    string          `json:"title,omitempty"`
+	Enabled  *bool           `json:"enabled,omitempty"`
+	Severity *severityChange `json:"severity,omitempty"`
+	Params   *paramsChange   `json:"params,omitempty"`
+}
+
+type severityChange struct {
+	Old severity.Severity `json:"old"`
+	New severity.Severity `json:"new"`
+}
+
+// paramsChange are the values that change, as the check runs with them.
+type paramsChange struct {
+	Old map[string]json.RawMessage `json:"old"`
+	New map[string]json.RawMessage `json:"new"`
+}
+
+// changes compares what a check runs with before and after a change of what a person set for it.
+func changes(loaded checks.LoadedCheck, held, next settings.Check) (*severityChange, *paramsChange) {
+	effective := func(chosen settings.Check) severity.Severity { return cmp.Or(chosen.Severity, loaded.Data.Severity) }
+	var graded *severityChange
+	if before, after := effective(held), effective(next); before != after {
+		graded = &severityChange{Old: before, New: after}
+	}
+	values := &paramsChange{Old: map[string]json.RawMessage{}, New: map[string]json.RawMessage{}}
+	for name, param := range loaded.Data.Params {
+		before, after := param.Default, param.Default
+		if set, ok := held.Params[name]; ok {
+			before = set
+		}
+		if set, ok := next.Params[name]; ok {
+			after = set
+		}
+		if !same(before, after) {
+			values.Old[name], values.New[name] = before, after
+		}
+	}
+	if len(values.New) == 0 {
+		return graded, nil
+	}
+	return graded, values
+}
+
+// same says two JSON values are written alike once the space between their tokens is gone.
+func same(one, other json.RawMessage) bool {
+	var a, b bytes.Buffer
+	if json.Compact(&a, one) != nil || json.Compact(&b, other) != nil {
+		return bytes.Equal(one, other)
+	}
+	return bytes.Equal(a.Bytes(), b.Bytes())
 }
 
 func (a *runner) setEnabled(_ context.Context, encoded []byte) (actions.HubCall, error) {
@@ -453,15 +593,15 @@ func (a *runner) setEnabled(_ context.Context, encoded []byte) (actions.HubCall,
 	if err := decode(encoded, &in); err != nil {
 		return none, err
 	}
-	if !a.config.Host.Connected(in.Plugin, in.Connection) {
-		return none, notConnected()
+	if err := a.ready(in.target); err != nil {
+		return none, err
 	}
 	enabled := *in.Enabled
 	verb := "off"
 	if enabled {
 		verb = "on"
 	}
-	arguments := changeArguments{Check: "", Title: "", Enabled: in.Enabled, Severity: "", Params: nil}
+	arguments := changeArguments{Check: "", Title: "", Enabled: in.Enabled, Severity: nil, Params: nil}
 	if in.Check == "" {
 		return a.call(in.target, in.Connection, "checks of a connection", "Turn the checks of this connection "+verb+"?",
 			"This is about every check on the connection.", arguments,
@@ -474,9 +614,10 @@ func (a *runner) setEnabled(_ context.Context, encoded []byte) (actions.HubCall,
 	arguments.Check, arguments.Title = shown(in.Check), shown(loaded.Data.Title)
 	return a.call(in.target, in.Check, "check", "Turn this check "+verb+"?", "This is about one check on the connection.", arguments,
 		func(since settings.Since) error {
-			choice := a.config.Store.For(in.Plugin, in.Connection).Checks[in.Check]
-			choice.Enabled = &enabled
-			return since.SetCheck(in.Check, choice)
+			return since.ChangeCheck(in.Check, func(choice settings.Check) settings.Check {
+				choice.Enabled = &enabled
+				return choice
+			})
 		})
 }
 
@@ -510,8 +651,8 @@ func (a *runner) setParams(_ context.Context, encoded []byte) (actions.HubCall, 
 	if err := decode(encoded, &in); err != nil {
 		return none, err
 	}
-	if !a.config.Host.Connected(in.Plugin, in.Connection) {
-		return none, notConnected()
+	if err := a.ready(in.target); err != nil {
+		return none, err
 	}
 	loaded, ok := a.loaded(in.Plugin, in.Check)
 	if !ok {
@@ -520,13 +661,27 @@ func (a *runner) setParams(_ context.Context, encoded []byte) (actions.HubCall, 
 	if !loaded.Accepts(in.Params) {
 		return none, actions.Refuse(codeInvalid, "The check does not accept these values.")
 	}
-	arguments := changeArguments{Check: shown(in.Check), Title: shown(loaded.Data.Title), Enabled: nil, Severity: in.Severity, Params: in.Params}
-	return a.call(in.target, in.Check, "check", "Change this check?",
-		"The values and the severity replace what was set for the check on the connection.", arguments,
+	graded, values := changes(loaded, a.config.Store.For(in.Plugin, in.Connection).Checks[in.Check],
+		settings.Check{Enabled: nil, Params: in.Params, Severity: in.Severity})
+	message := "What was set for the severity and the values of the check on the connection is replaced."
+	if graded != nil {
+		message += fmt.Sprintf(" The severity changes from %s to %s.", graded.Old, graded.New)
+	}
+	switch {
+	case values == nil:
+		message += " No value changes."
+	case len(values.New) == 1:
+		message += " 1 value changes: the old and the new are in the details."
+	default:
+		message += fmt.Sprintf(" %d values change: the old and the new are in the details.", len(values.New))
+	}
+	arguments := changeArguments{Check: shown(in.Check), Title: shown(loaded.Data.Title), Enabled: nil, Severity: graded, Params: values}
+	return a.call(in.target, in.Check, "check", "Change this check?", message, arguments,
 		func(since settings.Since) error {
-			choice := a.config.Store.For(in.Plugin, in.Connection).Checks[in.Check]
-			choice.Params, choice.Severity = in.Params, in.Severity
-			return since.SetCheck(in.Check, choice)
+			return since.ChangeCheck(in.Check, func(choice settings.Check) settings.Check {
+				choice.Params, choice.Severity = in.Params, in.Severity
+				return choice
+			})
 		})
 }
 
@@ -534,6 +689,9 @@ func (a *runner) reenable(_ context.Context, encoded []byte) (actions.HubCall, e
 	var in checkInput
 	var none actions.HubCall
 	if err := decode(encoded, &in); err != nil {
+		return none, err
+	}
+	if err := a.ready(in.target); err != nil {
 		return none, err
 	}
 	id := a.engineID(in.target)
@@ -549,7 +707,7 @@ func (a *runner) reenable(_ context.Context, encoded []byte) (actions.HubCall, e
 	}
 	call, err := a.call(in.target, in.Check, "check", "Run this check again?",
 		"The check was stopped because it took too much. It is run again on the connection.",
-		changeArguments{Check: shown(in.Check), Title: "", Enabled: nil, Severity: "", Params: nil}, nil)
+		changeArguments{Check: shown(in.Check), Title: "", Enabled: nil, Severity: nil, Params: nil}, nil)
 	call.Commit = func(context.Context) error {
 		if a.engineID(in.target) != id {
 			return actions.ErrNothingWritten

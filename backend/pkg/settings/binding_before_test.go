@@ -28,6 +28,21 @@ func TestACommitThatIsRefusedAheadWritesNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, hostSnapshot(t, binding.Service).Stored["core.secret"])
 
+	// A commit that would be refused is refused before anything is asked, which may write by itself.
+	for name, values := range map[string]map[string]any{
+		"an unknown setting": {"core.secret": "x", "core.unknown": true},
+		"a value of no type": {"core.secret": "x", "core.name": 7},
+	} {
+		_, err = binding.Commit(t.Context(), hostScope(), values)
+		var refusal *CommitError
+		require.ErrorAs(t, err, &refusal, name)
+		require.True(t, refusal.Validation, name)
+	}
+	binding.Service.guards = map[string]Guard{"core.name": func(_, _ any) error { return refused }}
+	_, err = binding.Commit(t.Context(), hostScope(), map[string]any{"core.secret": "x", "core.name": "n"})
+	require.ErrorIs(t, err, refused)
+	require.Equal(t, 2, asked, "nothing was asked of a commit that is refused")
+
 	// What a plugin sets for itself is not asked here.
 	_, _ = binding.Commit(t.Context(), Scope{Kind: "plugin", PluginID: "p"}, map[string]any{"core.secret": "x"})
 	require.Equal(t, 2, asked)

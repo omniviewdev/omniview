@@ -116,8 +116,14 @@ type rig struct {
 
 func newRig(t *testing.T, db *database) *rig {
 	t.Helper()
+	return newRigOver(t, db, db)
+}
+
+// newRigOver is a rig whose settings are written through writes, which saves into db.
+func newRigOver(t *testing.T, writes settings.Database, db *database) *rig {
+	t.Helper()
 	r := &rig{store: nil, db: db, engine: nil, inputs: memports.NewInputs(), host: nil, entries: map[string]actions.HubRun{}}
-	r.store = settings.Open(db)
+	r.store = settings.Open(writes)
 	r.engine = checks.New(t.Context(), checks.Ports{
 		Inputs: r.inputs, Settings: adapter{store: r.store}, Clock: checks.SystemClock(), Sink: new(memports.Sink),
 		Redactor: memports.NewRedactor(), Bindings: nil,
@@ -194,7 +200,7 @@ func TestSuppressingHidesWhatTheLiveFindingSaysAndUnsuppressingReopensIt(t *test
 
 		call := r.run(t, "suppress", `{`+target+`,"finding":"`+id+`","scope":"finding","reason":"accepted-risk","note":"known"}`)
 
-		require.Contains(t, call.Message, "1 open finding")
+		require.Contains(t, call.Message, "1 open finding match")
 		require.Contains(t, string(call.Arguments), "Widget has failed")
 		require.Len(t, r.state(checks.StateSuppressed), 1)
 		held := r.store.For(plugin, connection).Suppressions

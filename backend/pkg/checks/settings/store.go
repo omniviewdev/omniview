@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -97,6 +98,9 @@ type request struct {
 	one bool
 	// since, when set, is the count of erasures of key that the request still has to see (Store.Since).
 	since *uint64
+	// check and change are of an edit of one check.
+	check  string
+	change func(Check) Check
 
 	// done, failed and erased are the outcome, under the writing token.
 	done   bool
@@ -269,29 +273,31 @@ func (s *Store) setOff(plugin, connection string, off bool, since *uint64) error
 
 // SetCheck replaces what a person set for one check. The zero Check removes it.
 func (s *Store) SetCheck(plugin, connection, id string, choice Check) error {
-	return s.setCheck(plugin, connection, id, choice, nil)
+	choice = choice.clone()
+	return s.changeCheck(plugin, connection, id, func(Check) Check { return choice }, nil)
 }
 
-func (s *Store) setCheck(plugin, connection, id string, choice Check, since *uint64) error {
-	if err := validateCheck(id, choice); err != nil {
-		return err
-	}
-	choice = choice.clone()
-	removes := choice.Enabled == nil && len(choice.Params) == 0 && choice.Severity == ""
+// changeCheck makes change of what holds for one check once every request before it is written, so that two changes of
+// one check keep what each says. change sets the members it is about and nothing else, answers the same however often it
+// is asked, and keeps nothing of what it is given. A change that leaves the zero Check removes it.
+func (s *Store) changeCheck(plugin, connection, id string, change func(Check) Check, since *uint64) error {
 	r := edit(plugin, connection, func(d *Document) {
-		if removes {
+		// Each document it is applied to gets its own: For hands documents out.
+		next := change(d.Checks[id].clone()).clone()
+		if next.zero() {
 			delete(d.Checks, id)
 			return
 		}
-		// Each document it is applied to gets its own: For hands documents out.
-		d.Checks[id] = choice.clone()
+		d.Checks[id] = next
 	})
-	r.narrows, r.since = choice.Enabled != nil && !*choice.Enabled, since
-	if !removes {
-		r.added = addedCheck(id, choice)
-	}
+	// What turns the check off whatever it was narrows.
+	alone := change(Check{Enabled: nil, Params: nil, Severity: ""})
+	r.narrows, r.since = alone.Enabled != nil && !*alone.Enabled, since
+	r.check, r.change = id, change
 	return s.submit(r, nil)
 }
+
+func (c Check) zero() bool { return c.Enabled == nil && len(c.Params) == 0 && c.Severity == "" }
 
 // PutSuppression adds a suppression, or replaces the one with its id. A replacement may hide less than what it
 // replaces, so only an addition narrows.
@@ -370,9 +376,9 @@ func (at Since) SetOff(off bool) error {
 	return at.store.setOff(at.plugin, at.connection, off, &at.erased)
 }
 
-// SetCheck is [Store.SetCheck].
-func (at Since) SetCheck(id string, choice Check) error {
-	return at.store.setCheck(at.plugin, at.connection, id, choice, &at.erased)
+// ChangeCheck makes change of what holds for one check, inside the store's own order of writes.
+func (at Since) ChangeCheck(id string, change func(Check) Check) error {
+	return at.store.changeCheck(at.plugin, at.connection, id, change, &at.erased)
 }
 
 // PutSuppression is [Store.PutSuppression].
@@ -493,6 +499,16 @@ func (s *Store) place(r *request, classify func()) error {
 		}
 		if e := s.entries[r.key]; e != nil && e.damaged && !s.erasing(r.key) {
 			return ErrDamaged
+		}
+		if r.change != nil {
+			// What the change comes to on what is asked for so far is what has to be valid and to fit.
+			next := r.change(s.asked(r.key).Checks[r.check])
+			if err := validateCheck(r.check, next); err != nil {
+				return err
+			}
+			if !next.zero() {
+				r.added = addedCheck(r.check, next)
+			}
 		}
 		if !s.fits(r) {
 			return ErrInvalid
@@ -626,6 +642,8 @@ func (s *Store) prepareEdit(r *request) (map[string]any, func(landed bool), erro
 		earlier.apply(&next)
 	}
 	r.apply(&next)
+	// What has ended takes no room.
+	next.prune(time.Now())
 	// A narrowing that is not written stays in force.
 	keep := func() {
 		if r.narrows {

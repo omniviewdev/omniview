@@ -1,6 +1,7 @@
 package desktop_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -102,6 +104,36 @@ func TestSuppressionsAreReadByAWindowAlone(t *testing.T) {
 		exported, err := r.service.ExportSuppressions(t.Context(), `{`+oneConnection+`}`)
 		require.Error(t, err)
 		require.Nil(t, exported)
+	})
+}
+
+func TestABrowserPageReadsNoSuppression(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.kept.document.Suppressions = suppressions(1, "secret")
+		page := context.WithValue(t.Context(), application.WindowKey, application.Window(browserPage{}))
+
+		listed, err := r.service.Suppressions(page, `{`+oneConnection+`}`)
+		require.Error(t, err)
+		require.Nil(t, listed)
+		exported, err := r.service.ExportSuppressions(page, `{`+oneConnection+`}`)
+		require.Error(t, err)
+		require.Nil(t, exported)
+	})
+}
+
+func TestASuppressionSaysWhenItEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.kept.document.Suppressions = suppressions(2, "known")
+		ends := time.Date(2126, 1, 2, 3, 4, 5, 0, time.UTC)
+		r.kept.document.Suppressions[1].Expires = ends
+
+		page, err := r.service.Suppressions(t.Context(), `{`+oneConnection+`}`)
+		require.NoError(t, err)
+
+		require.Nil(t, page.Suppressions[0].Expires)
+		require.Equal(t, ends, *page.Suppressions[1].Expires)
 	})
 }
 

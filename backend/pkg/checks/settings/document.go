@@ -116,6 +116,14 @@ func cloneParams(params map[string]json.RawMessage) map[string]json.RawMessage {
 
 func (d Document) empty() bool { return !d.Off && len(d.Checks) == 0 && len(d.Suppressions) == 0 }
 
+// ended says the suppression holds no longer.
+func (s Suppression) ended(now time.Time) bool { return !s.Expires.IsZero() && !now.Before(s.Expires) }
+
+// prune drops the suppressions that have ended.
+func (d *Document) prune(now time.Time) {
+	d.Suppressions = slices.DeleteFunc(d.Suppressions, func(s Suppression) bool { return s.ended(now) })
+}
+
 // suppression is where the one with the id is, or belongs.
 func (d Document) suppression(id string) (int, bool) {
 	return slices.BinarySearchFunc(d.Suppressions, id, func(s Suppression, id string) int { return strings.Compare(s.ID, id) })
@@ -325,8 +333,11 @@ func (s sizes) document(d Document) {
 	for id, chosen := range d.Checks {
 		s.add(addedCheck(id, chosen))
 	}
+	now := time.Now()
 	for _, suppression := range d.Suppressions {
-		s.add(addedSuppression(suppression))
+		if !suppression.ended(now) {
+			s.add(addedSuppression(suppression))
+		}
 	}
 }
 
@@ -370,6 +381,9 @@ func validateCheck(id string, chosen Check) error {
 	}
 	return nil
 }
+
+// ValidSuppression says whether the store takes the suppression, before anybody is asked about it.
+func ValidSuppression(s Suppression) error { return validateSuppression(s) }
 
 func validateSuppression(s Suppression) error {
 	switch s.Scope {

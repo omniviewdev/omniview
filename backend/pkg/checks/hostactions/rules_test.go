@@ -123,6 +123,16 @@ func TestEveryActionNeedsItsConnectionAndItsInput(t *testing.T) {
 			_, err := r.prepare(t, one[0], one[1])
 			require.Error(t, err, name)
 		}
+		// What the input says wrong is said of the input, before anything is looked for.
+		for name, one := range map[string][2]string{
+			"a long finding": {`"finding":"` + long + `","scope":"finding"`, "not valid"},
+			"a long note":    {`"finding":"` + id + `","scope":"finding","note":"` + long + `"`, "not valid"},
+			"a bell":         {`"finding":"` + id + `","scope":"finding","note":"a\u0007"`, "holds text only"},
+			"no such reason": {`"finding":"` + id + `","scope":"finding","reason":"because"`, "not valid"},
+		} {
+			_, refused := r.prepare(t, "suppress", `{`+target+`,`+one[0]+`}`)
+			require.ErrorContains(t, refused, one[1], name)
+		}
 		// A name past its bound is refused as a request, not looked for.
 		_, err := r.prepare(t, "reset_settings", `{"plugin":"`+long+`","connection":"c1"}`)
 		require.ErrorContains(t, err, "not valid")
