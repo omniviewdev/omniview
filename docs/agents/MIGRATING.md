@@ -235,3 +235,11 @@ Before, an agent read a compressed text as it was stored. Redaction is by patter
 - **What is not covered.** Data that is compressed in another way, or not written in base64. A Helm release that was stored without gzip, as Helm before 3 could, is read as any text.
 - **A write that holds `[REDACTED]` is refused**, so an agent cannot store the placeholder over a release.
 - **What a person sees is unchanged:** their window, their previews of a change, and the host's logs.
+
+## A saved connection rule outlives its connection's id (H4)
+
+A plugin may list a connection under another id after an update, and the host cannot tell it from a new one. Before, such a connection had no rule, so one that was blocked for agents was allowed again.
+
+- **What an agent reaches now.** A rule saved for a connection that the plugin no longer lists restricts the plugin's listed connections that have no choice of their own: a block, a restrictive preset, a disabled tool and a required confirmation. An allowance is never passed on. A connection that no read of the list has named is restricted by every other saved rule of its plugin. So removing a connection that had such a rule passes the rule on to the others.
+- **What lifts it.** What the person sets on the connection itself: Allowed lifts an inherited block, and a preset or a tool set on the connection lifts the inherited ones. Default lifts nothing.
+- **Not covered.** A connection that the person saved an override of stays listed under its old id, so its rule still counts as that entry's own.

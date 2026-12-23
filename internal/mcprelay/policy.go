@@ -106,6 +106,8 @@ type Config struct {
 	AgentContent      map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
+	// ids are the connections that the plugins list, as the relay last read them (id_view.go). Never saved.
+	ids idView
 	// refused are the ids of the installed plugins that the host refuses for their id, as the relay last heard them. Never saved. A grant with no owner that one of them could have owned applies to nothing.
 	refused []string
 	// refusedUnknown says that the application could not say which ids it refuses. Never saved. No grant without an owner applies then: any of them could have been a refused id's.
@@ -598,6 +600,9 @@ func (c *Config) effectivePreset(scope Scope) string {
 		if preset := c.scopedPolicy(scope).Preset; preset != "" {
 			return preset
 		}
+		if c.anyInherited(scope, func(row ConnectionPolicy) bool { return row.Preset == actions.PresetNone }) {
+			return actions.PresetNone
+		}
 	}
 	return c.Global.Preset
 }
@@ -623,11 +628,15 @@ func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
 
 // scopeAccess is the person's access decision of one connection. A connection that a plugin borrows is reached only on the person's
 // explicit allowance under its owner: no default, and no row saved before borrowed connections were decided for their owner, stands
-// for it.
+// for it. A plugin's own connection is as its row says; where that says nothing, a block that it inherits comes before the default.
 func (c *Config) scopeAccess(scope Scope) bool {
 	policy := c.scopedPolicy(scope)
 	if scope.OwnerID != "" {
 		return policy.Access == actions.AccessAllowed
+	}
+	if policy.Access == actions.AccessInherit &&
+		c.anyInherited(scope, func(row ConnectionPolicy) bool { return row.Access == actions.AccessBlocked }) {
+		return false
 	}
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
@@ -714,7 +723,29 @@ func (c *Config) ConnectionEnabled(pluginID, connectionID string, t ToolInfo) bo
 	if !c.toolAllowed(t) || !c.connectionAllowed(scope) {
 		return false
 	}
-	return t.agentPolicy().Enabled(c.globalScope(t), c.scopedPolicy(scope).toolScope(t.MCPName), c.presetToolsOf(t))
+	return c.enabledIn(scope, t.agentPolicy(), c.globalScope(t), c.presetToolsOf(t), true)
+}
+
+// enabledIn is the preset and override rule for a tool on the connection of a scope. What the person set on the connection itself,
+// a preset or an override of the tool, decides. Where it set neither, the global rule and every row that the connection inherits
+// must each enable the tool: an inherited row can only take away. overrides is false for the tool that stands for every tool that
+// no override names (settings_policy.go).
+func (c *Config) enabledIn(
+	scope Scope, tool actions.AgentToolPolicy, global actions.AgentPolicyScope, custom func(string) []string, overrides bool,
+) bool {
+	of := func(row ConnectionPolicy) actions.AgentPolicyScope {
+		out := row.toolScope(tool.Name)
+		if !overrides {
+			out.EnabledOverride = nil
+		}
+		return out
+	}
+	own := of(c.scopedPolicy(scope))
+	if !tool.Enabled(global, own, custom) {
+		return false
+	}
+	return own.EnabledOverride != nil || own.Preset != "" ||
+		!c.anyInherited(scope, func(row ConnectionPolicy) bool { return !tool.Enabled(global, of(row), custom) })
 }
 
 // Confirm reports whether a call must be confirmed by the user. connectionID
@@ -728,6 +759,12 @@ func (c *Config) confirmOperation(pluginID, connectionID string, policyTool, ope
 	if connectionID != "" {
 		scope := Scope{PluginID: pluginID, OwnerID: policyTool.ConnectionOwner, ConnectionID: connectionID}
 		connectionOverride = c.scopedPolicy(scope).ToolOverrides[policyTool.MCPName].Confirm
+		if connectionOverride == nil && c.anyInherited(scope, func(row ConnectionPolicy) bool {
+			confirm := row.ToolOverrides[policyTool.MCPName].Confirm
+			return confirm != nil && *confirm
+		}) {
+			connectionOverride = new(true)
+		}
 	}
 	var globalOverride *bool
 	if override := c.Global.ToolOverrides[policyTool.MCPName]; override.Confirm != nil && (*override.Confirm || c.grantApplies(policyTool.MCPName, override.Owner, policyTool.PluginID)) {

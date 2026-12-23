@@ -54,7 +54,8 @@ func sameGraphAccess(before, after Config) bool {
 		maps.Equal(before.PluginEnabled, after.PluginEnabled) &&
 		reflect.DeepEqual(before.Global, after.Global) &&
 		reflect.DeepEqual(before.UserPresets, after.UserPresets) &&
-		reflect.DeepEqual(before.Connections, after.Connections)
+		reflect.DeepEqual(before.Connections, after.Connections) &&
+		reflect.DeepEqual(before.ids, after.ids)
 }
 
 // SessionCurrent reports whether the relay still holds this session, including for operations that name no connection.
