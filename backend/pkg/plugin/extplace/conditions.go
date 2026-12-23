@@ -15,6 +15,9 @@ import (
 // what its connection serves (`serves`). These are the rules the window's decoder holds such a test to (`comparisons` in
 // wire.ts), refused at the same place. What a condition tests of a fact or a link is the window's to decide.
 
+// testType is the member of a condition that tests the type of the resource.
+const testType = "type"
+
 // placementsOf are the placements the point that a binding names may have: the one that the host or the manifest says,
 // and else any of the kind of the offer that a point of a plugin can have.
 func placementsOf(target, kind string, points map[string]string) []Entry {
@@ -42,7 +45,7 @@ func checkConditions(name, target string, placements []Entry, when []extmanifest
 		var err error
 		switch {
 		case test.Type != nil:
-			once, ofResource = "type", true
+			once, ofResource = testType, true
 			err = checkSelectors(where, once, test, test.Type)
 		case test.Serves != nil:
 			once = "serves"

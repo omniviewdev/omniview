@@ -305,12 +305,6 @@ const kindsOf = (entries) => [...new Set(entries.map((entry) => entry.kind))];
 
 const strings = (values) => values.map((value) => `'${value}'`).join(', ');
 
-/** An entry as it is written in a table: the members in the order of the catalogue's shape, which is not the order of the file. */
-const ordered = (entry) => {
-  const { placement, kind, hostPoint, facts, optional, result, actions, linked, scoped, names, connection, caps, load, orderable, hideable } = entry;
-  return Object.fromEntries(Object.entries({ placement, kind, hostPoint, facts, optional, result, actions, linked, scoped, names, connection, caps, load, orderable, hideable }).filter(([, member]) => member !== undefined));
-};
-
 const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : `'${name}'`);
 const scalar = (value) => (typeof value === 'string' ? `'${value}'` : String(value));
 
@@ -363,11 +357,25 @@ export function renderTypeScript(catalogue) {
   const { reservedOwners, offerOrder, placements: entries } = catalogue;
   const hosts = entries.filter(isHost);
   // What an outlet has is of `outlets.gen.ts`: the window does not carry it.
-  const table = entries.map(({ names, connection, ...entry }) => `  '${entry.placement}': ${frozen(ordered(entry), 1)},`).join('\n');
+  // The facts that points supply, and which of them are optional, are written once each, whatever number of points have the same.
+  const shared = new Map();
+  const share = (name, value) => {
+    const written = frozen(value, 0);
+    const held = shared.get(written) ?? `${name}_${[...shared.values()].filter((other) => other.startsWith(name)).length + 1}`;
+    shared.set(written, held);
+    return held;
+  };
+  const table = entries.map((entry) => {
+    const host = isHost(entry)
+      ? `{ hostPoint: ${frozen(entry.hostPoint, 1)}, facts: ${share('FACTS', entry.facts)}, optional: ${share('OPTIONAL', entry.optional)}${entry.result === undefined ? '' : `, result: ${frozen(entry.result, 1)}`} }`
+      : '{}';
+    return `  '${entry.placement}': placed('${entry.placement}', '${entry.kind}', [${strings(entry.actions)}], ${entry.linked}, ${entry.scoped}, ${entry.caps.surface}, ${entry.caps.contributor}, ${entry.caps.edgeWindow}, '${entry.load}', ${entry.orderable}, ${entry.hideable}, ${host}),`;
+  }).join('\n');
   const byKind = kindsOf(entries).map((kind) => `  ${kind}: Object.freeze([${strings(entries.filter((entry) => entry.kind === kind).map((entry) => entry.placement))}] as const),`).join('\n');
   const ownerKinds = kindsOf(entries.filter((entry) => !isHost(entry)));
-  const protocols = hosts.map((entry) => `  '${entry.hostPoint.protocol}': ${frozen({ id: entry.hostPoint.protocol, published: true, kind: entry.kind, fields: entry.facts, optional: entry.optional }, 1)},`).join('\n');
-  const points = hosts.map((entry) => `  ${camel(entry.hostPoint.id)}: Object.freeze({ owner: '${HOST_OWNER}', id: '${entry.hostPoint.id}', label: '${nameOf(entry.hostPoint.id)}', protocol: PUBLISHED_PROTOCOLS['${entry.hostPoint.protocol}'], placement: '${entry.placement}' } as const),`).join('\n');
+  const protocols = hosts.map((entry) => `  '${entry.hostPoint.protocol}': published('${entry.hostPoint.protocol}', '${entry.kind}', ${share('FACTS', entry.facts)}, ${share('OPTIONAL', entry.optional)}),`).join('\n');
+  const points = hosts.map((entry) => `  ${camel(entry.hostPoint.id)}: declared('${entry.hostPoint.id}', '${nameOf(entry.hostPoint.id)}', PUBLISHED_PROTOCOLS['${entry.hostPoint.protocol}'], '${entry.placement}'),`).join('\n');
+  const constants = [...shared].map(([written, name]) => `const ${name} = ${written};`).join('\n');
   const answering = hosts.filter((entry) => entry.result !== undefined);
   const results = answering.map(renderResult).join('\n\n');
   const generation = generationOf(catalogue);
@@ -376,6 +384,15 @@ export function renderTypeScript(catalogue) {
 // Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may read what the subject of the page is linked to (\`linked\`), whether an outlet there has a scope key (\`scoped\`), and the limits that go with it.
 // A point the host declares itself also has the protocol it publishes (\`hostPoint\`), the facts it supplies (\`facts\`, \`optional\`) and the result it validates (\`result\`).
 // The runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority read it from here, and the Go checks read the same file as placements_gen.go: no other code keeps a list of placements, a table of caps or a test of what a placement takes.
+
+// The builders of the entries below name their members once, for the size of the window's entry; each keeps the literal type of what it is given.
+function placed<const P extends string, const K extends string, const A extends readonly string[], const L extends boolean, const S extends boolean, const Su extends number, const C extends number, const W extends number, const Ld extends string, const O extends boolean, const H extends boolean, const X extends object>(
+  placement: P, kind: K, actions: A, linked: L, scoped: S, surface: Su, contributor: C, edgeWindow: W, load: Ld, orderable: O, hideable: H, host: X,
+) {
+  return Object.freeze({ placement, kind, ...host, actions: Object.freeze(actions), linked, scoped, caps: Object.freeze({ surface, contributor, edgeWindow }), load, orderable, hideable });
+}
+
+${constants}
 
 export const PLACEMENTS = Object.freeze({
 ${table}
@@ -429,6 +446,10 @@ export function isReservedOwner(owner: string): boolean {
 export const OFFER_ORDER = Object.freeze({ min: ${offerOrder.min}, max: ${offerOrder.max}, default: ${offerOrder.default} } as const);
 
 /** The protocols the host publishes, by id: an offer names one and carries no definition of its own, so the catalogue is the definition. */
+function published<const I extends string, const K extends string, const F extends object, const O extends readonly string[]>(id: I, kind: K, fields: F, optional: O) {
+  return Object.freeze({ id, published: true as const, kind, fields, optional });
+}
+
 export const PUBLISHED_PROTOCOLS = Object.freeze({
 ${protocols}
 } as const);
@@ -442,6 +463,10 @@ export function publishedProtocol(id: string): PublishedProtocol | undefined {
 }
 
 /** The points the host declares, by the name an author writes. */
+function declared<const I extends string, const L extends string, const Pr extends object, const Pl extends string>(id: I, label: L, protocol: Pr, placement: Pl) {
+  return Object.freeze({ owner: '${HOST_OWNER}' as const, id, label, protocol, placement });
+}
+
 export const HOST_POINTS = Object.freeze({
 ${points}
 } as const);
