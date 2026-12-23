@@ -1,0 +1,84 @@
+{
+  "fields": [
+    {
+      "display": "",
+      "labels": [],
+      "name": "time",
+      "type": "time",
+      "unit": "",
+      "values": [
+        1795000000000000,
+        0,
+        1794999999999000,
+        1795000000002000
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "body",
+      "type": "string",
+      "unit": "",
+      "values": [
+        "said \"hi\" \u003cb\u003e\u0026\u003c/b\u003e�and\ttabbed � café 😀",
+        "",
+        "from before",
+        "� not utf-8"
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "severity",
+      "type": "enum",
+      "unit": "",
+      "values": [
+        4,
+        null,
+        2,
+        null
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "source",
+      "type": "source",
+      "unit": "",
+      "values": [
+        11,
+        11,
+        11,
+        11
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "origin",
+      "type": "enum",
+      "unit": "",
+      "values": [
+        1,
+        1,
+        1,
+        2
+      ]
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "replay",
+      "type": "bool",
+      "unit": "",
+      "values": [
+        false,
+        false,
+        true,
+        false
+      ]
+    }
+  ],
+  "kind": "logs",
+  "rows": 4
+}
