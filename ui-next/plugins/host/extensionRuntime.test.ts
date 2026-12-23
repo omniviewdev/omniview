@@ -1,5 +1,8 @@
 import * as real from '@omniviewdev/runtime/ui/v2';
+import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi, type Mock } from 'vitest';
+import { endingSignal, useOwnerPluginId } from '../../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
+import { boundCalls } from '../boundCalls';
 import { contributorRuntime, type RuntimeCalls } from './extensionRuntime';
 
 // The copy as a unit, against spies in the place of the entry's functions that take a plugin ID: what the copy is made of, what it refuses and what it counts. That every call of the real hooks is addressed to the contributor is read from the wire, in `ExtensionView.runtime.test.tsx`.
@@ -9,7 +12,7 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
-  'useTableMetricObservation', 'openLogSession', 'listConnections'];
+  'useTableMetricObservation', 'openLogSession', 'listConnections', 'useSignalCatalog', 'useSignalQuery'];
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
@@ -110,6 +113,25 @@ describe('the curated entry as a contributor sees it', () => {
       seen[name]({ ownerPluginID: OWNER, ownerConnectionID: 'c', resourceKey: 'thing' });
       expect(spies[name], name).toHaveBeenCalledWith({ ownerPluginID: CONTRIBUTOR, ownerConnectionID: 'c', resourceKey: 'thing' });
     }
+  });
+
+  it('reads signals as the plugin of the page or the contributor, whatever a subject names, and ends a contributor’s with its load', () => {
+    const { runtime, spies, copy: seen, controller } = copy();
+    const heard = () => ({ owner: useOwnerPluginId(), ends: endingSignal() });
+    spies.useSignalCatalog.mockImplementation(function useHeard() {
+      return heard();
+    });
+    spies.useSignalQuery.mockImplementation(function useHeard() {
+      return heard();
+    });
+    const subject = { pluginId: OWNER, route: { connection: 'c' } };
+    const page = boundCalls('paged', runtime);
+
+    const { result } = renderHook(() => [seen.useSignalCatalog(subject), seen.useSignalQuery({ subjects: [subject], signals: ['load'] }),
+      page.useSignalCatalog(subject), page.useSignalQuery({ subjects: [subject], signals: ['load'] })] as unknown as Array<ReturnType<typeof heard>>);
+
+    expect(result.current.map((call) => call.owner)).toEqual([CONTRIBUTOR, CONTRIBUTOR, 'paged', 'paged']);
+    expect(result.current.map((call) => call.ends)).toEqual([controller.signal, controller.signal, undefined, undefined]);
   });
 
   it('holds exactly the entry’s own names, each bound, passed or copied, and withholds owner-page capabilities', () => {

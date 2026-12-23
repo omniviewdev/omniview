@@ -33,7 +33,18 @@ export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said
   const resourceTypes = boundTo(plugin, runtime.useResourceTypes);
   const target = boundTo(plugin, runtime.useResolvedResourceTarget);
   const binding = boundTo(plugin, runtime.useBinding);
+  const signalCatalog = boundTo(plugin, runtime.useSignalCatalog);
+  const signalQuery = boundTo(plugin, runtime.useSignalQuery);
   return {
+    // Bound hooks read the bound plugin's subjects whatever a subject says (`useSignalQuery`), so the caller's values are handed on as they are and read once, without their getters.
+    useSignalCatalog: subject => {
+      named(ownData(subject, 'pluginId'));
+      return signalCatalog(subject);
+    },
+    useSignalQuery: options => {
+      named(ownData(ownData(ownData(options, 'subjects'), '0'), 'pluginId'));
+      return signalQuery(options);
+    },
     useConnectionReadiness: options => readiness({ ...hearing(options, 'pluginID'), pluginID: plugin }),
     useConnectionMetadata: options => metadata({ ...hearing(options, 'pluginID'), pluginID: plugin }),
     useConnections: options => connections({ ...hearing(options, 'plugin'), plugin }),

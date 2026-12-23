@@ -68,6 +68,8 @@ export interface SessionOptions {
   readonly onState: (state: SessionState) => void;
   /** Runs `lost` once a missing number has been waited for long enough, unless the answered function is called first. */
   readonly gapClock?: (lost: () => void) => () => void;
+  /** Held from the start (`Session.hold`): nothing is called until it is let go. */
+  readonly held?: boolean;
 }
 
 export interface Session {
@@ -75,6 +77,10 @@ export interface Session {
   readonly close: () => void;
   /** Opens it again after it ended or failed, as soon as the last attempt is released. */
   readonly refresh: () => void;
+  /**
+   * While held, the session has nothing open: the attempt that runs is ended without a word to the consumer. Let go, it is made again once that one is released. A session that had ended for good stays so.
+   */
+  readonly hold: (held: boolean) => void;
 }
 
 const ackEveryMs = 250;
@@ -501,6 +507,12 @@ export function openSession(options: SessionOptions): Session {
   // Set by `refresh`: the next attempt is not waited for.
   let asked = false;
   let wake: (() => void) | undefined;
+  let held = options.held === true;
+  let letGo: (() => void) | undefined;
+  // Set where the attempt that runs was ended by a hold, and not by anything of its own.
+  let cut = false;
+  // Set once a watch has had an answer: what is refused after that can be a plugin that is down.
+  let answered = false;
 
   /** Waits until `wake` is called, or for `ms` where it is given. */
   const pause = async (ms: number | undefined): Promise<void> => new Promise((resolve) => {
@@ -515,16 +527,38 @@ export function openSession(options: SessionOptions): Session {
   const live = async (): Promise<void> => {
     let retrying = false;
     while (!closed) {
+      while (held && !closed) {
+        await new Promise<void>((resolve) => {
+          letGo = resolve;
+        });
+      }
+
+      if (closed) {
+        return;
+      }
+
       asked = false;
       attempt = startAttempt(options, retrying, () => {
         waitMs = firstWaitMs;
+        answered = true;
       });
-      // The consumer is told of `opening` before the attempt is held here, and may close in answer.
+      // The consumer is told of `opening` before the attempt is held here, and may close or hold in answer.
       if (closed) {
+        attempt.end();
+      } else if (held) {
+        cut = true;
         attempt.end();
       }
 
-      retrying = await attempt.released;
+      const again = await attempt.released;
+      if (cut) {
+        // The next one is what the cut one was, and a retry where the watch had already had an answer.
+        retrying ||= answered;
+        cut = false;
+        continue;
+      }
+
+      retrying = again;
       if (!closed && !asked) {
         await pause(retrying ? waitMs : undefined);
         if (retrying && !asked) {
@@ -541,6 +575,16 @@ export function openSession(options: SessionOptions): Session {
       closed = true;
       attempt?.end();
       wake?.();
+      letGo?.();
+    },
+    hold: (value) => {
+      held = value;
+      if (!held) {
+        letGo?.();
+      } else if (attempt !== undefined && !attempt.isOver()) {
+        cut = true;
+        attempt.end();
+      }
     },
     refresh: () => {
       if (!closed && attempt?.isOver()) {

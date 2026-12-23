@@ -31,8 +31,10 @@ import type { LinkedResource } from '@omniviewdev/kit';
 import type { parseInstant } from '@omniviewdev/kit';
 import { QueryObserverResult } from '@tanstack/react-query';
 import { RefetchOptions } from '@tanstack/react-query';
+import type { SignalStatus } from '@omniviewdev/kit';
 import type { TagItem } from '@omniviewdev/kit';
 import type { TimeSpan } from '@omniviewdev/kit';
+import type { UnitId } from '@omniviewdev/kit';
 import { UseQueryResult } from '@tanstack/react-query';
 import type { VisualRef } from '@omniviewdev/kit';
 
@@ -3261,6 +3263,153 @@ export function scopeKeyOf(scope: readonly ScopeEntry[]): string;
 // @public
 export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>, kit: Pick<GraphKit, 'parseInstant'>): number | undefined;
 
+// @public (undocumented)
+export interface SignalCatalog {
+    // (undocumented)
+    readonly error: AppError | undefined;
+    // (undocumented)
+    readonly failures: readonly SignalFailure[];
+    readonly phase: 'idle' | 'loading' | 'ready' | 'error';
+    // (undocumented)
+    readonly refresh: () => void;
+    // (undocumented)
+    readonly signals: readonly SignalClaim[];
+}
+
+// @public
+export interface SignalClaim extends SignalSourceClaim {
+    // (undocumented)
+    readonly alternatives: readonly SignalSourceClaim[];
+    // (undocumented)
+    readonly alternativesCut: boolean;
+    // (undocumented)
+    readonly id: string;
+}
+
+// @public (undocumented)
+export interface SignalFailure {
+    // (undocumented)
+    readonly class: string;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly provider: {
+        readonly pluginId: string;
+        readonly connectionId: string;
+    };
+}
+
+// @public
+export type SignalLabel = readonly [key: string, value: string];
+
+// @public (undocumented)
+export interface SignalQuery {
+    readonly error: AppError | undefined;
+    readonly phase: 'idle' | 'loading' | 'ready' | 'error';
+    readonly refresh: () => void;
+    readonly resultOf: (subject: SignalSubjectRequest, signal: string) => SignalResult | undefined;
+    readonly stale: boolean;
+}
+
+// @public (undocumented)
+export interface SignalQueryOptions {
+    // (undocumented)
+    readonly enabled?: boolean | undefined;
+    readonly intervalMs?: number | undefined;
+    readonly signals: readonly string[];
+    readonly subjects: readonly SignalSubjectRequest[];
+    readonly window?: {
+        readonly range: SignalRange;
+    } | undefined;
+}
+
+// @public
+export interface SignalRange {
+    // (undocumented)
+    readonly durationMs: number;
+    // (undocumented)
+    readonly stepMs: number;
+}
+
+// @public
+export interface SignalResult {
+    // (undocumented)
+    readonly message: string | undefined;
+    // (undocumented)
+    readonly series: readonly SignalSeries[];
+    readonly status: SignalStatus;
+    // (undocumented)
+    readonly truncated: boolean;
+}
+
+// @public (undocumented)
+export interface SignalSeries {
+    // (undocumented)
+    readonly display: string | undefined;
+    // (undocumented)
+    readonly labels: readonly SignalLabel[];
+    readonly times: readonly (number | null)[];
+    // (undocumented)
+    readonly unit: UnitId | undefined;
+    readonly values: readonly (number | null)[];
+}
+
+// @public
+export interface SignalSourceClaim {
+    // (undocumented)
+    readonly dimensions: readonly {
+        readonly key: string;
+        readonly label: string;
+    }[];
+    // (undocumented)
+    readonly display: string;
+    // (undocumented)
+    readonly kind: 'series' | 'numeric' | 'logs' | 'events';
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly minIntervalMs: number;
+    // (undocumented)
+    readonly options: readonly {
+        readonly kind: string;
+        readonly label: string;
+    }[];
+    // (undocumented)
+    readonly provider: {
+        readonly pluginId: string;
+        readonly connectionId: string;
+    };
+    // (undocumented)
+    readonly source: {
+        readonly pluginId?: string;
+        readonly connectionId?: string;
+        readonly providerId?: string;
+        readonly native?: boolean;
+    };
+    readonly status: SignalStatus;
+    // (undocumented)
+    readonly stream: boolean;
+    // (undocumented)
+    readonly unit: UnitId | '';
+}
+
+// @public
+export interface SignalSubjectRequest {
+    // (undocumented)
+    readonly part?: {
+        readonly kind: string;
+        readonly name: string;
+    } | undefined;
+    // (undocumented)
+    readonly pluginId?: string | undefined;
+    // (undocumented)
+    readonly reference?: ResourceReference | undefined;
+    // (undocumented)
+    readonly route: {
+        readonly connection: string;
+    };
+}
+
 // @public
 export function sortedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[];
 
@@ -3652,6 +3801,12 @@ export const useResourceTypes: (input: {
 }) => {
     resourceTypes: UseQueryResult<readonly ResourceType[], Error>;
 };
+
+// @public
+export function useSignalCatalog(subject: SignalSubjectRequest | undefined): SignalCatalog;
+
+// @public
+export function useSignalQuery(options: SignalQueryOptions): SignalQuery;
 
 // @public
 export function useTableMetricObservation(options: UseTableMetricObservationOptions): TableMetricObservation;
