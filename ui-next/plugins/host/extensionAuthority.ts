@@ -1771,8 +1771,9 @@ export class ExtensionAuthority {
           continue; // The owner's own rules left it out: nothing is said of it.
         } else if (unanswered(peer.edge.edge.when)) {
           state = 'waiting';
-          sentence = `${who} is waiting: what it asks about the resource or the connection has no answer yet, so it is not shown in ${where}.`;
-          brief = { problem: 'It is waiting: what it asks about the resource or the connection has no answer yet.' };
+          const why = 'its tests are not answered yet.';
+          sentence = `${who} is waiting: ${why}`;
+          brief = { problem: `It is waiting: ${why}` };
         } else {
           // The limit leaves an offer out wherever as many offers of its contributor as it allows come before it and hold there (`crowdOf`): never shown when they hold wherever it does, whatever its own condition, and else only where enough of them hold, which the catalogue, made for no one place, says as a condition.
           const limit = PLACEMENTS[declaration.placement].caps.contributor;

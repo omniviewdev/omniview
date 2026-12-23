@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol, untestable, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol, type OutletTests, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v2';
 import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
 import type { StaticGraph } from './static';
@@ -80,7 +80,7 @@ function written(test: Data): Data {
 
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
  * their placement and authority never come from a contributor's guess about a qualified ID. */
-export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph): { json: string; roles: Role[] } {
+export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests): { json: string; roles: Role[] } {
   closed(descriptor, 'plugin', ['id', 'points', 'offers']);
   if (descriptor.id !== installedId) {
     fail('plugin.id must match plugin.yaml');
@@ -104,7 +104,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       closed(p, 'point', ['id', 'owner', 'protocol', 'label', 'placement']);
       const { owner: _owner, protocol: _protocol, ...options } = p;
       wire = { ...options, ...shape, contract: { ...locator } };
-      decodeExtensionManifest(owner, wireJSON({ schemaVersion: 2, id: owner, points: [wire], offers: [], bindings: [] }));
+      decodeExtensionManifest(owner, wireJSON({ schemaVersion: 2, id: owner, points: [wire], offers: [], bindings: [] }), outlet);
       const contract = { placement: p.placement, ...comparable(shape) };
       const previous = definitions.get(ref);
       if (previous && !equal(previous, contract)) {
@@ -182,7 +182,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       const when = wrapper ? list(target.when, 'target.when').map(written) : undefined;
       for (const [i, test] of (when ?? []).entries()) {
         // Only here is the placement of a point of another plugin known.
-        const without = typeof test === 'object' && !Array.isArray(test) ? untestable(test, p.placement) : undefined;
+        const without = typeof test === 'object' && !Array.isArray(test) ? outlet.untestable(test, p.placement) : undefined;
         if (without !== undefined) {
           fail(`condition ${String(i + 1)} of offer "${id}": expected ${without}`);
         }
@@ -195,7 +195,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
   }
 
   const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings });
-  const manifest = decodeExtensionManifest(installedId, json);
+  const manifest = decodeExtensionManifest(installedId, json, outlet);
   const features: Role = { source: 'features.ts', asset: 'extensions.js', exports: [] };
   const views: Role = { source: 'views.tsx', asset: 'views.js', exports: [] };
   for (const offer of manifest.offers) {

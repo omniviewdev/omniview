@@ -488,5 +488,13 @@
       "offers": [{ "id": "panel", "label": "Panel", "kind": "view", "protocol": "fixture-y-peer/view@1", "fields": {}, "requests": [] }],
       "bindings": [{ "offer": "panel", "target": "fixture-y-peer/place", "when": [{ "serves": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }]
     }
+  },
+  {
+    "name": "a fact that is named as a test is, beside that test",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [{ "id": "place", "label": "Place", "kind": "view", "placement": "detail-tab", "protocol": "fixture-y-peer/view@1", "fields": { "serves": "string" }, "contract": { "package": "@fixture/points", "version": "1.0.0", "export": "place" } }],
+      "offers": [{ "id": "panel", "label": "Panel", "kind": "view", "protocol": "fixture-y-peer/view@1", "fields": { "serves": "string" }, "requests": ["serves"] }],
+      "bindings": [{ "offer": "panel", "target": "fixture-y-peer/place", "when": [{ "field": "serves", "equals": "dinner" }, { "serves": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }]
+    }
   }
 ]

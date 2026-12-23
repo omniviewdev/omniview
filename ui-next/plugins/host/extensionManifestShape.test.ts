@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodeExtensionManifest } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, loadOutletTests } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { isManifestShape, parseManifestJson } from '../../../packages/omniviewdev-runtime/src/ui/extensions/json';
 import type { RawManifest } from '../../../packages/omniviewdev-runtime/src/ui/extensions/manifest.gen';
@@ -47,6 +47,7 @@ function read(): readonly Case[] {
 }
 
 const cases = read();
+const outlet = await loadOutletTests();
 
 function hasShape(text: string): boolean {
   let parsed: unknown;
@@ -61,7 +62,7 @@ function hasShape(text: string): boolean {
 
 function windowAccepts(text: string): boolean {
   try {
-    decodeExtensionManifest('acme', text);
+    decodeExtensionManifest('acme', text, outlet);
     return true;
   } catch {
     return false;

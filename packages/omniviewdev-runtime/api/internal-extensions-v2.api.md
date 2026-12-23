@@ -69,7 +69,7 @@ type Comparison = {
 };
 
 // @public (undocumented)
-export function decodeExtensionManifest(installedId: string, json: string): ExtensionManifest;
+export function decodeExtensionManifest(installedId: string, json: string, outlet: OutletTests): ExtensionManifest;
 
 // @public
 export type ExtensionConfirm = {
@@ -246,6 +246,9 @@ type Linked = {
 };
 
 // @public (undocumented)
+export const loadOutletTests: () => Promise<OutletTests>;
+
+// @public (undocumented)
 type Locator = {
     readonly package: string;
     readonly version: string;
@@ -287,6 +290,12 @@ export const OFFER_ORDER: Readonly<{
 
 // @public
 export function offerExports(offer: ExtensionOffer): readonly string[];
+
+// @public
+export type OutletTests = {
+    readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, placements: readonly Placement[]) => string | undefined;
+    readonly untestable: (test: object, placement: Placement) => string | undefined;
+};
 
 // @public
 export type Placement = keyof typeof PLACEMENTS;
@@ -603,9 +612,6 @@ export const SETTINGS_PAGE_V1_POINT_ID = "omniview/settings/page@1";
 
 // @public (undocumented)
 export function subscribeExtensionRoot(root: ExtensionRootV1, listener: () => void): () => void;
-
-// @public
-export function untestable(test: object, placement: Placement): string | undefined;
 
 // @public (undocumented)
 type View = {

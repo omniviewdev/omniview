@@ -1,7 +1,7 @@
 import { MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
 import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
 import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementOf, type PublishedProtocol } from './placements.js';
-import { valid, type Selector } from './typeselect.js';
+import type { Selector } from './typeselect.js';
 import type { MenuActionItemV1 } from './v2.js';
 
 export type { Selector } from './typeselect.js';
@@ -383,66 +383,28 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>):
   }
 }
 
-/** A text of a condition that a person or a log may read: no control character and no format character, which can make it read in another order than it is stored. */
-const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
-const word = (value: unknown, longest: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= longest && !UNPRINTABLE.test(value);
-
-/** What a `type` or `serves` test names: 1–16 selectors of one provider, each once. */
-function selectors(value: unknown, at: string): void {
-  list(value, at, 1, BOUNDS.comparison.type);
-  const seen = new Set<string>();
-  let provider: unknown;
-  for (const selector of value) {
-    record(selector, at, MEMBERS.selector);
-    provider ??= selector.provider;
-    if (!word(selector.provider, BOUNDS.selector.provider) || selector.provider.includes('*') || selector.provider !== provider ||
-        !word(selector.type, BOUNDS.selector.type) || !valid(selector.type) || seen.has(selector.type)) {
-      fail(at, 'selectors of one provider, each once: a provider with no wildcard, and a type that is exact, a prefix and /*, or *');
-    }
-    seen.add(selector.type);
-  }
-}
-
-/**
- * What a placement cannot give a test, and nothing where it can: a test that can never hold is a mistake of the author. `type` and `label` are of the resource an outlet is at, `serves` of the connection it is read in,
- * and the catalogue says which placement has which.
- */
-export function untestable(test: object, placement: Placement): string | undefined {
-  const entry = PLACEMENTS[placement];
-  if (('type' in test || 'label' in test) && !('names' in entry)) return `a point that is at a resource, which a ${placement} is not`;
-  if ('serves' in test && !('connection' in entry)) return `a point that is read in a connection, which a ${placement} is not`;
-  return undefined;
-}
+/** The rules of the tests of what an outlet is at, which come in their own chunk: a window reads them with the first manifest and not with its entry. */
+export type OutletTests = {
+  readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, placements: readonly Placement[]) => string | undefined;
+  readonly untestable: (test: object, placement: Placement) => string | undefined;
+};
+export const loadOutletTests = (): Promise<OutletTests> => import('./outletTests.js');
 
 /**
  * `when` is 1–4 AND-ed tests: of a requested field, with the operator its field's type has (`equals` for a string or number, `includes` for a list), of a link to a type of the contributor's own (`linked`), of the type of the
  * resource the outlet is at (`type`) or a label of it (`label`), or of what its connection serves (`serves`). Any kind of offer, at a placement that has what is tested: `placements` are those the bound point may have.
  * A message names the offer and the field an author wrote.
  */
-function comparisons(value: unknown, from: Offer, placements: readonly Placement[]): void {
+function comparisons(value: unknown, from: Offer, placements: readonly Placement[], outlet: OutletTests): void {
   list(value, `conditions of offer "${from.id}"`, 1, BOUNDS.binding.when);
   const fields = factsOf(from);
   const seen = new Set<string>();
   for (const [i, comparison] of value.entries()) {
     const test = `condition ${i + 1} of offer "${from.id}"`;
     record(comparison, test, MEMBERS.comparison);
-    const asked = comparison.type !== undefined ? 'type' : comparison.serves !== undefined ? 'serves' : comparison.label !== undefined ? 'label' : undefined;
-    if (asked !== undefined) {
-      record(comparison, test, asked === 'label' ? ['label', 'equals'] : [asked]);
-      let once: string = asked;
-      if (asked === 'label') {
-        const { label, equals } = comparison;
-        if (!word(label, BOUNDS.comparison.label) || (equals !== undefined && (typeof equals !== 'string' || equals.length > BOUNDS.comparison.equals || UNPRINTABLE.test(equals)))) {
-          fail(test, 'the key of a label, and equals to be its value where one is given');
-        }
-        once = `label:${label}`;
-      } else {
-        selectors(comparison[asked], test);
-      }
-      if (seen.has(once)) fail(test, asked === 'label' ? 'each label tested once' : `one test of ${asked} in a condition`);
-      seen.add(once);
-      const without = placements.map(placement => untestable(comparison, placement));
-      if (without.every(reason => reason !== undefined)) fail(test, without[0]!);
+    if (comparison.type !== undefined || comparison.serves !== undefined || comparison.label !== undefined) {
+      const why = outlet.refusalOf(comparison, seen, placements);
+      if (why) fail(test, why);
       continue;
     }
     if (comparison.linked !== undefined) {
@@ -485,7 +447,7 @@ function bindingTarget(value: unknown, at: string, offerId: string): asserts val
   scopedId(value, at, false);
 }
 
-function binding(value: unknown, at: string, source: string, points: Map<string, Point>, offers: Map<string, From>): void {
+function binding(value: unknown, at: string, source: string, points: Map<string, Point>, offers: Map<string, From>, outlet: OutletTests): void {
   record(value, at, MEMBERS.binding);
   segment(value.offer, `${at}.offer`);
   const from = offers.get(value.offer);
@@ -506,7 +468,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   if (to && to.protocol !== offer.protocol) fail(`${at}.target`, 'the exact point protocol for this offer');
   // The placement of the point where this manifest or the host says it, and else any that a point of a plugin may have for an offer of this kind.
   const known = to?.placement ?? hostPointOf(target)?.placement;
-  if (value.when !== undefined) comparisons(value.when, offer, known !== undefined ? [known] : PLACEMENTS_BY_KIND[offer.kind]);
+  if (value.when !== undefined) comparisons(value.when, offer, known !== undefined ? [known] : PLACEMENTS_BY_KIND[offer.kind], outlet);
   // The linked conditions say which types the item opens: without one it would open nothing.
   if (offer.kind === 'menu' && offer.action.kind === 'openLinked' && !(value.when as Binding['when'])?.some(test => test.linked)) {
     fail(`${at}.when`, 'a linked condition');
@@ -524,7 +486,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   from.targets.add(target);
 }
 
-function manifest(value: unknown, installedId: string): asserts value is Manifest {
+function manifest(value: unknown, installedId: string, outlet: OutletTests): asserts value is Manifest {
   record(value, 'root', MEMBERS.manifest);
   if (value.schemaVersion !== 2) fail('schemaVersion', '2');
   if (!isExtensionOwnerId(installedId) || value.id !== installedId) fail('id', 'the non-reserved installed source ID');
@@ -560,7 +522,7 @@ function manifest(value: unknown, installedId: string): asserts value is Manifes
       if (name !== offer.id && offers.has(name)) fail(`id of offer "${name}"`, `an id that is not the export of the command of offer "${offer.id}"`);
     }
   }
-  for (const [i, b] of value.bindings.entries()) binding(b, `bindings[${i}]`, installedId, points, offers);
+  for (const [i, b] of value.bindings.entries()) binding(b, `bindings[${i}]`, installedId, points, offers, outlet);
   for (const { offer, at, targets } of offers.values()) {
     if (!targets.size) fail(at, 'at least one binding for each offer');
     // A menu's action is always there and an item's may not be: either names the view it opens, which is a local offer of the contributor, bound to the exact point the action names.
@@ -605,9 +567,9 @@ function linkedBounds({ offers, bindings }: Manifest): void {
   if (asks.size > MAX_LINKED_ASKS) fail('linked', `at most ${MAX_LINKED_ASKS} selections over all offers and conditions`);
 }
 
-export function decodeExtensionManifest(installedId: string, json: string): Manifest {
+export function decodeExtensionManifest(installedId: string, json: string, outlet: OutletTests): Manifest {
   const result = parseManifestJson(json);
-  manifest(result, installedId);
+  manifest(result, installedId, outlet);
   linkedBounds(result);
   return result;
 }

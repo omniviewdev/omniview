@@ -27,25 +27,31 @@ func placementsOf(target, kind string, points map[string]string) []Entry {
 	return slices.DeleteFunc(All(), func(e Entry) bool { return e.Kind != kind })
 }
 
+// What an outlet needs to be tested, as a refusal says it.
+const (
+	ofResource   = "resource"
+	ofConnection = "connection"
+)
+
 // checkConditions applies the rules of the tests of a binding of the offer that name names, at one of placements.
 func checkConditions(name string, placements []Entry, when []extmanifest.Comparison) error {
 	seen := make(map[string]bool, len(when))
 	for i := range when {
 		test := &when[i]
 		where := "condition " + strconv.Itoa(i+1) + " of " + name
-		var once, twice string
+		var once string
 		var has func(Entry) bool
 		var needs string
 		var err error
 		switch {
 		case test.Type != nil:
-			once, twice, has, needs = "type", "one test of type in a condition", atResource, "a point that is at a resource"
+			once, has, needs = "type", atResource, ofResource
 			err = checkSelectors(where, once, test, test.Type)
 		case test.Serves != nil:
-			once, twice, has, needs = "serves", "one test of serves in a condition", inConnection, "a point that is read in a connection"
+			once, has, needs = "serves", inConnection, ofConnection
 			err = checkSelectors(where, once, test, test.Serves)
 		case test.Label != nil:
-			once, twice, has, needs = "label:"+*test.Label, "each label tested once", atResource, "a point that is at a resource"
+			once, has, needs = "label:"+*test.Label, atResource, ofResource
 			err = checkLabel(where, test)
 		default:
 			continue
@@ -54,12 +60,12 @@ func checkConditions(name string, placements []Entry, when []extmanifest.Compari
 			return err
 		}
 		if seen[once] {
-			return refuse(where, twice)
+			return refuse(where, "each test once")
 		}
 		seen[once] = true
 		// A test that can never hold is a mistake of the author.
 		if len(placements) > 0 && !slices.ContainsFunc(placements, has) {
-			return refuse(where, needs+", which a "+placements[0].Placement+" is not")
+			return refuse(where, "a point with a "+needs+", not a "+placements[0].Placement)
 		}
 	}
 	return nil
@@ -86,7 +92,7 @@ func checkSelectors(where, member string, test *extmanifest.Comparison, selector
 	for _, selector := range selectors {
 		if !word(selector.Provider) || strings.Contains(selector.Provider, "*") || selector.Provider != selectors[0].Provider ||
 			!word(selector.Type) || !typeselect.Valid(selector.Type) || seen[selector.Type] {
-			return refuse(where, "selectors of one provider, each once: a provider with no wildcard, and a type that is exact, a prefix and /*, or *")
+			return refuse(where, "distinct selectors of one provider, each exact, a prefix and /*, or *")
 		}
 		seen[selector.Type] = true
 	}
@@ -99,7 +105,7 @@ func checkLabel(where string, test *extmanifest.Comparison) error {
 		return refuse(where, "only these members: label, equals")
 	}
 	if !word(*test.Label) || !labelValue(test.Equals) {
-		return refuse(where, "the key of a label, and equals to be its value where one is given")
+		return refuse(where, "a label key, and its value for equals")
 	}
 	return nil
 }

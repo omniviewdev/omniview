@@ -559,6 +559,6 @@ test('a test that the point of another plugin can never hold is refused where th
   const root = peerProject(base), file = path.join(root, 'src/extension.ts');
   for (const change of ["{type:{provider:'acme',type:'widgets:/cogs'}}", "{label:'tier'}"]) {
     write(file, peerDescriptor.replace('targets:[sidebar]', `targets:[{point:sidebar,when:[${change}]}]`));
-    await assert.rejects(compile(root), /condition 1 of offer "tools-view": expected a point that is at a resource/);
+    await assert.rejects(compile(root), /condition 1 of offer "tools-view": expected a point with a resource/);
   }
 });

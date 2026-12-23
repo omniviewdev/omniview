@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, offerExports, PUBLISHED_PROTOCOLS, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, loadOutletTests, offerExports, PUBLISHED_PROTOCOLS, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 
 export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
@@ -89,7 +89,7 @@ export function viewExports(manifest: ExtensionManifest): string[] {
 
 /** Never opens an asset. The role modules are read, and checked against these names, only when a binding is selected. */
 export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' | 'generation' | 'manifest'>): Promise<PreparedSource> {
-  const manifest = decodeExtensionManifest(source.id, source.manifest);
+  const manifest = decodeExtensionManifest(source.id, source.manifest, await loadOutletTests());
   freezeManifest(manifest);
   const offers = new Map<string, ExtensionOffer>(manifest.offers.map(offer => [offer.id, offer]));
   // The decoder proved one definition per protocol within this source. Compare the full canonical key across sources.

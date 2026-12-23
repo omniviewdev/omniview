@@ -500,6 +500,6 @@ describe('an offer with a test of the resource or of the connection', () => {
     const entry = a.catalogue().points.find(one => one.point === 'host/status-bar')!.entries[0]!;
     expect(entry.state).toBe('waiting');
     expect(entry.sentence).toContain('is waiting');
-    expect(entry.when).toBe('type is acme widgets:/cogs and label tier equals web and serves acme widgets:acme.io/* or acme *');
+    expect(entry.when).toBe('type is acme widgets:/cogs and label tier web and serves acme widgets:acme.io/* or acme *');
   });
 });
