@@ -37,6 +37,8 @@ export type InventoryEntry = {
   readonly capabilities?: readonly string[] | null | undefined;
   /** The capabilities the running process reports and its manifest does not declare (`PluginInfo.undeclaredCapabilities`): names from the host's own list, which the host does not activate. Absent when there are none. */
   readonly undeclaredCapabilities?: readonly string[] | null | undefined;
+  /** The optional connection requirements the last start left out (`PluginInfo.refusedRequirements`): the owner's id and the host's own code. */
+  readonly refusedRequirements?: ReadonlyArray<{ readonly plugin: string; readonly code: string }> | null | undefined;
   readonly metadata: {
     readonly name: string;
     readonly version: string;
@@ -50,7 +52,9 @@ export type InventoryEntry = {
     readonly website: string;
     readonly tags: readonly string[];
     /** The connections of other plugins the manifest requires (`requires.connections`): each names its owner plugin. Go sends a missing list as null. */
-    readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string }> | null } | null | undefined;
+    readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
+    /** What the manifest lends of its connections (`exports.connections`). */
+    readonly exports?: { readonly connections?: { readonly operations?: readonly string[] | null | undefined; readonly resource_types?: readonly string[] | null | undefined } | null | undefined } | null | undefined;
     /** The capability kinds the plugin DECLARES (`resource`, `exec`, `log`...): what surfaces it offers, not what it may access. The top-level `capabilities` of the entry is what a live process detected, and is empty for a plugin that is not running. */
     readonly capabilities: readonly string[] | null;
   };
@@ -75,6 +79,9 @@ export type Installed = {
   readonly tags: readonly string[];
   /** The ids of the plugins whose connections the manifest requires, once each, bounded. */
   readonly requires: readonly string[];
+  /** What it reads through other plugins and why an optional part gives nothing, and what it lends, as sentences; absent for none. */
+  readonly reads?: string | undefined;
+  readonly shares?: string | undefined;
   readonly capabilities: readonly string[];
   readonly declarationsKnown: boolean;
   /** The capabilities the process reports and the manifest does not declare, which the host does not activate; empty for a plugin whose process and manifest agree. */

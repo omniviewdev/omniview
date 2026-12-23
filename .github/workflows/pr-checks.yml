@@ -75,6 +75,9 @@ jobs:
       - name: Check the path classifier
         run: node --test scripts/ci/changes.test.mjs
 
+      - name: Check what a release tag publishes
+        run: node --test scripts/ci/release-tags.test.mjs
+
       - name: Check the data directory guard of task dev:native-next
         run: node --test scripts/native-next.test.mjs
 

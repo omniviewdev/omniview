@@ -117,8 +117,10 @@ func joinedTypes(declared []ConnectionDeclarations, rules []graphhistory.KeyLink
 			if of == own && (slices.Contains(self.Targets, other.Type) || slices.Contains(other.Targets, self.Type)) {
 				join(of, other.Type, false)
 			}
+			// A value that two resources are both known by is one thing seen twice: two types of one plugin do not share it, so it offers neither for the other.
+			siblings := of.Plugin == own.Plugin && other.Type != self.Type
 			for k := range rules {
-				if ruleJoins(&rules[k], self, other) {
+				if (!siblings || rules[k].Join != graphhistory.JoinHolders) && ruleJoins(&rules[k], self, other) {
 					join(of, other.Type, rules[k].Strength == graphhistory.KeyWeak)
 				}
 			}

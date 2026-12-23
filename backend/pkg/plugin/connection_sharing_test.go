@@ -80,6 +80,10 @@ func (sharingBrokerController) ObserveCatalog(ctx context.Context, pluginID stri
 	return (activityBrokerResources{}).ObserveCatalog(ctx, pluginID, route)
 }
 
+func (sharingBrokerController) Withheld(_ context.Context, _ string, _ v2.AccessRoute, _, _ string, records []v2.Record) ([]v2.Record, bool, error) {
+	return records, false, nil
+}
+
 func (sharingBrokerController) Catalog(ctx context.Context, pluginID string, request v2.CatalogRequest) (v2.Catalog, error) {
 	return (activityBrokerResources{}).Catalog(ctx, pluginID, request)
 }
