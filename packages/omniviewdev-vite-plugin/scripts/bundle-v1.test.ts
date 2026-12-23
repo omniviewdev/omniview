@@ -133,6 +133,19 @@ test('the extension contract is compiled in, with the runtime files it needs', a
   assert.match(readFileSync(path.join(assets, 'entry.js'), 'utf8'), /a-point/);
 });
 
+test('a `#` name that lands on the extension contract compiles it in, as the name itself does', async () => {
+  const root = project(`import { points } from '#contract';\n${page}export const used = points;`, ownImports({ '#contract': '@omniviewdev/runtime/ui/extensions/v1' }));
+  assert.match(readFileSync(path.join(await bundle(root), 'entry.js'), 'utf8'), /a-point/);
+});
+
+test('the refusal of an emitted file fits any file, and says how to inline one', async () => {
+  const emitted: Plugin = { name: 'notice', generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'assets/NOTICE.txt', source: 'notice' });
+  } };
+  await assert.rejects(bundle(project(page), {}, [emitted]), (error: Error) =>
+    ['assets/NOTICE.txt', '?inline', 'build.assetsInlineLimit', 'remove it'].every((part) => error.message.includes(part)));
+});
+
 for (const [what, entry, files, left] of [
   ['an image too big to inline', `import url from './big.png';\n${page}export const used = url;`, { 'src/big.png': 'x'.repeat(5000) }, /assets\/big\.png is left beside the bundle/],
   ['a worker', `export const start = () => new Worker(new URL('./work.ts', import.meta.url));\n${page}`, { 'src/work.ts': 'self.postMessage(1);' }, /work-.*is left beside the bundle/],

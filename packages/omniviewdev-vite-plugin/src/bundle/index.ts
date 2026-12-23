@@ -93,7 +93,7 @@ export function omniviewBundleV1({ pluginId, entry = 'src/entry.ts', bundle = []
         // The extension files are emitted after this, and stylesheets are folded before it.
         if (file.type === 'asset') {
           if (!file.fileName.endsWith('.map')) {
-            this.error(`${file.fileName} is left beside the bundle. The host does not serve the URL it would be asked for by, and a worker's code is not sealed: inline it, or remove it.`);
+            this.error(`${file.fileName} is left beside the bundle. The host serves ${page} and the chunks it imports, and no other file a build emits: import it with \`?inline\`, or raise \`build.assetsInlineLimit\`, or remove it. A worker cannot be used: its code is not sealed.`);
           }
 
           continue;
