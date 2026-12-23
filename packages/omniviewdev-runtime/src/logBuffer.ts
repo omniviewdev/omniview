@@ -107,7 +107,17 @@ export function createLineBuffer(maxLines: number, maxChars: number): LineBuffer
           lostBeforeHeld(source, lost);
         }
       } else {
-        gaps.push({ before: seq + 1, bySource: [...bySource] });
+        // Losses with no line between them are one gap.
+        const last = gaps.length > gapHead ? (gaps[gaps.length - 1] as Gap) : undefined;
+        if (last !== undefined && last.before === seq - total + 1) {
+          const merged = new Map(last.bySource);
+          for (const [source, lost] of bySource) {
+            merged.set(source, (merged.get(source) ?? 0) + lost);
+          }
+          gaps[gaps.length - 1] = { before: seq + 1, bySource: [...merged] };
+        } else {
+          gaps.push({ before: seq + 1, bySource: [...bySource] });
+        }
       }
     },
     enforceBounds: () => {

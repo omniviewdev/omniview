@@ -14,7 +14,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:8975bff79e2337be6a4ea314664ad53aedc3077ab022eda71fd920cbdb8bf1da",
+      "digest": "sha256:873456487d2d424d16a7bb472cbb9f1285b294bb620a33680c5242472c370330",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1570,7 +1570,7 @@
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:6186a23d08c49287ec7bf02b8eb69109eb4b1facbc769017de14b5bd8e65293c",
+      "digest": "sha256:1ae5cdc8d920b3512725f53009b9dba5a94f47fa001a6a2c80ca7c69eeef4a14",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2294,13 +2294,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 2,
+      "revision": 3,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:35c11c15c849914592328089074c43986e1e2b9bff32973830a007989ec2c366",
+      "digest": "sha256:ea8201842b871a5a7fa211a1df7f173db681c684b4429fff183ffacef004842b",
       "items": [
         {
           "key": "export:AccessChip",

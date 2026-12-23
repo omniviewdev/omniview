@@ -47,6 +47,7 @@ function fakeRows(count: number, log: string[] = []): Counted {
       log.push(`release ${String(to)}`);
       released = Math.max(released, Math.min(to, count));
     },
+    revoked: () => false,
   };
 }
 
@@ -62,6 +63,7 @@ function sizedRows(texts: readonly string[], log: string[] = []): LogViewRows {
       log.push(`release ${String(to)}`);
       released = Math.max(released, Math.min(to, texts.length));
     },
+    revoked: () => false,
   };
 }
 
@@ -216,6 +218,20 @@ describe('the words of the strip', () => {
 });
 
 describe('writing the rows', () => {
+  it('gives up a file whose rows may no longer be shown, and finishes none of it', async () => {
+    const rows = fakeRows(2500);
+    const { sink, events, yieldTurn } = recorder();
+    let revoked = false;
+    const writing = writeRows({ rows: { ...rows, revoked: () => revoked }, format: 'text', timestamps: 'utc', sink, yieldTurn: async () => {
+      revoked = true;
+      await yieldTurn();
+    } });
+
+    await expect(writing).rejects.toThrow('may no longer be shown');
+    expect(events.filter((event) => event === 'write' || event === 'finish' || event === 'abort').at(-1)).toBe('abort');
+    expect(events).not.toContain('finish');
+  });
+
   it('writes a chunk of the text of the rows at a time, in the clock it is told, each part ending in a line feed, and ends the file once', async () => {
     const rows = fakeRows(2500);
     const { sink, parts, events, yieldTurn } = recorder();

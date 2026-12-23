@@ -13,9 +13,25 @@ const host = vi.hoisted(() => {
     closed: [] as string[],
     catalog: { signals: [] as unknown[], failures: [] as unknown[] },
     answers: {} as Record<string, unknown>,
+    /** Set, the calls of the catalog, `Catalog` among them, answer when the test says. */
+    deferred: false,
+    waiting: [] as Array<{ readonly call: string; readonly answer: (value: unknown) => void }>,
+    cancelled: [] as string[],
+    later(call: string, value: unknown) {
+      const promise = this.deferred
+        ? new Promise<unknown>((answer) => {
+          this.waiting.push({ call, answer });
+        })
+        : Promise.resolve(value);
+      return Object.assign(promise, {
+        cancel: () => {
+          this.cancelled.push(call);
+        },
+      });
+    },
     call(call: string, id: string, request: string) {
       this.asked.push({ call, id, request: JSON.parse(request) as Record<string, unknown> });
-      return Object.assign(Promise.resolve(this.answers[call] ?? null), { cancel: () => undefined });
+      return this.later(call, this.answers[call] ?? null);
     },
   };
 });
@@ -51,9 +67,9 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
     host.closed.push(id);
   },
   ListSessions: async () => [],
-  Catalog: async (request: string) => {
+  Catalog: (request: string) => {
     host.asked.push({ call: 'catalog', id: '', request: JSON.parse(request) as Record<string, unknown> });
-    return host.catalog;
+    return host.later('catalog', host.catalog);
   },
   UpdateSelection: (id: string, request: string) => host.call('select', id, request),
   ListSources: (id: string, request: string) => host.call('list', id, request),
@@ -127,6 +143,9 @@ beforeEach(() => {
   host.closed.length = 0;
   host.topics.clear();
   host.answers = {};
+  host.deferred = false;
+  host.waiting.length = 0;
+  host.cancelled.length = 0;
   host.catalog = { signals: [], failures: [] };
 });
 afterEach(() => {
@@ -298,6 +317,131 @@ describe('openSignalLogs', () => {
       { call: 'list', id, request: { text: 'ma', where: [], states: [], cursor: '', limit: 50 } },
       { call: 'select', id, request: { selection: { rules: [], include: ['main'], exclude: [], limit: 0 } } },
     ]);
+  });
+
+  it.each(['denied', 'closed'])('says nothing of a source to the caller, and takes no catalog, after it is %s', async (how) => {
+    host.deferred = true;
+    const visual = vi.fn(() => undefined);
+    const { session, event, answer } = await open({ sourceVisual: visual });
+    await answer();
+    const page = session.sources.list({}, undefined);
+    const refused = expect(page).rejects.toThrow('The log session is closed.');
+    await settle();
+    if (how === 'denied') {
+      await event({ kind: 'ended', cause: 'denied' });
+    } else {
+      await session.close();
+    }
+
+    expect(host.cancelled.sort()).toEqual(['catalog', 'list']);
+    for (const call of host.waiting) {
+      call.answer(call.call === 'catalog'
+        ? { signals: [{ id: 'alpha.logs', dimensions: [{ key: 'zone', label: 'private' }], options: [] }], failures: [] }
+        : { sources: [source('private')], next: '', revision: 1, facets: [] });
+    }
+    await vi.advanceTimersByTimeAsync(50);
+
+    await refused;
+    expect(visual).not.toHaveBeenCalled();
+    expect(session.getSnapshot().dimensions).toBeUndefined();
+  });
+
+  it('says for good that what it gave may no longer be shown, when access ends', async () => {
+    const { session, rows, event, answer } = await open();
+    await answer();
+    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
+    expect(session.getSnapshot().revoked).toBeUndefined();
+    const listener = vi.fn(() => session.getSnapshot().revoked);
+    session.subscribe(listener);
+    await event({ kind: 'ended', cause: 'denied' });
+
+    expect(listener).toHaveReturnedWith(true);
+    await session.close();
+    expect(session.getSnapshot().revoked).toBe(true);
+  });
+
+  it('sends one change of the selection at a time, so that the last one asked for stands, and counts no older summary', async () => {
+    host.deferred = true;
+    const { session, event, answer } = await open();
+    await answer();
+    const first = session.sources.select({ rules: [], include: ['a'], exclude: [] });
+    const second = session.sources.select({ rules: [], include: ['b'], exclude: [] });
+    await settle();
+    const selects = () => host.asked.filter(({ call }) => call === 'select').map(({ request: asked }) => (asked.selection as { include: string[] }).include);
+    expect(selects()).toEqual([['a']]);
+    host.waiting.find(({ call }) => call === 'select')!.answer({ revision: 8, limit: 20 });
+    await settle();
+    expect(selects()).toEqual([['a'], ['b']]);
+    host.waiting.filter(({ call }) => call === 'select')[1]!.answer({ revision: 9, limit: 20 });
+    await expect(first).resolves.toEqual({ revision: 8, limit: 20 });
+    await expect(second).resolves.toEqual({ revision: 9, limit: 20 });
+
+    await event({ kind: 'summary', summary: { streaming: 1, failureClass: '', limit: 20, ceiling: 100, revision: 8, catalogStopped: false } });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(session.getSnapshot().summary).toBeUndefined();
+  });
+
+  it('holds at most 10,000 lines of what is sent before the call answers, and counts the rest for their sources', async () => {
+    const { session, rows, answer } = await open();
+    const lines = (n: number, count: number, from: number) => Array.from({ length: count }, (_, at) => ({ n, text: `${String(n)}:${String(from + at)}` }));
+    await rows([frame(lines(1, 5050, 0), [{ n: 1, id: 'one' }])]);
+    await rows([frame(lines(2, 5050, 0), [{ n: 2, id: 'two' }])]);
+    await answer();
+
+    const batch = session.read(20_000);
+    expect(batch.lines).toHaveLength(5050);
+    expect(batch.lines[0]).toMatchObject({ source: 'two' });
+    expect(batch).toMatchObject({ dropped: 5050, droppedBySource: { one: 5050 } });
+  });
+
+  it('forgets that a retired source had caught up, though it was never listed', async () => {
+    const { session, rows, event, answer } = await open();
+    await answer();
+    await rows([frame([], [{ n: 1, id: 'main' }])]);
+    await event({ kind: 'caughtUp', sourceId: 'main' });
+    await event({ kind: 'retired', retired: { subjects: [], sources: [1] } });
+    await event({ kind: 'source', source: source('main') });
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(session.getSnapshot().sources).toMatchObject([{ id: 'main', replay: 'replaying' }]);
+  });
+
+  it('lists an opening source as replaying until it says it has caught up, and as unknown when its first line is no replay', async () => {
+    const { session, rows, event, answer } = await open();
+    await answer();
+    await event({ kind: 'source', source: source('late', { state: 'connecting' }) });
+    await event({ kind: 'source', source: source('plain') });
+    await event({ kind: 'source', source: source('asleep', { state: 'waiting' }) });
+    await vi.advanceTimersByTimeAsync(50);
+    const replays = () => session.getSnapshot().sources.map(({ id, replay }) => `${id} ${replay}`);
+    expect(replays()).toEqual(['late replaying', 'plain replaying', 'asleep unknown']);
+
+    await rows([frame([{ n: 1, text: 'new' }], [{ n: 1, id: 'plain' }])]);
+    await event({ kind: 'source', source: source('asleep', { state: 'connecting' }) });
+    await event({ kind: 'caughtUp', sourceId: 'late' });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(replays()).toEqual(['late live', 'plain unknown', 'asleep replaying']);
+  });
+
+  it('holds what it is sent while paused, and gives it when it resumes', async () => {
+    const { session, rows, answer } = await open();
+    await answer();
+    session.pause();
+    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
+
+    expect(session.read(10)).toMatchObject({ lines: [], held: 1 });
+    expect(session.getSnapshot()).toMatchObject({ state: 'paused' });
+    session.resume();
+    expect(session.read(10).lines).toMatchObject([{ text: 'a' }]);
+  });
+
+  it('refuses a subject that names nothing, a selection with no list of rules, and lists and texts past their bounds', () => {
+    expect(() => openSignalLogs({ ...request, subject: {} })).toThrow('a subject needs a reference or a part');
+    expect(() => openSignalLogs({ ...request, selection: { include: [], exclude: [] } as never })).toThrow('a selection needs its list of rules');
+    expect(() => openSignalLogs({ ...request, selection: { rules: Array.from({ length: 17 }, () => ({})), include: [], exclude: [] } })).toThrow('that many rules');
+    expect(() => openSignalLogs({ ...request, selection: { rules: [{ text: 'a'.repeat(1025) }], include: [], exclude: [] } })).toThrow(TypeError);
+    expect(() => openSignalLogs({ ...request, selection: { rules: [], include: Array.from({ length: 5001 }, () => 'a'), exclude: [] } })).toThrow('that many sources');
+    expect(host.opens).toHaveLength(0);
   });
 
   it('closes its session in the host, releases what it holds and refuses later calls', async () => {

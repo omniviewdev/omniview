@@ -254,6 +254,8 @@ export type LogViewRows = {
    * of every row, stay as they were: the rows let go of read as no row. A number that is 0, past the end, or not more than one given before changes nothing it has not done already; a row is never given back.
    */
   readonly release: (to: number) => void;
+  /** The feed has said that these may no longer be shown (`LogFeedSnapshot.revoked`): every read is of no row, and a writer gives up what it has made of them. */
+  readonly revoked: () => boolean;
 };
 
 const defaultSchedule = (callback: () => void): (() => void) => {
@@ -328,7 +330,9 @@ export class LogViewModel {
   private readonly buffer: LineBuffer;
   private readonly view: LineView;
   private readonly search: LineSearch;
-  private readonly sources = new LogSources();
+  private sources = new LogSources();
+  /** Shared with every copy of rows handed out, so that a revocation reaches them without the view holding them. */
+  private readonly gate = { revoked: false };
   private readonly stage = new OrderStage();
   private readonly opening = new OpeningHold();
   private readonly counters = new SourceCounters();
@@ -1037,7 +1041,7 @@ export class LogViewModel {
    * whether the view has a column for it (the mock's `lineText` names the source of every line). The clock is the one the rows show: the viewer's own by default, or UTC with its Z.
    */
   copyText(timestamps: LogTimestamps = 'local'): string | undefined {
-    return this.textOfSelection(timestamps)?.text;
+    return this.revokedNow() ? undefined : this.textOfSelection(timestamps)?.text;
   }
 
   /**
@@ -1046,7 +1050,7 @@ export class LogViewModel {
    * active line, 3091-3096). The text is the one the keyboard's copy writes, a line each, the source of every line that has one included, in the clock the rows show. Undefined when the list draws no line.
    */
   copyLines(timestamps: LogTimestamps = 'local'): LogViewCopy | undefined {
-    return this.textOfRows(0, this.view.length, timestamps);
+    return this.revokedNow() ? undefined : this.textOfRows(0, this.view.length, timestamps);
   }
 
   /**
@@ -1056,7 +1060,12 @@ export class LogViewModel {
    * registry answers whenever it is asked), and the writer lets go of the entries it has written (`LogViewRows.release`), so a slow writer does not pin the view or the lines it evicted. Undefined when the list draws no line.
    */
   rows(): LogViewRows | undefined {
+    if (this.revokedNow()) {
+      return undefined;
+    }
+
     this.settle();
+    const gate = this.gate;
     const length = this.view.length;
     const lines = this.view.lineCount;
     if (lines === 0) {
@@ -1092,7 +1101,7 @@ export class LogViewModel {
       lines,
       text: (from, to, timestamps = 'local') => {
         const out: string[] = [];
-        for (let index = Math.max(0, from, released); index < Math.min(to, length); index += 1) {
+        for (let index = Math.max(0, from, released); !gate.revoked && index < Math.min(to, length); index += 1) {
           const entry = entries[index];
           if (entry !== undefined) {
             out.push(entryText(entry, entry.kind === 'line' ? sources.get(entry.source)?.label : undefined, timestamps));
@@ -1103,7 +1112,7 @@ export class LogViewModel {
       },
       read: (from, to) => {
         const out: LogViewRow[] = [];
-        for (let index = Math.max(0, from, released); index < Math.min(to, length); index += 1) {
+        for (let index = Math.max(0, from, released); !gate.revoked && index < Math.min(to, length); index += 1) {
           const entry = entries[index];
           if (entry !== undefined) {
             out.push(rowOf(entry));
@@ -1119,6 +1128,7 @@ export class LogViewModel {
           released += 1;
         }
       },
+      revoked: () => gate.revoked,
     };
   }
 
@@ -1187,8 +1197,42 @@ export class LogViewModel {
 
   // ---- the frame ----
 
+  /** Lets go of everything, at once and only once, if the feed says that it may no longer be shown (`LogFeedSnapshot.revoked`). Says whether it has said so. */
+  private revokedNow(): boolean {
+    if (this.gate.revoked || this.stream.getSnapshot().revoked !== true) {
+      return this.gate.revoked;
+    }
+
+    this.gate.revoked = true;
+    this.stage.discard();
+    this.parked = undefined;
+    this.openUp();
+    this.disarmHold();
+    this.buffer.clear();
+    this.counters.clear();
+    this.view.reset();
+    this.layout?.reset();
+    // The names of the sources go too.
+    this.sources = new LogSources();
+    this.view.setHidden(this.sources.hidden);
+    this.ordering = false;
+    this.search.restart();
+    this.pickCurrent();
+    this.autoCurrent = true;
+    this.selection = undefined;
+    this.unseen = 0;
+    this.unseenFrom = this.buffer.next;
+    this.unread = 0;
+    this.scrollTop = 0;
+    this.expectedTop = undefined;
+    this.tellSoon();
+    this.publish(this.following ? 'end' : 0);
+    return true;
+  }
+
   /** The feed woke us: a frame will read it. */
   private readonly wake = (): void => {
+    this.revokedNow();
     this.sample(false);
     this.requestFrame();
     this.requestStats();

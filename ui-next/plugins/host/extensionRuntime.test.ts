@@ -260,6 +260,18 @@ describe('the curated entry as a contributor sees it', () => {
     }
   });
 
+  it('closes a signal log that it opened for the contributor, as the contributor\'s own plugin, when its load ends', async () => {
+    const { copy: seen, spies, controller, stream } = copy();
+    const opened = stream();
+    spies.openSignalLogs.mockReturnValueOnce(opened);
+    seen.openSignalLogs({ plugin: OWNER, connection: 'c', signal: 's' });
+
+    expect(spies.openSignalLogs).toHaveBeenCalledWith({ plugin: CONTRIBUTOR, connection: 'c', signal: 's' }, undefined);
+    controller.abort();
+    await Promise.resolve();
+    expect(opened.close).toHaveBeenCalledTimes(1);
+  });
+
   it('closes the log sessions it opened with openLogSession when its load ends, once, and a session that cannot be closed costs no other its close', async () => {
     const open = 'openLogSession';
     const { copy: seen, spies, controller, stream } = copy();

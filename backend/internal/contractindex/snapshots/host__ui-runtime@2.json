@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:8975bff79e2337be6a4ea314664ad53aedc3077ab022eda71fd920cbdb8bf1da",
+  "digest": "sha256:873456487d2d424d16a7bb472cbb9f1285b294bb620a33680c5242472c370330",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -5888,6 +5888,10 @@
     {
       "key": "member:LogSessionSnapshot.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionSnapshot.revoked",
+      "since": 26
     },
     {
       "key": "member:LogSessionSnapshot.sources",

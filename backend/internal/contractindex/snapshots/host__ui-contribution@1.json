@@ -6,7 +6,7 @@
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:6186a23d08c49287ec7bf02b8eb69109eb4b1facbc769017de14b5bd8e65293c",
+  "digest": "sha256:1ae5cdc8d920b3512725f53009b9dba5a94f47fa001a6a2c80ca7c69eeef4a14",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -3779,6 +3779,10 @@
     {
       "key": "member:LogFeedSnapshotV1.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.revoked",
+      "since": 2
     },
     {
       "key": "member:LogFeedSnapshotV1.sources",

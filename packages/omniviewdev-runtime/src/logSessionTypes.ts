@@ -280,6 +280,8 @@ export interface LogSessionSnapshot {
   readonly state: LogStreamState;
   /** True from `pause()` to `resume()`, whatever `state` says. */
   readonly paused: boolean;
+  /** True, and for good, once access to the logs has ended: the session holds nothing, and a view lets go of what it was given (`LogFeedSnapshot.revoked`). */
+  readonly revoked?: boolean | undefined;
   /** Why the session failed: defined when `state` is `failed`, and only then, which is how a view reads it. That every selected source failed is `stalled`. */
   readonly cause: LogSessionCause | undefined;
   /**
@@ -405,7 +407,8 @@ export interface LogSession {
   readonly resume: () => void;
   /**
    * Stops listening, releases the buffer, every listener and every timer, and closes the session in the host. It is the window's own end of the session, which the host tells nothing of: the state is `ended` at once (`failed` for a session that had failed). The returned
-   * promise settles when the host has answered; it rejects if the host refused for a reason other than not knowing the session, and the session is closed either way. Safe to call twice.
+   * promise settles when the host holds nothing of the session, and the session is closed whatever becomes of it; the session of `openLogSession` rejects it if the host refused for a reason other than not knowing the session, and that of `openSignalLogs` tries again
+   * instead. Safe to call twice.
    */
   readonly close: () => Promise<void>;
   /** The catalog of the session and its selection. */

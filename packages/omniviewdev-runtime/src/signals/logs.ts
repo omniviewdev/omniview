@@ -106,6 +106,12 @@ const listOf = <Item>(value: unknown, most: number, what: string, read: (item: u
   return Array.from({ length: value.length }, (_, at) => read(own(value, String(at))));
 };
 
+/** The list of rules of a selection, which it cannot do without. */
+const rulesOf = (selection: unknown): unknown => {
+  const rules = own(selection, 'rules');
+  return Array.isArray(rules) ? rules : refuse('it: a selection needs its list of rules');
+};
+
 const textOf = (value: unknown, what: string): string => (typeof value === 'string' && value.length <= MAX_TEXT ? value : refuse(what));
 
 const filterOf = (value: unknown) => ({
@@ -118,7 +124,7 @@ const filtersOf = (value: unknown) => (value === undefined ? [] : listOf(value, 
 
 /** The selection as the host's strict decoder reads it (`desktop/doc.go`), from a copy of the caller's. */
 const selectionOf = (selection: unknown, limit: number) => ({
-  rules: listOf(own(selection, 'rules'), MAX_RULES, 'that many rules', (rule) => {
+  rules: listOf(rulesOf(selection), MAX_RULES, 'that many rules', (rule) => {
     const text = own(rule, 'text');
     return { defaultsOnly: own(rule, 'defaultsOnly') === true, text: text === undefined ? '' : textOf(text, 'a rule'), where: filtersOf(own(rule, 'where')) };
   }),
@@ -204,7 +210,13 @@ type SourceRecord = {
  */
 export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpenOptions = {}): LogSession {
   const plugin = required('plugin', request.plugin);
-  const subject = admitSubject({ route: { connection: required('connection', request.connection) }, reference: own(request.subject, 'reference'), part: own(request.subject, 'part') }, plugin);
+  const reference = own(request.subject, 'reference');
+  const part = own(request.subject, 'part');
+  // A subject that names nothing would be read as the whole connection.
+  if (request.subject !== undefined && reference === undefined && part === undefined) {
+    refuse('it: a subject needs a reference or a part');
+  }
+  const subject = admitSubject({ route: { connection: required('connection', request.connection) }, reference, part }, plugin);
   const signal = admitSignals([required('signal', request.signal)])[0] as string;
   const limit = nonNegativeInteger('limit', request.limit ?? 0);
   const since = sinceOf(request);
@@ -238,6 +250,18 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
   let liveLines = 0;
 
   let phase: 'starting' | 'streaming' | 'ended' | 'failed' = 'starting';
+  let revoked = false;
+  // The calls of the catalog that run, which a session that is closed or may no longer be read cancels.
+  const calls = new Set<CancellablePromise<unknown>>();
+  // The latest revision that the host has said a change of the selection was applied at: a summary of an older one says what no longer is.
+  let applied = 0;
+  let selecting: Promise<unknown> = Promise.resolve();
+  const cancelCalls = (): void => {
+    for (const call of calls) {
+      void Promise.resolve(call.cancel()).catch(() => undefined);
+    }
+    calls.clear();
+  };
   let paused = false;
   let failure: LogSessionCause | undefined;
   let closed = false;
@@ -298,6 +322,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     id,
     state: phase === 'ended' || phase === 'failed' ? phase : paused ? 'paused' : phase,
     paused,
+    ...(revoked ? { revoked } : {}),
     cause: failure,
     endMessage: undefined,
     stalled,
@@ -364,6 +389,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       };
       sources.set(sourceId, record);
       liveSources += Number(goesLive(record));
+      // A source that waits for its first line is not one that replays: the line says whether it does.
       listStale = true;
       changed = true;
     }
@@ -377,8 +403,10 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     }
     const { kind: _kind, default: _default, ...said } = next;
     const record = sources.get(next.id);
+    // A source that opens and has given no line may be about to replay what it held: a view waits for it until it says it has caught up, or its first line is no replay.
+    const awaited = !caughtUp.has(next.id) && isOpening(next.state);
     if (record === undefined) {
-      const added: SourceRecord = { ...said, replay: caughtUp.has(next.id) ? 'live' : 'unknown', lastSeq: 0, view: undefined };
+      const added: SourceRecord = { ...said, replay: caughtUp.has(next.id) ? 'live' : awaited ? 'replaying' : 'unknown', lastSeq: 0, view: undefined };
       sources.set(next.id, added);
       liveSources += Number(goesLive(added));
       if (added.state === 'removed') {
@@ -388,7 +416,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       changed = true;
     } else if (record.label !== said.label || !sameLabels(record.labels, said.labels) || record.state !== said.state || record.message !== said.message || record.code !== said.code
       || record.waitingReason !== said.waitingReason || record.selected !== said.selected || record.pinned !== said.pinned) {
-      change(record, said);
+      change(record, awaited && record.lastSeq === 0 && !isOpening(record.state) ? { ...said, replay: 'replaying' } : said);
     }
   };
 
@@ -440,6 +468,8 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
         // A flagged line is a replay on its way, and the source's word that it is over follows it.
         if (replayed) {
           setReplay(record, 'replaying');
+        } else if (record.lastSeq === 0 && record.replay === 'replaying') {
+          setReplay(record, 'unknown');
         }
         unpublished ||= record.view === undefined;
         if (!replayed && goesLive(record)) {
@@ -505,20 +535,22 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     } else if (event.kind === 'summary' && event.summary !== undefined) {
       const next = summaryOf(event.summary);
       // A summary of an older revision that comes late changes nothing.
-      if (next !== undefined && (summary === undefined || (next.revision >= summary.revision && !sameSummary(summary, next)))) {
+      if (next !== undefined && next.revision >= applied && (summary === undefined || (next.revision >= summary.revision && !sameSummary(summary, next)))) {
         summary = next;
         stalledStale = true;
         changed = true;
       }
     } else if (event.kind === 'retired') {
       for (const n of event.retired?.sources ?? []) {
-        const record = sources.get(tables.sources.get(n)?.id ?? '');
+        const sourceId = tables.sources.get(n)?.id ?? '';
+        // Also of a source that only a table names, which has no record.
+        caughtUp.delete(sourceId);
+        const record = sources.get(sourceId);
         if (record !== undefined) {
           liveSources -= Number(goesLive(record));
           sources.delete(record.id);
           removed.delete(record);
           visuals.forget(record.id);
-          caughtUp.delete(record.id);
           listStale = true;
           changed = true;
         }
@@ -553,6 +585,10 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       }
       // What may no longer be read is dropped before anything else is done.
       if (state.cause === 'denied') {
+        revoked = true;
+        cancelCalls();
+        dimensions = undefined;
+        supported = NO_OPTIONS;
         buffer.clear();
         sources.clear();
         removed.clear();
@@ -573,10 +609,13 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
   snapshot = takeSnapshot();
 
   // What the signal declares of its dimensions and options is in the catalog of the subject, asked beside the call that opens the session.
-  Catalog(JSON.stringify({ subject })).then(
+  const declaring = Catalog(JSON.stringify({ subject }));
+  calls.add(declaring);
+  declaring.then(
     (answer) => {
+      calls.delete(declaring);
       const claim = answer?.signals.find((each) => each.id === signal);
-      if (!closed && claim !== undefined) {
+      if (!closed && !revoked && claim !== undefined) {
         dimensions = claim.dimensions.map(({ key, label }) => ({ key, label }));
         const declared: { -readonly [Kind in keyof LogSessionSupportedOptions]: LogSessionSupportedOptions[Kind] } = {};
         for (const option of claim.options) {
@@ -616,6 +655,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     closed = true;
     clearTimeout(timer);
     timer = undefined;
+    cancelCalls();
     session.close();
     refused(new Error('The log session is closed.'));
     buffer.clear();
@@ -629,7 +669,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     return closing;
   };
 
-  const guarded = createGuard(ready, () => closed);
+  const guarded = createGuard(ready, () => closed || revoked, calls);
   const encoded = (value: unknown): string => JSON.stringify(value);
   const valueOf = ({ value, count: held }: FacetValue): LogFacetValue => ({ value, count: count(held) });
   const catalog: LogSessionCatalog = {
@@ -674,12 +714,17 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     select: async (selection, size?: number): Promise<LogSelectionResult> => {
       // A limit of 0 is the one the session has.
       const body = encoded({ selection: selectionOf(selection, size === undefined ? 0 : nonNegativeInteger('limit', size)) });
-      return guarded(undefined, () => UpdateSelection(id, body) as CancellablePromise<{ revision: number; limit: number } | null>, (result): LogSelectionResult => {
+      // One change at a time, in the order they were asked for: the source runs calls at once, and would otherwise apply an earlier one last.
+      const change = async (): Promise<LogSelectionResult> => guarded(undefined, () => UpdateSelection(id, body) as CancellablePromise<{ revision: number; limit: number } | null>, (result): LogSelectionResult => {
         if (result === null) {
           throw new Error('The log source returned no answer to the selection.');
         }
+        applied = Math.max(applied, result.revision);
         return { revision: result.revision, limit: result.limit };
       });
+      const result = selecting.then(change, change);
+      selecting = result.catch(() => undefined);
+      return result;
     },
   };
 

@@ -12,9 +12,10 @@ export const closedError = (): Error => new Error('The log session is closed.');
 
 /**
  * Makes a call of a session's catalog once the session is open, and reads its answer: it fails with the failure of the call that opened the session, and with "The log session is closed." once the session is closed, and a call that takes a signal is cancelled when
- * the signal aborts and rejects with the signal's reason. One listener on the signal serves the wait and the call, and is removed when either ends.
+ * the signal aborts and rejects with the signal's reason. One listener on the signal serves the wait and the call, and is removed when either ends. An answer that comes once the session is closed is not read. `calls`, when given, holds the calls that run, for
+ * the session to cancel.
  */
-export function createGuard(ready: Promise<void>, isClosed: () => boolean) {
+export function createGuard(ready: Promise<void>, isClosed: () => boolean, calls?: Set<CancellablePromise<unknown>>) {
   return <Answer, Read>(signal: AbortSignal | undefined, call: () => CancellablePromise<Answer>, read: (answer: Answer) => Read): Promise<Read> =>
     new Promise<Read>((resolve, reject) => {
       if (signal?.aborted === true) {
@@ -39,11 +40,19 @@ export function createGuard(ready: Promise<void>, isClosed: () => boolean) {
             throw closedError();
           }
           running = call();
-          resolve(read(await running));
+          calls?.add(running);
+          const answer = await running;
+          if (isClosed()) {
+            throw closedError();
+          }
+          resolve(read(answer));
         } catch (error) {
           reject(isClosed() ? closedError() : error);
         } finally {
           signal?.removeEventListener('abort', abort);
+          if (running !== undefined) {
+            calls?.delete(running);
+          }
         }
       })();
     });

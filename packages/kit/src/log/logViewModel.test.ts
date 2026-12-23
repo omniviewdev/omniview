@@ -2775,3 +2775,43 @@ describe('the lines a Copy control copies (copyLines)', () => {
     expect(model.copyLines('local')?.text).not.toBe(utc);
   });
 });
+
+describe('a feed that says what it gave may no longer be shown', () => {
+  it('takes every line, held line, source and copy from the view at once, before any frame', () => {
+    const { frames, feed, model } = setup();
+    feed.list([{ id: 'secret/a', label: 'the secret' }, { id: 'secret/b' }]);
+    feed.pushFrom('secret/a', ['first secret']);
+    frames.settle();
+    // Read by the view and still held by its ordering stage: nothing of it has been drawn.
+    feed.pushFrom('secret/b', ['second secret']);
+    frames.frame();
+    model.selectAll();
+    const rows = model.rows()!;
+    expect(rows.text(0, rows.length)).toContain('second secret');
+
+    feed.set({ state: 'failed', paused: false, cause: { stage: 'session', message: 'denied' }, revoked: true });
+
+    expect(model.getSnapshot().count).toBe(0);
+    expect(model.copyLines()).toBeUndefined();
+    expect(model.copyText()).toBeUndefined();
+    expect(model.rows()).toBeUndefined();
+    expect(rows.text(0, rows.length)).toBe('');
+    expect(rows.read(0, rows.length)).toEqual([]);
+    expect(rows.revoked()).toBe(true);
+    expect(model.sourceMemory().size).toBe(0);
+    frames.settle();
+    expect(model.getSnapshot().count).toBe(0);
+  });
+
+  it('takes them from a view that reads no more, as soon as it is asked for any of them', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    model.detach();
+
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    expect(model.copyLines()).toBeUndefined();
+    expect(model.rows()).toBeUndefined();
+  });
+});

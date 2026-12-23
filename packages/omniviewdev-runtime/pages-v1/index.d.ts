@@ -1190,6 +1190,8 @@ export type LogFeedSnapshotV1 = LogFeedSnapshot & {
   readonly summary?: LogFeedSummaryV1 | undefined;
   readonly options?: LogFeedOptionsV1 | undefined;
   readonly stalled?: LogFeedStalledV1 | undefined;
+  /** True, and for good, once what the feed gave may no longer be shown: a view lets go of every line, source and copy at once. */
+  readonly revoked?: boolean | undefined;
   /** The words the end of the session carried, whatever its cause. Absent while it runs and when the end carried none. */
   readonly endMessage?: string | undefined;
 };
