@@ -23,8 +23,9 @@ if (diagnostics.length > 0 || emitted.emitSkipped) {
   throw new Error(ts.formatDiagnostics(diagnostics, { getCanonicalFileName: (name) => name, getCurrentDirectory: () => root, getNewLine: () => '\n' }));
 }
 
-// The window is never sent how a connection signs in (`controller.shown` in backend/pkg/plugin/resource), so the public
-// types do not have it. The bindings are generated from the SDK's Go types, which do.
+// The window is never sent how a connection signs in or what it was called before (`controller.shown` in
+// backend/pkg/plugin/resource), so the public types do not have them. The bindings are generated from the SDK's Go types,
+// which do.
 function leaveOut(file: string, declaration: RegExp): void {
   const target = path.join(outDir, 'bindings/github.com/omniviewdev/plugin-sdk/pkg', file);
   const source = readFileSync(target, 'utf8');
@@ -38,5 +39,7 @@ function leaveOut(file: string, declaration: RegExp): void {
 leaveOut('types/models.d.ts', /(?: {4}\/\*\*\n(?: {5}\*.*\n)*? {5}\*\/\n)? {4}"signIn"\?: link\$0\.SignIns;\n/);
 leaveOut('link/models.d.ts', /\/\*\*\n(?: \*.*\n)*? \*\/\nexport declare class SignIn \{\n(?: {4}.*\n)*?\}\n/);
 leaveOut('link/models.d.ts', /\/\*\*\n(?: \*.*\n)*? \*\/\nexport type SignIns = SignIn\[\];\n/);
+leaveOut('types/models.d.ts', /(?: {4}\/\*\*\n(?: {5}\*.*\n)*? {5}\*\/\n)? {4}"formerIds"\?: FormerIDs;\n/);
+leaveOut('types/models.d.ts', /\/\*\*\n(?: \*.*\n)*? \*\/\nexport type FormerIDs = string\[\];\n/);
 
 console.log(`ui/v2 declarations: ${String(program.getSourceFiles().filter((file) => !file.isDeclarationFile).length)} files into ${path.relative(root, outDir)}/`);

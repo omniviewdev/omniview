@@ -43,6 +43,19 @@ export interface ObjectBinding {
   readonly require?: 'pointNotSensitive';
 }
 
+/**
+ * One resource of the plugin's own, named by the handle of a linked row that the plugin's view was given ([ObjectBinding] otherwise). The host opens the handle for the plugin and window it was given to and reads the object it names as an
+ * object binding does; a handle that is not theirs answers `not-found`.
+ */
+export interface HandleBinding {
+  readonly source: 'object';
+  readonly plugin: string;
+  readonly handle: string;
+  readonly representation?: string;
+  /** As [ObjectBinding.require]. */
+  readonly require?: ObjectBinding['require'];
+}
+
 /** What a read action runs on: a route and a reference for an instance action, a route and a type target for a type action, a route for a connection action and nothing for a plugin action. */
 export interface ReadActionTarget {
   readonly route?: AccessRoute;
@@ -109,7 +122,7 @@ export interface TypeCount {
  * What a panel reads, as a plain value (`omniview.binding/v1`). It never holds a URL, a script or an expression. The host refuses a field that its source does not define, and a source that no arm
  * reads yet, and says which field; the runtime writes the version of the format itself.
  */
-export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding | CountsBinding;
+export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding;
 
 /** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. The host's own sections read them all (`useGraphBinding`); a plugin's page reads six (`PluginGraphBinding`). */
 export interface GraphRequests {

@@ -1,5 +1,5 @@
 import type { HostSourceViewRequest } from '../resource/v2/host';
-import { BINDING_VERSION, type Binding, type BindingProjection } from './binding';
+import { BINDING_VERSION, type Binding, type BindingProjection, type ObjectBinding } from './binding';
 import type { OpenRequest } from './client';
 import type { ViewOpen } from './store';
 
@@ -81,7 +81,8 @@ export function isComplete(binding: Binding): boolean {
     case 'counts':
       return isText(binding.connection) && Array.isArray(binding.types);
     case 'object':
-      return isText(binding.subject?.route?.connection) && isText(binding.subject.reference?.address?.type);
+      // A handle is opened before its binding is (`handleBinding.ts`), so what comes here names its subject.
+      return 'subject' in binding && isText(binding.subject?.route?.connection) && isText(binding.subject.reference?.address?.type);
     case 'read': {
       const { target } = binding;
       return typeof target === 'object' && target !== null && isTextOrAbsent(target.route?.connection)
@@ -103,8 +104,10 @@ export function bindingOpenOf(binding: Binding, projection?: BindingProjection):
       return { request, pluginID: binding.plugin, resourceType: binding.type, connection: binding.connection };
     case 'counts':
       return { request, pluginID: binding.plugin, resourceType: '', connection: binding.connection };
-    case 'object':
-      return { request, pluginID: binding.plugin, resourceType: binding.subject.reference.address.type, connection: binding.subject.route.connection };
+    case 'object': {
+      const { subject } = binding as ObjectBinding;
+      return { request, pluginID: binding.plugin, resourceType: subject.reference.address.type, connection: subject.route.connection };
+    }
     case 'read':
       return { request, pluginID: binding.plugin, resourceType: binding.target.reference?.address.type ?? binding.target.typeTarget?.type ?? '', connection: binding.target.route?.connection, readAction: true };
   }

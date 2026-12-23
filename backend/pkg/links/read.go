@@ -30,8 +30,6 @@ type Entry struct {
 	// Incarnation is what the source said of the object with the keys, empty when it said none.
 	Incarnation string
 	Keys        []Key
-	// Revision changes whenever the keys or the incarnation of the resource do, and is never one that any entry of the index had before.
-	Revision uint64
 }
 
 // Keys appends the keys that a resource carries to into, as [Reader] says.
@@ -42,7 +40,7 @@ func (x *Index) Keys(resource Resource, into []Key) ([]Key, bool) {
 
 // Entry reads one resource, as [Reader] says.
 func (x *Index) Entry(resource Resource, into []Key) (Entry, bool) {
-	none := Entry{Incarnation: "", Keys: into, Revision: 0}
+	none := Entry{Incarnation: "", Keys: into}
 	sh := x.find(resource.Plugin, resource.Connection)
 	if sh == nil {
 		return none, false
@@ -62,7 +60,7 @@ func (x *Index) Entry(resource Resource, into []Key) (Entry, bool) {
 		v := &sh.values[held.value]
 		into = append(into, Key{Kind: sh.strs.get(v.kind), Digest: v.digest, Relationship: sh.strs.get(held.rel)})
 	}
-	return Entry{Incarnation: r.incarnation, Keys: into, Revision: r.revision}, true
+	return Entry{Incarnation: r.incarnation, Keys: into}, true
 }
 
 // Lookup appends the resources that carry the key a digest names to into, as [Reader] says.

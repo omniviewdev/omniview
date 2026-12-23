@@ -1,8 +1,8 @@
 import { Chip, Disclosure, Field, FormActions, MissingValue, Status, Text, TextInput, formatTime } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CHANGES_UNCHECKED, CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, DEPENDENTS_ADVISORY, DependentTypes, dependentsRollup, dependentsSummary, visibleText } from '../../consent-ui/ConsentDetails';
+import { CHANGES_UNCHECKED, CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, cut, DEPENDENTS_ADVISORY, DependentTypes, dependentsRollup, dependentsSummary, LinkedList, linkedRollup, linkedSummary, visibleText, type Cut } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
-import type { DependentCounts } from '../../consent-ui/NativeArguments';
+import type { DependentCounts, LinkedEvidence } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 
 // The header and the footer are the parts of the page that do not scroll, and the command that approves is in the footer. What a plugin writes in the header of a question
@@ -16,18 +16,6 @@ const META_LIMIT = 72;
 const ARMING_MS = 500;
 // What a person types when the page has no name of the subject to ask for. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
-
-type Cut = { readonly text: string; readonly hidden: number };
-
-/** The first `limit` UTF-16 units of `value`, never half of a surrogate pair, and how many it leaves out. */
-function cut(value: string, limit: number): Cut {
-  if (value.length <= limit) {
-    return { text: value, hidden: 0 };
-  }
-
-  const end = value.charCodeAt(limit - 1) >= 0xd800 && value.charCodeAt(limit - 1) <= 0xdbff ? limit - 1 : limit;
-  return { text: value.slice(0, end), hidden: value.length - end };
-}
 
 function Cutoff({ hidden }: { readonly hidden: number }) {
   return hidden === 0 ? null : <Text variant="caption" tone="muted" data-cut="">{`…${String(hidden)} more characters`}</Text>;
@@ -187,6 +175,35 @@ function DependentsRollup({ counts }: { readonly counts: ReadonlyArray<Dependent
   );
 }
 
+// What keys link to the one target the question is about. The sentence is the host's own and never says "nothing" of what was not read; the list is a plugin's words, so it is quoted. A question about several targets carries them with each
+// target, in the details.
+function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
+  const headingId = useId();
+  const listed = (evidence.items?.length ?? 0) + (evidence.omitted ?? 0) > 0;
+  const mark = evidence.reason !== undefined ? 'Not checked' : evidence.partial === true ? 'Partly read' : undefined;
+  return (
+    <section className={styles.why} aria-labelledby={headingId}>
+      <div id={headingId}><Text as="h2" variant="title">Linked resources</Text></div>
+      <div className={styles.changesHead}>
+        <Text as="p">{linkedSummary(evidence)}</Text>
+        {mark !== undefined && <Status role="attention">{mark}</Status>}
+      </div>
+      {listed && <blockquote className={`${styles.quote ?? ''} ${styles.linked ?? ''}`} role="region" data-ov-scroll-region="" tabIndex={0} aria-label="Linked resource list"><LinkedList evidence={evidence} labelled={false} nameLimit={NAME_LIMIT} /></blockquote>}
+    </section>
+  );
+}
+
+// What keys link to several targets, said together and ahead of the details. The list of each is in the details.
+function LinkedRollup({ text }: { readonly text: string }) {
+  const headingId = useId();
+  return (
+    <section className={styles.why} aria-labelledby={headingId}>
+      <div id={headingId}><Text as="h2" variant="title">Linked resources</Text></div>
+      <Text as="p">{text}</Text>
+    </section>
+  );
+}
+
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
 export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
@@ -258,6 +275,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
   const rolled = batch !== undefined && batch.targets.length > 1 ? batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts) : undefined;
+  const linkedEvidence = request.linkedEvidence ?? only?.evidence?.linkedEvidence ?? only?.linkedEvidence;
+  const linkedTogether = batch !== undefined && batch.targets.length > 1 ? linkedRollup(batch.targets.map(target => target.evidence?.linkedEvidence ?? target.linkedEvidence)) : undefined;
   const isExplained = subject !== undefined || origin !== undefined || context !== undefined;
   // A question the host explains is cut where it is long. One that it does not is drawn as it always was.
   const limited = (text: string, limit: number): Cut => (isExplained ? cut(text, limit) : { text, hidden: 0 });
@@ -316,9 +335,11 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           )}
         </div>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || context !== undefined || dependentCounts !== undefined || rolled !== undefined ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || context !== undefined || dependentCounts !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined || rolled !== undefined ? 0 : undefined}>
         {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
         {rolled !== undefined && <DependentsRollup counts={rolled} />}
+        {linkedEvidence !== undefined && <Linked evidence={linkedEvidence} />}
+        {linkedTogether !== undefined && <LinkedRollup text={linkedTogether} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
