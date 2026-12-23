@@ -265,7 +265,7 @@ func TestSignalChecksRunInTheHost(t *testing.T) {
 		require.Equal(t, []string{rigHigh, rigRestarts}, rig.open())
 		require.Empty(t, rig.why())
 		require.False(t, rig.host.LastRound("p1", checkRigConnection, rigHigh).IsZero())
-		require.True(t, rig.host.LastRound("p1", checkRigConnection, rigRestarts).IsZero(), "no round has found the events whole")
+		require.False(t, rig.host.LastRound("p1", checkRigConnection, rigRestarts).IsZero(), "a list that became whole has no age")
 		pass := time.Now()
 		rig.pass(2 * time.Minute)
 		for _, id := range []string{rigHigh, rigRestarts} {
