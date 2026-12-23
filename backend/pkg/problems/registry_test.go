@@ -400,10 +400,11 @@ func TestNothingWaitsWhereNothingCools(t *testing.T) {
 		time.Sleep(cooldown)
 		synctest.Wait()
 		assert.Empty(t, list(r))
-		assert.False(t, r.waits(), "no timer is armed with nothing resolving")
+		assert.True(t, r.waits(), "the clear is still to be forgotten")
 		time.Sleep(flapWindow)
-		r.Publish(checks, []Record{record("b")}, nil)
+		synctest.Wait()
 		assert.Zero(t, r.histories(), "a history ends after ten quiet minutes")
+		assert.False(t, r.waits(), "no timer is armed with nothing waiting")
 		r.Close()
 	})
 }

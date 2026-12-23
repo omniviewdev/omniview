@@ -60,13 +60,13 @@ func (r *Registry) Snooze(source Source, key string, until time.Time) error {
 		r.taken = max(r.taken+1, now.UnixNano())
 		of := it.said.Subject
 		r.snoozes[id] = snooze{
-			until: until, fingerprint: it.fingerprint, plugin: cmp.Or(of.Plugin, source.Plugin),
+			until: until.Round(0), fingerprint: it.fingerprint, plugin: cmp.Or(of.Plugin, source.Plugin),
 			connection: cmp.Or(of.Connection, source.Connection), taken: r.taken,
 		}
 		r.moved[id] = true
-		r.trim()
-		// One whose end has passed already is no snooze.
+		// One whose end has passed already is no snooze, and takes no place under the bound.
 		r.settle(now)
+		r.trim()
 		return true
 	})
 	if !found {
@@ -92,23 +92,13 @@ func (r *Registry) trim() {
 
 // Unsnooze ends the snooze of one record. It is in force once saved.
 func (r *Registry) Unsnooze(source Source, key string) error {
-	id := identity{source, key}
-	taken, err := r.writeWithout(id)
-	if err != nil || taken == 0 {
-		return err
-	}
-	return r.mutate(func(time.Time) bool {
-		// One that was taken while this was written stands.
-		if held, ok := r.snoozes[id]; ok && held.taken == taken {
-			delete(r.snoozes, id)
-			r.moved[id] = true
-		}
-		return false
-	})
+	err := r.unsnooze(identity{source, key})
+	r.deliver()
+	return err
 }
 
-// writeWithout saves the snoozes without that of id, and answers the age of that one, or zero where there is none.
-func (r *Registry) writeWithout(id identity) (int64, error) {
+// unsnooze is the one writer from the write to the change in memory, so that no other writes the removed one back.
+func (r *Registry) unsnooze(id identity) error {
 	r.writing.Lock()
 	defer r.writing.Unlock()
 	r.mu.Lock()
@@ -117,10 +107,28 @@ func (r *Registry) writeWithout(id identity) (int64, error) {
 	closed := r.closed
 	r.mu.Unlock()
 	if !ok || closed {
-		return 0, nil
+		return nil
 	}
 	delete(values, id.name())
-	return held.taken, r.write(values)
+	if err := r.write(values); err != nil {
+		return err
+	}
+	ended := r.apply(func(time.Time) bool {
+		// One that was taken while this was written stands.
+		if now, still := r.snoozes[id]; still && now.taken == held.taken {
+			delete(r.snoozes, id)
+			r.moved[id] = true
+		}
+		return false
+	})
+	if !ended {
+		return nil
+	}
+	// Another ended meanwhile: it is written too.
+	r.mu.Lock()
+	values = r.encode()
+	r.mu.Unlock()
+	return r.write(values)
 }
 
 // Forget drops the snoozes of what was about a connection that was removed.
@@ -185,6 +193,10 @@ func (r *Registry) load() {
 			if until, err = time.Parse(time.RFC3339Nano, written); err != nil {
 				continue
 			}
+		}
+		// One whose end has passed takes no place under the bound.
+		if !until.IsZero() && !until.After(r.now()) {
+			continue
 		}
 		taken, _ := strconv.ParseInt(text("taken"), 10, 64)
 		id := identity{Source{Name: parts[0], Plugin: parts[1], Connection: parts[2], Window: parts[3]}, parts[4]}

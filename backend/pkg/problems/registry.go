@@ -45,6 +45,8 @@ type subscriber struct {
 // Registry is the list. It is safe for use from many goroutines, and calls nothing of its callers with a lock held.
 type Registry struct {
 	db Database
+	// now is the wall clock: a sleep of the machine moves it and no timer.
+	now func() time.Time
 	// writing is held by the one writer of the database. mu is never held across a write.
 	writing sync.Mutex
 
@@ -92,39 +94,55 @@ func New(db Database) *Registry {
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
+	// The wall clock and not the monotonic one, which stands still while the machine sleeps.
+	r.now = func() time.Time { return time.Now().Round(0) }
 	r.load()
 	return r
 }
 
-// Close stops the timer. What is published after it is dropped, and nobody is told anything more.
+// Close stops the timer. What is published after it is dropped, and nobody is told anything more, also by a delivery
+// that is under way.
 func (r *Registry) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
+	for _, s := range r.subscribers {
+		s.stopped.Store(true)
+	}
 	r.subscribers = nil
 	r.arm(time.Time{})
 }
 
-// mutate runs one change of the facts: it settles what is due first, then has change, then shows what moved, saves where
-// asked and tells the subscribers. change says whether the snoozes are to be saved.
-func (r *Registry) mutate(change func(now time.Time) bool) error {
+// apply runs one change of the facts: it settles what is due first, then has change, then shows what moved. change says
+// whether the snoozes are to be saved, and apply says so of both.
+func (r *Registry) apply(change func(now time.Time) bool) bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.closed {
-		r.mu.Unlock()
-		return nil
+		return false
 	}
-	now := time.Now()
+	now := r.now()
 	lost := maps.Clone(r.lost)
 	save := r.settle(now)
 	save = change(now) || save
 	r.show(now, !maps.Equal(lost, r.lost))
-	r.mu.Unlock()
+	return save
+}
+
+// mutate applies a change, saves where asked and tells the subscribers.
+func (r *Registry) mutate(change func(now time.Time) bool) error {
 	var err error
-	if save {
+	if r.apply(change) {
 		err = r.save()
 	}
 	r.deliver()
 	return err
+}
+
+// Wake settles what has come due while no timer could say so, as after a sleep of the machine.
+func (r *Registry) Wake() {
+	// A write that fails leaves the snooze ended here.
+	_ = r.mutate(func(time.Time) bool { return false })
 }
 
 // settle makes the facts those of now: what has cooled out leaves, snoozes that have ended go, and clears that count no
@@ -211,6 +229,10 @@ func (r *Registry) nextDue() time.Time {
 			earlier(held.until)
 		}
 	}
+	// The clears of a record are forgotten when the latest counts no more.
+	for _, clears := range r.history {
+		earlier(clears[len(clears)-1].Add(flapWindow))
+	}
 	return next
 }
 
@@ -243,8 +265,7 @@ func (r *Registry) expire(armed uint64) {
 	}
 	r.timer, r.due = nil, time.Time{}
 	r.mu.Unlock()
-	// A write that fails leaves the snooze ended here.
-	_ = r.mutate(func(time.Time) bool { return false })
+	r.Wake()
 }
 
 // deliver tells the subscribers of the latest revision, one at a time, with no lock held. A call that changes the list
@@ -274,9 +295,18 @@ func (r *Registry) deliver() {
 // Publish replaces what source says with records. A key that source said before and says no longer cools down, unless
 // gone holds it: that one ended on purpose, or is proved to be no longer true, and leaves at once.
 func (r *Registry) Publish(source Source, records []Record, gone []string) {
-	source = Source{
-		Name: clip(source.Name, maxWordBytes), Plugin: clip(source.Plugin, maxIDBytes),
-		Connection: clip(source.Connection, maxIDBytes), Window: clip(source.Window, maxWordBytes),
+	if !source.fits() {
+		// An id is never cut: what a source that cannot be told apart says is left out, and counted under its name alone.
+		unnamed := Source{Name: clip(source.Name, maxWordBytes), Plugin: "", Connection: "", Window: ""}
+		_ = r.mutate(func(time.Time) bool {
+			if len(records) > 0 {
+				r.lost[unnamed] = len(records)
+			} else {
+				delete(r.lost, unnamed)
+			}
+			return false
+		})
+		return
 	}
 	// What a change of a record ended is not to come back after a restart. A write that fails leaves it ended here.
 	_ = r.mutate(func(now time.Time) bool { return r.publish(source, records, gone, now) })
@@ -411,58 +441,95 @@ func (r *Registry) remove(id identity) {
 	}
 }
 
-// owner is who the room of the list is shared among: a plugin, over all its sources, or else a producer.
-func owner(source Source) string { return cmp.Or(source.Plugin, source.Name) }
+// owner is who the room of the list is shared among: a plugin, over all its sources, or else a producer of the host. A
+// plugin is not mistaken for a producer of the same name.
+func owner(source Source) string {
+	if source.Plugin != "" {
+		return "plugin:" + source.Plugin
+	}
+	return "host:" + source.Name
+}
 
-// shed removes what there is no room for. Each owner keeps an equal share of the room, and what one leaves of its share
-// the others have. Of an owner over its share, what is resolving goes first, which is no loss, then the last in the
-// order. mu is held.
+// shares divides room among those that ask for counts of it: each has an equal share, and what one leaves of its share
+// the others have.
+func shares[K comparable](counts map[K]int, room int, order func(a, b K) int) map[K]int {
+	keys := slices.SortedFunc(maps.Keys(counts), func(a, b K) int { return cmp.Or(cmp.Compare(counts[a], counts[b]), order(a, b)) })
+	out := make(map[K]int, len(keys))
+	for i, key := range keys {
+		out[key] = min(counts[key], room/(len(keys)-i))
+		room -= out[key]
+	}
+	return out
+}
+
+// divided is what each source keeps of room for the items it has: the room is shared among the owners, and an owner's
+// share among its sources.
+func divided(items map[Source][]*item, room int) map[Source]int {
+	owners := map[string]int{}
+	sources := map[string]map[Source]int{}
+	for source, of := range items {
+		name := owner(source)
+		owners[name] += len(of)
+		if sources[name] == nil {
+			sources[name] = map[Source]int{}
+		}
+		sources[name][source] = len(of)
+	}
+	out := make(map[Source]int, len(items))
+	for name, share := range shares(owners, room, cmp.Compare[string]) {
+		maps.Copy(out, shares(sources[name], share, compareSources))
+	}
+	return out
+}
+
+// shed removes what there is no room for. What is open has the room first, and what is resolving what that leaves, which
+// is no loss where it goes. Of a source over its share the last in the order go. mu is held.
 func (r *Registry) shed() {
 	if r.count <= maxRecords {
 		return
 	}
-	owned := map[string][]*item{}
+	open, resolving := map[Source][]*item{}, map[Source][]*item{}
 	for source, held := range r.sources {
 		for _, it := range held {
-			owned[owner(source)] = append(owned[owner(source)], it)
-		}
-	}
-	owners := slices.SortedFunc(maps.Keys(owned), func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(owned[a]), len(owned[b])), cmp.Compare(a, b))
-	})
-	room := maxRecords
-	for i, name := range owners {
-		items := owned[name]
-		share := min(len(items), room/(len(owners)-i))
-		room -= share
-		if share == len(items) {
-			continue
-		}
-		slices.SortFunc(items, func(a, b *item) int {
-			return cmp.Or(compareBool(!a.coolUntil.IsZero(), !b.coolUntil.IsZero()), strings.Compare(a.said.Order, b.said.Order))
-		})
-		for _, it := range items[share:] {
 			if it.coolUntil.IsZero() {
-				r.lost[it.said.Source]++
+				open[source] = append(open[source], it)
+			} else {
+				resolving[source] = append(resolving[source], it)
 			}
-			r.remove(identity{it.said.Source, it.said.Key})
+		}
+	}
+	room := maxRecords
+	for _, items := range [...]map[Source][]*item{open, resolving} {
+		kept := divided(items, room)
+		for source, of := range items {
+			room -= kept[source]
+			r.keep(source, of, kept[source])
 		}
 	}
 }
 
-func compareBool(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return 1
-	default:
-		return -1
+// keep removes what of items is past the first count of them in the order. mu is held.
+func (r *Registry) keep(source Source, items []*item, count int) {
+	if count == len(items) {
+		return
+	}
+	slices.SortFunc(items, func(a, b *item) int { return strings.Compare(a.said.Order, b.said.Order) })
+	for _, it := range items[count:] {
+		if it.coolUntil.IsZero() {
+			r.lost[source]++
+		}
+		r.remove(identity{source, it.said.Key})
 	}
 }
 
-// Snapshot is the list now.
+// Snapshot is the list now: what has come due is settled first, whether or not the timer said so.
 func (r *Registry) Snapshot() Snapshot {
+	r.mu.Lock()
+	due := !r.due.IsZero() && !r.now().Before(r.due)
+	r.mu.Unlock()
+	if due {
+		r.Wake()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.sorted == nil {

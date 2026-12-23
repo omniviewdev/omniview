@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
@@ -85,15 +86,16 @@ type Record struct {
 	Order, Words, Target, ClassLower string
 }
 
-// The bounds of a record. A longer text is cut; a record whose key or address key is longer is left out and counted as
-// lost. All of it together, the subject's data and the labels among it, is within maxRecordBytes.
+// The bounds of a record. A longer text is cut. An id is never cut: a record whose key or whose ids are longer than they
+// can be is left out and counted as lost. All of it together, the subject's data and the labels among it, is within
+// maxRecordBytes, and one that cannot be is left out too.
 const (
 	maxKeyBytes        = 768
 	maxTitleBytes      = 768
 	maxNameBytes       = 128
 	maxLabelBytes      = 128
 	maxWordBytes       = 64
-	maxIDBytes         = 256
+	maxIDBytes         = 256 // of a page, a window and a part
 	maxReferenceBytes  = 1024
 	maxLabels          = 8
 	maxLabelNameBytes  = 128
@@ -113,10 +115,24 @@ func clip(text string, limit int) string {
 	return strings.Clone(text[:limit])
 }
 
+// fits says that every id of a source is within what it can be.
+func (s Source) fits() bool {
+	return len(s.Name) <= maxWordBytes && len(s.Plugin) <= ident.MaxPluginIDBytes &&
+		len(s.Connection) <= ident.MaxConnectionIDBytes && len(s.Window) <= maxIDBytes
+}
+
+// identified says that every id of a record is within what it can be.
+func identified(r *Record) bool {
+	s := &r.Subject
+	part := s.Part == nil || len(s.Part.Kind)+len(s.Part.Name) <= maxIDBytes
+	return r.Key != "" && len(r.Key) <= maxKeyBytes && len(s.AddressKey) <= maxKeyBytes && len(s.Page) <= maxIDBytes && part &&
+		len(s.Plugin) <= ident.MaxPluginIDBytes && len(s.Connection) <= ident.MaxConnectionIDBytes
+}
+
 // bounded is r with its texts cut to their bounds, or false for one that cannot be told apart. Its labels and its
 // reference are still the source's: kept copies them.
 func bounded(r Record) (Record, bool) {
-	if r.Key == "" || len(r.Key) > maxKeyBytes || len(r.Subject.AddressKey) > maxKeyBytes {
+	if !identified(&r) {
 		return r, false
 	}
 	r.Title, r.Label = clip(r.Title, maxTitleBytes), clip(r.Label, maxLabelBytes)
@@ -124,11 +140,6 @@ func bounded(r Record) (Record, bool) {
 	r.ConnectionName = clip(r.ConnectionName, maxNameBytes)
 	r.Category, r.Class, r.Reason = clip(r.Category, maxWordBytes), clip(r.Class, maxNameBytes), clip(r.Reason, maxWordBytes)
 	r.EvidenceDigest = clip(r.EvidenceDigest, maxLabelBytes)
-	r.Subject.Plugin, r.Subject.Connection = clip(r.Subject.Plugin, maxIDBytes), clip(r.Subject.Connection, maxIDBytes)
-	r.Subject.Page = clip(r.Subject.Page, maxIDBytes)
-	if part := r.Subject.Part; part != nil && len(part.Kind)+len(part.Name) > maxIDBytes {
-		r.Subject.Part = &resourcev2.Part{Kind: clip(part.Kind, maxWordBytes), Name: clip(part.Name, maxLabelBytes)}
-	}
 	// The address key says what a reference says: one that is too large is dropped.
 	if referenceBytes(r.Subject.Reference) > maxReferenceBytes {
 		r.Subject.Reference = nil
@@ -136,7 +147,15 @@ func bounded(r Record) (Record, bool) {
 	if r.State == "" {
 		r.State = StateOpen
 	}
-	r.Labels = boundedLabels(r.Labels, maxRecordBytes-r.size())
+	// The reference is the one thing that can be done without: the address key says what it says.
+	if r.size() > maxRecordBytes {
+		r.Subject.Reference = nil
+	}
+	room := maxRecordBytes - r.size()
+	if room < 0 {
+		return r, false
+	}
+	r.Labels = boundedLabels(r.Labels, room)
 	return r, true
 }
 

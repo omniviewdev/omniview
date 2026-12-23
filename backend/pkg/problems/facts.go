@@ -1,6 +1,7 @@
 package problems
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
@@ -9,6 +10,13 @@ import (
 
 // What the registry holds are facts: what each source published and when, when a record was cleared, and what a person
 // snoozed. What the list says of them is computed from them and the time alone, by present.
+
+func compareSources(a, b Source) int {
+	return cmp.Or(
+		cmp.Compare(a.Name, b.Name), cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection),
+		cmp.Compare(a.Window, b.Window),
+	)
+}
 
 // identity tells one record from every other.
 type identity struct {

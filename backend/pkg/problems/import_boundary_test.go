@@ -15,6 +15,7 @@ func TestImportBoundary(t *testing.T) {
 	allowed := map[string]bool{
 		"github.com/omniviewdev/plugin-sdk/pkg/severity":       true,
 		"github.com/omniviewdev/plugin-sdk/pkg/resource/v2":    true,
+		"github.com/omniviewdev/plugin-sdk/pkg/ident":          true,
 		"golang.org/x/text/collate":                            true,
 		"golang.org/x/text/language":                           true,
 		"github.com/omniviewdev/omniview/backend/pkg/textfold": true,
