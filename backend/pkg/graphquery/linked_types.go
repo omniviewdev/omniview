@@ -101,32 +101,43 @@ func linkableTypes(declared []ConnectionDeclarations, rules []graphhistory.KeyLi
 // joinedTypes are the types that something joins to `self`, a type of the connection `own`, each with whether only weak rules do.
 func joinedTypes(declared []ConnectionDeclarations, rules []graphhistory.KeyLinkRule, own *ConnectionDeclarations, self *TypeDeclaration) map[LinkedType]bool {
 	weak := make(map[LinkedType]bool)
-	join := func(of *ConnectionDeclarations, other string, probable bool) {
-		key := LinkedType{PluginID: of.Plugin, Type: other, Weak: false}
-		before, seen := weak[key]
-		weak[key] = probable && (before || !seen)
-	}
 	for i := range declared {
 		of := &declared[i]
 		if !of.Planned {
 			continue
 		}
 		for j := range of.Types {
-			other := &of.Types[j]
-			// A relationship joins the types of one connection alone.
-			if of == own && (slices.Contains(self.Targets, other.Type) || slices.Contains(other.Targets, self.Type)) {
-				join(of, other.Type, false)
+			joined, probable := typesJoin(rules, own, of, self, &of.Types[j])
+			if !joined {
+				continue
 			}
-			// A value that two resources are both known by is one thing seen twice: two types of one plugin do not share it, so it offers neither for the other.
-			siblings := of.Plugin == own.Plugin && other.Type != self.Type
-			for k := range rules {
-				if (!siblings || rules[k].Join != graphhistory.JoinHolders) && ruleJoins(&rules[k], self, other) {
-					join(of, other.Type, rules[k].Strength == graphhistory.KeyWeak)
-				}
-			}
+			key := LinkedType{PluginID: of.Plugin, Type: of.Types[j].Type, Weak: false}
+			before, seen := weak[key]
+			weak[key] = probable && (before || !seen)
 		}
 	}
 	return weak
+}
+
+// typesJoin says whether something joins `self`, a type of the connection `own`, with `other`, a type of the connection `of`, and whether only weak rules do.
+func typesJoin(rules []graphhistory.KeyLinkRule, own, of *ConnectionDeclarations, self, other *TypeDeclaration) (bool, bool) {
+	// A relationship joins the types of one connection alone.
+	if of == own && (slices.Contains(self.Targets, other.Type) || slices.Contains(other.Targets, self.Type)) {
+		return true, false
+	}
+	// A value that two resources are both known by is one thing seen twice: two types of one plugin do not share it, so it offers neither for the other.
+	siblings := of.Plugin == own.Plugin && other.Type != self.Type
+	weak := false
+	for k := range rules {
+		if siblings && rules[k].Join == graphhistory.JoinHolders || !ruleJoins(&rules[k], self, other) {
+			continue
+		}
+		if rules[k].Strength != graphhistory.KeyWeak {
+			return true, false
+		}
+		weak = true
+	}
+	return weak, weak
 }
 
 // ruleJoins says whether a rule can join a member of one type with a member of the other, from what the two declare.
