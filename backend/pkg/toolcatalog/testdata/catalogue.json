@@ -4,7 +4,7 @@
     "rollout-restart": {"label": "Restart without waiting", "description": "Restart all pods via a rolling update and return immediately; read the object to follow the rollout.", "effect": "write", "keywords": ["restart", "redeploy"], "id": "rollout-restart"},
     "kubernetes.scale-replicas.v1": {"label": "Read scale", "description": "", "effect": "read", "keywords": [], "id": "kubernetes.scale-replicas.v1"},
     "scale": {"label": "Scale", "description": "Change the number of replicas", "effect": "write", "keywords": ["replicas", "resize"], "id": "scale"},
-    "kubernetes.workload-rbac-permissions.v1": {"label": "Workload RBAC permissions", "description": "", "effect": "read", "keywords": [], "id": "kubernetes.workload-rbac-permissions.v1"},
+    "kubernetes.workload-rbac-permissions.v1": {"label": "Service account RBAC permissions", "description": "Resolves readable Kubernetes RBAC grants for a ServiceAccount or the service account selected by a workload, with role and binding evidence. Does not impersonate the service account or check other authorizers.", "effect": "read", "keywords": [], "id": "kubernetes.workload-rbac-permissions.v1"},
     "kubernetes.rbac-permissions.v1": {"label": "Declared permissions", "description": "Reads this Role or ClusterRole's declared grants without checking a subject's effective access.", "effect": "read", "keywords": [], "id": "kubernetes.rbac-permissions.v1"},
     "pause": {"label": "Pause Rollout", "description": "Pause the current rollout", "effect": "write", "keywords": [], "id": "pause"},
     "resume-rollout": {"label": "Resume Rollout", "description": "Resume a paused rollout", "effect": "write", "keywords": [], "id": "resume"},

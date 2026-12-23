@@ -69,13 +69,23 @@ func effectRank(effect sdkaction.Effect) int {
 	return rankOther
 }
 
-// compareHits orders the better hit first: more words matched, the higher score, the milder effect, the later use, the id.
+// laneRank puts an operation before anything else on a tie.
+func laneRank(lane Lane) int {
+	if lane == LaneOp {
+		return 0
+	}
+	return 1
+}
+
+// compareHits orders the better hit first: more words matched, the higher score, the milder effect, the later use, an
+// operation before the rest, the id.
 func compareHits(a, b hit) int {
 	return cmp.Or(
 		cmp.Compare(b.matched, a.matched),
 		cmp.Compare(b.score, a.score),
 		cmp.Compare(effectRank(a.entry.Effect), effectRank(b.entry.Effect)),
 		cmp.Compare(a.recent, b.recent),
+		cmp.Compare(laneRank(a.entry.Lane), laneRank(b.entry.Lane)),
 		cmp.Compare(a.entry.ID, b.entry.ID),
 	)
 }
@@ -118,54 +128,83 @@ func (k *keptHits) offer(found hit, connections []string, keep int) {
 	}
 }
 
+// tally collects the hits of one reading of a query. Which words count is known only at the end, so the hits that name
+// nothing are kept and counted by the words they match; those that are too few for the end are all behind those that are
+// enough.
+type tally struct {
+	named, rest keptHits
+	known       uint16
+	total       int
+	counted     [maxQueryWords + 1]int
+}
+
+func (t *tally) add(q *ranking, entry *Entry, connections []string, found matches) {
+	if len(q.words) > 0 && found.words == 0 {
+		return
+	}
+	t.known |= found.words
+	scored := q.scored(entry, connections, found)
+	if found.named {
+		t.total++
+		t.named.offer(scored, connections, q.keep)
+		return
+	}
+	t.counted[scored.matched]++
+	t.rest.offer(scored, connections, q.keep)
+}
+
+// best is the best hits, in order, and how many hits there are.
+func (t *tally) best(keep int) ([]hit, int) {
+	enough := func(matched int) bool { return arity*matched >= bits.OnesCount16(t.known) }
+	total := t.total
+	for matched, count := range t.counted {
+		if enough(matched) {
+			total += count
+		}
+	}
+	best := slices.Concat(t.named, slices.DeleteFunc(t.rest, func(h hit) bool { return !enough(h.matched) }))
+	slices.SortFunc(best, compareHits)
+	return best[:min(len(best), max(keep, 0))], total
+}
+
 // rank is the best hits of the visible entries, in order, and how many hits there are. A hit matches at least half of the
 // words that some visible entry matches, or one of them is a whole kind, plural or short name; with no words every visible
 // entry is one. What the view hides is never scored, so it makes no word count.
+//
+// The typos of a query have a bound. Where the visible entries would cost more, the whole query is ranked without them:
+// both rankings are made in the one reading, so that neither depends on the order of the entries.
 func rank(entries []*Entry, view View, q ranking) ([]hit, int) {
 	phrase := strings.Join(q.words, " ")
 	words := make([]queryWord, len(q.words))
+	var typos bool
 	for i, word := range q.words {
 		words[i] = newQueryWord(word)
+		typos = typos || words[i].letters != 0
 	}
 	left := maxTypoComparisons
-	// Which words count is known only at the end, so the hits that name nothing are kept and counted by the words they
-	// match; those that are too few for the end are all behind those that are enough.
-	var named, rest keptHits
-	var known uint16
-	var total int
-	var counted [maxQueryWords + 1]int
+	var loose, strict tally
 	for _, entry := range entries {
 		connections, visible := view(entry)
 		if !visible {
 			continue
 		}
-		found := scoreWords(words, phrase, &entry.words, &left)
-		if len(words) > 0 && found.words == 0 {
-			continue
+		withTypos, without := scoreWords(words, phrase, &entry.words, &left)
+		if left >= 0 {
+			loose.add(&q, entry, connections, withTypos)
 		}
-		known |= found.words
-		scored := q.scored(entry, connections, found)
-		if found.named {
-			total++
-			named.offer(scored, connections, q.keep)
-		} else {
-			counted[scored.matched]++
-			rest.offer(scored, connections, q.keep)
+		if typos {
+			strict.add(&q, entry, connections, without)
 		}
 	}
 	if q.compared != nil {
-		*q.compared = maxTypoComparisons - left
+		*q.compared = maxTypoComparisons - max(left, 0)
 	}
-	enough := func(matched int) bool { return arity*matched >= bits.OnesCount16(known) }
-	for matched, count := range counted {
-		if enough(matched) {
-			total += count
-		}
+	if left < 0 {
+		return strict.best(q.keep)
 	}
-	best := slices.Concat(named, slices.DeleteFunc(rest, func(h hit) bool { return !enough(h.matched) }))
-	slices.SortFunc(best, compareHits)
-	return best[:min(len(best), max(q.keep, 0))], total
+	return loose.best(q.keep)
 }
+
 func up(heap keptHits, at int) {
 	for at > 0 {
 		parent := (at - 1) / arity

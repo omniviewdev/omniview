@@ -128,9 +128,67 @@ func TestAPartStartsAlsoWhereTextIsDecomposedOrSeparatorsFollowEachOther(t *test
 func TestAQueryIsCutBeforeItIsFolded(t *testing.T) {
 	assert.Empty(t, addWords(nil, strings.Repeat(" ", 300)+"zebra", false))
 	assert.Equal(t, []string{strings.Repeat("z", 64)}, addWords(nil, strings.Repeat("Z", 1_000_000), false))
+	// A word is composed before it is counted.
+	assert.Equal(t, []string{strings.Repeat("\u00e9", 40)}, addWords(nil, strings.Repeat("e\u0301", 40), false))
 }
 
-// A word that more entries match goes first, also before an entry that scores more.
+// Three runes inside a word spell another word by chance, in whichever field they are.
+func TestAWordUnderFourRunesMatchesNoInside(t *testing.T) {
+	entry := made(&Entry{ID: "a", Title: "Secret records", Name: "x-records", Summary: "Reads secrets.", Keywords: []string{"secrets"},
+		Resource: &ResourceFacet{Type: "t::v1::RecordSet", Kind: "RecordSet", Categories: []string{"records"}}})
+	for _, word := range []string{"rds", "ecr", "ord"} {
+		score, _, _ := scoreOf(entry, word)
+		assert.Zero(t, score, word)
+	}
+	for _, word := range []string{"ecor", "sec", "set"} {
+		score, _, _ := scoreOf(entry, word)
+		assert.Positive(t, score, word)
+	}
+}
+
+// A short word scores only where it stands whole, or starts a name of the type: that it is a term somewhere opens no part
+// of another word.
+func TestAShortWordScoresOnlyWhereItIsWhole(t *testing.T) {
+	typed := made(&Entry{ID: "a", Title: "Delete", Name: "delete", Resource: &ResourceFacet{Type: "de:widgets", Kind: "Gizmo"}})
+	named := made(&Entry{ID: "b", Title: "Open DE", Name: "open"})
+	score, _, _ := scoreOf(typed, "de")
+	assert.Equal(t, 76, score, "the whole part of the type id, and nothing of Delete")
+	assert.Equal(t, []string{"b", "a"}, firstIDs8([]*Entry{typed, named}, "de"))
+}
+
+// Where the typos of a query would cost more than its bound, the whole query is ranked without them: what it finds does
+// not depend on which entry was looked at first.
+func TestTheBoundOfTyposDoesNotDependOnTheScanOrder(t *testing.T) {
+	entries := []*Entry{made(&Entry{ID: "0", Title: "edcbx", Name: "x"})}
+	for i := 1; i <= 2048; i++ {
+		entries = append(entries, made(&Entry{ID: strconv.Itoa(i), Name: "x",
+			Title: "abcde abced abdce abdec abecd abedc acbde acbed acdbe acdeb acebd acedb adbce adbec adcbe adceb adebc adecb " +
+				"aebcd aebdc aecbd aecdb aedbc aedcb bacde baced badce badec baecd baedc bcade bcaed bcdae bcdea"}))
+	}
+	var compared int
+	forward, total := rank(entries, all, ranking{words: []string{"edcba"}, keep: 8, compared: &compared})
+	reversed := slices.Clone(entries)
+	slices.Reverse(reversed)
+	backward, again := rank(reversed, all, ranking{words: []string{"edcba"}, keep: 8})
+	assert.Equal(t, total, again)
+	assert.Len(t, backward, len(forward))
+	assert.Zero(t, total, "past the bound no typo is matched")
+	assert.LessOrEqual(t, compared, maxTypoComparisons)
+	_, total = rank(entries[:100], all, ranking{words: []string{"edcba"}, keep: 8})
+	assert.Equal(t, 1, total, "within the bound it is")
+}
+
+// On a tie an operation comes before an action, whatever their ids.
+func TestAnOperationComesBeforeAnActionOnATie(t *testing.T) {
+	action := made(&Entry{ID: "a", Lane: LaneAction, Title: "Widget", Effect: sdkaction.EffectRead})
+	operation := made(&Entry{ID: "b", Lane: LaneOp, Title: "Widget", Effect: sdkaction.EffectRead})
+	for _, words := range [][]string{{"widget"}, nil} {
+		got, _ := ranked([]*Entry{action, operation}, all, words, Hint{}, nil, 8)
+		assert.Equal(t, []string{"b", "a"}, got)
+	}
+}
+
+// An entry that matches more words goes first, also before one that scores more.
 func TestCoverageComesBeforeScore(t *testing.T) {
 	both := made(&Entry{ID: "b", Title: "x", Name: "x", Summary: "alpha widget"})
 	one := kindEntry("a", "y", "Widget")

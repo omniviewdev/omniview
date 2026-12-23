@@ -31,7 +31,7 @@ func scoreOf(e *Entry, words ...string) (int, int, bool) {
 		asked[i] = newQueryWord(word)
 	}
 	left := maxTypoComparisons
-	found := scoreWords(asked, strings.Join(words, " "), &e.words, &left)
+	found, _ := scoreWords(asked, strings.Join(words, " "), &e.words, &left)
 	return found.score, bits.OnesCount16(found.words), found.named
 }
 

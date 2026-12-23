@@ -31,8 +31,6 @@ type entryWords struct {
 	title, name field
 	// aliases are the kind, each short name and each plural of the kind, one name each.
 	aliases []field
-	// plurals is where aliases turns from names to the plurals of the kind.
-	plurals int
 	// keywords is one text of all of them, and context the summary, the categories, the plugin id and the type id: the
 	// plugin's name changes with no new entry.
 	keywords, context field
@@ -131,28 +129,48 @@ func newField(s string) field {
 	return fields[0]
 }
 
-// level is what word is to the text: the whole of it, a prefix, the start of a part or inside it, else 0.
+// level is what word is to the text: the whole of it, a prefix, the start of a part or inside it, else 0. A short word
+// counts only where it stands whole, and a word under four runes not inside a part: so little spells another word by
+// chance.
 func (f field) level(word string) int {
-	at := strings.Index(f.text, word)
-	switch {
-	case at < 0:
-		return 0
-	case len(word) == len(f.text):
-		return levelExact
-	case at == 0:
-		return levelPrefix
-	}
-	for at >= 0 {
-		if _, starts := slices.BinarySearch(f.starts, int32(at)); starts { //nolint:gosec // bounded as the starts are
-			return levelPart
-		}
-		next := strings.Index(f.text[at+1:], word)
-		if next < 0 {
+	runes := utf8.RuneCountInString(word)
+	for from := 0; ; {
+		at := strings.Index(f.text[from:], word)
+		if at < 0 {
 			break
 		}
-		at += 1 + next
+		at += from
+		from = at + 1
+		if runes < minPartRunes && !f.ends(at+len(word)) {
+			continue
+		}
+		switch {
+		case at == 0 && len(word) == len(f.text):
+			return levelExact
+		case at == 0:
+			return levelPrefix
+		case f.startsAt(at):
+			return levelPart
+		}
 	}
-	return levelInside
+	if runes >= minInsideRunes && strings.Contains(f.text, word) {
+		return levelInside
+	}
+	return 0
+}
+
+func (f field) startsAt(at int) bool {
+	_, found := slices.BinarySearch(f.starts, int32(at)) //nolint:gosec // bounded as the starts are
+	return found
+}
+
+// ends says that a part of the text ends at this byte: the text does, a separator stands here or another part starts.
+func (f field) ends(at int) bool {
+	if at == len(f.text) || f.startsAt(at) {
+		return true
+	}
+	next, _ := utf8.DecodeRuneInString(f.text[at:])
+	return separator(next)
 }
 
 // letters marks the runes of s: a bit for each small ASCII letter and digit, and the rest share the others.
@@ -216,7 +234,6 @@ func wordsOfEntry(e *Entry) entryWords {
 		w.add(name)
 		collect(name)
 	}
-	plurals := len(w.spans) - named
 	if kind != "" {
 		for _, plural := range pluralsOf(textfold.Fold(kind)) {
 			if plural != "" {
@@ -227,7 +244,7 @@ func wordsOfEntry(e *Entry) entryWords {
 	fields, all := w.fields()
 	terms = rightSized(terms)
 	out := entryWords{
-		title: fields[0], name: fields[1], keywords: fields[2], context: fields[3], aliases: slices.Clone(fields[named:]), plurals: plurals,
+		title: fields[0], name: fields[1], keywords: fields[2], context: fields[3], aliases: slices.Clone(fields[named:]),
 		all: all, terms: terms, each: make([]uint64, len(terms)), letters: 0,
 	}
 	for i, term := range terms {
@@ -264,8 +281,8 @@ func cutRunesOf(s string, limit int) string {
 func addWords(words []string, value string, quoted bool) []string {
 	value = cutRunesOf(value, maxQueryRunes)
 	add := func(word string) {
-		// Folding can make a word longer, so it is cut again.
-		word = cutRunesOf(textfold.Fold(cutRunesOf(word, maxQueryWordRunes)), maxQueryWordRunes)
+		// The word is folded before it is counted: a letter and its mark are one rune, and folding can make two of one.
+		word = cutRunesOf(textfold.Fold(word), maxQueryWordRunes)
 		if quoted {
 			word = strings.Join(strings.Fields(word), " ")
 		}

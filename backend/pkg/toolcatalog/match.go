@@ -20,10 +20,10 @@ const (
 	phraseBonus   = 120
 	// A word shorter than this has no typo: one edit of it names too much.
 	minTypoRunes = 5
-	// A shorter word than this matches only a whole term or the start of a name of the type.
+	// A shorter word than this matches only where it stands whole, or as the start of a name of the type.
 	minPartRunes = 3
-	// A shorter word than this inside a plural, and not at its start, is an accident of the ending.
-	minPluralPartRunes = 4
+	// A shorter word than this is not matched inside a part.
+	minInsideRunes = 4
 	// The most one-edit comparisons the typos of one query make, over all of its words and entries.
 	maxTypoComparisons = 1 << 16
 )
@@ -57,7 +57,7 @@ func aliasScoreOf(word string, w *entryWords) (int, bool) {
 			return wholeAlias, true
 		case strings.HasPrefix(alias.text, word):
 			prefix = true
-		case i < w.plurals || utf8.RuneCountInString(word) >= minPluralPartRunes:
+		default:
 			level = max(level, alias.level(word))
 		}
 	}
@@ -83,6 +83,7 @@ func literalScore(word string, w *entryWords) (int, bool) {
 		return 0, false
 	}
 	alias, named := aliasScoreOf(word, w)
+	// A short word is one of the entry's own terms, or starts a name of its type: a summary alone holds it by chance.
 	if utf8.RuneCountInString(word) < minPartRunes && alias < aliasPrefix {
 		if _, whole := slices.BinarySearch(w.terms, word); !whole {
 			return 0, false
@@ -111,10 +112,11 @@ func near(a, b uint64) bool {
 	return bits.OnesCount64(a&^b) <= 1 && bits.OnesCount64(b&^a) <= 1
 }
 
-// typo says that word is one edit from a term of the entry. left is how many comparisons the query may still make.
+// typo says that word is one edit from a term of the entry. left is how many comparisons the query may still make; it is
+// negative once the query needs more than that, and nothing further is compared.
 func typo(word queryWord, w *entryWords, left *int) bool {
 	// A word with two runes that no term has is near none of them.
-	if word.letters == 0 || bits.OnesCount64(word.letters&^w.letters) > 1 {
+	if *left < 0 || word.letters == 0 || bits.OnesCount64(word.letters&^w.letters) > 1 {
 		return false
 	}
 	for i, term := range w.terms {
@@ -123,10 +125,10 @@ func typo(word queryWord, w *entryWords, left *int) bool {
 		if d > utf8.UTFMax || d < -utf8.UTFMax || !near(word.letters, w.each[i]) {
 			continue
 		}
-		if *left == 0 {
+		*left--
+		if *left < 0 {
 			return false
 		}
-		*left--
 		if textfold.OneEdit(term, word.text) {
 			return true
 		}
@@ -143,25 +145,39 @@ type matches struct {
 	named bool
 }
 
-// scoreWords is the score of an entry for the words of a query. phrase is the words joined by spaces.
-func scoreWords(words []queryWord, phrase string, w *entryWords, left *int) matches {
-	var out matches
+func (m *matches) add(at, score int, named bool) {
+	if score > 0 {
+		m.score, m.words, m.named = m.score+score, m.words|1<<at, m.named || named
+	}
+}
+
+// inPhrase adds what a title that holds the words in their order is worth.
+func (m *matches) inPhrase(words int, phrase string, w *entryWords) {
+	// One word is no phrase.
+	if words <= 1 {
+		return
+	}
+	switch {
+	case w.title.text == phrase:
+		m.score, m.words = wholeAlias*words+phraseBonus, 1<<words-1
+	case strings.Contains(w.title.text, phrase):
+		m.score += phraseBonus
+	}
+}
+
+// scoreWords is what an entry is to the words of a query, with its typos and without them. phrase is the words joined by
+// spaces.
+func scoreWords(words []queryWord, phrase string, w *entryWords, left *int) (matches, matches) {
+	var loose, strict matches
 	for i, word := range words {
 		best, named := literalScore(word.text, w)
+		strict.add(i, best, named)
 		if best == 0 && typo(word, w, left) {
 			best = typoScore
 		}
-		if best > 0 {
-			out.score, out.words, out.named = out.score+best, out.words|1<<i, out.named || named
-		}
+		loose.add(i, best, named)
 	}
-	if len(words) > 1 {
-		switch {
-		case w.title.text == phrase:
-			out.score, out.words = wholeAlias*len(words)+phraseBonus, 1<<len(words)-1
-		case strings.Contains(w.title.text, phrase):
-			out.score += phraseBonus
-		}
-	}
-	return out
+	loose.inPhrase(len(words), phrase, w)
+	strict.inPhrase(len(words), phrase, w)
+	return loose, strict
 }

@@ -3983,14 +3983,13 @@
     {
       "id": "q18",
       "query": "deploy",
-      "top1": "kubernetes/action/k8s:apps/deployments/kubernetes.scale-replicas.v1",
+      "top1": "kubernetes/op/k8s:apps/deployments/enumerate",
       "top3": [
-        "kubernetes/action/k8s:apps/deployments/kubernetes.scale-replicas.v1",
         "kubernetes/op/k8s:apps/deployments/enumerate"
       ],
       "tag": "alias",
       "kitAgrees": true,
-      "note": "a lone short name matches every Deployment entry; reads come first and the id breaks the tie; Read scale is a read of a Deployment, and its id comes before the operations'"
+      "note": "a lone short name matches every Deployment entry; reads come first and the id breaks the tie"
     },
     {
       "id": "q19",
@@ -4250,14 +4249,13 @@
     {
       "id": "q46",
       "query": "deploymnet",
-      "top1": "kubernetes/action/k8s:apps/deployments/kubernetes.scale-replicas.v1",
+      "top1": "kubernetes/op/k8s:apps/deployments/enumerate",
       "top3": [
-        "kubernetes/action/k8s:apps/deployments/kubernetes.scale-replicas.v1",
         "kubernetes/op/k8s:apps/deployments/enumerate"
       ],
       "tag": "typo",
       "kitAgrees": false,
-      "note": "the plan's example; every Deployment entry matches, reads first, then the id; Read scale is a read of a Deployment, and its id comes before the operations'"
+      "note": "the plan's example; every Deployment entry matches, reads first, then the id"
     },
     {
       "id": "q47",
