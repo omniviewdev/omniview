@@ -533,7 +533,7 @@ export type ErrorType = (typeof ErrorTypeValues)[number];
 export const FamilyValues = ["source", "logs", "metric", "exec", "plugin"] as const;
 export type Family = (typeof FamilyValues)[number];
 
-export const AppStateValues = ["active", "idle", "background"] as const;
+export const AppStateValues = ["active", "idle", "background", "connecting"] as const;
 export type AppState = (typeof AppStateValues)[number];
 
 export const ChannelValues = ["feature-ui-next"] as const;

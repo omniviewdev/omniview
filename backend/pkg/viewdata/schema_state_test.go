@@ -12,7 +12,7 @@ func TestTheTableOfTheCatalogMapsEveryWordItSaysOntoOneState(t *testing.T) {
 	key := schemaKeyOfAudience(t)
 	asOf := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
-		finding   SchemaFinding
+		finding   AnswerFinding
 		degraded  bool
 		phase     Phase
 		freshness Freshness
@@ -20,24 +20,24 @@ func TestTheTableOfTheCatalogMapsEveryWordItSaysOntoOneState(t *testing.T) {
 		truncated Truncation
 		code      string
 	}{
-		"nothing read yet":                {SchemaFinding{Pending: true, Status: SchemaAvailable, Code: "", Truncation: ""}, false, PhaseLoading, FreshnessStale, CoverageUnknown, TruncationNone, ""},
-		"available":                       {SchemaFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: ""}, false, PhaseReady, FreshnessLive, CoverageComplete, TruncationNone, ""},
-		"absent is an answer":             {SchemaFinding{Pending: false, Status: SchemaAbsent, Code: "", Truncation: ""}, false, PhaseReady, FreshnessLive, CoverageComplete, TruncationNone, ""},
-		"available, window over budget":   {SchemaFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: ""}, true, PhaseReady, FreshnessStale, CoverageComplete, TruncationNone, ""},
-		"a path cut short by fields":      {SchemaFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: SchemaTruncatedFields}, false, PhaseReady, FreshnessLive, CoveragePartial, TruncationLimit, ""},
-		"a path cut short by its visits":  {SchemaFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: SchemaTruncatedVisits}, false, PhaseReady, FreshnessLive, CoveragePartial, TruncationBudget, ""},
-		"a bound that nobody knows":       {SchemaFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: "elsewhere"}, false, PhaseReady, FreshnessLive, CoverageUnknown, TruncationNone, ""},
-		"unavailable, no code":            {SchemaFinding{Pending: false, Status: SchemaUnavailable, Code: "", Truncation: ""}, false, PhaseUnavailable, FreshnessStale, CoverageUnknown, TruncationNone, "UNAVAILABLE"},
-		"unavailable, with its code":      {SchemaFinding{Pending: false, Status: SchemaUnavailable, Code: "TIMEOUT", Truncation: ""}, false, PhaseUnavailable, FreshnessStale, CoverageUnknown, TruncationNone, "TIMEOUT"},
-		"unsupported":                     {SchemaFinding{Pending: false, Status: SchemaUnsupported, Code: "UNSUPPORTED", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "UNSUPPORTED"},
-		"invalid":                         {SchemaFinding{Pending: false, Status: SchemaInvalid, Code: "INVALID_REQUEST", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "INVALID_REQUEST"},
-		"over a limit":                    {SchemaFinding{Pending: false, Status: SchemaLimit, Code: "RESOURCE_LIMIT", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "RESOURCE_LIMIT"},
-		"no answer, denied":               {SchemaFinding{Pending: false, Status: "", Code: "FORBIDDEN", Truncation: ""}, false, PhaseDenied, FreshnessStale, CoverageUnknown, TruncationNone, "FORBIDDEN"},
-		"no answer, owner not reachable":  {SchemaFinding{Pending: false, Status: "", Code: "CONNECTION_ERROR", Truncation: ""}, false, PhaseUnavailable, FreshnessStale, CoverageUnknown, TruncationNone, "CONNECTION_ERROR"},
-		"no answer, anything else":        {SchemaFinding{Pending: false, Status: "", Code: "SOMETHING", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "SOMETHING"},
-		"no answer and no code":           {SchemaFinding{Pending: false, Status: "", Code: "", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "INTERNAL"},
-		"a status that nobody knows":      {SchemaFinding{Pending: false, Status: "elsewhere", Code: "", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "INTERNAL"},
-		"a status that nobody knows live": {SchemaFinding{Pending: false, Status: "elsewhere", Code: "", Truncation: ""}, true, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "INTERNAL"},
+		"nothing read yet":                {AnswerFinding{Pending: true, Status: SchemaAvailable, Code: "", Truncation: ""}, false, PhaseLoading, FreshnessStale, CoverageUnknown, TruncationNone, ""},
+		"available":                       {AnswerFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: ""}, false, PhaseReady, FreshnessLive, CoverageComplete, TruncationNone, ""},
+		"absent is an answer":             {AnswerFinding{Pending: false, Status: SchemaAbsent, Code: "", Truncation: ""}, false, PhaseReady, FreshnessLive, CoverageComplete, TruncationNone, ""},
+		"available, window over budget":   {AnswerFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: ""}, true, PhaseReady, FreshnessStale, CoverageComplete, TruncationNone, ""},
+		"a path cut short by fields":      {AnswerFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: SchemaTruncatedFields}, false, PhaseReady, FreshnessLive, CoveragePartial, TruncationLimit, ""},
+		"a path cut short by its visits":  {AnswerFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: SchemaTruncatedVisits}, false, PhaseReady, FreshnessLive, CoveragePartial, TruncationBudget, ""},
+		"a bound that nobody knows":       {AnswerFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: "elsewhere"}, false, PhaseReady, FreshnessLive, CoverageUnknown, TruncationNone, ""},
+		"unavailable, no code":            {AnswerFinding{Pending: false, Status: SchemaUnavailable, Code: "", Truncation: ""}, false, PhaseUnavailable, FreshnessStale, CoverageUnknown, TruncationNone, "UNAVAILABLE"},
+		"unavailable, with its code":      {AnswerFinding{Pending: false, Status: SchemaUnavailable, Code: "TIMEOUT", Truncation: ""}, false, PhaseUnavailable, FreshnessStale, CoverageUnknown, TruncationNone, "TIMEOUT"},
+		"unsupported":                     {AnswerFinding{Pending: false, Status: SchemaUnsupported, Code: "UNSUPPORTED", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "UNSUPPORTED"},
+		"invalid":                         {AnswerFinding{Pending: false, Status: SchemaInvalid, Code: "INVALID_REQUEST", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "INVALID_REQUEST"},
+		"over a limit":                    {AnswerFinding{Pending: false, Status: SchemaLimit, Code: "RESOURCE_LIMIT", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "RESOURCE_LIMIT"},
+		"no answer, denied":               {AnswerFinding{Pending: false, Status: "", Code: "FORBIDDEN", Truncation: ""}, false, PhaseDenied, FreshnessStale, CoverageUnknown, TruncationNone, "FORBIDDEN"},
+		"no answer, owner not reachable":  {AnswerFinding{Pending: false, Status: "", Code: "CONNECTION_ERROR", Truncation: ""}, false, PhaseUnavailable, FreshnessStale, CoverageUnknown, TruncationNone, "CONNECTION_ERROR"},
+		"no answer, anything else":        {AnswerFinding{Pending: false, Status: "", Code: "SOMETHING", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "SOMETHING"},
+		"no answer and no code":           {AnswerFinding{Pending: false, Status: "", Code: "", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "INTERNAL"},
+		"a status that nobody knows":      {AnswerFinding{Pending: false, Status: "elsewhere", Code: "", Truncation: ""}, false, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "INTERNAL"},
+		"a status that nobody knows live": {AnswerFinding{Pending: false, Status: "elsewhere", Code: "", Truncation: ""}, true, PhaseFailed, FreshnessStale, CoverageUnknown, TruncationNone, "INTERNAL"},
 	} {
 		state := StateOfSchema(key, test.finding, asOf, test.degraded)
 		require.Equal(t, test.phase, state.Phase, name)
@@ -62,7 +62,7 @@ func TestTheTableOfTheCatalogMapsEveryWordItSaysOntoOneState(t *testing.T) {
 func TestTheTableOfTheCatalogNeverReadsAWordThatThePluginWrote(t *testing.T) {
 	key := schemaKeyOfAudience(t)
 	// The code of an answer that the catalog calls unavailable, and the code of a read that made none, may be anything: the sentence of the state is the host's own either way.
-	for _, finding := range []SchemaFinding{
+	for _, finding := range []AnswerFinding{
 		{Pending: false, Status: SchemaUnavailable, Code: "the plugin says: connect to 10.0.0.1 failed", Truncation: ""},
 		{Pending: false, Status: "", Code: "the plugin says: connect to 10.0.0.1 failed", Truncation: ""},
 	} {

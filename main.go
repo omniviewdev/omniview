@@ -738,10 +738,15 @@ func main() {
 	// startup has finished (not when the join is closed at shutdown) (plans/06 section 2.4). A nil monitor does nothing.
 	stalls := telemetrySvc.StartStalls(serverMode)
 	// Resident memory and CPU of the host, the plugins and the webview, every 30 s and 60 s while the level is local or
-	// above (plans/06 section 2.1). The CPU sample carries the main window's state; the server build has no window and
-	// is always active. A nil sampler does nothing.
+	// above (plans/06 section 2.1). The CPU sample carries the state the main window was in for most of it, or
+	// that a connection had just opened; the server build has no window and is always active. A nil sampler does nothing.
 	appState := telemetry.NewAppStateTracker(serverMode, true)
-	procSampler := telemetrySvc.StartProcSampler(appState.State)
+	procSampler := telemetrySvc.StartProcSampler(appState.Take)
+	app.Event.On(resource.EventConnectionStatus, func(event *application.CustomEvent) {
+		if change, ok := event.Data.(resource.ConnectionStatusPayload); ok {
+			appState.SetConnected(change.PluginID+"/"+change.ConnectionID, change.Status == string(sdktypes.ConnectionStatusConnected))
+		}
+	})
 	go func() {
 		<-startupJoin.Reaching(startup.UIInteractive)
 		if armErr := stalls.Arm(); armErr != nil && !errors.Is(armErr, stall.ErrFlightOff) {
@@ -1347,7 +1352,7 @@ func main() {
 	resourceViews := resourceController.ViewArm()
 	readViews := resourceController.ReadArm(graphHub)
 	graphViews := resourceController.GraphViewArm(graphQuery)
-	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), readViews, graphViews)
+	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews)
 
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {

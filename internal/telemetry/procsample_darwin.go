@@ -29,8 +29,8 @@ import "C"
 import "github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 
 // readProcesses reads the host and the plugin processes with libproc. WKWebView's WebContent
-// and GPU services run under launchd, and finding them for this host needs the responsible
-// pid, a private API, so they are not sampled.
+// and GPU services run under launchd, and finding the ones of this host needs WKWebView's
+// _webProcessIdentifier or the responsible pid, both private API, so they are not sampled.
 func readProcesses(host int, plugins map[int]struct{}, out []procSample) []procSample {
 	out = appendDarwin(out, host, telemetrykeys.ProcessTypeHost)
 	for pid := range plugins {

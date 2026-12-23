@@ -568,7 +568,7 @@ func noServingPathCarriesAHintThatWasNotAdmitted(t *testing.T) {
 	require.True(t, ok)
 	reader, err := f.ctrl.schemaViews.Reader(ctx, access.AudienceOf(call.Principal()), view)
 	require.NoError(t, err)
-	payload, err := reader.Read(ctx)
+	payload, err := reader.Read(ctx, false)
 	require.NoError(t, err)
 	sent["schema binding"] = payload
 	read("after")

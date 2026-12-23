@@ -208,7 +208,7 @@ const (
 	AttrActionOutcome = attribute.Key("omniview.action.outcome")
 	// AttrActionStage is string, class technical.
 	AttrActionStage = attribute.Key("omniview.action.stage")
-	// AttrAppState is enum, class technical. Note: app state during a CPU sample (plans/06 section 2.1).
+	// AttrAppState is enum, class technical. Note: state that held for most of a CPU sample, or connecting when any of it lay in the two minutes after a connection opened (plans/06 section 2.1).
 	AttrAppState = attribute.Key("omniview.app.state")
 	// AttrBuildCommit is string, class local. Note: build revision retained on local host metrics for performance comparisons.
 	AttrBuildCommit = attribute.Key("omniview.build.commit")
@@ -274,7 +274,7 @@ const (
 	AttrPluginID = attribute.Key("omniview.plugin.id")
 	// AttrProbeWorkload is enum, class technical. Note: Initiator of a connection probe or inventory read, never a connection identifier.
 	AttrProbeWorkload = attribute.Key("omniview.probe.workload")
-	// AttrProcessType is enum, class technical. Note: process a resource sample belongs to (plans/06 section 2.1).
+	// AttrProcessType is enum, class technical. Note: process a resource sample belongs to (plans/06 section 2.1); macOS samples no webview or gpu, which it does not tell apart without a private API.
 	AttrProcessType = attribute.Key("omniview.process.type")
 	// AttrQueryCategory is enum, class technical. Note: a closed class of a failed query's key (its first two elements); the key itself is never recorded.
 	AttrQueryCategory = attribute.Key("omniview.query.category")
@@ -573,10 +573,11 @@ const (
 	AppStateActive     = "active"
 	AppStateIdle       = "idle"
 	AppStateBackground = "background"
+	AppStateConnecting = "connecting"
 )
 
 // AppStateValues lists the values of omniview.app.state.
-var AppStateValues = []string{"active", "idle", "background"}
+var AppStateValues = []string{"active", "idle", "background", "connecting"}
 
 // Values of omniview.channel.
 const (

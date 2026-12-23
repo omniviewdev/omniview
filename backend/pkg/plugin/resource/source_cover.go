@@ -55,18 +55,21 @@ func (sc *sourceCoordinator) coverCandidates(want sourceCover, exclude *sourceSe
 		}
 		found = append(found, s)
 	}
-	slices.SortFunc(found, func(a, b *sourceSession) int {
-		exactA, exactB := scopeSame(a.target.Scope, want.target.Scope), scopeSame(b.target.Scope, want.target.Scope)
-		switch {
-		case exactA && !exactB:
-			return -1
-		case exactB && !exactA:
-			return 1
-		default:
-			return strings.Compare(a.key, b.key)
-		}
-	})
+	slices.SortFunc(found, want.compare)
 	return found
+}
+
+// compare orders the sessions that cover the reader: the one whose scope is the reader's own first, and then by their keys.
+func (w sourceCover) compare(a, b *sourceSession) int {
+	exactA, exactB := scopeSame(a.target.Scope, w.target.Scope), scopeSame(b.target.Scope, w.target.Scope)
+	switch {
+	case exactA && !exactB:
+		return -1
+	case exactB && !exactA:
+		return 1
+	default:
+		return strings.Compare(a.key, b.key)
+	}
 }
 
 // A live snapshot includes all the changes since its boundary. A missing

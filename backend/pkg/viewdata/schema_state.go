@@ -30,8 +30,8 @@ const (
 	SchemaTruncatedVisits = "visits"
 )
 
-// SchemaFinding is what the catalog said of one read of a schema, in the catalog's own words: the input of its row of the mapping table.
-type SchemaFinding struct {
+// AnswerFinding is what the owner of an answer said of one read, in the words of the schemas: the input of the row of a mapping table. An owner that made its answer says available.
+type AnswerFinding struct {
 	// Pending says that the first read of the binding has not ended: there is nothing to say yet.
 	Pending bool
 	// Status is what the catalog found. It is empty when the read ended with no answer, and Code then says why.
@@ -60,7 +60,7 @@ type SchemaFinding struct {
 // An absent schema is an answer: the plugin says there is none, and the whole of what it says is read. A schema is followed: the arm reads it again when the plugin's
 // catalog changes revision, so what it has read is live. Every row that holds no answer is unknown in coverage and stale, whatever an earlier read held. A bound that the
 // table does not know is never a complete answer. The error of every row is in the host's own words.
-func StateOfSchema(key Key, finding SchemaFinding, asOf time.Time, degraded bool) DataState {
+func StateOfSchema(key Key, finding AnswerFinding, asOf time.Time, degraded bool) DataState {
 	s := DataState{
 		Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown, Truncated: TruncationNone, AsOf: asOf,
 		Source: StateSource{Owner: OwnerCatalog, Key: key.String()}, Error: nil,

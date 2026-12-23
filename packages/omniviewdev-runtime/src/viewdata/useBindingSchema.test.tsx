@@ -18,7 +18,7 @@ import { resetConnectionReadinessForTests } from '../connection/connectionReadin
 import { PluginContext } from '../context/plugins/PluginContext';
 import type { ViewDataEvent } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { ResourcesBinding, SchemaBinding } from './binding';
+import type { CountsAnswer, CountsBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { VIEW_LINGER_MS } from './limits';
 import type { DataState } from './state';
 import { useBinding } from './useBinding';
@@ -80,6 +80,18 @@ describe('a schema binding', () => {
     await tell({ viewGeneration: 'one', sequence: '1', kind: 'schema', schema: answer('a'), state: ready });
     expect(view.result.current.data).toEqual(answer('a'));
     expect(view.result.current.state).toEqual(ready);
+  });
+
+  it('answers a counts binding in the same way, and refuses one that names no types', async () => {
+    const counts: CountsBinding = { source: 'counts', plugin: 'plugin', connection: 'c', types: ['widgets'] };
+    const view = renderHook((binding: CountsBinding) => useBinding(binding), { wrapper, initialProps: counts });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    expectTypeOf(view.result.current.data).toEqualTypeOf<CountsAnswer | undefined>();
+    await tell({ viewGeneration: 'one', sequence: '1', kind: 'counts', counts: { rows: [{ type: 'widgets', count: 3 }] }, state: ready });
+    expect(view.result.current.data).toEqual({ rows: [{ type: 'widgets', count: 3 }] });
+    view.rerender({ source: 'counts', plugin: 'plugin', connection: 'c' } as unknown as CountsBinding);
+    expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'UNSUPPORTED' } });
+    expect(mocks.open).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])('does not keep a failed schema warm, failed after release: %s', async (afterRelease) => {

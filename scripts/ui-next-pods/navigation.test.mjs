@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { aggregate, analyze, analyzeStep, callsOf, countBlinks, cpuSeconds, FLASH_MS, idNames, isBlank, median, methodOf, SETTLE_MS, signatures, table } from './navigation.mjs';
+import { aggregate, analyze, analyzeStep, callsOf, clusterRequests, countBlinks, cpuSeconds, FLASH_MS, idNames, isBlank, median, methodOf, SETTLE_MS, signatures, symptoms, symptomTable, table } from './navigation.mjs';
+import { first as firstObjects, objects, PROFILE, status as statuses } from './navigation.profile.mjs';
 
 // The metrics of a navigation (navigation.mjs), each with a control that fakes the defect it counts: a recording that has it must say so, and the same recording without it must say zero (rule 28: a metric that is always zero, or never,
 // proves nothing). Nothing here needs a browser or a cluster: the recordings are written by hand, in the shape `navigation.recorder.js` writes, and the recorder itself is run on a jsdom page below.
@@ -22,6 +23,8 @@ const record = (t, n, changes = {}) => ({
   heading: DEPLOYMENTS,
   rows: 7,
   first: 'api',
+  box: true,
+  complete: true,
   skeleton: false,
   empty: false,
   error: false,
@@ -223,16 +226,63 @@ test('a step the click never reached has no metrics, and a recording has one res
   assert.deepEqual(results.map((result) => result.label), ['Deployments', 'Again']);
 });
 
+test('timeToComplete is the first frame with every row, and timeToBoxes the first with a checkbox', () => {
+  const draw = (t, changes) => record(t, 2, { heading: DEPLOYMENTS, rows: 3, box: true, complete: true, ...changes });
+  const click = record(1000, 1, { heading: PODS });
+  const metrics = analysed([click, draw(1050, { box: false, complete: false }), draw(1100, { complete: false }), draw(1400, { rows: 7 })]);
+  assert.deepEqual([metrics.timeToRows, metrics.timeToBoxes, metrics.timeToComplete], [50, 100, 400]);
+  assert.equal(metrics.unboxedFrames, 2);
+  // control: a list that never has every row has no such time, and the whole page that was left does not lend it one
+  assert.equal(analysed([click, draw(1050, { complete: false })]).timeToComplete, null);
+  assert.equal(analysed(CLEAN).unboxedFrames, 0);
+});
+
+test('staleRowFrames counts the rows of the page that was left under the title of the one that was opened', () => {
+  const click = record(1000, 1, { heading: PODS, first: 'api-7d9c Running' });
+  const wrong = [click, record(1050, 3, { first: 'api-7d9c Running' }), record(1100, 9, { first: 'api 2/2' })];
+  assert.equal(analysed(wrong).staleRowFrames, 3);
+  // control: the old rows under the old title are the page held on purpose
+  assert.equal(analysed([click, record(1050, 3, { heading: PODS, first: 'api-7d9c Running' }), record(1100, 9, { first: 'api 2/2' })]).staleRowFrames, 0);
+});
+
+test('clusterRequests counts what the cluster was asked, a watch once, and leaves out kubectl', () => {
+  const event = (verb, stage, userAgent = 'plugin/v1') => JSON.stringify({ verb, stage, userAgent });
+  const lines = [event('list', 'ResponseComplete'), event('watch', 'ResponseStarted'), event('watch', 'ResponseComplete'), event('get', 'ResponseComplete'), event('create', 'ResponseComplete'), event('list', 'ResponseComplete', 'kubectl/v1.34')];
+  assert.deepEqual(clusterRequests(`${lines.join('\n')}\n`), { total: 4, list: 1, watch: 1, get: 1 });
+  assert.deepEqual(clusterRequests(''), { total: 0, list: 0, watch: 0, get: 0 });
+});
+
+test('symptoms gives the median and the worst of each number, and a list that never loads is not a missing number', () => {
+  const run = (timeToComplete) => ({ clicked: true, timeToComplete, unboxedFrames: 0, staleRowFrames: 0, calls: { byMethod: {} }, cluster: null });
+  const rows = symptoms({ S2: [{ label: '4: Nodes after 60 s', runs: [run(80), run(null), run(120)] }] }, { S12: [{ overviewMs: 1500, blankCounts: 2 }, { overviewMs: 1700, blankCounts: 0 }] });
+  const row = (name) => rows.find((candidate) => candidate.name === name);
+  assert.deepEqual(row('click to every row, Nodes'), { symptom: '8 return after 60 s', name: 'click to every row, Nodes', unit: 'ms', median: 120, worst: Infinity, readings: 3 });
+  assert.equal(row('counts blank 30 s after connecting').worst, 2);
+  assert.equal(row("press to the Overview's Pods total").median, 1600);
+  assert.equal(row('list requests in the first minute'), undefined, 'without an audit log there is no number, and no zero');
+  assert.match(symptomTable(rows), /\| click to every row, Nodes \| ms \| 120 \| never \| 3 \|/);
+});
+
+test('the large cluster holds what the check asks of it, each object once, and a status for what has one', () => {
+  const kindOf = (list, kind) => list.filter((item) => item.kind === kind).length;
+  assert.equal(kindOf(firstObjects(), 'CustomResourceDefinition'), PROFILE.types);
+  assert.deepEqual([kindOf(objects(), 'Pod'), kindOf(objects(), 'Node'), kindOf(statuses(), 'Pod'), kindOf(statuses(), 'Node')], [PROFILE.pods, PROFILE.nodes, PROFILE.pods, PROFILE.nodes]);
+  const keys = [...firstObjects(), ...objects()].map((item) => `${item.kind}/${item.metadata.namespace ?? ''}/${item.metadata.name}`);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(objects().some((item) => 'status' in item), false);
+});
+
 test('aggregate takes the median of runs and the largest value, and passes over a run with no click', () => {
-  const run = (blank, calls) => ({ clicked: true, label: 'x', timeToTitle: 10, timeToRows: 20, timeToSettled: 30, holdFrames: 0, blankFrames: blank, skeletonFrames: 0, skeletonEpisodes: 0, skeletonFlashes: 0, countBlinks: 0, indicatorFlashes: 0, calls: { total: calls, byMethod: { A: calls }, bytesIn: 1, bytesOut: 1 }, events: { count: 1, bytes: 1 } });
+  const run = (blank, calls) => ({ clicked: true, label: 'x', timeToTitle: 10, timeToRows: blank === 4 ? 90 : 20, timeToComplete: 40, timeToBoxes: null, timeToSettled: 30, unboxedFrames: 0, staleRowFrames: 0, cluster: { total: 6, list: 5, watch: 1, get: 0 }, holdFrames: 0, blankFrames: blank, skeletonFrames: 0, skeletonEpisodes: 0, skeletonFlashes: 0, countBlinks: 0, indicatorFlashes: 0, calls: { total: calls, byMethod: { A: calls, 'backend/viewdata.Service.Open': 1 }, bytesIn: 2048, bytesOut: 1 }, events: { count: 1, bytes: 1024 } });
   const result = aggregate([run(0, 1), run(4, 3), run(2, 2), { clicked: false, label: 'x' }]);
   assert.equal(result.blankFrames, 2);
   assert.equal(result.blankFramesMax, 4);
   assert.equal(result.calls.total, 2);
-  assert.deepEqual(result.calls.byMethod, { A: 2 });
+  assert.deepEqual(result.calls.byMethod, { A: 2, 'backend/viewdata.Service.Open': 1 });
+  assert.deepEqual(result.cluster, { total: 6, list: 5, watch: 1, get: 0 });
   assert.equal(median([3, 1, 2, null]), 2);
   assert.equal(median([]), null);
-  assert.match(table([result]), /\| x \| 10 \| 20 \| 30 \| 0 \| 2 \| 0\/0\/0 \| 0 \| 0 \| 2 \| 1 \|/);
+  assert.match(table([result]), /\| x \| 10 \| 20 \(90\) \| 40 \| - \| 30 \| 0 \| 2 \| 0 \| 0 \| 0\/0\/0 \| 0 \| 0 \| 2 \| 1 \| 3 \| 5\/1 \| 1 \|/);
 });
 
 test('signatures names the root causes the baseline shows and those it does not', () => {
@@ -290,6 +340,9 @@ test('the recorder reads the visible page slot, its heading and its rows, and no
   assert.equal(read.rows, 2);
   assert.equal(read.first, 'a');
   assert.equal(read.lead, '2 Pods');
+  assert.equal(read.box, false);
+  assert.equal(read.complete, true);
+  assert.equal(frameOf(window, SLOT(LIST('Pods', ['<input type="checkbox">a']))).box, true);
   assert.equal(read.empty, false);
   assert.equal(read.counts, null, 'no sidebar on screen says nothing about counts');
   window.__flk.stop();

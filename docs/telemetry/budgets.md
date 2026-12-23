@@ -84,7 +84,16 @@ GOWORK=off GOMAXPROCS=3 GOPROXY=off go test -tags 'ui_next latencycapture' ./bac
 Use `windows.json` beside the local telemetry directory to split baseline, delay and recovery.
 The capture uses a temporary home and synthetic kubeconfig.
 
+A CPU sample covers a minute and carries the `omniview.app.state` that held for most of it. A sample
+that touches the two minutes after a connection opens is `connecting`, whatever the window did, so
+the first lists and watches never read as the cost of an idle or an active app.
+
 ## Known gaps
+- macOS samples the host and the plugins only. WebKit runs the page's content, network and GPU
+  processes under launchd, and the two ways to tell which ones belong to this app (WKWebView's
+  `_webProcessIdentifier` and the responsible pid) are private API. A figure from macOS therefore
+  leaves the page's own CPU and memory out. For one run, read the app's web content process in Activity
+  Monitor beside it.
 - There is no frame counter. `long-frames-per-1k` counts the observations of
   `omniview.ui.frame.duration`.
 - `ovperf` and the Grafana rule sync are not in this repository, so the budgets are only

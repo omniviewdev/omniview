@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/metric"
@@ -29,8 +28,8 @@ import (
 //   - Windows finds every msedgewebview2.exe descendant of the host as "webview"; it cannot tell
 //     the GPU process from the other ones without reading command lines, so it reports no "gpu".
 //   - macOS puts WKWebView's WebContent and GPU services under launchd, not under the host.
-//     Finding them needs the responsible pid, a private API, so macOS samples the host and the
-//     plugins only.
+//     Finding them needs WKWebView's _webProcessIdentifier or the responsible pid, both private
+//     API, so macOS samples the host and the plugins only.
 
 const (
 	// procSampleRSSInterval is the time between two samples of resident memory.
@@ -41,6 +40,8 @@ const (
 	procSampleMaxProcesses = 256
 	procSampleInitialBuf   = 32
 	percent                = 100
+	// connectingFor is how long after a connection opens its first lists and watches are taken to run.
+	connectingFor = 2 * time.Minute
 )
 
 // App states of [AppStateTracker], the values of omniview.app.state.
@@ -48,47 +49,120 @@ const (
 	AppStateActive     = telemetrykeys.AppStateActive
 	AppStateIdle       = telemetrykeys.AppStateIdle
 	AppStateBackground = telemetrykeys.AppStateBackground
+	AppStateConnecting = telemetrykeys.AppStateConnecting
 )
 
-// AppStateTracker holds what the main window does: whether it is on screen and whether it has
-// the focus. Its methods are nil-safe and may run on any goroutine.
+// AppStateTracker holds what the app did since the last [AppStateTracker.Take]: how long the main
+// window was on screen with the focus (active), on screen without it (idle) and off screen
+// (background), and whether a connection opened. Its methods are nil-safe and may run on any
+// goroutine.
 type AppStateTracker struct {
-	visible atomic.Bool
-	focused atomic.Bool
+	now func() time.Time
+
+	mu      sync.Mutex
+	visible bool
+	focused bool
+	// since is when the state now holding began, or the last Take if that was later.
+	since time.Time
+	// taken is the last Take.
+	taken time.Time
+	held  map[string]time.Duration
+	// connected holds the connections that are open, so that a second report of one opens nothing.
+	connected       map[string]struct{}
+	connectingUntil time.Time
 }
 
 // NewAppStateTracker returns a tracker with the given starting state. A server build has no
 // window and starts it visible and focused.
 func NewAppStateTracker(visible, focused bool) *AppStateTracker {
-	t := &AppStateTracker{visible: atomic.Bool{}, focused: atomic.Bool{}}
-	t.visible.Store(visible)
-	t.focused.Store(focused)
-	return t
+	return newAppStateTracker(visible, focused, time.Now)
+}
+
+func newAppStateTracker(visible, focused bool, now func() time.Time) *AppStateTracker {
+	start := now()
+	return &AppStateTracker{
+		now: now, mu: sync.Mutex{}, visible: visible, focused: focused, since: start, taken: start,
+		held: map[string]time.Duration{}, connected: map[string]struct{}{}, connectingUntil: time.Time{},
+	}
 }
 
 // SetVisible says whether the main window is on screen.
 func (t *AppStateTracker) SetVisible(visible bool) {
-	if t != nil {
-		t.visible.Store(visible)
+	if t == nil {
+		return
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.settleLocked()
+	t.visible = visible
 }
 
 // SetFocused says whether the main window has the focus.
 func (t *AppStateTracker) SetFocused(focused bool) {
-	if t != nil {
-		t.focused.Store(focused)
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.settleLocked()
+	t.focused = focused
+}
+
+// SetConnected says whether the connection key names is open. One that opens marks the two
+// minutes that follow.
+func (t *AppStateTracker) SetConnected(key string, open bool) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !open {
+		delete(t.connected, key)
+		return
+	}
+	if _, known := t.connected[key]; !known {
+		t.connected[key] = struct{}{}
+		t.connectingUntil = t.now().Add(connectingFor)
 	}
 }
 
-// State is active for a window on screen with the focus, idle for one on screen without it, and
-// background for one that is not on screen. A nil tracker is active.
-func (t *AppStateTracker) State() string {
-	switch {
-	case t == nil:
+// Take gives the state of the time since the last Take and starts the next interval. It is
+// connecting when any of that time lay in the two minutes after a connection opened, whatever the
+// window did, so that the cost of opening one is never read as the cost of an idle or an active
+// app. Otherwise it is the state that held longest. A nil tracker is active.
+func (t *AppStateTracker) Take() string {
+	if t == nil {
 		return AppStateActive
-	case !t.visible.Load():
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.settleLocked()
+	state := t.stateLocked()
+	for _, other := range telemetrykeys.AppStateValues {
+		if t.held[other] > t.held[state] {
+			state = other
+		}
+	}
+	if t.connectingUntil.After(t.taken) {
+		state = AppStateConnecting
+	}
+	clear(t.held)
+	t.taken = t.since
+	return state
+}
+
+// settleLocked adds the time since the last change to the state that held.
+func (t *AppStateTracker) settleLocked() {
+	now := t.now()
+	t.held[t.stateLocked()] += now.Sub(t.since)
+	t.since = now
+}
+
+func (t *AppStateTracker) stateLocked() string {
+	switch {
+	case !t.visible:
 		return AppStateBackground
-	case !t.focused.Load():
+	case !t.focused:
 		return AppStateIdle
 	default:
 		return AppStateActive
@@ -115,7 +189,8 @@ type ProcSamplerOptions struct {
 	Meter metric.MeterProvider
 	// Plugins lists the plugin processes the host started. Nil means none.
 	Plugins func() []PluginProcess
-	// AppState reads omniview.app.state for a CPU sample. Nil means active.
+	// AppState gives omniview.app.state for the time since it was last called, once each CPU
+	// pass ([AppStateTracker.Take]). Nil means active.
 	AppState func() string
 	// Interval is the time between passes. Zero means 30 s.
 	Interval time.Duration
@@ -299,8 +374,12 @@ func (p *ProcSampler) pass(ctx context.Context, cpuPass bool) {
 	if !cpuPass {
 		return
 	}
+	state := AppStateActive
+	if p.appState != nil {
+		state = p.appState()
+	}
 	if p.baseline {
-		p.recordCPU(ctx, now.Sub(p.prevTime))
+		p.recordCPU(ctx, now.Sub(p.prevTime), state)
 	}
 	clear(p.prevCPU)
 	for _, s := range p.buf {
@@ -310,8 +389,9 @@ func (p *ProcSampler) pass(ctx context.Context, cpuPass bool) {
 }
 
 // recordCPU records, for each process type, the CPU seconds that the processes present at both
-// passes used, as percent of one core. A process that is new or gone counts for neither.
-func (p *ProcSampler) recordCPU(ctx context.Context, elapsed time.Duration) {
+// passes used, as percent of one core, under the state of the time between them. A process that is new or
+// gone counts for neither.
+func (p *ProcSampler) recordCPU(ctx context.Context, elapsed time.Duration, state string) {
 	if elapsed <= 0 {
 		return
 	}
@@ -327,10 +407,6 @@ func (p *ProcSampler) recordCPU(ctx context.Context, elapsed time.Duration) {
 		if d := s.cpu - before; d > 0 {
 			used[i] += d
 		}
-	}
-	state := AppStateActive
-	if p.appState != nil {
-		state = p.appState()
 	}
 	for i, kind := range procKinds() {
 		if seen[i] {
@@ -370,7 +446,7 @@ func classifyWebviewImage(name string) (string, bool) {
 }
 
 // StartProcSampler starts the process sampler on the service's providers, following the consent
-// level. appState says what the main window does (nil means active). Plugin processes come from
+// level. appState gives the state since it was last asked (nil means active). Plugin processes come from
 // RegisterPluginProcessSource. Call it after Init, once. It returns nil if the sampler cannot
 // start, and every caller tolerates that.
 func (s *Service) StartProcSampler(appState func() string) *ProcSampler {

@@ -80,10 +80,36 @@ export interface SchemaBinding {
 }
 
 /**
+ * How many resources a connection has of each of some types, in one binding. `scope` selects by the dimensions that say where a resource lives (its namespace): it narrows the types that have the dimension, and a type that does not
+ * have it is counted whole. The host counts what it holds and tells the answer again when that changes, within a quarter of a second. It opens no stream for a count: a type that nobody holds is asked of the plugin once.
+ */
+export interface CountsBinding {
+  readonly source: 'counts';
+  readonly plugin: string;
+  readonly connection: string;
+  /** At most 256. The rows of the answer are in the order of their names, each once. */
+  readonly types: readonly string[];
+  readonly scope?: QueryScope;
+}
+
+/** The answer of a `counts` binding: one row for each type. */
+export interface CountsAnswer { readonly rows: readonly TypeCount[] }
+
+/** How many resources of one type there are, or why nobody can say. A row has a `count` or a `reason`. */
+export interface TypeCount {
+  readonly type: string;
+  readonly count?: number;
+  /** The number is the plugin's estimate, or the size of a listing that is not known to be whole. */
+  readonly approximate?: boolean;
+  /** `loading`: the number follows by itself. `noAccess`: the reader may not list the type. `unavailable`: the connection does not serve the type, or could not count it. */
+  readonly reason?: 'loading' | 'noAccess' | 'unavailable';
+}
+
+/**
  * What a panel reads, as a plain value (`omniview.binding/v1`). It never holds a URL, a script or an expression. The host refuses a field that its source does not define, and a source that no arm
  * reads yet, and says which field; the runtime writes the version of the format itself.
  */
-export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding;
+export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding | CountsBinding;
 
 /** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. The host's own sections read them all (`useGraphBinding`); a plugin's page reads four (`PluginGraphBinding`). */
 export interface GraphRequests {

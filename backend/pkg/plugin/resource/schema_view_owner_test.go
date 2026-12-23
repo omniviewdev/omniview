@@ -46,7 +46,7 @@ func TestASchemaBindingReadsTheDocumentOfTheWholeTypeAsTheEditorsSchemaIsRead(t 
 	registerMockPlugin(ctrl, "p1", countingSchemaProvider(&calls))
 	reader, opener := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", ""))
 
-	payload, err := reader.Read(t.Context())
+	payload, err := reader.Read(t.Context(), false)
 	require.NoError(t, err)
 	editor, err := ctrl.ResolveEditorSchema(testInvocationContext(), "p1", targetedSchemaRequest("conn-1", "available"))
 	require.NoError(t, err)
@@ -72,7 +72,7 @@ func TestASchemaBindingWithAPathReadsTheFieldItNamesAndTheFieldsBelowIt(t *testi
 	registerMockPlugin(ctrl, "p1", countingSchemaProvider(&calls))
 
 	root, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", "/spec"))
-	payload, err := root.Read(t.Context())
+	payload, err := root.Read(t.Context(), false)
 	require.NoError(t, err)
 	require.Equal(t, viewdata.SchemaAvailable, payload.Status)
 	require.NotNil(t, payload.Field)
@@ -83,13 +83,13 @@ func TestASchemaBindingWithAPathReadsTheFieldItNamesAndTheFieldsBelowIt(t *testi
 	require.NotNil(t, payload.Overlay)
 
 	leaf, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", "/spec/replicas"))
-	payload, err = leaf.Read(t.Context())
+	payload, err = leaf.Read(t.Context(), false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"integer"}, payload.Field.Types)
 	require.Empty(t, payload.Fields)
 
 	missing, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", "/spec/nothing"))
-	payload, err = missing.Read(t.Context())
+	payload, err = missing.Read(t.Context(), false)
 	require.NoError(t, err, "a path that the schema does not have is what the catalog found, and an answer")
 	require.Equal(t, viewdata.SchemaInvalid, payload.Status)
 	require.Equal(t, "INVALID_REQUEST", payload.Code)
@@ -102,7 +102,7 @@ func TestASchemaBindingWithholdsHintsThatPathPrivacyForbids(t *testing.T) {
 	read := func(pointer string) viewdata.SchemaPayload {
 		t.Helper()
 		reader, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", pointer))
-		payload, err := reader.Read(t.Context())
+		payload, err := reader.Read(t.Context(), false)
 		require.NoError(t, err)
 		require.Equal(t, viewdata.SchemaAvailable, payload.Status, pointer)
 		require.NotNil(t, payload.Field, pointer)
@@ -131,7 +131,7 @@ func TestASchemaBindingTellsWhatTheCatalogFoundWhenThereIsNoSchemaToRead(t *test
 	for _, typ := range []string{"absent", "unavailable", "unsupported"} {
 		for _, path := range []string{"", "/spec"} {
 			reader, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding(typ, path))
-			payload, err := reader.Read(t.Context())
+			payload, err := reader.Read(t.Context(), false)
 			require.NoError(t, err, typ+path)
 			editor, err := ctrl.ResolveEditorSchema(testInvocationContext(), "p1", targetedSchemaRequest("conn-1", typ))
 			require.NoError(t, err)
@@ -143,10 +143,10 @@ func TestASchemaBindingTellsWhatTheCatalogFoundWhenThereIsNoSchemaToRead(t *test
 	}
 
 	unknown, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("nothing", ""))
-	_, err := unknown.Read(t.Context())
+	_, err := unknown.Read(t.Context(), false)
 	require.Equal(t, "NOT_FOUND", resource.ErrorCode(err))
 	undeclared, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("nodefault", ""))
-	_, err = undeclared.Read(t.Context())
+	_, err = undeclared.Read(t.Context(), false)
 	require.Equal(t, "UNSUPPORTED", resource.ErrorCode(err), "a type with no default representation names no schema")
 }
 
@@ -230,7 +230,7 @@ func openSchemaPage(t *testing.T, ctrl *controller, read ResolveTargetRequest) (
 	owner := window.Principal().Owner()
 	d := newDeliveryUnderTest()
 	ctrl.sources.delivery = d.Delivery
-	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, d.Delivery, viewdata.WithSchemaClock(d.clock.Now))
+	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, d.Delivery, viewdata.WithAnswerClock(d.clock.Now))
 	d.windows.reach(owner, &deliveredPage{deliveredWindow: newDeliveredWindow()})
 	binding := viewdata.SchemaBinding{Plugin: "p1", Connection: read.Route.Connection, Type: read.Type}
 	view, err := ctrl.schemaArm.Open(ctx, binding, viewdata.Reader{})

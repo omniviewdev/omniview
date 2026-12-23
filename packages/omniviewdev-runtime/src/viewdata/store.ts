@@ -6,6 +6,7 @@ import type { AccessRoute, Value } from '../resource/v2/domain';
 import { CollectionRootSource } from '../resource/v2/extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ViewDataRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
+import type { CountsAnswer } from './binding';
 import { visualStore } from '../visuals/host';
 import * as ViewData from './client';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
@@ -34,8 +35,8 @@ export interface SourceViewSnapshot {
    * An equal state is the same object, so a reader that compares by identity re-renders on a change and on nothing else.
    */
   readonly state: DataState;
-  /** The answer of a `schema` binding, as the host last told it, and nothing of a binding of another source. */
-  readonly schema?: SchemaAnswer;
+  /** The answer of a `schema` or a `counts` binding, as the host last told it, and nothing of a binding of another source. */
+  readonly answer?: SchemaAnswer | CountsAnswer;
   /**
    * How many fresh answers the host has delivered to this view (`freshAnswers`). An answer is fresh when it changes what the view holds, or when it is told after any status-only event since the last fresh answer
    * (loading, replaced, reset, failed, unavailable, denied, not found, a view opened again), even if it equals the data held: it is judged by its own event, and not by the status that came before it (the host tells a

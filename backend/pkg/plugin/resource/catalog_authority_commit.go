@@ -175,6 +175,7 @@ func (c *controller) confirmUnchangedRouteAuthorities(ctx context.Context, route
 	if err == nil && !state.authorityWriting {
 		// A restarted route can keep both its durable authority and its catalog revision.
 		c.schemaViews.catalogObserved(route.key.plugin, route.key.connection, false)
+		c.countViews.catalogObserved(route.key.plugin, route.key.connection, false)
 	}
 	c.pluginsMu.RUnlock()
 	if err != nil || commit.input.revision == "" || state.authorityWriting || state.actionInputCurrent(commit.input) {
@@ -255,6 +256,9 @@ func (c *controller) finishCatalogAuthorityWrite(ctx context.Context, plugin str
 	state.authorityChanges++
 	admission.generation.catalogBindings[admission.epoch.Connection] = state
 	c.schemaViews.authoritiesChanged(plugin, admission.epoch.Connection, current)
+	if current {
+		c.countViews.catalogObserved(plugin, admission.epoch.Connection, true)
+	}
 	c.withdrawRetiredPresentations(plugin, admission.epoch.Connection)
 	return state
 }

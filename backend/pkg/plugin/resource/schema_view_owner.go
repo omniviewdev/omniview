@@ -93,7 +93,7 @@ type schemaViewReader struct {
 var _ viewdata.SchemaReader = (*schemaViewReader)(nil)
 
 // Read resolves the schema now, as the reader's own principal.
-func (r *schemaViewReader) Read(ctx context.Context) (viewdata.SchemaPayload, error) {
+func (r *schemaViewReader) Read(ctx context.Context, _ bool) (viewdata.SchemaPayload, error) {
 	payload, err := r.read(r.scope.Context(ctx), r.binding)
 	return payload, schemaCoded(err)
 }
@@ -232,6 +232,7 @@ func (o *schemaViewOwner) authoritiesChanged(pluginID, connection string, curren
 }
 
 func (c *controller) dropSchemasLocked(pluginID, connection string) {
+	c.countViews.retire(pluginID, connection)
 	c.forgetPresentations(pluginID, connection)
 	if o := c.schemaViews; o != nil {
 		o.mu.Lock()

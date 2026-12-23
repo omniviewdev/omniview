@@ -2,6 +2,7 @@ package viewdata
 
 import (
 	"encoding/json"
+	"slices"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -26,6 +27,8 @@ const (
 	SourceRead Source = "read"
 	// SourceSchema is the schema of a type, or of a field of it, from the resource catalog.
 	SourceSchema Source = "schema"
+	// SourceCounts is how many resources a connection has of some types, from the source sessions that hold them.
+	SourceCounts Source = "counts"
 	// SourceProblems is a name that the format reserves for the problems arm. A binding that uses it is refused as unsupported until the checks phase adds the arm.
 	SourceProblems Source = "problems"
 	// SourceTelemetry is a name that the format reserves for the telemetry arm. A binding that uses it is refused as unsupported until the signals phase adds the arm.
@@ -54,7 +57,7 @@ const (
 	FirstPage First = "page"
 )
 
-// Binding is one decoded binding: a value of one of the arm types [ResourcesBinding], [ObjectBinding], [GraphBinding], [ReadBinding] and [SchemaBinding]. It is
+// Binding is one decoded binding: a value of one of the arm types [ResourcesBinding], [ObjectBinding], [GraphBinding], [ReadBinding], [SchemaBinding] and [CountsBinding]. It is
 // plain data, copied by value, and never changed after [Decode] returns it. MarshalJSON writes the canonical wire form, including reader choices. Use it directly
 // or use encoding/json/v2: encoding/json.Marshal adds HTML escaping that can take a binding over its byte cap.
 //
@@ -146,6 +149,19 @@ type SchemaBinding struct {
 	Path string
 }
 
+// CountsBinding is how many resources a connection has of each of some types, within a scope.
+type CountsBinding struct {
+	// Plugin is the plugin whose connection holds the types.
+	Plugin string
+	// Connection is the connection the resources are counted in.
+	Connection string
+	// Types are the resource types to count, sorted and each once.
+	Types []string
+	// Scope selects by the dimensions that say where a resource lives, as the scope of a collection does. It narrows the types that have the dimension, and the count of a type that does
+	// not have it is of all its resources: one binding counts the kinds that live in a namespace and the kinds that live in none.
+	Scope resourcev2.QueryScope
+}
+
 // ActionTarget is what a read action runs on. It carries the members of an action request's target and no other, so the scope of the action says which are present:
 // an instance action has a route and a reference, a type action a route and a type target, a connection action only a route, and a plugin action nothing.
 type ActionTarget struct {
@@ -186,6 +202,9 @@ func (ReadBinding) Source() Source { return SourceRead }
 
 // Source reports [SourceSchema].
 func (SchemaBinding) Source() Source { return SourceSchema }
+
+// Source reports [SourceCounts].
+func (CountsBinding) Source() Source { return SourceCounts }
 
 // The wire forms. A field that a reader chooses for itself is a pointer, so that the key leaves it out and the value writes it.
 
@@ -236,6 +255,15 @@ type schemaWire struct {
 	Path       string `json:"path,omitempty"`
 }
 
+type countsWire struct {
+	Binding    string                `json:"binding"`
+	Source     Source                `json:"source"`
+	Plugin     string                `json:"plugin"`
+	Connection string                `json:"connection"`
+	Types      []string              `json:"types"`
+	Scope      resourcev2.QueryScope `json:"scope,omitempty"`
+}
+
 func (b ResourcesBinding) wire(first *First) resourcesWire {
 	var w resourcesWire
 	w.Binding, w.Source = BindingVersion, SourceResources
@@ -272,6 +300,13 @@ func (b SchemaBinding) wire() schemaWire {
 	return w
 }
 
+func (b CountsBinding) wire() countsWire {
+	var w countsWire
+	w.Binding, w.Source = BindingVersion, SourceCounts
+	w.Plugin, w.Connection, w.Types, w.Scope = b.Plugin, b.Connection, b.Types, b.Scope
+	return w
+}
+
 // paramsOrNull is the input of the action: the null value when the binding names none.
 func (b ReadBinding) paramsOrNull() resourcev2.Value {
 	if b.Params.Kind == "" {
@@ -304,6 +339,9 @@ func (b ReadBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
 
 // MarshalJSON writes the canonical wire form, refusing a value that the decoder would refuse.
 func (b SchemaBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
+
+// MarshalJSON writes the canonical wire form, refusing a value that the decoder would refuse.
+func (b CountsBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
 
 func marshalBinding(b Binding) ([]byte, error) {
 	_, data, err := b.checked()
@@ -346,6 +384,19 @@ func (b ReadBinding) checked() (Binding, []byte, error) {
 func (b SchemaBinding) checked() (Binding, []byte, error) {
 	if err := b.validate(); err != nil {
 		return nil, nil, err
+	}
+	return checkedWire(b, b.wire())
+}
+
+// checked puts the types in one order, each once, and drops the constraints that select every value: two readers that ask for the same counts share one upstream however they wrote them.
+func (b CountsBinding) checked() (Binding, []byte, error) {
+	if err := b.validate(); err != nil {
+		return nil, nil, err
+	}
+	b.Types = slices.Compact(slices.Sorted(slices.Values(b.Types)))
+	b.Scope = slices.DeleteFunc(slices.Clone(b.Scope), func(c resourcev2.ScopeConstraint) bool { return c.Match == resourcev2.ScopeAny })
+	if len(b.Scope) == 0 {
+		b.Scope = nil
 	}
 	return checkedWire(b, b.wire())
 }

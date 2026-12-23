@@ -512,3 +512,20 @@ Changed, in the new UI (`ui-next`), for `omniview.schema` and `omniview.schema-o
 - A type that the window's catalog does not hold is read from the catalog again, once, before the page says it is not available. The host does not tell a window that a connection's types changed.
 
 What a plugin changes: a page of its own that was kept only to open a connection, or to say these of an object, can go.
+
+## Counts are a source of their own
+
+Added:
+
+- The source `counts` of a binding: `{ "binding": "omniview.binding/v1", "source": "counts", "plugin", "connection", "types", "scope" }`, with 1 to 256 types. In `@omniviewdev/runtime/ui/v2`: the binding type `CountsBinding` and the answer types `CountsAnswer` and `TypeCount`. `data` has one row for each type: `count`, with `approximate` when it is an estimate, or a `reason` (`loading`, `noAccess` or `unavailable`).
+- The host counts the rows it already holds, for a page or for the graph, and tells the answer again when they change. It opens no stream for a count, and a type that nobody holds is asked of the plugin once. It works the same in a build with no graph store, and counting a type does not make the graph record it.
+- In Go, `viewdata.AnswerArm`, the one arm of every source whose answer is one value: `viewdata.SchemaArm` and `viewdata.CountsArm` are the two of it. `NewSchemaArm` takes what it took.
+
+| Before | After |
+| --- | --- |
+| a `graph` binding of the read `find` in its count mode, one for each namespace, asked again by the page | one `counts` binding, with the namespaces in `scope`, which the host follows |
+| a page that publishes how many rows its list has, for the sidebar to read | nothing: the host counts the rows of the very list the page reads |
+
+What a plugin changes: one that counts types for its sidebar or before a prefetch moves to a `counts` binding, and deletes its own memory of counts. The count mode of `find` stays for the agent tools and a plugin's backend.
+
+Why: the graph has no answer for a type it does not record, and its answer to a page is not followed. The host holds the rows, so a count is the size of a list it already has.
