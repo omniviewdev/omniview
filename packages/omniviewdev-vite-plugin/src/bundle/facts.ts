@@ -9,6 +9,7 @@ import { version as presetVersion } from '../../package.json';
 import { devPageBuildMarker } from '../extensions/dev';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
 import { ownModules } from '../workspace';
+import { writtenMembers } from './members';
 
 /*
  * `ui-facts.json`, written beside `assets/` by a build: what the build read of itself, in the format `omniview.ui-facts/v1` that the plugin packager makes a plugin's facts from. Nothing in it is typed by an author.
@@ -192,8 +193,10 @@ function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evi
     }
   }
 
-  if (page && chunks.some(chunk => chunk.isEntry && chunk.exports.includes(contribution))) {
-    list(surface('@omniviewdev/runtime/ui/pages/v1'));
+  const contributor = page ? chunks.find(chunk => chunk.isEntry && chunk.exports.includes(contribution)) : undefined;
+  if (contributor) {
+    const source = contributor.facadeModuleId;
+    list(surface('@omniviewdev/runtime/ui/pages/v1'), source && /\.[cm]?[jt]sx?$/u.test(source) ? writtenMembers(root, source) : []);
   }
 
   if (evidence.sdk !== undefined) {

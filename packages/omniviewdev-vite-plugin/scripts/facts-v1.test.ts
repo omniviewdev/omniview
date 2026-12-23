@@ -32,7 +32,12 @@ const surfaces: ReadonlyArray<readonly [id: string, native: string, kind: readon
   ['host/react@19', 'react', ['shared-module'], [['export:useState', 0], ['export:default', 0]]],
   ['host/react-jsx-runtime@19', 'react/jsx-runtime', ['shared-module'], [['export:jsx', 0]]],
   ['host/ui-runtime@2', '@omniviewdev/runtime/ui/v2', ['ts', 'shared-module'], [['export:useResource', 7]]],
-  ['host/ui-contribution@1', '@omniviewdev/runtime/ui/pages/v1', ['ts'], [['export:ContributionV1', 0]]],
+  ['host/ui-contribution@1', '@omniviewdev/runtime/ui/pages/v1', ['ts'], [['export:ContributionV1', 0],
+    ['member:ContributionV1.plugin', 0], ['member:ContributionV1.plugin.name', 0], ['member:ContributionV1.plugin.accent', 2], ['member:ContributionV1.home', 0],
+    ['member:ContributionV1.landing', 4], ['member:ContributionV1.pages', 0], ['member:ContributionV1.pages[kind=custom].kind', 0], ['member:ContributionV1.pages[kind=custom].title', 1],
+    ['member:ContributionV1.pages[kind=custom].icon', 3], ['member:ContributionV1.pages[kind=custom].Body', 0], ['member:ContributionV1.pages[kind=detail].kind', 0],
+    ['member:ContributionV1.pages[kind=detail].usePage', 0], ['member:ContributionV1.pages[kind=detail].usePrefetch', 9], ['member:DetailPage.sections', 0], ['member:DetailPage.note', 5],
+    ['member:Section.id', 0], ['member:Section.action', 6], ['member:Section.count', 8], ['member:ContributionV1.extra', 30]]],
   ['host/ui-extensions@2', '@omniviewdev/runtime/ui/extensions/v2', ['ts', 'protocol'], [['export:definePlugin', 2], ['export:OfferInput', 5]]],
   ['host/extension-manifest@2', 'extensions.v2.json', ['schema'], [['key:id', 0], ['key:offers', 0], ['key:offers[].id', 4], ['key:offers[].label', 1]]],
   ['host/extension-roles@1', 'extension role modules', ['ts'], [['import:views:react/jsx-runtime', 0], ['import:views:react', 0], ['import:views:@omniviewdev/kit', 0]]],
@@ -48,10 +53,22 @@ for (const [id, , , items] of surfaces) {
 installed('@omniviewdev/runtime', '1.2.3', {
   ...contract,
   'index.js': '',
+  'pages-v1/index.d.ts': `export type Section = { readonly id: string; readonly action?: string; readonly count?: number };
+export type DetailPage = { readonly sections: readonly Section[]; readonly note?: string };
+export type PageV1 =
+  | { readonly kind: 'custom'; readonly title: string; readonly icon?: string; readonly Body: () => unknown }
+  | { readonly kind: 'detail'; readonly usePage: () => DetailPage; readonly usePrefetch?: () => void };
+export type ContributionV1 = {
+  readonly plugin: { readonly name: string; readonly accent?: string };
+  readonly home: string;
+  readonly landing?: string;
+  readonly pages: Readonly<Record<string, PageV1>>;
+};
+`,
   'dist/ui/extensions/v2.js': 'export const definePlugin = (value) => value;',
   'ui/v2.js': 'export const useResource = 1;',
 });
-write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.2.3', type: 'module', exports: { '.': './index.js', './ui/extensions/v2': './dist/ui/extensions/v2.js', './*': './*' } }));
+write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.2.3', type: 'module', exports: { '.': './index.js', './ui/extensions/v2': './dist/ui/extensions/v2.js', './ui/pages/v1': { types: './pages-v1/index.d.ts' }, './*': './*' } }));
 installed('@omniviewdev/kit', '1.2.4', { 'index.js': 'export const Text = 1; export const Newer = 2; export const Older = 3; export const Unlisted = 4;' });
 installed('react', '19.0.0', { 'index.js': 'export const useState = 1; export default { useState };' });
 installed('widgets', '1.0.0', { 'index.js': "export * from 'react';" });
@@ -222,4 +239,81 @@ test('a build with a descriptor lists the extension files, its manifest keys and
   assert.ok(surface('host/ui-extensions@2')?.items.includes('export:definePlugin'));
   assert.ok(surface('host/react-jsx-runtime@19')?.items.includes('export:jsx'), 'what a role module imports is used of that module too');
   assert.equal(modulesOf(packed).length > 0, true);
+});
+
+const members = (root: string) => use(root, 'host/ui-contribution@1')?.items;
+const pagesV1 = "import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';\n";
+
+test('a member that the plugin writes is an item with its since; one it does not write is not', async () => {
+  const written = `{ plugin: { name: 'a', accent: 'blue' }, home: 'h', landing: 'h', pages: {} }`;
+  for (const entry of [
+    `export const contributionV1 = ${written};`,
+    `${pagesV1}export const contributionV1: ContributionV1 = ${written};`,
+    `${pagesV1}export const contributionV1 = ${written} satisfies ContributionV1;`,
+    `const contribution = ${written};\nexport { contribution as contributionV1 };`,
+  ]) {
+    const root = await built(entry);
+    assert.deepEqual(use(root, 'host/ui-contribution@1'), {
+      surface: 'host/ui-contribution@1',
+      required: 4,
+      items: ['member:ContributionV1.home', 'member:ContributionV1.landing', 'member:ContributionV1.pages', 'member:ContributionV1.plugin', 'member:ContributionV1.plugin.accent', 'member:ContributionV1.plugin.name'],
+    }, entry);
+  }
+});
+
+test('the pages, what their functions return and a file of the contribution are walked, each branch under its tag', async () => {
+  const root = await built("export { contributionV1 } from './contribution';", {
+    'src/contribution.ts': `const sections = [{ id: 'a', action: 'x' }, { id: 'b' }];
+export const contributionV1 = {
+  plugin: { name: 'a' },
+  home: 'h',
+  pages: {
+    h: { kind: 'custom' as const, title: 't', Body: () => null },
+    d: { kind: 'detail' as const, usePage: () => ({ sections, note: 'n' }) },
+  },
+};`,
+  });
+  const items = members(root) ?? [];
+  for (const item of ['member:ContributionV1.pages[kind=custom].title', 'member:ContributionV1.pages[kind=detail].usePage', 'member:DetailPage.note', 'member:DetailPage.sections', 'member:Section.action']) {
+    assert.ok(items.includes(item), `${item} is missing from ${items.join(' ')}`);
+  }
+  for (const item of ['member:ContributionV1.pages[kind=custom].icon', 'member:ContributionV1.pages[kind=detail].usePrefetch', 'member:Section.count']) {
+    assert.ok(!items.includes(item), `${item} was not written`);
+  }
+  assert.equal(use(root, 'host/ui-contribution@1')?.required, 6);
+});
+
+test("an extra property of the author's, a same name on another object and an any value add nothing", async () => {
+  const extra = await built(`export const contributionV1 = { home: 'h', extra: 1 };\nexport const other = { landing: 'x', plugin: { accent: 'y' } };`);
+  assert.deepEqual(members(extra), ['member:ContributionV1.home']);
+  const untyped = await built(`export const contributionV1 = JSON.parse('{"landing":"x"}');`);
+  assert.deepEqual(members(untyped), []);
+});
+
+test('a type error does not fail the build', async () => {
+  const root = await built(`${pagesV1}export const contributionV1: ContributionV1 = { home: 5, landing: 'x' };`);
+  assert.deepEqual(members(root), ['member:ContributionV1.home', 'member:ContributionV1.landing']);
+});
+
+test('the members of a value that the author did not write, such as what a call gives, are not the plugin\'s', async () => {
+  const root = await built(`${pagesV1}import type { DetailPage } from '@omniviewdev/runtime/ui/pages/v1';
+declare const host: { page(): DetailPage };
+export const contributionV1 = { pages: { d: { kind: 'detail' as const, usePage: () => host.page() } } } satisfies Partial<ContributionV1>;`);
+  assert.deepEqual(members(root), ['member:ContributionV1.pages', 'member:ContributionV1.pages[kind=detail].kind', 'member:ContributionV1.pages[kind=detail].usePage']);
+});
+
+test('a contribution spread from another is what both write', async () => {
+  const root = await built("export { contributionV1 } from './more';", {
+    'src/base.ts': "export const base = { plugin: { name: 'a' }, home: 'h' };",
+    'src/more.ts': "import { base } from './base';\nexport const contributionV1 = { ...base, landing: 'h' };",
+  });
+  assert.deepEqual(members(root), ['member:ContributionV1.home', 'member:ContributionV1.landing', 'member:ContributionV1.plugin', 'member:ContributionV1.plugin.name']);
+});
+
+test('a contribution that takes from a file of JSX is read with no tsconfig that says how', async () => {
+  const root = await built("export { contributionV1 } from './more';", {
+    'src/base.tsx': "export const base = { home: 'h' };",
+    'src/more.ts': "import { base } from './base';\nexport const contributionV1 = { ...base, landing: 'h' };",
+  });
+  assert.deepEqual(members(root), ['member:ContributionV1.home', 'member:ContributionV1.landing']);
 });
