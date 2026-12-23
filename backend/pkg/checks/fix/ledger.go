@@ -107,7 +107,7 @@ func (l *ledger) reserve(f Finding, fixID string) (*entry, error) {
 	if len(*l) >= maxRuns {
 		*l = slices.Delete(*l, oldest, oldest+1)
 	}
-	e := &entry{finding: f, fixID: fixID, state: StateAsking}
+	e := &entry{finding: f, fixID: fixID, state: StateAsking} //nolint:exhaustruct // The rest is set as the run goes on.
 	*l = append(*l, e)
 	return e, nil
 }

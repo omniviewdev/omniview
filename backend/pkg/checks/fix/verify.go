@@ -92,7 +92,7 @@ func (c *Coordinator) Close() {
 	<-c.done
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.ledger = nil
+	c.ledger, c.closed = nil, true
 }
 
 // ran records how the run of an entry ended. A run whose outcome is not known is verified as one that succeeded: the
@@ -104,15 +104,14 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 	if !slices.Contains(c.ledger, e) || e.state != StateAsking && e.state != StateRunning {
 		return
 	}
-	switch snapshot.Event.Type {
-	case sdkaction.EventComplete, sdkaction.EventUnknown:
-		e.state, e.ended, e.dirty = StateVerifying, c.clock.Now(), true
-		e.deadline = e.ended.Add(e.verify)
-		c.changed = true
-		c.wake()
-	default:
+	if kind := snapshot.Event.Type; kind != sdkaction.EventComplete && kind != sdkaction.EventUnknown {
 		c.decideLocked(e, StateRunFailed)
+		return
 	}
+	e.state, e.ended, e.dirty = StateVerifying, c.clock.Now(), true
+	e.deadline = e.ended.Add(e.verify)
+	c.changed = true
+	c.wake()
 }
 
 func (c *Coordinator) decideLocked(e *entry, state State) {
@@ -134,19 +133,19 @@ func (c *Coordinator) wake() {
 func (c *Coordinator) work(ctx context.Context) {
 	defer close(c.done)
 	for {
-		e, atDeadline, next, changed := c.next()
-		if changed && c.published != nil {
+		t := c.next()
+		if t.changed && c.published != nil {
 			c.published()
 		}
-		if e != nil {
-			c.verify(ctx, e, atDeadline)
+		if t.due != nil {
+			c.verify(ctx, t.due, t.atDeadline)
 			if ctx.Err() == nil {
 				continue
 			}
 		}
 		var timer <-chan time.Time
-		if !next.IsZero() {
-			timer = c.clock.After(next.Sub(c.clock.Now()))
+		if !t.next.IsZero() {
+			timer = c.clock.After(t.next.Sub(c.clock.Now()))
 		}
 		select {
 		case <-ctx.Done():
@@ -157,25 +156,37 @@ func (c *Coordinator) work(ctx context.Context) {
 	}
 }
 
-// next takes one entry that is to be judged now, or else says when the next one is due.
-func (c *Coordinator) next() (due *entry, atDeadline bool, next time.Time, changed bool) {
+// turn is what the worker does next.
+type turn struct {
+	// due is an entry to judge now, or nil, and atDeadline says its time to clear ran out.
+	due        *entry
+	atDeadline bool
+	// next is when the next entry is due, zero while none waits for a time.
+	next time.Time
+	// changed says a run changed since the last turn.
+	changed bool
+}
+
+func (c *Coordinator) next() turn {
 	now := c.clock.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	changed, c.changed = c.changed, false
+	t := turn{due: nil, atDeadline: false, next: time.Time{}, changed: c.changed}
+	c.changed = false
 	for _, e := range c.ledger {
 		if e.state != StateVerifying {
 			continue
 		}
 		if late := !now.Before(e.deadline); late || e.dirty {
 			e.dirty = false
-			return e, late, next, changed
+			t.due, t.atDeadline = e, late
+			return t
 		}
-		if next.IsZero() || e.deadline.Before(next) {
-			next = e.deadline
+		if t.next.IsZero() || e.deadline.Before(t.next) {
+			t.next = e.deadline
 		}
 	}
-	return nil, false, next, changed
+	return t
 }
 
 func (c *Coordinator) verify(ctx context.Context, e *entry, atDeadline bool) {

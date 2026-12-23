@@ -28,9 +28,7 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 	if len(offerHash) != offerHashLength {
 		return Applied{}, resourcev2.NewError("INVALID_REQUEST", "An apply names the offer that was read.")
 	}
-	c.mu.Lock()
-	run, err := c.ledger.reserve(f, fixID)
-	c.mu.Unlock()
+	run, err := c.reserve(f, fixID)
 	if err != nil {
 		return Applied{}, err
 	}
@@ -77,6 +75,15 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		c.mu.Unlock()
 	}
 	return Applied{Record: record, Fresh: nil}, err
+}
+
+func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, resourcev2.NewError("UNAVAILABLE", "Fixes are not applied while the host closes.")
+	}
+	return c.ledger.reserve(f, fixID)
 }
 
 // fence judges the finding again after the person approved, and refuses the run unless it offers what was approved. It

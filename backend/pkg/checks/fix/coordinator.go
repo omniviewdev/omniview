@@ -128,8 +128,8 @@ type Coordinator struct {
 
 	mu     sync.Mutex
 	ledger ledger
-	// changed says a run changed since the worker last told of it.
-	changed bool
+	// changed says a run changed since the worker last told of it, and closed that nothing runs any more.
+	changed, closed bool
 }
 
 // Options are what a coordinator needs beside what it judges with and runs through.
@@ -144,7 +144,7 @@ func New(judge Judger, hub Actions, options Options) *Coordinator {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Coordinator{
 		judge: judge, actions: hub, clock: options.Clock, published: options.Published,
-		woken: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel, mu: sync.Mutex{}, ledger: nil, changed: false,
+		woken: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel, mu: sync.Mutex{}, ledger: nil, changed: false, closed: false,
 	}
 	go c.work(ctx)
 	return c
