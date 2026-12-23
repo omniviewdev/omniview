@@ -549,7 +549,7 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     ],
     pr: 1645,
     reason: 'The owner chose to replace the history handle of a page by `ctx.graph` in place, with no new major (G8 PR 5b).',
-    revision: 23,
+    revision: 24,
   },
   {
     surface: 'host/ui-contribution@1',

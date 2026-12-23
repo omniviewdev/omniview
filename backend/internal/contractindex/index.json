@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 23,
+      "revision": 24,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:fd34c653c5e99d3a3fa5a0251de3a157d794440ceeea4658247a4045b9d2e953",
+      "digest": "sha256:e0af171b735e20f590b144d567c5f536af7a16b20785d54c04f528285c4f3251",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -281,6 +281,10 @@
           "since": 0
         },
         {
+          "key": "export:GraphActionRunsRequest",
+          "since": 24
+        },
+        {
           "key": "export:GraphActionRunsResult",
           "since": 0
         },
@@ -289,12 +293,88 @@
           "since": 7
         },
         {
+          "key": "export:GraphCatalogRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphCatalogResult",
+          "since": 24
+        },
+        {
+          "key": "export:GraphCause",
+          "since": 24
+        },
+        {
+          "key": "export:GraphChangeKind",
+          "since": 24
+        },
+        {
+          "key": "export:GraphChanges",
+          "since": 24
+        },
+        {
+          "key": "export:GraphChangesRequest",
+          "since": 24
+        },
+        {
           "key": "export:GraphChipFormat",
           "since": 2
         },
         {
           "key": "export:GraphChipHint",
           "since": 2
+        },
+        {
+          "key": "export:GraphCoverage",
+          "since": 24
+        },
+        {
+          "key": "export:GraphCoverageRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphCoverageResult",
+          "since": 24
+        },
+        {
+          "key": "export:GraphDependents",
+          "since": 24
+        },
+        {
+          "key": "export:GraphDependentsRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphDiffRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphEdge",
+          "since": 24
+        },
+        {
+          "key": "export:GraphEdgeChange",
+          "since": 24
+        },
+        {
+          "key": "export:GraphEndReason",
+          "since": 24
+        },
+        {
+          "key": "export:GraphExplainRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphExplanation",
+          "since": 24
+        },
+        {
+          "key": "export:GraphFindRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphGap",
+          "since": 24
         },
         {
           "key": "export:GraphGroupBy",
@@ -309,26 +389,6 @@
           "since": 0
         },
         {
-          "key": "export:GraphHistoryCause",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryChangeKind",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryChanges",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryCoverage",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryCoverageResult",
-          "since": 0
-        },
-        {
           "key": "export:GraphHistoryCoveredConnection",
           "since": 0
         },
@@ -337,43 +397,15 @@
           "since": 0
         },
         {
-          "key": "export:GraphHistoryEdge",
-          "since": 0
+          "key": "export:GraphHistoryInfo",
+          "since": 24
         },
         {
-          "key": "export:GraphHistoryEdgeChange",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryEndReason",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryGap",
-          "since": 0
+          "key": "export:GraphHistoryInfoRequest",
+          "since": 24
         },
         {
           "key": "export:GraphHistoryInstant",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryMatch",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryMatches",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryNeighbourhood",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryNode",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryNodeChange",
           "since": 0
         },
         {
@@ -386,18 +418,6 @@
         },
         {
           "key": "export:GraphHistoryOlderDetailsState",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryOrigin",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryPopulation",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryPopulationCoverage",
           "since": 0
         },
         {
@@ -417,44 +437,20 @@
           "since": 0
         },
         {
-          "key": "export:GraphHistoryResource",
-          "since": 0
+          "key": "export:GraphHistoryRequest",
+          "since": 24
         },
         {
-          "key": "export:GraphHistorySense",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryTruncation",
-          "since": 0
+          "key": "export:GraphHistoryResult",
+          "since": 24
         },
         {
           "key": "export:GraphHistoryTypeState",
           "since": 0
         },
         {
-          "key": "export:GraphHistoryUnit",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryUnread",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryUnreadReason",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryVersion",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryVersions",
-          "since": 0
-        },
-        {
-          "key": "export:GraphHistoryVia",
-          "since": 0
+          "key": "export:GraphHostV1",
+          "since": 24
         },
         {
           "key": "export:GraphKit",
@@ -463,6 +459,70 @@
         {
           "key": "export:GraphLens",
           "since": 1
+        },
+        {
+          "key": "export:GraphLinked",
+          "since": 24
+        },
+        {
+          "key": "export:GraphLinkedRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphMatch",
+          "since": 24
+        },
+        {
+          "key": "export:GraphMatches",
+          "since": 24
+        },
+        {
+          "key": "export:GraphNeighbourhood",
+          "since": 24
+        },
+        {
+          "key": "export:GraphNeighbourhoodRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphNode",
+          "since": 24
+        },
+        {
+          "key": "export:GraphNodeChange",
+          "since": 24
+        },
+        {
+          "key": "export:GraphOrigin",
+          "since": 24
+        },
+        {
+          "key": "export:GraphPageActionRunsRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphPageChangesRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphPageInfo",
+          "since": 24
+        },
+        {
+          "key": "export:GraphPath",
+          "since": 24
+        },
+        {
+          "key": "export:GraphPathRequest",
+          "since": 24
+        },
+        {
+          "key": "export:GraphPopulation",
+          "since": 24
+        },
+        {
+          "key": "export:GraphPopulationCoverage",
+          "since": 24
         },
         {
           "key": "export:GraphProjection",
@@ -477,6 +537,10 @@
           "since": 4
         },
         {
+          "key": "export:GraphReadOptionsV1",
+          "since": 24
+        },
+        {
           "key": "export:GraphRelationHint",
           "since": 2
         },
@@ -485,8 +549,28 @@
           "since": 7
         },
         {
+          "key": "export:GraphResource",
+          "since": 24
+        },
+        {
+          "key": "export:GraphResourceTarget",
+          "since": 24
+        },
+        {
           "key": "export:GraphSelector",
           "since": 2
+        },
+        {
+          "key": "export:GraphSense",
+          "since": 24
+        },
+        {
+          "key": "export:GraphShowRequestV1",
+          "since": 24
+        },
+        {
+          "key": "export:GraphShowResultV1",
+          "since": 24
         },
         {
           "key": "export:GraphSignalDemand",
@@ -497,68 +581,36 @@
           "since": 4
         },
         {
+          "key": "export:GraphTarget",
+          "since": 24
+        },
+        {
+          "key": "export:GraphTruncation",
+          "since": 24
+        },
+        {
           "key": "export:GraphTypeHint",
           "since": 2
         },
         {
-          "key": "export:HistoryChangeV1",
-          "since": 0
+          "key": "export:GraphUnit",
+          "since": 24
         },
         {
-          "key": "export:HistoryChangesRequestV1",
-          "since": 0
+          "key": "export:GraphUnread",
+          "since": 24
         },
         {
-          "key": "export:HistoryCoverageRequestV1",
-          "since": 0
+          "key": "export:GraphUnreadReason",
+          "since": 24
         },
         {
-          "key": "export:HistoryDouble",
-          "since": 0
+          "key": "export:GraphVersion",
+          "since": 24
         },
         {
-          "key": "export:HistoryDoubleRead",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryFindRequestV1",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryHostV1",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryInfoV1",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryNeighbourhoodRequestV1",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryOperation",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryOperations",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryReadOptionsV1",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryShowRequestV1",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryShowResultV1",
-          "since": 0
-        },
-        {
-          "key": "export:HistoryVersionsRequestV1",
-          "since": 0
+          "key": "export:GraphVia",
+          "since": 24
         },
         {
           "key": "export:HostEnumerateRequest",
@@ -1209,10 +1261,6 @@
           "since": 0
         },
         {
-          "key": "export:createHistoryDouble",
-          "since": 0
-        },
-        {
           "key": "export:defaultVersionRow",
           "since": 0
         },
@@ -1457,12 +1505,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:55f78dc49ae70109804231990a748dec585aa2b1680c5d41d2dd411faae8a65e",
+      "digest": "sha256:94000f16f1a28b1f39f076f489a10920e1ce5d61e02bad650f66bd8b9d16bf92",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
