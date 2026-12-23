@@ -144,6 +144,68 @@ func (c DependentCounts) Consistent() bool {
 	return c.Total.AtLeast || (sum <= c.Total.N && c.Total.N-sum >= c.OmittedTypes)
 }
 
+// The bounds of a [LinkedEvidence]: how many linked resources it lists, and the bytes of each string of one. A resource with a longer string is not listed, and is counted as left out.
+const (
+	MaxLinkedEvidence     = 8
+	maxLinkedRelationship = 64
+	maxLinkedWord         = 128
+	maxLinkedName         = 256
+)
+
+// LinksNotCheckedReason is the reason of a [LinkedEvidence] that was not read. It is the one reason, whatever kept the graph from answering.
+const LinksNotCheckedReason = "notChecked"
+
+// LinkedEvidence is the resources that keys link to the target of a destructive action, as the person who is asked can read them. It is information: it changes no button and blocks nothing. A question of a target that was read whole and has no
+// link has none.
+type LinkedEvidence struct {
+	// Items is at most [MaxLinkedEvidence] of the linked resources.
+	Items []LinkedResource `json:"items,omitempty"`
+	// Omitted is how many linked resources Items leaves out.
+	Omitted int `json:"omitted,omitempty"`
+	// Partial says that not every linked resource was read.
+	Partial bool `json:"partial,omitempty"`
+	// Reason is [LinksNotCheckedReason] when nothing was read, and then there is no other member.
+	Reason string `json:"reason,omitempty"`
+}
+
+// LinkedResource is one resource that a key links to the target. Every string but the direction is a plugin's: it is drawn as data and never as the host's words.
+type LinkedResource struct {
+	// Direction is "from", "to" or "same", seen from the target.
+	Direction    string `json:"direction"`
+	Relationship string `json:"relationship"`
+	Plugin       string `json:"plugin"`
+	Type         string `json:"type"`
+	Connection   string `json:"connection,omitempty"`
+	Name         string `json:"name,omitempty"`
+	// Hidden is a resource the person cannot read: its plugin and type are told, and no name or connection.
+	Hidden bool `json:"hidden,omitempty"`
+}
+
+// LinksNotChecked is the answer of a graph that read nothing.
+func LinksNotChecked() LinkedEvidence {
+	return LinkedEvidence{Items: nil, Omitted: 0, Partial: false, Reason: LinksNotCheckedReason}
+}
+
+// Consistent says whether the evidence can be true of one target. The consent window refuses a question that holds one that cannot, so the host must never send one: it has a reason and nothing else, or it lists, leaves out or did not read
+// something; it lists no more than the bound; each listed resource has its direction, relationship, plugin and type within their bounds; and a hidden one has no name and no connection.
+func (e LinkedEvidence) Consistent() bool {
+	if e.Reason != "" {
+		return e.Reason == LinksNotCheckedReason && len(e.Items) == 0 && e.Omitted == 0 && !e.Partial
+	}
+	if e.Omitted < 0 || len(e.Items) > MaxLinkedEvidence || (len(e.Items) == 0 && e.Omitted == 0 && !e.Partial) {
+		return false
+	}
+	within := func(text string, limit int) bool { return text != "" && len(text) <= limit }
+	for _, one := range e.Items {
+		if (one.Direction != "from" && one.Direction != "to" && one.Direction != "same") ||
+			!within(one.Relationship, maxLinkedRelationship) || !within(one.Plugin, maxLinkedWord) || !within(one.Type, maxLinkedWord) ||
+			len(one.Connection) > maxLinkedWord || len(one.Name) > maxLinkedName || (one.Hidden && (one.Name != "" || one.Connection != "")) {
+			return false
+		}
+	}
+	return true
+}
+
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
 // automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
@@ -185,6 +247,8 @@ type Confirmation struct {
 	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
 	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
 	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
+	// LinkedEvidence is the resources that keys link to that one target, set on the same questions as DependentCounts and no others. A batch carries it for each target with the target.
+	LinkedEvidence *LinkedEvidence `json:"linkedEvidence,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

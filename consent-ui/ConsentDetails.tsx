@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { ActionConfirmProps } from './ConsentPage';
-import type { DependentCounts, NativeDetails } from './NativeArguments';
+import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
@@ -150,6 +150,59 @@ function Dependents({ counts }: { readonly counts: DependentCounts }) {
   );
 }
 
+/** What was read of the resources that keys link to a target, in the host's own words. Nothing that was not read is ever put as nothing linked. */
+export function linkedSummary({ items = [], omitted = 0, partial = false, reason }: LinkedEvidence): string {
+  if (reason !== undefined) {
+    return 'The graph could not check what links to this, so nothing can be said about it.';
+  }
+
+  const incomplete = 'Not every linked resource was read';
+  const linked = items.length + omitted;
+  if (linked === 0) {
+    return `${incomplete}, so nothing can be said about what links to this.`;
+  }
+
+  return `Keys link ${String(linked)} ${linked === 1 ? 'resource' : 'resources'} to this.${partial ? ` ${incomplete}.` : ''}`;
+}
+
+const DIRECTIONS: Readonly<Record<LinkedResource['direction'], string>> = { from: 'Links from', to: 'Links to', same: 'Same resource' };
+
+function Word({ label, value }: { readonly label: string; readonly value: string }) {
+  return <>{` · ${label} `}<bdi>{visibleText(value)}</bdi></>;
+}
+
+/** The linked resources themselves. Every word of one but its direction and its labels is a plugin's, so each is drawn as data. `labelled` is false where a quotation around the list already has the name. */
+export function LinkedList({ evidence: { items = [], omitted = 0 }, labelled = true }: { readonly evidence: LinkedEvidence; readonly labelled?: boolean }) {
+  if (items.length === 0 && omitted === 0) {
+    return null;
+  }
+
+  return (
+    <ul aria-label={labelled ? 'Linked resource list' : undefined}>
+      {items.map(({ direction, relationship, plugin, type, connection, name, hidden }, index) => (
+        <li key={index}>
+          {DIRECTIONS[direction]}
+          {hidden === true ? ': a resource you cannot read' : name !== undefined && <>{' '}<bdi>{visibleText(name)}</bdi></>}
+          <Word label="type" value={type} />
+          <Word label="plugin" value={plugin} />
+          {connection !== undefined && <Word label="connection" value={connection} />}
+          <Word label="by" value={relationship} />
+        </li>
+      ))}
+      {omitted > 0 && <li>{`+${String(omitted)} more not shown`}</li>}
+    </ul>
+  );
+}
+
+function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
+  return (
+    <>
+      <p>{linkedSummary(evidence)}</p>
+      <LinkedList evidence={evidence} />
+    </>
+  );
+}
+
 function Prose({ title, message }: { readonly title: string; readonly message: string }) {
   return (
     <>
@@ -184,25 +237,29 @@ function DeletionIdentity({ address }: Pick<BatchTarget['reference'], 'address'>
 
 function DeletionEvidence({ evidence }: Pick<BatchTarget, 'evidence'>) {
   // What the graph counted is not what the plugin gave: a target whose plugin gave no evidence says so, whether or not the graph counted.
-  const { dependentCounts, ...given } = evidence ?? {};
+  const { dependentCounts, linkedEvidence, ...given } = evidence ?? {};
+  const graph = <>
+    {dependentCounts !== undefined && <>
+      <dt>Counted by the graph</dt>
+      <dd><Dependents counts={dependentCounts} /></dd>
+    </>}
+    {linkedEvidence !== undefined && <>
+      <dt>Linked resources</dt>
+      <dd><Linked evidence={linkedEvidence} /></dd>
+    </>}
+  </>;
   if (Object.keys(given).length === 0) {
     return (
       <>
         <p>Deletion evidence unavailable.</p>
-        {dependentCounts !== undefined && <dl>
-          <dt>Counted by the graph</dt>
-          <dd><Dependents counts={dependentCounts} /></dd>
-        </dl>}
+        {(dependentCounts !== undefined || linkedEvidence !== undefined) && <dl>{graph}</dl>}
       </>
     );
   }
 
   return (
     <dl>
-      {dependentCounts !== undefined && <>
-        <dt>Counted by the graph</dt>
-        <dd><Dependents counts={dependentCounts} /></dd>
-      </>}
+      {graph}
       {given.propagation !== undefined && <>
         <dt>Propagation</dt>
         <dd><bdi>{visibleText(given.propagation)}</bdi></dd>
@@ -241,7 +298,7 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
       <h2>Affected targets ({targets.length})</h2>
       {deleting && <p>Warnings may include provider text. This preview may not include every dependent or finalizer.</p>}
       <ol aria-label="Affected targets">
-        {targets.map(({ reference, expectedRevision, evidence, dependentCounts }, index) => (
+        {targets.map(({ reference, expectedRevision, evidence, dependentCounts, linkedEvidence }, index) => (
           <li key={index}>
             {deleting && <DeletionIdentity address={reference.address} />}
             <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference.address, null, 2), true)}</pre>
@@ -257,6 +314,10 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
             {dependentCounts !== undefined && <dl>
               <dt>Counted by the graph</dt>
               <dd><Dependents counts={dependentCounts} /></dd>
+            </dl>}
+            {linkedEvidence !== undefined && <dl>
+              <dt>Linked resources</dt>
+              <dd><Linked evidence={linkedEvidence} /></dd>
             </dl>}
           </li>
         ))}
@@ -319,6 +380,10 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         {request.dependentCounts !== undefined && <>
           <dt>Counted by the graph</dt>
           <dd><Dependents counts={request.dependentCounts} /></dd>
+        </>}
+        {request.linkedEvidence !== undefined && <>
+          <dt>Linked resources</dt>
+          <dd><Linked evidence={request.linkedEvidence} /></dd>
         </>}
         {request.subject && <>
           <dt>Subject</dt>

@@ -28,7 +28,30 @@ export type DependentCounts = {
   readonly reason?: 'notCounted';
 };
 
+/** One resource that a key links to the target, seen from the target. Every string but the direction is a plugin's: draw it as data. A hidden one has no name and no connection. */
+export type LinkedResource = {
+  readonly direction: 'from' | 'to' | 'same';
+  readonly relationship: string;
+  readonly plugin: string;
+  readonly type: string;
+  readonly connection?: string;
+  readonly name?: string;
+  readonly hidden?: boolean;
+};
+
+/** The resources that keys link to the target of a destructive action. A question of a target that was read whole and has no link has none. */
+export type LinkedEvidence = {
+  readonly items?: readonly LinkedResource[];
+  /** How many linked resources `items` leaves out. */
+  readonly omitted?: number;
+  /** Not every linked resource was read. */
+  readonly partial?: boolean;
+  /** The one reason nothing was read. */
+  readonly reason?: 'notChecked';
+};
+
 type DeleteEvidence = {
+  readonly linkedEvidence?: LinkedEvidence;
   readonly propagation?: string;
   readonly finalizers?: readonly string[];
   readonly dependents?: readonly Reference[];
@@ -42,9 +65,14 @@ type BatchTarget = {
   readonly evidence?: DeleteEvidence;
   /** Only the target of a destructive batch action has one: a delete carries its counts in its evidence. */
   readonly dependentCounts?: DependentCounts;
+  /** As `dependentCounts`. */
+  readonly linkedEvidence?: LinkedEvidence;
 };
 
 const MAX_DEPENDENT_TYPES = 16;
+// The bounds of the host (`backend/pkg/access`). The host counts bytes, and a text is never longer here than it was there.
+const MAX_LINKED = 8;
+const LINKED_BOUNDS = { relationship: 64, plugin: 128, type: 128, connection: 128, name: 256 } as const;
 
 export type NativeDetails =
   | { readonly kind: 'batch'; readonly targets: readonly BatchTarget[]; readonly inputJSON: string }
@@ -184,6 +212,58 @@ export function readDependentCounts(value: unknown): DependentCounts | undefined
   return { total: counted, byType: byType === undefined ? undefined : types, omittedTypes, partial };
 }
 
+function readLinkedResource(value: unknown): LinkedResource | undefined {
+  if (!isObject(value) || !onlyFields(value, ['direction', 'relationship', 'plugin', 'type', 'connection', 'name', 'hidden'])) {
+    return undefined;
+  }
+
+  const { direction, relationship, plugin, type, connection, name, hidden } = value;
+  const within = (given: unknown, limit: number): given is string => text(given) && given.length <= limit;
+  if ((direction !== 'from' && direction !== 'to' && direction !== 'same')
+    || !within(relationship, LINKED_BOUNDS.relationship) || !within(plugin, LINKED_BOUNDS.plugin) || !within(type, LINKED_BOUNDS.type)
+    || (connection !== undefined && !within(connection, LINKED_BOUNDS.connection))
+    || (name !== undefined && !within(name, LINKED_BOUNDS.name))
+    || (hidden !== undefined && typeof hidden !== 'boolean')
+    || (hidden === true && (name !== undefined || connection !== undefined))) {
+    return undefined;
+  }
+
+  return { direction, relationship, plugin, type, connection, name, hidden };
+}
+
+/**
+ * The linked resources of a target, read from a copy of what the host sent: a reason and nothing else, or a list, a number left out or the mark of a part read, at least one of them. Every other answer is `undefined`.
+ */
+export function readLinkedEvidence(value: unknown): LinkedEvidence | undefined {
+  if (!isObject(value) || !onlyFields(value, ['items', 'omitted', 'partial', 'reason'])) {
+    return undefined;
+  }
+
+  const { items, omitted, partial, reason } = value;
+  if (reason !== undefined) {
+    return reason === 'notChecked' && items === undefined && omitted === undefined && partial === undefined ? { reason } : undefined;
+  }
+
+  if ((omitted !== undefined && (typeof omitted !== 'number' || !Number.isSafeInteger(omitted) || omitted < 1))
+    || (partial !== undefined && typeof partial !== 'boolean')
+    || (items !== undefined && (!Array.isArray(items) || items.length === 0 || items.length > MAX_LINKED))
+    || (items === undefined && omitted === undefined && partial !== true)) {
+    return undefined;
+  }
+
+  const listed: LinkedResource[] = [];
+  for (const item of (items ?? []) as unknown[]) {
+    const read = readLinkedResource(item);
+    if (read === undefined) {
+      return undefined;
+    }
+
+    listed.push(read);
+  }
+
+  return { items: listed, omitted, partial };
+}
+
 function isScopeEntry(value: unknown): value is Address['scope'][number] {
   return isObject(value) && onlyFields(value, ['dimension', 'value'])
     && text(value.dimension) && typeof value.value === 'string';
@@ -218,8 +298,9 @@ function isReference(value: unknown): value is Reference {
 }
 
 function isEvidence(value: unknown): value is DeleteEvidence {
-  return isObject(value) && onlyFields(value, ['propagation', 'finalizers', 'dependents', 'warnings', 'dependentCounts'])
+  return isObject(value) && onlyFields(value, ['propagation', 'finalizers', 'dependents', 'warnings', 'dependentCounts', 'linkedEvidence'])
     && optionalText(value.propagation)
+    && (value.linkedEvidence === undefined || readLinkedEvidence(value.linkedEvidence) !== undefined)
     && (value.dependentCounts === undefined || readDependentCounts(value.dependentCounts) !== undefined)
     && (value.finalizers === undefined || (Array.isArray(value.finalizers) && value.finalizers.every(text)))
     && (value.dependents === undefined || (Array.isArray(value.dependents) && value.dependents.every(isReference)))
@@ -240,8 +321,9 @@ function isBatchTarget(value: unknown, deleting: boolean, destructive: boolean):
   }
 
   // The host counts what depends on a target only for a destructive action. A batch that is not one has no member to show it in.
-  return onlyFields(value, ['reference', 'dependentCounts'])
-    && (value.dependentCounts === undefined || (destructive && readDependentCounts(value.dependentCounts) !== undefined));
+  return onlyFields(value, ['reference', 'dependentCounts', 'linkedEvidence'])
+    && (value.dependentCounts === undefined || (destructive && readDependentCounts(value.dependentCounts) !== undefined))
+    && (value.linkedEvidence === undefined || (destructive && readLinkedEvidence(value.linkedEvidence) !== undefined));
 }
 
 function isActionInput(value: unknown): value is JsonObject & { readonly kind: string } {
