@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -309,8 +310,10 @@ func benchHostToWindow(b *testing.B, windows int, shape benchShape) {
 	})
 	next := begin(b, provided, shape)
 	var hostBytes, windowBytes int
-	// parked and fetched keep what the loop makes of a payload alive until the loop is done.
-	var parked, fetched []byte
+	// parked keeps what the loop makes of an event alive until the loop is done. page is the memory of the one page that reads a held payload: it is used again for every
+	// payload, so that what the page holds is not counted as the host's.
+	var parked, page []byte
+	var fetchedBytes int
 	// take gives the windows what the queue sent, and acknowledges it. The queue's sender has ended, so what it wrote is read here.
 	take := func() {
 		timers.fire()
@@ -318,21 +321,21 @@ func benchHostToWindow(b *testing.B, windows int, shape benchShape) {
 		if len(sent) == 0 {
 			b.Fatal("nothing was sent")
 		}
-		hostBytes, windowBytes = 0, 0
+		hostBytes, windowBytes, fetchedBytes = 0, 0, 0
 		var last uint64
 		for _, payload := range sent {
 			last = seqOf(payload)
-			held, isHeld := queue.Held(last)
+			// Every window is sent the event. Only the one that opened the session has its key, and reads a held payload, which the host writes as it holds it.
+			held, _ := queue.Held(last)
 			hostBytes += len(payload) + len(held)
 			for range windows {
 				event := &application.CustomEvent{Name: "signals/bench", Data: payload}
 				wire := event.ToJSON()
 				parked = []byte(wire)
-				if isHeld {
-					fetched = bytes.Clone(held)
-				}
-				windowBytes = len(wire) + len(held)
+				windowBytes += len(wire)
 			}
+			page = append(page[:0], held...)
+			fetchedBytes += len(held)
 		}
 		sent = sent[:0]
 		queue.Ack(last)
@@ -344,10 +347,11 @@ func benchHostToWindow(b *testing.B, windows int, shape benchShape) {
 		take()
 	}
 	runtime.KeepAlive(parked)
-	runtime.KeepAlive(fetched)
+	runtime.KeepAlive(page)
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*shape.lines), "ns/line")
 	b.ReportMetric(float64(hostBytes)/float64(shape.lines), "host-json-B/line")
-	b.ReportMetric(float64(windowBytes)/float64(shape.lines), "window-json-B/line")
+	b.ReportMetric(float64(windowBytes)/float64(windows*shape.lines), "window-json-B/line")
+	b.ReportMetric(float64(fetchedBytes)/float64(shape.lines), "fetched-B/line")
 }
 
 // BenchmarkThroughput lets the plugin run ahead of the window by at most throughputAhead frames and throughputBytes.
@@ -356,19 +360,25 @@ const (
 	throughputBytes = 4 << 20
 )
 
+// view is the bytes as a string, without a copy of them. They are not changed while it is used.
+func view(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
+
 // takingWindow counts the lines that it is sent and acknowledges every payload at once, as the quickest runtime would.
 type takingWindow struct {
 	queue    atomic.Pointer[desktop.Queue]
 	lines    atomic.Int64
 	dropped  atomic.Bool
 	progress chan struct{}
+	// page is the memory of the page that reads a held payload, used again for each. The queue has one sender.
+	page []byte
 }
 
 func (w *takingWindow) emit(payload string) {
 	queue := w.queue.Load()
 	seq := seqOf(payload)
 	if held, isHeld := queue.Held(seq); isHeld {
-		payload = string(held) // The page reads it from the host.
+		w.page = append(w.page[:0], held...) // The page reads it from the host.
+		payload = view(w.page)
 	}
 	if strings.Contains(payload, `"dropped":`) {
 		w.dropped.Store(true)
@@ -398,7 +408,7 @@ func BenchmarkThroughput(b *testing.B) {
 	for _, shape := range benchShapes() {
 		b.Run(shape.name, func(b *testing.B) {
 			h := newBenchHost(b)
-			window := &takingWindow{progress: make(chan struct{}, 1)}
+			window := &takingWindow{progress: make(chan struct{}, 1), page: nil}
 			queue, provided := h.open("app.logs", desktop.QueueConfig{Emit: window.emit, AfterFunc: realTimers, Fetch: benchFetch()})
 			window.queue.Store(queue)
 			next := begin(b, provided, shape)
@@ -447,7 +457,7 @@ func stalledRows(b *testing.B, signal string, frames, rows int, first func(*hubt
 			Emit: func(payload string) {
 				payloads.Add(1)
 				if held, isHeld := queue.Load().Held(seqOf(payload)); isHeld {
-					taken.Add(int64(rowsIn(string(held))))
+					taken.Add(int64(rowsIn(view(held))))
 					return
 				}
 				taken.Add(int64(rowsIn(payload)))

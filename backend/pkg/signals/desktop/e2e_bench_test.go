@@ -74,7 +74,13 @@ func (s *rateStream) Read(p []byte) (int, error) {
 		now := time.Now()
 		due = int64(now.Sub(s.start)/s.period) + 1
 		if s.next < due {
-			s.late.Store(max(s.late.Load(), int64(now.Sub(s.start.Add(time.Duration(s.next)*s.period)))))
+			// The largest of every source: the sources read at once, so a larger value is not written over.
+			lag := int64(now.Sub(s.start.Add(time.Duration(s.next) * s.period)))
+			for largest := s.late.Load(); lag > largest; largest = s.late.Load() {
+				if s.late.CompareAndSwap(largest, lag) {
+					break
+				}
+			}
 			break
 		}
 		time.Sleep(min(s.start.Add(time.Duration(s.next)*s.period).Sub(now), 5*time.Millisecond))
