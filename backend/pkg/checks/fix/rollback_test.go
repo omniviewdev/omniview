@@ -212,6 +212,100 @@ func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 	})
 }
 
+// asked is the notes of the question of a rollback after a fix whose preview said it would write wrote.
+func asked(t *testing.T, wrote, reads []sdkaction.Change) []access.Note {
+	t.Helper()
+	var notes []access.Note
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.runs[0].Notes(t.Context(), wrote)
+		v.end(sdkaction.EventComplete)
+		deadline()
+		v.set(func(r *rig) { r.record = "record-2" })
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+		notes = v.runs1().Notes(t.Context(), reads)
+	})
+	return notes
+}
+
+func wrote(op sdkaction.ChangeOp, path, after string) []sdkaction.Change {
+	return []sdkaction.Change{{Path: path, Op: op, After: after}}
+}
+
+func read(op sdkaction.ChangeOp, path, before string) []sdkaction.Change {
+	return []sdkaction.Change{{Path: path, Op: op, Before: before}}
+}
+
+// A preview leaves a value out when it is too long or may not be shown: nothing is equal to what is not there.
+func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
+	const replace, add, remove = sdkaction.ChangeReplace, sdkaction.ChangeAdd, sdkaction.ChangeRemove
+	const unsure, moved = "cannot be told", "Changed since the fix"
+	for name, tc := range map[string]struct {
+		wrote, read []sdkaction.Change
+		says        string
+	}{
+		"left out on both sides":        {wrote(replace, "/spec/a", ""), read(replace, "/spec/a", ""), unsure},
+		"left out by the fix":           {wrote(add, "/spec/a", ""), read(replace, "/spec/a", `1`), unsure},
+		"left out by the undo":          {wrote(replace, "/spec/a", `1`), read(remove, "/spec/a", ""), unsure},
+		"redacted":                      {wrote(replace, "/spec/a", `"[REDACTED]"`), read(replace, "/spec/a", `"[REDACTED]"`), unsure},
+		"withheld inside a value":       {wrote(replace, "/spec/a", `{"k":"[withheld]"}`), read(replace, "/spec/a", `{"k":"v"}`), unsure},
+		"a path under":                  {wrote(replace, "/spec/a", `{"b":1}`), read(replace, "/spec/a/b", `2`), unsure},
+		"a path above":                  {wrote(replace, "/spec/a/b", `1`), read(remove, "/spec", `{}`), unsure},
+		"the whole object":              {wrote(replace, "/spec/a", `1`), read(remove, "", `{}`), unsure},
+		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), ""},
+		"removed and still gone":        {wrote(remove, "/spec/a", ""), read(add, "/spec/a", ""), ""},
+		"removed and back":              {wrote(remove, "/spec/a", ""), read(replace, "/spec/a", `1`), moved},
+		"added and taken away":          {wrote(add, "/spec/a", `1`), read(add, "/spec/a", ""), moved},
+		"the same":                      {wrote(replace, "/spec/a", `1`), read(replace, "/spec/a", `1`), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			notes := asked(t, tc.wrote, tc.read)
+
+			if tc.says == "" {
+				require.Empty(t, notes)
+				return
+			}
+			require.Len(t, notes, 1)
+			assert.Contains(t, notes[0].Text, tc.says)
+			assert.Contains(t, notes[0].Text, tc.read[0].Path)
+		})
+	}
+}
+
+// The write of a rollback that ran is not less done because the connection stopped meanwhile.
+func TestARollbackThatCompletedIsNotOfferedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := fixed(t)
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+		require.NoError(t, v.runs1().Fence(t.Context()))
+
+		v.c.Retired(finding.Plugin, finding.Connection)
+		v.end(sdkaction.EventComplete)
+
+		runs := v.history(t)
+		assert.Equal(t, fix.StateRolledBack, runs[1].State)
+		assert.False(t, runs[0].CanRollBack)
+	})
+}
+
+func TestTheRollbackOfAFailedFixSaysItMayNotHaveWritten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.end(sdkaction.EventError)
+		v.set(func(r *rig) { r.record = "record-2" })
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+
+		notes := v.runs1().Notes(t.Context(), nil)
+
+		require.Len(t, notes, 1)
+		assert.Equal(t, access.NoteFromHost, notes[0].Source)
+		assert.Contains(t, notes[0].Text, "may not have written")
+	})
+}
+
 func TestAFixThatCannotBeUndoneSaysSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t, func(r *rig) {

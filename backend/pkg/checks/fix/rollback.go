@@ -22,13 +22,17 @@ type undo struct {
 	params json.RawMessage
 	// hash is that of the offer the fix was applied from.
 	hash string
-	// wrote holds, by path, a digest of what the preview of the fix says it wrote there. No value is held.
-	wrote map[string][sha256.Size]byte
+	// wrote holds, by path, what the preview of the fix says it wrote there. No value is held, only digests.
+	wrote map[string]seen
+	// failed says the run of the fix failed: it may not have written.
+	failed bool
 }
 
 const (
 	noUndoNote    = "The check says this fix cannot be undone: "
 	movedNote     = "Changed since the fix wrote it: "
+	unsureNote    = "It cannot be told whether this changed since the fix: "
+	failedNote    = "The fix may not have written: its run failed or was cancelled."
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote, or nothing shows that it is there."
 )
@@ -80,7 +84,7 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 			}
 			return unread
 		},
-		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note { return moved(of.wrote, changes) },
+		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note { return sinceTheFix(&of, changes) },
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
 	if handed = record != ""; handed {
 		c.mu.Lock()
@@ -108,7 +112,9 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 		return nil, undo{}, bound{}, err
 	}
 	run.of, run.bound = runID, of.bound
-	return run, *of.undo, of.bound, nil
+	taken := *of.undo
+	taken.failed = of.state == StateRunFailed
+	return run, taken, of.bound, nil
 }
 
 // same judges the finding and refuses unless it is of the object that the fix wrote, read in full now. What the check
@@ -152,31 +158,80 @@ func (c *Coordinator) undoRequest(ctx context.Context, f Finding, judged checks.
 	}, nil
 }
 
-// written is the digests of what a preview says would be written, by path.
-func written(changes []sdkaction.Change) map[string][sha256.Size]byte {
-	wrote := make(map[string][sha256.Size]byte, min(len(changes), sdkaction.MaxPreviewChanges))
+// seen is what a preview says is at a path: nothing, a value, or a value that it does not tell.
+type seen struct {
+	unknown, present bool
+	digest           [sha256.Size]byte
+}
+
+// see reads one side of a change. has says the operation leaves a value on that side: one that is not there then was
+// left out, being too long or not to be shown, and a value that holds a mark of what was taken out tells no more.
+func see(value string, has bool) seen {
+	var decoded any
+	switch {
+	case !has:
+		return seen{} //nolint:exhaustruct // Nothing is there.
+	case value == "" || json.Unmarshal([]byte(value), &decoded) != nil || marked(decoded):
+		return seen{unknown: true} //nolint:exhaustruct // Not told.
+	}
+	return seen{unknown: false, present: true, digest: sha256.Sum256([]byte(value))}
+}
+
+// written is what a preview says would be at each path that it would change.
+func written(changes []sdkaction.Change) map[string]seen {
+	wrote := make(map[string]seen, min(len(changes), sdkaction.MaxPreviewChanges))
 	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
-		wrote[change.Path] = sha256.Sum256([]byte(change.After))
+		wrote[change.Path] = see(change.After, change.Op != sdkaction.ChangeRemove)
 	}
 	return wrote
 }
 
-// moved says which values the rollback would read differently from what the fix wrote there: another writer's edit that
-// the rollback would write over.
-func moved(wrote map[string][sha256.Size]byte, changes []sdkaction.Change) []access.Note {
-	var paths []string
+// under says one JSON Pointer is of a value inside the value of the other.
+func under(path, other string) bool { return strings.HasPrefix(path, other+"/") }
+
+// sinceTheFix is what the question of a rollback says of the object: whether the fix may not have written, which values
+// the rollback would read differently from what the fix wrote, which is another writer's edit that it would write over,
+// and which of them cannot be compared.
+func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
+	var differs, unsure []string
 	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
-		if after, was := wrote[change.Path]; was && after != sha256.Sum256([]byte(change.Before)) {
-			paths = append(paths, change.Path)
+		now := see(change.Before, change.Op != sdkaction.ChangeAdd)
+		was, at := of.wrote[change.Path]
+		switch {
+		case !at:
+			for path := range of.wrote {
+				if under(path, change.Path) || under(change.Path, path) {
+					unsure = append(unsure, change.Path)
+					break
+				}
+			}
+		case was.unknown || now.unknown:
+			unsure = append(unsure, change.Path)
+		case was != now:
+			differs = append(differs, change.Path)
 		}
 	}
-	if len(paths) == 0 {
-		return nil
+	var notes []access.Note
+	if of.failed {
+		notes = append(notes, access.Note{Text: failedNote, Source: access.NoteFromHost})
 	}
+	for _, said := range []struct {
+		text  string
+		paths []string
+	}{{movedNote, differs}, {unsureNote, unsure}} {
+		if len(said.paths) != 0 {
+			notes = append(notes, access.Note{Text: naming(said.text, said.paths), Source: access.NoteFromHost})
+		}
+	}
+	return notes
+}
+
+// naming is a note that names the first paths and counts the others.
+func naming(text string, paths []string) string {
 	const named = 3
-	text := movedNote + strings.Join(paths[:min(len(paths), named)], ", ")
+	text += strings.Join(paths[:min(len(paths), named)], ", ")
 	if more := len(paths) - named; more > 0 {
 		text += " and " + strconv.Itoa(more) + " more"
 	}
-	return []access.Note{{Text: cut(agentout.Redact(text), actions.MaxRunNoteBytes), Source: access.NoteFromHost}}
+	return cut(agentout.Redact(text), actions.MaxRunNoteBytes)
 }

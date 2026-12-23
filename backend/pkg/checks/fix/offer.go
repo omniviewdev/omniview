@@ -198,7 +198,7 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	}
 	var undone *undo
 	if undoParams != nil {
-		undone = &undo{action: undoes, params: undoParams, hash: offer.Hash, wrote: nil}
+		undone = &undo{action: undoes, params: undoParams, hash: offer.Hash, wrote: nil, failed: false}
 	}
 	return offer, &call{
 		listed: listing{actions: used, failed: false},

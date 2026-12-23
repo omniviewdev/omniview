@@ -124,12 +124,13 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 		c.decideLocked(e, StateRunFailed)
 		return
 	}
-	if e.lost {
-		c.decideLocked(e, StateUnproven)
-		return
-	}
+	// A rollback that completed has written, also when its source was lost meanwhile: nothing of it is verified.
 	if e.of != "" {
 		c.rolledBack(e, snapshot.Event.Type)
+		return
+	}
+	if e.lost {
+		c.decideLocked(e, StateUnproven)
 		return
 	}
 	e.state, e.ended, e.dirty = StateVerifying, c.clock.Now(), true
