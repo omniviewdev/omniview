@@ -438,11 +438,8 @@ func (pm *pluginManager) startBackend(
 	if createErr != nil {
 		pm.storeFailedRecord(id, record, createErr)
 		pm.observeManagedLifecycle(id, record.DevPath, generation, false, false, createErr)
-		if _, refused := plugintypes.IncompatibilityOf(createErr); refused {
-			// Nothing is broken: the plugin and this Omniview speak different protocols. The error keeps the host's own sentence, which names both, as its detail.
-			return nil, apperror.Wrap(
-				createErr, apperror.TypePluginLoadFailed, http.StatusUnprocessableEntity, "Plugin is not compatible with this version of Omniview",
-			).WithInstance(id)
+		if facts, refused := plugintypes.IncompatibilityOf(createErr); refused {
+			return nil, incompatibleLoad(createErr, facts, id)
 		}
 		return nil, apperror.Wrap(
 			createErr, apperror.TypePluginLoadFailed, http.StatusInternalServerError, "Failed to initialize plugin RPC",
@@ -508,6 +505,9 @@ func (pm *pluginManager) startBackend(
 	if err := pm.startPlugin(record, backend, dependencyOwner); err != nil {
 		pm.storeFailedRecord(id, record, err)
 		pm.observeManagedLifecycle(id, record.DevPath, generation, false, false, err)
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+			return nil, incompatibleLoad(err, facts, id)
+		}
 		return nil, apperror.Wrap(
 			err, apperror.TypePluginLoadFailed, http.StatusInternalServerError, "Failed to start plugin",
 		).WithInstance(id)
@@ -545,8 +545,15 @@ func validateForLoad(id string, metadata config.PluginMeta, location string, isD
 	return nil
 }
 
-// storeFailedRecord marks record as failed with cause and stores it under id. A cause that is the host's refusal of the plugin's protocol (a typed IncompatibleError, found by type) leaves its two numbers on the
-// record, which the inventory lists and the window words; any other cause leaves none.
+// incompatibleLoad is the error of a load that met a plugin built for another version of Omniview. Nothing is broken, and the detail is the host's own sentence and nothing of the way to the refusal.
+func incompatibleLoad(cause error, facts plugintypes.Incompatibility, id string) error {
+	return apperror.WrapWithDetail(
+		cause, apperror.TypePluginLoadFailed, http.StatusUnprocessableEntity, "Plugin is not compatible with this version of Omniview", facts.String(),
+	).WithInstance(id)
+}
+
+// storeFailedRecord marks record as failed with cause and stores it under id. A cause that is the host's refusal of the plugin's protocol or resource wire (a typed IncompatibleError, found by type) leaves the facts on the
+// record, which the inventory lists and the window words, and the host's sentence as its last error; any other cause leaves its own text and no facts.
 func (pm *pluginManager) storeFailedRecord(id string, record *plugintypes.PluginRecord, cause error) {
 	pm.recordsMu.Lock()
 	record.LastError = cause.Error()
@@ -554,6 +561,7 @@ func (pm *pluginManager) storeFailedRecord(id string, record *plugintypes.Plugin
 	record.Incompatible = nil
 	if facts, refused := plugintypes.IncompatibilityOf(cause); refused {
 		record.Incompatible = &facts
+		record.LastError = facts.String()
 	}
 	pm.records[id] = record
 	machine := record.StateMachine

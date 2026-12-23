@@ -109,6 +109,11 @@ export class Incompatibility {
      */
     "accepted": ProtocolRange;
 
+    /**
+     * ResourceWire says that the plugin's protocol is one of these and its resource provider refused the host's resource wire: the numbers then say nothing to a person.
+     */
+    "resourceWire"?: boolean;
+
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
         if (!("pluginProtocol" in $$source)) {

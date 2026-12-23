@@ -30,13 +30,13 @@ export type ProtocolRange = { readonly oldest: number; readonly newest: number }
  * Why the host refused a plugin by protocol number, as the numbers the host decided on and nothing else (`Incompatibility`, backend/pkg/plugin/types/protocol.go): the protocol the plugin's process negotiated and the range this
  * Omniview runs. It rides the event (`plugin/unloaded`) and the plugin's inventory entry (`PluginInfo.incompatible`); no word of the plugin's or of go-plugin's travels with it, and the words are this file's.
  */
-export type Incompatibility = { readonly pluginProtocol: number; readonly accepted: ProtocolRange };
+export type Incompatibility = { readonly pluginProtocol: number; readonly accepted: ProtocolRange; readonly resourceWire?: true | undefined };
 
 const isProtocol = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 
 /**
  * The facts of a refusal by protocol number, read from what the host sent (an event's member, an inventory entry's): `undefined` unless the value is the plugin's protocol and a range of protocols, each a whole number from 1 and the
- * range's oldest no newer than its newest. Whatever else the object carries is not read.
+ * range's oldest no newer than its newest; `resourceWire` is read where it is `true`. Whatever else the object carries is not read.
  */
 export function readIncompatibility(value: unknown): Incompatibility | undefined {
   if (typeof value !== 'object' || value === null) {
@@ -51,7 +51,12 @@ export function readIncompatibility(value: unknown): Incompatibility | undefined
 
   const oldest: unknown = Reflect.get(accepted, 'oldest');
   const newest: unknown = Reflect.get(accepted, 'newest');
-  return isProtocol(oldest) && isProtocol(newest) && oldest <= newest ? { pluginProtocol, accepted: { oldest, newest } } : undefined;
+  if (!isProtocol(oldest) || !isProtocol(newest) || oldest > newest) {
+    return undefined;
+  }
+
+  const facts: Incompatibility = { pluginProtocol, accepted: { oldest, newest } };
+  return Reflect.get(value, 'resourceWire') === true ? { ...facts, resourceWire: true } : facts;
 }
 
 /** The causes after which the window still has the plugin, as a failed entry of the kind `unloaded` that says why. A plugin that was uninstalled or turned off is not a failure: the window does not have it. */
@@ -92,9 +97,9 @@ export function unloadedFailure(cause: PlainGoneCause): LoadFailure {
 const INCOMPATIBLE_SENTENCE = 'This plugin was built for a different version of Omniview.';
 
 /**
- * The failure of a plugin the host refused by protocol number: the host's sentence, followed by the two versions the host decided on (the plugin's protocol and the range this Omniview accepts), in words composed here from the
- * numbers: the host sends none (`Incompatibility.String` in backend/pkg/plugin/types/protocol.go words the same numbers for its log and the old shell's page, and a test of each side holds the one sentence). Asking again cannot
- * help, so the page offers no Retry (`canRetry`); and no update is offered either, because this window has no way to update a plugin today: it says what is true and nothing it cannot do.
+ * The failure of a plugin built for another version of Omniview: the host's sentence, followed, where it was refused by protocol number, by the two versions the host decided on (the plugin's protocol and the range this Omniview
+ * accepts), in words composed here from the numbers: the host sends none (`Incompatibility.String` in backend/pkg/plugin/types/protocol.go words the same for its log and the old shell's page, and a test of each side holds the one
+ * sentence). A refused resource wire (`resourceWire`) has a protocol this host runs, so its numbers are not said. Asking again cannot help, so no Retry is offered (`canRetry`).
  */
 export function incompatibleFailure(facts: Incompatibility): LoadFailure {
   const { oldest, newest } = facts.accepted;
@@ -102,7 +107,7 @@ export function incompatibleFailure(facts: Incompatibility): LoadFailure {
   return {
     kind: 'unloaded',
     cause: 'incompatible',
-    message: `${INCOMPATIBLE_SENTENCE} It uses plugin protocol ${String(facts.pluginProtocol)}; this Omniview accepts ${accepts}.`,
+    message: facts.resourceWire === true ? INCOMPATIBLE_SENTENCE : `${INCOMPATIBLE_SENTENCE} It uses plugin protocol ${String(facts.pluginProtocol)}; this Omniview accepts ${accepts}.`,
     incompatibility: facts,
   };
 }

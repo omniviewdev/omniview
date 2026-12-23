@@ -51,10 +51,15 @@ type Incompatibility struct {
 	PluginProtocol int `json:"pluginProtocol"`
 	// Accepted is the range of plugin protocols this host runs.
 	Accepted ProtocolRange `json:"accepted"`
+	// ResourceWire says that the plugin's protocol is one of these and its resource provider refused the host's resource wire: the numbers then say nothing to a person.
+	ResourceWire bool `json:"resourceWire,omitempty"`
 }
 
 // String is the host's sentence for the refusal, composed from the two numbers. It is what the log and the old shell's plugin page show; the new window words the same facts itself.
 func (i Incompatibility) String() string {
+	if i.ResourceWire {
+		return IncompatibleSentence
+	}
 	return fmt.Sprintf("%s It uses plugin protocol %d; this Omniview accepts %s.", IncompatibleSentence, i.PluginProtocol, i.Accepted)
 }
 

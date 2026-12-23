@@ -167,6 +167,17 @@ describe('canRetry', () => {
   });
 });
 
+describe('a refused resource wire', () => {
+  const wire = { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, resourceWire: true };
+
+  it('is read as such, and says the sentence with no numbers: the protocol is one this Omniview runs', () => {
+    const facts = readIncompatibility(wire);
+
+    expect(facts).toEqual(wire);
+    expect(facts === undefined ? undefined : incompatibleFailure(facts).message).toBe(SENTENCE);
+  });
+});
+
 describe('readIncompatibility', () => {
   it('reads the plugin\'s protocol and the range the host accepts, as whole numbers from 1', () => {
     expect(readIncompatibility({ pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } })).toEqual(PROTOCOL_TWO);

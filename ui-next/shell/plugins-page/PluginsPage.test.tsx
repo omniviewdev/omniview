@@ -8,6 +8,7 @@ import { createTabsStore, type TabId, type TabsStore } from '../../shell';
 import { createContributions } from '../../plugins/host/contributions';
 import { registerHostPage } from '../../plugins/host/hostPages';
 import type { PluginEntry } from '../../plugins/host/pluginStore';
+import { incompatibleFailure, readIncompatibility } from '../../plugins/loader/failure';
 import { Published } from '../../plugins/host/published';
 import { acme } from '../../plugins/testing';
 import { makeNotices, manualClock, type Fixture } from '../core/notices/testing';
@@ -698,6 +699,27 @@ describe('registry', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Actually installed documentation' })).toBeInTheDocument();
     expect(read).toHaveBeenCalledExactlyOnceWith('alpha', 'host-revision');
+  });
+
+  it('says one sentence for a plugin that needs an update and offers the update, with no Retry', async () => {
+    const facts = readIncompatibility({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, resourceWire: true });
+    if (facts === undefined) {
+      throw new Error('the host\'s facts were not read');
+    }
+
+    await mount([inventoryEntry('berry', { phase: 'Failed' })], {
+      entries: [{ id: 'berry', name: 'Berry', phase: 'failed', failure: incompatibleFailure(facts) }],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry')],
+        releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable', more: false }),
+      }),
+    });
+
+    expect(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' })).toBeEnabled();
+    const lane = document.querySelector('[data-pl-part="lane"]');
+    expect(lane?.textContent).toContain('This plugin was built for a different version of Omniview.');
+    expect(lane?.textContent).not.toContain('protocol');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   it('blocks an incompatible release and keeps a failed update on the installed version', async () => {
