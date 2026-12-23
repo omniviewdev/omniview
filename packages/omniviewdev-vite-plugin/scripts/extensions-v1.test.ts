@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { prepareExtensions } from '../src/extensions/build';
 import { omniviewExtensionsV1 } from '../src/index';
 import { OWNER, PEER, POINTS, RUNTIME, SDK, compile as compileWith, features, json, modulesOf, owner, ownerProject, packOwnerContract, peerDescriptor, peerProject, read, views, write } from './fixtures/extension-pair';
 
@@ -217,6 +218,62 @@ test('closed module graphs reject forbidden transitive imports, loaders, non-cod
   write(featureFile, features);
   write(body, views + "\nimport 'react/jsx-dev-runtime';");
   await assert.rejects(compile(root), /allowed public package/);
+});
+
+test('what each role of a release build may import', async () => {
+  const root = peerProject(base), body = path.join(root, 'src/views.tsx'), featureFile = path.join(root, 'src/features.ts');
+  // A kit that resolves and type-checks, so that what refuses it is the role's list.
+  json(path.join(modules, '@omniviewdev/kit/package.json'), { name: '@omniviewdev/kit', version: '0.0.0', type: 'module', exports: { '.': { types: './index.d.ts' } } });
+  write(path.join(modules, '@omniviewdev/kit/index.d.ts'), 'export {};');
+  const asked = ['react', 'react/jsx-runtime', 'react/compiler-runtime', 'react/jsx-dev-runtime', '@omniviewdev/kit', RUNTIME];
+  const builds = async (file: string, text: string, specifier: string): Promise<boolean> => {
+    write(file, `${text}\nimport '${specifier}';`);
+    try {
+      await compile(root);
+      return true;
+    } catch (error) {
+      assert.match(String(error), /allowed public package/, specifier);
+      return false;
+    } finally {
+      write(file, text);
+    }
+  };
+  const viewNames: string[] = [], featureNames: string[] = [];
+  for (const specifier of asked) {
+    if (await builds(body, views, specifier)) viewNames.push(specifier);
+    if (await builds(featureFile, features, specifier)) featureNames.push(specifier);
+  }
+
+  assert.deepEqual(viewNames, ['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', RUNTIME]);
+  assert.deepEqual(featureNames, [RUNTIME]);
+});
+
+test('what each role of a development build may import', async () => {
+  // Real paths, as Vite hands them to the packager: the temporary directory is a link on macOS.
+  const root = realpathSync(peerProject(base)), body = path.join(root, 'src/views.tsx'), featureFile = path.join(root, 'src/features.ts');
+  json(path.join(modules, '@omniviewdev/kit/package.json'), { name: '@omniviewdev/kit', version: '0.0.0', type: 'module', exports: { '.': { types: './index.d.ts' } } });
+  write(path.join(modules, '@omniviewdev/kit/index.d.ts'), 'export {};');
+  const asked = ['react', 'react/jsx-runtime', 'react/compiler-runtime', 'react/jsx-dev-runtime', '@omniviewdev/kit', RUNTIME];
+  const builds = async (file: string, text: string, specifier: string): Promise<boolean> => {
+    write(file, `${text}\nimport '${specifier}';`);
+    try {
+      await prepareExtensions(root, path.join(root, 'src/extension.ts'), true, () => {});
+      return true;
+    } catch (error) {
+      assert.match(String(error), /allowed public package/, specifier);
+      return false;
+    } finally {
+      write(file, text);
+    }
+  };
+  const viewNames: string[] = [], featureNames: string[] = [];
+  for (const specifier of asked) {
+    if (await builds(body, views, specifier)) viewNames.push(specifier);
+    if (await builds(featureFile, features, specifier)) featureNames.push(specifier);
+  }
+
+  assert.deepEqual(viewNames, asked);
+  assert.deepEqual(featureNames, [RUNTIME]);
 });
 
 test('a view and a feature may import the curated runtime entry, and no other path of the runtime', async () => {

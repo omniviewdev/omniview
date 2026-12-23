@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -72,6 +73,77 @@ func (s catalogSource) Actions(ctx context.Context, pluginID, connectionID strin
 		return nil, nil
 	}
 	list, _, err := source.ObserveAgentActions(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID})
+	return list, err
+}
+
+// ResourceTypes reads the resource types of a connection as the windows do, with what the relay's own projection offers
+// metrics and logs for.
+func (s catalogSource) ResourceTypes(ctx context.Context, pluginID, connectionID string) (toolcatalog.ResourceTypes, error) {
+	var out toolcatalog.ResourceTypes
+	r := s.relay
+	if !r.ready() || r.connections == nil {
+		return out, errNoResourceHost
+	}
+	route := resourcev2.AccessRoute{Connection: connectionID}
+	catalog, err := r.connections.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	if err != nil {
+		// The code says whether the catalog is denied, which drops what was read, or may answer later. The SDK's own comes
+		// first: the resource lanes' classes do not have all of them. A plugin's transport answers in gRPC statuses, which
+		// carry none, and those are classed as the resource lanes class them.
+		code := resourcev2.ErrorCode(err)
+		if code == "INTERNAL" {
+			code = apperror.ForResource(err, "").Code
+		}
+		return out, resourcev2.NewError(code, "The read of the resource types failed.")
+	}
+	features, err := r.connections.Features(ctx, pluginID)
+	if err != nil {
+		return out, err
+	}
+	readers := ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: nil}
+	out.Catalog, out.Features = catalog, features
+	if readers.Metrics != nil {
+		out.Metrics = func(typ string) bool {
+			metrics, _ := metricHandler(readers.Metrics, pluginID, typ)
+			return len(metrics) > 0
+		}
+	}
+	out.Logs = func(typ string) bool {
+		var binding ResourceBinding
+		binding.PluginID, binding.Type = pluginID, typ
+		return binding.bindLogs(readers)
+	}
+	return out, nil
+}
+
+// typeActionReader is the hub's read of the actions of a type for an index, which writes nothing that a run depends on.
+type typeActionReader interface {
+	IndexActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error)
+}
+
+// errNoResourceHost says that the relay has no host to read resource types of yet: a later pass may.
+var errNoResourceHost = resourcev2.NewError(codeUnavailable, "No resource host is ready.")
+
+// TypeActions reads the actions of one resource type with the hub's index read. A connections service without one has no
+// actions to index.
+func (s catalogSource) TypeActions(ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+	r := s.relay
+	if !r.ready() {
+		return nil, errNoResourceHost
+	}
+	reader, ok := r.connections.(typeActionReader)
+	if !ok {
+		return nil, resourcev2.NewError(codeUnsupported, "Actions are not indexed for this host.")
+	}
+	list, err := reader.IndexActions(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, typ, catalog)
+	if err != nil {
+		// What the transport timed out, ended or lost says nothing of the type. Its class is the resource lanes' own: a
+		// plugin's transport answers in gRPC statuses, which carry no resource code.
+		switch code := apperror.ForResource(err, "").Code; code {
+		case codeTimeout, codeUnavailable, "CANCELLED":
+			return nil, resourcev2.NewError(code, "The read of the type's actions may succeed later.")
+		}
+	}
 	return list, err
 }
 

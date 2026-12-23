@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { ancestry, checkPin, compareNames } from './pin.mjs';
 
-const HOST_NAMES = ['react', 'react/jsx-runtime', 'react/compiler-runtime', 'react/jsx-dev-runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2'];
+// The host's generated list, so that this test cannot keep one of its own.
+const { SHARED_SPECIFIERS_V1: HOST_NAMES } = await import('../../ui-next/plugins/loader/specifiers.ts');
 
 // A host repository of three commits on `main` and one on a side branch, and a plugin checkout that vendors from one of them.
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-'));

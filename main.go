@@ -942,12 +942,22 @@ func main() {
 	execController, networkerController, logsController, logsV2Controller, metricController := newUICapabilityControllers(
 		log, settingsProvider, resourceController, resourceUIRealm,
 	)
+	var windowService *window.Service
+	// Credential grants and the questions of datasource settings use a dialog on the main window, which is not ready until the window service is created below.
+	raiseMainWindow := func() error {
+		if windowService == nil {
+			return errors.New("the window service is not ready")
+		}
+		return windowService.Focus(window.MainWindowName)
+	}
+	// Who answers both: a development instance's approver says yes, and every other instance's puts the question in a dialog, one at a time (credentialApprover).
+	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
 	// The one signals hub reads under the same policy as the graph. It is told of each plugin stop and crash by the
 	// controller the manager runs, and here of each connection change and source retirement.
 	signals, err := newHostSignals(log, graphAccess, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm))
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), configApproverFor(approver))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
@@ -1242,19 +1252,11 @@ func main() {
 	if settingsStore != nil {
 		mcpRelayStore = settingsStore
 	}
-	var windowService *window.Service
-	// Credential grants still use a dialog on the main window, which is not ready until the window service is created below.
-	raiseMainWindow := func() error {
-		if windowService == nil {
-			return errors.New("the window service is not ready")
-		}
-		return windowService.Focus(window.MainWindowName)
-	}
 	// The credential service is what the frontend reaches of the credential records that wireCredentialStore gave the manager, and
 	// tells the windows what changes in them. It asks a person before a plugin may read a credential that it has no grant of: a
 	// development instance's approver says yes, and every other instance's puts the question in a dialog (credentialApprover).
 	credentialService := plugin.NewCredentialService(
-		pluginManager, resource.NewAppEmitter(app), credentialApprover(profile.Descriptor, raiseMainWindow),
+		pluginManager, resource.NewAppEmitter(app), approver,
 		// The address of a sign-in is opened as every address of the page is: by the host's opener, with its checks.
 		func(address string) bool {
 			result, openErr := appService.OpenExternalURL(address)

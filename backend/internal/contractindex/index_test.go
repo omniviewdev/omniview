@@ -3,6 +3,9 @@ package contractindex
 import (
 	"bytes"
 	"io/fs"
+	"os"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -64,6 +67,25 @@ func TestCommittedFilesAreTheSDKsBytes(t *testing.T) {
 		assert.Equal(t, snapshot, row, "the row of %s is its snapshot without the detail", row.ID)
 	}
 	assert.LessOrEqual(t, total, maxFolderBytes)
+}
+
+// TestSharedSpecifiersAreTheWindowsList holds the Go side of the shared list to the file the window is built from.
+func TestSharedSpecifiersAreTheWindowsList(t *testing.T) {
+	source, err := os.ReadFile("../../../ui-next/plugins/loader/specifiers.ts")
+	require.NoError(t, err)
+	_, list, found := strings.Cut(string(source), "export const SHARED_SPECIFIERS_V1 = [")
+	require.True(t, found)
+	list, _, found = strings.Cut(list, "] as const;")
+	require.True(t, found)
+	var window []string
+	for _, match := range regexp.MustCompile(`(?m)^\s*'([^']+)',`).FindAllStringSubmatch(list, -1) {
+		window = append(window, match[1])
+	}
+	require.NotEmpty(t, window)
+
+	shared, err := SharedSpecifiers()
+	require.NoError(t, err)
+	assert.ElementsMatch(t, window, shared)
 }
 
 func TestIndexAddsTheSDKRows(t *testing.T) {

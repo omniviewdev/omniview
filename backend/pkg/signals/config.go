@@ -2,6 +2,7 @@ package signals
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -207,7 +208,10 @@ func (h *Hub) mayAnswer(target configTarget) error {
 // confirm puts the question to a person, and then asks again everything that let it be put: a yes does nothing for a caller, a connection or a plugin that changed while
 // the question stood.
 func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
-	yes := h.approver != nil && h.approver.ApproveConfig(target.op.ctx, question)
+	verdict := ErrNotConfirmed
+	if h.approver != nil {
+		verdict = h.approver.ApproveConfig(target.op.ctx, question)
+	}
 	if err := h.mayAnswer(target); err != nil {
 		return err
 	}
@@ -218,7 +222,10 @@ func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	if err := h.configGone(target.op); err != nil {
 		return err
 	}
-	if !yes {
+	switch {
+	case errors.Is(verdict, ErrQuestionTooLong):
+		return &Error{Class: ClassTooLarge, cause: ErrQuestionTooLong}
+	case verdict != nil:
 		return &Error{Class: ClassDenied, cause: ErrNotConfirmed}
 	}
 	return nil

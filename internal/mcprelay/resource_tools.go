@@ -198,14 +198,7 @@ type notOffered struct {
 
 // showableType says whether every identifier that the operations of a type list can be shown as it is.
 func showableType(descriptor resourcev2.ResourceType, target resourcev2.ReadTarget) bool {
-	unshown := func(id string) bool { return !agentout.ShownAsIs(id, agentout.IdentifierBytes) }
-	unshownDimension := func(dimension resourcev2.Dimension) bool { return unshown(dimension.Name) }
-	return !unshown(descriptor.Type) && !unshown(target.Provider) && !unshown(target.Authority) &&
-		!slices.ContainsFunc(descriptor.IdentityDimensions, unshownDimension) &&
-		!slices.ContainsFunc(descriptor.QueryDimensions, unshownDimension) &&
-		!slices.ContainsFunc(descriptor.Representations, func(representation resourcev2.Representation) bool {
-			return !agentout.ShownAsIs(representation.ID, agentout.LabelBytes)
-		})
+	return toolcatalog.ShowableType(&descriptor, target.Provider) && agentout.ShownAsIs(target.Authority, agentout.IdentifierBytes)
 }
 
 //nolint:cyclop,funlen,gocognit,gocyclo // One pass keeps observation provenance in one place.

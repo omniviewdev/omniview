@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // benchSource is a warm source of 500 actions over five plugins.
@@ -20,13 +21,27 @@ func benchSource() *fakeSource {
 	return source
 }
 
-// BenchmarkCatalogBuild is a whole build of 500 entries, none of them seen before.
+// BenchmarkCatalogBuild is a whole build and fill of 500 resource actions, over 250 types of five plugins, none of them
+// seen before.
 func BenchmarkCatalogBuild(b *testing.B) {
-	source := benchSource()
+	source := newFakeSource()
+	types := make([]resourcev2.ResourceType, 50)
+	for i := range types {
+		types[i] = resourceType("t" + strconv.Itoa(i))
+	}
+	for plugin := range 5 {
+		source.connect("fixture-plugin-"+strconv.Itoa(plugin), []string{"c1"}, types...)
+	}
+	for route := range source.typeActions {
+		source.typeActions[route] = []sdkaction.Descriptor{resourceAction("check"), resourceAction("drain")}
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		builder := New(Options{Source: source})
 		builder.Build(b.Context())
+		release := builder.HoldResources()
+		builder.Wait()
+		release()
 		builder.Close()
 	}
 }

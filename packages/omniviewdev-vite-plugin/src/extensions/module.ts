@@ -2,12 +2,12 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { rollup } from 'rollup';
 import ts from 'typescript';
+import { EXTENSION_DEVELOPMENT_IMPORTS_V1, EXTENSION_ROLE_IMPORTS_V1 } from '../sharedSpecifiers.gen';
 import { fail, type Role, type Watch } from './data';
 import { localFile, publishedTypes } from './resolve';
 
 /** The curated runtime entry: a view or a feature reads its own plugin's data through it, and the host links the import to a copy bound to the contributor (A29). No other path of the runtime is allowed in either. */
 const runtime = '@omniviewdev/runtime/ui/v2';
-const productionViews = ['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', runtime];
 /** What the host's copy of the runtime entry leaves out for a contribution, and why (A29, LH2): the names that stay with the owner's own pages. */
 const withheldNames: Readonly<Record<string, string>> = {
   callAction: 'running an action of the backend stays with the plugin\'s own pages',
@@ -19,10 +19,8 @@ const roleEntries = ['extension.ts', 'entry.ts', 'features.ts', 'views.tsx'];
 /** A separate Rollup graph per role prevents shared chunks, page transforms, shared shims and CSS injection. */
 export async function moduleBytes(root: string, role: Role, program: ts.Program, development: boolean, watch: Watch): Promise<string> {
   const entry = realpathSync(path.join(root, 'src', role.source));
-  const allowed = new Set(role.source === 'views.tsx' ? productionViews : [runtime]);
-  if (development && role.source === 'views.tsx') {
-    allowed.add('react/jsx-dev-runtime');
-  }
+  const kind = role.source === 'views.tsx' ? 'views' : 'features';
+  const allowed = new Set<string>([...EXTENSION_ROLE_IMPORTS_V1[kind], ...(development ? EXTENSION_DEVELOPMENT_IMPORTS_V1[kind] : [])]);
 
   const options = program.getCompilerOptions();
   if (role.source === 'views.tsx') {

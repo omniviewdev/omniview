@@ -38,6 +38,15 @@ type fakeSource struct {
 	routes         []string
 	// onActions, when set, is called at the start of each read of actions.
 	onActions func(plugin, connection string)
+
+	// The resource reads (fill_test.go). types and typeActions are keyed by plugin/connection and plugin/connection/type.
+	types       map[string]ResourceTypes
+	typeActions map[string][]sdkaction.Descriptor
+	// onTypes and onTypeActions, when set, are called in each read, after it is counted: a failure is what they answer.
+	onTypes       func(ctx context.Context, route string) error
+	onTypeActions func(ctx context.Context, route, typ string) error
+	typeReads     []string // the routes whose types were read
+	actionReads   []string // plugin/connection/type of each read of actions of a type
 }
 
 func newFakeSource() *fakeSource {
@@ -540,7 +549,7 @@ func TestASignalWhileTheGenerationIsMadeStopsItsPublication(t *testing.T) {
 	b.publish.Lock()
 	next := b.construct(b.read(t.Context(), b.signals), 1, nil)
 	b.Request()
-	finished := b.commit(t.Context(), 0, next)
+	finished, _ := b.commit(t.Context(), 0, next)
 	generation, partial := b.Snapshot().Generation, b.partial
 	b.publish.Unlock()
 	b.build.Unlock()
@@ -565,9 +574,31 @@ func TestACancellationWhileTheGenerationIsMadeStopsItsPublication(t *testing.T) 
 	defer b.publish.Unlock()
 	next := b.construct(b.read(ctx, b.signals), 1, nil)
 	cancel()
-	assert.True(t, b.commit(ctx, 0, next), "the pass ends")
+	over, _ := b.commit(ctx, 0, next)
+	assert.True(t, over, "the pass ends")
 	assert.Equal(t, uint64(1), b.Snapshot().Generation)
 	assert.False(t, b.partial)
+}
+
+// A mark that arrives while the generation is being made has it made again, over the same read.
+func TestAMarkWhileTheGenerationIsMadeHasItMadeAgain(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+	b := newBuilder(t, source)
+	held(t, b)
+	generation := b.Snapshot().Generation
+
+	b.build.Lock()
+	defer b.build.Unlock()
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	next := b.construct(b.read(t.Context(), b.signals), 1, nil)
+	b.Invalidate(fixturePlugin, "c1")
+	over, again := b.commit(t.Context(), b.signals, next)
+
+	assert.False(t, over)
+	assert.True(t, again)
+	assert.Equal(t, generation, b.Snapshot().Generation, "nothing is published")
 }
 
 // Connections are resolved only for the declarations that the index has room for.

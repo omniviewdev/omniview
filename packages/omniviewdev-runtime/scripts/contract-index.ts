@@ -73,13 +73,52 @@ const react = (file: string) => (): SurfaceItems => {
   return moduleItems(require(path.join(path.dirname(manifest), 'cjs', `${file}.production.js`)) as object);
 };
 
-function reactSurface(name: string, specifier: string, file: string): Surface {
-  return { id: `host/${name}@19`, native: specifier, kind: ['shared-module'], direction: 'provided', items: react(file) };
+/** The role modules of a contributor that may import a name: in every build, in a development build only, or never. */
+type RoleImport = boolean | 'development';
+interface SharedModule {
+  readonly specifier: string;
+  /** The surface that says what the module serves. */
+  readonly surface: string;
+  readonly views: RoleImport;
+  readonly features: RoleImport;
+}
+
+/**
+ * The modules the host shares with a plugin's new-UI bundle, in the order of `SHARED_SPECIFIERS_V1`. This is the one
+ * place they are written: the window's list, the build's list and the surfaces' rows are made from it.
+ */
+const sharedModules: readonly SharedModule[] = [
+  { specifier: 'react', surface: 'host/react@19', views: true, features: false },
+  { specifier: 'react/jsx-runtime', surface: 'host/react-jsx-runtime@19', views: true, features: false },
+  // The React Compiler's runtime: every first-party plugin build compiles with it, so its output imports this.
+  { specifier: 'react/compiler-runtime', surface: 'host/react-compiler-runtime@19', views: true, features: false },
+  // Imported by a development server's modules: Vite's React transform emits the development JSX runtime in `serve`.
+  { specifier: 'react/jsx-dev-runtime', surface: 'host/react-jsx-dev-runtime@19', views: 'development', features: false },
+  { specifier: '@omniviewdev/kit', surface: 'host/kit@0', views: true, features: false },
+  // The runtime's data layer for a plugin: the hooks that read connections and resources, and the helpers to read what they return.
+  { specifier: '@omniviewdev/runtime/ui/v2', surface: 'host/ui-runtime@2', views: true, features: true },
+];
+
+const roles = ['views', 'features'] as const;
+
+const importedBy = (role: (typeof roles)[number], when: RoleImport): string[] =>
+  sharedModules.filter((module) => module[role] === when).map(({ specifier }) => specifier);
+
+/** The `native` and `kind` of the surface of a shared module. */
+function servedAs(surface: string, ...kind: string[]): Pick<SurfaceIdentity, 'native' | 'kind'> {
+  const found = sharedModules.find((module) => module.surface === surface);
+  assert.ok(found, `${surface} is not the surface of a shared module`);
+  return { native: found.specifier, kind: [...kind, 'shared-module'] };
+}
+
+function reactSurface(name: string, file: string): Surface {
+  const id = `host/${name}@19`;
+  return { id, ...servedAs(id), direction: 'provided', items: react(file) };
 }
 
 export const surfaces: readonly Surface[] = [
   {
-    id: 'host/ui-runtime@2', native: '@omniviewdev/runtime/ui/v2', kind: ['ts', 'shared-module'], direction: 'provided',
+    id: 'host/ui-runtime@2', ...servedAs('host/ui-runtime@2', 'ts'), direction: 'provided',
     items: report(runtimeReport('ui-v2')),
   },
   {
@@ -101,13 +140,13 @@ export const surfaces: readonly Surface[] = [
     items: report(runtimeReport('ui-extensions-v1')),
   },
   {
-    id: 'host/kit@0', native: '@omniviewdev/kit', kind: ['ts', 'shared-module'], direction: 'provided',
+    id: 'host/kit@0', ...servedAs('host/kit@0', 'ts'), direction: 'provided',
     items: report(kitReport),
   },
-  reactSurface('react', 'react', 'react'),
-  reactSurface('react-jsx-runtime', 'react/jsx-runtime', 'react-jsx-runtime'),
-  reactSurface('react-jsx-dev-runtime', 'react/jsx-dev-runtime', 'react-jsx-dev-runtime'),
-  reactSurface('react-compiler-runtime', 'react/compiler-runtime', 'react-compiler-runtime'),
+  reactSurface('react', 'react'),
+  reactSurface('react-jsx-runtime', 'react-jsx-runtime'),
+  reactSurface('react-jsx-dev-runtime', 'react-jsx-dev-runtime'),
+  reactSurface('react-compiler-runtime', 'react-compiler-runtime'),
   {
     id: 'host/extension-manifest@1', native: 'extensions.v1.json', kind: ['schema'], direction: 'produced',
     items: (from) => schemaItems(source(from, 'packages/omniviewdev-runtime/src/ui/extensions/extensions.v1.schema.json')),
@@ -116,7 +155,52 @@ export const surfaces: readonly Surface[] = [
     id: 'host/css-tokens@1', native: '--ov-* custom properties', kind: ['css'], direction: 'provided',
     items: (from) => cssItems(source(from, 'packages/kit/src/generated/tokens.css'), source(from, 'packages/kit/src/styles/layers.css')),
   },
+  {
+    id: 'host/extension-roles@1', native: 'extension role modules', kind: ['ts'], direction: 'provided',
+    // What the window links in every build; a development allowance is the build's alone.
+    items: () => ({
+      keys: new Set(roles.flatMap((role) => importedBy(role, true).map((specifier) => `import:${role}:${specifier}`))),
+      required: new Set<string>(),
+    }),
+  },
 ];
+
+const tsList = (names: readonly string[]): string => `[${names.map((name) => `'${name}'`).join(', ')}]`;
+const roleTable = (name: string, when: RoleImport): string =>
+  `export const ${name} = {\n${roles.map((role) => `  ${role}: ${tsList(importedBy(role, when))},`).join('\n')}\n} as const;\n`;
+const sharedList = (): string =>
+  `export const SHARED_SPECIFIERS_V1 = [\n${sharedModules.map(({ specifier }) => `  '${specifier}',`).join('\n')}\n] as const;\n`;
+
+const generatedBy = `// Generated from the table in packages/omniviewdev-runtime/scripts/contract-index.ts by
+// \`pnpm --filter @omniviewdev/runtime run contract:update\`. Do not edit.`;
+
+/** The TypeScript files made from the shared table, by their paths from the repository root. */
+function sharedFiles(): [string, string][] {
+  return [
+    ['ui-next/plugins/loader/specifiers.ts', `${generatedBy}
+//
+// The modules the host shares with a plugin's new-UI bundle under contribution contract v1. A bundle's build marks exactly these
+// external, so the plugin renders with the host's one React and one kit (a copy of either breaks hooks and context), and the host
+// refuses a bundle that imports anything else before it runs a line of it (\`importBundle.ts\`).
+//
+// This file imports nothing, on purpose: the build of a plugin bundle (and the fixture's) reads the list from here with Node, and
+// \`shared.ts\` holds the loaders that serve each name and is typed against this list, so the two cannot drift.
+//
+// \`react-dom\` is internal to the host and its kit, not a plugin import. Also excluded: the old shell's names, and the runtime's
+// whole barrel and its raw \`/api\`, \`/runtime\` and \`/models\` entries (strategy R3, R4; docs/ui-next/slices/n19-plugin-seam.md, 1.2).
+${sharedList()}
+export type SharedSpecifierV1 = (typeof SHARED_SPECIFIERS_V1)[number];
+
+/** What the module of each role of a contributor may import: a view draws with React and the kit and may read its own plugin's data; a feature has nothing to draw. */
+${roleTable('EXTENSION_ROLE_IMPORTS_V1', true)}`],
+    ['packages/omniviewdev-vite-plugin/src/sharedSpecifiers.gen.ts', `${generatedBy}
+${sharedList()}
+/** What the module of each role may import in every build. */
+${roleTable('EXTENSION_ROLE_IMPORTS_V1', true)}
+/** What it may also import in a development build. */
+${roleTable('EXTENSION_DEVELOPMENT_IMPORTS_V1', 'development')}`],
+  ];
+}
 
 // The reader limits of the SDK (`MaxIndexBytes`, `MaxSnapshotBytes`, `MaxFolderBytes`).
 const maxIndexBytes = 256 << 10;
@@ -144,7 +228,7 @@ export function generate(from: Repository, removals: readonly OwnerApprovedRemov
     assert.ok(surfaces.some(({ id }) => snapshotFile(id) === file), `${file} is the snapshot of a surface that left the table`);
   }
 
-  const files = new Map<string, string>();
+  const files = new Map<string, string>(sharedFiles());
   const rows: Snapshot[] = [];
   let total = 0;
   for (const surface of surfaces) {

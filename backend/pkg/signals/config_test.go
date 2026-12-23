@@ -137,16 +137,23 @@ func pointers(value reflect.Value, out map[uintptr]bool) map[uintptr]bool {
 // person is the approver of a test: it answers what it is told to, after running what the test does while the question stands.
 type person struct {
 	yes    bool
+	cannot error
 	during func(context.Context, hub.ConfigQuestion)
 	got    []hub.ConfigQuestion
 }
 
-func (p *person) ApproveConfig(ctx context.Context, question hub.ConfigQuestion) bool {
+func (p *person) ApproveConfig(ctx context.Context, question hub.ConfigQuestion) error {
 	p.got = append(p.got, question)
 	if p.during != nil {
 		p.during(ctx, question)
 	}
-	return p.yes
+	switch {
+	case p.cannot != nil:
+		return p.cannot
+	case p.yes:
+		return nil
+	}
+	return hub.ErrNotConfirmed
 }
 
 // registry counts the lookups of providers, and lets a test replace one.

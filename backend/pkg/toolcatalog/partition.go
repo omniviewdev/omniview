@@ -240,7 +240,7 @@ func newEntry(plugin string, lane Lane, name string, d *sdkaction.Descriptor, di
 		},
 		TrustedRead: trustedRead(lane, name, d.Effect), Scope: d.Scope, Owner: d.ConnectionOwner,
 		Connections: nil, MoreConnections: 0, PolicyKey: policyKey(lane, plugin, name), Digest: digest, Generation: 0,
-		descriptor: &retained, mcpName: mcpName,
+		descriptor: &retained, mcpName: mcpName, variant: "",
 	}
 }
 
@@ -256,7 +256,7 @@ func lookup(entries []*Entry, id string) *Entry {
 // published is the entry that was published for the descriptor of digest under id, alone or as a variant.
 func published(previous []*Entry, id, digest string) *Entry {
 	for _, name := range [...]string{id, variantID(id, digest)} {
-		if entry := lookup(previous, name); entry != nil && entry.Digest == digest {
+		if entry := lookup(previous, name); entry != nil && entry.content() == digest {
 			return entry
 		}
 	}
@@ -268,7 +268,7 @@ func published(previous []*Entry, id, digest string) *Entry {
 // that one, and a part with nothing new is previous itself.
 func merge(candidates []candidate, previous []*Entry, maxConnections int, generation uint64) []*Entry {
 	slices.SortStableFunc(candidates, func(a, b candidate) int {
-		return cmp.Or(cmp.Compare(a.id, b.id), cmp.Compare(a.entry.Digest, b.entry.Digest))
+		return cmp.Or(cmp.Compare(a.id, b.id), cmp.Compare(a.entry.content(), b.entry.content()))
 	})
 	entries := make([]*Entry, 0, len(candidates))
 	for first := 0; first < len(candidates); {
@@ -277,16 +277,16 @@ func merge(candidates []candidate, previous []*Entry, maxConnections int, genera
 		for end < len(candidates) && candidates[end].id == id {
 			end++
 		}
-		variants := candidates[first].entry.Digest != candidates[end-1].entry.Digest
+		variants := candidates[first].entry.content() != candidates[end-1].entry.content()
 		for first < end {
 			content := candidates[first].entry
 			next := first + 1
-			for next < end && candidates[next].entry.Digest == content.Digest {
+			for next < end && candidates[next].entry.content() == content.content() {
 				next++
 			}
 			name := id
 			if variants {
-				name = variantID(id, content.Digest)
+				name = variantID(id, content.content())
 			}
 			connections, more := joinedConnections(candidates[first:next], maxConnections)
 			entries = append(entries, settle(content, name, connections, more, previous, generation))
@@ -324,8 +324,8 @@ func joinedConnections(run []candidate, limit int) ([]string, int) {
 // settle is the entry of content under id on connections: the published one if it says the same, else an object of this
 // generation. A published object is never written.
 func settle(content *Entry, id string, connections []string, more int, previous []*Entry, generation uint64) *Entry {
-	if old := lookup(previous, id); old != nil && old.Digest == content.Digest && old.MoreConnections == more &&
-		slices.Equal(old.Connections, connections) {
+	if old := lookup(previous, id); old != nil && old.content() == content.content() && old.MoreConnections == more &&
+		slices.Equal(old.Connections, connections) && sameFacet(old.Resource, content.Resource) {
 		return old
 	}
 	entry := content

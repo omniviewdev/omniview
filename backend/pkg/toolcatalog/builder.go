@@ -38,7 +38,8 @@ type Snapshot struct {
 	Generation uint64
 	// Changed says that the entries, the omitted counts or the plugins differ from the generation before.
 	Changed bool
-	// Entries are the host's, then each plugin's in the order of the plugin ids, each part in the order of its entry ids.
+	// Entries are the host's, then each plugin's in the order of the plugin ids: its connection and plugin actions, then its
+	// resource entries while they are held, each in the order of their entry ids.
 	Entries []*Entry
 	// Omitted counts, by plugin, the entries that the index limits left out.
 	Omitted map[string]int
@@ -87,6 +88,8 @@ func ReadFamilies(families []HostTools) []Family {
 
 type limits struct {
 	connections, perPlugin, total int
+	// types is how many types of a connection have entries, and indexed those whose actions are read.
+	types, indexed int
 }
 
 type subscriber struct {
@@ -128,6 +131,12 @@ type Builder struct {
 	reads       uint64
 	inventory   Inventory
 	actions     map[string][][]sdkaction.Descriptor
+	fill        fillState       // what the fill has read under the hold (fill.go)
+	selections  uint64          // counts the selections of a plugin's resource entries
+	resources   map[string]part // the resource entries of each plugin, selected from it
+	// confirmed are the connections that the last build read as connected: the fill reads no other, where the relay's
+	// projection keeps the last readiness.
+	confirmed map[string][]string
 
 	// mu guards the fields below. It is never held across a call out.
 	mu            sync.Mutex
@@ -140,6 +149,20 @@ type Builder struct {
 	delivering    bool
 	dirty, active bool
 	closed        bool
+
+	// The fill (fill.go), guarded by mu too.
+	holds     int
+	holdEpoch uint64             // names the hold that runs: it moves when the first is taken
+	fillCtx   context.Context    //nolint:containedctx // The reads of the hold; its release ends it.
+	fillStop  context.CancelFunc // ends fillCtx
+	marks     map[resourceRoute]uint64
+	markSeq   uint64
+	commits   uint64 // counts the builds that were published
+	readAt    uint64 // the signals that the last published build had seen
+	// filling says that the fill's goroutine runs, fillDirty that it is asked for a pass, and fillAll that the pass is over
+	// every connected connection.
+	filling, fillDirty, fillAll bool
+	cursor                      resourceRoute // the connection whose read was taken last
 }
 
 // New makes a builder and subscribes to the families. It reads nothing until [Builder.Request], [Builder.Build] or a change
@@ -151,7 +174,9 @@ func New(o Options) *Builder {
 	}
 	b := &Builder{ //nolint:exhaustruct // The locks and the state start at their zero values.
 		source: o.Source, families: o.Families, timeout: o.Timeout,
-		limits: limits{connections: maxEntryConnections, perPlugin: maxPluginEntries, total: maxEntries},
+		limits: limits{
+			connections: maxEntryConnections, perPlugin: maxPluginEntries, total: maxEntries, types: maxTypes, indexed: maxIndexedTypes,
+		},
 	}
 	b.ctx, b.cancel = context.WithCancel(base)
 	b.idle.L = &b.mu
@@ -305,13 +330,20 @@ func (b *Builder) pass(ctx context.Context, hostRead uint64, families []Family) 
 
 	b.publish.Lock()
 	defer b.publish.Unlock()
-	return b.commit(ctx, seen, b.construct(read, hostRead, families))
+	for {
+		// A mark or a hold that arrives while a generation is made has it made again, over the same read.
+		if over, again := b.commit(ctx, seen, b.construct(read, hostRead, families)); !again {
+			return over
+		}
+	}
 }
 
 // generation is one that is made and not yet published.
 type generation struct {
 	read        reading
 	plugins     map[string]part
+	resources   map[string]part
+	selected    selectionStamp
 	host        part
 	hostApplied uint64
 	families    []Family
@@ -326,30 +358,64 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	for id, actions := range read.actions {
 		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, number)
 	}
-	snapshot := b.compose(number, read.names, host, plugins)
+	resources, selected := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
+	snapshot := b.compose(number, read.names, host, plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
-	return generation{read: read, plugins: plugins, host: host, hostApplied: applied, families: hosted, snapshot: snapshot}
+	return generation{
+		read: read, plugins: plugins, resources: resources, selected: selected, host: host, hostApplied: applied, families: hosted,
+		snapshot: snapshot,
+	}
 }
 
 // commit publishes next, and says that the pass is over. When a signal arrived since seen it publishes nothing and says
-// false, and when the builder or ctx ended it publishes nothing. The checks and the publication are one step: Request and
-// Close take mu too. build and publish are held.
-func (b *Builder) commit(ctx context.Context, seen uint64, next generation) bool {
+// false, and when the builder or ctx ended it publishes nothing. It also publishes nothing, and says to make next again (its
+// second answer), when what next was selected under moved. The checks and the publication are one step: Request, Close and
+// Invalidate take mu too. build and publish are held.
+func (b *Builder) commit(ctx context.Context, seen uint64, next generation) (bool, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil || ctx.Err() != nil {
-		return true
+		return true, false
 	}
 	if b.signals != seen {
-		return false
+		return false, false
+	}
+	if !b.selectionCurrent(next.selected) {
+		return false, true
 	}
 	b.dirty = false
 	b.readiness, b.partial = next.read.connected, next.read.partial
 	b.plugins, b.names = next.plugins, next.read.names
 	b.host, b.hostApplied, b.hostRead = next.host, next.hostApplied, next.families
 	b.reads, b.inventory, b.actions = next.snapshot.Reads, next.snapshot.Inventory, next.snapshot.Actions
+	b.resources, b.confirmed = next.resources, next.read.confirmed
+	b.prune(next.read.inventory, next.read.names)
 	b.publishLocked(next.snapshot)
-	return true
+	b.commits, b.readAt = b.commits+1, seen
+	b.wakeFillLocked(true)
+	return true, false
+}
+
+// prune drops what the fill read of a plugin that stopped and of a profile that was removed, and notes the connections that
+// were disconnected. A list that was not read removes nothing and says nothing of them. build, publish and mu are held.
+func (b *Builder) prune(inventory Inventory, names map[string]string) {
+	if names == nil || inventory.Unread {
+		return
+	}
+	gone := func(route resourceRoute) bool {
+		_, running := names[route.plugin]
+		return !running || inventory.Complete && !slices.Contains(inventory.Configured[route.plugin], route.connection)
+	}
+	for route, state := range b.fill.routes {
+		switch {
+		case gone(route):
+			delete(b.fill.routes, route)
+		case inventory.Complete && !slices.Contains(b.confirmed[route.plugin], route.connection):
+			state.lost = true
+		}
+	}
+	// A connection whose first read failed has no state beside this.
+	maps.DeleteFunc(b.fill.failed, func(route resourceRoute, _ bool) bool { return gone(route) })
 }
 
 // publishLocked makes snapshot the last one, for deliver to tell of. mu is held.
@@ -369,6 +435,7 @@ type reading struct {
 	names     map[string]string
 	actions   map[string]selection
 	connected map[string][]string
+	confirmed map[string][]string // connected as the source read it
 	partial   bool
 	// inventory and lists are what the source answered, for the snapshot.
 	inventory Inventory
@@ -395,12 +462,15 @@ func (b *Builder) read(ctx context.Context, seen uint64) reading {
 	inventoryCtx, cancel := b.bound(ctx)
 	defer cancel()
 	inventory := b.source.Inventory(inventoryCtx)
-	connected := inventory.Connected
+	connected, confirmed := inventory.Connected, inventory.Connected
 	if !inventory.Complete && inventory.Transient && !b.partial {
 		connected = retainedIDs(b.readiness, inventory.Configured)
 	}
 	inventory.Connected = connected
-	out := reading{names: nil, actions: nil, connected: connected, partial: !inventory.Complete, inventory: inventory, lists: nil}
+	out := reading{
+		names: nil, actions: nil, connected: connected, confirmed: confirmed, partial: !inventory.Complete, inventory: inventory,
+		lists: nil,
+	}
 
 	// The actions are read under a bound of their own: a read of the connections that used the whole of its time must not
 	// leave the lists to fail on a context that ended.
@@ -624,17 +694,52 @@ func (b *Builder) publishHost() {
 	read, families := b.readHost()
 	b.publish.Lock()
 	defer b.publish.Unlock()
+	host, applied, hosted := b.hostAs(read, families, b.snapshot.Generation+1)
+	b.publishOver(host, applied, hosted)
+}
+
+// publishResources publishes the resource entries as they are selected now over the last build, if they differ from those
+// published. publish is held.
+func (b *Builder) publishResources() {
+	for {
+		if b.tryPublishOver(b.host, b.hostApplied, b.hostRead, true) {
+			return
+		}
+	}
+}
+
+// publishOver publishes a generation of the last build's read of the source, with the host part given and the resource
+// entries as they are now. publish is held.
+func (b *Builder) publishOver(host part, applied uint64, hosted []Family) {
+	for {
+		if b.tryPublishOver(host, applied, hosted, false) {
+			return
+		}
+	}
+}
+
+// tryPublishOver publishes unless a mark or a hold arrived while the resource entries were selected, and says whether it is
+// done. With onlyChanged it publishes nothing when the selection is what is published. publish is held.
+func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family, onlyChanged bool) bool {
 	number := b.snapshot.Generation + 1
-	host, applied, hosted := b.hostAs(read, families, number)
-	snapshot := b.compose(number, b.names, host, b.plugins)
+	resources, selected := b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, number)
+	snapshot := b.compose(number, b.names, host, b.plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, b.inventory, b.actions, hosted
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil {
-		return
+		return true
+	}
+	if !b.selectionCurrent(selected) {
+		return false
+	}
+	if onlyChanged && sameResources(resources, b.resources) {
+		return true
 	}
 	b.host, b.hostApplied, b.hostRead = host, applied, hosted
+	b.resources = resources
 	b.publishLocked(snapshot)
+	return true
 }
 
 // deliver tells the subscribers of the generations they have not seen, one at a time and in order, with no lock held: a
@@ -663,12 +768,20 @@ func (b *Builder) deliver() {
 	b.mu.Unlock()
 }
 
+// confirmedOnly is inventory with only the connections that were read as connected.
+func confirmedOnly(inventory Inventory, confirmed map[string][]string) Inventory {
+	inventory.Connected = confirmed
+	return inventory
+}
+
 // compose makes the snapshot of the parts. publish is held.
-func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part) Snapshot {
+func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part, resources map[string]part) Snapshot {
 	next := Snapshot{ //nolint:exhaustruct // The caller sets what was read.
 		Generation: number, Plugins: names, offered: host.offered,
 	}
-	order := slices.Sorted(maps.Keys(plugins))
+	order := slices.AppendSeq(slices.Collect(maps.Keys(plugins)), maps.Keys(resources))
+	slices.Sort(order)
+	order = slices.Compact(order)
 	room := b.limits.total
 	same, offset := true, 0
 	previous := b.snapshot.Entries
@@ -686,10 +799,10 @@ func (b *Builder) compose(number uint64, names map[string]string, host part, plu
 		offset += len(kept)
 		return kept
 	}
-	parts := make([][]*Entry, 0, len(order)+1)
+	parts := make([][]*Entry, 0, 2*len(order)+1)
 	parts = append(parts, take(ident.HostPlugin, host))
 	for _, plugin := range order {
-		parts = append(parts, take(plugin, plugins[plugin]))
+		parts = append(parts, take(plugin, plugins[plugin]), take(plugin, resources[plugin]))
 	}
 	same = same && offset == len(previous)
 	if same {

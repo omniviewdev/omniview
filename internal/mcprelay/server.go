@@ -148,6 +148,7 @@ type Relay struct {
 	stopped              bool
 	listenerCancel       context.CancelFunc
 	unsubscribeInventory func()
+	unsubscribeRetired   func()
 	lifecycleCtx         context.Context
 	lifecycleCancel      context.CancelFunc
 	unsubscribeBorrowed  func()
@@ -267,6 +268,11 @@ func New(o Options) *Relay {
 	if source, ok := o.Connections.(interface{ OnInventoryChange(func()) func() }); ok {
 		r.unsubscribeInventory = source.OnInventoryChange(r.inventoryChanged)
 	}
+	if source, ok := o.Connections.(interface {
+		OnCatalogRetired(func(plugin, connection string)) func()
+	}); ok {
+		r.unsubscribeRetired = source.OnCatalogRetired(r.builder.Invalidate)
+	}
 	if o.BorrowedChanged != nil {
 		r.unsubscribeBorrowed = o.BorrowedChanged(r.builder.Request)
 	}
@@ -300,6 +306,9 @@ func (r *Relay) ServiceShutdown() error {
 	r.builder.Close()
 	if r.unsubscribeInventory != nil {
 		r.unsubscribeInventory()
+	}
+	if r.unsubscribeRetired != nil {
+		r.unsubscribeRetired()
 	}
 	if r.unsubscribeBorrowed != nil {
 		r.unsubscribeBorrowed()

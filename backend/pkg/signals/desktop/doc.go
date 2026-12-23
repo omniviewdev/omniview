@@ -20,6 +20,17 @@
 //	Close(id)
 //	ListSessions()      -> [{session}]
 //
+//	Settings(request)         -> SettingsAnswer
+//	ListDatasources(request)  -> DatasourceListAnswer
+//	SaveDatasource(request)   -> SaveAnswer
+//	DeleteDatasource(request)
+//	TestDatasource(request)   -> TestAnswer
+//	DiscoverLabels(request)   -> DiscoverAnswer
+//	PreviewRecipe(request)    -> QueryAnswer
+//
+// The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below). They are the host's own screens': the runtime does not export
+// them to plugins.
+//
 // Every time and step is in microseconds since the Unix epoch, as in a frame.
 //
 // # Who is answered
@@ -195,6 +206,27 @@
 //
 // A call that the page cancels is CANCELLED. A source that fails a read is not an error: its pairs are answered by
 // frames of no data whose status and message say so, and a catalog lists it in failures.
+//
+// # Datasources
+//
+// Every request starts with the connection, {"pluginId": "…", "connection": "…"}, and has these members besides:
+//
+//	Settings, ListDatasources   none
+//	SaveDatasource              "datasource": {"id": "", "name": "…", "credentialSlot": "", "settings": [{"name": "…", "value": "…"}]}
+//	TestDatasource              "datasource": the same; an id alone tests the saved one, and anything more tests the settings given, with no credential
+//	DeleteDatasource            "id": "…"
+//	DiscoverLabels              "datasource": "", "metric": "…", "label": "…", "matchers": [{"key": "…", "value": "…"}], "from": 0, "to": 0, "limit": 0
+//	PreviewRecipe               "datasource": "", "recipe": {"id": "…", "evaluator": "…", "expression": "…", "params": [{"name": "…", "value": "…"}]},
+//	                            "subject": <subject>, "window": <window>
+//
+// The host makes the id of a new datasource. An empty datasource of DiscoverLabels and PreviewRecipe is the connection's own source.
+//
+// Settings and ListDatasources are answered at once. Each other call puts one question to the person, in a dialog that the host draws and no page can press, and sends
+// only what the person allowed. It is refused with "The change was not confirmed." when the person says no and also when the host did not ask: a dialog was standing,
+// the same question was refused within the last minute or two of the plugin's were, the build has no native window, or nobody answered in two minutes. A
+// window learns no more than that, except that a question too long to show whole has a sentence of its own, as RESOURCE_LIMIT. A connection has one of these calls at a
+// time: a second is refused as UNAVAILABLE. A save of a new datasource whose outcome the plugin did not say is UNAVAILABLE with its id in the sentence: List says
+// whether it is there.
 //
 // # A session and its queue
 //

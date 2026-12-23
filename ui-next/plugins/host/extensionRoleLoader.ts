@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { isPlacementOf, offerExports, PLACEMENTS, placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
-import { SHARED_V1 } from '../loader/shared';
+import { SHARED_V1, UI_RUNTIME_V2 } from '../loader/shared';
+import { EXTENSION_ROLE_IMPORTS_V1 } from '../loader/specifiers';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import type { ExtensionRelated } from './extensionRelated';
 import type { ExtensionInput } from './extensionProjection';
@@ -38,21 +39,13 @@ class LoadFailure extends Error {
 
 const unavailable = () => new Unavailable();
 
-// The ordinary page runtime and its URL/import map are deliberately not part of this linker.
-const shared = {
-  react: SHARED_V1.react,
-  'react/jsx-runtime': SHARED_V1['react/jsx-runtime'],
-  'react/compiler-runtime': SHARED_V1['react/compiler-runtime'],
-  '@omniviewdev/kit': SHARED_V1['@omniviewdev/kit'],
-};
-
-/** The curated runtime entry is never linked to the shared module: only to the copy that `contributorRuntime` makes for the contributor of the binding. */
-const RUNTIME = '@omniviewdev/runtime/ui/v2';
-type Specifier = keyof typeof shared | typeof RUNTIME;
-/** What the module of each role may import: a view draws with React and the kit and may read its own plugin's data; a feature has nothing to draw, so it has the data alone. */
+// The ordinary page runtime and its URL/import map are deliberately not part of this linker. A role module links only the
+// names the generated role table gives its role, and the curated runtime entry is never linked to the shared module: only
+// to the copy that `contributorRuntime` makes for the contributor of the binding.
+type Specifier = (typeof EXTENSION_ROLE_IMPORTS_V1)[Role][number];
 const IMPORTS: Readonly<Record<Role, ReadonlySet<string>>> = {
-  views: new Set([...Object.keys(shared), RUNTIME]),
-  features: new Set([RUNTIME]),
+  views: new Set(EXTENSION_ROLE_IMPORTS_V1.views),
+  features: new Set(EXTENSION_ROLE_IMPORTS_V1.features),
 };
 type Publish = (name: string | Record<string, unknown>, value?: unknown) => unknown;
 type Declare = (publish: Publish) => {
@@ -73,13 +66,19 @@ function registration(source: string, role: Role): Registration {
   let captured: Registration | undefined;
   const system = {
     register(dependencies: unknown, declare: unknown) {
-      if (captured !== undefined || arguments.length !== 2 || !Array.isArray(dependencies) ||
-          !dependencies.every((d: unknown): d is Specifier => typeof d === 'string' && IMPORTS[role].has(d)) ||
-          new Set(dependencies).size !== dependencies.length || typeof declare !== 'function') {
+      if (captured !== undefined || arguments.length !== 2 || !Array.isArray(dependencies) || typeof declare !== 'function') {
         throw unavailable();
       }
 
-      captured = { dependencies, declare: declare as Declare };
+      // The module keeps its array and may write to it after this call, so what is checked and linked is a copy, read
+      // once. A longer array than the role's names cannot be distinct names of the role.
+      const length = Math.min(dependencies.length, IMPORTS[role].size + 1);
+      const wanted = Array.from({ length }, (_, index): unknown => dependencies[index]);
+      if (!wanted.every((d): d is Specifier => typeof d === 'string' && IMPORTS[role].has(d)) || new Set(wanted).size !== wanted.length) {
+        throw unavailable();
+      }
+
+      captured = { dependencies: wanted, declare: declare as Declare };
     },
   };
   // Capture the registration lexically instead of installing a global or supplying SystemJS's execution context.
@@ -151,7 +150,7 @@ function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Re
 const copies = new WeakMap<AbortSignal, Readonly<Record<string, unknown>>>();
 
 async function runtimeOf(authority: ExtensionAuthority, binding: ExtensionBinding, contributor: string): Promise<Readonly<Record<string, unknown>>> {
-  const runtime = await SHARED_V1[RUNTIME]() as typeof Runtime;
+  const runtime = await SHARED_V1[UI_RUNTIME_V2]() as typeof Runtime;
   const scope = authority.contributorOf(binding);
   if (!scope) {
     throw new Withdrawn();
@@ -195,7 +194,7 @@ async function readRole(authority: ExtensionAuthority, binding: ExtensionBinding
   check();
   const entry = registration(source, role);
   check();
-  const modules = entry.dependencies.length ? await Promise.all(entry.dependencies.map(async name => name === RUNTIME ? runtimeOf(authority, binding, peer) : shared[name]())) : [];
+  const modules = entry.dependencies.length ? await Promise.all(entry.dependencies.map(async name => name === UI_RUNTIME_V2 ? runtimeOf(authority, binding, peer) : SHARED_V1[name]())) : [];
   return link(entry, modules, names, check);
 }
 

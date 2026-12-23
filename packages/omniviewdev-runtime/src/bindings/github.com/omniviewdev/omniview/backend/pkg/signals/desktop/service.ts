@@ -39,11 +39,36 @@ export function Close(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * DeleteDatasource removes a datasource, after a person has allowed it.
+ */
+export function DeleteDatasource(request: string): $CancellablePromise<void> {
+    return $Call.ByID(35689240, request);
+}
+
+/**
+ * DiscoverLabels reads the values of a label, after a person has allowed it.
+ */
+export function DiscoverLabels(request: string): $CancellablePromise<$models.DiscoverAnswer | null> {
+    return $Call.ByID(1844453906, request).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
+ * ListDatasources answers the saved datasources of a connection.
+ */
+export function ListDatasources(request: string): $CancellablePromise<$models.DatasourceListAnswer | null> {
+    return $Call.ByID(912673400, request).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
+/**
  * ListFacetValues returns a page of the values of one dimension of the sources of a live session.
  */
 export function ListFacetValues(id: string, request: string): $CancellablePromise<$models.FacetValuesAnswer | null> {
     return $Call.ByID(3832628087, id, request).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType7($result);
     });
 }
 
@@ -52,7 +77,7 @@ export function ListFacetValues(id: string, request: string): $CancellablePromis
  */
 export function ListSessions(): $CancellablePromise<$models.Session[]> {
     return $Call.ByID(3400247611).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType9($result);
     });
 }
 
@@ -61,7 +86,7 @@ export function ListSessions(): $CancellablePromise<$models.Session[]> {
  */
 export function ListSources(id: string, request: string): $CancellablePromise<$models.SourcesAnswer | null> {
     return $Call.ByID(4206255448, id, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType11($result);
     });
 }
 
@@ -74,11 +99,20 @@ export function Open(request: string): $CancellablePromise<void> {
 }
 
 /**
+ * PreviewRecipe reads what a recipe reads for one subject, after a person has allowed it. The subject's reference is admitted as that of a read is.
+ */
+export function PreviewRecipe(request: string): $CancellablePromise<$models.QueryAnswer | null> {
+    return $Call.ByID(1907192868, request).then(($result: any) => {
+        return $$createType13($result);
+    });
+}
+
+/**
  * Query reads current values, a range, or a first page of rows.
  */
 export function Query(request: string): $CancellablePromise<$models.QueryAnswer | null> {
     return $Call.ByID(3159914822, request).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType13($result);
     });
 }
 
@@ -87,7 +121,34 @@ export function Query(request: string): $CancellablePromise<$models.QueryAnswer 
  */
 export function Read(request: string): $CancellablePromise<$models.ReadAnswer | null> {
     return $Call.ByID(4205532738, request).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType15($result);
+    });
+}
+
+/**
+ * SaveDatasource saves a datasource, after a person has allowed it.
+ */
+export function SaveDatasource(request: string): $CancellablePromise<$models.SaveAnswer | null> {
+    return $Call.ByID(2103438026, request).then(($result: any) => {
+        return $$createType17($result);
+    });
+}
+
+/**
+ * Settings answers the form of a connection's datasources.
+ */
+export function Settings(request: string): $CancellablePromise<$models.SettingsAnswer | null> {
+    return $Call.ByID(1351440319, request).then(($result: any) => {
+        return $$createType19($result);
+    });
+}
+
+/**
+ * TestDatasource tries a datasource, after a person has allowed it.
+ */
+export function TestDatasource(request: string): $CancellablePromise<$models.TestAnswer | null> {
+    return $Call.ByID(3462341879, request).then(($result: any) => {
+        return $$createType21($result);
     });
 }
 
@@ -97,7 +158,7 @@ export function Read(request: string): $CancellablePromise<$models.ReadAnswer | 
  */
 export function UpdateSelection(id: string, request: string): $CancellablePromise<$models.SelectionAnswer | null> {
     return $Call.ByID(413571671, id, request).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType23($result);
     });
 }
 
@@ -112,15 +173,25 @@ export function Watch(request: string): $CancellablePromise<void> {
 // Private type creation functions
 const $$createType0 = $models.CatalogAnswer.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $models.FacetValuesAnswer.createFrom;
+const $$createType2 = $models.DiscoverAnswer.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = $models.Session.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $models.SourcesAnswer.createFrom;
+const $$createType4 = $models.DatasourceListAnswer.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = $models.FacetValuesAnswer.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = $models.QueryAnswer.createFrom;
-const $$createType9 = $Create.Nullable($$createType8);
-const $$createType10 = $models.ReadAnswer.createFrom;
+const $$createType8 = $models.Session.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = $models.SourcesAnswer.createFrom;
 const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = $models.SelectionAnswer.createFrom;
+const $$createType12 = $models.QueryAnswer.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = $models.ReadAnswer.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = $models.SaveAnswer.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = $models.SettingsAnswer.createFrom;
+const $$createType19 = $Create.Nullable($$createType18);
+const $$createType20 = $models.TestAnswer.createFrom;
+const $$createType21 = $Create.Nullable($$createType20);
+const $$createType22 = $models.SelectionAnswer.createFrom;
+const $$createType23 = $Create.Nullable($$createType22);
