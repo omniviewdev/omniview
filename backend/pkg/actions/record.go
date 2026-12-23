@@ -35,6 +35,9 @@ const nativeActionOwnerPrefix = "native:"
 
 type actionCatalogResetKey struct{}
 
+// hostPinKey carries the pin of a run of the host lane, which has no descriptor of a plugin to record it from.
+type hostPinKey struct{}
+
 // NewRecorder uses the native activity store. onError reports rejected or
 // undurable updates; unavailable asks the caller to warn of an observation loss.
 func NewRecorder(service *hostactivity.Service, onError func(plugin, id string, err error, unavailable bool), history RunHistory) Recorder {
@@ -86,7 +89,11 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	case retryOf != "" && !user:
 		return nil, resourcev2.NewError("FORBIDDEN", "Retry requires an admitted local caller.")
 	case user:
-		started, err = r.beginUserAttempt(owner, spec, &input, retryOf, origin)
+		if pin, hosted := ctx.Value(hostPinKey{}).(*sdkactivity.ActionPin); hosted {
+			started, err = r.service.BeginUserActionAttempt(owner, spec, *pin, "", origin)
+		} else {
+			started, err = r.beginUserAttempt(owner, spec, &input, retryOf, origin)
+		}
 	case automation:
 		// The runs of a grant leave the last of the plugin's active tasks to the person, and are refused with the limit class, not as a failure of the provider.
 		grantID, _, _ = caller.Principal().Grant()

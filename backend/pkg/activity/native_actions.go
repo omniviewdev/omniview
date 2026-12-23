@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -127,6 +128,10 @@ func retryableOutcome(state string) bool {
 }
 
 func retryEligible(v storedRecord) bool {
+	// A run of the host's own action is not retried: its lane takes none.
+	if pin := v.Record.Action; pin != nil && strings.HasPrefix(pin.ID, ident.HostPlugin+"/") {
+		return false
+	}
 	m := v.NativeAction
 	return m != nil && m.Attempt > 0 && m.Attempt < math.MaxUint32 && !m.Superseded &&
 		v.Actor != nil && v.Actor.Kind == actorYou && v.Record.Action != nil &&

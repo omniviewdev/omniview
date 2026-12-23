@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -56,6 +61,7 @@ type hostRunFixture struct {
 	hub      *Hub
 	catalog  *HostCatalog
 	service  *Service
+	root     *appstate.ScopedRoot
 	activity *hostactivity.Service
 	windows  *testWindows
 	run      *testHubRun
@@ -79,12 +85,13 @@ func testMarkDescriptor() sdkaction.Descriptor {
 
 func newHostRunFixture(t *testing.T) *hostRunFixture {
 	t.Helper()
-	activity, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil)
+	root := appstate.NewTestService(t).RootDir()
+	activity, err := hostactivity.NewService(root, nil)
 	require.NoError(t, err)
 	f := &hostRunFixture{
-		activity: activity, windows: newTestWindows(t), catalog: NewHostCatalog(),
+		root: root, activity: activity, windows: newTestWindows(t), catalog: NewHostCatalog(),
 		run: &testHubRun{call: HubCall{
-			Plugin: "p1", Connection: "conn-1", Title: "Mark one?", Message: "The thing will be marked.",
+			Plugin: "p1", Connection: "conn-1", Subject: "one", Kind: "Thing", Title: "Mark one?", Message: "The thing will be marked.",
 			Arguments: json.RawMessage(`{"name":"one"}`), Commit: nil,
 		}},
 	}
@@ -258,7 +265,7 @@ func TestHostLaneCommitsNothingWithoutAYes(t *testing.T) {
 
 func TestHostLaneCommitFailureIsAFailedRecordWithAFixedSentence(t *testing.T) {
 	f := newHostRunFixture(t)
-	f.run.commit = func(context.Context) error { return errors.New("private-detail") }
+	f.run.commit = func(context.Context) error { return fmt.Errorf("private-detail: %w", ErrNothingWritten) }
 
 	result, err := f.send(f.windows.caller(1), hostRunRequest)
 
@@ -272,6 +279,202 @@ func TestHostLaneCommitFailureIsAFailedRecordWithAFixedSentence(t *testing.T) {
 	require.NotNil(t, result.Record)
 	require.Equal(t, string(sdkaction.OutcomeFailed), records[0].Task.State)
 	require.Equal(t, "The change was not completed.", records[0].Presentation.Details)
+}
+
+// A commit that does not say that nothing was written may have written: its run is not called failed.
+func TestHostLaneCommitThatFailsOrPanicsHasAnUnknownOutcome(t *testing.T) {
+	for name, commit := range map[string]func(context.Context) error{
+		"an error": func(context.Context) error { return errors.New("private-detail") },
+		"a panic":  func(context.Context) error { panic("private-detail") },
+	} {
+		f := newHostRunFixture(t)
+		f.run.commit = commit
+
+		var result RunResult
+		var err error
+		require.NotPanics(t, func() { result, err = f.send(f.windows.caller(1), hostRunRequest) }, name)
+
+		require.Error(t, err, name)
+		require.NotContains(t, err.Error(), "private-detail", name)
+		require.NotNil(t, result.Record, name)
+		records := f.records()
+		require.Len(t, records, 1, name)
+		require.Equal(t, string(sdkaction.OutcomeUnknown), records[0].Task.State, name)
+		require.NotContains(t, records[0].Presentation.Details, "private-detail", name)
+	}
+}
+
+// ShutdownActions waits for an accepted run until its record is terminal.
+func TestShutdownWaitsForAnAcceptedHostRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newHostRunFixture(t)
+		release := make(chan struct{})
+		f.run.commit = func(context.Context) error {
+			<-release
+			return nil
+		}
+		window := f.windows.caller(1)
+		var runErr, shutdownErr error
+		var run, shutdown sync.WaitGroup
+		run.Go(func() { _, runErr = f.send(window, hostRunRequest) })
+		synctest.Wait()
+		require.Equal(t, 1, f.run.committed)
+
+		var returned atomic.Bool
+		shutdown.Go(func() {
+			shutdownErr = f.hub.ShutdownActions(context.Background())
+			returned.Store(true)
+		})
+		synctest.Wait()
+		require.False(t, returned.Load(), "shutdown returned while the commit ran")
+
+		close(release)
+		run.Wait()
+		shutdown.Wait()
+		require.NoError(t, runErr)
+		require.NoError(t, shutdownErr)
+		require.Equal(t, string(sdkaction.OutcomeSucceeded), f.records()[0].Task.State)
+	})
+}
+
+// afterBeginRecorder does something once the run is recorded, before it is committed.
+type afterBeginRecorder struct {
+	Recorder
+	after func()
+}
+
+func (r afterBeginRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error) {
+	recording, err := r.Recorder.Begin(ctx, plugin, input, presentation, parentID)
+	r.after()
+	return recording, err
+}
+
+func TestHostLaneDispatchesNothingAfterShutdownBegan(t *testing.T) {
+	f := newHostRunFixture(t)
+	f.hub.SetRecorder(afterBeginRecorder{Recorder: NewRecorder(f.activity, nil, nil), after: f.hub.revokeConsent})
+
+	_, err := f.send(f.windows.caller(1), hostRunRequest)
+
+	require.Error(t, err)
+	require.Zero(t, f.run.committed)
+	records := f.records()
+	require.Len(t, records, 1)
+	require.Equal(t, string(sdkaction.OutcomeCancelled), records[0].Task.State)
+}
+
+func TestHostLaneRecordsTheActionAndItsDigestAndOffersNoRetry(t *testing.T) {
+	f := newHostRunFixture(t)
+	f.run.commit = func(context.Context) error { return ErrNothingWritten }
+	entry, found := f.catalog.hubRun(hostRunID)
+	require.True(t, found)
+
+	_, err := f.send(f.windows.caller(1), hostRunRequest)
+	require.Error(t, err)
+
+	records := f.records()
+	require.Len(t, records, 1)
+	require.NotNil(t, records[0].Action)
+	require.Equal(t, hostRunID, records[0].Action.ID)
+	require.Equal(t, entry.digest, records[0].Action.Digest)
+	require.False(t, records[0].RetryEligible)
+	// What is recorded is read back after a restart.
+	reloaded, err := hostactivity.NewService(f.root, nil)
+	require.NoError(t, err)
+	require.Nil(t, reloaded.LoadFailure())
+	require.Len(t, reloaded.Snapshot().Records, 1)
+}
+
+// The question says which thing of which plugin is changed, in cleaned words.
+func TestHostLaneQuestionNamesTheSubjectAndThePlugin(t *testing.T) {
+	f := newHostRunFixture(t)
+	f.run.call.Subject, f.run.call.Kind = "one\u202e", "Finding"
+
+	_, err := f.send(f.windows.caller(1), hostRunRequest)
+	require.NoError(t, err)
+
+	require.Len(t, f.asked, 1)
+	subject := f.asked[0].Subject
+	require.NotNil(t, subject)
+	require.NotContains(t, subject.Name, "\u202e")
+	require.Contains(t, subject.Name, "one")
+	require.Equal(t, "Finding of p1", subject.Kind)
+	require.Equal(t, "conn-1", subject.Meta)
+	require.Equal(t, "p1", f.asked[0].PluginName)
+}
+
+// An entry that declares it has no connection names none, and the question says so.
+func TestHostLaneRunsAnEntryWithoutAConnection(t *testing.T) {
+	f := newHostRunFixture(t)
+	descriptor := testMarkDescriptor()
+	descriptor.ID = "omniview/test.snooze.v1"
+	run := &testHubRun{call: f.run.call}
+	require.NoError(t, f.catalog.RegisterHub(HubEntry{Descriptor: descriptor, Run: run, NoConnection: true}))
+	const request = `{"action":"omniview/test.snooze.v1","input":{}}`
+	window := f.windows.caller(1)
+
+	_, err := f.send(window, request)
+	require.Error(t, err, "it named a connection")
+	require.Zero(t, run.committed)
+
+	run.call.Connection = ""
+	_, err = f.send(window, request)
+	require.NoError(t, err)
+	require.Equal(t, 1, run.committed)
+	require.Equal(t, "Thing of p1, no connection", f.asked[0].Subject.Kind)
+	require.Empty(t, f.records()[0].Source.ConnectionID)
+	reloaded, err := hostactivity.NewService(f.root, nil)
+	require.NoError(t, err)
+	require.Nil(t, reloaded.LoadFailure())
+}
+
+// A run of the host lane is recorded as a change, so only an entry that writes takes it.
+func TestRegisterHubRefusesAHostLaneEntryThatDoesNotWrite(t *testing.T) {
+	catalog := NewHostCatalog()
+	t.Cleanup(catalog.Close)
+	descriptor := testMarkDescriptor()
+	descriptor.Effect = sdkaction.EffectRead
+	require.Error(t, catalog.RegisterHub(HubEntry{Descriptor: descriptor, Run: &testHubRun{}}))
+}
+
+// What cannot be recorded is not asked, and a preparation and a commit each end at a deadline.
+func TestHostLaneBoundsAndChecksBeforeAsking(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newHostRunFixture(t)
+		window := f.windows.caller(1)
+
+		f.run.call.Title = strings.Repeat("t", 513)
+		_, err := f.send(window, hostRunRequest)
+		requireHostRefusal(t, err, "")
+		require.Empty(t, f.asked, "a title that no record takes")
+		f.run.call.Title = "Mark one?"
+
+		f.run.prepare = func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		started := time.Now()
+		_, err = f.send(window, hostRunRequest)
+		requireHostRefusal(t, err, "")
+		require.Equal(t, confirmationTimeout, time.Since(started))
+		require.Empty(t, f.asked)
+		f.run.prepare = nil
+
+		f.run.commit = func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		started = time.Now()
+		_, err = f.send(window, hostRunRequest)
+		require.Error(t, err)
+		require.Equal(t, actionExecutionDeadline, time.Since(started))
+		require.Equal(t, string(sdkaction.OutcomeUnknown), f.records()[0].Task.State)
+
+		f.hub.SetRecorder(nil)
+		prepared := f.run.prepared
+		_, err = f.send(window, hostRunRequest)
+		require.Error(t, err)
+		require.Equal(t, prepared, f.run.prepared, "nothing is prepared that cannot be recorded")
+	})
 }
 
 func TestHostLaneWritesNothingForAWindowThatClosedDuringTheQuestion(t *testing.T) {
@@ -314,14 +517,20 @@ func TestHostLaneAsksNothingForARunThatCannotBePrepared(t *testing.T) {
 	f := newHostRunFixture(t)
 	window := f.windows.caller(1)
 
-	f.run.prepare = func(context.Context) error { return resourcev2.NewError("NOT_FOUND", "The thing is gone.") }
+	f.run.prepare = func(context.Context) error { return Refuse("NOT_FOUND", "The thing is gone.") }
 	_, err := f.send(window, hostRunRequest)
 	requireHostRefusal(t, err, "The thing is gone.")
 
-	f.run.prepare = func(context.Context) error { return errors.New("private-detail") }
-	_, err = f.send(window, hostRunRequest)
-	requireHostRefusal(t, err, "The action could not be prepared.")
-	require.NotContains(t, err.Error(), "private-detail")
+	for name, refusal := range map[string]error{
+		"a plain error":            errors.New("private-detail"),
+		"a plugin's classed reply": fmt.Errorf("read: %w", resourcev2.NewError("NOT_FOUND", "private-detail")),
+		"an application error":     apperror.ForResource(resourcev2.NewError("CONFLICT", "private-detail"), "request"),
+	} {
+		f.run.prepare = func(context.Context) error { return refusal }
+		_, err = f.send(window, hostRunRequest)
+		requireHostRefusal(t, err, "The action could not be prepared.")
+		require.NotContains(t, err.Error(), "private-detail", name)
+	}
 
 	f.run.prepare = nil
 	f.run.call.Plugin = ""

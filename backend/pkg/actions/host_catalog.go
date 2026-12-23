@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -69,12 +70,15 @@ type HubEntry struct {
 	Descriptor sdkaction.Descriptor
 	// Run is what the host lane runs the entry with. An entry without it is run on a lane of its own.
 	Run HubRun
+	// NoConnection declares that what Run changes belongs to no connection.
+	NoConnection bool
 }
 
 var (
 	errHostEntryID        = errors.New("host entry id is not a host id")
 	errHostEntryInvalid   = errors.New("host entry descriptor is invalid")
 	errHostEntryPalette   = errors.New("host entry that the host lane runs must keep itself out of the palette")
+	errHostEntryEffect    = errors.New("host entry that the host lane runs must write")
 	errHostEntryStreaming = errors.New("host entry cannot stream")
 	errHostEntryTransport = errors.New("host entry does not fit the window's transport")
 	errHostEntryDuplicate = errors.New("host entry id or name is already registered")
@@ -207,6 +211,10 @@ func (c *HostCatalog) RegisterHub(entry HubEntry) error {
 	if shown := checked.Descriptor.Presentation; entry.Run != nil && (shown == nil || shown.Palette == nil || *shown.Palette) {
 		return errHostEntryPalette
 	}
+	// A run of the host lane is recorded as a change.
+	if effect := checked.Descriptor.Effect; entry.Run != nil && effect != sdkaction.EffectWrite && effect != sdkaction.EffectDestructive {
+		return errHostEntryEffect
+	}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -223,7 +231,7 @@ func (c *HostCatalog) RegisterHub(entry HubEntry) error {
 		if c.runs == nil {
 			c.runs = make(map[string]hostRunEntry)
 		}
-		c.runs[checked.Descriptor.ID] = hostRunEntry{descriptor: checked.Descriptor, digest: checked.Digest, run: entry.Run}
+		c.runs[checked.Descriptor.ID] = hostRunEntry{descriptor: checked.Descriptor, digest: checked.Digest, run: entry.Run, noConnection: entry.NoConnection}
 	}
 	var listeners []func()
 	if c.observed && c.republishLocked() {
@@ -236,9 +244,16 @@ func (c *HostCatalog) RegisterHub(entry HubEntry) error {
 
 // hostRunEntry is a hub entry that the host lane runs. It is not changed after it is registered.
 type hostRunEntry struct {
-	descriptor sdkaction.Descriptor
-	digest     string
-	run        HubRun
+	descriptor   sdkaction.Descriptor
+	digest       string
+	run          HubRun
+	noConnection bool
+}
+
+// pin is what a record of a run of the entry holds of it. Its scope is the one of what the run names: a connection, or the plugin.
+func (e hostRunEntry) pin(scope sdkaction.Scope) *sdkactivity.ActionPin {
+	d := &e.descriptor
+	return &sdkactivity.ActionPin{ID: d.ID, Label: d.Label, Streaming: d.Streaming, Effect: d.Effect, Scope: string(scope), Digest: e.digest}
 }
 
 // hubRun is the hub entry of id that the host lane runs.
