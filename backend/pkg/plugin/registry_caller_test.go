@@ -60,6 +60,15 @@ func TestRemoteCannotInstallLocalArchives(t *testing.T) {
 	}
 }
 
+// The old UI's build tells no caller apart, and a window's page names no path there either: its page uses the host's dialog.
+func TestAWindowCannotNameAPathToInstallInTheOldBuild(t *testing.T) {
+	var wrapper ServiceWrapper
+	_, err := wrapper.InstallPluginFromPath(t.Context(), "path")
+	require.ErrorIs(t, err, errPathInstall)
+	_, err = wrapper.InstallDevPluginFromPath(t.Context(), "path")
+	require.ErrorIs(t, err, errPathInstall)
+}
+
 // A window's page, and so a plugin's, never names a path: a path is a first-party tool's to give.
 func TestAWindowCannotNameAPathToInstall(t *testing.T) {
 	wrapper := ServiceWrapper{

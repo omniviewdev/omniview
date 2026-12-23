@@ -1,14 +1,21 @@
 package plugin
 
 import (
+	"archive/tar"
+	"compress/flate"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/mod/semver"
@@ -28,7 +35,10 @@ type InstallApproval func(ctx context.Context, question access.Confirmation) (ap
 const (
 	installStage  = "plugin-install"
 	installAction = "plugin.install-file"
-	unsignedTrust = "This file is not signed. A plugin runs code on this computer with your permissions: install only a package you trust."
+	// unsignedTrust comes first: the consent page cuts a long message.
+	unsignedTrust = "Not signed: it runs code with your permissions. Install only what you trust."
+	// quotedName is how much of a name that a package gives is quoted in the question.
+	quotedName = 24
 )
 
 // InstallFromPathPrompt installs a plugin from a file the person picks in the host's native dialog, after they allow it in the host's consent window. No caller
@@ -51,6 +61,9 @@ type installedIdentity struct {
 	version, revision string
 	devPath           string
 	running, enabled  bool
+	// name and fromRegistry are of the installed copy, for the question.
+	name         string
+	fromRegistry bool
 }
 
 func (pm *pluginManager) installedIdentity(id string) installedIdentity {
@@ -61,11 +74,12 @@ func (pm *pluginManager) installedIdentity(id string) installedIdentity {
 
 func identityOf(record *plugintypes.PluginRecord) installedIdentity {
 	if record == nil {
-		return installedIdentity{present: false, version: "", revision: "", devPath: "", running: false, enabled: false}
+		return installedIdentity{present: false, version: "", revision: "", devPath: "", running: false, enabled: false, name: "", fromRegistry: false}
 	}
 	return installedIdentity{
 		present: true, version: record.Metadata.Version, revision: record.Revision, devPath: record.DevPath,
 		running: record.Phase == lifecycle.PhaseRunning, enabled: record.Enabled,
+		name: record.Metadata.Name, fromRegistry: record.ArchiveProvenance.Kind == plugintypes.ArchiveRegistry,
 	}
 }
 
@@ -76,17 +90,21 @@ func (i installedIdentity) samePackage(other installedIdentity) bool {
 
 func (pm *pluginManager) installPickedFile(ctx context.Context, path string, ask InstallApproval) (*config.PluginMeta, error) {
 	if !isGzippedTarball(path) {
+		if isGzip(path) {
+			return nil, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity, "Could not read the plugin package", "The file is damaged.")
+		}
 		return nil, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity, "Not a plugin package",
 			filepath.Base(path)+" is not a .tar.gz plugin package.")
 	}
 	selection, err := pm.inspectLocalPlugin(path, false)
-	if errors.Is(err, errInvalidPluginManifest) {
-		return nil, incompatibleManifestError(err)
-	}
 	if err != nil {
-		return nil, apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Could not read the plugin package")
+		return nil, unreadablePackage(err)
 	}
 	id := selection.meta.ID
+	if _, builtin := pm.builtin(id); builtin {
+		return nil, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity, "Built into Omniview",
+			fmt.Sprintf("The plugin “%s” is part of Omniview and is not installed from a file.", id))
+	}
 	if err = pm.guardProductOwned(id); err != nil {
 		return nil, err
 	}
@@ -103,13 +121,50 @@ func (pm *pluginManager) installPickedFile(ctx context.Context, path string, ask
 	gate := pm.installOpsLock(id)
 	gate.Lock()
 	defer gate.Unlock()
-	return pm.installInspectedArchive(selection, func(current *plugintypes.PluginRecord, _ *config.PluginMeta) error {
+	return pm.installInspectedArchive(selection, func(current *plugintypes.PluginRecord, extracted *config.PluginMeta) error {
+		// The manifest as extracted, too: on a disk that ignores case another casing of plugin.yaml overwrites the one shown.
+		if !reflect.DeepEqual(extracted, selection.meta) {
+			return localSelectionChanged()
+		}
 		if installed.samePackage(identityOf(current)) {
 			return nil
 		}
 		return apperror.New(apperror.TypePluginSelectionChanged, http.StatusConflict,
 			"Installed plugin changed", "The installed plugin changed while you were asked. Nothing was installed.")
 	})
+}
+
+// isGzip says that a file begins as a compressed one does.
+func isGzip(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	magic := make([]byte, 2)
+	_, err = io.ReadFull(file, magic)
+	return err == nil && magic[0] == 0x1f && magic[1] == 0x8b
+}
+
+// unreadablePackage says, of a file that inspection could not read, what the person can do about it.
+func unreadablePackage(err error) error {
+	var problem *apperror.AppError
+	var corrupt flate.CorruptInputError
+	detail := ""
+	switch {
+	case errors.As(err, &problem):
+		return err
+	case errors.Is(err, errInvalidPluginManifest):
+		return incompatibleManifestError(err)
+	case errors.Is(err, errMissingManifest):
+		detail = "This is not a plugin package."
+	case errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) ||
+		errors.Is(err, tar.ErrHeader) || errors.As(err, &corrupt):
+		detail = "The file is damaged."
+	default:
+		return apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Could not read the plugin package")
+	}
+	return apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity, "Could not read the plugin package", detail)
 }
 
 // installInspectedArchive installs the bytes that inspection read: the digest refuses a file that was changed since. It requires the plugin's installation lock.
@@ -143,25 +198,61 @@ func askToInstall(ctx context.Context, ask InstallApproval, question access.Conf
 	}
 }
 
-// installQuestion is what the consent window says of a package: what it replaces, what happens to a plugin that runs, and that nobody signed it.
+// shownName is a name that a package gave, fit to stand in a sentence: short, on one line, else the id.
+func shownName(name, id string) string {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '“' || r == '”' {
+			return ' '
+		}
+		return r
+	}, name))
+	if name == "" {
+		return id
+	}
+	if runes := []rune(name); len(runes) > quotedName {
+		return string(runes[:quotedName-1]) + "…"
+	}
+	return name
+}
+
+// installQuestion is what the consent window says of a package: that nobody signed it, which installed plugin it replaces and
+// what that one keeps, and what happens to it. What matters comes first: the page cuts a long message.
 func installQuestion(selection *localPluginSelection, installed installedIdentity) (access.Confirmation, error) {
 	meta := selection.meta
-	name := strings.TrimSpace(meta.Name)
-	if name == "" {
-		name = meta.ID
-	}
-	verb := "Install"
-	var message []string
+	name := shownName(meta.Name, meta.ID)
+	verb, message := "Install", []string{unsignedTrust}
 	if installed.present {
-		verb, message = replacement(installed, meta.Version)
+		// The plugin that is replaced is named as it is installed, whatever the file calls itself.
+		offered := name
+		name = shownName(installed.name, meta.ID)
+		var age string
+		verb, age = replacement(installed.version, meta.Version)
+		message = append(message, fmt.Sprintf("This replaces “%s” (%s) %s. The new code gets its data and saved credentials.",
+			name, meta.ID, installed.version))
+		if offered != name {
+			message = append(message, fmt.Sprintf("This file calls itself “%s”.", offered))
+		}
+		if installed.fromRegistry {
+			message = append(message, "The installed copy came from a registry; this file did not.")
+		}
+		if age != "" {
+			message = append(message, age)
+		}
+		if installed.devPath != "" {
+			message = append(message, "It also removes the link to its development folder.")
+		}
 		switch {
 		case !installed.enabled:
 			message = append(message, "The plugin is turned off and stays off.")
 		case installed.running:
-			message = append(message, "The plugin is running: Omniview stops it, replaces it and starts it again.")
+			message = append(message, "Omniview restarts it.")
 		}
+	} else {
+		message = append(message, fmt.Sprintf("Plugin id: %s.", meta.ID))
 	}
-	message = append(message, unsignedTrust)
+	if selection.rosetta {
+		message = append(message, "It is built for Intel Macs and runs through Rosetta.")
+	}
 	// "Update Flux to 2.0.0?", and "Install Flux 2.0.0?".
 	link := " "
 	switch verb {
@@ -194,22 +285,18 @@ func installQuestion(selection *localPluginSelection, installed installedIdentit
 	}, nil
 }
 
-// replacement is the verb and the first words of a question about a package of a plugin that is installed.
-func replacement(installed installedIdentity, version string) (string, []string) {
-	have, offered := "v"+strings.TrimPrefix(installed.version, "v"), "v"+strings.TrimPrefix(version, "v")
-	verb, words := "Replace", fmt.Sprintf("This replaces version %s.", installed.version)
+// replacement is the verb of a question about a package of a plugin that is installed at version have, and what is to be said
+// of the two versions.
+func replacement(have, version string) (string, string) {
+	installed, offered := "v"+strings.TrimPrefix(have, "v"), "v"+strings.TrimPrefix(version, "v")
 	switch {
-	case installed.version == version:
-		verb, words = "Reinstall", fmt.Sprintf("Version %s is already installed. The files of this package take its place.", version)
-	case !semver.IsValid(have) || !semver.IsValid(offered):
-	case semver.Compare(offered, have) < 0:
-		verb, words = "Downgrade", fmt.Sprintf(
-			"Version %s is installed and this file is older. The plugin's data may not work with the older version.", installed.version)
+	case have == version:
+		return "Reinstall", "It is the same version."
+	case !semver.IsValid(installed) || !semver.IsValid(offered):
+		return "Replace", ""
+	case semver.Compare(offered, installed) < 0:
+		return "Downgrade", "This file is older: the data may not work with it."
 	default:
-		verb = "Update"
+		return "Update", ""
 	}
-	if installed.devPath != "" {
-		return verb, []string{words, "It also removes the plugin's link to its development folder."}
-	}
-	return verb, []string{words}
 }

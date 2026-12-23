@@ -38,7 +38,7 @@ func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
 var errLocalInstallOnly = errors.New("Installing from this computer requires a local Omniview window or loopback tool.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
 // A window's page, and so a plugin's, never names a path to install from: the person picks in the host's own dialog. A path is a first-party tool's to give.
 func (s *ServiceWrapper) allowPath(ctx context.Context) bool {
-	return s.AuthorizePrivateRegistry == nil || (s.AuthorizeLocalInstall != nil && s.AuthorizeLocalInstall(ctx))
+	return s.AuthorizeLocalInstall != nil && s.AuthorizeLocalInstall(ctx)
 }
 
 var errPathInstall = errors.New("Omniview installs no plugin from a path that a window names. Choose the file or folder in the Plugins page.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.

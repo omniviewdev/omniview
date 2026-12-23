@@ -956,7 +956,7 @@ describe('registry', () => {
 
   type Local = NonNullable<PluginsPageDeps['local']>;
   const hostAlone = (over: Partial<Local> = {}): Local => ({
-    installFile: vi.fn<Local['installFile']>().mockResolvedValue({ name: 'Local Example', version: '1.2.3' }),
+    installFile: vi.fn<Local['installFile']>().mockResolvedValue({ id: 'local-example', name: 'Local Example', version: '1.2.3' }),
     pickFolder: vi.fn<Local['pickFolder']>().mockResolvedValue(null),
     linkFolder: vi.fn<Local['linkFolder']>().mockResolvedValue(undefined),
     ...over,
@@ -995,8 +995,35 @@ describe('registry', () => {
     });
   });
 
+  it('says that it installs once the host has begun, then reads the list again and shows the new plugin', async () => {
+    const answer = Promise.withResolvers<{ readonly id: string; readonly name: string; readonly version: string }>();
+    const local = hostAlone({ installFile: vi.fn<Local['installFile']>().mockReturnValue(answer.promise) });
+    const { h } = await mount(four, { local });
+    await fromFile();
+    // Until the person has answered the host there is nothing to say.
+    expect(screen.queryByText(/^Installing /)).toBeNull();
+
+    await act(async () => {
+      h.events.emit('plugin/install_started', { id: 'local-example', name: 'Local Example', version: '1.2.3' });
+      await settle();
+    });
+    expect(screen.getByText('Installing Local Example 1.2.3…')).toHaveRole('status');
+
+    const reads = h.read.mock.calls.length;
+    h.list.current = [...four, inventoryEntry('local-example', { metadata: { name: 'Local Example' } })];
+    await act(async () => {
+      answer.resolve({ id: 'local-example', name: 'Local Example', version: '1.2.3' });
+      await settle();
+    });
+    await waitFor(() => {
+      expect(detail()).toHaveAccessibleName('Local Example');
+    });
+    expect(h.read.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.queryByText(/^Installing /)).toBeNull();
+  });
+
   it('keeps the Add button, unavailable, while the host has the question', async () => {
-    const answer = Promise.withResolvers<{ readonly name: string; readonly version: string }>();
+    const answer = Promise.withResolvers<{ readonly id: string; readonly name: string; readonly version: string }>();
     const local = hostAlone({ installFile: vi.fn<Local['installFile']>().mockReturnValue(answer.promise) });
     await mount([], { entries: [], local });
     await fromFile();
@@ -1007,7 +1034,7 @@ describe('registry', () => {
     fireEvent.click(add);
     expect(screen.queryByRole('menuitem', { name: 'Install from file…', hidden: true })).toBeNull();
     await act(async () => {
-      answer.resolve({ name: 'Local Example', version: '1.2.3' });
+      answer.resolve({ id: 'local-example', name: 'Local Example', version: '1.2.3' });
       await settle();
     });
     await waitFor(() => {

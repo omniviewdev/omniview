@@ -40,6 +40,8 @@ type localPluginSelection struct {
 	folder  os.FileInfo
 	digest  string
 	expires time.Time
+	// rosetta says that the package's program is built for Intel Macs and this one is not.
+	rosetta bool
 }
 
 // PickNewLocalPlugin picks a development folder to link. A package file is installed by InstallFromPathPrompt.
@@ -114,7 +116,9 @@ func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPlugin
 		selection.folder = stat
 		selection.meta, _, err = pm.readDevInstallManifest(canonical)
 	case !dev && stat.Mode().IsRegular():
-		selection.meta, selection.digest, err = inspectLocalArchive(canonical)
+		var archive localArchive
+		archive, err = readLocalArchive(canonical)
+		selection.meta, selection.digest, selection.rosetta = archive.meta, archive.digest, archive.rosetta
 	default:
 		return nil, errors.New("select a development directory or a regular package archive")
 	}
@@ -128,26 +132,57 @@ func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPlugin
 	return selection, nil
 }
 
+// localArchive is what inspection read of a package file.
+type localArchive struct {
+	meta    *config.PluginMeta
+	digest  string
+	rosetta bool
+}
+
 func inspectLocalArchive(path string) (*config.PluginMeta, string, error) {
+	archive, err := readLocalArchive(path)
+	return archive.meta, archive.digest, err
+}
+
+func readLocalArchive(path string) (localArchive, error) {
+	var none localArchive
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, "", err
+		return none, err
 	}
 	defer file.Close()
 	bounded := &io.LimitedReader{R: file, N: MaxPluginSize + 1}
 	digest := sha256.New()
 	stream := io.TeeReader(bounded, digest)
-	metadata, err := inspectTarball(stream, plugintypes.BinaryName(), runtime.GOOS != goosWindows)
+	// The programs under both names a package has them: a package for Windows holds no program under this system's name.
+	programs := map[string][]byte{}
+	metadata, err := inspectTarball(stream, plugintypes.BinaryName(), runtime.GOOS != goosWindows, programs)
+	// A package for another system misses this system's program, or has it not executable: the system is what is wrong.
+	rosetta := false
+	if err == nil || errors.Is(err, errMissingBinary) {
+		head, ok := programs["bin/"+plugintypes.BinaryName()]
+		for _, other := range []string{"bin/plugin", "bin/plugin.exe"} {
+			if !ok {
+				head, ok = programs[other]
+			}
+		}
+		if ok && (metadata == nil || metadata.HasBackendCapabilities()) {
+			var platformErr error
+			if rosetta, platformErr = checkBinaryPlatform(head, runtime.GOOS, runtime.GOARCH); platformErr != nil {
+				return none, platformErr
+			}
+		}
+	}
 	if err != nil {
-		return nil, "", err
+		return none, err
 	}
 	if _, copyErr := io.Copy(io.Discard, stream); copyErr != nil {
-		return nil, "", copyErr
+		return none, copyErr
 	}
 	if bounded.N == 0 {
-		return nil, "", errors.New("plugin archive is too large")
+		return none, errors.New("plugin archive is too large")
 	}
-	return metadata, hex.EncodeToString(digest.Sum(nil)), nil
+	return localArchive{meta: metadata, digest: hex.EncodeToString(digest.Sum(nil)), rosetta: rosetta}, nil
 }
 
 func (selection *localPluginSelection) matches(path string, metadata *config.PluginMeta) bool {

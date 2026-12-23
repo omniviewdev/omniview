@@ -52,7 +52,7 @@ export type PluginsPageDeps = {
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
   readonly local?: {
     /** The host shows its own file dialog, asks in its own consent window and installs: the page names no file. */
-    readonly installFile: () => Promise<{ readonly name: string; readonly version: string } | null>;
+    readonly installFile: () => Promise<{ readonly id: string; readonly name: string; readonly version: string } | null>;
     readonly pickFolder: () => Promise<LocalPluginPreview | null>;
     readonly linkFolder: (token: string) => Promise<void>;
   } | undefined;
@@ -287,18 +287,37 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     store.notify({ severity: 'error', title, detail, initiator: 'user' });
   };
 
+  // The plugin a file installed is shown once the list holds it.
+  const [arrived, setArrived] = useState<string | null>(null);
+  const arrivedRow = useRow(model, arrived ?? '');
+  useEffect(() => {
+    if (arrived !== null && arrivedRow !== undefined) {
+      model.select(arrived);
+      setArrived(null);
+    }
+  }, [model, arrived, arrivedRow]);
+  const [installing, setInstalling] = useState<string | null>(null);
   const installFile = useMutation({
     mutationFn: async () => deps.local?.installFile(),
     onSuccess: (installed) => {
       if (installed) {
+        setArrived(installed.id);
+        setSource('installed');
         store.notify({ severity: 'success', title: `${installed.name} ${installed.version} is installed`, initiator: 'user' });
       }
     },
     onSettled: () => {
+      setInstalling(null);
       model.refresh();
     },
     onError: localError,
   });
+  // The host says when it begins to install, which is after the person's answer; the install takes a few seconds.
+  useEffect(() => installFile.isPending ? deps.events.On('plugin/install_started', ({ data }) => {
+    if (typeof data === 'object' && data !== null && 'name' in data && 'version' in data && typeof data.name === 'string' && typeof data.version === 'string') {
+      setInstalling(`Installing ${data.name} ${data.version}…`);
+    }
+  }) : undefined, [deps.events, installFile.isPending]);
   const pickFolder = useMutation({
     mutationFn: async () => deps.local?.pickFolder(),
     onSuccess: (preview) => {
@@ -418,7 +437,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         onClearThemeFilter={themesOnly ? () => {
           clearThemeFilter('registry');
         } : undefined}
-        releaseChangingId={running?.id} localBusy={installFile.isPending || pickFolder.isPending || linkFolder.isPending} onLocalPick={deps.local === undefined ? undefined : (kind) => {
+        working={installing ?? undefined} releaseChangingId={running?.id} localBusy={installFile.isPending || pickFolder.isPending || linkFolder.isPending} onLocalPick={deps.local === undefined ? undefined : (kind) => {
           if (kind === 'archive') {
             installFile.mutate();
           } else {

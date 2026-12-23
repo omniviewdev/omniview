@@ -118,7 +118,7 @@ export const productionDeps: PluginsPageDeps = {
   local: isNativeWindow() ? {
     installFile: async () => {
       const meta = await PluginManager.InstallFromPathPrompt();
-      return meta === null ? null : { name: meta.name || meta.id, version: meta.version };
+      return meta === null ? null : { id: meta.id, name: meta.name || meta.id, version: meta.version };
     },
     pickFolder: async () => PluginManager.PickNewLocalPlugin(),
     linkFolder: async (token) => PluginManager.InstallNewLocalPlugin(token),
