@@ -26,6 +26,7 @@ import (
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
+	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	feed "github.com/omniviewdev/omniview/internal/updater"
 )
 
@@ -37,6 +38,8 @@ type feedRequestCounts struct {
 	blockManifest atomic.Bool
 	blockPayload  atomic.Bool
 	onManifest    atomic.Pointer[func()]
+	// published replaces the served version, as a later release would.
+	published atomic.Pointer[string]
 	// requestBlocked receives once a blocked request waits; released ends every wait at cleanup.
 	requestBlocked chan struct{}
 	released       chan struct{}
@@ -70,6 +73,10 @@ func newSignedFeedFixture(t *testing.T, version, providerChannel, root string) (
 	requests := &feedRequestCounts{requestBlocked: make(chan struct{}, 1), released: make(chan struct{})}
 	var base string
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		version, filename := version, filename
+		if later := requests.published.Load(); later != nil {
+			version, filename = *later, "Omniview_"+*later+"_linux_amd64"
+		}
 		switch r.URL.Path {
 		case "/channels/index.json":
 			fmt.Fprint(w, `{"schema":"omniview-channel-index/v1","channels":[{"channel":"feature-abc","branch":"feature/abc","status":"active","desktopVersion":"1.0.1-feature-abc.1.1"}]}`)
@@ -151,7 +158,7 @@ func newModeTestService(t *testing.T, mode *atomic.Value) (*UpdateService, *feed
 	_, provider, requests := newSignedFeedFixture(t, testNightlyNext, "nightly", t.TempDir())
 	s := &UpdateService{
 		updater: newTestUpdater(t, provider, testNightlyCurrent), provider: provider, configured: true,
-		channel: "nightly", modeChanged: make(chan struct{}, 1),
+		channel: "nightly", root: t.TempDir(), modeChanged: make(chan struct{}, 1),
 		updateMode: func() string {
 			current, _ := mode.Load().(string)
 			return current
@@ -282,6 +289,13 @@ func TestRestartRequiresConfirmationForActiveWork(t *testing.T) {
 	}
 }
 
+// The windows know a refusal over active work by this text.
+func TestActiveWorkRefusalText(t *testing.T) {
+	if !strings.Contains(errActiveWorkBlocksRestart.Error(), "active work would be lost") {
+		t.Fatal(errActiveWorkBlocksRestart)
+	}
+}
+
 func TestUpdateTargetProblem(t *testing.T) {
 	var mu sync.Mutex
 	var probed []string
@@ -314,7 +328,7 @@ func TestUpdateTargetProblem(t *testing.T) {
 	}
 }
 
-func TestFreshProfileDefaultsUpdateModeToAutomatic(t *testing.T) {
+func TestUpdateModeDefaultsToCheckOnlyAndKeepsAStoredChoice(t *testing.T) {
 	service, err := settingsservice.Initialize(settingsservice.Options{Categories: coresettings.Definitions(false)})
 	if err != nil {
 		t.Fatal(err)
@@ -324,8 +338,23 @@ func TestFreshProfileDefaultsUpdateModeToAutomatic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := snapshot.Categories["general"].Settings["update_mode"].Value; got != coresettings.UpdateModeAutomatic {
+	if got := snapshot.Categories["general"].Settings["update_mode"].Value; got != coresettings.UpdateModeCheckOnly {
 		t.Fatalf("update_mode default = %#v", got)
+	}
+	store, err := settingsstore.Open(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.SaveCategory("general", map[string]any{"update_mode": coresettings.UpdateModeAutomatic}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := settingsservice.Initialize(settingsservice.Options{Store: store, Categories: coresettings.Definitions(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stored.CategoryValues("general")["update_mode"]; got != coresettings.UpdateModeAutomatic {
+		t.Fatalf("stored update_mode = %#v", got)
 	}
 	for value, wantValid := range map[string]bool{"bogus": false, coresettings.UpdateModeCheckOnly: true} {
 		result, validateErr := service.Validate(hostScope, "general.update_mode", value)
@@ -491,10 +520,20 @@ func TestRolledBackRestartSkipsThatVersion(t *testing.T) {
 		s.recoverFromFailedRestart()
 		return s, requests
 	}
-	if err := os.WriteFile(filepath.Join(root, restartTargetFile), []byte(testNightlyNext), 0o600); err != nil {
-		t.Fatal(err)
+	failRestart := func() {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, restartTargetFile), []byte(testNightlyNext), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
+	failRestart()
 	s, requests := newService()
+	s.runScheduledCheck(context.Background(), coresettings.UpdateModeCheckOnly)
+	if first := s.Status(); first.State != string(wailsupdater.StateAvailable) || first.Error != "Omniview "+testNightlyNext+" did not start, so Omniview kept "+testNightlyCurrent+". You can try again." {
+		t.Fatalf("after first rollback: %+v", first)
+	}
+	failRestart()
+	s, requests = newService()
 	if _, err := os.Stat(filepath.Join(root, restartTargetFile)); !os.IsNotExist(err) {
 		t.Fatalf("restart record kept: %v", err)
 	}
