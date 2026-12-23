@@ -63,6 +63,9 @@ export const PLUGINS = {
 export const CONNECTIONS_ID = 'fixture-f-conn';
 const CONNECTIONS = { variant: 'connections', name: 'Seam Connections', rail: { label: 'Seam Connections', order: 30 } };
 
+// The signals plugin is NOT in `PLUGINS` either; a check that wants it writes it with `writeSignalsPlugin(root, binary)`. Its process (`./signals-process`) serves signals of two stations of one connection.
+const SIGNALS = { variant: 'ok', name: 'Seam Signals', rail: { label: 'Seam Signals', order: 40, tool: 'Signal streams' } };
+
 // The ports plugin is NOT in `PLUGINS` either, for the same reason, and a check that wants it writes it with `writePortsPlugin(root, binary)`. It has one connection, `harbor`, because the host starts a forward in a connection
 // it knows, and a `networker` capability whose forwarder relays to a TCP server of the plugin's own (`./ports-process`, built by `buildPortsProcess`, and `./portforward`, the Go package it is made of). Its bundle is
 // `src/entry-ports.tsx`: one page, `targets`, whose one row has the seven buttons. Everything the check needs to name of it is exported here, from the one file that says it (`src/ports.ts`).
@@ -194,6 +197,11 @@ export async function buildProcess(directory) {
   return buildGo(directory, 'process');
 }
 
+/** Builds the signals fixture's process (`./signals-process`) to `<directory>/plugin` and answers its path, as `buildProcess` does for the fixture's own. `resource` and `signals` are the capabilities it serves itself. */
+export async function buildSignalsProcess(directory) {
+  return buildGo(directory, 'signals-process');
+}
+
 /** Builds the connections fixture's process (`./connections-process`) to `<directory>/plugin` and answers its path, as `buildProcess` does for the fixture's own. `resource` is the capability it serves itself. */
 export async function buildConnectionsProcess(directory) {
   return buildGo(directory, 'connections-process');
@@ -222,6 +230,14 @@ export async function writePlugin(root, id, binary = undefined) {
 export async function writeConnectionsPlugin(root, binary = undefined, { landing = false, scopes = false, connectionSettings = false } = {}) {
   const variant = landing ? 'landing' : scopes ? 'scopes' : connectionSettings ? 'connectionSettings' : undefined;
   return install(root, CONNECTIONS_ID, variant === undefined ? CONNECTIONS : { ...CONNECTIONS, variant }, binary, ['resource']);
+}
+
+/**
+ * Builds the signals plugin (`fixture-h-signals`) into `<root>/fixture-h-signals/`: the fixture's page, and with `binary` (the path `buildSignalsProcess` answered) `bin/plugin` and the capabilities `resource`, `signals`, `settings` and
+ * `ui`. It is written on request only, and no shipped build holds it.
+ */
+export async function writeSignalsPlugin(root, binary = undefined) {
+  return install(root, 'fixture-h-signals', SIGNALS, binary, ['resource', 'signals']);
 }
 
 /**
