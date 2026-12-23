@@ -521,6 +521,42 @@ func TestNoneOnTheNewIDTurnsOffWhatTheFormerRowHadOn(t *testing.T) {
 	}
 }
 
+// Where two connections claim one former id, a block of one is not written under it: the other stays open.
+func TestABlockOfOneOfTwoClaimersLeavesTheOtherOpen(t *testing.T) {
+	r, store := newClaiming(t, nil, "alpha")
+	r.claim(t, "one<alpha", "two<alpha")
+	r.access(t, "widgets", "", "one", actions.AccessBlocked)
+	r.claim(t, "one<alpha", "two<alpha")
+	require.True(t, graphReadable(r.relay, "widgets", "two"))
+	require.NotContains(t, store.saved(t), "alpha")
+}
+
+// What the host added keeps its claim after a failed source, but its plugin does not state it: a read writes nothing on it.
+func TestAReadWritesNothingForAConnectionThatIsNotStated(t *testing.T) {
+	r, store := newClaiming(t, nil, "alpha")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	r.claim(t, "+one<alpha")
+	require.False(t, graphReadable(r.relay, "widgets", "one"))
+	require.NotContains(t, store.saved(t), "one")
+}
+
+// Only the preset None clears what is turned on under the former id, and it leaves what is turned off there.
+func TestOnlyNoneClearsTheToolsTurnedOnForAFormerID(t *testing.T) {
+	r, store := newClaiming(t, nil, "alpha")
+	alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+	one := Scope{PluginID: "widgets", ConnectionID: "one"}
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, alpha, "widgets_remove", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, alpha, "widgets_inspect", ToolOverride{Enabled: new(false)}))
+	r.claim(t, "one<alpha")
+
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, one, actions.PresetReadOnly))
+	require.Equal(t, new(true), store.saved(t)["alpha"].ToolOverrides["widgets_remove"].Enabled)
+
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, one, actions.PresetNone))
+	require.Nil(t, store.saved(t)["alpha"].ToolOverrides["widgets_remove"].Enabled)
+	require.Equal(t, new(false), store.saved(t)["alpha"].ToolOverrides["widgets_inspect"].Enabled)
+}
+
 // What the person turned on for the old id over the preset None is theirs: a read leaves it, and an earlier release still
 // reads it.
 func TestAReadLeavesTheToolsTurnedOnForAFormerID(t *testing.T) {

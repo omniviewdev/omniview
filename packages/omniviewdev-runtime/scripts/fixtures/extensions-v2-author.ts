@@ -42,6 +42,14 @@ const measured = defineProtocol('owner/measured@1', {
 const measuredSection = definePoint('owner', 'measured', measured, { placement: 'overview-section', label: 'Measured' });
 
 definePlugin({ id: 'owner', points: [menu, tabs, sidebar, neighbors, section, privateSection, labelled, capable, taggedSection, tagActions, measuredSection] });
+// A fact may be named as a test is: `serves` the fact and `serves` the test are two, and so are `type` and `type`.
+const named = definePoint('owner', 'named', defineProtocol('owner/named@1', { kind: 'view', fields: { serves: 'string', type: 'string' } }), {
+  placement: 'detail-tab', label: 'Named',
+});
+defineViewOffer(named.protocol, {
+  label: 'Named', requests: ['serves', 'type'],
+  targets: [{ point: named, when: [{ field: 'serves', equals: 'dinner' }, { serves: { provider: 'acme', type: '*' } }, { field: 'type', equals: 'x' }] }],
+});
 const tool = defineViewOffer(sidebar.protocol, { label: 'Open tool', requests: [], targets: [sidebar] });
 const inspected = defineViewOffer(tabs.protocol, {
   label: 'Inspect', requests: ['count'], targets: [{ point: tabs, when: [{ field: 'count', equals: 0 }] }],

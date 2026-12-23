@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
+import { AT_RESOURCE, IN_CONNECTION } from '../../../packages/omniviewdev-runtime/src/ui/extensions/outlets.gen';
 // @ts-expect-error The generator is a plain script with no declarations: what it checks is called with what the test reads.
 import { readCatalogue } from '../../../scripts/gen-placements.mjs';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
@@ -38,7 +39,7 @@ const catalogue = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-
 };
 
 /** Every kind of action: a kind added to the vocabulary is a key here before this file compiles. */
-const ACTIONS = Object.keys({ info: 1, openView: 1, command: 1, action: 1 } satisfies Record<ActionKind, 1>) as ActionKind[];
+const ACTIONS = Object.keys({ info: 1, openView: 1, openLinked: 1, command: 1, action: 1 } satisfies Record<ActionKind, 1>) as ActionKind[];
 
 describe('the placement catalogue', () => {
   it('has the generated files it would write: a placement added or a cap changed in the JSON without running scripts/gen-placements.mjs is refused', () => {
@@ -48,8 +49,11 @@ describe('the placement catalogue', () => {
 
   it('is the table the runtime and the authority read, entry for entry and in order', () => {
     expect(Object.keys(PLACEMENTS)).toEqual(catalogue.placements.map((entry) => entry.placement));
-    for (const entry of catalogue.placements) {
-      expect(PLACEMENTS[entry.placement as keyof typeof PLACEMENTS]).toEqual(entry);
+    for (const { names, connection, ...entry } of catalogue.placements as ReadonlyArray<typeof catalogue.placements[number] & { readonly names?: string; readonly connection?: boolean }>) {
+      const placement = entry.placement as keyof typeof PLACEMENTS;
+      expect(PLACEMENTS[placement]).toEqual(entry);
+      // What an outlet has is generated apart, for the rules of the tests that ask of it.
+      expect([AT_RESOURCE.has(placement), IN_CONNECTION.has(placement)]).toEqual([names !== undefined, connection === true]);
     }
   });
 
@@ -320,9 +324,9 @@ describe('the generator', () => {
   });
 
   it.each([
-    ['an action that is not one of the four', { actions: ['run'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, command, action'],
-    ['an action twice', { kind: 'menu', actions: ['info', 'info'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, command, action'],
-    ['actions that are no list', { kind: 'menu', actions: 'info' }, 'actions', 'a list of distinct action kinds, each one of info, openView, command, action'],
+    ['an action that is not one of the five', { actions: ['run'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, openLinked, command, action'],
+    ['an action twice', { kind: 'menu', actions: ['info', 'info'] }, 'actions', 'a list of distinct action kinds, each one of info, openView, openLinked, command, action'],
+    ['actions that are no list', { kind: 'menu', actions: 'info' }, 'actions', 'a list of distinct action kinds, each one of info, openView, openLinked, command, action'],
     ['an action on an offer that has none', { kind: 'view', actions: ['info'] }, 'actions', 'an empty list: an offer of kind view has no action'],
     ['a linked that is no boolean', { linked: 'yes' }, 'linked', 'true or false'],
     ['a scope key that is no boolean', { scoped: 0 }, 'scoped', 'true or false'],

@@ -11,7 +11,7 @@ import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
-import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
+import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, unanswered, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement };
@@ -396,6 +396,11 @@ export class ExtensionAuthority {
           source.refusal = row.error;
           changed = true;
         }
+      }
+
+      // A source that is neither read, being read nor refused is one whose manifest wanted rules that did not load: each inventory read asks again.
+      if (!source.prepared && !source.pending && !source.refused) {
+        source.pending = this.#prepare(source, row.manifest);
       }
 
       if (source.pending) {
@@ -978,6 +983,11 @@ export class ExtensionAuthority {
     return scopeKey ? { subject, scopeKey, ...(connection === undefined ? {} : { connection }) } : undefined;
   }
 
+  /** The types that the linked conditions of a binding name: what an item that opens what is linked lists. */
+  linkedKinds(binding: ExtensionBinding): readonly string[] {
+    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => test.linked ?? []) ?? [];
+  }
+
   /** The one read each contributor to the placements of a visit asks of the page's subject (`wantsOf`). */
   linkedWants(visit: Record<string, unknown>): LinkedWant[] {
     const uses: LinkedUse[] = [];
@@ -988,6 +998,10 @@ export class ExtensionAuthority {
 
       for (const row of this.#snapshot(lease.token.point).list) {
         const { declaration } = row.binding;
+        if (opensLinked(declaration)) {
+          continue;
+        }
+
         uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), when: row.rule.when });
       }
     }
@@ -1160,6 +1174,11 @@ export class ExtensionAuthority {
       return undefined;
     }
 
+    // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
+    if (opensLinked(row.binding.declaration)) {
+      return () => true;
+    }
+
     const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
     return kind => holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), kind, weak);
   }
@@ -1188,7 +1207,7 @@ export class ExtensionAuthority {
   }
 
   async #prepare(source: Source, manifest: string): Promise<void> {
-    let prepared: PreparedSource;
+    let prepared: PreparedSource | undefined;
     try {
       prepared = await prepareExtensionSource({ id: source.row.id, generation: source.row.generation, manifest });
     } catch (error) {
@@ -1202,6 +1221,17 @@ export class ExtensionAuthority {
     source.pending = undefined;
     if (source.refused || this.#sources.get(source.row.id) !== source) {
       return;
+    }
+
+    if (!prepared) {
+      source.refusal = 'Not read yet. Omniview will try again.';
+      this.#changed();
+      return;
+    }
+
+    if (source.refusal !== undefined) {
+      source.refusal = undefined;
+      this.#changed();
     }
 
     source.prepared = prepared;
@@ -1644,7 +1674,7 @@ export class ExtensionAuthority {
     const declared = peer.edge.offer;
     const action = actionOf(declared);
     // What decides whether it applies: its own condition and, where its contributor's limit can leave it out, that fewer than the limit of the offers before it hold.
-    const when = [whenOf(peer.edge.edge.when), limited ?? ''].filter(part => part !== '').join(' and ');
+    const when = [peer.edge.when, limited ?? ''].filter(part => part !== '').join(' and ');
     return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }) };
   }
 
@@ -1755,6 +1785,11 @@ export class ExtensionAuthority {
           brief = { problem: `It is not looked at: it offers more than ${String(edgeWindow)} there, and only the first ${String(edgeWindow)} count.` };
         } else if (row === undefined) {
           continue; // The owner's own rules left it out: nothing is said of it.
+        } else if (unanswered(peer.edge.edge.when)) {
+          state = 'waiting';
+          const why = 'This version of Omniview cannot answer its conditions yet.';
+          sentence = `${who} is waiting. ${why}`;
+          brief = { problem: why };
         } else {
           // The limit leaves an offer out wherever as many offers of its contributor as it allows come before it and hold there (`crowdOf`): never shown when they hold wherever it does, whatever its own condition, and else only where enough of them hold, which the catalogue, made for no one place, says as a condition.
           const limit = PLACEMENTS[declaration.placement].caps.contributor;

@@ -492,7 +492,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
             <dd><bdi>{visibleText(request.origin.ofRun)}</bdi></dd>
           </>}
           {request.origin.evidenceHash && <>
-            <dt>Evidence hash</dt>
+            <dt>Offer</dt>
             <dd><bdi>{visibleText(request.origin.evidenceHash)}</bdi></dd>
           </>}
         </>}

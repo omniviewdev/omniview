@@ -324,16 +324,23 @@ func TestASlowFillDelaysNoGeneration(t *testing.T) {
 		family := &fakeFamily{}
 		b := New(Options{Source: source, Families: []HostTools{family}})
 		defer b.Close()
+		defer close(release)
 		b.Build(t.Context())
 		b.HoldResources()
 		synctest.Wait()
 		before := b.Snapshot().Generation
 
 		require.True(t, b.Build(t.Context()))
+		assert.Equal(t, before+1, b.Snapshot().Generation)
 		family.set(hostFixture("omniview/graph.find.v1"))
 
-		assert.Equal(t, before+2, b.Snapshot().Generation)
-		close(release)
+		// The family's change is published before set returns. The build that it asks for runs beside it, and publishes one
+		// more before or after it.
+		byID(t, b.Snapshot(), "omniview/graph.find.v1")
+		synctest.Wait()
+		assert.Equal(t, before+3, b.Snapshot().Generation)
+		types, _ := source.reads()
+		assert.Len(t, types, 1, "the fill is still in its first read")
 	})
 }
 

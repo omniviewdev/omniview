@@ -7,6 +7,15 @@ const tagged = (includes: string) => ({ field: 'tags', includes });
 const ids = (rows: readonly Offered[] | undefined) => rows?.map(row => row.id);
 
 describe('what a contributor\'s limit can leave out', () => {
+  it('reads no test of a label as a test of a fact: two labels are two things, and a label like another is not the same test', () => {
+    const tier = [{ label: 'tier', equals: 'web' }];
+    const zone = [{ label: 'zone', equals: 'north' }];
+    // Both can be true, so the first can crowd out the second.
+    expect(crowdOf(1, [offered('a', tier)], offered('b', zone))).toMatchObject({ always: false });
+    // And the first does not apply wherever the second does.
+    expect(crowdOf(1, [offered('a', [{ label: 'tier', equals: 'web' }])], offered('b', [{ label: 'zone', equals: 'web' }]))).toMatchObject({ always: false });
+  });
+
   it('leaves nothing out of the offers that fewer than the limit come before: they cannot be crowded', () => {
     expect(crowdOf(3, [], offered('a'))).toBeUndefined();
     expect(crowdOf(3, [offered('a'), offered('b')], offered('c'))).toBeUndefined();

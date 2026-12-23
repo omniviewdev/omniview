@@ -162,8 +162,11 @@ type Manager interface {
 	AddUninstallObserver(observer UninstallObserver)
 	// SetVisualPacks loads every running plugin's declared visual packs into the derived store. Native composition only.
 	SetVisualPacks(engine *derived.Engine)
-	// SetCheckPacks loads running plugins' declared checks into the checks engine. Native composition only.
-	SetCheckPacks(engine *checks.Engine)
+	// SetCheckPacks loads running plugins' declared checks into the checks engine, and tells changed of each plugin whose
+	// checks were loaded or unloaded. Native composition only.
+	SetCheckPacks(engine *checks.Engine, changed func(pluginID string))
+	// CheckPackReport answers why checks of a plugin were not loaded and the documents of the ones that were.
+	CheckPackReport(id string) CheckPackReport
 	// SetCredentialRecords wires the registry of every bind to the credentials that users enter by hand, which are kept in
 	// these records; StoredCredentials is the host-internal API of them, nil before.
 	SetCredentialRecords(records *CredentialRecords)

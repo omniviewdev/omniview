@@ -1633,12 +1633,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 2,
+      "revision": 3,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:1ae5cdc8d920b3512725f53009b9dba5a94f47fa001a6a2c80ca7c69eeef4a14",
+      "digest": "sha256:96b756c76ece63342613a81bd01f4199bb84c8938503c11cd23060415609a7d6",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2201,13 +2201,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 1,
+      "revision": 2,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:c596918c050f01610b3c0251c98cbcaf49d434bfd463c8239b3ea178ebe83321",
+      "digest": "sha256:5f31b1fafc68ece30abfef264e570d65a6f44701e942aacb059c616bf1eb6122",
       "items": [
         {
           "key": "export:CommandConfirmV1",
@@ -2232,6 +2232,10 @@
         {
           "key": "export:ItemWatchV1",
           "since": 0
+        },
+        {
+          "key": "export:LabelConditionV2",
+          "since": 2
         },
         {
           "key": "export:LinkedConditionV2",
@@ -2286,6 +2290,14 @@
           "since": 0
         },
         {
+          "key": "export:SelectorV2",
+          "since": 2
+        },
+        {
+          "key": "export:ServesConditionV2",
+          "since": 2
+        },
+        {
           "key": "export:SettingsEditorMetadataV2",
           "since": 0
         },
@@ -2320,6 +2332,10 @@
         {
           "key": "export:TopItemV1",
           "since": 0
+        },
+        {
+          "key": "export:TypeConditionV2",
+          "since": 2
         },
         {
           "key": "export:ViewGraphV2",
@@ -2372,19 +2388,23 @@
         {
           "key": "export:tabOutlet",
           "since": 0
+        },
+        {
+          "key": "export:types",
+          "since": 2
         }
       ]
     },
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 4,
+      "revision": 5,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:be8db4224b811f962eece411ec191fea55f682919e48464919e16472ed792f94",
+      "digest": "sha256:9cc71f5ee4b1a52b192c0fb75dc472aa4b79f6c219595e83e5d291598f969111",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6251,12 +6271,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:8dc12611da81d155e7e705d068bd3e838e627a41a9c981700431875da0563493",
+      "digest": "sha256:286cebdf0965076a5066e23baf87a9cd696fb46db6791c015fce36e3c304d668",
       "items": [
         {
           "key": "key:bindings",
@@ -6287,8 +6307,36 @@
           "since": 0
         },
         {
+          "key": "key:bindings[].when[].label",
+          "since": 1
+        },
+        {
           "key": "key:bindings[].when[].linked",
           "since": 0
+        },
+        {
+          "key": "key:bindings[].when[].serves",
+          "since": 1
+        },
+        {
+          "key": "key:bindings[].when[].serves[].provider",
+          "since": 1
+        },
+        {
+          "key": "key:bindings[].when[].serves[].type",
+          "since": 1
+        },
+        {
+          "key": "key:bindings[].when[].type",
+          "since": 1
+        },
+        {
+          "key": "key:bindings[].when[].type[].provider",
+          "since": 1
+        },
+        {
+          "key": "key:bindings[].when[].type[].type",
+          "since": 1
         },
         {
           "key": "key:id",

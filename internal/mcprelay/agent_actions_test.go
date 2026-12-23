@@ -822,7 +822,7 @@ func TestTheSettingsListEveryConnectionAPluginMayBeGranted(t *testing.T) {
 	enableTools(t, h, "gadgets_borrow")
 	session := h.connect(t, nil)
 	require.NotContains(t, toolNames(t, session), "gadgets_borrow")
-	rows, err := h.service.ListConnectionPolicies()
+	rows, err := h.service.ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
 	var borrowed []ConnectionPolicyView
 	for _, row := range rows {

@@ -96,6 +96,15 @@ var _ checks.FindingSink = (*checkSinks)(nil)
 
 func (s *checkSinks) Transition(ctx context.Context, transition checks.Transition) {
 	s.changed(transition.Finding.Connection, transition.Finding.Type)
+	// A change of a sentence or a suppression says nothing of whether a fix worked, and a judgement can cause one.
+	switch transition.Kind {
+	case checks.TransitionOpened, checks.TransitionCleared, checks.TransitionReopened, checks.TransitionStale,
+		checks.TransitionConfirmed, checks.TransitionSubjectGone, checks.TransitionWithdrawn:
+		if key, held := s.keyOf(transition.Finding.Connection); held {
+			s.host.fixes.Changed(key.pluginID, key.connection, transition.Finding.ID)
+		}
+	case checks.TransitionSuppressed, checks.TransitionUnsuppressed, checks.TransitionUpdated:
+	}
 	for _, sink := range s.others {
 		sink.Transition(ctx, transition)
 	}
@@ -103,6 +112,9 @@ func (s *checkSinks) Transition(ctx context.Context, transition checks.Transitio
 
 func (s *checkSinks) Quarantined(ctx context.Context, quarantine checks.Quarantine) {
 	s.changed(quarantine.Connection, "")
+	if key, held := s.keyOf(quarantine.Connection); held {
+		s.host.fixes.Quarantined(key.pluginID, key.connection, quarantine.Check)
+	}
 	for _, sink := range s.others {
 		sink.Quarantined(ctx, quarantine)
 	}
@@ -113,6 +125,14 @@ func (s *checkSinks) Released(ctx context.Context, release checks.Release) {
 	for _, sink := range s.others {
 		sink.Released(ctx, release)
 	}
+}
+
+// keyOf is the plugin and connection of a connection of the engine.
+func (s *checkSinks) keyOf(id string) (ingestConnectionKey, bool) {
+	s.host.mu.Lock()
+	defer s.host.mu.Unlock()
+	key, held := s.host.ids[id]
+	return key, held
 }
 
 // changed wakes what shows the badges of a connection, and remembers the type, so that its publication wakes again.

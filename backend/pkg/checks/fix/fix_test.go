@@ -39,6 +39,7 @@ func window(t *testing.T) context.Context {
 
 // rig is a judger and a hub that hold what a test sets in them.
 type rig struct {
+	cleanup  func(func())
 	judged   checks.Judgement
 	listed   []sdkaction.Descriptor
 	judges   int
@@ -58,9 +59,11 @@ type rig struct {
 	during func()
 }
 
-func newRig() *rig {
+func newRig(t *testing.T) *rig {
+	t.Helper()
 	incarnation := "uid-1"
 	return &rig{
+		cleanup: t.Cleanup,
 		record:  "record-1",
 		preview: sdkaction.Preview{Revision: "7"},
 		judged: checks.Judgement{
@@ -120,7 +123,14 @@ func (r *rig) RunFix(_ context.Context, _ string, request resourcev2.ActionReque
 	return r.record, r.refusal
 }
 
-func (r *rig) coordinator() *fix.Coordinator { return fix.New(r, r) }
+func (r *rig) coordinator() *fix.Coordinator { return r.verifying(checks.SystemClock(), nil) }
+
+// verifying is a coordinator that the test stops.
+func (r *rig) verifying(clock checks.Clock, published func()) *fix.Coordinator {
+	c := fix.New(r, r, fix.Options{Clock: clock, Published: published})
+	r.cleanup(c.Close)
+	return c
+}
 
 // offer is the offer of the action fix.
 func offer(t *testing.T, c *fix.Coordinator) fix.Offer {
@@ -132,7 +142,7 @@ func offer(t *testing.T, c *fix.Coordinator) fix.Offer {
 }
 
 func TestOffersNameEveryFixOfTheCheck(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 
 	answer, err := r.coordinator().Offers(window(t), finding)
 
@@ -194,6 +204,22 @@ func TestEveryReasonNotToOfferAFix(t *testing.T) {
 				r.judged.Fixes[0].Params = params(canary)
 			}, fix.ReasonWithheld,
 		},
+		"over budget evidence": {
+			func(r *rig) {
+				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "setting", Reason: check.ReasonOverBudget}}
+			}, fix.ReasonWithheld,
+		},
+		"unavailable evidence": {
+			func(r *rig) {
+				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "setting", Reason: check.ReasonUnavailable}}
+			}, fix.ReasonWithheld,
+		},
+		"a number under a secret name inside evidence": {
+			func(r *rig) {
+				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "setting", Value: json.RawMessage(`[{"password":1234}]`)}}
+				r.judged.Fixes[0].Params = json.RawMessage(`{"count":1234}`)
+			}, fix.ReasonWithheld,
+		},
 		"evidence under a secret name": {
 			func(r *rig) {
 				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "password", Value: json.RawMessage(`1234`)}}
@@ -211,7 +237,7 @@ func TestEveryReasonNotToOfferAFix(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			r := newRig()
+			r := newRig(t)
 			tc.spoil(r)
 
 			got := offer(t, r.coordinator())
@@ -228,8 +254,8 @@ func params(note string) json.RawMessage {
 }
 
 func TestTheHashChangesWithEachOfItsMembers(t *testing.T) {
-	base := offer(t, newRig().coordinator()).Hash
-	require.Equal(t, base, offer(t, newRig().coordinator()).Hash, "the same finding has the same offer")
+	base := offer(t, newRig(t).coordinator()).Hash
+	require.Equal(t, base, offer(t, newRig(t).coordinator()).Hash, "the same finding has the same offer")
 
 	seen := map[string]string{base: "nothing"}
 	for name, change := range map[string]func(r *rig){
@@ -244,7 +270,7 @@ func TestTheHashChangesWithEachOfItsMembers(t *testing.T) {
 		"effective":   func(r *rig) { r.judged.Params["after"] = json.RawMessage(`6`) },
 		"descriptor":  func(r *rig) { r.listed[0].Effect = sdkaction.EffectDestructive },
 	} {
-		r := newRig()
+		r := newRig(t)
 		change(r)
 		hash := offer(t, r.coordinator()).Hash
 		require.Len(t, hash, 64, name)
@@ -255,7 +281,7 @@ func TestTheHashChangesWithEachOfItsMembers(t *testing.T) {
 		"plugin":     {Plugin: "fixture-plugin", Connection: "one", ID: "finding-2"},
 		"connection": {Plugin: "fixture-plugin", Connection: "two", ID: "finding-1"},
 	} {
-		answer, err := newRig().coordinator().Offers(window(t), other)
+		answer, err := newRig(t).coordinator().Offers(window(t), other)
 		require.NoError(t, err)
 		require.NotEmpty(t, answer.Offers, name)
 		assert.NotEqual(t, base, answer.Offers[0].Hash, name)
@@ -274,7 +300,7 @@ func TestOnlyAWindowAsksForFixes(t *testing.T) {
 		"nobody":        nil,
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRig()
+			r := newRig(t)
 			c := r.coordinator()
 			ctx := t.Context()
 			if scope != nil {
@@ -283,7 +309,7 @@ func TestOnlyAWindowAsksForFixes(t *testing.T) {
 
 			_, offers := c.Offers(ctx, finding)
 			_, preview := c.PreviewFix(ctx, finding, "resume")
-			_, apply := c.ApplyFix(ctx, finding, "resume", offer(t, newRig().coordinator()).Hash)
+			_, apply := c.ApplyFix(ctx, finding, "resume", offer(t, newRig(t).coordinator()).Hash)
 
 			require.Error(t, offers)
 			require.Error(t, preview)
@@ -299,7 +325,7 @@ func apply(t *testing.T, c *fix.Coordinator, hash string) (fix.Applied, error) {
 }
 
 func TestApplyRunsWhatTheOfferWasMadeOf(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	r.listed[0].Effect = sdkaction.EffectDestructive
 	r.listed[0].Confirmation = &sdkaction.Confirmation{Title: "Patch the widget"}
 	c := r.coordinator()
@@ -333,7 +359,7 @@ func TestApplyRunsWhatTheOfferWasMadeOf(t *testing.T) {
 }
 
 func TestAStaleOfferIsRefusedWithTheFreshOneAndNoDryRun(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	c := r.coordinator()
 	hash := offer(t, c).Hash
 	r.judged.Fixes[0].Params = json.RawMessage(`{"paused":true}`)
@@ -364,7 +390,7 @@ func TestTheFenceRefusesWhatChangedWhileThePersonWasAsked(t *testing.T) {
 		"unproven":     func(r *rig) { r.judged.State = checks.JudgeUnproven },
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRig()
+			r := newRig(t)
 			c := r.coordinator()
 			_, err := apply(t, c, offer(t, c).Hash)
 			require.NoError(t, err)
@@ -385,8 +411,28 @@ func TestTheFenceRefusesWhatChangedWhileThePersonWasAsked(t *testing.T) {
 	}
 }
 
+// The question shows the evidence of the judgement before it and the changes of a later preview.
+func TestTheFenceRefusesAnObjectThatChangedSinceTheQuestion(t *testing.T) {
+	for name, change := range map[string]func(r *rig){
+		"its version": func(r *rig) { r.judged.Version++ },
+		"its body":    func(r *rig) { r.judged.BodyRevision = "2" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			c := r.coordinator()
+			_, err := apply(t, c, offer(t, c).Hash)
+			require.NoError(t, err)
+			change(r)
+
+			err = r.runs[0].Fence(t.Context())
+
+			require.ErrorContains(t, err, "changed while you were asked")
+		})
+	}
+}
+
 func TestOneRunOfAFindingAtATime(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	c := r.coordinator()
 	hash := offer(t, c).Hash
 	var second error
@@ -423,7 +469,7 @@ func TestARefusedRunHoldsNothing(t *testing.T) {
 		"a panic": func(r *rig) { r.during = func() { panic("fixture") } },
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRig()
+			r := newRig(t)
 			c := r.coordinator()
 			hash := offer(t, c).Hash
 			spoil(r)
@@ -440,7 +486,7 @@ func TestARefusedRunHoldsNothing(t *testing.T) {
 }
 
 func TestPreviewBuildsItsOwnParamsAndSaysWhenNothingPinsThem(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	c := r.coordinator()
 
 	got, err := c.PreviewFix(window(t), finding, "resume")
@@ -457,7 +503,7 @@ func TestPreviewBuildsItsOwnParamsAndSaysWhenNothingPinsThem(t *testing.T) {
 }
 
 func TestNoAnswerContextOrErrorHoldsAWithheldValue(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	r.judged.Fixes[0].Params = params("password=" + canary)
 	c := r.coordinator()
 
@@ -475,7 +521,7 @@ func TestNoAnswerContextOrErrorHoldsAWithheldValue(t *testing.T) {
 }
 
 func TestWhatTheQuestionIsToldIsCutAndCleaned(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	r.judged.CheckTitle = "Stopped\u202e widget " + strings.Repeat("é", 400)
 	r.judged.Result.Message = "password=" + canary + " " + strings.Repeat("é", 4096)
 	r.judged.Result.Evidence = nil
@@ -501,7 +547,7 @@ func TestWhatTheQuestionIsToldIsCutAndCleaned(t *testing.T) {
 
 // A check whose evidence holds a time or a metric says something else at every judgement: the offer is the same.
 func TestEvidenceThatMovesByItselfLeavesTheOffer(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	c := r.coordinator()
 	hash := offer(t, c).Hash
 	r.judged.Result.Evidence[0].Value = json.RawMessage(`"70s"`)
@@ -521,12 +567,12 @@ func TestARollbackIsBoundOnlyToAnActionThatRuns(t *testing.T) {
 		r.listed = append(r.listed, other)
 		r.judged.Declared[0].Rollback.Action.ID = "widget.undo"
 	}
-	bound := newRig()
+	bound := newRig(t)
 	undo(bound)
 	c := bound.coordinator()
 	got := offer(t, c)
 	require.Equal(t, fix.RollbackBound, got.Rollback)
-	assert.NotEqual(t, offer(t, newRig().coordinator()).Hash, got.Hash, "the hash names the action that undoes")
+	assert.NotEqual(t, offer(t, newRig(t).coordinator()).Hash, got.Hash, "the hash names the action that undoes")
 	_, err := apply(t, c, got.Hash)
 	require.NoError(t, err)
 	require.NoError(t, bound.runs[0].Fence(t.Context()))
@@ -537,7 +583,7 @@ func TestARollbackIsBoundOnlyToAnActionThatRuns(t *testing.T) {
 		"another target": func(r *rig) { r.judged.Declared[0].Rollback.Target = "owner" },
 		"a read":         func(r *rig) { r.listed[1].Effect = sdkaction.EffectRead },
 	} {
-		r := newRig()
+		r := newRig(t)
 		undo(r)
 		spoil(r)
 
@@ -549,7 +595,7 @@ func TestARollbackIsBoundOnlyToAnActionThatRuns(t *testing.T) {
 }
 
 func TestAListingThatFailsLeavesTheManualFixes(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	r.unlisted = resourcev2.NewError("UNAVAILABLE", "fixture")
 
 	answer, err := r.coordinator().Offers(window(t), finding)
@@ -560,29 +606,33 @@ func TestAListingThatFailsLeavesTheManualFixes(t *testing.T) {
 	assert.Equal(t, fix.Offer{ID: "read", Title: "Read the guide", Kind: fix.KindManual, Verify: 5 * time.Minute}, answer.Offers[1])
 }
 
-func TestSixtyFourRunsAtOnceAndNoMore(t *testing.T) {
-	r := newRig()
+// applyTo applies the fix of another finding of a connection.
+func applyTo(t *testing.T, c *fix.Coordinator, connection string, id int) error {
+	t.Helper()
+	f := finding
+	f.Connection, f.ID = connection, "finding-"+strconv.Itoa(id)
+	answer, err := c.Offers(window(t), f)
+	require.NoError(t, err)
+	_, err = c.ApplyFix(window(t), f, "resume", answer.Offers[0].Hash)
+	return err
+}
+
+func TestThirtyTwoRunsOfAConnectionAtOnceAndNoMore(t *testing.T) {
+	r := newRig(t)
 	c := r.coordinator()
-	applyTo := func(id int) error {
-		f := finding
-		f.ID = "finding-" + strconv.Itoa(id)
-		answer, err := c.Offers(window(t), f)
-		require.NoError(t, err)
-		_, err = c.ApplyFix(window(t), f, "resume", answer.Offers[0].Hash)
-		return err
-	}
-	for id := range 64 {
-		require.NoError(t, applyTo(id))
+	for id := range 32 {
+		require.NoError(t, applyTo(t, c, "one", id))
 	}
 
-	err := applyTo(64)
+	err := applyTo(t, c, "one", 32)
 
 	assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
-	assert.Len(t, r.requests, 64)
+	require.NoError(t, applyTo(t, c, "two", 0))
+	assert.Len(t, r.requests, 33)
 }
 
 func TestASecretIsRedactedBeforeItIsCut(t *testing.T) {
-	r := newRig()
+	r := newRig(t)
 	opening := "https://user:" + canary
 	r.judged.Declared[0].Title = strings.Repeat("a ", (256-len(opening))/2) + opening + "@example.test/path"
 
@@ -593,11 +643,11 @@ func TestAConnectionIDIsAsLongAsTheSDKAllows(t *testing.T) {
 	long := finding
 	long.Connection = strings.Repeat("c", ident.MaxConnectionIDBytes)
 
-	_, err := newRig().coordinator().Offers(window(t), long)
+	_, err := newRig(t).coordinator().Offers(window(t), long)
 	require.NoError(t, err)
 
 	long.Connection += "c"
-	_, err = newRig().coordinator().Offers(window(t), long)
+	_, err = newRig(t).coordinator().Offers(window(t), long)
 	require.Error(t, err)
 }
 

@@ -16,30 +16,60 @@ type Action = {
 } | {
     readonly kind: 'command';
     readonly confirm?: ExtensionConfirm;
+} | {
+    readonly kind: 'openLinked';
 } | MenuActionItemV1;
 
 // @public
-export type ActionKind = 'info' | 'openView' | 'command' | 'action';
+export type ActionKind = 'info' | 'openView' | 'openLinked' | 'command' | 'action';
 
 // @public
 export function commandExportOf(offer: ExtensionOffer): string | undefined;
 
-// @public (undocumented)
+// @public
 type Comparison = {
     readonly field: string;
     readonly equals: string | number;
     readonly linked?: never;
+    readonly type?: never;
+    readonly label?: never;
+    readonly serves?: never;
 } | {
     readonly field: string;
     readonly includes: string;
     readonly linked?: never;
+    readonly type?: never;
+    readonly label?: never;
+    readonly serves?: never;
 } | {
     readonly linked: string;
     readonly field?: never;
+    readonly type?: never;
+    readonly label?: never;
+    readonly serves?: never;
+} | {
+    readonly type: readonly Selector[];
+    readonly field?: never;
+    readonly linked?: never;
+    readonly label?: never;
+    readonly serves?: never;
+} | {
+    readonly label: string;
+    readonly equals?: string;
+    readonly field?: never;
+    readonly linked?: never;
+    readonly type?: never;
+    readonly serves?: never;
+} | {
+    readonly serves: readonly Selector[];
+    readonly field?: never;
+    readonly linked?: never;
+    readonly type?: never;
+    readonly label?: never;
 };
 
 // @public (undocumented)
-export function decodeExtensionManifest(installedId: string, json: string): ExtensionManifest;
+export function decodeExtensionManifest(installedId: string, json: string, outlet?: OutletTests): ExtensionManifest;
 
 // @public
 export type ExtensionConfirm = {
@@ -137,7 +167,7 @@ class ExtensionRootV1 {
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 // @public
-export const HOST_GENERATION = "236648ae1145c1fd";
+export const HOST_GENERATION = "bc2b3e2489fd2568";
 
 // @public
 export const HOST_OWNER = "host";
@@ -216,6 +246,9 @@ type Linked = {
 };
 
 // @public (undocumented)
+export const loadOutletTests: () => Promise<OutletTests>;
+
+// @public (undocumented)
 type Locator = {
     readonly package: string;
     readonly version: string;
@@ -259,6 +292,17 @@ export const OFFER_ORDER: Readonly<{
 export function offerExports(offer: ExtensionOffer): readonly string[];
 
 // @public
+export type OutletTests = {
+    readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
+    readonly untestable: (test: object, placement: Placement) => string | undefined;
+    readonly wordsOf: (test: Comparison) => string;
+};
+
+// @public
+export class OutletTestsNeeded extends Error {
+}
+
+// @public
 export type Placement = keyof typeof PLACEMENTS;
 
 // @public
@@ -289,7 +333,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'context-menu': Readonly<{
         readonly placement: "context-menu";
         readonly kind: "menu";
-        readonly actions: readonly ["info", "openView", "command", "action"];
+        readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
         readonly linked: false;
         readonly scoped: true;
         readonly caps: Readonly<{
@@ -552,6 +596,12 @@ type Section = {
 };
 
 // @public
+export type Selector = {
+    readonly provider: string;
+    readonly type: string;
+};
+
+// @public
 export const SETTINGS_EDITOR_V2_POINT_ID = "omniview/settings/editor@2";
 
 // @public
@@ -570,11 +620,11 @@ type View = {
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:21:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:53:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:81:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:83:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:110:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:23:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:55:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:85:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:87:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:143:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

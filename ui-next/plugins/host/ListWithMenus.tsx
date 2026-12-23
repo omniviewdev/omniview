@@ -121,7 +121,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
   const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
   const announcer = useMaybeNotices()?.announcer.polite;
-  const extendContributions = useRowMenu(host, entries, definition, rows, menuScope);
+  const extendContributions = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
   const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
     const menu = extendContributions?.(row, own) ?? own;
     const displayed = committed.read();

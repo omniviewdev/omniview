@@ -114,6 +114,23 @@ func TestJudgeNeverSaysClearOfATypeThatIsNotReadInFull(t *testing.T) {
 }
 
 // A check that broke its budget too often is quarantined: what it said before proves nothing.
+// A clear of a check that reads the clock says something of an object that did not change.
+func TestJudgeSaysThatACheckReadsTheClock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		schemaOf(rig.provider, checkBodySchema)
+		aged := bodyCheck("aged", judgedMode, map[string]string{"mode": "self.body.spec.mode"})
+		aged.Clock = "1m"
+		loadChecks(t, rig, aged)
+		rig.start(t, "p1", checkRigConnection)
+		rig.listBody(t, checkBody("broken"))
+		found := rig.found("aged")
+		require.NotNil(t, found)
+
+		require.True(t, rig.judgeFinding(t, found.ID).Clocked)
+	})
+}
+
 func TestJudgeSaysNothingOfAQuarantinedCheck(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)

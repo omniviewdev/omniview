@@ -1,7 +1,10 @@
 import { MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
 import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
-import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type PlacementOf, type PublishedProtocol } from './placements.js';
+import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind, type PlacementOf, type PublishedProtocol } from './placements.js';
+import type { Selector } from './typeselect.js';
 import type { MenuActionItemV1 } from './v2.js';
+
+export type { Selector } from './typeselect.js';
 
 // Native read/launch brokers consume the shared owner's opaque handle. No issuer is available here.
 export { extensionRootProof, subscribeExtensionRoot } from '../../resource/v2/extensionRoot.js';
@@ -35,6 +38,7 @@ type Point = Named & { readonly contract: Locator } & (
 type Confirm = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
 type Action = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: string; readonly offer: string }
   | { readonly kind: 'command'; readonly confirm?: Confirm }
+  | { readonly kind: 'openLinked' }
   | MenuActionItemV1;
 type Offer = Named & { readonly requests: readonly string[] } & (
   | (Section & { readonly linked?: Linked })
@@ -44,10 +48,14 @@ type Offer = Named & { readonly requests: readonly string[] } & (
 );
 /** A point the host declares: the catalogue is its contract, so it has no locator. */
 type HostPoint = Named & Item & { readonly placement: PlacementOf<'item'>; readonly contract?: undefined };
+/** One test of a condition: of a fact (`field`), of a link (`linked`), or of what the outlet is at: the type of its resource, a label of it, or the types its connection serves. */
 type Comparison =
-  | { readonly field: string; readonly equals: string | number; readonly linked?: never }
-  | { readonly field: string; readonly includes: string; readonly linked?: never }
-  | { readonly linked: string; readonly field?: never };
+  | { readonly field: string; readonly equals: string | number; readonly linked?: never; readonly type?: never; readonly label?: never; readonly serves?: never }
+  | { readonly field: string; readonly includes: string; readonly linked?: never; readonly type?: never; readonly label?: never; readonly serves?: never }
+  | { readonly linked: string; readonly field?: never; readonly type?: never; readonly label?: never; readonly serves?: never }
+  | { readonly type: readonly Selector[]; readonly field?: never; readonly linked?: never; readonly label?: never; readonly serves?: never }
+  | { readonly label: string; readonly equals?: string; readonly field?: never; readonly linked?: never; readonly type?: never; readonly serves?: never }
+  | { readonly serves: readonly Selector[]; readonly field?: never; readonly linked?: never; readonly type?: never; readonly label?: never };
 type Binding = {
   readonly offer: string;
   readonly target: string;
@@ -78,6 +86,7 @@ export function extensionOfferRole(offer: Offer): 'features' | 'views' | undefin
         case 'command':
           return 'features';
         case 'openView':
+        case 'openLinked':
         case 'action':
           return undefined;
       }
@@ -281,6 +290,7 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
   record(value, at);
   switch (value.kind) {
     case 'info':
+    case 'openLinked':
       record(value, at, ['kind']);
       break;
     case 'openView':
@@ -298,7 +308,7 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
       if (typeof value.id !== 'string' || value.id.length === 0) fail(`${at}.id`, 'a nonempty SDK action ID');
       break;
     default:
-      fail(`${at}.kind`, 'info, openView, command or action');
+      fail(`${at}.kind`, 'info, openView, openLinked, command or action');
   }
 }
 
@@ -342,7 +352,7 @@ function offer(value: unknown, at: string): asserts value is Offer {
   else if (value.order !== undefined) fail(`order of offer "${value.id}"`, 'this member to be omitted: only an offer at a point the host declares has an order');
   if (value.kind === 'menu') {
     action(value.action, `${at}.action`, value.id);
-    if (value.action.kind === 'openView' || value.action.kind === 'action') return; // No executable export.
+    if (value.action.kind !== 'info' && value.action.kind !== 'command') return; // No executable export.
   } else if (value.kind === 'item') {
     if (value.action !== undefined) action(value.action, `${at}.action`, value.id);
   } else omitted(value, at, ['action']);
@@ -373,14 +383,34 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>):
   }
 }
 
-/** `when` is 1–4 AND-ed tests: of a requested field, with the operator its field's type has (`equals` for a string or number, `includes` for a list), or of a link to a type of the contributor's own (`linked`). Any kind of offer, at any placement. A message names the offer and the field an author wrote. */
-function comparisons(value: unknown, from: Offer): void {
+/** The rules of the tests of what an outlet is at, which come in their own chunk: a window reads them with the first manifest and not with its entry. */
+export type OutletTests = {
+  readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
+  readonly untestable: (test: object, placement: Placement) => string | undefined;
+  readonly wordsOf: (test: Comparison) => string;
+};
+export const loadOutletTests = (): Promise<OutletTests> => import('./outletTests.js');
+/** A manifest has a test of what an outlet is at, and the decoder was not given its rules: load them and decode it again. */
+export class OutletTestsNeeded extends Error {}
+
+/**
+ * `when` is 1–4 AND-ed tests: of a requested field, with the operator its field's type has (`equals` for a string or number, `includes` for a list), of a link to a type of the contributor's own (`linked`), of the type of the
+ * resource the outlet is at (`type`) or a label of it (`label`), or of what its connection serves (`serves`). Any kind of offer, at a placement that has what is tested: `bound` is the placement of the point where this manifest or the host says it.
+ * A message names the offer and the field an author wrote.
+ */
+function comparisons(value: unknown, from: Offer, bound: Placement | undefined, outlet: OutletTests | undefined): void {
   list(value, `conditions of offer "${from.id}"`, 1, BOUNDS.binding.when);
   const fields = factsOf(from);
   const seen = new Set<string>();
   for (const [i, comparison] of value.entries()) {
     const test = `condition ${i + 1} of offer "${from.id}"`;
     record(comparison, test, MEMBERS.comparison);
+    if ((comparison.type ?? comparison.serves ?? comparison.label) !== undefined) {
+      if (!outlet) throw new OutletTestsNeeded();
+      const why = outlet.refusalOf(comparison, seen, bound, from.kind);
+      if (why) fail(test, why);
+      continue;
+    }
     if (comparison.linked !== undefined) {
       record(comparison, test, ['linked']);
       const kind = comparison.linked;
@@ -421,7 +451,7 @@ function bindingTarget(value: unknown, at: string, offerId: string): asserts val
   scopedId(value, at, false);
 }
 
-function binding(value: unknown, at: string, source: string, points: Map<string, Point>, offers: Map<string, From>): void {
+function binding(value: unknown, at: string, source: string, points: Map<string, Point>, offers: Map<string, From>, outlet: OutletTests | undefined): void {
   record(value, at, MEMBERS.binding);
   segment(value.offer, `${at}.offer`);
   const from = offers.get(value.offer);
@@ -440,7 +470,11 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   }
   // remember() already proved equal definitions when protocol IDs match inside this source.
   if (to && to.protocol !== offer.protocol) fail(`${at}.target`, 'the exact point protocol for this offer');
-  if (value.when !== undefined) comparisons(value.when, offer);
+  if (value.when !== undefined) comparisons(value.when, offer, to?.placement ?? hostPointOf(target)?.placement, outlet);
+  // The linked conditions say which types the item opens: without one it would open nothing.
+  if (offer.kind === 'menu' && offer.action.kind === 'openLinked' && !(value.when as Binding['when'])?.some(test => test.linked)) {
+    fail(`${at}.when`, 'a linked condition');
+  }
   if ((offer.kind === 'view' || offer.kind === 'section') && offer.linked && to && !PLACEMENTS[to.placement].linked) {
     fail(`target of the binding of offer "${offer.id}"`, `a point whose placement reads links, which a ${to.placement} does not`);
   }
@@ -454,7 +488,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   from.targets.add(target);
 }
 
-function manifest(value: unknown, installedId: string): asserts value is Manifest {
+function manifest(value: unknown, installedId: string, outlet: OutletTests | undefined): asserts value is Manifest {
   record(value, 'root', MEMBERS.manifest);
   if (value.schemaVersion !== 2) fail('schemaVersion', '2');
   if (!isExtensionOwnerId(installedId) || value.id !== installedId) fail('id', 'the non-reserved installed source ID');
@@ -490,7 +524,7 @@ function manifest(value: unknown, installedId: string): asserts value is Manifes
       if (name !== offer.id && offers.has(name)) fail(`id of offer "${name}"`, `an id that is not the export of the command of offer "${offer.id}"`);
     }
   }
-  for (const [i, b] of value.bindings.entries()) binding(b, `bindings[${i}]`, installedId, points, offers);
+  for (const [i, b] of value.bindings.entries()) binding(b, `bindings[${i}]`, installedId, points, offers, outlet);
   for (const { offer, at, targets } of offers.values()) {
     if (!targets.size) fail(at, 'at least one binding for each offer');
     // A menu's action is always there and an item's may not be: either names the view it opens, which is a local offer of the contributor, bound to the exact point the action names.
@@ -535,9 +569,9 @@ function linkedBounds({ offers, bindings }: Manifest): void {
   if (asks.size > MAX_LINKED_ASKS) fail('linked', `at most ${MAX_LINKED_ASKS} selections over all offers and conditions`);
 }
 
-export function decodeExtensionManifest(installedId: string, json: string): Manifest {
+export function decodeExtensionManifest(installedId: string, json: string, outlet?: OutletTests): Manifest {
   const result = parseManifestJson(json);
-  manifest(result, installedId);
+  manifest(result, installedId, outlet);
   linkedBounds(result);
   return result;
 }

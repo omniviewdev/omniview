@@ -41,7 +41,7 @@ func (c *Coordinator) Offers(ctx context.Context, f Finding) (Answer, error) {
 		return Answer{}, err
 	}
 	answer := answerOf(f, judged, listed)
-	if c.ledger.held(f) {
+	if c.underWay(f) {
 		for i := range answer.Offers {
 			if offer := &answer.Offers[i]; offer.Kind == KindAction {
 				offer.Hash, offer.Reason = "", ReasonRunning
@@ -65,7 +65,7 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 		return Previewed{}, noSuchFix()
 	}
 	offer, call := build(f, judged, &judged.Declared[at], listed)
-	if c.ledger.held(f) && offer.Kind == KindAction {
+	if offer.Kind == KindAction && c.underWay(f) {
 		offer.Hash, offer.Reason, call = "", ReasonRunning, nil
 	}
 	if call == nil {
@@ -82,6 +82,12 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 	}
 	preview.Revision = ""
 	return Previewed{Offer: offer, Preview: preview}, nil
+}
+
+func (c *Coordinator) underWay(f Finding) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ledger.live(f) != nil
 }
 
 func noSuchFix() error {
@@ -277,10 +283,15 @@ func boundCall(judged checks.Judgement, fixID string) (eval.FixCall, Reason) {
 	return none, ReasonParams
 }
 
-// keptBack says the host did not keep an evidence value as it is: it refused it, redacted it, or holds it under a name
-// that says it is a credential. A param may read the same value as it is.
+// keptBack says the host did not keep an evidence value as it is: it refused it, could not answer for it or hold it,
+// redacted it, or holds it under a name that says it is a credential. A param may read the same value as it is.
 func keptBack(item check.EvidenceItem) bool {
-	if item.Reason == check.ReasonForbidden || agentout.SecretKey(item.Name) {
+	switch item.Reason {
+	case check.ReasonForbidden, check.ReasonOverBudget, check.ReasonUnavailable:
+		return true
+	case check.ReasonMissing, check.ReasonInvalid:
+	}
+	if agentout.SecretKey(item.Name) {
 		return true
 	}
 	var value any
@@ -299,7 +310,8 @@ func marked(value any) bool {
 		return slices.ContainsFunc(v, marked)
 	case map[string]any:
 		for name, item := range v {
-			if marked(name) || marked(item) {
+			// A number under a secret name is redacted by nothing and carries no mark.
+			if agentout.SecretKey(name) || marked(name) || marked(item) {
 				return true
 			}
 		}

@@ -137,6 +137,7 @@ describe('a command at each placement of the catalogue', () => {
     openView: { kind: 'menu', action: { kind: 'openView', point: 'owner/views', offer: 'panel' } },
     command: { kind: 'menu', action: { kind: 'command' } },
     action: { kind: 'menu', action: { kind: 'action', id: 'cache/restart' } },
+    openLinked: { kind: 'menu', action: { kind: 'openLinked' } },
   } satisfies Record<ActionKind, unknown>;
   const offers = {
     ...SHAPES, card: { kind: 'section' }, view: { kind: 'view' },

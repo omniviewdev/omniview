@@ -18,9 +18,19 @@
   {"name": "1024 points", "shape": "accept", "manifest": ["{\"points\":[", ["{},", 1023], "{}]}"]},
   {"name": "64 fields", "shape": "accept", "manifest": ["{\"points\":[{\"fields\":{", ["\"f#\":\"string\",", 63], "\"z\":\"string\"}}]}"]},
   {"name": "4 conditions", "shape": "accept", "manifest": "{\"bindings\":[{\"when\":[{},{},{},{}]}]}"},
+  {"name": "seven nested containers", "shape": "accept", "manifest": "{\"offers\":[{\"order\":[[[[1]]]]}]}"},
+  {"name": "16 selectors in a test", "shape": "accept", "manifest": "{\"bindings\":[{\"when\":[{\"type\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]}]}]}"},
+  {"name": "16 served selectors", "shape": "accept", "manifest": "{\"bindings\":[{\"when\":[{\"serves\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]}]}]}"},
   {"name": "exactly 256 KiB", "shape": "accept", "manifest": ["{\"schemaVersion\":2,\"id\":\"acme\",\"points\":[],\"offers\":[],\"bindings\":[]}", [" ", 262075]]},
 
   {"name": "nothing", "shape": "reject", "manifest": ""},
+  {"name": "17 selectors in a test", "shape": "reject", "manifest": "{\"bindings\":[{\"when\":[{\"type\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]}]}]}"},
+  {"name": "17 served selectors", "shape": "reject", "manifest": "{\"bindings\":[{\"when\":[{\"serves\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]}]}]}"},
+  {"name": "an unknown member of a selector", "shape": "reject", "manifest": "{\"bindings\":[{\"when\":[{\"type\":[{\"kind\":\"x\"}]}]}]}"},
+  {"name": "a test of the type that is one selector and no list", "shape": "reject", "manifest": "{\"bindings\":[{\"when\":[{\"type\":{\"provider\":\"acme\",\"type\":\"*\"}}]}]}"},
+  {"name": "a test of what is served that is a string", "shape": "reject", "manifest": "{\"bindings\":[{\"when\":[{\"serves\":\"*\"}]}]}"},
+  {"name": "a label test that is a number", "shape": "reject", "manifest": "{\"bindings\":[{\"when\":[{\"label\":1}]}]}"},
+  {"name": "a selector type that is a number", "shape": "reject", "manifest": "{\"bindings\":[{\"when\":[{\"serves\":[{\"provider\":\"acme\",\"type\":1}]}]}]}"},
   {"name": "not JSON", "shape": "reject", "manifest": "not json"},
   {"name": "a list at the root", "shape": "reject", "manifest": "[]"},
   {"name": "null at the root", "shape": "reject", "manifest": "null"},
@@ -69,7 +79,7 @@
   {"name": "destructive that is a string", "shape": "reject", "manifest": "{\"offers\":[{\"action\":{\"confirm\":{\"destructive\":\"true\"}}}]}"},
   {"name": "includeWeak that is a number", "shape": "reject", "manifest": "{\"offers\":[{\"linked\":{\"includeWeak\":1}}]}"},
   {"name": "a linked condition that is a number", "shape": "reject", "manifest": "{\"bindings\":[{\"when\":[{\"linked\":1}]}]}"},
-  {"name": "six nested containers", "shape": "reject", "manifest": "{\"offers\":[{\"order\":[[[1]]]}]}"},
+  {"name": "eight nested containers", "shape": "reject", "manifest": "{\"offers\":[{\"order\":[[[[[1]]]]]}]}"},
   {"name": "very deep nesting", "shape": "reject", "manifest": ["{\"offers\":[{\"order\":", ["[", 100000]]},
   {"name": "a number too large", "shape": "reject", "manifest": "{\"offers\":[{\"order\":1e400}]}"},
   {"name": "a number too small", "shape": "reject", "manifest": "{\"offers\":[{\"order\":-1e400}]}"},
@@ -145,5 +155,7 @@
   {"name": "whole: a member no point has", "shape": "reject", "window": false, "base": "every kind of declaration", "replace": ["\"placement\":\"detail-tab\"", "\"placement\":\"detail-tab\",\"extra\":1"]},
   {"name": "whole: a member no offer has", "shape": "reject", "window": false, "base": "every kind of declaration", "replace": ["\"includeWeak\":true", "\"includeWeak\":true,\"extra\":1"]},
   {"name": "whole: a member written twice", "shape": "reject", "window": false, "base": "every kind of declaration", "replace": ["\"includeWeak\":true", "\"includeWeak\":true,\"includeWeak\":true"]},
-  {"name": "whole: a field named constructor", "shape": "reject", "window": false, "base": "every kind of declaration", "replace": ["\"fields\":{\"name\":\"string\"}", "\"fields\":{\"name\":\"string\",\"constructor\":\"string\"}"]}
+  {"name": "whole: a field named constructor", "shape": "reject", "window": false, "base": "every kind of declaration", "replace": ["\"fields\":{\"name\":\"string\"}", "\"fields\":{\"name\":\"string\",\"constructor\":\"string\"}"]},
+  {"name": "a menu item that opens what is linked, on a linked condition", "shape": "accept", "window": true, "manifest": "{\"schemaVersion\":2,\"id\":\"acme\",\"points\":[{\"id\":\"actions\",\"label\":\"Actions\",\"kind\":\"menu\",\"protocol\":\"acme/actions@1\",\"fields\":{\"tag\":\"string\"},\"placement\":\"context-menu\",\"contract\":{\"package\":\"@unit/points\",\"version\":\"1.0.0\",\"export\":\"actions\"}}],\"offers\":[{\"id\":\"open\",\"label\":\"Open\",\"kind\":\"menu\",\"protocol\":\"acme/actions@1\",\"fields\":{\"tag\":\"string\"},\"requests\":[],\"action\":{\"kind\":\"openLinked\"}}],\"bindings\":[{\"offer\":\"open\",\"target\":\"acme/actions\",\"when\":[{\"linked\":\"widgets\"}]}]}"},
+  {"name": "a menu item that opens what is linked and names no linked condition", "shape": "accept", "window": false, "manifest": "{\"schemaVersion\":2,\"id\":\"acme\",\"points\":[{\"id\":\"actions\",\"label\":\"Actions\",\"kind\":\"menu\",\"protocol\":\"acme/actions@1\",\"fields\":{\"tag\":\"string\"},\"placement\":\"context-menu\",\"contract\":{\"package\":\"@unit/points\",\"version\":\"1.0.0\",\"export\":\"actions\"}}],\"offers\":[{\"id\":\"open\",\"label\":\"Open\",\"kind\":\"menu\",\"protocol\":\"acme/actions@1\",\"fields\":{\"tag\":\"string\"},\"requests\":[],\"action\":{\"kind\":\"openLinked\"}}],\"bindings\":[{\"offer\":\"open\",\"target\":\"acme/actions\"}]}"}
 ]

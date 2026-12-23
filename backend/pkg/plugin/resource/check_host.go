@@ -49,6 +49,7 @@ type CheckHost struct {
 	log         logging.Logger
 	clock       checks.Clock
 	wake        func(pluginID, connection string)
+	fixes       CheckFixes
 	// covered is told that what some connection covers changed. It may be nil.
 	covered func()
 
@@ -72,7 +73,9 @@ type CheckHost struct {
 	// unserved holds the ids of the checks of each plugin that warnUnserved has warned of.
 	unserved map[string]map[string]bool
 	changed  func(connection string)
-	closed   bool
+	// subscribers hear of every change of what a connection serves. They are called with no lock held.
+	subscribers []*func(pluginID, connection string)
+	closed      bool
 }
 
 // CheckHostOptions is what a CheckHost is built from.
@@ -95,7 +98,29 @@ type CheckHostOptions struct {
 	Sinks []checks.FindingSink
 	// Signals is what the checks that bind a signal read.
 	Signals CheckSignals
+	// Fixes is told what bears on the runs of fixes. It may be nil.
+	Fixes CheckFixes
 }
+
+// CheckFixes hears what bears on the runs of fixes, by the plugin and connection that they are of. Every method only
+// records what it is told and returns, and calls nothing back: the host may hold its own lock.
+type CheckFixes interface {
+	// Changed says a finding changed.
+	Changed(pluginID, connection, findingID string)
+	// Retired says nothing of a connection is judged any more, before its engine withdraws what it found.
+	Retired(pluginID, connection string)
+	// Quarantined says a check is quarantined on a connection.
+	Quarantined(pluginID, connection, check string)
+	// Removed says a connection was removed, or with an empty connection that a plugin was uninstalled.
+	Removed(pluginID, connection string)
+}
+
+type noCheckFixes struct{}
+
+func (noCheckFixes) Changed(string, string, string)     {}
+func (noCheckFixes) Retired(string, string)             {}
+func (noCheckFixes) Quarantined(string, string, string) {}
+func (noCheckFixes) Removed(string, string)             {}
 
 // checkMinClockStep is the shortest time between two judgments of the objects by a clock check: a shorter step would
 // never let a large connection rest.
@@ -116,6 +141,10 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h := new(CheckHost)
 	h.ctrl, h.store, h.background, h.development = ctrl, options.Settings, options.Background, options.Development
 	h.log, h.clock, h.wake, h.covered = options.Log, options.Clock, options.Wake, options.Covered
+	h.fixes = options.Fixes
+	if h.fixes == nil {
+		h.fixes = noCheckFixes{}
+	}
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.shut = make(chan struct{})
 	h.connections = make(map[ingestConnectionKey]*checkConnection)
@@ -129,7 +158,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	if signals := options.Signals; signals.Hub != nil {
 		h.binder = signalbind.New(h.ctx, signalbind.Config{
 			Hub: signals.Hub, Inputs: h.feed, Clock: options.Clock, Host: signalHost{CheckHost: h, signals: signals},
-			Saved: signals.Saved, Worded: h.announceCoverage,
+			Saved: signals.Saved, Worded: h.sourcesReworded,
 		})
 		signals.OnRetired(h.binder.Retired)
 		bindings = h.binder
@@ -177,6 +206,67 @@ func (h *CheckHost) findingsChanged(key ingestConnectionKey) {
 	if h.wake != nil {
 		h.wake(key.pluginID, key.connection)
 	}
+	h.notify(key)
+}
+
+// sourcesReworded says that why the signals of a connection of the engine are not read changed.
+func (h *CheckHost) sourcesReworded(id string) {
+	h.mu.Lock()
+	key, known := h.ids[id]
+	h.mu.Unlock()
+	if known {
+		h.announceCoverage(key)
+	}
+}
+
+// OnChange tells subscriber of every change of the findings of a connection, of what of it is read and why the rest is
+// not, of its settings and of its plugin's packs, until what it returns is called. The subscriber is called with no
+// lock held, from any goroutine, the one that made the change among them: it reads what it needs and does not block.
+// It must not call the controller, which tells of a stop of a plugin under its lifecycle lock and of a removed
+// connection under its profiles lock. It is called once for each finding of a burst, which it groups itself, and one
+// call that was under way may arrive after it has left.
+func (h *CheckHost) OnChange(subscriber func(pluginID, connection string)) func() {
+	held := &subscriber
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.subscribers = append(h.subscribers, held)
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.subscribers = slices.DeleteFunc(h.subscribers, func(one *func(string, string)) bool { return one == held })
+	}
+}
+
+// notify calls the subscribers. No lock is held by the caller.
+func (h *CheckHost) notify(key ingestConnectionKey) {
+	h.mu.Lock()
+	var subscribers []*func(string, string)
+	if !h.closed {
+		subscribers = slices.Clone(h.subscribers)
+	}
+	h.mu.Unlock()
+	for _, subscriber := range subscribers {
+		(*subscriber)(key.pluginID, key.connection)
+	}
+}
+
+// PacksChanged says that the checks of a plugin were loaded or unloaded. It is told of each connection of the plugin,
+// and with no connection when none is held.
+func (h *CheckHost) PacksChanged(pluginID string) {
+	var keys []ingestConnectionKey
+	h.mu.Lock()
+	for key := range h.connections {
+		if key.pluginID == pluginID {
+			keys = append(keys, key)
+		}
+	}
+	h.mu.Unlock()
+	if len(keys) == 0 {
+		keys = []ingestConnectionKey{{pluginID: pluginID, connection: ""}}
+	}
+	for _, key := range keys {
+		h.announceCoverage(key)
+	}
 }
 
 // connectionReady says that a connection is connected, by the plugin generation that connected it. A generation that is
@@ -218,6 +308,7 @@ func (h *CheckHost) connectionReady(pluginID, connection string, generation *plu
 // retireLocked takes a connection out: nothing is read or served of it from here on. h.mu is held.
 func (h *CheckHost) retireLocked(c *checkConnection) {
 	delete(h.connections, c.key)
+	h.fixes.Retired(c.key.pluginID, c.key.connection)
 	h.dropSignalsLocked(c)
 	c.narrowLocked()
 	c.cancel()
@@ -229,10 +320,15 @@ func (h *CheckHost) connectionStopped(pluginID, connection string) {
 	if h == nil {
 		return
 	}
+	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if c := h.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]; c != nil {
+	c := h.connections[key]
+	if c != nil {
 		h.retireLocked(c)
+	}
+	h.mu.Unlock()
+	if c != nil {
+		h.notify(key)
 	}
 }
 
@@ -241,13 +337,18 @@ func (h *CheckHost) pluginStopped(pluginID string) {
 	if h == nil {
 		return
 	}
+	var retired []ingestConnectionKey
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	delete(h.unserved, pluginID)
 	for key, c := range h.connections {
 		if key.pluginID == pluginID {
 			h.retireLocked(c)
+			retired = append(retired, key)
 		}
+	}
+	h.mu.Unlock()
+	for _, key := range retired {
+		h.notify(key)
 	}
 }
 
@@ -306,6 +407,7 @@ func (h *CheckHost) connectionRemoved(pluginID, connection string) func() {
 		return func() {}
 	}
 	h.connectionStopped(pluginID, connection)
+	h.fixes.Removed(pluginID, connection)
 	// The erasure takes its place now, before the id can be used again: only its write is left.
 	write := h.store.EraseLater(pluginID, connection)
 	return func() {
@@ -321,6 +423,7 @@ func (h *CheckHost) pluginUninstalled(pluginID string) error {
 		return nil
 	}
 	h.pluginStopped(pluginID)
+	h.fixes.Removed(pluginID, "")
 	return h.store.ErasePlugin(pluginID)
 }
 
@@ -367,6 +470,9 @@ func (h *CheckHost) settingsOf(pluginID, connection string) {
 		for _, id := range ids {
 			changed(id)
 		}
+	}
+	for _, c := range held {
+		h.notify(c.key)
 	}
 }
 

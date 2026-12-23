@@ -75,8 +75,10 @@ type fakeHub struct {
 	calls       []call
 	// providers serve a signal from another connection than provider, and delay is how long a read of values takes.
 	providers map[string]access.Key
-	delay     time.Duration
-	failures  []hubsignals.CatalogFailure
+	// alternatives are other connections that claim a signal, which a catalog does not select.
+	alternatives map[string]access.Key
+	delay        time.Duration
+	failures     []hubsignals.CatalogFailure
 	// live changes what the catalog of the live claims says, and not that of a type.
 	live     func(*hubsignals.Catalog)
 	refuses  func(connection string) error
@@ -198,7 +200,11 @@ func (h *fakeHub) Catalog(ctx context.Context, caller invocation.Principal, requ
 		if other, ok := h.providers[d.ID]; ok {
 			from = other
 		}
-		out.Descriptors = append(out.Descriptors, hubsignals.Choice{Selected: hubsignals.Claim{Descriptor: d, Provider: from, Status: h.claim}})
+		choice := hubsignals.Choice{Selected: hubsignals.Claim{Descriptor: d, Provider: from, Status: h.claim}}
+		if other, ok := h.alternatives[d.ID]; ok {
+			choice.Alternatives = []hubsignals.Claim{{Descriptor: d, Provider: other, Status: h.claim}}
+		}
+		out.Descriptors = append(out.Descriptors, choice)
 	}
 	if h.live != nil && request.Live {
 		h.live(&out)
@@ -502,7 +508,7 @@ func worldUnstarted(t *testing.T, hub signalbind.Hub) *world {
 	}
 	w.binder = signalbind.New(t.Context(), signalbind.Config{
 		Hub: hub, Inputs: listed{Inputs: w.inputs, listing: &w.listing}, Clock: checks.SystemClock(), Host: w.host, Saved: savedBindings{w: w},
-		Worded: func() { w.worded.Add(1) },
+		Worded: func(string) { w.worded.Add(1) },
 	})
 	t.Cleanup(func() {
 		w.binder.Close()
