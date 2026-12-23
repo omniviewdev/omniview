@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -27,6 +28,13 @@ func (source writeOnlySource) Features(ctx context.Context) (resourcev2.FeatureS
 		writeOnlySource
 		noFeatures
 	}{writeOnlySource: source})
+}
+
+// Get answers with a revision, without which no write of a marked type can be checked at all.
+func (source writeOnlySource) Get(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+	record, err := source.generatedNativeSource.Get(ctx, request)
+	record.SourceRevision = new("content-one")
+	return record, err
 }
 
 func (source writeOnlySource) ResolveSchema(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
@@ -88,7 +96,8 @@ func TestABorrowedUpdateNeverWritesOverAWriteOnlyValue(t *testing.T) {
 		Route: route, Reference: stored.Reference, Operation: "update", Input: stored.Body, ExpectedRevision: new("content-one"),
 	})
 
-	require.Error(t, err)
+	// The refusal of the stored value, and not one of a write that could not be checked.
+	require.ErrorContains(t, err, actions.ApplyWriteOnlyRefusal)
 	require.Zero(t, source.mutations)
 }
 

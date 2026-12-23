@@ -145,6 +145,7 @@ function nativeConsentBuild(): Plugin {
 // worker and gives each file a fresh VM context, so a file still has its own module graph and its own window (https://vitest.dev/guide/improving-performance#test-environments).
 const componentTests = [
   'ui/**/*.{spec,test}.{ts,tsx}',
+  'bench/render/harness/**/*.test.ts',
   'ui-next/**/*.{spec,test}.{ts,tsx}',
   'consent-ui/**/*.{spec,test}.{ts,tsx}',
   'packages/omniviewdev-runtime/src/telemetry/**/*.{spec,test}.{ts,tsx}',

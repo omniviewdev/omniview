@@ -41,7 +41,7 @@ import type {
 } from '../logSessionTypes';
 import { LEVELS, nonNegativeInteger, ORIGINS, positiveInteger, required, sameLabels } from '../logSessionWire';
 import { createGuard, createVisuals, isOpening, stalledOf } from '../logSources';
-import type { SignalFrame } from './frame';
+import type { SignalFrame, SignalLabel, SignalSource } from './frame';
 import { admitSignals, admitSubject, own, type SignalSubjectRequest } from './request';
 import { openSession, type SessionEvent, type SessionPayload, type SessionState } from './session';
 
@@ -379,12 +379,12 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     }
   };
 
-  const recordOf = (sourceId: string): SourceRecord => {
+  const recordOf = (sourceId: string, labels: readonly SignalLabel[] = []): SourceRecord => {
     let record = sources.get(sourceId);
     if (record === undefined) {
-      // A source that a line names before any listing: its lines are the proof that it streams.
+      // A source that a line names before any listing: its lines are the proof that it streams, and the table that names it has its labels.
       record = {
-        id: sourceId, label: sourceId, labels: {}, state: 'streaming', message: undefined, code: undefined, waitingReason: undefined, replay: caughtUp.has(sourceId) ? 'live' : 'unknown',
+        id: sourceId, label: sourceId, labels: Object.fromEntries(labels), state: 'streaming', message: undefined, code: undefined, waitingReason: undefined, replay: caughtUp.has(sourceId) ? 'live' : 'unknown',
         selected: true, pinned: false, lastSeq: 0, view: undefined,
       };
       sources.set(sourceId, record);
@@ -451,7 +451,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     }
   };
 
-  const takeFrame = (frame: SignalFrame, idOf: (n: number) => string): boolean => {
+  const takeFrame = (frame: SignalFrame, entryOf: (n: number) => SignalSource | undefined): boolean => {
     const [time, body, severity, source, origin, replay] = ['time', 'body', 'severity', 'source', 'origin', 'replay'].map((name) => frame.field(name));
     let unpublished = false;
     let last = -1;
@@ -460,8 +460,8 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       const n = (source?.value(row) ?? -1) as number;
       if (n !== last) {
         last = n;
-        const sourceId = idOf(n);
-        record = sourceId === '' ? undefined : recordOf(sourceId);
+        const entry = entryOf(n);
+        record = entry === undefined || entry.id === '' ? undefined : recordOf(entry.id, entry.labels);
       }
       const replayed = replay?.value(row) === true;
       if (record !== undefined) {
@@ -509,7 +509,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     let unpublished = false;
     for (const frame of payload.frames) {
       if (frame.kind === 'logs') {
-        unpublished = takeFrame(frame, idOf) || unpublished;
+        unpublished = takeFrame(frame, (n) => payload.tables.sources.get(n)) || unpublished;
       }
     }
     buffer.enforceBounds();
