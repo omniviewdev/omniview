@@ -176,6 +176,7 @@ func newHostSignals(
 		// What cannot be read binds nothing and is left as it is.
 		log.Errorw(context.Background(), "the saved signal connections could not be read", "errorClass", telemetryutil.ErrorClass(err))
 	}
+	connected = hostConnected(providers.HasPlugin, connected)
 	hub, err := hubsignals.New(hubsignals.Config{
 		Providers: providers, Policy: hostReadsOpen(policy, connected), Sources: nil, Preferences: nil, Approver: approver, Saved: saved,
 	})
@@ -204,7 +205,9 @@ func newHostSignals(
 		log:        log,
 		controller: signalsprovider.Retiring(providers, hub.Retire),
 		service:    service,
-		checks:     resource.CheckSignals{Hub: hub, Saved: saved, Serves: providers.HasPlugin},
+		checks: resource.CheckSignals{
+			Hub: hub, Saved: saved, Serves: providers.HasPlugin, Connected: connected, OnRetired: hub.OnRetired,
+		},
 		uninstalls: savedUninstalls{hub},
 		close: func() {
 			unregister()
@@ -214,6 +217,17 @@ func newHostSignals(
 			hub.Close()
 		},
 	}, nil
+}
+
+// hostConnected is the one rule of which connections the host may read: one that a person connected, and the one that
+// the host fixes for a built-in plugin while it serves signals, which there is nothing to connect.
+func hostConnected(serves func(pluginID string) bool, connected func(access.Key) bool) func(access.Key) bool {
+	return func(key access.Key) bool {
+		if fixed, ok := fixedConnections()[key.Plugin]; ok && fixed.ID == key.Connection {
+			return serves(key.Plugin)
+		}
+		return connected(key)
+	}
 }
 
 // hostReadsOpen keeps the host's own reads to the connections that are connected: a person connects one, and no check

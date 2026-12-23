@@ -1,9 +1,11 @@
 package resource
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -43,12 +45,17 @@ type signalRig struct {
 	// answer, when set, is what a query answers instead of a high value.
 	answer atomic.Pointer[func(context.Context, signals.QueryRequest) (signals.QueryResponse, error)]
 	logs   func() string
+	hub    *hubsignals.Hub
+	// covered counts how often the host said that what it covers changed.
+	covered atomic.Int32
 }
 
 type signalRigOptions struct {
 	descriptors []signals.Descriptor
 	serves      bool
 	saved       []hubsignals.Binding
+	// step is called inside the read of whether background checks run.
+	step func()
 }
 
 type savedSources []hubsignals.Binding
@@ -116,7 +123,9 @@ func highValues(_ context.Context, request signals.QueryRequest) (signals.QueryR
 
 func newSignalRig(t *testing.T, change func(*signalRigOptions)) *signalRig {
 	t.Helper()
-	options := signalRigOptions{descriptors: []signals.Descriptor{rigMetric(), rigEvents(rigHappened)}, serves: true, saved: nil}
+	options := signalRigOptions{
+		descriptors: []signals.Descriptor{rigMetric(), rigEvents(rigHappened)}, serves: true, saved: nil, step: func() {},
+	}
 	if change != nil {
 		change(&options)
 	}
@@ -135,6 +144,7 @@ func newSignalRig(t *testing.T, change func(*signalRigOptions)) *signalRig {
 	})
 	require.NoError(t, err)
 	t.Cleanup(hub.Close)
+	rig.hub = hub
 
 	ingest := newIngestRig(t, resourcev2.QueryScope{})
 	ingest.settings.enabled.Store(false)
@@ -143,9 +153,16 @@ func newSignalRig(t *testing.T, change func(*signalRigOptions)) *signalRig {
 	background.Store(true)
 	logs, logger := recordingLogger()
 	rig.logs = func() string { return fmt.Sprintf("%+v", logs) }
-	host, err := NewCheckHost(ingest.ctrl, CheckHostOptions{
-		Settings: settings.Open(new(checkDB)), Background: background.Load, Clock: checks.SystemClock(), Log: logger,
-		Signals: CheckSignals{Hub: hub, Saved: savedSources(options.saved), Serves: func(string) bool { return options.serves }},
+	var host *CheckHost
+	host, err = NewCheckHost(ingest.ctrl, CheckHostOptions{
+		Settings: settings.Open(new(checkDB)), Clock: checks.SystemClock(), Log: logger,
+		Background: func() bool { options.step(); return background.Load() },
+		Covered:    func() { rig.covered.Add(1) },
+		Signals: CheckSignals{
+			Hub: hub, Saved: savedSources(options.saved), Serves: func(string) bool { return options.serves },
+			Connected: func(key access.Key) bool { return host.Connected(key.Plugin, key.Connection) },
+			OnRetired: hub.OnRetired,
+		},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, host.Close()) })
@@ -489,6 +506,7 @@ func deniedEvents(s *hubtest.Session) signals.Frame {
 	return frame
 }
 
+// What the hub is told to retire, the reader of the signals is told too.
 func TestARetiredSourceIsNotAnsweredFrom(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newSignalRig(t, nil)
@@ -505,7 +523,7 @@ func TestARetiredSourceIsNotAnsweredFrom(t *testing.T) {
 		}
 		rig.answer.Store(&answer)
 
-		rig.host.SignalsRetired("p1")
+		rig.hub.Retire("p1", "")
 		rig.judge()
 
 		for f := range rig.host.engine.Findings(checks.Query{State: checks.StateOpen}).All() {
@@ -513,4 +531,149 @@ func TestARetiredSourceIsNotAnsweredFrom(t *testing.T) {
 		}
 		require.Equal(t, []string{rigHigh}, rig.open())
 	})
+}
+
+// held is a step at which the goroutines that reconcile the engine and a connection wait, so that what a test does in the
+// meantime comes before either has seen any of it.
+type held struct {
+	armed   atomic.Bool
+	release chan struct{}
+}
+
+func (h *held) step() {
+	if !h.armed.Load() {
+		return
+	}
+	stack := debug.Stack()
+	if bytes.Contains(stack, []byte("(*Engine).reconcileLoop")) || bytes.Contains(stack, []byte("(*checkConnection).reconcile")) {
+		<-h.release
+	}
+}
+
+func TestChecksTurnedOffAndOnAtOnceAreReadAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := &held{release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(at.release) })
+		defer release()
+		rig := newSignalRig(t, func(o *signalRigOptions) { o.step = at.step })
+		rig.run(t)
+		rig.happen(t)
+		queries := rig.queries.Load()
+
+		at.armed.Store(true)
+		require.NoError(t, rig.host.store.SetOff("p1", checkRigConnection, true))
+		require.NoError(t, rig.host.store.SetOff("p1", checkRigConnection, false))
+		synctest.Wait()
+		at.armed.Store(false)
+		release()
+
+		rig.pass(5 * time.Second)
+		rig.answerAll(t)
+		rig.pass(3 * time.Minute)
+
+		require.Greater(t, rig.queries.Load(), queries, "nothing is read of a connection that is on")
+		require.Len(t, rig.source.Sessions(), 2)
+	})
+}
+
+// Between the call that turns a connection off and the engine reading it, the engine still says what the checks read.
+func TestAConnectionThatIsOffIsNotReadBeforeTheEngineKnows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := &held{release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(at.release) })
+		defer release()
+		rig := newSignalRig(t, func(o *signalRigOptions) { o.step = at.step })
+		rig.run(t)
+		watched := rig.host.Watched()[0].ID
+		at.armed.Store(true)
+		require.NoError(t, rig.host.store.SetOff("p1", checkRigConnection, true))
+		queries := rig.queries.Load()
+
+		rig.host.binder.Changed(watched)
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+
+		require.Equal(t, queries, rig.queries.Load(), "a connection that is off is read")
+		require.Len(t, rig.source.Sessions(), 1)
+		at.armed.Store(false)
+		release()
+	})
+}
+
+func TestAWindowIsToldWhenASourceStartsToRefuse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSignalRig(t, nil)
+		rig.run(t)
+		rig.happen(t)
+		rig.pass(2 * time.Minute)
+		told := rig.covered.Load()
+		answer := func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+			return signals.QueryResponse{}, status.Error(codes.PermissionDenied, "no")
+		}
+		rig.answer.Store(&answer)
+
+		rig.pass(2 * time.Minute)
+
+		require.Contains(t, rig.why(), "denied")
+		require.Greater(t, rig.covered.Load(), told, "nothing says that the coverage changed")
+	})
+}
+
+// A connection that another provider answers for is another connection of the engine. The engine forgets the old one only
+// once it has judged what it is judging, and the signals of the old one are read no more meanwhile.
+func TestAConnectionThatIsWithdrawnIsReadNoMoreBeforeTheEngineForgetsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSignalRig(t, nil)
+		pack := signalPack()
+		pack.Checks = append(pack.Checks, check.Check{
+			ID: "p1/phase", Version: "1.0.0", Title: "Running", Category: check.CategoryReliability,
+			Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: "pods"},
+			When: `self.facts.phase == "Running"`, Message: "runs",
+		})
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{pack}))
+		var moved atomic.Bool
+		inner := rig.provider.currentCatalog()
+		rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := inner(ctx, request)
+			if moved.Load() {
+				catalog.Provider = "p9"
+			}
+			return catalog, err
+		})
+		rig.run(t)
+		session := rig.session(t)
+		watched := rig.host.Watched()[0].ID
+
+		// A judgment of the pod waits while it reads the pod.
+		judged := make(chan struct{})
+		release := sync.OnceFunc(func() { close(judged) })
+		defer release()
+		follower, _ := rig.host.follower(checkRigKey(), "pods")
+		population := follower.writer.population
+		population.mu.Lock()
+		for i := range population.rows {
+			population.rows[i].Facts = hookedFacts{FactReader: population.rows[i].Facts, step: func() { <-judged }}
+		}
+		population.mu.Unlock()
+		rig.host.engine.Rejudge(watched, []string{"p1/phase"})
+		synctest.Wait()
+
+		moved.Store(true)
+		rig.host.catalogObserved("p1", checkRigConnection, "r2")
+		synctest.Wait()
+
+		require.Error(t, session.Context.Err(), "the session of the old connection goes on")
+		release()
+	})
+}
+
+// hookedFacts runs a step while a check reads the subject, which is while it judges it.
+type hookedFacts struct {
+	checks.FactReader
+	step func()
+}
+
+func (h hookedFacts) Lookup(name string) (resourcev2.FactValue, bool) {
+	h.step()
+	return h.FactReader.Lookup(name)
 }

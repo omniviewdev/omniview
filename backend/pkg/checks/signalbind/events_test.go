@@ -465,7 +465,7 @@ func TestARetiredPluginLosesItsEvents(t *testing.T) {
 		s := w.session("one", happened)
 		s.ready()
 		s.send(event("e1", "a", time.Minute))
-		w.binder.Retired(plugin)
+		w.binder.Retired(plugin, "")
 		synctest.Wait()
 		if s.ctx.Err() == nil {
 			t.Error("the session goes on")

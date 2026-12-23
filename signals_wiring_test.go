@@ -3,23 +3,33 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/signalbind"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 	sdksignals "github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 )
 
 // lockedSink is a sink whose end needs the lock that the profile path of the resource controller holds.
@@ -305,3 +315,156 @@ func TestTheHostReadsNoConnectionThatIsNotConnected(t *testing.T) {
 
 // everyConnection says that every connection is connected.
 func everyConnection(access.Key) bool { return true }
+
+// everyKey permits every caller every connection: what keeps the host from a connection is then the wiring alone.
+type everyKey struct{}
+
+func (everyKey) Permits(invocation.Principal, access.Key) bool { return true }
+
+type yes struct{}
+
+func (yes) ApproveConfig(context.Context, hubsignals.ConfigQuestion) error { return nil }
+
+// hostSignalsOf is the host's hub as main builds it, over connections of which these are connected.
+func hostSignalsOf(t *testing.T, connected ...access.Key) hostSignals {
+	t.Helper()
+	signals, err := newHostSignals(logging.NewNop(), everyKey{}, func(key access.Key) bool { return slices.Contains(connected, key) },
+		accesstest.NewWindows(),
+		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+			return ctx, nil
+		},
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, yes{},
+		&keptDocuments{held: map[string][]byte{}, fail: nil}, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(signals.close)
+	return signals
+}
+
+func TestTheHubOfTheHostRefusesTheHostAStoppedConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		signals := hostSignalsOf(t)
+		provider := hubtest.NewFake()
+		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{
+			ID: "lines", Kind: sdksignals.KindLogs, Source: hubtest.Source(hubtest.Alpha),
+			Applies: sdksignals.Applies{Connection: true},
+		}}})
+		require.NoError(t, signals.controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
+		host, ok := invocation.PrincipalOf(invocation.HostContext(t.Context()))
+		require.True(t, ok)
+		subject := hubtest.Subject(hubtest.Alpha, "a", "box", "one")
+		subject.Subject.Reference = nil
+
+		_, err := signals.hub.Catalog(t.Context(), host, hubsignals.CatalogRequest{Subject: subject, Current: nil, Window: nil, Live: false})
+
+		require.Error(t, err)
+		require.Empty(t, provider.Describes())
+	})
+}
+
+// boxes is a host of one connection of the engine whose objects the checks read signals of.
+type boxes struct {
+	route   signalbind.Route
+	signals resource.CheckSignals
+}
+
+func (b boxes) Route(connection string) (signalbind.Route, bool) {
+	return b.route, connection == b.route.Connection.ID
+}
+func (b boxes) Connected(key access.Key) bool        { return b.signals.Connected(key) }
+func (b boxes) Serves(pluginID string) bool          { return b.signals.Serves(pluginID) }
+func (boxes) Population(string, string) func() error { return func() error { return nil } }
+
+// authored gives each object the authority that a host's listing gives it, which the in-memory one does not.
+type authored struct{ checks.Inputs }
+
+func (a authored) Subjects(ctx context.Context, connection checks.Connection, typ string, visit func([]checks.Subject) bool) error {
+	return a.Inputs.Subjects(ctx, connection, typ, func(batch []checks.Subject) bool {
+		listed := slices.Clone(batch)
+		for i := range listed {
+			listed[i].Reference.Address.Authority = connection.ID
+		}
+		return visit(listed)
+	})
+}
+
+// The built-in Grafana has a connection that the host fixes: a check reads through it what a plugin's recipe asks of it.
+func TestACheckReadsARecipeThroughTheBuiltInGrafana(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		subject := access.Key{Plugin: hubtest.Alpha, Connection: "a"}
+		fixed := access.Key{Plugin: grafana.ID, Connection: grafana.ConnectionID}
+		signals := hostSignalsOf(t, subject)
+		evaluator := sdksignals.Source{PluginID: grafana.ID, DatasourceUID: "ds-1", DatasourceKind: "store"}
+		owner, store := hubtest.NewFake(), hubtest.NewFake()
+		claim := sdksignals.Descriptor{
+			ID: "cpu.usage", Kind: sdksignals.KindSeries, Unit: unit.Ratio, Display: "CPU usage", RangeReuse: true,
+			Source:  sdksignals.Source{PluginID: hubtest.Alpha, ProviderID: "recipes"},
+			Applies: sdksignals.Applies{Targets: []sdksignals.Target{{Provider: hubtest.Alpha, Type: "*"}}},
+			Recipe: &sdksignals.Recipe{
+				ID: "cpu.usage", Evaluator: "eval", Expression: "up", Unit: unit.Ratio,
+				Params: []sdksignals.RecipeParam{{Name: "thing", Value: "subject.id"}},
+			},
+		}
+		owner.SetCatalog(sdksignals.Catalog{Epoch: "1", Descriptors: []sdksignals.Descriptor{claim}})
+		store.SetCatalog(sdksignals.Catalog{Epoch: "1", Evaluators: []sdksignals.Evaluator{{Name: "eval", Source: evaluator, RangeReuse: true}}})
+		store.OnQuery(func(_ context.Context, request sdksignals.QueryRequest) (sdksignals.QueryResponse, error) {
+			var response sdksignals.QueryResponse
+			window := *request.Window.Range
+			for _, of := range request.Subjects {
+				builder := sdksignals.NewGridSeries(sdksignals.SeriesSpec{Source: evaluator, Signal: "cpu.usage", Unit: unit.Ratio},
+					sdksignals.Grid{From: window.From, Step: window.Step})
+				if _, err := builder.AddSubject(of.PluginID, of.Subject); err != nil {
+					return response, err
+				}
+				for at := window.From; at <= window.To; at += window.Step {
+					builder.Point(0.9)
+				}
+				frame, err := builder.Frame()
+				if err != nil {
+					return response, err
+				}
+				response.Frames = append(response.Frames, frame)
+			}
+			return response, nil
+		})
+		require.NoError(t, signals.controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: owner}))
+		require.NoError(t, signals.controller.OnPluginStart(grafana.ID, config.PluginMeta{}, signalsBackend{provider: store}))
+		window := accesstest.NewWindows().Principal()
+		require.NoError(t, signals.hub.AddBinding(t.Context(), window, hubsignals.BindCall{
+			Binding: hubsignals.Binding{Subject: subject, Provider: fixed},
+			Names:   func(access.Key) (string, string, error) { return "name", "name", nil },
+			Current: func() error { return nil },
+		}))
+
+		connection := checks.Connection{ID: "engine-a", Provider: hubtest.Alpha}
+		inputs := memports.NewInputs()
+		binder := signalbind.New(t.Context(), signalbind.Config{
+			Hub: signals.checks.Hub, Inputs: authored{inputs}, Clock: checks.SystemClock(), Saved: signals.checks.Saved,
+			Host: boxes{route: signalbind.Route{Connection: connection, Key: subject}, signals: signals.checks},
+		})
+		engine := checks.New(t.Context(), checks.Ports{
+			Inputs: inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
+			Redactor: memports.NewRedactor(), Bindings: binder,
+		}, checks.Options{})
+		binder.Start(engine)
+		defer func() {
+			binder.Close()
+			require.NoError(t, engine.Close())
+		}()
+		require.Empty(t, engine.LoadPacks(hubtest.Alpha, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{{
+			ID: hubtest.Alpha + "/high-cpu", Version: "1.0.0", Title: "CPU is high", Category: check.CategoryReliability,
+			Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: hubtest.Alpha, Type: "box"},
+			Bind: map[string]check.Binding{"cpu": {Metric: &check.Metric{Signal: "cpu.usage", Aggregate: check.AggregateAvg, Window: "15m"}}},
+			When: `{"ratio": cpu.value}[cpu.unit] > 0.8`, Message: "CPU is high",
+		}}}}))
+		require.NoError(t, engine.Observe(connection))
+		inputs.Put(connection, "box", memports.Object{Key: "one", Durable: true})
+
+		time.Sleep(time.Minute)
+		engine.Flush()
+		synctest.Wait()
+		engine.Flush()
+
+		require.Equal(t, 1, engine.Findings(checks.Query{}).Len(), "sources %+v", binder.Sources(connection.ID))
+		require.Empty(t, binder.Sources(connection.ID))
+	})
+}

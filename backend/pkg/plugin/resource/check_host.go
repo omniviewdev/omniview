@@ -128,9 +128,10 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	var bindings checks.Bindings
 	if signals := options.Signals; signals.Hub != nil {
 		h.binder = signalbind.New(h.ctx, signalbind.Config{
-			Hub: signals.Hub, Inputs: h.feed, Clock: options.Clock, Host: signalHost{CheckHost: h, serves: signals.Serves},
-			Saved: signals.Saved,
+			Hub: signals.Hub, Inputs: h.feed, Clock: options.Clock, Host: signalHost{CheckHost: h, signals: signals},
+			Saved: signals.Saved, Worded: h.announceCoverage,
 		})
+		signals.OnRetired(h.binder.Retired)
 		bindings = h.binder
 	}
 	h.engine = checks.New(invocation.HostContext(h.ctx), checks.Ports{
@@ -202,11 +203,8 @@ func (h *CheckHost) connectionReady(pluginID, connection string, generation *plu
 		held = nil
 	}
 	if held != nil {
-		// Connected again: the catalog is read again, and a source of signals that refused is asked again.
+		// Connected again: the catalog is read again.
 		held.stale = true
-		if h.binder != nil && held.observed != nil {
-			h.binder.Changed(held.observed.ID)
-		}
 	} else {
 		held = newCheckConnection(h, key, generation, h.ending[key])
 		delete(h.ending, key)

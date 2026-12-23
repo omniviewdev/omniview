@@ -16,6 +16,11 @@ type CheckSignals struct {
 	Saved signalbind.Saved
 	// Serves says whether a plugin serves signals.
 	Serves func(pluginID string) bool
+	// Connected says whether the host reads a connection, the subject's or a saved source's.
+	Connected func(access.Key) bool
+	// OnRetired has its argument told of every retirement that the hub is told: of a connection of a plugin, and of all
+	// of them with no connection.
+	OnRetired func(func(pluginID, connection string))
 }
 
 // CheckSourceCoverage is a source of signals that keeps something from the checks of a connection.
@@ -34,10 +39,10 @@ type CheckSourceCoverage struct {
 // signalHost is the checks' host as the reader of their signals asks it.
 type signalHost struct {
 	*CheckHost
-	serves func(pluginID string) bool
+	signals CheckSignals
 }
 
-var _ signalbind.Host = signalHost{CheckHost: nil, serves: nil}
+var _ signalbind.Host = (*signalHost)(nil)
 
 // Route implements signalbind.Host. A connection that checks do not read has none.
 func (s signalHost) Route(connection string) (signalbind.Route, bool) {
@@ -49,19 +54,17 @@ func (s signalHost) Route(connection string) (signalbind.Route, bool) {
 		observed = c.observed
 	}
 	s.mu.Unlock()
-	if observed == nil || observed.ID != connection || !s.enabled(key) {
+	if observed == nil || !s.enabled(key) {
 		return none, false
 	}
 	return signalbind.Route{Connection: *observed, Key: access.Key{Plugin: key.pluginID, Connection: key.connection}}, true
 }
 
-// Connected implements signalbind.Host.
-func (s signalHost) Connected(key access.Key) bool {
-	return s.CheckHost.Connected(key.Plugin, key.Connection)
-}
+// Connected implements signalbind.Host, with the one rule of the hub's policy.
+func (s signalHost) Connected(key access.Key) bool { return s.signals.Connected(key) }
 
 // Serves implements signalbind.Host.
-func (s signalHost) Serves(pluginID string) bool { return s.serves(pluginID) }
+func (s signalHost) Serves(pluginID string) bool { return s.signals.Serves(pluginID) }
 
 // Population returns a function that fails once the objects of a type of a connection are no longer those that are
 // followed now.
@@ -88,14 +91,6 @@ func (h *CheckHost) LastRound(pluginID, connection, checkID string) time.Time {
 		return time.Time{}
 	}
 	return h.binder.LastRound(held.observed.ID, checkID)
-}
-
-// SignalsRetired drops what was read from the connections of a plugin, or from a source that it served.
-func (h *CheckHost) SignalsRetired(pluginID string) {
-	if h == nil || h.binder == nil {
-		return
-	}
-	h.binder.Retired(pluginID)
 }
 
 // dropSignalsLocked drops the readings and ends the sessions of a connection that checks read no more, before what

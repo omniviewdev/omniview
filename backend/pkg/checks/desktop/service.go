@@ -141,8 +141,9 @@ func (s *Service) Coverage(ctx context.Context, request string) (*CoverageAnswer
 	}
 	answer := coverageAnswer(s.config.Host.Coverage(in.Plugin, in.Connection))
 	if browserPage(ctx) {
+		// Nor which saved source it is, which a page may not list.
 		for i := range answer.Sources {
-			answer.Sources[i].Subjects = 0
+			answer.Sources[i].Subjects, answer.Sources[i].Plugin, answer.Sources[i].Connection = 0, "", ""
 		}
 		for i := range answer.Rows {
 			answer.Rows[i].Evaluated, answer.Rows[i].Fired = 0, 0

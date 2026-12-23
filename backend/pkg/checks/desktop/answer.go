@@ -146,7 +146,7 @@ type SourceCoverage struct {
 	Binding string `json:"binding,omitempty"`
 	Kind    string `json:"kind"`
 	Reason  string `json:"reason"`
-	// Subjects is how many objects the reason keeps a value from. A browser page is told none.
+	// Subjects is how many objects the reason keeps a value from. A browser page is told none, nor Plugin and Connection.
 	Subjects int       `json:"subjects,omitempty"`
 	Since    time.Time `json:"since"`
 	// Plugin and Connection name the saved source that is not connected.

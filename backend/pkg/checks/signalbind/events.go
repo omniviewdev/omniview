@@ -230,16 +230,6 @@ func (w *watch) forget() {
 	w.listed, w.gap, w.misses = false, "", 0
 }
 
-// servedBy says that a session of the connection is served by a plugin.
-func (w *watch) servedBy(pluginID string) bool {
-	for _, s := range w.sessions {
-		if s.source.Plugin == pluginID {
-			return true
-		}
-	}
-	return false
-}
-
 // survey counts the objects whose events the checks read, and reports whether the catalog of the connection is to be
 // asked which signals there are.
 func (b *Binder) survey(c *planned) bool {
@@ -297,17 +287,25 @@ func (b *Binder) follow(j *job, catalog hubsignals.Catalog, failure error) {
 		w.gap = gap
 	}
 	if !spared {
-		b.closeLocked(w, sources, len(catalog.Failures) == 0)
+		b.closeLocked(w, sources, j.conn.held.unreached, len(catalog.Failures) == 0)
 	}
 	b.openLocked(w, sources)
 }
 
 // closeLocked ends the sessions whose signal another connection serves now, and, where the catalog is all of them,
 // those whose signal is not among the sources.
-func (b *Binder) closeLocked(w *watch, sources map[string]access.Key, all bool) {
+func (b *Binder) closeLocked(
+	w *watch, sources map[string]access.Key, unreached map[access.Key]time.Time, all bool,
+) {
 	for signal, s := range w.sessions {
 		// A signal that the catalog names no more, or that another connection serves now.
 		source, named := sources[signal]
+		// The hub leaves a saved source that is not connected out of its catalog without a word, so its session is held
+		// as an ended one, and what it reports is not known.
+		if _, gone := unreached[s.source]; gone && !named {
+			s.endLocked("")
+			continue
+		}
 		if named && source != s.source || !named && all {
 			s.cancel()
 			w.store.drop(signal)
@@ -403,8 +401,9 @@ func (b *Binder) recheck(c *planned, started time.Time) {
 
 // noticeLocked records that what is known of the events of a connection changed. The loop has the checks judge again.
 func (b *Binder) noticeLocked(w *watch) {
-	w.stamp(b.config.Clock.Now())
-	if !w.notify {
+	// A reason that changed is told to the host at once, though the checks are asked at most so often.
+	reworded := w.stamp(b.config.Clock.Now())
+	if !w.notify || reworded {
 		w.notify = true
 		b.wakeLocked()
 	}
@@ -760,14 +759,17 @@ func (w *watch) state(from int64) Reason {
 	return ""
 }
 
-// stamp records since when the state of each check is what it is.
-func (w *watch) stamp(now time.Time) {
+// stamp records since when the state of each check is what it is, and reports whether one is another.
+func (w *watch) stamp(now time.Time) bool {
+	changed := false
 	for checkID, window := range w.windows {
 		reason := w.state(now.Add(-window).UnixMicro())
 		if told, known := w.told[checkID]; !known || told.reason != reason {
 			w.told[checkID] = stamped{reason: reason, since: now}
+			changed = true
 		}
 	}
+	return changed
 }
 
 // sources adds what keeps the checks from the events to out.

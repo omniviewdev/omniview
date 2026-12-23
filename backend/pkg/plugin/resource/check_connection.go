@@ -464,6 +464,11 @@ func (c *checkConnection) tell(connection checks.Connection, catalog *resourcev2
 		for _, typ := range changed {
 			h.feed.redescribed(connection, typ)
 		}
+		// The catalog was read again: of a connection that was off and is on again, or that was connected again. The
+		// signals are read again too, and a source that refused is asked again.
+		if h.binder != nil {
+			h.binder.Changed(connection.ID)
+		}
 		return true
 	}
 	h.mu.Lock()

@@ -451,6 +451,10 @@ func TestCoverageSaysWhatKeepsTheSourcesOfSignals(t *testing.T) {
 			{"check":"demo/high","binding":"cpu","kind":"metric","reason":"denied","subjects":7,"since":"2001-02-03T04:05:06Z"}
 		]`, request(t, local.Sources))
 		assert.NotContains(t, request(t, covered.Sources), `"subjects"`)
+		// A page may not list the saved sources of a connection, so it is not told which one a source is.
+		assert.NotContains(t, request(t, covered.Sources), "metrics\"")
+		assert.NotContains(t, request(t, covered.Sources), `"plugin"`)
+		assert.Contains(t, request(t, covered.Sources), `"not-connected"`)
 		require.Len(t, covered.Sources, 2)
 	})
 }

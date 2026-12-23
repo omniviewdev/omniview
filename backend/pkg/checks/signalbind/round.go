@@ -196,6 +196,7 @@ func (b *Binder) run() {
 				continue
 			}
 		}
+		b.reword()
 		timer.set(b.config.Clock, now, earliest(wake, due))
 		select {
 		case <-b.poke:
@@ -292,7 +293,7 @@ func (b *Binder) hold(id string, route Route, reads []checks.Read) bool {
 	if c == nil {
 		c = &connection{
 			route: route, groups: make(map[groupKey]*group), events: nil, ctx: nil, cancel: nil, generation: 0, unreached: nil,
-			slow: false,
+			slow: false, words: "",
 		}
 		c.ctx, c.cancel = context.WithCancel(b.ctx)
 		b.connections[id] = c
