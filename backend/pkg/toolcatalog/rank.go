@@ -9,9 +9,9 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// View is the caller's rule of what it may see: whether an entry is visible, and on which of its connections. A search asks
-// it before anything else, once for each entry, and knows nothing of what it hides.
-type View func(*Entry) (connections []string, visible bool)
+// viewFunc says whether an entry is seen, and on which of its connections. rank asks it before anything else, once for
+// each entry, and knows nothing of what it hides.
+type viewFunc func(*Entry) (connections []string, visible bool)
 
 // Hint is what the caller looks at. It lifts entries of the type and of the connection, and never adds or removes one.
 type Hint struct {
@@ -55,7 +55,6 @@ type hit struct {
 	entry       *Entry
 	connections []string
 	count       int
-	unlisted    bool // not all actions of the type are listed on one of the connections the view left
 	matched     int
 	score       int
 	recent      int
@@ -109,12 +108,7 @@ func (q ranking) scored(entry *Entry, connections []string, found matches) hit {
 		recent = len(q.recent)
 	}
 	return hit{
-		entry: entry, connections: nil, count: len(connections),
-		unlisted: slices.ContainsFunc(connections, func(connection string) bool {
-			_, lacks := slices.BinarySearch(entry.unlisted, connection)
-			return lacks
-		}),
-		matched: bits.OnesCount16(found.words), score: found.score * lift / percent, recent: recent,
+		entry: entry, connections: nil, count: len(connections), matched: bits.OnesCount16(found.words), score: found.score * lift / percent, recent: recent,
 	}
 }
 
@@ -199,7 +193,7 @@ func (t *tally) best(keep int) ([]hit, int) {
 //
 // The typos of a query have a bound. Where the visible entries would cost more, the whole query is ranked without them:
 // both rankings are made in the one reading, so that neither depends on the order of the entries.
-func rank(entries []*Entry, view View, q ranking) ([]hit, int) {
+func rank(entries []*Entry, view viewFunc, q ranking) ([]hit, int) {
 	phrase := strings.Join(q.words, " ")
 	words := make([]queryWord, len(q.words))
 	var typos bool

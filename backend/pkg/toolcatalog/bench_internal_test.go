@@ -75,7 +75,7 @@ func BenchmarkCatalogSearch(b *testing.B) {
 			entry := newOpEntry("fixture-plugin", name, "digest", &ResourceFacet{
 				Type: "t" + strconv.Itoa(i/8), Kind: kind, ShortNames: []string{"w" + strconv.Itoa(i/8)}, Categories: []string{"all"},
 			}, []string{"replicas", "resize"})
-			entries[i] = settle(entry, resourceID("fixture-plugin", LaneOp, "t"+strconv.Itoa(i/8), name), []string{"c1"}, 0, nil, nil, 1)
+			entries[i] = settle(entry, resourceID("fixture-plugin", LaneOp, "t"+strconv.Itoa(i/8), name), []string{"c1"}, 0, nil, 1)
 		}
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			words := []string{"restart", "widget7"}

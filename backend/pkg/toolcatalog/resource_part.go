@@ -38,8 +38,11 @@ type typeFace struct{ typ, face string }
 type declarations struct {
 	states []*routeState
 	// ids are the connections that the states are of.
-	ids   []string
-	scope declarationKey
+	ids    []string
+	plugin string
+	// connected says of each whether it is still connected.
+	connected []bool
+	scope     declarationKey
 }
 
 // each visits the declarations in the order of the connections.
@@ -65,34 +68,56 @@ func (d *declarations) each(visit func(at int, key declarationKey, what declarat
 type survey struct {
 	keys      []declarationKey
 	actions   map[declarationKey]typeFace // the keys that are actions, by the type they are of
-	unindexed map[typeFace][]string       // the connections on which the type lacks some, in order
+	unindexed map[typeFace]bool
 	left      map[[sha256.Size]byte]struct{}
 	more      int
-	on        connectionSet // the connections of which something has no entry
+	gaps      gapSet // what has no entry, or lacks a connection, by the connection that declares it
 }
 
-func (s *survey) count(connection string, o omissions) {
-	if len(o.keys) > 0 || o.more > 0 {
-		s.on.add([]string{connection}, 0)
-	}
+func (s *survey) count(o omissions) {
 	for key := range o.keys {
 		s.left[key] = struct{}{}
 	}
 	s.more += o.more
 }
 
+// lacks adds a gap of what one connection of d declares.
+func (s *survey) lacks(d *declarations, at int, typ string, missing Missing) {
+	s.gaps.add(Gap{Plugin: d.plugin, Owner: "", Connection: d.ids[at], Type: typ}, missing)
+}
+
+func (o omissions) any() bool { return len(o.keys) > 0 || o.more > 0 }
+
+// typeID is the type that a declaration is of, or "".
+func (d declaration) typeID() string {
+	if d.typ == nil {
+		return ""
+	}
+	return d.typ.id
+}
+
 func (d *declarations) survey() survey {
 	out := survey{
-		keys: nil, actions: map[declarationKey]typeFace{}, unindexed: map[typeFace][]string{},
-		left: map[[sha256.Size]byte]struct{}{}, more: 0, on: nil,
+		keys: nil, actions: map[declarationKey]typeFace{}, unindexed: map[typeFace]bool{},
+		left: map[[sha256.Size]byte]struct{}{}, more: 0, gaps: nil,
 	}
 	for at, state := range d.states {
-		out.count(d.ids[at], state.omitted)
+		out.count(state.omitted)
+		if state.omitted.any() {
+			out.lacks(d, at, "", MissingEntries)
+		}
 		for _, t := range state.types {
-			out.count(d.ids[at], t.left)
+			out.count(t.left)
 			if !t.indexed {
-				of := typeFace{t.id, t.face}
-				out.unindexed[of] = append(out.unindexed[of], d.ids[at])
+				out.unindexed[typeFace{t.id, t.face}] = true
+			}
+			// What has no entry of a type is an action, and a type whose actions are not read lacks them all. A connection that
+			// is gone says nothing of what is still to be read.
+			switch {
+			case t.left.any():
+				out.lacks(d, at, t.id, MissingEntries|MissingActions)
+			case !t.indexed && t.actionable && d.connected[at]:
+				out.lacks(d, at, t.id, MissingActions)
 			}
 		}
 	}
@@ -108,7 +133,7 @@ func (d *declarations) survey() survey {
 }
 
 // cut is the first room keys of what d declares. What is past them is counted, on each connection that declares it, and
-// the type of an action among it lacks some there.
+// the type of an action among it lacks some.
 func (s *survey) cut(d *declarations, room int) []declarationKey {
 	fits := min(len(s.keys), max(room, 0))
 	past := s.keys[fits:]
@@ -117,15 +142,19 @@ func (s *survey) cut(d *declarations, room int) []declarationKey {
 	}
 	for _, key := range past {
 		s.left[key.digest()] = struct{}{}
+		if of, action := s.actions[key]; action {
+			s.unindexed[of] = true
+		}
 	}
-	d.each(func(at int, key declarationKey, _ declaration) {
+	d.each(func(at int, key declarationKey, what declaration) {
 		if _, left := slices.BinarySearchFunc(past, key, compareDeclarations); !left {
 			return
 		}
-		s.on.add([]string{d.ids[at]}, 0)
-		if of, action := s.actions[key]; action {
-			s.unindexed[of] = append(s.unindexed[of], d.ids[at])
+		missing := MissingEntries
+		if what.action != nil {
+			missing |= MissingActions
 		}
+		s.lacks(d, at, what.typeID(), missing)
 	})
 	return s.keys[:fits]
 }
@@ -139,7 +168,7 @@ type choice struct {
 
 // choose fills in the first declaration and the connections of the entries of keys, which are the ones that fit: nothing is
 // gathered for what does not.
-func (d *declarations) choose(keys []declarationKey, connections []string, limit int) []choice {
+func (d *declarations) choose(keys []declarationKey, connections []string, limit int, found *survey) []choice {
 	chosen := make([]choice, len(keys))
 	d.each(func(at int, key declarationKey, what declaration) {
 		i, fits := slices.BinarySearchFunc(keys, key, compareDeclarations)
@@ -156,6 +185,7 @@ func (d *declarations) choose(keys []declarationKey, connections []string, limit
 		c.last = at + 1
 		if len(c.connections) >= limit {
 			c.more++
+			found.lacks(d, at, what.typeID(), MissingConnections)
 			return
 		}
 		c.connections = append(c.connections, connections[at])
@@ -332,21 +362,24 @@ func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, connect
 	number uint64,
 ) part {
 	b.selections++
-	declared := declarations{states: make([]*routeState, len(routes)), ids: make([]string, len(routes)), scope: scopeKey(plugin)}
+	declared := declarations{
+		states: make([]*routeState, len(routes)), ids: make([]string, len(routes)), connected: make([]bool, len(routes)),
+		plugin: plugin, scope: scopeKey(plugin),
+	}
 	connections := make([]string, len(routes))
 	live := make(map[string]bool, len(connected))
 	for _, id := range connected {
 		live[id] = true
 	}
 	for at, route := range routes {
-		declared.states[at], declared.ids[at] = b.fill.routes[route], route.connection
+		declared.states[at], declared.ids[at], declared.connected[at] = b.fill.routes[route], route.connection, live[route.connection]
 		if live[route.connection] {
 			connections[at] = route.connection
 		}
 	}
 	found := declared.survey()
 	keys := found.cut(&declared, room)
-	chosen := declared.choose(keys, connections, b.limits.connections)
+	chosen := declared.choose(keys, connections, b.limits.connections, &found)
 
 	entries := make([]*Entry, len(chosen))
 	for i := range chosen {
@@ -357,28 +390,22 @@ func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, connect
 			name = variantID(key.id, key.content)
 		}
 		content := resourceContent(plugin, key, c.declaration, found.unindexed, previous)
-		var unlisted []string
-		if c.typ != nil {
-			unlisted = found.unindexed[typeFace{c.typ.id, c.typ.face}]
-			slices.Sort(unlisted)
-			unlisted = slices.Compact(unlisted)
-		}
-		entries[i] = settle(content, name, c.connections, c.more, unlisted, previous, number)
+		entries[i] = settle(content, name, c.connections, c.more, previous, number)
 	}
 	slices.SortFunc(entries, func(a, b *Entry) int { return cmp.Compare(a.ID, b.ID) })
 	if slices.Equal(entries, previous) {
 		entries = previous
 	}
-	return part{entries: entries, omitted: len(found.left) + found.more, omittedOn: found.on, offered: nil}
+	return part{entries: entries, omitted: len(found.left) + found.more, gaps: found.gaps, offered: nil}
 }
 
 // resourceContent is the entry that what declares under key: the published one when it says the same, or a new one.
-func resourceContent(plugin string, key declarationKey, what declaration, unindexed map[typeFace][]string, previous []*Entry) *Entry {
+func resourceContent(plugin string, key declarationKey, what declaration, unindexed map[typeFace]bool, previous []*Entry) *Entry {
 	var facet *ResourceFacet
 	var keywords []string
 	if what.typ != nil {
 		facet, keywords = what.typ.facet, what.typ.keywords
-		if len(unindexed[typeFace{what.typ.id, what.typ.face}]) > 0 {
+		if unindexed[typeFace{what.typ.id, what.typ.face}] {
 			said := *facet
 			said.ActionsIndexed = false
 			facet = &said
@@ -396,6 +423,6 @@ func resourceContent(plugin string, key declarationKey, what declaration, uninde
 // sameResources says that two selections publish the same.
 func sameResources(a, b map[string]part) bool {
 	return maps.EqualFunc(a, b, func(x, y part) bool {
-		return x.omitted == y.omitted && maps.Equal(x.omittedOn, y.omittedOn) && slices.Equal(x.entries, y.entries)
+		return x.omitted == y.omitted && maps.Equal(x.gaps, y.gaps) && slices.Equal(x.entries, y.entries)
 	})
 }

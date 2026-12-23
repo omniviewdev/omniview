@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -141,13 +142,12 @@ func TestTheProofIsKeptByConnection(t *testing.T) {
 		second := ConnectionRef{fixturePlugin, "c2"}
 		assert.Equal(t, Proof{Complete: true, Reading: false}, snapshot.ResourcesHost)
 		assert.Equal(t, map[ConnectionRef]Proof{second: {Complete: false, Reading: false}}, snapshot.ResourcesByConnection)
-		assert.Equal(t, map[ConnectionRef]bool{second: true}, snapshot.OmittedOn)
+		assert.Equal(t, map[Gap]Missing{
+			{Plugin: fixturePlugin, Connection: "c2"}:                  MissingEntries,
+			{Plugin: fixturePlugin, Connection: "c2", Type: "widgets"}: MissingActions,
+		}, snapshot.Gaps)
 		for connection, complete := range map[string]bool{"c1": true, "c2": false} {
-			view := func(e *Entry) ([]string, bool) {
-				return []string{connection}, slices.Contains(e.Connections, connection)
-			}
-			sees := func(_, of string) bool { return of == connection || of == "" }
-			result, err := Search(snapshot, view, sees, Query{Text: "widgets get"})
+			result, err := Search(snapshot, only(connection), Query{Text: "widgets get"})
 			require.NoError(t, err)
 			assert.Equal(t, complete, result.Complete, connection)
 			require.NotEmpty(t, result.Rows)
@@ -165,4 +165,124 @@ func TestTheProofIsKeptByConnection(t *testing.T) {
 		close(gate)
 		b.Wait()
 	})
+}
+
+// only is the access of a caller that sees every entry and these connections.
+func only(connections ...string) Access {
+	access := open()
+	access.Connection = func(_, _, connection string) bool { return slices.Contains(connections, connection) }
+	return access
+}
+
+// unlisted are the actions_unlisted of the rows of a query, by id.
+func unlisted(t *testing.T, s Snapshot, access Access) map[string]bool {
+	t.Helper()
+	result, err := Search(s, access, Query{Text: "widget", Limit: 20})
+	require.NoError(t, err)
+	out := map[string]bool{}
+	for _, row := range result.Rows {
+		out[row.ID] = row.ActionsUnlisted
+	}
+	return out
+}
+
+// What a limit cuts or a rule refuses is said by the rows of its type, on every entry of the type alike, and a build over
+// the same says nothing new.
+func TestEveryCutOfActionsIsSaidByTheRowsOfItsType(t *testing.T) {
+	for name, one := range map[string]struct {
+		actions []string
+		arrange func(l *limits)
+	}{
+		"the room of the plugin":     {[]string{"a", "b", "c", "d"}, func(l *limits) { l.perPlugin = 2 }},
+		"the room of the generation": {[]string{"a", "b", "c", "d"}, func(l *limits) { l.total = 2 }},
+		"an id that is refused":      {[]string{"a", "b", strings.Repeat("x", 257)}, func(*limits) {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := newFakeSource()
+			source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+			for _, route := range []string{"fixture-plugin/c1/widgets", "fixture-plugin/c2/widgets"} {
+				var list []sdkaction.Descriptor
+				for _, id := range one.actions {
+					list = append(list, resourceAction(id))
+				}
+				source.typeActions[route] = list
+			}
+			b := newBuilder(t, source)
+			one.arrange(&b.limits)
+			release := held(t, b)
+			defer release()
+
+			snapshot := b.Snapshot()
+			for _, connection := range []string{"c1", "c2"} {
+				rows := unlisted(t, snapshot, only(connection))
+				require.GreaterOrEqual(t, len(rows), 2)
+				for id, said := range rows {
+					assert.True(t, said, "%s on %s", id, connection)
+				}
+				result, err := Search(snapshot, only(connection), Query{Text: "widget"})
+				require.NoError(t, err)
+				assert.False(t, result.Complete)
+			}
+			b.Build(t.Context())
+			b.Wait()
+			assert.False(t, b.Snapshot().Changed)
+		})
+	}
+}
+
+// A connection that an entry has no room for is said only to a caller that sees it.
+func TestAConnectionCutFromAnEntryIsSaidToWhoSeesIt(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+	b := newBuilder(t, source)
+	b.limits.connections = 1
+	release := held(t, b)
+	defer release()
+	snapshot := b.Snapshot()
+
+	for name, one := range map[string]struct {
+		access            Access
+		complete, atLeast bool
+		rows              bool
+	}{
+		"the listed one": {only("c1"), true, false, true},
+		"the cut one":    {only("c2"), false, false, false},
+		"both":           {only("c1", "c2"), false, true, true},
+	} {
+		result, err := Search(snapshot, one.access, Query{Text: "widget get"})
+		require.NoError(t, err)
+		assert.Equal(t, one.complete, result.Complete, name)
+		assert.Equal(t, one.rows, len(result.Rows) > 0, name)
+		for _, row := range result.Rows {
+			assert.Equal(t, one.atLeast, row.ConnectionCountAtLeast, name)
+		}
+	}
+	result, err := Search(snapshot, only("c2"), Query{Text: "conn:c2"})
+	require.NoError(t, err)
+	assert.Zero(t, result.Total)
+	assert.False(t, result.Complete)
+}
+
+// The actions of two connections together may be past the room that each is within: the entries of the type then say it
+// for the connection whose actions are left out, each alike, and a build over the same says nothing new.
+func TestActionsThatTheUnionLeavesOutAreSaidByEveryEntry(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+	source.typeActions["fixture-plugin/c1/widgets"] = []sdkaction.Descriptor{resourceAction("a"), resourceAction("b"), resourceAction("c")}
+	source.typeActions["fixture-plugin/c2/widgets"] = []sdkaction.Descriptor{resourceAction("a"), resourceAction("d"), resourceAction("e")}
+	b := newBuilder(t, source)
+	b.limits.perPlugin = 3
+	release := held(t, b)
+	defer release()
+
+	for connection, want := range map[string]bool{"c1": false, "c2": true} {
+		rows := unlisted(t, b.Snapshot(), only(connection))
+		require.NotEmpty(t, rows)
+		for id, said := range rows {
+			assert.Equal(t, want, said, "%s on %s", id, connection)
+		}
+	}
+	b.Build(t.Context())
+	b.Wait()
+	assert.False(t, b.Snapshot().Changed)
 }

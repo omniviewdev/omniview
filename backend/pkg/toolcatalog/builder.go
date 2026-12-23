@@ -43,6 +43,21 @@ func (p Proof) and(other Proof) Proof {
 // ConnectionRef names a connection of a plugin. A Connection of "" is what is of the plugin and of no connection.
 type ConnectionRef struct{ Plugin, Connection string }
 
+// Gap names what is missing: of which plugin, on which connection, "" being of no connection, and of which type, "" being
+// of no type. Owner is the plugin that lends the connection, where one does.
+type Gap struct{ Plugin, Owner, Connection, Type string }
+
+// Missing says what a gap is of.
+type Missing uint8
+
+const (
+	// MissingEntries are entries that are not in the index, MissingActions actions of the type among them, and
+	// MissingConnections a connection that an entry of the index does not list.
+	MissingEntries Missing = 1 << iota
+	MissingActions
+	MissingConnections
+)
+
 // Snapshot is one published generation of the index. Its maps, slices and entries are shared with every reader and are not
 // changed.
 type Snapshot struct {
@@ -65,11 +80,11 @@ type Snapshot struct {
 	// false when what keeps the entries from being complete will not change by waiting.
 	ResourcesReading bool
 	// ResourcesHost is the part of the two above that is of no connection, and ResourcesByConnection the connections of
-	// which they are not all read or are still reading. OmittedOn are the connections of which the index limits left
-	// something out. A consumer counts only the connections that its caller may see.
+	// which they are not all read or are still reading. Gaps is all that the index limits and rules left out. A consumer
+	// counts only what its caller may see.
 	ResourcesHost         Proof
 	ResourcesByConnection map[ConnectionRef]Proof
-	OmittedOn             map[ConnectionRef]bool
+	Gaps                  map[Gap]Missing
 
 	// The fields below are what was read, for a consumer that judges each declaration itself: nothing is left out of them
 	// for a limit of the index or a rule of admission.
@@ -570,7 +585,7 @@ func selectActions(lists [][]sdkaction.Descriptor, limit int, runs *runsOn) sele
 	for i := range chosen.actions {
 		runs.place(&chosen.actions[i])
 	}
-	chosen.omittedOn = runs.omittedOn()
+	chosen.gaps = runs.gaps()
 	return chosen
 }
 
@@ -598,30 +613,43 @@ func (r *runsOn) leave(out declared) {
 	r.left[out.descriptor.ConnectionOwner] = true
 }
 
-// omittedOn are the connections that what is left out runs on, "" where it runs on none.
-func (r *runsOn) omittedOn() connectionSet {
-	if !r.whole && r.left == nil {
-		return nil
+// gaps is what is missing of the plugin's actions: the connections that what is left out runs on, "" where it runs on none,
+// and those that a kept action has no room for.
+func (r *runsOn) gaps() gapSet {
+	var out gapSet
+	gap := Gap{Plugin: r.plugin, Owner: "", Connection: "", Type: ""}
+	mark := func(owner, connection string, missing Missing) {
+		gap.Owner, gap.Connection = owner, connection
+		out.add(gap, missing)
 	}
-	out := connectionSet{}
 	found := map[string]bool{}
-	mark := func(owner, connection string) {
-		out[connection], found[owner] = true, true
-	}
-	if r.left[""] {
-		for _, connection := range r.connected {
-			mark("", connection)
+	r.each(func(owner, connection string) {
+		if r.left[owner] {
+			found[owner] = true
+			mark(owner, connection, MissingEntries)
 		}
-	}
-	for _, loan := range r.loans {
-		if loan.Consumer == r.plugin && r.left[loan.Owner] {
-			mark(loan.Owner, loan.Connection)
+		if runs := r.byOwner[owner]; runs.more > 0 {
+			if _, listed := slices.BinarySearch(runs.ids, connection); !listed {
+				mark(owner, connection, MissingConnections)
+			}
 		}
-	}
+	})
 	if r.whole || len(found) < len(r.left) {
-		out[""] = true
+		mark("", "", MissingEntries)
 	}
 	return out
+}
+
+// each visits the connections that the plugin's actions run on, with their owner.
+func (r *runsOn) each(visit func(owner, connection string)) {
+	for _, connection := range r.connected {
+		visit("", connection)
+	}
+	for _, loan := range r.loans {
+		if loan.Consumer == r.plugin {
+			visit(loan.Owner, loan.Connection)
+		}
+	}
 }
 
 // cutIDs are the connections of an entry within its limit, and how many more there are.
@@ -871,17 +899,15 @@ func (b *Builder) compose(number uint64, names map[string]string, host part, plu
 				next.Omitted = map[string]int{}
 			}
 			next.Omitted[plugin] += omitted
-			on := maps.Clone(p.omittedOn)
-			for _, entry := range p.entries[len(kept):] {
-				on.add(entry.Connections, entry.MoreConnections)
-			}
-			if next.OmittedOn == nil {
-				next.OmittedOn = map[ConnectionRef]bool{}
-			}
-			for connection := range on {
-				next.OmittedOn[ConnectionRef{Plugin: plugin, Connection: connection}] = true
-			}
 		}
+		missing := gapSet(next.Gaps)
+		for gap, what := range p.gaps {
+			missing.add(gap, what)
+		}
+		for _, entry := range p.entries[len(kept):] {
+			missing.leftOut(entry)
+		}
+		next.Gaps = missing
 		same = same && offset+len(kept) <= len(previous) && slices.Equal(previous[offset:offset+len(kept)], kept)
 		offset += len(kept)
 		return kept

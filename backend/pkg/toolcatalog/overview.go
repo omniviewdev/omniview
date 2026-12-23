@@ -36,13 +36,26 @@ type OverviewKind struct {
 	Entries int    `json:"entries"`
 }
 
+// byEntries are the kinds, the one with the most entries first.
+func byEntries(kinds map[string]int) []OverviewKind {
+	out := make([]OverviewKind, 0, len(kinds))
+	for kind, entries := range kinds {
+		out = append(out, OverviewKind{Kind: kind, Entries: entries})
+	}
+	slices.SortFunc(out, func(a, b OverviewKind) int {
+		return cmp.Or(cmp.Compare(b.Entries, a.Entries), cmp.Compare(a.Kind, b.Kind))
+	})
+	return out
+}
+
 // overviewOf counts the visible entries of s by plugin, lane, effect and resource kind, within its budget.
-func overviewOf(s *Snapshot, view View, sees ConnectionRule) *Overview {
-	proof := s.proof(sees)
+func overviewOf(s *Snapshot, access Access) *Overview {
 	out := &Overview{
 		Plugins: []OverviewPlugin{}, Lanes: make(map[Lane]int), Effects: make(map[sdkaction.Effect]int), Kinds: []OverviewKind{},
-		Complete: false, Reading: proof.Reading, Cut: false,
+		Complete: false, Reading: false, Cut: false,
 	}
+	visible, unlistable := map[string]bool{}, false
+	view := access.view(visible)
 	plugins := map[string]bool{}
 	kinds := map[string]int{}
 	for _, entry := range s.Entries {
@@ -50,7 +63,7 @@ func overviewOf(s *Snapshot, view View, sees ConnectionRule) *Overview {
 			continue
 		}
 		if entry.words.unlistable {
-			proof.Complete = false
+			unlistable = true
 			continue
 		}
 		plugins[entry.Plugin] = true
@@ -60,13 +73,10 @@ func overviewOf(s *Snapshot, view View, sees ConnectionRule) *Overview {
 			kinds[entry.Resource.Kind]++
 		}
 	}
-	counted := make([]OverviewKind, 0, len(kinds))
-	for kind, entries := range kinds {
-		counted = append(counted, OverviewKind{Kind: kind, Entries: entries})
-	}
-	slices.SortFunc(counted, func(a, b OverviewKind) int {
-		return cmp.Or(cmp.Compare(b.Entries, a.Entries), cmp.Compare(a.Kind, b.Kind))
-	})
+	proof := s.proof(access, visible)
+	proof.Complete = proof.Complete && !unlistable
+	out.Reading = proof.Reading
+	counted := byEntries(kinds)
 	// The size is taken with what is longest for Complete and Cut, then added to item by item. Plugins are listed before
 	// kinds, so that the kinds are what goes first.
 	var encoded bytes.Buffer

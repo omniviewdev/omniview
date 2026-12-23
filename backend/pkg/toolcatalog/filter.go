@@ -176,10 +176,6 @@ func (p *parsedQuery) wanted(hint Hint) []string {
 	return out
 }
 
-func (p *parsedQuery) filtersConnections() bool {
-	return slices.ContainsFunc(p.filters, func(f filter) bool { return f.key == keyConnection })
-}
-
 // matches says whether an entry, on the connections it is seen on, has the value of the filter. It is the one rule of the
 // keys.
 func (f *filter) matches(entry *Entry, connections []string) bool {
