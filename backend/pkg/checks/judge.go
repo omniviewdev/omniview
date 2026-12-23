@@ -101,9 +101,8 @@ func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, 
 		return none, ErrNotJudged
 	}
 	run := runs[at]
-	judged := Judged{
-		Offer: eval.Offer{Evaluation: eval.Evaluation{}, Calls: nil}, Version: run.fc.Version, Params: paramsOf(run), Signals: false, DataFrom: time.Time{},
-	}
+	var judged Judged
+	judged.Version, judged.Params = run.fc.Version, paramsOf(run)
 	for _, binding := range run.c.Data().Bind {
 		judged.Signals = judged.Signals || binding.Metric != nil
 	}
