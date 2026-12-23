@@ -37,7 +37,8 @@ export interface OpenRequest {
  */
 export function Open(request: OpenRequest, signal?: AbortSignal): Promise<ViewDataOpened> {
   const call = invoke<ViewDataOpened>('Open', request);
-  return signal ? call.cancelOn(signal) : call;
+  signal?.addEventListener('abort', () => { void call.cancel(); }, { once: true });
+  return call;
 }
 /** Asks the host to tell the window the snapshot of one of its views again. */
 export const Sync = (viewId: string) => invoke<void>('Sync', viewId);
