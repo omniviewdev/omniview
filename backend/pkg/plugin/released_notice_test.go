@@ -1,0 +1,30 @@
+package plugin
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
+)
+
+func TestTheNoticeOfAnEarlierManifestSaysOnlyWhatWasRead(t *testing.T) {
+	pm := newTestManager(t)
+	sink := &logtest.RecordingSink{}
+	pm.logger = logging.New(logging.Config{Name: "notice", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
+	require.NoError(t, pm.pluginsRoot.MkdirAll("acme", 0o755))
+	require.NoError(t, pm.pluginsRoot.WriteFile("acme/plugin.yaml", []byte("id: acme\nversion: 1.0.0\ncapabilities: [ui]\ntheme:\n  colors:\n    primary: \"#336699\"\n"), 0o644))
+
+	_, err := pm.installedMetadataForLoad("acme")
+
+	require.NoError(t, err)
+	var warnings []string
+	for _, record := range sink.Records() {
+		if record.Level == logging.LevelWarn {
+			warnings = append(warnings, record.Message)
+		}
+	}
+	assert.Equal(t, []string{"plugin manifest is of an earlier host: `theme` read as `accent`"}, warnings)
+}

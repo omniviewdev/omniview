@@ -92,7 +92,7 @@ func (b *bundleFiles) loadLinked(meta config.PluginMeta) (Pack, error) {
 	if err != nil {
 		return Pack{}, err
 	}
-	manifest, err := readStatedMetadata(b.root, info)
+	manifest, err := readStatedMetadata(b.root, info, DecodeManifest)
 	if err != nil {
 		return Pack{}, err
 	}

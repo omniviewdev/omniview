@@ -234,10 +234,11 @@ func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta
 	root, err := m.pluginsRoot.OpenRoot(id)
 	if err == nil {
 		defer root.Close()
-		installed, loadErr := themepack.ReadMetadata(root)
+		manifest, loadErr := themepack.ReadInstalled(root)
 		if loadErr != nil {
 			return config.PluginMeta{}, loadErr
 		}
+		installed := manifest.Meta
 		if installed.DeclaresThemes() || installed.IsDataOnly() {
 			return installed, nil
 		}
