@@ -104,8 +104,16 @@ type GrantRecipe struct {
 	// Candidate is what the issuer signs in as, such as a profile.
 	Candidate  string
 	Parameters []GrantParameter
-	// Unknown says that the issuer's plugin is not running, so that which of its values are secret is not known and none is here.
-	Unknown bool
+	// Inputs are the labels of the credentials that it is made from, told of a binding.
+	Inputs []string
+}
+
+// CredentialGrantIssuerStoppedError: the question is of an issued credential and the plugin that issues it is not running, so
+// that what the credential does cannot be said. Nobody is asked, and nothing was written.
+type CredentialGrantIssuerStoppedError struct{ Plugin string }
+
+func (e *CredentialGrantIssuerStoppedError) Error() string {
+	return "plugin: the issuer of the credential is not running, so there is nothing to ask a person"
 }
 
 // GrantParameter is one value that the issuer is given, by the label that it declares. A secret one has no value here.
@@ -198,8 +206,11 @@ func (s *CredentialService) grantedInputs(ctx context.Context, recipe NewIssuedC
 			continue
 		}
 		asked[id] = struct{}{}
-		made := s.grantRecipe(recipe.IssuerPlugin, recipe.Issuer, recipe.Candidate, recipe.Parameters)
-		err := s.granted(ctx, recipe.IssuerPlugin, credentialhost.CredentialID(id), GrantToIssue, made)
+		made, err := s.grantRecipe(recipe.IssuerPlugin, recipe.Issuer, recipe.Candidate, recipe.Parameters)
+		if err != nil {
+			return err
+		}
+		err = s.granted(ctx, recipe.IssuerPlugin, credentialhost.CredentialID(id), GrantToIssue, made)
 		if errors.Is(err, ErrCredentialNotFound) {
 			return invalidIssued(IssuedReasonInputCredential)
 		}
@@ -246,30 +257,41 @@ func (s *CredentialService) boundRecipe(ctx context.Context, id credentialhost.C
 	if err != nil {
 		return nil, err
 	}
-	return s.grantRecipe(recipe.IssuerPlugin, recipe.Issuer, recipe.Candidate, recipe.Parameters), nil
+	does, err := s.grantRecipe(recipe.IssuerPlugin, recipe.Issuer, recipe.Candidate, recipe.Parameters)
+	if err != nil || len(recipe.Inputs) == 0 {
+		return does, err
+	}
+	held, err := s.credentialsByID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range slices.Sorted(maps.Keys(recipe.Inputs)) {
+		does.Inputs = append(does.Inputs, held[recipe.Inputs[name]].Label)
+	}
+	return does, nil
 }
 
 // grantRecipe is what a person is told of a recipe: its values by the labels that the issuer declares, in the order in which it declares
 // them, and of a value that it declares secret only that it is set. A value that it does not declare, which no recipe that the host made
-// of this declaration holds, is told as a secret one is.
-func (s *CredentialService) grantRecipe(plugin, issuer, candidate string, values map[string]string) *GrantRecipe {
-	recipe := &GrantRecipe{
-		Plugin: plugin, PluginName: "", Issuer: issuer, Title: "", Candidate: candidate, Parameters: nil, Unknown: true,
-	}
-	if meta, err := s.manager.GetPluginMeta(plugin); err == nil {
-		recipe.PluginName = meta.Name
-	}
+// of this declaration holds, is told as a secret one is. An issuer that is not running has declared nothing, and there is then
+// no question to put: a plugin's page can have it reload, and a question that left the values out could still be allowed.
+func (s *CredentialService) grantRecipe(plugin, issuer, candidate string, values map[string]string) (*GrantRecipe, error) {
 	declarer, ok := s.manager.(interface {
 		issuerDeclaration(plugin, issuer string) (credential.IssuerDeclaration, bool)
 	})
 	if !ok {
-		return recipe
+		return nil, &CredentialGrantIssuerStoppedError{Plugin: plugin}
 	}
 	declared, ok := declarer.issuerDeclaration(plugin, issuer)
 	if !ok {
-		return recipe
+		return nil, &CredentialGrantIssuerStoppedError{Plugin: plugin}
 	}
-	recipe.Title, recipe.Unknown = declared.Title, false
+	recipe := &GrantRecipe{
+		Plugin: plugin, PluginName: "", Issuer: issuer, Title: declared.Title, Candidate: candidate, Parameters: nil, Inputs: nil,
+	}
+	if meta, err := s.manager.GetPluginMeta(plugin); err == nil {
+		recipe.PluginName = meta.Name
+	}
 	told := make(map[string]bool, len(values))
 	for _, field := range declared.Parameters {
 		value, set := values[field.Name]
@@ -288,7 +310,7 @@ func (s *CredentialService) grantRecipe(plugin, issuer, candidate string, values
 			recipe.Parameters = append(recipe.Parameters, GrantParameter{Label: name, Value: "", Secret: true})
 		}
 	}
-	return recipe
+	return recipe, nil
 }
 
 // The bounds of what a question says of a plugin or a credential, in characters, and the words of it that are the host's own.
@@ -297,10 +319,13 @@ const (
 	maxGrantPluginName = 48
 	maxGrantLabel      = 64
 	maxGrantType       = 64
-	maxGrantParameters = 8
+	// maxGrantParameters is the most that an issuer declares (the SDK's credentialwire.MaxParameters), so that all are shown.
+	maxGrantParameters = 16
 	maxGrantParameter  = 48
-	// maxGrantValue keeps a role's ARN whole, and maxGrantLine is the most that any line of a question holds.
+	// maxGrantValue keeps a role's ARN whole, maxGrantRead is what is read of a value to say how much of it is left out, and
+	// maxGrantLine is the most that any line of a question holds.
 	maxGrantValue = 160
+	maxGrantRead  = 4096
 	maxGrantLine  = 240
 
 	grantTitle  = "Let this plugin use a credential?"
@@ -348,16 +373,16 @@ func (r GrantRequest) Prompt() (string, string) {
 func (r *GrantRecipe) lines() []string {
 	plugin := grantText(r.Plugin, maxGrantPluginID)
 	if name := grantText(r.PluginName, maxGrantPluginName); name != "" && name != plugin {
-		plugin = name + " (" + plugin + ")"
+		plugin += " (" + grantQuoted(name, maxGrantPluginName) + ")"
 	}
 	issuer := cmp.Or(grantText(r.Title, maxGrantLabel), grantText(r.Issuer, maxGrantLabel))
 	lines := []string{
 		"Issued by: " + plugin,
-		"Issuer: " + issuer,
-		"Signs in as: " + grantValue(r.Candidate, maxGrantValue),
+		"Issuer: " + grantQuoted(issuer, maxGrantLabel),
+		"Signs in as: " + grantQuoted(r.Candidate, maxGrantValue),
 	}
-	if r.Unknown {
-		return append(lines, "The issuer's plugin is not running, so what it was set to is not shown.")
+	for _, input := range r.Inputs {
+		lines = append(lines, "Made from: "+grantQuoted(cmp.Or(grantText(input, maxGrantLabel), "(no name)"), maxGrantLabel))
 	}
 	for i, parameter := range r.Parameters {
 		if i == maxGrantParameters {
@@ -366,27 +391,29 @@ func (r *GrantRecipe) lines() []string {
 		}
 		value := "(set, not shown)"
 		if !parameter.Secret {
-			value = grantValue(parameter.Value, maxGrantValue)
+			value = grantQuoted(parameter.Value, maxGrantValue)
 		}
 		lines = append(lines, "  "+grantText(parameter.Label, maxGrantParameter)+": "+value)
 	}
 	return lines
 }
 
-// grantValue is grantText for a value whose end matters, as the name of a role does: what does not fit is cut from the middle. It reads
-// no more of each end than the line needs.
-func grantValue(text string, limit int) string {
-	// Four bytes hold any character, so this much of an end holds every character that is shown of it.
-	// ends is what is kept of a value that is cut: its head and its tail.
-	const window, ends = 4, 2
-	whole := grantText(text, limit)
-	if utf8.RuneCountInString(whole) < limit || !strings.HasSuffix(whole, "…") {
-		return whole
+// grantQuoted is a value that a plugin or its page chose, between quotation marks that it holds none of, so that where it
+// wraps it is seen to be the value still. Its end matters, as the name of a role does: what does not fit is cut from the
+// middle, and said how much.
+func grantQuoted(text string, limit int) string {
+	whole := []rune(strings.ReplaceAll(grantText(text, maxGrantRead), `"`, "'"))
+	if len(whole) > limit {
+		// Half of the room is for the head, and the tail has what the head and the count do not use.
+		const half = 2
+		note := " … (" + strconv.Itoa(len(whole)) + " more characters) … "
+		keep := max(0, limit-utf8.RuneCountInString(note))
+		head := keep / half
+		tail := keep - head
+		note = " … (" + strconv.Itoa(len(whole)-keep) + " more characters) … "
+		whole = []rune(string(whole[:head]) + note + string(whole[len(whole)-tail:]))
 	}
-	half := (limit - 1) / ends
-	head := []rune(grantText(text[:min(len(text), window*limit)], limit))[:limit-1-half]
-	tail := []rune(grantText(text[max(0, len(text)-window*limit):], window*limit))
-	return string(head) + "…" + string(tail[max(0, len(tail)-half):])
+	return `"` + string(whole) + `"`
 }
 
 // grantTypeTitle is the words for a type of credential: a type of the host's own by its name, as the SDK defines it, and any other by its
@@ -425,7 +452,8 @@ func grantText(text string, limit int) string {
 		case unicode.IsSpace(r):
 			space = len(line) > 0
 			continue
-		case r == utf8.RuneError || !unicode.IsPrint(r):
+		// The Hangul fillers, the blank braille pattern and the rest that draw as nothing are no more shown than a control.
+		case r == utf8.RuneError || !unicode.IsPrint(r) || r == '\u2800' || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
 			continue
 		}
 		if space {
