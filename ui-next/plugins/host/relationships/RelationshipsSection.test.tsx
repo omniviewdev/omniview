@@ -576,6 +576,15 @@ describe('a read that failed', () => {
     expect(alert).not.toHaveTextContent('Retry after connection startup');
   });
 
+  it('says that no relationships are read for a kind that is outside the graph, and reports no failure', async () => {
+    await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'UNSUPPORTED', class: 'invalid', reason: 'outside_graph', message: 'This data could not be read.' } }) });
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Relationships' })).toBeInTheDocument();
+    expect(section()).toHaveTextContent('Omniview reads no relationships for this kind.');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('hides the object\'s section when the reference names an incarnation that is gone, until the page changes identity, and asks the host for nothing again', async () => {
     const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)), { request: { ...REQUEST, reference: named } });
     expect(section()).not.toBeNull();

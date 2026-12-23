@@ -890,6 +890,8 @@ func TestGraphLiveHubPopulationLimits(t *testing.T) {
 	_, err = hub.Neighbourhood(ctx, scope.Principal(), request)
 	assert.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err), "a type with only link facts is outside the graph, not a complete empty answer")
 	require.ErrorContains(t, err, "The connection does not support a live graph for this resource.")
+	// A window tells this apart from a read that failed: the kind has nothing for a walk to read.
+	assert.Equal(t, graphquery.ReadReason("outside_graph"), graphquery.ReadReasonOf(err))
 }
 
 func TestGraphLiveParityWithTheHistoryOfTheSameMembers(t *testing.T) {
