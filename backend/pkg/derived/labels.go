@@ -6,16 +6,22 @@ package derived
 // labelWatch is one caller that is told when the labels of a key may have changed.
 type labelWatch struct{ changed func() }
 
-// Labels are the labels held of the resource at key, with its provider and type; known is false while the engine holds
-// none of it. The map is the member's own: it is read and never written.
-func (e *Engine) Labels(key string) (string, string, map[string]string, bool) {
+// Held is what the engine holds of a resource that says whose it is, and its labels.
+type Held struct {
+	Provider, Authority, Type string
+	// Labels is the member's own map: it is read and never written.
+	Labels map[string]string
+}
+
+// Labels are the labels held of the resource at key; false while the engine holds none of it.
+func (e *Engine) Labels(key string) (Held, bool) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	n := e.entities[key]
 	if n == nil || !n.hasLabels {
-		return "", "", nil, false
+		return Held{Provider: "", Authority: "", Type: "", Labels: nil}, false
 	}
-	return n.provider, n.typ, n.labels, true
+	return Held{Provider: n.provider, Authority: n.authority, Type: n.typ, Labels: n.labels}, true
 }
 
 // WatchLabels tells changed, on a goroutine of its own, each time the labels of the resource at key may have changed:

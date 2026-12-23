@@ -4,9 +4,33 @@ import type { PreparedEdge } from './extensionContract';
 
 // What placements and pages ask of catalogs, and what is answered. It is loaded with the followers (`ServesFollowers.tsx`) and not with the window: the authority holds only the data.
 
-/** What the rows of a point ask at an outlet, a key for each answer needed. */
-function neededBy([, , , , snapshot]: Asking, point: string, at: Parameters<NonNullable<PreparedEdge['rules']>['neededBy']>[1]): string[] {
-  return snapshot(point).list.flatMap(row => row.peer.edge.rules?.neededBy(row.rule.when, at) ?? []);
+/** What the rows of a point ask at an outlet, a key for each answer needed, with the plugin whose offer asks. */
+function neededBy([, , , , snapshot]: Asking, point: string, at: Parameters<NonNullable<PreparedEdge['rules']>['neededBy']>[1]): Array<readonly [contributor: string, need: string]> {
+  return snapshot(point).list.flatMap(row => (row.peer.edge.rules?.neededBy(row.rule.when, at) ?? []).map(need => [row.binding.offer.slice(0, row.binding.offer.indexOf('/')), need] as const));
+}
+
+/**
+ * Every need once, the contributors taking turns, each in the order of its own: a resource is asked so many label tests and no more, and no plugin's offers take the places of another's.
+ */
+function shared(needs: ReadonlyArray<readonly [contributor: string, need: string]>): string[] {
+  const queues = new Map<string, string[]>();
+  for (const [contributor, need] of needs) {
+    const queue = queues.get(contributor) ?? [];
+    queue.push(need);
+    queues.set(contributor, queue);
+  }
+
+  const taken = new Set<string>();
+  const turns = [...queues.keys()].sort().map(contributor => queues.get(contributor)!);
+  for (let at = 0; turns.some(queue => at < queue.length); at++) {
+    for (const queue of turns) {
+      if (at < queue.length) {
+        taken.add(queue[at]);
+      }
+    }
+  }
+
+  return [...taken];
 }
 
 /**
@@ -25,7 +49,7 @@ export function servedNeeds(authority: ExtensionAuthority): string {
     }
   }
 
-  return [...new Set(needs)].join('\n');
+  return shared(needs).join('\n');
 }
 
 /** What one needed answer is now: a connection's catalog, or yes or no of a label (`null`: not known); nothing when it is followed no longer, which takes what was held of it. */
@@ -43,5 +67,5 @@ export function setServed(authority: ExtensionAuthority, key: string, catalog: A
     served.delete(key);
   }
 
-  reanswer(lease => neededBy(asking, lease.token.point, lease.outlet).includes(key));
+  reanswer(lease => neededBy(asking, lease.token.point, lease.outlet).some(([, need]) => need === key));
 }

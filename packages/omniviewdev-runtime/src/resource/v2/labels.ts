@@ -5,7 +5,11 @@ import { Call, type CancellablePromise } from '@wailsio/runtime';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
 
-/** Whether the resource at `key` has each label: 'yes', 'no' or 'unknown'. The window is told when an answer changes (`resource/labels/changed`), until it releases the resource. */
-export const LabelAnswers = (pluginID: string, connectionID: string, key: string, tests: ReadonlyArray<{ label: string; equals?: string }>) =>
-  Call.ByName(`${service}.LabelAnswers`, pluginID, connectionID, key, tests) as CancellablePromise<ReadonlyArray<'yes' | 'no' | 'unknown'>>;
-export const LabelRelease = (key: string) => Call.ByName(`${service}.LabelRelease`, key) as CancellablePromise<void>;
+/**
+ * Whether the resource at `key` has each label: 'yes', 'no' or 'unknown'. The window is told when an answer changes (`resource/labels/changed`), until it releases the ask.
+ * `number` is the window's count of the ask: a release ends the ask of its number and no later one, whatever order the two arrive in.
+ */
+export const LabelAnswers = (pluginID: string, connectionID: string, key: string, number: number, tests: ReadonlyArray<{ label: string; equals?: string }>) =>
+  Call.ByName(`${service}.LabelAnswers`, pluginID, connectionID, key, number, tests) as CancellablePromise<ReadonlyArray<'yes' | 'no' | 'unknown'>>;
+export const LabelRelease = (pluginID: string, connectionID: string, key: string, number: number) =>
+  Call.ByName(`${service}.LabelRelease`, pluginID, connectionID, key, number) as CancellablePromise<void>;

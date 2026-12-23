@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -38,9 +39,11 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 			{Label: "absent"},
 			{Label: "api-token"},
 		}
+		number := 0
 		ask := func() []LabelAnswer {
 			t.Helper()
-			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, tests)
+			number++
+			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, number, tests)
 			require.NoError(t, askErr)
 			return answers
 		}
@@ -56,8 +59,14 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 		assert.Equal(t, []string{string(told)}, window.heard(&window.labels), "the window that asked is told that an answer changed")
 		assert.Equal(t, []LabelAnswer{LabelYes, LabelYes, LabelNo, LabelNo, LabelNo}, ask(), "a key that names a credential is never yes")
 
-		assert.Equal(t, []LabelAnswer{LabelNo, LabelNo, LabelNo, LabelNo, LabelNo},
-			rig.ctrl.labelAnswers(key, "nodes", &resourcev2.HistoryPolicy{Sensitive: true}, tests), "nothing of a sensitive type is yes")
+		for _, held := range rig.ctrl.labelAsks.owners {
+			for _, asked := range held {
+				sensitive := *asked
+				sensitive.history = &resourcev2.HistoryPolicy{Sensitive: true}
+				assert.Equal(t, []LabelAnswer{LabelNo, LabelNo, LabelNo, LabelNo, LabelNo}, rig.ctrl.labelAnswers(&sensitive),
+					"nothing of a sensitive type is yes")
+			}
+		}
 
 		// A label that comes while the window holds the answers is told, and one that does not change them is not.
 		holder := rig.ctrl.visuals.NewHolder()
@@ -73,10 +82,37 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 		assert.Len(t, window.heard(&window.labels), 2)
 		assert.Equal(t, []LabelAnswer{LabelYes, LabelYes, LabelNo, LabelYes, LabelNo}, ask())
 
-		require.NoError(t, wrapper.LabelRelease(ctx, key))
+		require.NoError(t, wrapper.LabelRelease(ctx, "p1", checkRigConnection, key, number-1))
 		relabel(map[string]string{"app": "db"})
-		assert.Len(t, window.heard(&window.labels), 2, "a released resource is told of no more")
-		_, err = wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, make([]LabelTest, 65))
-		require.Error(t, err)
+		assert.Len(t, window.heard(&window.labels), 3, "a release of an earlier ask ends nothing")
+		require.NoError(t, wrapper.LabelRelease(ctx, "p1", checkRigConnection, key, number))
+		relabel(map[string]string{"app": "web"})
+		assert.Len(t, window.heard(&window.labels), 3, "a released resource is told of no more")
+
+		for _, refused := range [][]LabelTest{
+			make([]LabelTest, 65), {{Label: strings.Repeat("a", 318)}}, {{Label: "app", Equals: text(strings.Repeat("a", 257))}},
+		} {
+			_, err = wrapper.LabelAnswers(ctx, "p1", checkRigConnection, key, number, refused)
+			require.Error(t, err)
+		}
+
+		// A resource the host holds of another provider, or of another cluster than the connection, is not known here,
+		// though a type of the connection has its name.
+		for name, address := range map[string]resourcev2.ResourceAddress{
+			"another provider": {Provider: "p2", Authority: record.Reference.Address.Authority, Type: "nodes", ID: "theirs"},
+			"another cluster":  {Provider: record.Reference.Address.Provider, Authority: "local:elsewhere", Type: "nodes", ID: "theirs"},
+		} {
+			other, keyErr := resourcev2.AddressKey(address)
+			require.NoError(t, keyErr)
+			tx := holder.Begin()
+			tx.Upsert(derived.Observed{
+				Key: other, Reference: &resourcev2.ResourceReference{Address: address}, Name: "theirs",
+				Labels: map[string]string{"app": "web"}, HasLabels: true, Facts: nil,
+			})
+			tx.Commit()
+			answers, askErr := wrapper.LabelAnswers(ctx, "p1", checkRigConnection, other, 1, tests[:1])
+			require.NoError(t, askErr)
+			assert.Equal(t, []LabelAnswer{LabelUnknown}, answers, name)
+		}
 	})
 }

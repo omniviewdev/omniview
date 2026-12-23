@@ -59,6 +59,17 @@ describe('a label of the resource an outlet is at', () => {
     expect(drawn()).toEqual([]);
   });
 
+  it('takes the tests of the plugins in turn, so that none takes the places of another', async () => {
+    const offers = Array.from({ length: 4 }, (_, i) => ({ ...item, id: `pulse${i}` }));
+    const many = (id: string, of: typeof offers): ExtensionSource => ({ id, generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: of,
+      bindings: of.map((offer, i) => ({ offer: offer.id, target: 'host/status-bar', when: [{ label: `${id}${i}` }] })) }) });
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([many('aaa', offers), many('zzz', offers.slice(0, 1))]);
+    authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit: {}, subject: 'host', context: at });
+    const labels = servedNeeds(authority).split('\n').map(need => (JSON.parse(need) as string[])[3]);
+    expect(labels.slice(0, 2)).toEqual(['aaa0', 'zzz0']);
+  });
+
   it('asks once for two offers of the same test', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([source('tested', [{ label: 'tier' }]), source('other', [{ label: 'tier' }])]);

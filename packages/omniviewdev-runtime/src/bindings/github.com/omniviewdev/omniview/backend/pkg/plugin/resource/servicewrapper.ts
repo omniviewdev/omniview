@@ -161,17 +161,17 @@ export function ImportConnectionProfile(pluginID: string, connectionID: string):
  * LabelAnswers says of each test whether the resource a window shows has the label: yes, no, or not known. The window is
  * told when an answer changes (EventLabelsChanged), until it releases the resource or goes.
  */
-export function LabelAnswers(pluginID: string, connectionID: string, key: string, tests: $models.LabelTest[]): $CancellablePromise<$models.LabelAnswer[]> {
-    return $Call.ByID(3377717868, pluginID, connectionID, key, tests).then(($result: any) => {
+export function LabelAnswers(pluginID: string, connectionID: string, key: string, $number: number, tests: $models.LabelTest[]): $CancellablePromise<$models.LabelAnswer[]> {
+    return $Call.ByID(3377717868, pluginID, connectionID, key, $number, tests).then(($result: any) => {
         return $$createType24($result);
     });
 }
 
 /**
- * LabelRelease ends what the window asked about a resource.
+ * LabelRelease ends the ask of that number about a resource; a later ask of it stands.
  */
-export function LabelRelease(key: string): $CancellablePromise<void> {
-    return $Call.ByID(2481989926, key);
+export function LabelRelease(pluginID: string, connectionID: string, key: string, $number: number): $CancellablePromise<void> {
+    return $Call.ByID(2481989926, pluginID, connectionID, key, $number);
 }
 
 export function ListAllConnections(): $CancellablePromise<{ [_ in string]?: types$0.Connection[] }> {

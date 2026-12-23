@@ -54,23 +54,32 @@ const (
 	maxLabelTests     = 64
 	maxLabelResources = 256
 	maxLabelKeyBytes  = 4096
+	// The longest label key and value that a label can have; a longer test is refused before it is copied.
+	maxLabelNameBytes  = 317
+	maxLabelValueBytes = 256
 )
 
 // labelAsk is what one window asked about one resource, kept so that a change can be told.
 type labelAsk struct {
-	change  LabelsChange
-	tests   []LabelTest
-	history *resourcev2.HistoryPolicy
-	typ     string
-	last    []LabelAnswer
-	window  application.Window
-	release func()
+	change LabelsChange
+	tests  []LabelTest
+	// number is the window's own count of the ask: a release ends the ask of its number and no later one.
+	number int
+	// The provider, the type and what may be said of its labels are of the catalog of the admitted connection, and
+	// authorities says which cluster that connection is: nothing is answered of a resource of another.
+	provider    string
+	history     *resourcev2.HistoryPolicy
+	typ         string
+	authorities *AuthorityResolver
+	last        []LabelAnswer
+	window      application.Window
+	release     func()
 }
 
-// labelAsks are the asks of the windows, by owner and resource.
+// labelAsks are the asks of the windows, by owner and by what each asks about.
 type labelAsks struct {
 	mu     sync.Mutex
-	owners map[string]map[string]*labelAsk
+	owners map[string]map[LabelsChange]*labelAsk
 }
 
 func errLabelLimit() error {
@@ -78,12 +87,20 @@ func errLabelLimit() error {
 }
 
 // labelAnswers answers each test from what the host holds of the resource now.
-func (c *controller) labelAnswers(key, typ string, history *resourcev2.HistoryPolicy, tests []LabelTest) []LabelAnswer {
-	answers := make([]LabelAnswer, len(tests))
-	_, held, labels, known := c.visuals.Labels(key)
-	for i, test := range tests {
-		switch value, has := labels[test.Label]; {
-		case !known || held != typ:
+func (c *controller) labelAnswers(ask *labelAsk) []LabelAnswer {
+	answers := make([]LabelAnswer, len(ask.tests))
+	held, known := c.visuals.Labels(ask.change.Key)
+	if known {
+		known = held.Type == ask.typ && held.Provider == ask.provider
+	}
+	if known {
+		authority, bound := ask.authorities.Bound(ask.change.PluginID, ask.change.ConnectionID, held.Provider, held.Type)
+		known = bound && authority == held.Authority
+	}
+	history := ask.history
+	for i, test := range ask.tests {
+		switch value, has := held.Labels[test.Label]; {
+		case !known:
 			answers[i] = LabelUnknown
 		case has && history.LabelDisposition(test.Label, value) == resourcev2.LabelRecord && (history == nil || !history.Sensitive) &&
 			(test.Equals == nil || *test.Equals == value):
@@ -96,73 +113,84 @@ func (c *controller) labelAnswers(key, typ string, history *resourcev2.HistoryPo
 }
 
 // labelAnswersFor answers the tests of the window that ctx is of, and remembers them so that it is told of a change.
+//
+//nolint:nonamedreturns // Deferred finishResource classifies the returned error.
 func (c *controller) labelAnswersFor(
-	ctx context.Context, pluginID, connection, key string, tests []LabelTest,
-) ([]LabelAnswer, error) {
+	ctx context.Context, pluginID, connection, key string, number int, tests []LabelTest,
+) (_ []LabelAnswer, retErr error) {
 	if len(tests) == 0 || len(tests) > maxLabelTests || key == "" || len(key) > maxLabelKeyBytes {
 		return nil, errLabelLimit()
+	}
+	for _, test := range tests {
+		if len(test.Label) > maxLabelNameBytes || test.Equals != nil && len(*test.Equals) > maxLabelValueBytes {
+			return nil, errLabelLimit()
+		}
 	}
 	ctx, err := c.admit(ctx, "resource.LabelAnswers", invocation.Target{Provider: pluginID, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil})
 	if err != nil {
 		return nil, err
 	}
+	defer finishResource(ctx, &retErr)
 	request, _ := invocation.FromContext(ctx)
 	owner := request.Principal().Owner()
 	window, _ := ctx.Value(application.WindowKey).(application.Window)
 	if c.visuals == nil || window == nil || request.Principal().Kind() != invocation.KindWindow {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Labels are answered to a window of the host.")
 	}
-	// The type says what of a label may be answered. While the resource or its type is not held, nothing is known.
-	_, typ, _, _ := c.visuals.Labels(key)
-	var history *resourcev2.HistoryPolicy
 	catalog, err := c.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: connection}, Refresh: false})
 	if err != nil {
 		return nil, err
 	}
 	ask := &labelAsk{
-		change: LabelsChange{PluginID: pluginID, ConnectionID: connection, Key: key}, tests: slices.Clone(tests),
-		history: nil, typ: "", last: nil, window: window, release: nil,
+		change: LabelsChange{PluginID: pluginID, ConnectionID: connection, Key: key}, tests: slices.Clone(tests), number: number,
+		provider: catalog.Provider, history: nil, typ: "", authorities: nil, last: nil, window: window, release: nil,
 	}
+	c.finite.mu.Lock()
+	ask.authorities = c.catalogAuthorityResolverLocked(pluginID)
+	c.finite.mu.Unlock()
 	c.labelAsks.mu.Lock()
 	defer c.labelAsks.mu.Unlock()
 	if c.sources.delivery.Retired(owner) {
 		return nil, resourcev2.NewError("RESET_REQUIRED", "The window is gone.")
 	}
 	asks := c.labelAsks.owners[owner]
-	previous := asks[key]
+	previous := asks[ask.change]
 	if previous == nil && len(asks) >= maxLabelResources {
 		return nil, errLabelLimit()
 	}
 	if previous != nil {
 		previous.release()
 	}
-	if at := typeIndex(&catalog, typ); at >= 0 {
-		history, ask.typ = catalog.Types[at].History, typ
+	change := ask.change
+	ask.release = c.visuals.WatchLabels(key, func() { c.labelsChanged(owner, change) })
+	// The type says what of a label may be answered. It is looked up once the watch stands: a resource that comes before is seen here,
+	// and one that comes after is told.
+	held, _ := c.visuals.Labels(key)
+	if at := typeIndex(&catalog, held.Type); at >= 0 {
+		ask.history, ask.typ = catalog.Types[at].History, held.Type
 	}
-	ask.history = history
-	ask.release = c.visuals.WatchLabels(key, func() { c.labelsChanged(owner, pluginID, connection, key) })
 	if asks == nil {
-		asks = map[string]*labelAsk{}
+		asks = map[LabelsChange]*labelAsk{}
 		if c.labelAsks.owners == nil {
-			c.labelAsks.owners = map[string]map[string]*labelAsk{}
+			c.labelAsks.owners = map[string]map[LabelsChange]*labelAsk{}
 		}
 		c.labelAsks.owners[owner] = asks
 	}
-	asks[key] = ask
-	ask.last = c.labelAnswers(key, ask.typ, ask.history, ask.tests)
+	asks[ask.change] = ask
+	ask.last = c.labelAnswers(ask)
 	return ask.last, nil
 }
 
 // labelsChanged tells a window whose answers about a resource are no longer what it was given. While the type of the
 // resource was not held when it asked, any change of it is told, so that the window asks with the type known.
-func (c *controller) labelsChanged(owner, pluginID, connection, key string) {
+func (c *controller) labelsChanged(owner string, asked LabelsChange) {
 	c.labelAsks.mu.Lock()
-	ask := c.labelAsks.owners[owner][key]
-	if ask == nil || ask.change.PluginID != pluginID || ask.change.ConnectionID != connection {
+	ask := c.labelAsks.owners[owner][asked]
+	if ask == nil {
 		c.labelAsks.mu.Unlock()
 		return
 	}
-	if ask.typ != "" && slices.Equal(ask.last, c.labelAnswers(key, ask.typ, ask.history, ask.tests)) {
+	if ask.typ != "" && slices.Equal(ask.last, c.labelAnswers(ask)) {
 		c.labelAsks.mu.Unlock()
 		return
 	}
@@ -174,13 +202,13 @@ func (c *controller) labelsChanged(owner, pluginID, connection, key string) {
 	emitTo(window, EventLabelsChanged, change)
 }
 
-// releaseLabels ends what a window asked about one resource, or with no key all that it asked.
-func (c *controller) releaseLabels(owner, key string) {
+// releaseLabels ends the ask of a window that matches, or with no match all that it asked.
+func (c *controller) releaseLabels(owner string, match func(*labelAsk) bool) {
 	c.labelAsks.mu.Lock()
 	defer c.labelAsks.mu.Unlock()
 	asks := c.labelAsks.owners[owner]
 	for _, at := range slices.Collect(maps.Keys(asks)) {
-		if key == "" || at == key {
+		if match == nil || match(asks[at]) {
 			asks[at].release()
 			delete(asks, at)
 		}
@@ -192,23 +220,26 @@ func (c *controller) releaseLabels(owner, key string) {
 
 // LabelAnswers says of each test whether the resource a window shows has the label: yes, no, or not known. The window is
 // told when an answer changes (EventLabelsChanged), until it releases the resource or goes.
-func (s *ServiceWrapper) LabelAnswers(ctx context.Context, pluginID, connectionID, key string, tests []LabelTest) ([]LabelAnswer, error) {
+func (s *ServiceWrapper) LabelAnswers(
+	ctx context.Context, pluginID, connectionID, key string, number int, tests []LabelTest,
+) ([]LabelAnswer, error) {
 	ctx = s.realmContext(ctx)
 	ctrl, ok := s.Ctrl.(*controller)
 	if !ok {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Labels are not answered here.")
 	}
-	return ctrl.labelAnswersFor(ctx, pluginID, connectionID, key, tests)
+	return ctrl.labelAnswersFor(ctx, pluginID, connectionID, key, number, tests)
 }
 
-// LabelRelease ends what the window asked about a resource.
-func (s *ServiceWrapper) LabelRelease(ctx context.Context, key string) error {
+// LabelRelease ends the ask of that number about a resource; a later ask of it stands.
+func (s *ServiceWrapper) LabelRelease(ctx context.Context, pluginID, connectionID, key string, number int) error {
 	ctx = s.realmContext(ctx)
 	ctrl, ok := s.Ctrl.(*controller)
 	// A release admits nothing: it ends only what the caller itself asked.
 	principal, known := invocation.PrincipalOf(ctx)
-	if ok && known && key != "" {
-		ctrl.releaseLabels(principal.Owner(), key)
+	if ok && known {
+		asked := LabelsChange{PluginID: pluginID, ConnectionID: connectionID, Key: key}
+		ctrl.releaseLabels(principal.Owner(), func(ask *labelAsk) bool { return ask.change == asked && ask.number == number })
 	}
 	return nil
 }

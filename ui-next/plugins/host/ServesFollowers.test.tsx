@@ -36,14 +36,18 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQ
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
 }));
 
-const asked = vi.hoisted(() => ({ calls: [] as unknown[][], released: [] as string[], answer: 'no' }));
+const asked = vi.hoisted(() => ({ calls: [] as unknown[][], released: [] as unknown[][], answer: 'no', refuse: false }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/labels', () => ({
   LabelAnswers: async (...args: unknown[]) => {
     asked.calls.push(args);
-    return (args[3] as unknown[]).map(() => asked.answer);
+    if (asked.refuse) {
+      throw new Error('refused');
+    }
+
+    return (args[4] as unknown[]).map(() => asked.answer);
   },
-  LabelRelease: async (key: string) => {
-    asked.released.push(key);
+  LabelRelease: async (...args: unknown[]) => {
+    asked.released.push(args);
   },
 }));
 const setServed = vi.hoisted(() => vi.fn());
@@ -64,7 +68,9 @@ describe('the labels that conditions ask about', () => {
     await waitFor(() => {
       expect(setServed).toHaveBeenLastCalledWith(lines[1], false);
     });
-    expect(asked.calls).toEqual([['owner', 'c1', 'one', [{ label: 'app' }, { label: 'tier', equals: 'web' }]]]);
+    const number = asked.calls.at(-1)![3];
+    expect(asked.calls.at(-1)).toEqual(['owner', 'c1', 'one', number, [{ label: 'app' }, { label: 'tier', equals: 'web' }]]);
+    const before = asked.calls.length;
 
     const tell = (key: string) => {
       act(() => {
@@ -74,20 +80,57 @@ describe('the labels that conditions ask about', () => {
 
     asked.answer = 'yes';
     tell('two');
-    expect(asked.calls).toHaveLength(1);
+    expect(asked.calls).toHaveLength(before);
     tell('one');
     await waitFor(() => {
       expect(setServed).toHaveBeenLastCalledWith(lines[1], true);
     });
 
+    // A refused ask is made once more, and then nothing is known: an old answer is not kept.
+    asked.refuse = true;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const asksBefore = asked.calls.length;
+    tell('one');
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(lines[1], null);
+    });
+    expect(asked.calls).toHaveLength(asksBefore + 2);
+    logged.mockRestore();
+    asked.refuse = false;
+
+    const last = asked.calls.at(-1)![3];
     shown.unmount();
-    expect(asked.released).toEqual(['one']);
+    expect(asked.released.at(-1)).toEqual(['owner', 'c1', 'one', last]);
     expect(setServed).toHaveBeenLastCalledWith(lines[1], undefined);
+  });
+
+  it('takes back what it was answered when the connection ends, and asks of no connection that is not open', async () => {
+    host.connected = true;
+    asked.answer = 'yes';
+    const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const line = JSON.stringify(['owner', 'c1', 'one', 'app', null]);
+    const client = new QueryClient();
+    const view = () => <QueryClientProvider client={client}><ServesFollowers authority={asking(line)} /></QueryClientProvider>;
+    const shown = render(view());
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(line, true);
+    });
+    const made = asked.calls.length;
+    host.connected = false;
+    shown.rerender(view());
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(line, undefined);
+    });
+    expect(asked.calls).toHaveLength(made);
+    host.connected = true;
+    shown.unmount();
   });
 });
 
 describe('the catalogs that conditions ask about', () => {
   it('reads one catalog for a connection, reads it again when told another revision, and reads none that is not open', async () => {
+    host.reads.length = 0;
+    host.connected = true;
     const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
     const client = new QueryClient();
     const key = JSON.stringify(['owner', 'c1']);

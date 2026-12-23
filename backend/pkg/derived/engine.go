@@ -449,7 +449,7 @@ func incarnation(reference *resourcev2.ResourceReference) string {
 func (e *Engine) addEntity(o Observed) *entity {
 	address := o.Reference.Address
 	n := &entity{
-		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, provider: address.Provider, typ: address.Type, scope: address.Scope,
+		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, authority: address.Authority, provider: address.Provider, typ: address.Type, scope: address.Scope,
 		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts,
 		holders: nil, deleted: false, flags: 0,
 		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
