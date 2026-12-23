@@ -42,6 +42,8 @@ type checkWriter struct {
 	turn       uint64
 	// stands says the writer's follower may still publish.
 	stands func() bool
+	// bodies says a check on the type reads bodies: no other writer may lend one.
+	bodies bool
 }
 
 // claim gives the population of a type to one writer, empty: what an earlier writer published is not of this one, and is
@@ -65,7 +67,11 @@ func (f *checkFeed) claim(connection checks.Connection, typ string, stands func(
 	defer p.send.Unlock()
 	p.turn++
 	f.deliver(p, false, nil, clearPopulation, func(sink checks.InputSink) { sink.Reset(typ) })
-	return &checkWriter{feed: f, connection: connection, population: p, turn: p.turn, stands: stands}
+	// Nothing is declared of the bodies of a type until its follower has read the schema.
+	f.mu.Lock()
+	delete(f.bodies[connection], typ)
+	f.mu.Unlock()
+	return &checkWriter{feed: f, connection: connection, population: p, turn: p.turn, stands: stands, bodies: false}
 }
 
 // publish commits all changes together before lending the event to the engine.
@@ -142,10 +148,11 @@ func (f *checkFeed) drop(connection checks.Connection) {
 
 // Reject a misrouted or non-facts projection as a whole. Filtering individual
 // rows would turn a partial population into apparent removals.
-func graphCheckBatchFits(connection checks.Connection, typ string, subjects []checks.Subject) bool {
+func graphCheckBatchFits(connection checks.Connection, typ string, subjects []checks.Subject, bodies bool) bool {
 	for i := range subjects {
 		s := &subjects[i]
-		if s.Connection != connection.ID || s.Provider != connection.Provider || s.Type != typ || s.Key == "" || s.Body != nil || s.BodyRevision != "" {
+		if s.Connection != connection.ID || s.Provider != connection.Provider || s.Type != typ || s.Key == "" ||
+			!bodies && (s.Body != nil || s.BodyRevision != "") {
 			return false
 		}
 	}
@@ -160,7 +167,7 @@ func compareGraphCheckSubjects(a, b checks.Subject) int {
 // owns the outer slices, which it can reuse as soon as the call returns.
 func (w *checkWriter) snapshot(subjects []checks.Subject) {
 	typ := w.population.typ
-	if !graphCheckBatchFits(w.connection, typ, subjects) {
+	if !graphCheckBatchFits(w.connection, typ, subjects, w.bodies) {
 		w.reset()
 		return
 	}
@@ -179,7 +186,7 @@ func (w *checkWriter) upsert(subjects []checks.Subject) {
 		return
 	}
 	typ := w.population.typ
-	if !graphCheckBatchFits(w.connection, typ, subjects) {
+	if !graphCheckBatchFits(w.connection, typ, subjects, w.bodies) {
 		w.reset()
 		return
 	}
@@ -248,6 +255,15 @@ func (p *checkPopulation) drop(key string) bool {
 	clear(p.rows[last:])
 	p.rows = p.rows[:last]
 	return true
+}
+
+// describeBody is feed.describeBody for a writer whose turn it still is: one that a successor took over from declares
+// nothing over what the successor did.
+func (w *checkWriter) describeBody(declared *eval.Body) bool {
+	p := w.population
+	p.send.Lock()
+	defer p.send.Unlock()
+	return p.turn == w.turn && w.stands() && w.feed.describeBody(w.connection, p.typ, declared)
 }
 
 func (w *checkWriter) reset() {
@@ -352,6 +368,23 @@ func (f *checkFeed) undescribe(connection checks.Connection) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.declared, connection)
+	delete(f.bodies, connection)
+}
+
+// describeBody replaces what the bodies of a type are declared as, and reports whether the declarations changed.
+func (f *checkFeed) describeBody(connection checks.Connection, typ string, declared *eval.Body) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	held := f.bodies[connection][typ]
+	if declared == nil {
+		delete(f.bodies[connection], typ)
+		return held != nil
+	}
+	if f.bodies[connection] == nil {
+		f.bodies[connection] = make(map[string]*eval.Body)
+	}
+	f.bodies[connection][typ] = declared
+	return held == nil || held.ContentKey != declared.ContentKey
 }
 
 // redescribed tells the observations of a connection that the schema of a type changed.
@@ -369,10 +402,9 @@ func (f *checkFeed) redescribed(connection checks.Connection, typ string) {
 	}
 }
 
-// Schema implements checks.Inputs. The feed only supplies facts, so a body
-// stays untyped.
+// Schema implements checks.Inputs, from memory.
 func (f *checkFeed) Schema(ctx context.Context, connection checks.Connection, typ string) (eval.Env, error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	return eval.Env{Facts: f.declared[connection][typ], Body: nil}, ctx.Err()
+	return eval.Env{Facts: f.declared[connection][typ], Body: f.bodies[connection][typ]}, ctx.Err()
 }

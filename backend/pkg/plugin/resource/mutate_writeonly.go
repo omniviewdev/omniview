@@ -33,7 +33,8 @@ type schemaSeen struct {
 
 // KnowsWriteOnly says that a read of the type's schema marked a value write-only, for the catalog that the connection
 // has now. Where a reading marked one, the plugin is asked for that catalog, so an old mark refuses nothing that a newer
-// catalog allows. False is also what is not known.
+// catalog allows. False is also what is not known, and what a plugin does not answer within [routeBindingTimeout]: an
+// agent's request, which this runs under, may have no deadline.
 func (c *controller) KnowsWriteOnly(ctx context.Context, pluginID, connection, typ string) bool {
 	marked := func() bool {
 		writeOnly, _, known := c.readMarks(pluginID, connection, typ)
@@ -43,7 +44,9 @@ func (c *controller) KnowsWriteOnly(ctx context.Context, pluginID, connection, t
 		return false
 	}
 	// The read makes the answer the route's catalog, which drops the marks of another.
-	_, err := c.Catalog(invocation.HostContext(ctx), pluginID, resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: connection}, Refresh: false})
+	read, cancel := context.WithTimeout(invocation.HostContext(ctx), routeBindingTimeout)
+	defer cancel()
+	_, err := c.Catalog(read, pluginID, resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: connection}, Refresh: false})
 	return err == nil && marked()
 }
 

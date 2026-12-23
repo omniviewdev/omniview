@@ -34,8 +34,8 @@ type catalogGate struct {
 	mu   sync.Mutex
 	held chan struct{}
 	fail error
-	// failOpen fails the next call that opens a follow.
-	failOpen atomic.Bool
+	// failOpen is how many of the next calls that open a follow fail.
+	failOpen atomic.Int32
 	// openError is what failOpen answers, when it is not that the plugin is unavailable.
 	openError error
 	// partialOpen answers the next call that opens a follow with part of the catalog.
@@ -58,7 +58,7 @@ func gateCatalog(provider *ingestProvider) *catalogGate {
 			held, fail = nil, nil
 		}
 		gate.mu.Unlock()
-		if opening() && gate.failOpen.CompareAndSwap(true, false) {
+		if opening() && gate.failOpen.Load() > 0 && gate.failOpen.Add(-1) >= 0 {
 			fail = resourcev2.NewError("UNAVAILABLE", "not now")
 			if gate.openError != nil {
 				fail = gate.openError
@@ -390,10 +390,10 @@ func TestAFirstOpenThatFailsIsTriedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
 		gate := gateCatalog(rig.provider)
-		gate.failOpen.Store(true)
+		gate.failOpen.Store(1)
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
 		rig.start(t, "p1", checkRigConnection)
-		require.False(t, gate.failOpen.Load(), "the open was made, and failed")
+		require.Zero(t, gate.failOpen.Load(), "the open was made, and failed")
 		require.Empty(t, rig.provider.opens)
 
 		time.Sleep(24 * time.Hour)

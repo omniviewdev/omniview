@@ -168,6 +168,30 @@ func TestAPatchChangesAWriteOnlyValueOnlyByANewValueAtItsPlace(t *testing.T) {
 	}
 }
 
+// The relay asks this before it asks the person, on the agent's request, which may have no deadline: a plugin that answers no
+// catalog must not hold the call there.
+func TestKnowsWriteOnlyBoundsItsReadOfTheCatalog(t *testing.T) {
+	f, _, input := writeOnlyApply(t, applyModes{}, nil)
+	_, err := f.preview(t, input)
+	require.NoError(t, err)
+	connection, typ := input.Route.Connection, input.Reference.Address.Type
+	require.True(t, f.ctrl.KnowsWriteOnly(t.Context(), "p1", connection, typ))
+	var reads, unbounded int
+	catalog := f.provider.currentCatalog()
+	f.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		reads++
+		if _, bounded := ctx.Deadline(); !bounded {
+			unbounded++
+		}
+		return catalog(ctx, request)
+	})
+
+	require.True(t, f.ctrl.KnowsWriteOnly(context.Background(), "p1", connection, typ))
+
+	require.Positive(t, reads)
+	require.Zero(t, unbounded)
+}
+
 // emptied removes the write-only values from the stored object, so that an update of it passes the rule.
 func (f *applyFixture) emptied() {
 	for _, name := range []string{"creds", "box", "accounts"} {

@@ -50,7 +50,9 @@ type HubCall struct {
 	// Arguments is shown to the person, and is the only place for a plugin's text.
 	Arguments json.RawMessage
 	// Commit makes the change, after checking its target again, and ends with its context. An error is taken as an unknown outcome,
-	// unless it wraps ErrNothingWritten.
+	// unless it wraps ErrNothingWritten. The context still names the window that asked, which may have closed since, and the change
+	// is the host's by then: the caller was checked for the last time before the run was accepted, so Commit does not call
+	// invocation.Recheck, nor anything else that ends with that window.
 	Commit func(context.Context) error
 }
 
