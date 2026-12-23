@@ -38,7 +38,7 @@ func writeOnlyRefusal(plan ApplyPlan, write applyWrite) string {
 		// What is stored may be empty: it is the proposed value that must be one a person typed.
 		if change.Remove || !place.Marked() || !scalarValue(stored) || !leafValue(*change.Value) {
 			if plan.WriteOnly.Everything {
-				return fmt.Sprintf(applyUnlistedAt, fieldPointer(change.Path))
+				return fmt.Sprintf(applyUnlistedAt, FieldPointer(change.Path))
 			}
 			return ApplyWriteOnlyRefusal
 		}
@@ -73,8 +73,8 @@ const (
 	applyUnlistedWhole = "The write-only values of this type cannot be listed, so the whole object cannot be sent. Change the object outside Omniview."
 )
 
-// fieldPointer names a place of a patch as the change list would, or as no more than a field where its names cannot be shown.
-func fieldPointer(path resourcev2.FieldPath) string {
+// FieldPointer names a place as the change list would, or as no more than a field where its names cannot be shown.
+func FieldPointer(path resourcev2.FieldPath) string {
 	at := ""
 	for _, segment := range path {
 		next, ok := childPointer(at, segment)

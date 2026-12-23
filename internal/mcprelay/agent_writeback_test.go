@@ -1,0 +1,226 @@
+package mcprelay
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+// requireUnasked waits for the reply of a call and fails if a person is asked about it first.
+func requireUnasked(t *testing.T, h *harness, done <-chan relayToolReply) (string, bool) {
+	t.Helper()
+	select {
+	case shown := <-h.presenter.shown:
+		shown.decide <- false
+		t.Fatalf("a person was asked about %q", shown.request.Target.Action)
+		return "", false
+	case reply := <-done:
+		return toolText(t, reply.result, reply.err)
+	}
+}
+
+func wantHiddenRefusal(path string) string {
+	return "INVALID_REQUEST: " + path + ` holds "[REDACTED]", which stands for a value the host does not show. Nothing was sent. ` +
+		"If the operation changes only the fields you send, leave this field out. Otherwise ask the person for the value."
+}
+
+// An agent reads an object with its credentials hidden. Sending that back would store the placeholder over the value.
+func TestAResourceWriteThatHoldsThePlaceholderIsRefusedBeforeAnyoneIsAsked(t *testing.T) {
+	tagged := func(kind string, value any) map[string]any { return map[string]any{"kind": kind, "value": value} }
+	mapOf := func(members map[string]any) map[string]any { return tagged("map", members) }
+	text := func(value string) map[string]any { return tagged("string", value) }
+	for _, tc := range []struct {
+		name, operation, path string
+		input                 map[string]any
+	}{
+		{
+			name: "a value under a list", operation: "update", path: "/arguments/input/spec/volumes/0/source/secretName",
+			input: mapOf(map[string]any{"spec": mapOf(map[string]any{"volumes": tagged("list", []any{
+				mapOf(map[string]any{"source": mapOf(map[string]any{"secretName": text("[REDACTED]")})}),
+			})})}),
+		},
+		{
+			name: "a part of a text", operation: "create", path: "/arguments/input/url",
+			input: mapOf(map[string]any{"url": text("https://[REDACTED]@example.test")}),
+		},
+		{
+			name: "a key", operation: "update", path: "/arguments/input/data/[REDACTED]",
+			input: mapOf(map[string]any{"data": mapOf(map[string]any{"[REDACTED]": text("x")})}),
+		},
+		{
+			name: "a key that cannot be shown", operation: "update", path: "a field",
+			input: mapOf(map[string]any{"a\u202eb": text("[REDACTED]")}),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			controller, source := generatedController(t)
+			source.writes = true
+			service := &mutationReplyService{laneService: newLaneService(t, controller), err: nil, requests: make(chan resourcev2.MutationRequest, 1)}
+			h.relay.connections = &laneHTTPConnections{
+				fakeConnections: &fakeConnections{Service: service, connections: map[string][]sdktypes.Connection{"fixture": {{ID: "route-a", Name: "Fixture"}}}},
+				observer:        service,
+			}
+			h.relay.resync()
+			const group = "fixture_resource_write"
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, group, ToolOverride{Enabled: new(true), Confirm: new(true)}))
+			mutation := findGenerated(t, laneTools(t, service, ResourceReaders{}), "route-a", opResourceMutate)
+			session := h.connect(t, nil)
+			done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: group, Arguments: map[string]any{
+				"connection_id": "route-a", "operation": tc.operation, "resource_type": mutation.Resource.Type,
+				"arguments": map[string]any{"reference": laneReference(mutation, mutation.Resource.Type), "input": tc.input},
+			}})
+			reply, failed := requireUnasked(t, h, done)
+			require.True(t, failed)
+			require.Equal(t, wantHiddenRefusal(tc.path), reply)
+			require.Empty(t, service.requests, "nothing reaches the plugin")
+		})
+	}
+}
+
+func TestAPluginActionThatHoldsThePlaceholderIsRefusedBeforeAnyoneIsAsked(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true), Confirm: new(true)}))
+	session := h.connect(t, nil)
+	for name, value := range map[string]string{
+		"a text":               "keep [REDACTED]",
+		"a document of JSON":   `{"data":{"dsn":"\u005bREDACTED]"}}`,
+		"a document of YAML":   "data:\n  dsn: [REDACTED]\n",
+		"a document in one":    `{"manifest":"{\"token\":\"\\u005bREDACTED]\"}"}`,
+		"an escape of the key": `{"\u005bREDACTED]":1}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			reply, failed := requireUnasked(t, h, asyncRelayTool(t.Context(), session, changeToolCall("prod", value)))
+			require.True(t, failed)
+			require.Equal(t, wantHiddenRefusal("/name"), reply)
+		})
+	}
+	require.Zero(t, h.hub.callCount())
+}
+
+const (
+	hiddenKeyValue   = "c2VjcmV0LWtleQ=="
+	hiddenDSNValue   = "cG9zdGdyZXM="
+	hiddenPlainValue = "plain-value-two"
+	hiddenLabelValue = "label-value-one"
+	hiddenNumber     = "4711"
+)
+
+const sensitiveObject = `{
+	"apiVersion": "v1", "kind": "Item", "type": "Opaque",
+	"metadata": {"name": "item", "labels": {"team": "` + hiddenLabelValue + `"},
+		"annotations": {"copy": "{\"data\":{\"tls.key\":\"` + hiddenKeyValue + `\"}}"}},
+	"data": {"tls.key": "` + hiddenKeyValue + `", "dsn": "` + hiddenDSNValue + `", "config.json": "e30="},
+	"stringData": {"plain": "` + hiddenPlainValue + `"},
+	"parts": [{"value": ` + hiddenNumber + `}, null]
+}`
+
+// recordingService answers every read and write of a resource with one object.
+type recordingService struct {
+	*laneService
+	body resourcev2.Value
+}
+
+func (s *recordingService) record() resourcev2.Record {
+	record := generatedRecord(resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Provider: "fixture-native", Authority: "a", Type: "opaque/items"}, "item")
+	record.Body = s.body
+	return record
+}
+
+func (s *recordingService) hosted() viewdata.HostRecord {
+	record := s.record()
+	return viewdata.NewHostRecord("key", "address", "target", record, resourcev2.AccessRoute{Connection: "route-a"}, nil)
+}
+
+func (s *recordingService) Get(context.Context, string, resource.HostGetRequest) (viewdata.HostRecord, error) {
+	return s.hosted(), nil
+}
+
+func (s *recordingService) Enumerate(context.Context, string, resource.HostEnumerateRequest) (resource.HostSourcePage, error) {
+	var page resource.HostSourcePage
+	page.Records = []viewdata.HostRecord{s.hosted()}
+	page.SourcePage.Coverage, page.SourcePage.Count = s.record().Coverage, resourcev2.Count{Kind: "unknown", Value: nil}
+	return page, nil
+}
+
+func (s *recordingService) Mutate(context.Context, string, resourcev2.MutationRequest) (resourcev2.Record, error) {
+	return s.record(), nil
+}
+
+func (s *recordingService) Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error) {
+	return s.body, nil
+}
+
+// requireSensitiveReply requires every name of sensitiveObject in the reply, and its values exactly when the type is not sensitive.
+func requireSensitiveReply(t *testing.T, value any, sensitive bool, call string) {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	reply := string(encoded)
+	for _, name := range []string{"tls.key", "dsn", "config.json", "plain", "team", "copy", "Opaque", `"name":{"kind":"string","value":"item"}`} {
+		require.Contains(t, reply, name, call)
+	}
+	for _, held := range []string{hiddenKeyValue, hiddenDSNValue, hiddenPlainValue, hiddenLabelValue, hiddenNumber} {
+		if sensitive {
+			require.NotContains(t, reply, held, call)
+		} else {
+			require.Contains(t, reply, held, "a type that is not sensitive is sent as it is: %s", call)
+		}
+	}
+}
+
+// A type that its plugin declares sensitive leaves for an agent with its names and no value, whatever a value is called.
+func TestAnObjectOfASensitiveTypeLeavesForAnAgentWithoutItsValues(t *testing.T) {
+	body, err := resourcev2.JSONToValue([]byte(sensitiveObject))
+	require.NoError(t, err)
+	for _, sensitive := range []bool{false, true} {
+		controller, source := generatedController(t)
+		source.gets, source.writes, source.actions = true, true, true
+		source.actionDescriptors = append(source.actionDescriptors, groupChangeDescriptor())
+		if sensitive {
+			source.history = &resourcev2.HistoryPolicy{Sensitive: true}
+		}
+		service := &recordingService{laneService: newLaneService(t, controller), body: body}
+		tools := laneTools(t, service, ResourceReaders{})
+		for _, tc := range []struct {
+			operation string
+			args      func(ToolInfo) map[string]any
+		}{
+			{operation: opGet, args: func(tool ToolInfo) map[string]any {
+				return map[string]any{"reference": laneReference(tool, tool.Resource.Type)}
+			}},
+			{operation: "resource.Enumerate", args: func(ToolInfo) map[string]any { return map[string]any{"limit": 1} }},
+			{operation: opResourceMutate, args: func(tool ToolInfo) map[string]any {
+				return map[string]any{"reference": laneReference(tool, tool.Resource.Type), "input": map[string]any{"kind": "map", "value": map[string]any{}}}
+			}},
+			{operation: opResourceAction, args: func(ToolInfo) map[string]any {
+				return map[string]any{"input": map[string]any{"kind": "map", "value": map[string]any{"label": map[string]any{"kind": "string", "value": "x"}}}}
+			}},
+		} {
+			tool := findGenerated(t, tools, "route-a", tc.operation)
+			value, callErr := laneCall(t, service, tool, tc.args(tool))
+			require.NoError(t, callErr, tc.operation)
+			requireSensitiveReply(t, value, sensitive, tc.operation)
+		}
+		if !sensitive {
+			continue
+		}
+		// A tool of several types reads the declaration of the type that the call names.
+		tool := findGenerated(t, tools, "route-a", opGet)
+		binding := *tool.Resource
+		binding.Types = map[string]RouteType{binding.Type: {Descriptor: binding.Descriptor, Target: binding.Target}}
+		binding.Descriptor.History = nil
+		tool.Resource = &binding
+		value, callErr := laneCall(t, service, tool, map[string]any{"reference": laneReference(tool, binding.Type)})
+		require.NoError(t, callErr)
+		requireSensitiveReply(t, value, true, "a tool of several types")
+	}
+}

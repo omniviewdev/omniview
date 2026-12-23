@@ -187,3 +187,18 @@ A tool name is unchanged. A title keeps the plugin's name (`List <name> connecti
 | A connection id, the plugin's own or borrowed (512) | the connection, in `list_connections` and in a call | `list_connections`' `notOffered` |
 
 The plugin still loads. A clean identifier, its tool name and every digest and approval are unchanged.
+
+## An object of a sensitive type has no values
+
+A plugin declares a resource type sensitive when it holds credentials, secret material or arbitrary user configuration. Before, an agent read such an object like any other, with only the strings under credential-like names replaced, so a value called `tls.key` or `dsn` left as it was stored.
+
+- **What an agent reads now.** In a `get`, `enumerate` and `query` answer, in the record that a `create`, `update` or `delete` returns, and in the value that an action of the type answers, every name is there and every value is `"[REDACTED]"`, numbers and booleans too; nulls and the lengths of lists stay. The exceptions are the texts of `apiVersion`, `kind` and `type` at the top of the body, and the members of `metadata` that are a single value. A map or a list under `metadata` (labels, annotations) keeps its names and no value. The reference of the record is unchanged.
+- **Nothing derived.** Such a record has no `derived` member and no `visuals`.
+
+## A write that holds `[REDACTED]` is refused
+
+`[REDACTED]` stands for a value the host does not show. Before, an agent that edited an object it had read and sent it back stored the placeholder over the value.
+
+- **What is refused.** Any call that is not read-only whose arguments hold the placeholder: in a string or a part of one, in a key, or in a document of JSON or YAML that a string holds. That is a resource `create`, `update`, `delete` or `action`, and the action of a plugin or a connection. Nobody is asked and nothing is sent.
+- **What the reply says.** `INVALID_REQUEST`, the path of the first such field (`/arguments/input/spec/…`, or `a field` when a name in it cannot be shown) and no value. A caller leaves the field out where the operation changes only the fields it is given, and otherwise asks the person for the value.
+- **What an agent cannot do now.** `update` sends the whole object, so an object that has a hidden value (a reference to a secret by name is one, under a key that names a credential) can only be updated if the person gives that value. There is no patch for agents. An action of the type that changes one thing is not affected.

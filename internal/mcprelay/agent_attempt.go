@@ -48,6 +48,13 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
+	// A value the host hid is not one to write. It is refused before anyone is asked; the arguments are what is dispatched.
+	if !tool.ReadOnly {
+		if held, ok := hiddenWritten(args); ok {
+			r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
+			return r.refusalResult(hiddenRefusal(actions.FieldPointer(held))), toolResultError{code: codeInvalidRequest}
+		}
+	}
 	confirm, authErr := r.authority.Confirm(ctx)
 	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, nil, confirm, r.authority.Approve)
 	if err == nil {

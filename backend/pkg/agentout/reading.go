@@ -200,7 +200,7 @@ func (r *reading) redacted(text string) string {
 	whole := view{text: text, at: nil, base: 0}
 	r.examine(whole, 0, true)
 	if r.closed {
-		return redactedText
+		return Redacted
 	}
 	return r.apply(whole.canonical(false))
 }
@@ -368,7 +368,7 @@ func (r *reading) apply(shown view) string {
 		}
 		i, _ := slices.BinarySearchFunc(edits, to, func(e span, to int) int { return cmp.Compare(e.to, to) })
 		if i == len(edits) || edits[i].from > from {
-			return redactedText
+			return Redacted
 		}
 	}
 	if len(edits) == 0 {
@@ -378,7 +378,7 @@ func (r *reading) apply(shown view) string {
 	last := 0
 	for _, e := range edits {
 		b.WriteString(shown.text[last:e.from])
-		b.WriteString(redactedText)
+		b.WriteString(Redacted)
 		last = e.to
 	}
 	b.WriteString(shown.text[last:])

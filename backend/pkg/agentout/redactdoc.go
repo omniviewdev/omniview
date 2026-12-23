@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+
+	"github.com/omniviewdev/omniview/internal/devdiag"
 )
 
-// redactedText is what replaces a string that is under a key that names a credential.
-const redactedText = "[REDACTED]"
+// Redacted is what stands in a reply for a value that the host does not show: what an agent sends back with it in is not the
+// value that was there.
+const Redacted = devdiag.Placeholder
 
 // RedactJSON removes the credentials from the data in doc: see [RedactDocument].
 func RedactJSON(doc []byte) []byte { return RedactDocument(doc, false) }
@@ -61,7 +64,7 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 		after := redactString(text, nested)
 		isTag := lastKey == "kind" && i == lastValue && isValueTag(text)
 		if i < spanEnd && !isTag {
-			after = redactedText
+			after = Redacted
 		}
 		if after != text {
 			edit.replace(i, end, appendString(nil, after))

@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -17,13 +18,20 @@ type ResourceRecord struct {
 	Derived *derived.EntityFacts `json:"derived,omitempty"`
 }
 
-// describeRecords pairs records with what the store derived of them, in one
-// bounded store read. Plugin facts that do not match the type's declaration
-// are not read.
+// describeRecords makes the records that leave for an agent: it pairs them with what the store derived of them, in one
+// bounded store read. Plugin facts that do not match the type's declaration are not read. A record of a sensitive type
+// leaves with no value: its names only, and nothing derived of it.
 func describeRecords(reader ResourceFactsReader, descriptor resourcev2.ResourceType, records []viewdata.HostRecord) []ResourceRecord {
 	out := make([]ResourceRecord, len(records))
 	for i := range records {
 		out[i].HostRecord = records[i]
+	}
+	if resource.SensitiveType(&descriptor) {
+		for i := range records {
+			held := &records[i]
+			out[i].HostRecord = viewdata.NewHostRecord(held.Key, held.AddressKey, held.TargetID, withheldRecord(held.Record), held.Route, nil)
+		}
+		return out
 	}
 	if reader == nil || len(records) == 0 {
 		return out
