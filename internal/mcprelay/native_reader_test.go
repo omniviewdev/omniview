@@ -74,7 +74,8 @@ func (f *nativeFamily) Tools() []toolcatalog.HostTool {
 func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *testing.T) {
 	family := &nativeFamily{}
 	h := hostHarness(t, family, nil, func(o *Options) {
-		hub := o.Connections.(*hubFake)
+		hub, ok := o.Connections.(*hubFake)
+		require.True(t, ok)
 		hub.connections = map[string][]sdktypes.Connection{"kubernetes": {{ID: "prod"}, {ID: "staging"}}}
 	})
 	family.boundary = invocation.NewBoundary(h.relay.authority)

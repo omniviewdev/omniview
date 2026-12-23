@@ -59,8 +59,8 @@ func graphReadable(r *Relay, plugin, connection string) bool {
 	return r.authority.connectionReadableLocked(plugin, connection)
 }
 
-func inspect(connection string) *mcp.CallToolParams {
-	return &mcp.CallToolParams{Name: "widgets_inspect", Arguments: map[string]any{actions.MCPConnectionID: connection, "name": "a"}}
+func inspectArgs(connection string) map[string]any {
+	return map[string]any{actions.MCPConnectionID: connection, "name": "a"}
 }
 
 func TestABlockedConnectionStaysBlockedWhenItIsListedUnderANewID(t *testing.T) {
@@ -82,7 +82,7 @@ func TestABlockedConnectionStaysBlockedWhenItIsListedUnderANewID(t *testing.T) {
 	require.True(t, graphReadable(r.relay, "widgets", "beta"), "what the person allows on a connection lifts the rule")
 	cfg := relaySettingsConfig(r.relay)
 	require.False(t, BoundRead{config: &cfg}.Sees("widgets", "alpha-1111111111"), "bound reads")
-	text, failed := callText(t, session, "widgets_inspect", inspect("alpha-1111111111").Arguments.(map[string]any))
+	text, failed := callText(t, session, "widgets_inspect", inspectArgs("alpha-1111111111"))
 	require.True(t, failed, text)
 	require.Contains(t, text, "not permitted on connection")
 	require.Empty(t, r.hub.received())
@@ -195,7 +195,9 @@ func TestAFailedReadOfTheConnectionsOpensNothing(t *testing.T) {
 	failing.Store(true)
 	h, hub := newHubHarnessWith(t, hubDeclared(), nil, func(o *Options) {
 		o.Store = &memoryStore{data: document}
-		o.Connections = unlistable{hubFake: o.Connections.(*hubFake), failing: failing}
+		listing, ok := o.Connections.(*hubFake)
+		require.True(t, ok)
+		o.Connections = unlistable{hubFake: listing, failing: failing}
 	})
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	rediscover(h.relay)
@@ -241,9 +243,9 @@ func TestAnEditThatLiftsAnInheritedRestrictionAsks(t *testing.T) {
 }
 
 // heldCall starts a call of widgets_inspect on connection that stays in the hub until release is closed or the relay ends it.
-func heldCall(t *testing.T, r renaming, connection string) (release chan struct{}, done <-chan relayToolReply) {
+func heldCall(t *testing.T, r renaming, connection string) (chan<- struct{}, <-chan relayToolReply) {
 	t.Helper()
-	release = make(chan struct{})
+	release := make(chan struct{})
 	started := make(chan struct{})
 	r.hub.callHook = func(ctx context.Context) error {
 		close(started)
@@ -255,7 +257,7 @@ func heldCall(t *testing.T, r renaming, connection string) (release chan struct{
 		}
 	}
 	session := r.connect(t, nil)
-	done = asyncRelayTool(t.Context(), session, inspect(connection))
+	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: "widgets_inspect", Arguments: inspectArgs(connection)})
 	r.presenter.nextForCall(t.Context(), t, done).decide <- true
 	receiveRelay(t, started)
 	return release, done
