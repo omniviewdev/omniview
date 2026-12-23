@@ -74,6 +74,16 @@ type Entry struct {
 
 	descriptor *sdkaction.Descriptor
 	mcpName    string
+	// variant tells entries of one id apart where the digest of the descriptor does not: "" is the digest.
+	variant string
+}
+
+// content is what tells the entries of one id apart.
+func (e *Entry) content() string {
+	if e.variant != "" {
+		return e.variant
+	}
+	return e.Digest
 }
 
 // Descriptor is a copy of the admitted descriptor of an entry of the connection, plugin and host lanes, as declared.
