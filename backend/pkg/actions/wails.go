@@ -322,6 +322,8 @@ func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string
 	if err != nil {
 		return "", withPluginFields(request.Action, classifyRunError(err, false))
 	}
+	// The window holds no run to a revision, and refuses a member it does not know.
+	preview.Revision = ""
 	return encodeActionDescriptors(preview)
 }
 
@@ -673,7 +675,13 @@ func decodeRunObject(ctx context.Context, operation, pluginID, lane, encoded str
 }
 
 func decodeRun(ctx context.Context, operation, pluginID, lane, encoded string, out any) error {
-	return finishRunDecode(ctx, operation, pluginID, transportjson.Decode(encoded, out, pluginID, lane))
+	err := transportjson.Decode(encoded, out, pluginID, lane)
+	if request, ok := out.(*resourcev2.ActionRequest); ok && err == nil {
+		if refusal := refuseCallerRevision(request); refusal != nil {
+			err = classifyRunError(refusal, true)
+		}
+	}
+	return finishRunDecode(ctx, operation, pluginID, err)
 }
 
 func finishRunDecode(ctx context.Context, operation, pluginID string, err error) error {

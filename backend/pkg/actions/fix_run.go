@@ -143,8 +143,14 @@ func consentText(value string, limit int) string {
 type fixRun struct {
 	reason  access.RunContext
 	changes []sdkaction.Change
-	fence   func(context.Context) error
+	// revision and warnings are the first dry run's, held by value and in full: the second answers the same revision and warns of no
+	// other.
+	revision string
+	warnings []string
+	fence    func(context.Context) error
 }
+
+const unpinnedFix = "This action cannot hold a fix to the previewed object."
 
 func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAction, origin *access.Origin) (*fixRun, error) {
 	fix := new(fixRun)
@@ -158,10 +164,12 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	fix.reason.CheckID = origin.CheckID
 	hooks, _ := ctx.Value(fixHooksKey{}).(fixHooks)
 	fix.fence = hooks.fence
-	if action.Request.ExpectedDescriptor.Preview == sdkaction.PreviewDryRun {
-		if err := h.showFixPreview(ctx, plugin, action, fix); err != nil {
-			return nil, err
-		}
+	// Without a dry run there is no revision to hold the write to.
+	if action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
+		return nil, resourcev2.NewError("UNSUPPORTED", unpinnedFix)
+	}
+	if err := h.showFixPreview(ctx, plugin, action, fix); err != nil {
+		return nil, err
 	}
 	if hooks.notes == nil {
 		return fix, nil
@@ -205,8 +213,13 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 	if err != nil {
 		return err
 	}
+	// Without a revision the write could land on another object than the one the person is shown.
+	if preview.Revision == "" {
+		return resourcev2.NewError("UNSUPPORTED", unpinnedFix)
+	}
+	action.Request.ExpectedRevision = new(preview.Revision)
 	changes := preview.Changes
-	fix.changes = changes
+	fix.changes, fix.revision, fix.warnings = changes, preview.Revision, action.warnings
 	// The SDK bounds how many there are and how long each is.
 	if len(preview.Warnings) != 0 {
 		fix.reason.Warnings = make([]string, len(preview.Warnings))
@@ -253,18 +266,16 @@ func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAct
 
 var errFixChanged = resourcev2.NewError("CONFLICT", "It changed while you were asked.")
 
-// The request pin cannot detect another writer changing the object during
-// consent. Compare all redacted changes, including any omitted from the view.
+// The object may move while the person is asked. The second dry run is held to the revision of the first, must answer with it,
+// and may change nothing else and warn of nothing else: all redacted changes are compared, those the view left out included.
 func (h *Hub) recheckFix(ctx context.Context, plugin string, action *preparedAction, first *fixRun, recording Recording) error {
-	if action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
-		return nil
-	}
 	preview, err := h.previewFix(ctx, plugin, action)
 	if err != nil {
 		return err
 	}
 	current := preview.Changes
-	if !slices.Equal(first.changes, current) {
+	unseen := func(warning string) bool { return !slices.Contains(first.warnings, warning) }
+	if preview.Revision != first.revision || !slices.Equal(first.changes, current) || slices.ContainsFunc(action.warnings, unseen) {
 		return errFixChanged
 	}
 	if err = ctx.Err(); err != nil || len(current) == 0 {

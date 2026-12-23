@@ -434,6 +434,9 @@ func ProviderAccessTarget(run invocation.Target, incarnation string) invocation.
 // question the run puts later, from the same admission, and it grants nothing. A request whose descriptor declares no arm
 // costs nothing. The caller must not show the plugin's reason to an agent.
 func (h *Hub) CheckProviderAccess(ctx context.Context, pluginID string, request resourcev2.ActionRequest) error {
+	if err := refuseCallerRevision(&request); err != nil {
+		return err
+	}
 	d := request.ExpectedDescriptor
 	if d == nil || d.Availability == nil || d.Availability.Provider == nil {
 		return nil

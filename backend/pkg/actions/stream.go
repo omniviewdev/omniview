@@ -394,7 +394,7 @@ func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEst
 	}
 	producerCtx, span := startActionStage(producerCtx, actionDispatchSpan)
 	defer func() { endActionStage(span, retErr) }()
-	err := dispatch.StreamActionPrepared(producerCtx, action.Request, action.Type, events)
+	err := dispatch.StreamActionPrepared(producerCtx, handedRequest(action.Request), action.Type, events)
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()
 	}

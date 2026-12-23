@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -161,18 +162,22 @@ func TestPreviewAdmitsTheExactTargetWithoutStartingARun(t *testing.T) {
 	}
 }
 
-// A plugin may name the revision it computed a preview against. No run is held to one yet, and the window refuses a
-// preview with a member it does not know.
-func TestPreviewLeavesThePluginsRevisionBehind(t *testing.T) {
-	ctx := previewWindow(t)
-	r := newPreviewRig(t, automationAuthorizer())
+// A plugin may name the revision it computed a preview against. The host reads it; the window holds no run to one, and refuses a preview with a
+// member it does not know.
+func TestPreviewTellsNoWindowThePluginsRevision(t *testing.T) {
+	r := newPreviewRig(t, nil)
+	windows := newTestWindows(t)
+	ctx := windows.caller(1)
+	service := NewService(&wailsLaneController{Hub: r.hub}, windows.windows, nil, NewHostCatalog())
 	r.discover(ctx, t)
 	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
 		return sdkaction.Preview{Changes: []sdkaction.Change{}, Warnings: []string{}, Blockers: []string{}, Revision: "fixture-revision"}, nil
 	}
-	got, _, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
+	request, err := json.Marshal(r.request)
 	require.NoError(t, err)
-	encoded, err := encodeActionDescriptors(got)
+
+	encoded, err := service.Preview(ctx, pipelineGuardPlugin, string(request))
+
 	require.NoError(t, err)
 	require.JSONEq(t, `{"changes":[],"warnings":[],"blockers":[]}`, encoded)
 }
