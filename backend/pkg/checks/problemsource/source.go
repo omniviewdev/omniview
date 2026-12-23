@@ -185,10 +185,12 @@ func (s *Source) leaving(of connection, source problems.Source, before, next map
 		}
 		gone = append(gone, key)
 	}
-	// Of a connection that is not checked nothing is left, what cools down among it.
+	// Of a connection that is not checked nothing is left, what cools down among it: the keys that were said before and
+	// no longer are have just been taken.
 	if !kept && of.id != "" {
 		for _, key := range s.config.Registry.Keys(source) {
-			if _, still := next[key]; !still && !slices.Contains(gone, key) {
+			_, was := before[key]
+			if _, still := next[key]; !still && !was {
 				gone = append(gone, key)
 			}
 		}

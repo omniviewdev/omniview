@@ -141,6 +141,9 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		what = "It"
 	}
 	what += " (" + string(r.Severity) + ")"
+	if plugin := shown(r.Subject.Plugin); plugin != "" {
+		what += " of plugin " + plugin
+	}
 	if connection != "" {
 		what += " on connection " + connection
 	}
@@ -158,12 +161,10 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 	if err != nil {
 		return none, actions.Refuse(codeLimit, "The change is too large to be shown.")
 	}
-	plugin := r.Subject.Plugin
-	if plugin == "" {
-		plugin = ident.HostPlugin
-	}
+	// The call is the host's, whatever plugin the problem is of: it writes the host's own list, and a stopped plugin, whose
+	// problem is one of those listed, is called for nothing.
 	return actions.HubCall{
-		Plugin: plugin, Connection: "", Subject: subject, Kind: kind, Title: title, Message: message, Arguments: details,
+		Plugin: ident.HostPlugin, Connection: "", Subject: subject, Kind: kind, Title: title, Message: message, Arguments: details,
 		Commit: func(context.Context) error {
 			// The problem is served still, and says what the person was asked about.
 			if !s.service.access().Record(r) {

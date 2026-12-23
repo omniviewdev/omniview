@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -216,6 +217,76 @@ func TestTwoWindowsThatSayOneThingAreOneProblem(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, answer.Rows, 1)
 	})
+}
+
+func TestTheLatestWindowsWordsAreTheProblems(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		say := func(title string) {
+			_, err := r.service.Publish(t.Context(), `{"source":"plugins","rows":[{"key":"k","severity":"error","title":"`+title+`"}]}`)
+			require.NoError(t, err)
+		}
+		// Many windows, so that no order of a map passes for the order of what was said.
+		for _, title := range []string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "last"} {
+			r.windows.open()
+			say(title)
+		}
+
+		require.Equal(t, []string{"last"}, r.titles(t))
+	})
+}
+
+func TestAWindowThatIsAnotherOneAfterItPublishedLeavesNoRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		admissions := 0
+		r.windows.admitted = func() {
+			if admissions++; admissions == 1 {
+				r.windows.open()
+			}
+		}
+
+		_, err := r.service.Publish(t.Context(), published)
+
+		require.Error(t, err)
+		require.Empty(t, r.titles(t))
+	})
+}
+
+// No synctest: a call that waits for its turn waits on a lock, which a bubble does not count as blocked.
+func TestTwoPublicationsReachTheListInTheirOrder(t *testing.T) {
+	r := newRig(t)
+	held, release := make(chan struct{}), make(chan struct{})
+	var admissions atomic.Int32
+	r.windows.admitted = func() {
+		// The second admission of the first call: what it said is in the list, and its turn is not over.
+		if admissions.Add(1) == 2 {
+			close(held)
+			<-release
+		}
+	}
+	say := func(title string) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := r.service.Publish(t.Context(), `{"source":"plugins","rows":[{"key":"k","severity":"error","title":"`+title+`"}]}`)
+			done <- err
+		}()
+		return done
+	}
+	first := say("first")
+	<-held
+	second := say("second")
+	// A second that does not wait is over long before this; one that does is never over until the first is released.
+	select {
+	case err := <-second:
+		t.Error("the second went before the first was done", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	require.Equal(t, "first", r.registry.Snapshot().Records[0].Title)
+	close(release)
+	require.NoError(t, <-first)
+	require.NoError(t, <-second)
+	require.Equal(t, "second", r.registry.Snapshot().Records[0].Title)
 }
 
 func TestAWindowThatEndedWhileItPublishedLeavesNoRows(t *testing.T) {

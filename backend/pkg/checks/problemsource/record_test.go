@@ -16,6 +16,16 @@ type names struct{ Host }
 
 func (names) TypeNames(string, string, string) [3]string { return [3]string{"Widget"} }
 
+func TestAFindingsTextIsDrawnAsOneCleanLine(t *testing.T) {
+	s := New(Config{Host: names{}})
+	found := checks.Finding{ID: "1", Check: "demo/wid\u202eget", Message: "one\u202e \ntwo\u2028"}
+
+	record := s.finding(connection{plugin: "demo", id: "c1"}, &found, checks.LoadedCheck{})
+
+	assert.Equal(t, "one two", record.Title)
+	assert.Equal(t, "demo/widget", record.Label)
+}
+
 func TestAFindingsMarksAndEvidenceReachItsRecord(t *testing.T) {
 	s := New(Config{Host: names{}})
 	of := connection{plugin: "demo", id: "c1"}
