@@ -22,6 +22,7 @@ var (
 	errDenied      = errors.New("grafana: the metrics server refused the credential")
 	errUnreachable = errors.New("grafana: the metrics server was not reached")
 	errFailed      = errors.New("grafana: the metrics server did not answer the request")
+	errServer      = errors.New("grafana: the metrics server failed")
 	errCredential  = errors.New("grafana: the credential of the datasource cannot be read")
 	errStopped     = errors.New("grafana: the datasource was changed or the plugin stopped")
 	errRedirect    = errors.New("grafana: redirects are not followed")
@@ -60,6 +61,8 @@ type call struct {
 	target     datasource
 	// lease reads the credential of the datasource for this request, and is nil for a request that sends none.
 	lease func(context.Context) (credential.Lease, func(), error)
+	// verbatim is true where the answer is shown as it is, which may then hold no credential of any kind.
+	verbatim bool
 }
 
 // api is the address of a path of the Prometheus HTTP API of the datasource.
@@ -144,12 +147,17 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	switch {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
 		return nil, errDenied
+	case response.StatusCode >= http.StatusInternalServerError:
+		return nil, errServer
 	case response.StatusCode < 200 || response.StatusCode >= 300:
 		return nil, errFailed
 	}
 	// One byte more than a response may be, so that a longer one is refused by what reads it.
 	data, err := io.ReadAll(io.LimitReader(response.Body, signals.MaxResponseBytes+1))
-	if err != nil || len(data) > signals.MaxResponseBytes || (token != "" && bytes.Contains(data, []byte(token))) {
+	// A password may be a word that a series holds, so only the echo of a bearer token fails a read; what is shown as it
+	// is refuses both.
+	secret := token != "" && (c.verbatim || c.target.value(settingUsername) == "")
+	if err != nil || len(data) > signals.MaxResponseBytes || (secret && bytes.Contains(data, []byte(token))) {
 		return nil, errFailed
 	}
 	if c.generation.done() {

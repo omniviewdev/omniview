@@ -131,6 +131,24 @@ func TestABuiltinsBindingChangeIsTold(t *testing.T) {
 	require.Equal(t, []string{builtinID, builtinID}, told, "a binding as it was is no change")
 }
 
+// What is told of a change may read the bindings or take time, so no connection's writers wait for it.
+func TestABindingChangeIsToldWithNoWritersLockHeld(t *testing.T) {
+	f := newBuiltinFixture(t)
+	id := f.token("t-one")
+	var held []int
+	OnBuiltinBindingChange(f.pm, func(string) {
+		locks := &f.pm.credentialBinds.writers
+		locks.mu.Lock()
+		defer locks.mu.Unlock()
+		held = append(held, len(locks.held))
+	})
+
+	_, err := f.pm.SetCredentialBinding(t.Context(), builtinID, "one", builtinSlot, id, BindingApplyAtNextStart)
+
+	require.NoError(t, err)
+	require.Equal(t, []int{0}, held)
+}
+
 func TestNoGrantNoSecret(t *testing.T) {
 	f := newBuiltinFixture(t)
 	id := f.token("t-one")

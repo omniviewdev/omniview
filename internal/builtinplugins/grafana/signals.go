@@ -110,7 +110,7 @@ func (p *Provider) call(id string) (call, error) {
 		client = newGeneration(p.lifetime, p.roundTripper)
 		p.clients[id] = client
 	}
-	out := call{generation: client, target: target, lease: nil}
+	out := call{generation: client, target: target, lease: nil, verbatim: false}
 	if target.Slot != "" {
 		out.lease = func(ctx context.Context) (credential.Lease, func(), error) { return p.port.Lease(ctx, id, target.Slot) }
 	}
@@ -163,7 +163,9 @@ func (p *Provider) Query(ctx context.Context, request signals.QueryRequest) (sig
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return signals.QueryResponse{}, ctx.Err()
 		}
-		answered = answered || !errors.Is(failure, errUnreachable)
+		// A server that was not reached, or that failed, has not answered: what it may answer later is not held back by
+		// an answer that is kept.
+		answered = answered || !errors.Is(failure, errUnreachable) && !errors.Is(failure, errServer)
 		if !read.add(frames) {
 			return signals.QueryResponse{}, signals.TooLarge(errSplit)
 		}

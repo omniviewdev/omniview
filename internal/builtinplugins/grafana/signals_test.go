@@ -40,6 +40,8 @@ type keys struct {
 	forgetErr error
 	// waits, when it is not nil, keeps a Forget until it is closed, as a keychain's dialog does.
 	waits chan struct{}
+	// during runs while a Forget is answered, and is told how many there have been.
+	during func(forgets int)
 	// held counts the leases that are not given back.
 	held int
 }
@@ -60,7 +62,11 @@ func (k *keys) Forget(_ context.Context, datasource string) error {
 	k.mu.Lock()
 	k.forgotten = append(k.forgotten, datasource)
 	waits, err := k.waits, k.forgetErr
+	during, forgets := k.during, len(k.forgotten)
 	k.mu.Unlock()
+	if during != nil {
+		during(forgets)
+	}
 	if waits != nil {
 		<-waits
 	}
@@ -141,7 +147,9 @@ func (p *prometheus) answer(w http.ResponseWriter, path, body string) {
 	if p.refuses != nil {
 		query, _ := unescape(strings.TrimPrefix(body, "query="))
 		if code := p.refuses(path, query); code != 0 {
+			// The body is one that would be read, so that the status alone refuses it.
 			w.WriteHeader(code)
+			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
 			return
 		}
 	}
@@ -391,7 +399,7 @@ func TestADeletedDatasourceForgetsItsBinding(t *testing.T) {
 	require.Empty(t, r.keys.forgotten, "a save that sends the token to the same place keeps the binding")
 
 	r.save(t, datasourceAt("ds-1", "http://metrics.test/elsewhere"))
-	require.Equal(t, []string{"ds-1"}, r.keys.forgotten, "a token is not sent to another place without a new binding")
+	require.Equal(t, []string{"ds-1", "ds-1"}, r.keys.forgotten, "a token is not sent to another place without a new binding")
 
 	r.keys.forgetErr = errors.New("the activation ended")
 	_, err := r.do(t, signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}})
@@ -403,7 +411,58 @@ func TestADeletedDatasourceForgetsItsBinding(t *testing.T) {
 	r.keys.forgetErr = nil
 	_, err = r.do(t, signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"ds-1", "ds-1", "ds-1"}, r.keys.forgotten)
+	assert.Equal(t, []string{"ds-1", "ds-1", "ds-1", "ds-1", "ds-1"}, r.keys.forgotten)
+}
+
+// A token that is bound while the address is being changed was bound for the old one: it is forgotten again once the
+// new address is written, and the datasource answers nothing until then.
+func TestATokenBoundDuringAChangeOfAddressIsForgotten(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL))
+	var during []signals.ProviderErrorKind
+	r.keys.during = func(int) {
+		_, err := r.queryOf(context.Background(), "ds-1")
+		during = append(during, signals.ProviderErrorKindOf(err))
+	}
+
+	r.save(t, datasourceAt("ds-1", "http://metrics.test/elsewhere"))
+
+	assert.Equal(t, []signals.ProviderErrorKind{signals.FailUnavailable, signals.FailUnavailable}, during)
+	assert.Empty(t, r.keys.leases, "no token is read while the address changes")
+	_, err := r.queryOf(t.Context(), "ds-1")
+	require.NoError(t, err)
+}
+
+// A password may be a word that the answers of a server hold, as a name of a job does. A read refuses only the echo of
+// a bearer token; a list of label values, which is shown as it is, refuses both.
+func TestAPasswordThatAReadHoldsDoesNotFailIt(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL, settingUsername, "7"))
+	r.server.says = `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"a","seen":"` +
+		secret + `"},"value":[1700000000,"1"]}]}}`
+
+	assert.Equal(t, signals.StatusOK, statusOf(r.read(t)))
+
+	r.server.says = `{"status":"success","data":["` + secret + `"]}`
+	_, err := r.do(t, signals.ConfigureRequest{Discover: &signals.DiscoverRequest{
+		Datasource: "ds-1", Metric: "up", Label: "job", From: at - 60_000_000, To: at, Limit: 5,
+	}})
+	assert.Equal(t, signals.FailUnavailable, signals.ProviderErrorKindOf(err))
+}
+
+// A server's failure passes: an answer of it would be kept and shown again, so it is no answer.
+func TestAServersFailureIsNotAnAnswerThatIsKept(t *testing.T) {
+	r := newRig(t)
+	r.save(t, datasourceAt("ds-1", fakeURL))
+	code := http.StatusBadGateway
+	r.server.refuses = func(string, string) int { return code }
+
+	_, err := r.queryOf(t.Context(), "ds-1")
+	assert.Equal(t, signals.FailUnavailable, signals.ProviderErrorKindOf(err))
+
+	code = 0
+	_, err = r.queryOf(t.Context(), "ds-1")
+	require.NoError(t, err)
 }
 
 func TestASeriesIsMatchedByItsWholeIdentity(t *testing.T) {
@@ -518,7 +577,7 @@ func TestSignalsThatEndDifferentlyAreAskedApart(t *testing.T) {
 	r.server.series = []signalstest.EvaluatedSeries{labelled("a", 1)}
 	r.server.refuses = func(_, query string) int {
 		if strings.Contains(query, "mem{") {
-			return http.StatusServiceUnavailable
+			return http.StatusUnprocessableEntity
 		}
 		return 0
 	}
@@ -575,7 +634,7 @@ func TestWhatAServerAnswersBecomesAStatus(t *testing.T) {
 	}{
 		"unauthorized":       {code: http.StatusUnauthorized, status: signals.StatusDenied},
 		"forbidden":          {code: http.StatusForbidden, status: signals.StatusDenied},
-		"a server's failure": {code: http.StatusBadGateway, status: signals.StatusFailed},
+		"a server's refusal": {code: http.StatusBadRequest, status: signals.StatusFailed},
 		"the token written back": {says: `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"a","seen":"` +
 			secret + `"},"value":[1700000000,"1"]}]}}`, status: signals.StatusFailed},
 		"more than a response may be": {says: strings.Repeat(" ", signals.MaxResponseBytes+1), status: signals.StatusFailed},

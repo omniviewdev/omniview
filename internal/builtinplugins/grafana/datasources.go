@@ -234,34 +234,43 @@ func (p *Provider) save(ctx context.Context, in signals.Datasource) (signals.Dat
 	defer p.changing.Unlock()
 	// A token was bound for where it went until now. It goes nowhere else before a person binds it again. It is
 	// forgotten before the change is written, so that a failure between the two leaves no token rather than a moved one.
-	err := p.forgetBefore(ctx, saved.ID, saved.elsewhere)
+	forgot, err := p.forgetBefore(ctx, saved.ID, saved.elsewhere)
 	if err != nil {
 		return signals.Datasource{}, err
 	}
+	if err = p.write(saved); forgot {
+		err = p.forgetAfter(ctx, saved.ID, err)
+	}
+	if err != nil {
+		return signals.Datasource{}, err
+	}
+	return saved.signals(), nil
+}
+
+// write saves the datasource, in place of the one of its id.
+func (p *Provider) write(saved datasource) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err = p.loadLocked(); err != nil {
-		return signals.Datasource{}, err
+	if err := p.loadLocked(); err != nil {
+		return err
 	}
 	next := slices.Clone(p.datasources)
 	if at := p.indexLocked(saved.ID); at >= 0 {
 		next[at] = saved
 	} else {
 		if len(next) >= signals.MaxDatasources {
-			return signals.Datasource{}, signals.TooLarge(errSettings)
+			return signals.TooLarge(errSettings)
 		}
 		next = append(next, saved)
 	}
-	if err = p.replaceLocked(next, saved.ID); err != nil {
-		return signals.Datasource{}, err
-	}
-	return saved.signals(), nil
+	return p.replaceLocked(next, saved.ID)
 }
 
 // forgetBefore has the host forget the token of the saved datasource of the id, where forgets says so of it. The host
 // may wait for a person's keychain meanwhile: only the datasource is held back, which answers nothing until the change
-// is made, and nothing else waits. changing is held.
-func (p *Provider) forgetBefore(ctx context.Context, id string, forgets func(datasource) bool) error {
+// is made, and nothing else waits. Where it says that the token was forgotten, the datasource is held back until
+// forgetAfter. changing is held.
+func (p *Provider) forgetBefore(ctx context.Context, id string, forgets func(datasource) bool) (bool, error) {
 	p.mu.Lock()
 	err := p.loadLocked()
 	at := -1
@@ -270,28 +279,52 @@ func (p *Provider) forgetBefore(ctx context.Context, id string, forgets func(dat
 	}
 	if at < 0 || !forgets(p.datasources[at]) {
 		p.mu.Unlock()
-		return err
+		return false, err
 	}
 	p.moving = id
 	p.retireLocked(id)
 	p.mu.Unlock()
-	err = p.port.Forget(ctx, id)
-	p.mu.Lock()
-	p.moving = ""
-	p.mu.Unlock()
-	if err != nil {
+	if err = p.port.Forget(ctx, id); err != nil {
+		p.release()
+		return false, signals.Unavailable(err)
+	}
+	return true, nil
+}
+
+// forgetAfter forgets the token once more when the change is written: a binding that waited for the first time may
+// have been saved since, for the address that the datasource had. A change that was not written left that address. The
+// token goes although the caller gave up. changing is held.
+func (p *Provider) forgetAfter(ctx context.Context, id string, written error) error {
+	defer p.release()
+	if written != nil {
+		return written
+	}
+	if err := p.port.Forget(context.WithoutCancel(ctx), id); err != nil {
 		return signals.Unavailable(err)
 	}
 	return nil
+}
+
+// release lets the datasource that is held back answer again.
+func (p *Provider) release() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.moving = ""
 }
 
 // remove removes a datasource, after the host forgot what was bound to it.
 func (p *Provider) remove(ctx context.Context, id string) error {
 	p.changing.Lock()
 	defer p.changing.Unlock()
-	if err := p.forgetBefore(ctx, id, func(datasource) bool { return true }); err != nil {
+	forgot, err := p.forgetBefore(ctx, id, func(datasource) bool { return true })
+	if err != nil || !forgot {
 		return err
 	}
+	return p.forgetAfter(ctx, id, p.drop(id))
+}
+
+// drop removes the datasource of the id from those that are saved.
+func (p *Provider) drop(id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.loadLocked(); err != nil {
@@ -375,7 +408,7 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 		}
 		once := newGeneration(p.lifetime, p.roundTripper)
 		defer once.retire()
-		target = call{generation: once, target: unsaved, lease: nil}
+		target = call{generation: once, target: unsaved, lease: nil, verbatim: false}
 	}
 	var err error
 	// A Grafana's health needs no login, so it is all that is asked of one that is not saved: no token is sent, and
@@ -449,6 +482,8 @@ func (p *Provider) discover(ctx context.Context, request signals.DiscoverRequest
 		"start": {seconds(request.From)}, "end": {seconds(request.To)}, "limit": {strconv.Itoa(request.Limit + 1)},
 		"match[]": {"{" + strings.Join(matchers, ",") + "}"},
 	}.Encode()
+	// The values are shown as they are.
+	target.verbatim = true
 	body, err := target.send(ctx, u, nil)
 	if err != nil {
 		return nil, signals.Unavailable(err)
