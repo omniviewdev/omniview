@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -329,6 +331,42 @@ func TestSourceViewSizeIncludesTaggedNestedValues(t *testing.T) {
 	value.Map["large"] = resourcev2.Value{Kind: "string", String: strings.Repeat("\x00", sourceViewQueueBytes/6)}
 	_, ok = sourceViewSize(value, sourceViewQueueBytes)
 	require.False(t, ok)
+}
+
+func TestTheSizeCountedForABodyIsNeverLessThanTheBodyAndItsKinds(t *testing.T) {
+	list := make([]resourcev2.Value, 0, 1000)
+	names := make(map[string]resourcev2.Value, 1000)
+	for i := range 1000 {
+		list = append(list, resourcev2.Value{Kind: "uint64", Uint: strconv.Itoa(i)})
+		names[fmt.Sprintf("<%d>\u2028\"&\n", i)] = resourcev2.Value{Kind: "int64", Int: "-9223372036854775808"}
+	}
+	body := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"list": {Kind: "list", List: list}, "names": {Kind: "map", Map: names},
+		"at":     {Kind: "timestamp", Timestamp: "9999-12-31T23:59:59.999999999Z"},
+		"whole":  {Kind: "double", Double: -math.MaxFloat64},
+		"small":  {Kind: "double", Double: -math.SmallestNonzeroFloat64},
+		"hidden": {Kind: "uint64", Uint: "7"},
+	}}
+	wire, err := resourcev2.ToProtoValue(body)
+	require.NoError(t, err)
+	packed, err := proto.Marshal(wire)
+	require.NoError(t, err)
+	for _, pointers := range [][]string{nil, {"/list", "/names", "/at", "/whole", "/small"}, {"/list/999"}, {"/at"}} {
+		mask := sourceFields(viewdata.Projection{Fields: pointers})
+		cut, decodeErr := decodeSourceBody(sourceMember{body: packed})
+		require.NoError(t, decodeErr)
+		mask.keep(&cut)
+		plain, plainErr := viewdata.NewPlainRecord(resourcev2.Record{Body: cut})
+		require.NoError(t, plainErr)
+		if pointers != nil {
+			require.NotContains(t, string(plain.Body)+string(plain.BodyKinds), "hidden", "a member that a reader does not name is in neither")
+		}
+		told, sizeErr := sourceJSONSize([]json.RawMessage{plain.Body, plain.BodyKinds})
+		require.NoError(t, sizeErr)
+		bound, ok := mask.projectedBound(packed, 0)
+		require.True(t, ok)
+		require.GreaterOrEqual(t, bound, told, pointers)
+	}
 }
 
 func TestSourceViewDepth64SnapshotAndChanges(t *testing.T) {

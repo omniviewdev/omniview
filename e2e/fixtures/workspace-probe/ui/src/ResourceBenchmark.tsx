@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DataTable, dataTableFeatures } from "@omniviewdev/base-ui";
 import { openSourceView, useResources, type SourceViewClient } from "@omniviewdev/runtime";
 import { ResourceClient } from "@omniviewdev/runtime/api";
-import type { Value, HostEnumerateRequest, ResolvedResourceTarget } from "@omniviewdev/runtime";
+import type { HostEnumerateRequest, ResolvedResourceTarget } from "@omniviewdev/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useTable,
@@ -44,22 +44,8 @@ const request = (resolved: ResolvedResourceTarget, cursor = ""): HostEnumerateRe
 });
 const list = async (profile: Profile, cursor = "") =>
   ResourceClient.Enumerate(pluginID, request(await resolveTarget(profile), cursor));
-function decode(value: Value): unknown {
-  switch (value.kind) {
-    case "int64":
-    case "uint64": {
-      const integer = BigInt(value.value);
-      return integer >= -9007199254740991n && integer <= 9007199254740991n
-        ? Number(integer) : value.value;
-    }
-    case "null": return null;
-    case "map": return Object.fromEntries(Object.entries(value.value).map(([key, item]) => [key, decode(item)]));
-    case "list": return value.value.map(decode);
-    default: return value.value;
-  }
-}
-const bodiesOf = (page: { records: readonly { record: { body: Value } }[] }) =>
-  page.records.map(({ record }) => decode(record.body) as Body);
+const bodiesOf = (page: { records: readonly { record: { body: unknown } }[] }) =>
+  page.records.map(({ record }) => record.body as Body);
 
 interface BenchmarkControl {
   select(profile: Profile, copies: number): Promise<void>;

@@ -11,7 +11,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Exact is the body of a record as it was before the host told it: what the runtime's exactBody makes of it. It panics on a body that the host never tells.
+// Exact is the body of a record as it was before the host told it: what the runtime's exactBody makes of it. It panics on a body that the host never tells, and on kinds that name what the body does not hold.
 func Exact(record viewdata.PlainRecord) resourcev2.Value {
 	var kinds any
 	if len(record.BodyKinds) != 0 {
@@ -43,6 +43,14 @@ func exact(plain, kinds any) resourcev2.Value {
 		return named(fmt.Sprint(plain), kind)
 	}
 	members, _ := kinds.(map[string]any)
+	told := 0
+	of := func(name string) any {
+		kind, ok := members[name]
+		if ok {
+			told++
+		}
+		return kind
+	}
 	var value resourcev2.Value
 	switch plain := plain.(type) {
 	case nil:
@@ -59,15 +67,18 @@ func exact(plain, kinds any) resourcev2.Value {
 	case []any:
 		value.Kind, value.List = "list", make([]resourcev2.Value, len(plain))
 		for i, item := range plain {
-			value.List[i] = exact(item, members[strconv.Itoa(i)])
+			value.List[i] = exact(item, of(strconv.Itoa(i)))
 		}
 	case map[string]any:
 		value.Kind, value.Map = "map", make(map[string]resourcev2.Value, len(plain))
 		for name, item := range plain {
-			value.Map[name] = exact(item, members[name])
+			value.Map[name] = exact(item, of(name))
 		}
 	default:
 		panic(fmt.Sprintf("no JSON value: %T", plain))
+	}
+	if told != len(members) {
+		panic(fmt.Sprintf("the kinds name a member that the body does not have: %v", kinds))
 	}
 	return value
 }

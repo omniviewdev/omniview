@@ -534,8 +534,8 @@ func makeSourceMember(o resourcev2.SourceObservation, cost sourceMemberCost) (so
 	if err != nil {
 		return sourceMember{}, "", err
 	}
-	bodyOutput, ok := sourceViewSize(o.Record.Body, maxSourceTransientBytes)
-	if !ok {
+	bodyOutput, ok := sourceFieldMask(nil).projectedBound(body, 0)
+	if !ok || bodyOutput > maxSourceTransientBytes {
 		return sourceMember{}, "", resourcev2.NewError("RESOURCE_LIMIT", "Source body output exceeds host limits.")
 	}
 	h := &sourceMemberHeader{
