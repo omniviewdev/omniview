@@ -1,0 +1,363 @@
+// @vitest-environment jsdom
+import { StrictMode } from 'react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HostRecord } from '../resource/v2/host';
+import { resetSweep } from './ids';
+import { useTableSignalDemand, type TableSignalDemand, type UseTableSignalDemandOptions } from './useTableSignalDemand';
+
+interface Asked {
+  readonly session: string;
+  readonly subjects: ReadonlyArray<{ readonly route: { readonly connection: string }; readonly reference: { readonly address: { readonly id: string }; readonly incarnation: string } }>;
+  readonly signals: readonly string[];
+  readonly window: Record<string, unknown>;
+  readonly intervalMs: number;
+}
+
+const host = vi.hoisted(() => ({
+  log: [] as string[],
+  watches: [] as unknown[],
+  topics: new Map<string, (event: { data: string }) => void>(),
+}));
+
+vi.mock('../eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
+vi.mock('@wailsio/runtime', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  Events: {
+    On: (topic: string, handler: (event: { data: string }) => void) => {
+      host.topics.set(topic, handler);
+      return () => {
+        host.topics.delete(topic);
+      };
+    },
+  },
+}));
+vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service', () => ({
+  Watch: async (request: string) => {
+    host.log.push('watch');
+    host.watches.push(JSON.parse(request));
+    return { key: '' };
+  },
+  Ack: async () => undefined,
+  Close: async () => {
+    host.log.push('close');
+  },
+  ListSessions: async () => [],
+}));
+
+const watches = () => host.watches as Asked[];
+const asked = (at = -1) => watches().at(at)!;
+const ids = (at = -1) => asked(at).subjects.map((subject) => subject.reference.address.id);
+
+function member(key: string, incarnation = 'incarnation-1', connection = 'tenant'): HostRecord {
+  return {
+    key, targetId: 'host-target', addressKey: key, route: { connection },
+    record: {
+      reference: { incarnation, address: { provider: 'inventory', authority: 'authority', type: 'machines', id: key, scope: [] } },
+      body: { kind: 'map', value: {} }, coverage: { kind: 'complete', paths: [] }, representation: { id: 'json', revision: '1' },
+    },
+  };
+}
+const first = { name: 'a' };
+const second = { name: 'b' };
+const members = (...pairs: Array<[object, HostRecord]>) => new WeakMap<object, HostRecord>(pairs);
+const base: UseTableSignalDemandOptions = {
+  ownerPluginID: 'inventory', ownerConnectionID: 'tenant', resourceKey: 'machines', signalIDs: ['cpu'],
+  recordsByBody: members([first, member('one')], [second, member('two')]),
+};
+
+const settle = async () => {
+  await act(async () => {
+    for (let turn = 0; turn < 30; turn += 1) {
+      await Promise.resolve();
+    }
+  });
+};
+/** Time goes by, and what it set off settles. */
+const pass = async (ms: number) => {
+  await act(async () => vi.advanceTimersByTimeAsync(ms));
+  await settle();
+};
+
+let seq = new Map<string, number>();
+const emit = async (session: string, body: Record<string, unknown>) => {
+  const next = (seq.get(session) ?? 0) + 1;
+  seq.set(session, next);
+  host.topics.get(`signals/${session}`)?.({ data: JSON.stringify({ seq: next, ...body }) });
+  await settle();
+};
+/** A current value of each asked signal for each asked subject, but those named in `without`. */
+const answer = async (value: number, without: readonly string[] = [], at = -1) => {
+  const { session, subjects, signals } = asked(at);
+  const rows = subjects.map((subject, n) => ({ subject, n })).filter(({ subject }) => !without.includes(subject.reference.address.id));
+  const frames = signals.map((signal) => ({
+    k: 'numeric', v: [1, 0], r: rows.length,
+    f: [
+      { n: 'subject', t: 'subject', v: rows.map(({ n }) => n) },
+      { n: signal, t: 'number', u: 'ratio', v: rows.map(() => value) },
+      { n: 'status', t: 'enum', v: rows.map(() => 1) },
+      { n: 'observedAt', t: 'time', d: rows.map(() => 0) },
+    ],
+    m: { status: 'ok', source: { pluginId: 'inventory' }, subjects: rows.map(({ subject, n }) => ({ n, pluginId: 'inventory', route: subject.route, reference: subject.reference })) },
+  }));
+  await emit(session, { type: 'answer', frames, noData: [] });
+};
+
+const table = (options: UseTableSignalDemandOptions = base) => renderHook((given: UseTableSignalDemandOptions) => useTableSignalDemand(given), { initialProps: options });
+const mount = async (demand: { current: TableSignalDemand }, ...bodies: object[]) => {
+  let releases!: Array<() => void>;
+  act(() => {
+    releases = bodies.map((body) => demand.current.register(body));
+  });
+  await pass(120);
+  return () => {
+    act(() => {
+      releases.forEach((release) => {
+        release();
+      });
+    });
+  };
+};
+const cell = (demand: TableSignalDemand, body: object, signal = 'cpu'): number | 'loading' | 'none' => {
+  const token = demand.tokenFor(body);
+  const value = token === undefined ? undefined : demand.metrics.get(token)?.get(signal)?.series[0]?.values[0];
+  if (value !== undefined && value !== null) {
+    return value;
+  }
+  return demand.isLoadingFor(body, signal) ? 'loading' : 'none';
+};
+const hide = async (hidden: boolean) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  await settle();
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+  resetSweep();
+  seq = new Map();
+});
+afterEach(async () => {
+  cleanup();
+  await settle();
+  await hide(false);
+  vi.useRealTimers();
+  host.log.length = 0;
+  host.watches.length = 0;
+  host.topics.clear();
+});
+
+describe('useTableSignalDemand', () => {
+  it('watches each admitted row in view once, every 30 seconds, until its last cell is gone', async () => {
+    const { result } = table();
+    let other!: () => void;
+    act(() => {
+      other = result.current.register(first);
+    });
+    const release = await mount(result, first, { name: 'not admitted' });
+
+    expect(watches()).toHaveLength(1);
+    expect(ids()).toEqual(['one']);
+    expect(asked()).toMatchObject({ signals: ['cpu'], intervalMs: 30_000, window: { current: { at: 0, maxSampleAge: 0 } } });
+
+    act(() => {
+      release();
+      release();
+    });
+    await pass(250);
+    expect(watches()).toHaveLength(1);
+    expect(host.log).not.toContain('close');
+    act(() => {
+      other();
+    });
+    await pass(250);
+    expect(host.log).toContain('close');
+  });
+
+  it('shows each cell as loading from its first render until the watch answers, and settles one answered without a value', async () => {
+    const { result } = table();
+    expect(cell(result.current, first)).toBe('loading');
+    await mount(result, first, second);
+    expect(cell(result.current, first)).toBe('loading');
+    await answer(0.5, ['two']);
+
+    expect(cell(result.current, first)).toBe(0.5);
+    expect(cell(result.current, second)).toBe('none');
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('replaces the watch for a new demand, closing the old, and keeps the values of rows that stay while the new one has no answer', async () => {
+    const { result } = table();
+    await mount(result, first);
+    await answer(0.5);
+    await mount(result, second);
+
+    expect(ids()).toEqual(['one', 'two']);
+    expect(host.log).toEqual(['watch', 'close', 'watch']);
+    expect(cell(result.current, first)).toBe(0.5);
+    expect(cell(result.current, second)).toBe('loading');
+
+    await answer(0.75);
+    expect(cell(result.current, first)).toBe(0.75);
+    expect(cell(result.current, second)).toBe(0.75);
+  });
+
+  it('forgets a row that has left, so it loads again when it returns', async () => {
+    const { result } = table();
+    const release = await mount(result, first);
+    await answer(0.5);
+    await mount(result, second);
+    await answer(0.5);
+    release();
+    await pass(250);
+    await answer(0.5);
+    await mount(result, first);
+
+    expect(cell(result.current, first)).toBe('loading');
+    expect(cell(result.current, second)).toBe(0.5);
+  });
+
+  it('loads a newly shown signal while the others stay, and opens nothing for no column', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await answer(0.5);
+
+    rerender({ ...base, signalIDs: ['cpu', 'memory', 'cpu'] });
+    await settle();
+    expect(asked().signals).toEqual(['cpu', 'memory']);
+    expect(cell(result.current, first)).toBe(0.5);
+    expect(cell(result.current, first, 'memory')).toBe('loading');
+
+    rerender({ ...base, signalIDs: [] });
+    await settle();
+    expect(watches()).toHaveLength(2);
+    expect(cell(result.current, first)).toBe('none');
+  });
+
+  it('keeps the demand and its values while a replaced map waits to be published, and opens no watch for an equal map', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await answer(0.5);
+
+    rerender({ ...base, recordsByBody: members([first, member('one')], [second, member('two')]) });
+    await pass(250);
+    expect(watches()).toHaveLength(1);
+    rerender({ ...base, recordsByBody: members([second, member('two')]) });
+    expect(watches()).toHaveLength(1);
+    expect(result.current.metrics.get('one')?.get('cpu')?.series[0]?.values).toEqual([0.5]);
+  });
+
+  it('never shows a recreated resource the value of the one before', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await answer(0.5);
+
+    const again = { name: 'a again' };
+    rerender({ ...base, recordsByBody: members([again, member('one', 'incarnation-2')]) });
+    const token = result.current.tokenFor(again);
+    expect(token === undefined ? undefined : result.current.metrics.get(token)?.get('cpu')).toBeUndefined();
+    await mount(result, again);
+    expect(cell(result.current, again)).not.toBe(0.5);
+  });
+
+  it('asks nothing under another connection of what was in view under one', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await answer(0.5);
+
+    rerender({ ...base, ownerConnectionID: 'other', recordsByBody: members() });
+    await pass(250);
+
+    expect(watches()).toHaveLength(1);
+    expect(result.current.metrics.size).toBe(0);
+  });
+
+  it('opens no watch while the document is hidden, and keeps values through a hidden spell', async () => {
+    await hide(true);
+    const { result } = table();
+    await mount(result, first);
+    expect(watches()).toHaveLength(0);
+    await hide(false);
+    await answer(0.5);
+    await hide(true);
+
+    expect(cell(result.current, first)).toBe(0.5);
+  });
+
+  it.each(['denied', 'failed', 'restarted', 'reconfigured'])('drops the values of a watch that ended %s, and a later demand does not bring them back', async (cause) => {
+    const { result } = table();
+    await mount(result, first);
+    await answer(0.5);
+    await emit(asked().session, { type: 'event', event: { kind: 'ended', cause } });
+
+    expect(result.current.metrics.size).toBe(0);
+    await mount(result, second);
+    expect(result.current.metrics.size).toBe(0);
+  });
+
+  it('asks nothing when disabled, and lets a failure upstream block the read without loading for ever', async () => {
+    const { result, rerender } = table({ ...base, enabled: false });
+    await mount(result, first);
+    expect(watches()).toHaveLength(0);
+    expect(cell(result.current, first)).toBe('none');
+
+    const failure = new Error('no catalog');
+    rerender({ ...base, error: failure });
+    await settle();
+    expect(watches()).toHaveLength(0);
+    expect(result.current.error).toBe(failure);
+    expect(cell(result.current, first)).toBe('none');
+
+    rerender({ ...base, loading: true, signalIDs: [] });
+    expect(result.current.isLoading).toBe(true);
+  });
+
+  it('asks for the series of a range where it is given one, and loads a settled cell again for another', async () => {
+    const hour = { ...base, window: { range: { durationMs: 3_600_000, stepMs: 60_000 } } };
+    const { result, rerender } = table(hour);
+    await mount(result, first);
+    expect(asked().window).toHaveProperty('range.step', 60_000_000);
+    await answer(0.5, ['one']);
+    expect(cell(result.current, first)).toBe('none');
+
+    rerender({ ...base, window: { range: { durationMs: 10_800_000, stepMs: 300_000 } } });
+    await settle();
+    expect(cell(result.current, first)).toBe('loading');
+  });
+
+  it('asks for 256 rows at most', async () => {
+    const bodies = Array.from({ length: 300 }, (_, at) => ({ at }));
+    const { result } = table({ ...base, recordsByBody: members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)])) });
+    await mount(result, ...bodies);
+
+    expect(asked().subjects).toHaveLength(256);
+  });
+
+  it('holds one timer at most through eight seconds of scrolling, and none after it leaves, also in StrictMode', async () => {
+    const bodies = Array.from({ length: 200 }, (_, at) => ({ at }));
+    const records = members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)]));
+    let register!: TableSignalDemand['register'];
+    function Probe() {
+      register = useTableSignalDemand({ ...base, recordsByBody: records }).register;
+      return null;
+    }
+    const view = render(<StrictMode><Probe /></StrictMode>);
+    const releases: Array<() => void> = [];
+    let most = 0;
+    for (let tick = 0; tick < 160; tick += 1) {
+      act(() => {
+        releases.push(register(bodies[tick]!));
+        releases[tick - 20]?.();
+      });
+      most = Math.max(most, vi.getTimerCount());
+      await act(async () => vi.advanceTimersByTimeAsync(50));
+    }
+
+    expect(most).toBe(1);
+    // Published within 250 ms of each first change, never only at the end of the scroll.
+    expect(watches().length).toBeGreaterThan(20);
+    view.unmount();
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

@@ -155,6 +155,10 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('useSignalQuery');
       return fence(endingWith(scope.signal, () => own.useSignalQuery(options)), 'useSignalQuery');
     },
+    useTableSignalDemand: options => {
+      ready('useTableSignalDemand');
+      return fence(endingWith(scope.signal, () => own.useTableSignalDemand(options)), 'useTableSignalDemand');
+    },
     useMetricCatalog: options => {
       ready('useMetricCatalog');
       return fence(own.useMetricCatalog(options), 'useMetricCatalog');
