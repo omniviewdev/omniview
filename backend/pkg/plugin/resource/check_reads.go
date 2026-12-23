@@ -100,12 +100,13 @@ func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (
 
 // factRead is a fact of the subject as a value of a body.
 func factRead(facts checks.FactReader, name string) (resourcev2.Value, bool) {
+	var none resourcev2.Value
 	if facts == nil {
-		return resourcev2.Value{}, false
+		return none, false
 	}
 	fact, found := facts.Lookup(name)
 	if !found {
-		return resourcev2.Value{}, false
+		return none, false
 	}
 	var native any
 	switch fact.Kind() {
@@ -128,7 +129,7 @@ func factRead(facts checks.FactReader, name string) (resourcev2.Value, bool) {
 	case resourcev2.FactKindNumber:
 		native = *fact.Number
 	default:
-		return resourcev2.Value{}, false
+		return none, false
 	}
 	value, err := resourcev2.ValueFromNative(native)
 	return value, err == nil
@@ -258,14 +259,15 @@ func holdsDocument(text string) bool {
 }
 
 func readDocument(text string) (resourcev2.Value, bool) {
+	var none resourcev2.Value
 	if !json.Valid([]byte(text)) {
-		return resourcev2.Value{}, false
+		return none, false
 	}
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.UseNumber()
 	var native any
 	if err := decoder.Decode(&native); err != nil {
-		return resourcev2.Value{}, false
+		return none, false
 	}
 	value, err := resourcev2.ValueFromNative(native)
 	return value, err == nil
