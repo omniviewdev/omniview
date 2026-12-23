@@ -62,7 +62,7 @@ func newApplyFixture(t *testing.T) *applyFixture {
 	}
 	f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 		f.mutations = append(f.mutations, request)
-		if *request.ExpectedRevision != *f.stored.SourceRevision {
+		if request.ExpectedRevision != nil && *request.ExpectedRevision != *f.stored.SourceRevision {
 			// A provider's sentence may echo what it was sent. The host never shows it.
 			return resourcev2.Record{}, resourcev2.NewError("CONFLICT", "token "+applySecretNew+" is stale")
 		}

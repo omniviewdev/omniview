@@ -37,6 +37,7 @@ type generatedNativeSource struct {
 	integerInputs             bool
 	actions                   bool
 	writes                    bool
+	unmarked                  bool
 	history                   *resourcev2.HistoryPolicy
 	agentValues               resourcev2.AgentValues
 	actionDescriptors         []sdkaction.Descriptor

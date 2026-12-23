@@ -424,6 +424,10 @@ This changes the plugin SDK and the host's mocks. It is in Plugin SDK v0.57.0, w
 - **The runtime.** `ResourceClient.ResolveRelationships` of `@omniviewdev/runtime/api` was removed with the graph service hooks, as a changeset says.
 - **Why.** The delete review does not use it, and the host's live ownership walk and the graph hub's `Dependents` count are where a delete's dependents come from.
 
+## `Mutate` updates keep write-only values
+
+An update through `Mutate` of a type whose schema marks a write-only place is checked as the host's apply is: it never removes, replaces or moves a stored write-only value. A plugin whose type marks one must answer `Get` with the whole object and its revision, or its updates are refused. A value that `Get` leaves out cannot be protected. See [the views notes](../views/MIGRATING.md).
+
 ## Check the migration
 
 - Run the plugin and matching host together. Exercise discovery and execution for each scope and lane you use. Verify that incompatible wire versions and stale descriptors, resource identities, and declared revisions are refused. After stale catalog rejection, check that refreshed actions require fresh selection and do not dispatch by themselves. A warm menu should not request the action catalog again.
