@@ -273,37 +273,18 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   }, [model, running]);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [localPreview, setLocalPreview] = useState<LocalPluginPreview | null>(null);
-  const fileError = (error: unknown) => {
+  const localError = (error: unknown) => {
     const problem = parseAppError(error);
     if (problem.type === 'omniview:cancelled') {
-      store.notify({ severity: 'info', title: 'Nothing was installed', detail: 'The installation was cancelled.', initiator: 'user' });
+      store.notify({ severity: 'info', title: 'Nothing was added', initiator: 'user' });
       return;
     }
 
     // Any other refusal is said in the host's words: they name what is wrong with the file.
-    const refusal = manifestRefusal(problem, false) ?? (problem.type === 'omniview:plugin/selection-changed'
-      ? { title: 'Nothing was installed', detail: 'The file or the installed plugin changed while you were asked. Choose the file again.' }
+    const { title, detail } = manifestRefusal(problem, false) ?? (problem.type === 'omniview:plugin/selection-changed'
+      ? { title: 'Nothing was added', detail: 'What you chose, or the installed plugin, changed while you were asked. Choose it again.' }
       : problem);
-    store.notify({ severity: 'error', title: refusal.title, detail: refusal.detail, initiator: 'user' });
-  };
-
-  const folderError = (error: unknown) => {
-    const problem = parseAppError(error);
-    const { type } = problem;
-    if (type === 'omniview:cancelled') {
-      return;
-    }
-
-    const refusal = manifestRefusal(problem, false);
-    if (refusal !== undefined) {
-      store.notify({ severity: 'error', title: refusal.title, detail: refusal.detail, initiator: 'user' });
-      return;
-    }
-
-    const detail = type === 'omniview:plugin/selection-changed'
-      ? 'The selection changed or this plugin is already installed. Choose a new plugin.'
-      : 'The host did not complete the local plugin installation. Check Installed for its status.';
-    store.notify({ severity: 'error', title: 'Couldn’t add the plugin', detail, initiator: 'user' });
+    store.notify({ severity: 'error', title, detail, initiator: 'user' });
   };
 
   const installFile = useMutation({
@@ -316,21 +297,21 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     onSettled: () => {
       model.refresh();
     },
-    onError: fileError,
+    onError: localError,
   });
   const pickFolder = useMutation({
     mutationFn: async () => deps.local?.pickFolder(),
     onSuccess: (preview) => {
       setLocalPreview(preview ?? null);
     },
-    onError: folderError,
+    onError: localError,
   });
   const linkFolder = useMutation({
     mutationFn: async (token: string) => deps.local?.linkFolder(token),
     onSettled: () => {
       model.refresh();
     },
-    onError: folderError,
+    onError: localError,
   });
   const target = confirming === null ? undefined : model.row(confirming);
   useEffect(() => {

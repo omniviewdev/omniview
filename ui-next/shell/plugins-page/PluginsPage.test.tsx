@@ -980,11 +980,11 @@ describe('registry', () => {
 
   it.each([
     ['a dialog the person cancelled', { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled by the user.' },
-      { severity: 'info', title: 'Nothing was installed', text: 'The installation was cancelled.' }],
+      { severity: 'info', title: 'Nothing was added' }],
     ['a file the host refuses', { type: 'omniview:validation', title: 'Not a plugin package', status: 422, detail: 'notes.txt is not a .tar.gz plugin package.' },
       { severity: 'error', title: 'Not a plugin package', text: 'notes.txt is not a .tar.gz plugin package.' }],
     ['a file changed while the person was asked', { type: 'omniview:plugin/selection-changed', title: 'Local plugin selection changed', status: 409, detail: 'Review it again.' },
-      { severity: 'error', title: 'Nothing was installed', text: 'The file or the installed plugin changed while you were asked. Choose the file again.' }],
+      { severity: 'error', title: 'Nothing was added', text: 'What you chose, or the installed plugin, changed while you were asked. Choose it again.' }],
     ['a manifest the host cannot read', JSON.parse(manifestError) as Record<string, unknown>,
       { severity: 'error', title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.' }],
   ])('words %s', async (_name, problem, record) => {
