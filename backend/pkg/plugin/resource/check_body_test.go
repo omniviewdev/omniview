@@ -244,15 +244,15 @@ func TestABodyOfARealPodSchemaIsRead(t *testing.T) {
 		loadChecks(t, rig, bodyCheck("always", `self.body.spec.restartPolicy == "Always"`, nil))
 		rig.start(t, "p1", checkRigConnection)
 		named := func(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
-		object := func(members map[string]resourcev2.Value) resourcev2.Value {
+		mapped := func(members map[string]resourcev2.Value) resourcev2.Value {
 			return resourcev2.Value{Kind: "map", Map: members}
 		}
 
 		rig.listBody(t, map[string]resourcev2.Value{
-			"metadata": object(map[string]resourcev2.Value{"name": named("one")}),
-			"spec": object(map[string]resourcev2.Value{
+			"metadata": mapped(map[string]resourcev2.Value{"name": named("one")}),
+			"spec": mapped(map[string]resourcev2.Value{
 				"restartPolicy": named("Always"),
-				"containers":    {Kind: "list", List: []resourcev2.Value{object(map[string]resourcev2.Value{"name": named("main")})}},
+				"containers":    {Kind: "list", List: []resourcev2.Value{mapped(map[string]resourcev2.Value{"name": named("main")})}},
 			}),
 		})
 
@@ -306,6 +306,51 @@ func TestAFieldThatBecomesSensitiveWithdrawsItsEvidence(t *testing.T) {
 	})
 }
 
+// Also where the new schema admits no body, so that nothing replaces what was found.
+func TestAPlaceThatBecomesSensitiveUnderASchemaWithoutBodiesWithdraws(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		schemaOf(rig.provider, checkBodySchema)
+		loadChecks(t, rig, bodyCheck("mode", `has(self.body.spec.mode)`, map[string]string{"leaf": "self.body.spec.mode"}))
+		rig.start(t, "p1", checkRigConnection)
+		rig.listBody(t, checkBody("canary-mode"))
+		require.NotNil(t, rig.found("mode"))
+
+		rig.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+			binding := inlineSchemaBinding(strings.Replace(checkBodySchema, `"mode":{"type":"string"}`,
+				`"mode":{"type":"string","writeOnly":true,"not":{"const":"x"}}`, 1))
+			revision := "schema:r2"
+			binding.Revision = &revision
+			return binding, nil
+		}
+		rig.changed("r2")
+		rig.answerBodies(t, checkBody("canary-mode"))
+
+		for _, state := range []checks.State{checks.StateOpen, checks.StateResolved} {
+			for f := range rig.host.engine.Findings(checks.Query{State: state}).All() {
+				assert.NotContains(t, fmt.Sprint(f.Evidence, f.Message), "canary-mode")
+			}
+		}
+	})
+}
+
+// A check that starts to read bodies of a type that is already followed has them read.
+func TestABodyCheckAddedToAFollowedTypeReadsBodies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		schemaOf(rig.provider, checkBodySchema)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		rig.listBody(t, checkBody("broken"))
+
+		loadChecks(t, rig, bodyCheck("broken", `self.body.spec.mode == "broken"`, nil))
+		rig.judge()
+		rig.answerBodies(t, checkBody("broken"))
+
+		require.NotNil(t, rig.found("broken"))
+	})
+}
+
 // answerBodies lists what is open again, with the body.
 func (r *checkRig) answerBodies(t *testing.T, body map[string]resourcev2.Value) {
 	t.Helper()
@@ -337,7 +382,7 @@ func TestARelistWithBodiesResolvesNothingEarly(t *testing.T) {
 func TestAClockCheckFiresWithNoChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
-		deadline := time.Now().Add(90 * time.Second).UTC().Format(time.RFC3339)
+		deadline := time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339)
 		loadChecks(t, rig, check.Check{
 			ID: "p1/late", Version: "1.0.0", Title: "Late", Category: check.CategoryReliability,
 			Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: "pods"},
@@ -347,7 +392,10 @@ func TestAClockCheckFiresWithNoChange(t *testing.T) {
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		require.Zero(t, rig.findings().Len())
 
-		time.Sleep(3 * time.Minute)
+		time.Sleep(45 * time.Second)
+		rig.judge()
+		require.Zero(t, rig.findings().Len(), "a clock check is judged at most once a minute")
+		time.Sleep(2 * time.Minute)
 		rig.judge()
 
 		require.NotNil(t, rig.found("late"))
