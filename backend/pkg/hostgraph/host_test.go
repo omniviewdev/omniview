@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,9 +71,19 @@ func (s *recordingSink) EnsureEnvironment(ctx context.Context, spec graphhistory
 	return s.Reference.EnsureEnvironment(ctx, spec)
 }
 
+// errDropped is what a test fails a frame with that the sink takes and never applies, as a history does that only queues a frame and refuses it later.
+var errDropped = errors.New("taken and not applied")
+
+func taken(err error) error {
+	if errors.Is(err, errDropped) {
+		return nil
+	}
+	return err
+}
+
 func (s *recordingSink) BeginSnapshot(population graphhistory.Population) error {
 	if err := s.note(call{kind: "begin", population: population}); err != nil {
-		return err
+		return taken(err)
 	}
 	return s.Reference.BeginSnapshot(population)
 }
@@ -93,7 +104,7 @@ func (s *recordingSink) EndSnapshot(population graphhistory.Population, complete
 	told := call{kind: "end", population: population, complete: complete}
 	defer s.emit(told)
 	if err := s.note(told); err != nil {
-		return err
+		return taken(err)
 	}
 	return s.Reference.EndSnapshot(population, complete)
 }
@@ -492,6 +503,321 @@ func TestHostWriterClosesAgainWhatTheHistoryAsksForWhileTheClosingIsBeingWritten
 	assert.Equal(t, "reset", r.sink.next(t).kind)
 
 	assert.Equal(t, listed, r.sink.next(t), "the closing is written again")
+}
+
+// atEnd runs run inside the nth call that ends a snapshot from now on: after that listing is queued and before the host has noted that it was.
+func (s *recordingSink) atEnd(nth int, run func()) {
+	var ends int
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail = func(kind string) error {
+		if kind == "end" {
+			if ends++; ends == nth {
+				run()
+			}
+		}
+		return nil
+	}
+}
+
+// written waits for the next n frames that end a listing.
+func (r *rig) written(t *testing.T, n int) {
+	t.Helper()
+	for n > 0 {
+		if r.sink.next(t).kind == "end" {
+			n--
+		}
+	}
+}
+
+// heldBack waits until the host starts a wait, and fails if it writes another listing first.
+func (r *rig) heldBack(t *testing.T) {
+	t.Helper()
+	for {
+		select {
+		case <-r.gate.started:
+			return
+		case c := <-r.sink.events:
+			require.NotEqual(t, "end", c.kind, "written again at once")
+		case <-time.After(guard):
+			require.FailNow(t, "the host neither waited nor wrote")
+		}
+	}
+}
+
+// fireUntilWritten ends every wait the host has started and starts, until it writes a listing.
+func (r *rig) fireUntilWritten(t *testing.T) {
+	t.Helper()
+	for {
+		r.gate.fire()
+		select {
+		case <-r.gate.started:
+		case c := <-r.sink.events:
+			if c.kind == "end" {
+				return
+			}
+		case <-time.After(guard):
+			require.FailNow(t, "the host wrote nothing when its wait ended")
+		}
+	}
+}
+
+// A closing that is owed comes before what replaces it, whenever the history asks for the population: what is listed again is never closed after it is written.
+func TestHostClosesWhatItOwesBeforeItPublishesWhatReplacesIt(t *testing.T) {
+	acme := scopeOf("acme")
+	for name, nth := range map[string]int{"asked while the owed closing is written": 1, "asked while the replacement is written": 2} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, hostgraph.Recorded)
+			r.writer.set(hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}})
+			r.start(t)
+			r.written(t, 1)
+			r.settle()
+
+			var once sync.Once
+			r.sink.fail = func(kind string) error {
+				var err error
+				if kind == "begin" {
+					once.Do(func() { err = graphhistory.ErrRelist })
+				}
+				return err
+			}
+			r.writer.set(hostgraph.Listing{Scope: acme, Fate: hostgraph.Ended})
+			r.host.Wake()
+			r.gate.waitStarted(t)
+
+			// The scope comes back while its closing is still owed.
+			r.writer.set(hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("two")}})
+			population := listedPopulation(r)
+			r.sink.atEnd(nth, func() { r.host.Relist(population) })
+			r.gate.fire()
+			r.written(t, 3)
+			r.settle()
+
+			assert.Equal(t, []string{"two"}, r.names(t, acme))
+			_, observed := r.host.Observed()
+			assert.Len(t, observed, 1)
+		})
+	}
+}
+
+// What a pass writes after the history forgot the environment is in no history: the pass ends there, and every population is written into the environment as it is named again.
+func TestHostEndsThePassWhoseEnvironmentTheHistoryForgot(t *testing.T) {
+	acme, other := scopeOf("acme"), scopeOf("other")
+	for name, c := range map[string]struct{ nth, writes int }{"while the first listing is written": {1, 3}, "while the last is": {2, 4}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, hostgraph.Recorded)
+			r.writer.set(
+				hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}},
+				hostgraph.Listing{Scope: other, Members: []graphhistory.Upsert{gadget("two")}},
+			)
+			r.sink.atEnd(c.nth, func() { r.host.Forget() })
+			r.start(t)
+			r.written(t, c.writes)
+			r.settle()
+
+			var since []string
+			r.sink.mu.Lock()
+			for _, told := range r.sink.calls {
+				switch told.kind {
+				case "ensure":
+					since = nil
+				case "end":
+					since = append(since, told.population.Scope)
+				}
+			}
+			r.sink.mu.Unlock()
+			assert.ElementsMatch(t, []string{acme, other}, since, "what is written since the environment was last named")
+		})
+	}
+}
+
+// A handle the history forgot while the host was still naming the environment is no handle: the environment is named again.
+func TestHostNamesAgainTheEnvironmentTheHistoryForgotWhileItWasNamed(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("one")}})
+	var once sync.Once
+	r.sink.fail = func(kind string) error {
+		if kind == "ensure" {
+			once.Do(r.host.Forget)
+		}
+		return nil
+	}
+	r.start(t)
+	r.written(t, 1)
+	r.settle()
+
+	assert.Len(t, r.sink.of("ensure"), 2)
+}
+
+// A closing that stays owed holds back its own scope and no other.
+func TestHostPublishesOtherScopesWhileAClosingIsOwed(t *testing.T) {
+	acme, other := scopeOf("acme"), scopeOf("other")
+	r := newRig(t, hostgraph.Recorded)
+	r.writer.set(hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}})
+	r.start(t)
+	r.written(t, 1)
+	r.settle()
+
+	var asking atomic.Bool
+	asking.Store(true)
+	closing := listedPopulation(r)
+	r.sink.mu.Lock()
+	r.sink.fail = func(kind string) error {
+		if kind == "end" && asking.Load() {
+			r.host.Relist(closing)
+		}
+		return nil
+	}
+	r.sink.mu.Unlock()
+	r.writer.set(hostgraph.Listing{Scope: acme, Fate: hostgraph.Ended})
+	r.host.Wake()
+	r.written(t, 2)
+	r.settle()
+	asking.Store(false)
+
+	r.writer.set(hostgraph.Listing{Scope: other, Members: []graphhistory.Upsert{gadget("two")}})
+	r.host.Wake()
+	r.written(t, 1)
+	r.settle()
+	assert.Equal(t, []string{"two"}, r.names(t, other))
+}
+
+// A history that only queues a closing can refuse it later and ask for the population: the writer has forgotten the scope by then, and the host reads back what the history
+// still holds.
+func TestHostClosesAgainWhatTheHistoryRefusedAfterItTookTheClosing(t *testing.T) {
+	for name, scope := range map[string]string{"asked for the population": hostgraph.ConnectionScope("p1", "a"), "asked for the whole type": ""} {
+		t.Run(name, func(t *testing.T) {
+			r := newConnectionRig(t)
+			r.installed.set("p1")
+			r.source.set(hostgraph.PluginConnections{Plugin: "p1", Connections: []hostgraph.Connection{{ID: "a", Name: "Alpha"}}})
+			r.start(t)
+			r.written(t, 1)
+			r.settle()
+
+			r.sink.mu.Lock()
+			r.sink.fail = func(kind string) error {
+				if kind == "begin" || kind == "part" || kind == "end" {
+					return errDropped
+				}
+				return nil
+			}
+			r.sink.mu.Unlock()
+			r.source.set(hostgraph.PluginConnections{Plugin: "p1"})
+			r.host.WakeTopic("p1")
+			r.written(t, 1)
+			r.settle()
+			require.Len(t, r.live(t), 1, "the closing was taken and not applied")
+
+			r.sink.mu.Lock()
+			r.sink.fail = nil
+			r.sink.mu.Unlock()
+			for len(r.gate.passes) > 0 {
+				<-r.gate.passes
+			}
+			r.host.Relist(graphhistory.Population{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Scope: scope})
+			r.gate.pass(t)
+			r.settle()
+
+			assert.Empty(t, r.live(t))
+		})
+	}
+}
+
+// What the history asks is answered at once, and the same again no sooner than a wait after it: a history that asks again for every write does not have the host write without end.
+func TestHostWaitsBeforeItAnswersTheSameRequestAgain(t *testing.T) {
+	acme := scopeOf("acme")
+	ask := func(r *rig) {
+		r.host.Relist(graphhistory.Population{Environment: r.host.Environment(), Type: "omniview/gadget", Scope: acme})
+	}
+	listing := hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}}
+	whileWritten := func(t *testing.T, r *rig, asking *atomic.Bool) {
+		t.Helper()
+		r.sink.mu.Lock()
+		r.sink.fail = func(kind string) error {
+			if kind == "end" && asking.Load() {
+				ask(r)
+			}
+			return nil
+		}
+		r.sink.mu.Unlock()
+	}
+	for name, run := range map[string]func(t *testing.T, r *rig, asking *atomic.Bool){
+		"asked while each listing is written": func(t *testing.T, r *rig, asking *atomic.Bool) {
+			t.Helper()
+			whileWritten(t, r, asking)
+			r.start(t)
+			r.written(t, 2)
+		},
+		"asked while each closing is written": func(t *testing.T, r *rig, asking *atomic.Bool) {
+			t.Helper()
+			r.start(t)
+			r.written(t, 1)
+			r.settle()
+			whileWritten(t, r, asking)
+			r.writer.set(hostgraph.Listing{Scope: acme, Fate: hostgraph.Ended})
+			r.host.Wake()
+			r.written(t, 2)
+		},
+		"asked after each listing is written": func(t *testing.T, r *rig, _ *atomic.Bool) {
+			t.Helper()
+			r.start(t)
+			r.written(t, 1)
+			r.settle()
+			ask(r)
+			r.written(t, 1)
+			r.settle()
+			ask(r)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, hostgraph.Recorded)
+			r.writer.set(listing)
+			var asking atomic.Bool
+			asking.Store(true)
+			defer func() {
+				asking.Store(false)
+				// A host that fails this test may have more to tell than anything waits for: it is read until the host has ended.
+				go func() {
+					for {
+						select {
+						case <-r.sink.events:
+						case <-r.done:
+							return
+						}
+					}
+				}()
+			}()
+			run(t, r, &asking)
+
+			r.heldBack(t)
+			for _, delay := range r.gate.delays() {
+				assert.Equal(t, hostgraph.RetryAfter, delay)
+			}
+
+			asking.Store(false)
+			r.gate.advance(hostgraph.RetryAfter)
+			r.fireUntilWritten(t)
+		})
+	}
+}
+
+// A population that the history did not ask for before is answered at once, whatever it asked for before it.
+func TestHostAnswersARequestForAnotherPopulationAtOnce(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	r.writer.set(
+		hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("one")}},
+		hostgraph.Listing{Scope: scopeOf("other"), Members: []graphhistory.Upsert{gadget("two")}},
+	)
+	r.start(t)
+	r.written(t, 2)
+	r.settle()
+
+	for _, scope := range []string{scopeOf("acme"), scopeOf("other")} {
+		r.host.Relist(graphhistory.Population{Environment: r.host.Environment(), Type: "omniview/gadget", Scope: scope})
+		r.written(t, 1)
+		r.settle()
+	}
+	assert.Empty(t, r.gate.delays())
 }
 
 func TestHostEnvironmentIsNamedOnceGivenItsCapAndKept(t *testing.T) {
