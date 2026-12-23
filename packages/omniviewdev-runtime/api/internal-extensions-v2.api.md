@@ -26,18 +26,46 @@ export type ActionKind = 'info' | 'openView' | 'openLinked' | 'command' | 'actio
 // @public
 export function commandExportOf(offer: ExtensionOffer): string | undefined;
 
-// @public (undocumented)
+// @public
 type Comparison = {
     readonly field: string;
     readonly equals: string | number;
     readonly linked?: never;
+    readonly type?: never;
+    readonly label?: never;
+    readonly serves?: never;
 } | {
     readonly field: string;
     readonly includes: string;
     readonly linked?: never;
+    readonly type?: never;
+    readonly label?: never;
+    readonly serves?: never;
 } | {
     readonly linked: string;
     readonly field?: never;
+    readonly type?: never;
+    readonly label?: never;
+    readonly serves?: never;
+} | {
+    readonly type: readonly Selector[];
+    readonly field?: never;
+    readonly linked?: never;
+    readonly label?: never;
+    readonly serves?: never;
+} | {
+    readonly label: string;
+    readonly equals?: string;
+    readonly field?: never;
+    readonly linked?: never;
+    readonly type?: never;
+    readonly serves?: never;
+} | {
+    readonly serves: readonly Selector[];
+    readonly field?: never;
+    readonly linked?: never;
+    readonly type?: never;
+    readonly label?: never;
 };
 
 // @public (undocumented)
@@ -139,7 +167,7 @@ class ExtensionRootV1 {
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 // @public
-export const HOST_GENERATION = "63c88f851a8f25c9";
+export const HOST_GENERATION = "bc2b3e2489fd2568";
 
 // @public
 export const HOST_OWNER = "host";
@@ -279,6 +307,7 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
+        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 4;
             readonly contributor: 3;
@@ -294,6 +323,7 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
         readonly linked: false;
         readonly scoped: true;
+        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 12;
             readonly contributor: 3;
@@ -309,6 +339,7 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
+        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 4;
             readonly contributor: 3;
@@ -324,6 +355,7 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly [];
         readonly linked: false;
         readonly scoped: false;
+        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 16;
             readonly contributor: 8;
@@ -376,6 +408,8 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly ["info", "openView", "command"];
         readonly linked: false;
         readonly scoped: false;
+        readonly names: "resource";
+        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 8;
             readonly contributor: 2;
@@ -424,6 +458,8 @@ export const PLACEMENTS: Readonly<{
         readonly actions: readonly ["info", "openView", "command"];
         readonly linked: false;
         readonly scoped: false;
+        readonly names: "resource";
+        readonly connection: true;
         readonly caps: Readonly<{
             readonly surface: 4;
             readonly contributor: 1;
@@ -554,6 +590,12 @@ type Section = {
 };
 
 // @public
+export type Selector = {
+    readonly provider: string;
+    readonly type: string;
+};
+
+// @public
 export const SETTINGS_EDITOR_V2_POINT_ID = "omniview/settings/editor@2";
 
 // @public
@@ -561,6 +603,9 @@ export const SETTINGS_PAGE_V1_POINT_ID = "omniview/settings/page@1";
 
 // @public (undocumented)
 export function subscribeExtensionRoot(root: ExtensionRootV1, listener: () => void): () => void;
+
+// @public
+export function untestable(test: object, placement: Placement): string | undefined;
 
 // @public (undocumented)
 type View = {
@@ -572,11 +617,11 @@ type View = {
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:21:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:53:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:83:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:85:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:112:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:23:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:55:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:85:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:87:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:143:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

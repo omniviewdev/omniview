@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol, untestable, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v2';
 import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
 import type { StaticGraph } from './static';
@@ -57,10 +57,25 @@ function comparable(p: DataObject): DataObject {
 const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer' };
 
 /** The reference of a point the host declares, proven by being the SDK's own data and not by what it says it is. Its wire form is its target, `host/<id>`, and it has no contract locator. */
-function hostPointRef(p: DataObject): { ref: string; shape: DataObject } | undefined {
-  return Object.values(hostPoints).some(known => equal(p, sdkData(known)))
-    ? { ref: `${text(p.owner, 'point.owner')}/${text(p.id, 'point.id')}`, shape: protocol(p.protocol) }
-    : undefined;
+function hostPointRef(p: DataObject): { ref: string; shape: DataObject; placement: Placement } | undefined {
+  const known = Object.values(hostPoints).find(candidate => equal(p, sdkData(candidate)));
+  return known && { ref: `${text(p.owner, 'point.owner')}/${text(p.id, 'point.id')}`, shape: protocol(p.protocol), placement: known.placement };
+}
+
+/** A test as the manifest writes it: the selectors of `type` and `serves` are a list, also where an author wrote the one. */
+function written(test: Data): Data {
+  if (typeof test !== 'object' || Array.isArray(test)) {
+    return test;
+  }
+
+  const out: DataObject = { ...test };
+  for (const member of ['type', 'serves']) {
+    if (Object.hasOwn(out, member) && !Array.isArray(out[member])) {
+      out[member] = [out[member]];
+    }
+  }
+
+  return out;
 }
 
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
@@ -75,7 +90,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
   const verified = new WeakMap<DataObject, DataObject>();
   const definitions = new Map<string, DataObject>();
 
-  function point(value: Data): { ref: string; wire: DataObject; shape: DataObject } {
+  function point(value: Data): { ref: string; wire: DataObject; shape: DataObject; placement: Placement } {
     const p = object(value, 'point');
     const locator = graph.locators.get(p);
     if (!locator) {
@@ -100,11 +115,12 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       verified.set(p, wire);
     }
 
-    return { ref, wire, shape };
+    // The decoder above holds the point's placement to the catalogue's.
+    return { ref, wire, shape, placement: p.placement as Placement };
   }
 
   /** The point an offer is bound to: one the host declares, or one of a contract package. */
-  function reference(value: Data): { ref: string; shape: DataObject } {
+  function reference(value: Data): { ref: string; shape: DataObject; placement: Placement } {
     return hostPointRef(object(value, 'point')) ?? point(value);
   }
 
@@ -163,7 +179,16 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
         fail('target.protocol must match the complete offer protocol');
       }
 
-      bindings.push({ offer: id, target: p.ref, ...(wrapper ? { when: target.when } : {}) });
+      const when = wrapper ? list(target.when, 'target.when').map(written) : undefined;
+      for (const [i, test] of (when ?? []).entries()) {
+        // Only here is the placement of a point of another plugin known.
+        const without = typeof test === 'object' && !Array.isArray(test) ? untestable(test, p.placement) : undefined;
+        if (without !== undefined) {
+          fail(`condition ${String(i + 1)} of offer "${id}": expected ${without}`);
+        }
+      }
+
+      bindings.push({ offer: id, target: p.ref, ...(when ? { when } : {}) });
     }
 
     offers.push(wire);

@@ -13,9 +13,21 @@ export type PointKind = (ExtensionPoint | ExtensionHostPoint)['kind'];
 /** The plugin in a qualified ID: `<plugin>/<point>` or `<plugin>/<offer>`. */
 export const pluginOf = (qualified: string): string => qualified.slice(0, qualified.indexOf('/'));
 
+type Condition = NonNullable<ExtensionEdge['when']>[number];
+
+const testOf = (test: Condition): string => {
+  if (test.linked !== undefined) return `linked to ${test.linked}`;
+  if (test.field !== undefined) return 'includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`;
+  if (test.label !== undefined) return test.equals === undefined ? `labelled ${test.label}` : `label ${test.label} equals ${test.equals}`;
+  const selectors = (test.type ?? test.serves)!;
+  return `${test.type ? 'type is' : 'serves'} ${selectors.map((selector) => `${selector.provider} ${selector.type}`).join(' or ')}`;
+};
+
+/** Whether a condition asks of a resource or a connection what the window has no answer for yet: an offer with one is drawn nowhere. */
+export const unanswered = (when: ExtensionEdge['when']): boolean => (when ?? []).some((test) => test.field === undefined && test.linked === undefined);
+
 /** What decides whether an offer applies, as a person reads it (`kind equals Thing and manager equals tools`); empty for an offer that applies wherever its point is placed. */
-export const whenOf = (when: ExtensionEdge['when']): string =>
-  line((when ?? []).map((test) => (test.linked !== undefined ? `linked to ${test.linked}` : 'includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`)).join(' and '), 256);
+export const whenOf = (when: ExtensionEdge['when']): string => line((when ?? []).map(testOf).join(' and '), 256);
 
 type ActionKind = NonNullable<Extract<PreparedEdge['offer'], { readonly kind: 'menu' | 'item' }>['action']>['kind'];
 

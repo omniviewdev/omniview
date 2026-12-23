@@ -42,6 +42,8 @@ const ORDER_MEMBERS = ['min', 'max', 'default'];
 /** What a host point has: all of it together, and an owner's placement none of it. */
 const HOST_MEMBERS = ['hostPoint', 'facts', 'optional', 'result'];
 const ENTRY_MEMBERS = ['placement', 'kind', 'actions', 'linked', 'scoped', 'caps', 'load', 'orderable', 'hideable'];
+/** What an outlet of a placement has, for the tests of a condition: `names: "resource"` where it is at one resource, and `connection` where it is read in one. Each is left out where it does not. */
+const OUTLET_MEMBERS = ['names', 'connection'];
 const CAPS_MEMBERS = ['surface', 'contributor', 'edgeWindow'];
 const WORDS = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
@@ -190,7 +192,7 @@ export function readCatalogue(document) {
   const placements = document.placements.map((entry, index) => {
     const at = `placements[${index}]`;
     const host = typeof entry === 'object' && entry !== null && HOST_MEMBERS.some((key) => Object.hasOwn(entry, key));
-    closed(entry, at, host ? [...ENTRY_MEMBERS, ...HOST_MEMBERS] : ENTRY_MEMBERS);
+    closed(entry, at, host ? [...ENTRY_MEMBERS, ...HOST_MEMBERS] : ENTRY_MEMBERS, OUTLET_MEMBERS);
     if (typeof entry.placement !== 'string' || !WORDS.test(entry.placement)) {
       fail(`${at}.placement`, 'a lower-case id of words joined by hyphens');
     }
@@ -233,6 +235,18 @@ export function readCatalogue(document) {
 
     if (entry.linked && entry.kind !== 'view' && entry.kind !== 'section') {
       fail(`${at}.linked`, `false: only a view or a section reads links, and this one is of kind ${entry.kind}`);
+    }
+
+    if (entry.names !== undefined && entry.names !== 'resource') {
+      fail(`${at}.names`, '"resource", or to be omitted');
+    }
+
+    if (entry.connection !== undefined && entry.connection !== true) {
+      fail(`${at}.connection`, 'true, or to be omitted');
+    }
+
+    if (entry.names !== undefined && entry.connection !== true) {
+      fail(`${at}.connection`, 'true: a resource is read in a connection');
     }
 
     closed(entry.caps, `${at}.caps`, CAPS_MEMBERS);
@@ -283,8 +297,8 @@ const strings = (values) => values.map((value) => `'${value}'`).join(', ');
 
 /** An entry as it is written in a table: the members in the order of the catalogue's shape, which is not the order of the file. */
 const ordered = (entry) => {
-  const { placement, kind, hostPoint, facts, optional, result, actions, linked, scoped, caps, load, orderable, hideable } = entry;
-  return Object.fromEntries(Object.entries({ placement, kind, hostPoint, facts, optional, result, actions, linked, scoped, caps, load, orderable, hideable }).filter(([, member]) => member !== undefined));
+  const { placement, kind, hostPoint, facts, optional, result, actions, linked, scoped, names, connection, caps, load, orderable, hideable } = entry;
+  return Object.fromEntries(Object.entries({ placement, kind, hostPoint, facts, optional, result, actions, linked, scoped, names, connection, caps, load, orderable, hideable }).filter(([, member]) => member !== undefined));
 };
 
 const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : `'${name}'`);
@@ -347,7 +361,7 @@ export function renderTypeScript(catalogue) {
   const generation = generationOf(catalogue);
   return `// ${HEADER}
 
-// Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may read what the subject of the page is linked to (\`linked\`), whether an outlet there has a scope key (\`scoped\`) and the limits that go with it.
+// Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may read what the subject of the page is linked to (\`linked\`), whether an outlet there has a scope key (\`scoped\`), whether it is at one resource (\`names\`) and in a connection (\`connection\`), and the limits that go with it.
 // A point the host declares itself also has the protocol it publishes (\`hostPoint\`), the facts it supplies (\`facts\`, \`optional\`) and the result it validates (\`result\`).
 // The runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority read it from here, and the Go checks read the same file as placements_gen.go: no other code keeps a list of placements, a table of caps or a test of what a placement takes.
 
@@ -461,7 +475,7 @@ export function renderGo(catalogue) {
     ]
     : []);
   const rows = entries.map((entry) => `\t{${[
-    `Placement: "${entry.placement}"`, `Kind: "${entry.kind}"`, ...host(entry), `Actions: []string{${goStrings(entry.actions)}}`, `Linked: ${entry.linked}`, `Scoped: ${entry.scoped}`,
+    `Placement: "${entry.placement}"`, `Kind: "${entry.kind}"`, ...host(entry), `Actions: []string{${goStrings(entry.actions)}}`, `Linked: ${entry.linked}`, `Scoped: ${entry.scoped}`, `Names: "${entry.names ?? ''}"`, `Connection: ${entry.connection === true}`,
     `Caps: Caps{Surface: ${entry.caps.surface}, Contributor: ${entry.caps.contributor}, EdgeWindow: ${entry.caps.edgeWindow}}`, `Load: "${entry.load}"`, `Orderable: ${entry.orderable}`, `Hideable: ${entry.hideable}`,
   ].join(', ')}},`).join('\n');
   return `// Code generated by scripts/gen-placements.mjs from placements.v2.json; DO NOT EDIT.
@@ -537,9 +551,10 @@ ${fields([['Name', 'string'], ['Members', '[]ResultMember']])}
 }
 
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Linked says whether an offer there may read what the subject of the page is linked to, and Scoped whether an outlet there has a scope key.
+// Names is "resource" where an outlet there is at one resource, and Connection says whether it is read in a connection: a condition tests only what its outlet has.
 // A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, and the Result it validates. All are nil on an owner's placement.
 type Entry struct {
-${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Actions', '[]string'], ['Linked', 'bool'], ['Scoped', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
+${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Actions', '[]string'], ['Linked', 'bool'], ['Scoped', 'bool'], ['Names', 'string'], ['Connection', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
 }
 
 // Takes reports whether an offer at the placement may carry an action of this kind.

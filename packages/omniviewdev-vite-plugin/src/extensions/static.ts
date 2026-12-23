@@ -7,11 +7,11 @@ import { closed, fail, list, object, sdkData, SDK, type Data, type DataObject, t
 import { contractPackage, localFile, packageName, publishedTypes, type ContractPackage } from './resolve';
 
 const builders = { defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
-  defineOffer: sdk.defineOffer, defineMenuOffer: sdk.defineMenuOffer, defineViewOffer: sdk.defineViewOffer, defineItemOffer: sdk.defineItemOffer, definePlugin: sdk.definePlugin };
-const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, defineMenuOffer: 2, defineViewOffer: 2, defineItemOffer: 2, definePlugin: 1 };
+  defineOffer: sdk.defineOffer, defineMenuOffer: sdk.defineMenuOffer, defineViewOffer: sdk.defineViewOffer, defineItemOffer: sdk.defineItemOffer, definePlugin: sdk.definePlugin, types: sdk.types };
+const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, defineMenuOffer: 2, defineViewOffer: 2, defineItemOffer: 2, definePlugin: 1, types: 1 };
 const optionKeys = {
   defineProtocol: ['kind', 'fields', 'optional', 'schema'],
-  definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers'],
+  definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers'], types: ['provider', 'type'],
   defineOffer: ['label', 'requests', 'targets', 'linked'], defineMenuOffer: ['label', 'requests', 'targets', 'action'],
   defineViewOffer: ['label', 'requests', 'targets', 'linked'], defineItemOffer: ['label', 'requests', 'when', 'order', 'action'],
 };

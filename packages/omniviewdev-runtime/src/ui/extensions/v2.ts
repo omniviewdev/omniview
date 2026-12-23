@@ -1,5 +1,6 @@
 import type { GraphCoverage } from '../../resource/v2/graph-history.js';
 import type { GraphAnchorV1, GraphHostV1, Signal } from '../graphHost.js';
+import type { Selector } from './typeselect.js';
 import { HOST_POINTS, type HostPoint, type Placement, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
 
 export type { ItemV1, TopItemV1 } from './placements.js';
@@ -105,12 +106,29 @@ type NonEmpty<T> = readonly [T, ...T[]];
 type OneToFour<T> = readonly [T] | readonly [T, T] | readonly [T, T, T] | readonly [T, T, T, T];
 type Match<F extends Fields, Requested extends Key<F>> = {
   [N in Requested]: F[N] extends 'list' ? { readonly field: N; readonly includes: string } : { readonly field: N; readonly equals: Scalar<F[N]> }
-}[Requested] | LinkedConditionV2;
+}[Requested] | LinkedConditionV2 | ServesConditionV2;
 /** Holds where the page's resource has a link to a resource of this type of the contributor's plugin, and where the index that type comes from is not yet listed: what is not known is not absent. */
 export type LinkedConditionV2 = { readonly linked: string };
+/** The types of one provider that a test is about: an exact type, `<prefix>/*` for every type that begins with the prefix and a slash, or `*`. */
+export type SelectorV2 = Selector;
+/** One selector, or a list of 1 to 16 of one provider: a test holds where one of them does. */
+type Selectors = SelectorV2 | NonEmpty<SelectorV2>;
+/** Holds where the connection the point is read in serves a type that matches. What a connection serves may be not known yet, and nothing is drawn on what is not known. */
+export type ServesConditionV2 = { readonly serves: Selectors };
+/** Holds where the resource the outlet is at is of a type that matches. Only a point that is at a resource has it: the packager refuses it elsewhere. */
+export type TypeConditionV2 = { readonly type: Selectors };
+/** Holds where the resource the outlet is at has the label, or has it with the value. Only a point that is at a resource has it. */
+export type LabelConditionV2 = { readonly label: string; readonly equals?: string };
+
+/** A selector, written once and used in more than one test: `types({ provider: 'acme', type: 'widgets:acme.io/*' })`. */
+export function types<const S extends SelectorV2>(selector: S): S {
+  return selector;
+}
+/** A test of the resource an outlet is at. Only the points of the host are at one, and they are the ones that take items. */
+type ResourceTest<P extends Protocol> = P extends ProtocolOf<'item'> ? TypeConditionV2 | LabelConditionV2 : never;
 type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
   readonly point: PointRef<P>;
-  readonly when: OneToFour<Match<P['fields'], K>>;
+  readonly when: OneToFour<Match<P['fields'], K> | ResourceTest<P>>;
 };
 /**
  * What the host asks a person before it runs a command, in words the manifest declares: the question is the host's, drawn before any code of the contributor runs, so a command can neither skip it nor change how it looks. `destructive` draws the confirm command in the danger
@@ -137,10 +155,14 @@ type Options<P extends Protocol> = {
 type CheckedPoint<T extends PointRef> = ConcretePoint<T>
   & Declaration<T, 'id' | 'owner' | 'protocol' | keyof PointOptions<T['protocol']>>;
 type Condition<C> = C extends { readonly linked: unknown } ? Declaration<C, 'linked'>
+  : C extends { readonly type: unknown } ? Declaration<C, 'type'>
+  : C extends { readonly serves: unknown } ? Declaration<C, 'serves'>
+  : C extends { readonly label: unknown } ? Declaration<C, 'label' | 'equals'>
   : C extends { readonly includes: unknown } ? Declaration<C, 'field' | 'includes'> : Declaration<C, 'field' | 'equals'>;
 type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Condition<W[I]> };
 type MatchFields<W extends readonly unknown[]> = {
-  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}` : never
+  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}`
+    : W[I] extends { readonly label: infer K extends string } ? `label:${K}` : W[I] extends { readonly type: unknown } ? 'type' : W[I] extends { readonly serves: unknown } ? 'serves' : never
 };
 type BoundPoint<P extends Protocol, T extends PointRef> = P extends T['protocol'] ? CheckedPoint<T> : never;
 type CheckedTarget<P extends Protocol, T> = T extends { readonly point: infer Ref extends PointRef; readonly when: infer W extends readonly unknown[] }
@@ -186,7 +208,8 @@ export const hostPoints = HOST_POINTS satisfies { readonly [name: string]: Point
 type ItemOptions<P extends ProtocolOf<'item'>> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
-  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>>>;
+  /** A point of the host is at a resource and in a connection, so a condition here may test the type and the labels besides. */
+  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | TypeConditionV2 | LabelConditionV2>;
   /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
   readonly order?: number;
   readonly action?: ItemAction<P>;
@@ -194,7 +217,7 @@ type ItemOptions<P extends ProtocolOf<'item'>> = {
 // Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
 type CheckItem<P extends ProtocolOf<'item'>, A extends { readonly requests: readonly string[] }> = Distinct<A['requests']>
   & (A extends { readonly when: infer W extends readonly unknown[] }
-    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>>> } & Distinct<MatchFields<W>>
+    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | TypeConditionV2 | LabelConditionV2> } & Distinct<MatchFields<W>>
     : unknown)
   & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
 type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
