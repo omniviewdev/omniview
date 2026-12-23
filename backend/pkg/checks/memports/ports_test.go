@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
@@ -157,5 +158,37 @@ func TestRedactorWithholdsAndFailsByName(t *testing.T) {
 	}
 	if got := r.Asked(); !slices.Equal(got, []string{"plain", "secret", "broken"}) {
 		t.Fatalf("asked = %v", got)
+	}
+}
+
+// A version says that what a check reads of an object changed, and when it was made is part of that.
+func TestAnObjectMadeAtAnotherTimeHasANewVersion(t *testing.T) {
+	for name, deliver := range map[string]func(*memports.Inputs, memports.Object){
+		"put":     func(in *memports.Inputs, o memports.Object) { in.Put(conn(), "t", o) },
+		"replace": func(in *memports.Inputs, o memports.Object) { in.Replace(conn(), "t", o) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := memports.NewInputs()
+			in.Replace(conn(), "t", obj("a", "ok"))
+			versions := func() uint64 {
+				var version uint64
+				if err := in.Subjects(context.Background(), conn(), "t", func(batch []checks.Subject) bool {
+					version = batch[0].Version
+					return true
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return version
+			}
+			before := versions()
+			made := obj("a", "ok")
+			made.Created = time.Date(2001, time.February, 3, 4, 5, 6, 0, time.UTC)
+
+			deliver(in, made)
+
+			if after := versions(); after == before {
+				t.Errorf("version %d of an object made at another time", after)
+			}
+		})
 	}
 }

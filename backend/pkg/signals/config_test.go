@@ -496,7 +496,7 @@ func TestASaveWithAnAnswerThatIsRefusedRetiresTheConnection(t *testing.T) {
 		return signals.ConfigureResponse{Saved: &other}, nil
 	})
 	describe := func() {
-		_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil, Window: nil})
+		_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil, Window: nil, Live: false})
 		require.NoError(t, err)
 	}
 	describe()
@@ -834,7 +834,7 @@ func TestASaveRetiresTheConnection(t *testing.T) {
 			b := newBroker(t)
 			caller := window()
 			describe := func() {
-				_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil, Window: nil})
+				_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil, Window: nil, Live: false})
 				require.NoError(t, err)
 			}
 			b.alpha.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {

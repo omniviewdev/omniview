@@ -254,6 +254,40 @@ func TestAShellThatDiesAtOnceWithoutTheIntegrationIsNotStartedAgain(t *testing.T
 	assert.Len(t, starts(t, log), 1)
 }
 
+type cycleResult struct {
+	pid int
+	err error
+}
+
+// startAndKill is one cycle of the storm: a terminal with the integration is started and closed. That its shell was ready
+// in time is not asked: the host gives a shell half a second before it calls the start a slow one, which it is when eight
+// start at once on a busy machine, and a slow one is closed and cleaned up like any other.
+func startAndKill(f *integrationFixture, shell string) cycleResult {
+	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 80, Rows: 24}, nil)
+	if err != nil {
+		return cycleResult{pid: 0, err: err}
+	}
+	closed := f.m.CloseSession(info.ID)
+	if slow := (Integration{State: IntegrationUnconfirmed, Reason: NoReady}); info.Integration != slow && info.Integration.State != IntegrationOn {
+		return cycleResult{pid: info.PID, err: fmt.Errorf("the integration is %q (%q)", info.Integration.State, info.Integration.Reason)}
+	}
+	return cycleResult{pid: info.PID, err: closed}
+}
+
+// The shell of this cycle is held in its startup file, so it is never ready: the slow start of the storm, made certain.
+func TestACycleWhoseShellIsSlowToStartLeavesNothing(t *testing.T) {
+	shell := integrationShell(t, "bash")
+	f := newIntegrationFixture(t, "bash", shell)
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".bash_profile"), []byte("sleep 600\n"), 0o600))
+
+	r := startAndKill(f, shell)
+
+	require.NoError(t, r.err)
+	requireGone(t, r.pid, "the held shell")
+	assert.Empty(t, f.m.running(), "no session is left")
+	assert.Empty(t, f.integrationDirs(), "no temporary directory is left")
+}
+
 func TestTwoHundredStartsAndKillsLeaveNoDirectoryNoProcessAndNoDescriptor(t *testing.T) {
 	eachIntegrationShell(t, func(t *testing.T, name, shell string) {
 		// pwsh takes a second or more to start, and eight of them at once take longer than the 4 s the host waits for its `ready`
@@ -263,30 +297,16 @@ func TestTwoHundredStartsAndKillsLeaveNoDirectoryNoProcessAndNoDescriptor(t *tes
 			cycles, workers = 40, 2
 		}
 		f := newIntegrationFixture(t, name, shell)
-		type result struct {
-			pid int
-			err error
-		}
-		cycle := func() result {
-			info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 80, Rows: 24}, nil)
-			if err != nil {
-				return result{pid: 0, err: err}
-			}
-			if info.Integration.State != IntegrationOn {
-				return result{pid: info.PID, err: fmt.Errorf("the integration is %q", info.Integration.State)}
-			}
-			return result{pid: info.PID, err: f.m.CloseSession(info.ID)}
-		}
-		require.NoError(t, cycle().err)
+		require.NoError(t, startAndKill(f, shell).err)
 		baseline := openDescriptors(t)
-		results := make(chan result, cycles)
+		results := make(chan cycleResult, cycles)
 		var wg sync.WaitGroup
 		for range workers {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				for range cycles / workers {
-					results <- cycle()
+					results <- startAndKill(f, shell)
 				}
 			}()
 		}

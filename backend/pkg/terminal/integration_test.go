@@ -702,12 +702,22 @@ func TestTheFishEscapeOfA4KBLineWithControlBytesIsCorrectAndCheap(t *testing.T) 
 	assert.Less(t, ms, 400, "the escape of the longest line costs under 400 ms")
 }
 
+// requireStartedWithTheIntegration is for a test of what the integration does in a shell that is at its prompt. The host
+// gives a shell half a second to say it is ready and calls a later one a slow start, which a traced shell on a busy
+// machine can be: its marks are the same.
+func requireStartedWithTheIntegration(t *testing.T, info Session) {
+	t.Helper()
+	if info.Integration != (Integration{State: IntegrationUnconfirmed, Reason: NoReady}) {
+		require.Equal(t, IntegrationOn, info.Integration.State, "%q", info.Integration.Reason)
+	}
+}
+
 // With xtrace on, zsh prints every command it runs: the hooks must not print the nonce there.
 func TestZshXtraceNeverPrintsTheNonce(t *testing.T) {
 	f := newIntegrationFixture(t, "zsh", integrationShell(t, "zsh"))
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshrc"), []byte("PS1='"+integrationPrompt+"'\nHISTFILE=/dev/null\nsetopt xtrace\n"), 0o600))
 	info := f.started()
-	require.Equal(t, IntegrationOn, info.Integration.State)
+	requireStartedWithTheIntegration(t, info)
 	f.run(info.ID, "echo hello")
 	f.run(info.ID, "false")
 	f.run(info.ID, "(exit 7)")

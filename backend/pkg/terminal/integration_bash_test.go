@@ -190,7 +190,7 @@ func TestTheScriptNeverClobbersBASHREMATCHOrTheStatus(t *testing.T) {
 func TestBashXtraceNeverPrintsTheNonceAndTheStatusesAreRight(t *testing.T) {
 	f := bashFixture(t, "set -x\n")
 	info := f.started()
-	require.Equal(t, IntegrationOn, info.Integration.State)
+	requireStartedWithTheIntegration(t, info)
 	f.run(info.ID, "echo hello")
 	f.run(info.ID, "false")
 	f.run(info.ID, "(exit 7)")

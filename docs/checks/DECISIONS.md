@@ -236,6 +236,46 @@ What the engine of `backend/pkg/checks` (`engine.go`, `pass.go`, `scheduler.go`,
 | - | What if a person's window is over the most a binding may look back? | It is refused when it is saved: who saves params asks `Engine.ValidateParams` first, which holds them to the loaded declaration and says why in words. Nothing saves params yet; C4's settings screen is the first. The engine still does not take a stored window that is too long, as for a value that does not bind (R-11): every evaluation would be over budget and three would quarantine the check |
 | - | What is a binding that cannot be answered? | An unknown with its reason: a live finding goes stale and is never resolved. `over-budget` counts as a breach of the check, so an adapter uses it only for a limit the check itself passed |
 
+## C3: checks on every connection
+
+The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decided while it was built. Those marked **(overrule)** are the ones a person may want to change.
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| C3-1 | The engine has its own followers. The input the graph history lent it is gone **(overrule)** | Checks must run without history, on types with no relationship. Two inputs would be two sets of findings |
+| C3-2 | Background checks run as the host on connected connections | Plan question 19 |
+| C3-3 | Checking is on by default for every connected connection; one core setting turns it off **(overrule)** | Plan question 3. One switch must exist before the per-connection switches of C4 |
+| C3-4 | A check runs only on its own plugin's connections | Plugins may share a provider name |
+| C3-5 | A type with no source of updates is not checked | A one-time list cannot be confirmed or resolved later |
+| C3-6 | A wildcard never reads a sensitive type **(overrule)** | A background read of secrets should be asked for by name |
+| C3-7 | Checks have no session limit of their own: a `*` check opens one session for each type it matches **(overrule)** | Background reads have an allowance of their own, so they take nothing from windows. PR 4 dropped the limit of 32 and the order of types |
+| C3-8 | A partial listing resolves nothing and judges nothing new **(overrule)** | A credential that lists part of a type proves nothing of the rest |
+| C3-9 | Sensitive values are replaced before evaluation, not filtered after | Evidence cannot be traced to the field it came from |
+| C3-10 | No full schema, no body | Without it the host cannot know what is sensitive |
+| C3-11 | A clock steps at most once a minute **(overrule)** | A 1 s clock on 50,000 objects never rests. A floor slows a check and refuses nothing |
+| C3-12 | Resolved findings have their own cap of 2,000, no evidence, and are outside the plugin budget | Counted there, churn stopped honest checks |
+| C3-13 | A stopped connection keeps nothing | It holds no subject to confirm. C9 records history |
+| C3-14 | Settings that cannot be read mean off | Narrow is the safe side for a background read |
+| C3-15 | The event carries a revision only | No ordering bookkeeping, no values on the event bus |
+| C3-16 | No window write method and no export | Writes are confirmed host actions (C4). Export belongs to C9 |
+| C3-17 | A body is read when every constraint the schema leaves unenforced can only narrow its values: `x-kubernetes-list-type`, `x-kubernetes-unions`, `x-kubernetes-validations` | The Pod schema a cluster serves is validated in part, so C3-10 as written read no Pod. These name, type and place nothing |
+| C3-18 | A null member that the schema refuses is read as absent; a required one stays a refusal | Servers write one for a member that is not set |
+| C3-19 | A type that withholds label values has no body (`withheld-labels`) | The label can be read in the body, and no host knows where |
+| C3-20 | A schema is kept only once what it hides is withdrawn. Only a permanent refusal (`resourcecatalog.Permanent`) stops it being asked for, and withdraws | A withdrawal that was skipped is made by whoever takes the schema next |
+| C3-21 | Under a floor, a clock that would step less than a floor after it starts waits for the boundary after. A changed object is judged at once | What starts a clock has just judged |
+| C3-22 | A page of a browser is told no parameter values and no counts of evaluations or firings | The audit gateway serves a page of a browser, and the host cannot tell it from another |
+| C3-23 | A cursor holds a long subject key as its hash and its start; a page also ends at 1 MiB | A key has no useful bound, and a cursor the service refuses hides every later finding |
+
+### Limits
+
+- A type that is polled is not checked.
+- A listing that is not whole is not checked.
+- A type over a host limit (`over-limit`) is read again at the next reconnect, catalog revision, pack change or settings change.
+- Resolved history ends with the connection.
+- A pack with more than 256 checks for a plugin is refused whole.
+- A body field that a check misspells is not found when the pack loads, where the type has no schema or an open one, which every Kubernetes type has.
+- A null member declared only inside `anyOf` or `oneOf` keeps its null, so that body is refused.
+
 ## C1: the check SDK
 
 C1 moved the pack format, the validator, the CEL profile and the evaluator into `plugin-sdk`, and added `checktest` and the sample pack. The C1 brief numbered its decisions C1-1 to C1-14. Joshua answered its six open questions on Dec 22; those rows are **Decided**. The others are **Proposed**.

@@ -200,8 +200,21 @@ export function linkedRollup(all: ReadonlyArray<LinkedEvidence | undefined>): st
   return linked === 0 ? `No target is confirmed to have linked resources; ${rest}.` : `${String(linked)} of ${String(all.length)} targets have linked resources; ${rest}.`;
 }
 
-/** A link in words, seen from the target: what stands before the other resource's name and after it. */
-const DIRECTIONS: Readonly<Record<LinkedResource['direction'], readonly [string, string]>> = { from: ['', ' points to this'], to: ['This points to ', ''], same: ['Also known as ', ''] };
+/**
+ * A link in words, seen from the target: what stands before the other resource's name and after it. Only the host's `same_resource` says that two are one; every other link that reads both ways, and one with no direction, says that they are
+ * linked and no more.
+ */
+function wordsOf({ direction, relationship }: LinkedResource): readonly [string, string] {
+  if (direction === 'from') {
+    return ['', ' points to this'];
+  }
+
+  if (direction === 'to') {
+    return ['This points to ', ''];
+  }
+
+  return [direction === 'same' && relationship === 'same_resource' ? 'Also known as ' : 'Linked to ', ''];
+}
 
 /** Each word a plugin chose is a value under the host's own label, so that no text of one can pass for another. */
 function Values({ pairs }: { readonly pairs: ReadonlyArray<readonly [string, string | undefined]> }) {
@@ -243,12 +256,12 @@ export function LinkedList({ evidence: { items = [], omitted = 0 }, labelled = t
 
   return (
     <ul aria-label={labelled ? 'Linked resource list' : undefined}>
-      {items.map(({ direction, relationship, plugin, type, connection, name, hidden }, index) => {
-        const [before, after] = DIRECTIONS[direction];
-        const unreadable = before === '' ? 'A resource you cannot read' : 'a resource you cannot read';
+      {items.map((item, index) => {
+        const { relationship, plugin, type, connection, name, hidden } = item;
+        const [before, after] = wordsOf(item);
         return (
           <li key={index}>
-            <div>{before}{hidden === true ? unreadable : name !== undefined && <LinkedName name={name} limit={nameLimit} />}{after}</div>
+            <div>{before}{hidden === true ? 'a resource you cannot read' : name !== undefined && <LinkedName name={name} limit={nameLimit} />}{after}</div>
             <Values pairs={[['Type', type], ['Plugin', plugin], ['Connection', connection], ['Relationship', relationship]]} />
           </li>
         );

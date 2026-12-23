@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
@@ -172,9 +173,10 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 		return before, true, true
 	}
 	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m)), f.spec.history)
+	made := madeAt(m.metadata)
 	version := uint64(0)
 	if known {
-		if prior, ok := before.subject.Facts.(derived.CheckFacts); ok && sameCheckFacts(prior, facts) {
+		if prior, ok := before.subject.Facts.(derived.CheckFacts); ok && sameCheckFacts(prior, facts) && before.subject.Created.Equal(made) {
 			if body == nil && before.subject.Body == nil {
 				before.receipt = h.memberRevision
 				return before, true, true
@@ -194,12 +196,21 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	row.subject = checks.Subject{
 		Connection: f.connection.ID, Provider: f.connection.Provider, Type: f.typ, Key: key, Durable: durable,
 		Reference: h.reference, Version: version, Facts: facts, Sensitive: f.spec.sensitive(), Body: body, BodyRevision: "",
+		Created: made,
 	}
 	if body != nil {
 		m.retain()
 		row.held, row.subject.BodyRevision = m, h.memberRevision
 	}
 	return row, true, true
+}
+
+// madeAt is when an object was made, and zero where its source does not say.
+func madeAt(metadata *resourcev2.ResourceMetadata) time.Time {
+	if metadata == nil || metadata.CreatedAt == nil {
+		return time.Time{}
+	}
+	return *metadata.CreatedAt
 }
 
 // checkFacts reads a label whose value its type withholds as withheld, so that no check can match or quote it.
@@ -276,14 +287,17 @@ func (f *checkFollower) publish(pass checkPass) {
 	for _, member := range dropped {
 		member.release()
 	}
+	withheld := false
 	f.say(func() {
+		f.published++
+		withheld, f.hidden = f.hidden, false
 		// The bodies are covered once the type has been staged with them.
 		if f.adopted {
 			f.adopted, f.bodyReason = false, ""
 		}
 		f.attempt, f.reason = pass.attempt, ""
 	})
-	if f.conn.settled(f.typ) || badged {
+	if f.conn.settled(f.typ) || badged || withheld {
 		f.conn.host.findingsChanged(f.conn.key)
 	}
 }
@@ -327,13 +341,12 @@ func (f *checkFollower) difference(pass checkPass) ([]checks.Subject, []checkRow
 	var replaced []checkRow
 	for address, row := range pass.rows {
 		before, known := f.rows[address]
-		// A badge is read against the member's receipt: what was read between a change and this publication of it showed
-		// none, whether or not there is anything to judge again.
-		if known && before.receipt != row.receipt {
-			replaced = append(replaced, before)
-		}
 		if known && before.subject.Version == row.subject.Version && before.subject.BodyRevision == row.subject.BodyRevision {
 			continue
+		}
+		// A badge is held on the facts version: a change of the body alone moves none.
+		if known && before.subject.Version != row.subject.Version {
+			replaced = append(replaced, before)
 		}
 		changed = append(changed, row.subject)
 	}

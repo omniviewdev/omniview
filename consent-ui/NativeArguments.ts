@@ -28,9 +28,9 @@ export type DependentCounts = {
   readonly reason?: 'notCounted';
 };
 
-/** One resource that a key links to the target, seen from the target. Every string but the direction is a plugin's: draw it as data. A hidden one has no name and no connection. */
+/** One resource that a key links to the target, seen from the target. Every string but the direction is a plugin's: draw it as data. A hidden one has no direction, name or connection. */
 export type LinkedResource = {
-  readonly direction: 'from' | 'to' | 'same';
+  readonly direction?: 'from' | 'to' | 'same';
   readonly relationship: string;
   readonly plugin: string;
   readonly type: string;
@@ -219,13 +219,13 @@ function readLinkedResource(value: unknown): LinkedResource | undefined {
 
   const { direction, relationship, plugin, type, connection, name, hidden } = value;
   const within = (given: unknown, limit: number): given is string => text(given) && given.length <= limit;
-  if ((direction !== 'from' && direction !== 'to' && direction !== 'same')
+  if ((direction !== undefined && direction !== 'from' && direction !== 'to' && direction !== 'same')
     || !within(relationship, LINKED_BOUNDS.relationship) || !within(plugin, LINKED_BOUNDS.plugin) || !within(type, LINKED_BOUNDS.type)
     || (connection !== undefined && !within(connection, LINKED_BOUNDS.connection))
     || (name !== undefined && !within(name, LINKED_BOUNDS.name))
     || (hidden !== undefined && typeof hidden !== 'boolean')
-    // A resource is named, or it is hidden and says neither its name nor its connection.
-    || (hidden === true ? name !== undefined || connection !== undefined : name === undefined)) {
+    // A resource has a direction and a name, or it is hidden and says neither, nor its connection.
+    || (hidden === true ? direction !== undefined || name !== undefined || connection !== undefined : direction === undefined || name === undefined)) {
     return undefined;
   }
 

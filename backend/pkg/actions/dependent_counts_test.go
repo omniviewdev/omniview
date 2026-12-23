@@ -158,14 +158,14 @@ func TestCountDependentsSaysNothingWasCountedWhenTheCounterDidNotAnswerInTime(t 
 	hub := New(diagnosticHost{}, nil)
 	var route resourcev2.AccessRoute
 	var reference resourcev2.ResourceReference
-	require.Equal(t, access.NotCounted(), hub.CountDependents(t.Context(), "acme", route, reference), "a hub with no counter says so")
+	require.Equal(t, access.NotCounted(), hub.Evidence(t.Context(), "acme", route, reference).Counts, "a hub with no counter says so")
 
 	ctx, cancel := context.WithCancel(t.Context())
 	hub.SetDependents(dependentCounterFunc(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {
 		cancel()
 		return countedDependents(0, false)
 	}))
-	require.Equal(t, access.NotCounted(), hub.CountDependents(ctx, "acme", route, reference), "an answer that came after the question was given up is not shown")
+	require.Equal(t, access.NotCounted(), hub.Evidence(ctx, "acme", route, reference).Counts, "an answer that came after the question was given up is not shown")
 }
 
 func TestDependentCountsAreCutToWhatAQuestionMayCarry(t *testing.T) {
@@ -247,11 +247,11 @@ func TestACounterThatIgnoresItsContextDoesNotHoldTheQuestion(t *testing.T) {
 	}))
 	targets := make([]DependentTarget, 6)
 
-	counts := hub.CountEach(t.Context(), "acme", targets)
+	evidence := hub.EvidenceEach(t.Context(), "acme", targets)
 
 	<-started
-	for i, one := range counts {
-		require.Equal(t, access.NotCounted(), one, "target %d", i)
+	for i, one := range evidence {
+		require.Equal(t, access.NotCounted(), one.Counts, "target %d", i)
 	}
 	require.Equal(t, int32(1), asked.Load(), "one bound is shared by every target: none after the one that ran out of it is counted")
 	select {
@@ -348,7 +348,7 @@ func TestCountsThatNeverReturnCannotTakeThePoolOfTheViews(t *testing.T) {
 			require.NoError(t, err)
 			admitted[window] = ctx
 		}
-		return hub.CountDependents(admitted[window], "acme", resourcev2.AccessRoute{}, resourcev2.ResourceReference{})
+		return hub.Evidence(admitted[window], "acme", resourcev2.AccessRoute{}, resourcev2.ResourceReference{}).Counts
 	}
 
 	for range 6 {

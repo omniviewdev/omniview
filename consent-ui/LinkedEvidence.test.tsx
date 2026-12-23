@@ -52,16 +52,20 @@ describe('a question that names linked resources', () => {
   });
 
   it.each([
-    { direction: 'from', words: 'data-claim points to this', hidden: 'A resource you cannot read points to this' },
-    { direction: 'to', words: 'This points to data-claim', hidden: 'This points to a resource you cannot read' },
-    { direction: 'same', words: 'Also known as data-claim', hidden: 'Also known as a resource you cannot read' },
-  ])('words a link that is "$direction" from the target', async ({ direction, words, hidden }) => {
-    expect((await linked({ items: [{ ...item, direction }] })).getByRole('listitem')).toHaveTextContent(words);
-    cleanup();
+    { direction: 'from', relationship: 'mounts', words: 'data-claim points to this' },
+    { direction: 'to', relationship: 'mounts', words: 'This points to data-claim' },
+    { direction: 'same', relationship: 'same_resource', words: 'Also known as data-claim' },
+    { direction: 'same', relationship: 'peers', words: 'Linked to data-claim' },
+  ])('words a "$relationship" link that is "$direction" from the target', async ({ direction, relationship, words }) => {
+    expect((await linked({ items: [{ ...item, direction, relationship }] })).getByRole('listitem')).toHaveTextContent(words);
+  });
 
-    const row = (await linked({ items: [{ direction, relationship: 'is', plugin: 'other', type: 'gadgets', hidden: true }] })).getByRole('listitem');
-    expect(row).toHaveTextContent(hidden);
-    expect(values(row)).toEqual({ Type: 'gadgets', Plugin: 'other', Relationship: 'is' });
+  it('says of a hidden one that it is linked, and no direction', async () => {
+    const row = (await linked({ items: [{ relationship: 'uses', plugin: 'other', type: 'gadgets', hidden: true }] })).getByRole('listitem');
+
+    expect(row).toHaveTextContent('Linked to a resource you cannot read');
+    expect(row).not.toHaveTextContent(/also known|points to/i);
+    expect(values(row)).toEqual({ Type: 'gadgets', Plugin: 'other', Relationship: 'uses' });
   });
 
   it('keeps a name that imitates a label apart from the values', async () => {
@@ -147,8 +151,10 @@ const BAD = [
   { name: 'an item with no name that is not hidden', value: { items: [{ ...item, name: undefined }] } },
   { name: 'a reason beside items', value: { items: [item], reason: 'notChecked' } },
   { name: 'another reason', value: { reason: 'denied' } },
-  { name: 'a hidden item with a name', value: { items: [{ ...item, connection: undefined, hidden: true }] } },
-  { name: 'a hidden item with a connection', value: { items: [{ ...item, name: undefined, hidden: true }] } },
+  { name: 'a hidden item with a name', value: { items: [{ ...item, direction: undefined, connection: undefined, hidden: true }] } },
+  { name: 'a hidden item with a connection', value: { items: [{ ...item, direction: undefined, name: undefined, hidden: true }] } },
+  { name: 'a hidden item with a direction', value: { items: [{ ...item, name: undefined, connection: undefined, hidden: true }] } },
+  { name: 'no direction where not hidden', value: { items: [{ ...item, direction: undefined }] } },
   { name: 'no link and nothing unread', value: {} },
   { name: 'an omitted count of none', value: { items: [item], omitted: 0 } },
   { name: 'another direction', value: { items: [{ ...item, direction: 'up' }] } },
