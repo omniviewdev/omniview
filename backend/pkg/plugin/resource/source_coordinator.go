@@ -974,7 +974,8 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 	return views
 }
 
-// closeViews closes the views that retireReadersLocked took out. The caller holds the session's lock, or no lock at all.
+// closeViews closes views that were taken out of a session that others may read on, as retireReadersLocked takes them. The caller holds no lock: the close of a view
+// waits for the lock of the view, and nothing that the others wait for is held meanwhile.
 func closeViews(views []*sourceView) {
 	for _, v := range views {
 		v.close()
@@ -1034,8 +1035,9 @@ func (c *controller) RetireSourceOwner(owner string) {
 		for _, interest := range interests {
 			s.endReadInterestLocked(interest, errSourceReadClosed)
 		}
-		s.forgetOwnerLocked(owner)
+		views := s.forgetOwnerLocked(owner)
 		s.mu.Unlock()
+		closeViews(views)
 	}
 	c.estateInventory.Load().retireOwner(owner)
 	c.scopeWatches.retireOwner(owner)

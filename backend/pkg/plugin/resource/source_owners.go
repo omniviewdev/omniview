@@ -136,16 +136,19 @@ func (s *sourceSession) dropOwnerLocked(interest *sourceInterest) {
 }
 
 // forgetOwnerLocked ends what the session keeps for an owner that left it: its views, its search actor and its route in the derived store. The caller holds the
-// session's lock. The owner's views are closed with the owner, who is gone, and a view of another owner is not touched.
-func (s *sourceSession) forgetOwnerLocked(owner string) {
+// session's lock. The owner's views are taken out with the owner, who is gone, and returned for the caller to close once it holds no lock; a view of another owner is
+// not touched.
+func (s *sourceSession) forgetOwnerLocked(owner string) []*sourceView {
+	var views []*sourceView
 	for id, v := range s.views {
 		if v.owner == owner {
 			delete(s.views, id)
-			v.close()
+			views = append(views, v)
 		}
 	}
 	s.visualViewsLocked()
 	delete(s.searchActors, owner)
+	return views
 }
 
 // hasViewOfLocked says that the owner reads the session through a view. The caller holds the session's lock.
