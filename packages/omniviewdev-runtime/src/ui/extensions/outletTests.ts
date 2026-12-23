@@ -14,10 +14,12 @@ const UNREAD_LIMIT = 64;
 
 /** An outlet as the tests read it: whose it is, the connection it is read in, and its context, which for a point of the host says what the tab is at (`placements/chromeFacts.ts`). */
 export type Outlet = { readonly owner: string; readonly connection?: string | undefined; readonly context: unknown };
-/** What a connection serves, and by placement the tests of it that held last there: kept for as long as the connection is the one it was. */
-export type Connected = { readonly catalog: Served; readonly held: WeakMap<object, WeakSet<object>> };
+/** An answer the window was given: what a connection serves, or whether a resource has a label (`null`: the host does not know). */
+export type Answered = Served | boolean | null;
+/** One answer, and by placement the tests of it that held last there: kept for as long as the answer is followed. */
+export type Connected = { readonly catalog: Answered; readonly held: WeakMap<object, WeakSet<object>> };
 
-type Facts = { readonly plugin?: string; readonly connection?: string; readonly resourceType?: string };
+type Facts = { readonly plugin?: string; readonly connection?: string; readonly resourceType?: string; readonly resourceKey?: string };
 
 /** Only a point of the host says these, and its context is the host's own: an outlet of a plugin's point has none. */
 const factsOf = ({ owner, context }: Outlet): Facts => (owner === HOST_OWNER ? context as Facts : {});
@@ -30,18 +32,29 @@ function connectionOf(at: Outlet): string | undefined {
   return plugin && connection ? JSON.stringify([plugin, connection]) : undefined;
 }
 
-/** The connection whose catalog a condition asks about at an outlet, if it asks about one. */
-export function neededBy(when: readonly Asked[] | undefined, at: Outlet): string | undefined {
-  return when?.some((test) => test.serves !== undefined) ? connectionOf(at) : undefined;
+/** A label test of the resource an outlet is at, as one key: the plugin, the connection, the resource, the label and the value asked. */
+function labelOf(test: Asked, at: Outlet): string | undefined {
+  const { resourceKey } = factsOf(at);
+  const connection = connectionOf(at);
+  return resourceKey && connection ? JSON.stringify([...JSON.parse(connection) as string[], resourceKey, test.label, test.equals ?? null]) : undefined;
+}
+
+/** What a condition needs an answer of at an outlet: the catalog of its connection (a key of two), and each label of its resource (a key of five). */
+export function neededBy(when: readonly Asked[] | undefined, at: Outlet): string[] {
+  return (when ?? []).flatMap((test) => (test.serves !== undefined ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined) ?? []);
 }
 
 /**
- * Whether a `type` or `serves` test holds at an outlet. It has three answers: yes, no and not known. What is not known does not hold, but for a `serves` test that held last for the same placement on the same connection: what is drawn
- * stays until there is an answer, and nothing new is drawn. `served` is what the connections that were asked about say, by their keys.
+ * Whether a `type`, `label` or `serves` test holds at an outlet. It has three answers: yes, no and not known. What is not known does not hold, but for a test that held last for the same placement: what is drawn stays until there is
+ * an answer, and nothing new is drawn. `served` is what the window was answered, by the keys of `neededBy`.
  */
 export function holds(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object): boolean {
-  const connected = test.serves ? served.get(connectionOf(at) ?? '') : undefined;
-  const answer = answerOf(test, factsOf(at).resourceType, connected?.catalog);
+  const key = test.serves ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined;
+  const connected = served.get(key ?? '');
+  const given = connected?.catalog;
+  const answer = test.label !== undefined
+    ? typeof given === 'boolean' ? given : undefined
+    : answerOf(test, factsOf(at).resourceType, typeof given === 'object' ? given ?? undefined : undefined);
   if (connected && answer !== undefined) {
     const kept = connected.held.get(placement) ?? new WeakSet();
     kept[answer ? 'add' : 'delete'](test);
@@ -50,7 +63,7 @@ export function holds(test: Asked, at: Outlet, served: ReadonlyMap<string, Conne
   return answer ?? !!connected?.held.get(placement)?.has(test);
 }
 
-type Asked = { readonly type?: readonly Selector[]; readonly serves?: readonly Selector[] };
+type Asked = { readonly type?: readonly Selector[]; readonly serves?: readonly Selector[]; readonly label?: string; readonly equals?: string | number };
 
 /** Yes, no, or nothing where it is not known. A type that is listed is there, also where an unread selector matches it. */
 export function answerOf(test: Asked, resourceType: string | undefined, served: Served | undefined): boolean | undefined {

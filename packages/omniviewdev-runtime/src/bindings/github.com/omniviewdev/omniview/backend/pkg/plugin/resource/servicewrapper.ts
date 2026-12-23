@@ -157,39 +157,56 @@ export function ImportConnectionProfile(pluginID: string, connectionID: string):
     });
 }
 
+/**
+ * LabelAnswers says of each test whether the resource a window shows has the label: yes, no, or not known. The window is
+ * told when an answer changes (EventLabelsChanged), until it releases the resource or goes.
+ */
+export function LabelAnswers(pluginID: string, connectionID: string, key: string, tests: $models.LabelTest[]): $CancellablePromise<$models.LabelAnswer[]> {
+    return $Call.ByID(3377717868, pluginID, connectionID, key, tests).then(($result: any) => {
+        return $$createType24($result);
+    });
+}
+
+/**
+ * LabelRelease ends what the window asked about a resource.
+ */
+export function LabelRelease(key: string): $CancellablePromise<void> {
+    return $Call.ByID(2481989926, key);
+}
+
 export function ListAllConnections(): $CancellablePromise<{ [_ in string]?: types$0.Connection[] }> {
     return $Call.ByID(1598984489).then(($result: any) => {
-        return $$createType25($result);
+        return $$createType26($result);
     });
 }
 
 export function ListConnectionProfiles(pluginID: string): $CancellablePromise<$models.ConnectionProfile[]> {
     return $Call.ByID(1504295231, pluginID).then(($result: any) => {
-        return $$createType27($result);
+        return $$createType28($result);
     });
 }
 
 export function ListConnections(pluginID: string): $CancellablePromise<types$0.Connection[]> {
     return $Call.ByID(1775572154, pluginID).then(($result: any) => {
-        return $$createType24($result);
+        return $$createType25($result);
     });
 }
 
 export function ListPlugins(): $CancellablePromise<string[]> {
     return $Call.ByID(3217612415).then(($result: any) => {
-        return $$createType28($result);
+        return $$createType29($result);
     });
 }
 
 export function LoadConnections(pluginID: string): $CancellablePromise<types$0.Connection[]> {
     return $Call.ByID(2037329938, pluginID).then(($result: any) => {
-        return $$createType24($result);
+        return $$createType25($result);
     });
 }
 
 export function Mutate(pluginID: string, encoded: string): $CancellablePromise<resourcev2$0.Record> {
     return $Call.ByID(2070747891, pluginID, encoded).then(($result: any) => {
-        return $$createType29($result);
+        return $$createType30($result);
     });
 }
 
@@ -201,7 +218,7 @@ export function NativeQuery(pluginID: string, encoded: string): $CancellableProm
 
 export function QueryOnce(pluginID: string, encoded: string): $CancellablePromise<$models.FiniteQueryResult> {
     return $Call.ByID(1222385526, pluginID, encoded).then(($result: any) => {
-        return $$createType30($result);
+        return $$createType31($result);
     });
 }
 
@@ -227,13 +244,13 @@ export function ResetConnectionProfile(pluginID: string, connectionID: string): 
 
 export function ResolveEditorSchema(pluginID: string, request: resourcev2$0.SchemaRequest): $CancellablePromise<$models.EditorSchemaResult> {
     return $Call.ByID(1610235441, pluginID, request).then(($result: any) => {
-        return $$createType31($result);
+        return $$createType32($result);
     });
 }
 
 export function ResolveReference(pluginID: string, request: $models.ResolveReferenceRequest): $CancellablePromise<$models.ResolvedReference> {
     return $Call.ByID(189149880, pluginID, request).then(($result: any) => {
-        return $$createType32($result);
+        return $$createType33($result);
     });
 }
 
@@ -243,13 +260,13 @@ export function ResolveSchema(pluginID: string, request: resourcev2$0.SchemaRequ
 
 export function ResolveTarget(pluginID: string, request: $models.ResolveTargetRequest): $CancellablePromise<$models.ResolvedTarget> {
     return $Call.ByID(2601101110, pluginID, request).then(($result: any) => {
-        return $$createType33($result);
+        return $$createType34($result);
     });
 }
 
 export function ResolveTargetEditorSchema(pluginID: string, request: $models.TargetEditorSchemaRequest): $CancellablePromise<$models.TargetEditorSchemaResult> {
     return $Call.ByID(2867750008, pluginID, request).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType35($result);
     });
 }
 
@@ -265,7 +282,7 @@ export function SaveConnectionProfile(pluginID: string, encoded: string, credent
 
 export function ScopeValues(pluginID: string, route: resourcev2$0.AccessRoute, dimension: string): $CancellablePromise<string[]> {
     return $Call.ByID(3693374641, pluginID, route, dimension).then(($result: any) => {
-        return $$createType28($result);
+        return $$createType29($result);
     });
 }
 
@@ -310,14 +327,15 @@ const $$createType20 = resourcev2$0.SchemaDocument.createFrom;
 const $$createType21 = $models.SchemaFieldsResult.createFrom;
 const $$createType22 = $models.HostSourceStates.createFrom;
 const $$createType23 = $models.ConnectionProfileResult.createFrom;
-const $$createType24 = $Create.Array($$createType9);
-const $$createType25 = $Create.Map($Create.Any, $$createType24);
-const $$createType26 = $models.ConnectionProfile.createFrom;
-const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = $Create.Array($Create.Any);
-const $$createType29 = resourcev2$0.Record.createFrom;
-const $$createType30 = $models.FiniteQueryResult.createFrom;
-const $$createType31 = $models.EditorSchemaResult.createFrom;
-const $$createType32 = $models.ResolvedReference.createFrom;
-const $$createType33 = $models.ResolvedTarget.createFrom;
-const $$createType34 = $models.TargetEditorSchemaResult.createFrom;
+const $$createType24 = $Create.Array($Create.Any);
+const $$createType25 = $Create.Array($$createType9);
+const $$createType26 = $Create.Map($Create.Any, $$createType25);
+const $$createType27 = $models.ConnectionProfile.createFrom;
+const $$createType28 = $Create.Array($$createType27);
+const $$createType29 = $Create.Array($Create.Any);
+const $$createType30 = resourcev2$0.Record.createFrom;
+const $$createType31 = $models.FiniteQueryResult.createFrom;
+const $$createType32 = $models.EditorSchemaResult.createFrom;
+const $$createType33 = $models.ResolvedReference.createFrom;
+const $$createType34 = $models.ResolvedTarget.createFrom;
+const $$createType35 = $models.TargetEditorSchemaResult.createFrom;
