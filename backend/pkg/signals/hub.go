@@ -73,6 +73,9 @@ type Hub struct {
 	live       map[*Live]struct{}
 	liveShares map[principalKey]int
 	liveWork   sync.WaitGroup
+	// untold are the ends that [Hub.RetireOffLock] leaves to be told, in their order, and telling says that a goroutine is telling them.
+	untold  []untoldEnd
+	telling bool
 	// shutdown ends when the hub closes, and with it every wait for a provider that has not let go of a session.
 	shutdown    context.Context //nolint:containedctx // The life of the hub, which its own goroutines wait under.
 	endShutdown context.CancelFunc
@@ -198,6 +201,60 @@ func (h *Hub) shut() []*Live {
 // an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
 func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connection, nil) }
 
+// RetireOffLock is [Hub.Retire] for a caller that holds a lock of its own, which a sink may need: nothing of what is retired is delivered once it returns, it runs no code
+// of a caller of the hub, and the sinks are told on a goroutine of the hub, in the order that their sessions ended. [Hub.Close] waits for them to be told.
+func (h *Hub) RetireOffLock(plugin, connection string) {
+	cause := retiredBy(connection)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, l := range h.retireLocked(plugin, connection, cause, nil) {
+		h.untold = append(h.untold, untoldEnd{sink: l.sink, cause: cause})
+	}
+	if len(h.untold) > 0 && !h.telling {
+		h.telling = true
+		h.liveWork.Add(1)
+		go h.tellUntold()
+	}
+}
+
+// untoldEnd is an end that a sink is still to be told. There are no more of them than sessions that have ended.
+type untoldEnd struct {
+	sink  LiveSink
+	cause EndCause
+}
+
+func (h *Hub) tellUntold() {
+	defer h.liveWork.Done()
+	for {
+		next, more := h.nextUntold()
+		if !more {
+			return
+		}
+		next.sink.End(next.cause)
+	}
+}
+
+func (h *Hub) nextUntold() (untoldEnd, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.untold) == 0 {
+		h.untold, h.telling = nil, false
+		return untoldEnd{sink: nil, cause: ""}, false
+	}
+	next := h.untold[0]
+	h.untold[0] = untoldEnd{sink: nil, cause: ""}
+	h.untold = h.untold[1:]
+	return next, true
+}
+
+// retiredBy is the cause that the sessions of a retired connection end with, and of a plugin when the connection is empty.
+func retiredBy(connection string) EndCause {
+	if connection == "" {
+		return EndRestarted
+	}
+	return EndReconfigured
+}
+
 // retireExcept is Retire, which leaves the one operation on settings standing: the write that retires its connection.
 func (h *Hub) retireExcept(plugin, connection string, writing *configOp) {
 	h.retireUntold(plugin, connection, writing)()
@@ -206,10 +263,7 @@ func (h *Hub) retireExcept(plugin, connection string, writing *configOp) {
 // retireUntold is retireExcept without the sinks, and answers what tells them. Nothing of what is retired is delivered once it returns, and it runs no code of a caller
 // of the hub, so that it may be called under a lock of one.
 func (h *Hub) retireUntold(plugin, connection string, writing *configOp) func() {
-	cause := EndReconfigured
-	if connection == "" {
-		cause = EndRestarted
-	}
+	cause := retiredBy(connection)
 	ended := h.retire(plugin, connection, cause, writing)
 	return func() {
 		for _, l := range ended {
@@ -222,6 +276,10 @@ func (h *Hub) retireUntold(plugin, connection string, writing *configOp) func() 
 func (h *Hub) retire(plugin, connection string, cause EndCause, writing *configOp) []*Live {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.retireLocked(plugin, connection, cause, writing)
+}
+
+func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *configOp) []*Live {
 	matches := func(key access.Key) bool {
 		return (plugin == "" || key.Plugin == plugin) && (connection == "" || key.Connection == connection)
 	}

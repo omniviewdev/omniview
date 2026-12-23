@@ -203,6 +203,42 @@ func TestALiveSessionPassesFramesAndReportsInOrder(t *testing.T) {
 	})
 }
 
+// heldSink is a sink whose end does not return until it is let go.
+type heldSink struct {
+	*recorder
+	free chan struct{}
+}
+
+func (s heldSink) End(cause hub.EndCause) {
+	<-s.free
+	s.recorder.End(cause)
+}
+
+func TestCloseWaitsForASinkThatIsToldOffTheCallersLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive(t)
+		sink := heldSink{recorder: &recorder{}, free: make(chan struct{})}
+		_, err := l.hub.Open(t.Context(), window(), liveLogs(connection), sink)
+		require.NoError(t, err)
+
+		l.hub.RetireOffLock(hubtest.Alpha, connection)
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			l.hub.Close()
+		}()
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Error("the hub closed while a sink was still to be told")
+		default:
+		}
+		close(sink.free)
+		<-closed
+		require.Equal(t, []hub.EndCause{hub.EndReconfigured}, sink.ended())
+	})
+}
+
 func TestTheProvidersEndIsSaidInTheHostsCauses(t *testing.T) {
 	for from, want := range map[signals.EndCause]hub.EndCause{
 		signals.EndCompleted:      hub.EndCompleted,
