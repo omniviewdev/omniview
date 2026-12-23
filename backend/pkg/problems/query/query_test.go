@@ -203,6 +203,13 @@ func TestFacetsCountTheWholeMatch(t *testing.T) {
 	assert.Equal(t, []Count{{"scope.zone:a", 1}, {"scope.zone:b", 1}}, answer.Facets.Scope)
 	// The alert is a fatal that is suppressed: only the open, confirmed error counts.
 	assert.Equal(t, 1, answer.Badge)
+	// And the open, confirmed warning, whatever the query asks for: the stale one of the fixture does not count.
+	r.Publish(problems.Source{Name: "devtools"}, []problems.Record{{Key: "w", Severity: severity.Warning, Title: "A warning."}}, nil)
+	narrow, err := Parse("severity:fatal", now, time.UTC)
+	require.NoError(t, err)
+	answer, err = Search(r.Snapshot(), all(), narrow, "", 1)
+	require.NoError(t, err)
+	assert.Equal(t, 1, answer.Warnings)
 }
 
 func FuzzParse(f *testing.F) {

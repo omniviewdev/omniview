@@ -458,7 +458,7 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
               { what: 'one task ticks', run: () => window.__po.tick('bulk005', 9), tab: false, held: () => window.__po.operations.getSnapshot().rows.find((row) => row.id === 'bulk005')?.progress?.text === '9 of 200 files' },
             ]
             : [
-              { what: '200 conditions that no tab counts arrive', run: () => window.__po.problems.set('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' })), tab: false, held: () => window.__po.rows('problems').length === 200 },
+              { what: '200 conditions that no tab counts arrive', run: () => window.__po.problems.say('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' })), tab: false, held: () => window.__po.rows('problems').length === 200 },
               { what: '200 errors arrive', run: () => window.__po.arrive('problems', 200), tab: true, held: () => window.__po.rows('problems').length === 400 },
             ];
           for (const event of events) {
@@ -546,7 +546,7 @@ async function subscribersSection({ browser, engine, vpName, viewport, dev }) {
       const after = await page.evaluate(() => window.__po.subscribers());
       const commits = await page.evaluate(() => window.__commits.length);
       await page.evaluate(() => {
-        window.__po.problems.set('after', window.__po.conditions(50, { prefix: 'after' }));
+        window.__po.problems.say('after', window.__po.conditions(50, { prefix: 'after' }));
         window.__po.feed.push([...window.__po.feed.feed.getSnapshot(), ...window.__po.records(50, 'after')]);
       });
       await sleep(300);
@@ -843,7 +843,7 @@ async function tabs(page, where) {
 
   await page.evaluate(() => {
     window.__po.clear();
-    window.__po.problems.set('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' }));
+    window.__po.problems.say('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' }));
   });
   await settle();
   const warned = await page.evaluate(READ_TABS);
@@ -1057,7 +1057,7 @@ async function a11ySection({ browser, engine, vpName, viewport, production, axe 
     ['Operations, with rows', 'operations', () => { window.__po.layout(); return window.__po.arrive('operations', 12); }],
     ['Operations, nothing to list', 'operations', () => undefined],
     ['Problems with rows, and the dot of a failure nobody read on the Operations tab', 'problems', () => { window.__po.layout(); window.__po.fail('failure'); return window.__po.arrive('problems', 12); }],
-    ['Operations with rows, and the dot of warnings on the Problems tab', 'operations', () => { window.__po.problems.set('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' })); window.__po.layout(); return window.__po.arrive('operations', 12); }],
+    ['Operations with rows, and the dot of warnings on the Problems tab', 'operations', () => { window.__po.problems.say('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' })); window.__po.layout(); return window.__po.arrive('operations', 12); }],
   ];
   for (const [name, tool, setup] of scenes) {
     await scene({

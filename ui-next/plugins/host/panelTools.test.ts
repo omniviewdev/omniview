@@ -4,19 +4,16 @@ import type { TabsStore } from '../../shell';
 import { makeNotices } from '../../shell/core/notices/testing';
 import { createActivityFeed, HOST_SOURCE, type ActivityRecordLike } from '../../shell/panel/activity';
 import { createOperations, OPERATIONS_TOOL_ID } from '../../shell/panel/operations';
-import { createProblems, PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
+import { PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
+import { createProblems } from '../../shell/panel/problems/testing';
 import { acme } from '../testing';
 import { unloadedFailure } from '../loader/failure';
-import { alertConditions } from './conditions';
 import type { ActionRunner } from './actions/run';
 import { createActionStore } from './actions/store';
 import { createConnectionActions, type ActionResult, type ConnectOutcome, type ConnectionsState, type ConnectionsStore, type HostConnection } from './connections';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 import { attachPanelTools, badgesOf, cancelFailed, HOST_NAME, resolverOf, subjectOpener, type PanelToolsDeps, type SubjectOpenerDeps } from './panelTools';
-import type { DevPluginsSnapshot } from '../../shell/dev-plugins-page';
-import { snapshotOf } from '../../shell/dev-plugins-page/core/read';
-import { devPlugin as devPluginWire } from '../../shell/dev-plugins-page/testing';
 
 // The host's side of Problems and Operations: the producers that exist today feed the two models, and what each says is true while the window is on screen. The models, the adapters and the bodies have tests of their own;
 // what is under test here is the wiring: which producer reaches which tool, that a producer's change reaches it (and nothing else's), that a name that changes is said, and that nothing is followed after the window lets go.
@@ -72,8 +69,8 @@ const alert = (id: string, state: 'firing' | 'resolved' | 'unknown', extra: Part
   ...extra,
 });
 
-/** The window: every producer a test can drive, the two real models over them, and the wiring attached. */
-function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority, devtools?: PanelToolsDeps['devtools'], actions?: PanelToolsDeps['actions']) {
+/** The window: every source a test can drive, a list of what it publishes and offers in the place of the host's, the model of the tasks, and the wiring attached. */
+function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority, actions?: PanelToolsDeps['actions']) {
   const plugins = source(entries);
   const store = source(state(connections));
   const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
@@ -84,7 +81,18 @@ function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')]
     control.push([], failure);
   }
 
-  const stop = attachPanelTools({ plugins, connections: store, feed: control.feed, problems, operations, resolve, extensions, devtools, actions });
+  // What is published is listed under its source, and each offer of fixes is a row of the alert it is for.
+  const published: PanelToolsDeps['problems'] = {
+    attach: () => () => undefined,
+    renamed: () => undefined,
+    publish: (from, rows) => {
+      problems.say(from, rows);
+    },
+    fixes: (byRecord) => {
+      problems.say('alerts', [...byRecord].map(([id, fixes]) => ({ key: `alert:${id}`, severity: 'warning', label: id, title: id, source: { id: 'alpha', name: 'Alpha Cloud' }, target: undefined, subject: undefined, fixes })));
+    },
+  };
+  const stop = attachPanelTools({ plugins, connections: store, feed: control.feed, problems: published, operations, resolve, extensions, actions });
   const heard = vi.fn();
   problems.subscribe(heard);
   return { plugins, store, control, problems, operations, resolve, stop, heard, rows: () => problems.getSnapshot().rows, ops: () => operations.getSnapshot().rows };
@@ -120,7 +128,7 @@ describe('fixes offered by firing alerts', () => {
     const link = source(true);
     const runAction = vi.fn<ActionRunner['runAction']>(async () => undefined);
     const alpha = ready('alpha', 'Alpha Cloud');
-    const panel = mount(entries ?? [alpha], [connection], undefined, undefined, undefined, {
+    const panel = mount(entries ?? [alpha], [connection], undefined, undefined, {
       store: catalog,
       runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
       connectionReady: link.getSnapshot,
@@ -143,7 +151,6 @@ describe('fixes offered by firing alerts', () => {
     await vi.waitFor(() => {
       expect(panel.fix()?.label).toBe('Restart device'); 
     });
-    expect(panel.rows()[0].subject).toEqual({ kind: 'connection', plugin: 'alpha', connection: 'north' });
 
     panel.fix()?.run();
     expect(panel.runAction).toHaveBeenCalledWith(
@@ -304,8 +311,6 @@ describe('fixes offered by firing alerts', () => {
       presentation: { title: firing.presentation.title, actions: [{ kind: 'navigate-resource', id: 'open', label: 'Open device', target: sourceResource }] },
     }]);
 
-    expect(panel.rows()[0].label).toBe('Device needs attention');
-    expect(panel.rows()[0].subject).toEqual({ kind: 'connection', plugin: 'alpha', connection: 'north' });
     expect(panel.fix()).toBeUndefined();
     stale?.run();
     expect(panel.runAction).not.toHaveBeenCalled();
@@ -323,7 +328,6 @@ describe('fixes offered by firing alerts', () => {
     panel.control.push([firing], 'Activity unavailable');
     stale?.run();
     expect(panel.runAction).not.toHaveBeenCalled();
-    expect(panel.rows().some((row) => row.label === 'Device needs attention')).toBe(true);
 
     panel.plugins.set([{ ...panel.alpha, generation: 'replacement' }]);
     panel.control.push([{ ...firing }]);
@@ -399,12 +403,12 @@ describe('the names of the connections, indexed once for each snapshot of the st
     const resolve = resolverOf(source([ready('alpha', 'Alpha Cloud')]), source(state(connections)));
     const records = alertsOfTheLast();
 
-    const first = alertConditions(records, resolve);
-    expect(first.map((condition) => condition.target)).toEqual(namesOfTheLast());
+    const look = () => records.map((record) => resolve.connection('alpha', record.source.connectionID ?? ''));
+    expect(look()).toEqual(namesOfTheLast());
     expect(reads()).toBeLessThanOrEqual(CONNECTIONS);
 
     const afterFirst = reads();
-    expect(alertConditions(records, resolve)).toEqual(first);
+    expect(look()).toEqual(namesOfTheLast());
     expect(reads()).toBe(afterFirst);
   });
 
@@ -432,23 +436,6 @@ describe('the names of the connections, indexed once for each snapshot of the st
     );
     expect(resolve.connection('alpha', 'c-1')).toBe('first');
   });
-
-  it('does not read the connections for a tick of progress: the alerts are made again from the records, and every name comes from the index of the snapshot', () => {
-    const { connections, reads } = counted(nameOf);
-    const window = mount([ready('alpha', 'Alpha Cloud')], connections);
-    const records = alertsOfTheLast();
-    const tick = (step: number): ActivityRecordLike => task('t-1', { presentation: { title: 'Task t-1', progress: { kind: 'units', current: String(step), total: '12', unit: 'items' } } });
-
-    window.control.push([...records, tick(1)]);
-    expect(window.rows().map((row) => row.target)).toEqual(namesOfTheLast());
-    const before = reads();
-
-    for (let step = 2; step <= 11; step += 1) {
-      window.control.push([...records, tick(step)]);
-    }
-
-    expect(reads()).toBe(before);
-  });
 });
 
 describe('Problems: what each producer says', () => {
@@ -465,46 +452,6 @@ describe('Problems: what each producer says', () => {
     const window = mount();
     window.plugins.set([failed('alpha', 'Alpha Cloud', 'reloaded')]);
     expect(window.rows()).toEqual([]);
-  });
-
-  it('lists a connection whose start failed and drops it when it connects: a disconnected one is a normal state and never a problem (S94)', () => {
-    const window = mount();
-    window.store.set(state([
-      { plugin: 'alpha', key: 'c-1', name: 'north', state: 'unreachable', reason: 'The server did not answer.' },
-      { plugin: 'alpha', key: 'c-2', name: 'south', state: 'disconnected', reason: undefined },
-    ]));
-    expect(window.rows().map((row) => [row.label, row.target, row.subject])).toEqual([['Not responding', 'north', { kind: 'connection', plugin: 'alpha', connection: 'c-1' }]]);
-    window.store.set(state([{ plugin: 'alpha', key: 'c-1', name: 'north', state: 'connected', reason: undefined }]));
-    expect(window.rows()).toEqual([]);
-  });
-
-  it('lists a plugin\'s alert while it fires and drops it when it resolves; one the host lost track of is Not confirmed', () => {
-    const window = mount();
-    window.control.push([alert('a-1', 'firing')]);
-    expect(window.rows().map((row) => [row.label, row.severity, row.source.name])).toEqual([['Alert a-1', 'warning', 'Alpha Cloud']]);
-    window.control.push([alert('a-1', 'unknown')]);
-    expect(window.rows().map((row) => row.label)).toEqual(['Not confirmed']);
-    window.control.push([alert('a-1', 'resolved')]);
-    expect(window.rows()).toEqual([]);
-  });
-
-  it('keeps the producers apart: one producer\'s change never takes another producer\'s rows away', () => {
-    const window = mount([failed('alpha', 'Alpha Cloud')]);
-    window.control.push([alert('a-1', 'firing')]);
-    window.store.set(state([{ plugin: 'alpha', key: 'c-1', name: 'north', state: 'failed', reason: undefined }]));
-    expect(window.rows()).toHaveLength(3);
-    window.control.push([]);
-    expect(window.rows().map((row) => row.key.split(':')[0]).sort()).toEqual(['connection', 'plugin']);
-    window.plugins.set([ready('alpha', 'Alpha Cloud')]);
-    expect(window.rows().map((row) => row.key.split(':')[0])).toEqual(['connection']);
-  });
-
-  it('says a plugin\'s new name in every row that names it, with no change of the producers\' own data', () => {
-    const window = mount([{ id: 'alpha', name: 'alpha', phase: 'loading' }]);
-    window.control.push([alert('a-1', 'firing')]);
-    expect(window.rows()[0]?.source.name).toBe('alpha');
-    window.plugins.set([ready('alpha', 'Alpha Cloud')]);
-    expect(window.rows()[0]?.source.name).toBe('Alpha Cloud');
   });
 
   it('is not woken by a task\'s progress: the records that are not alerts leave the model as it was', () => {
@@ -549,14 +496,6 @@ describe('Problems: an activity service that cannot be observed', () => {
     window.control.push([], 'The activity service closed the connection.');
     expect(window.rows().map((candidate) => [candidate.key, candidate.title])).toEqual([[row?.key, 'The activity service closed the connection.']]);
     expect(window.heard).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps the alerts the feed holds beside it, and an error that clears takes only its own row away', () => {
-    const window = mount();
-    window.control.push([alert('a-1', 'firing')], SENTENCE);
-    expect(window.rows().map((row) => row.key).sort()).toEqual(['activity:unavailable', 'alert:a-1']);
-    window.control.push([alert('a-1', 'firing')]);
-    expect(window.rows().map((row) => row.key)).toEqual(['alert:a-1']);
   });
 
   it('is on the tool from the first frame when the feed already had the error when the window attached', () => {
@@ -634,9 +573,9 @@ describe('letting go', () => {
     expect(window.ops()).toEqual([]);
   });
 
-  it('reads every producer once at the start: what was true before the window attached is on the tools from the first frame', () => {
-    const window = mount([failed('alpha', 'Alpha Cloud')], [{ plugin: 'alpha', key: 'c-1', name: 'north', state: 'forbidden', reason: undefined }]);
-    expect(window.rows().map((row) => row.label)).toEqual(['Stopped', 'Access denied']);
+  it('publishes what was true before the window attached from the first frame', () => {
+    const window = mount([failed('alpha', 'Alpha Cloud')]);
+    expect(window.rows().map((row) => row.label)).toEqual(['Stopped']);
   });
 
   it('does not follow the feed\'s error once the window stops', () => {
@@ -713,72 +652,6 @@ describe('Problems: the extensions of the window', () => {
   });
 });
 
-describe('Problems: the plugins a developer linked', () => {
-  /** The window's store of the plugins linked from a checkout, as a test drives it: what the host says now. */
-  const linked = (wire: ReadonlyArray<Record<string, unknown>> = []) => {
-    const make = (list: ReadonlyArray<Record<string, unknown>>): DevPluginsSnapshot => {
-      const snapshot = snapshotOf({ revision: 1, plugins: list.map((overrides) => devPluginWire({ id: 'orders', name: 'Orders', ...overrides })) });
-      return { status: 'ready', revision: snapshot.revision, plugins: snapshot.plugins, worst: snapshot.worst, asked: {}, failures: {} };
-    };
-
-    const held = source(make(wire));
-    return { ...held, say: (list: ReadonlyArray<Record<string, unknown>>) => {
-      held.set(make(list));
-    } };
-  };
-
-  const GO = { source: 'go-build', severity: 'error', location: 'src/main.go:42:9', message: 'undefined: renderPage' };
-
-  it('lists each problem a build left, and takes the row away when the next build leaves none: nothing is cleared by hand (S74)', () => {
-    const devtools = linked([{ phase: 'failed', error: 'Build failed.', errors: 1, problems: [GO] }]);
-    const window = mount([ready('alpha', 'Alpha Cloud')], [], undefined, undefined, devtools);
-    expect(window.rows()).toMatchObject([{ severity: 'error', label: 'Go build error', title: 'Orders: undefined: renderPage (src/main.go:42:9)', source: { id: 'orders', name: 'Orders' }, subject: { kind: 'host', page: 'dev-plugins' } }]);
-    devtools.say([{ phase: 'ready' }]);
-    expect(window.rows()).toEqual([]);
-    window.stop();
-  });
-
-  it('counts the errors on the tab of Problems, as it counts the errors of every other producer', () => {
-    const devtools = linked([{ phase: 'failed', errors: 2, problems: [GO, { ...GO, message: 'undefined: other' }] }]);
-    const window = mount([ready('alpha', 'Alpha Cloud')], [], undefined, undefined, devtools);
-    expect(window.problems.getSnapshot().counts).toMatchObject({ error: 2 });
-    window.stop();
-  });
-
-  it('keeps its rows apart from the others\': a plugin that stopped is its own row, and a change of the linked plugins takes nothing of it away', () => {
-    const devtools = linked([{ phase: 'failed', errors: 1, problems: [GO] }]);
-    const window = mount([failed('beta', 'Beta Tools')], [], undefined, undefined, devtools);
-    expect(window.rows().map((row) => row.key.split(':')[0])).toEqual(expect.arrayContaining(['plugin', 'devtools']));
-    devtools.say([]);
-    expect(window.rows().map((row) => row.key)).toEqual(['plugin:beta']);
-    window.stop();
-  });
-
-  it('is told once for a change of the linked plugins, and says what it said before as nothing at all', () => {
-    const devtools = linked([{ phase: 'failed', errors: 1, problems: [GO] }]);
-    const window = mount([ready('alpha', 'Alpha Cloud')], [], undefined, undefined, devtools);
-    window.heard.mockClear();
-    devtools.say([{ phase: 'failed', errors: 1, problems: [GO] }]);
-    expect(window.heard).not.toHaveBeenCalled();
-    devtools.say([{ phase: 'failed', errors: 2, problems: [GO, { ...GO, message: 'again' }] }]);
-    expect(window.heard).toHaveBeenCalledTimes(1);
-    window.stop();
-  });
-
-  it('lists nothing in a window that has no development service, and follows nothing of one once the window stops', () => {
-    const none = mount();
-    expect(none.rows()).toEqual([]);
-    none.stop();
-    const devtools = linked([{ phase: 'failed', errors: 1, problems: [GO] }]);
-    const window = mount([ready('alpha', 'Alpha Cloud')], [], undefined, undefined, devtools);
-    expect(devtools.listeners()).toBe(1);
-    window.stop();
-    expect(devtools.listeners()).toBe(0);
-    devtools.say([{ phase: 'failed', errors: 1, problems: [{ ...GO, message: 'after the stop' }] }]);
-    expect(window.rows().map((row) => row.title)).toEqual(['Orders: undefined: renderPage (src/main.go:42:9)']);
-  });
-});
-
 describe('a cancel the host did not do', () => {
   const POISON = 'cancel: exec /Users/me/.omniview/plugins/alpha/bin/alpha: token=abcdef0123456789abcdef0123456789';
 
@@ -820,7 +693,7 @@ describe('choosing a row', () => {
     const open = vi.fn();
     const { store } = makeNotices();
     const resolve = resolverOf(source(plugins), source(state(known)));
-    const opener = subjectOpener({ tabs: { open }, contributions: { home: (plugin) => (plugin === 'alpha' ? home : undefined), availability }, connections, notices: store, resolve, platform: 'mac' }, 'problems');
+    const opener = subjectOpener({ tabs: { open }, resourceRoute: () => undefined, contributions: { home: (plugin) => (plugin === 'alpha' ? home : undefined), availability }, connections, notices: store, resolve, platform: 'mac' }, 'problems');
     return { open, opener, store };
   };
 
@@ -854,6 +727,26 @@ describe('choosing a row', () => {
     const { open, opener } = make();
     opener({ kind: 'plugin', plugin: 'alpha' }, { metaKey: true, type: 'click' });
     expect(open).toHaveBeenCalledWith({ route: home }, { how: 'background', source: 'problems' });
+  });
+
+  it('opens a resource at the page that shows it, and says so where no page does', () => {
+    const open = vi.fn();
+    const { store } = makeNotices();
+    const route = { plugin: 'alpha', contribution: 'items', params: { item: 'i-1' } };
+    const resolve = resolverOf(source([ready('alpha', 'Alpha Cloud')]), source(state(NORTH)));
+    const opener = subjectOpener({
+      tabs: { open }, notices: store, resolve, platform: 'mac', connections: undefined, contributions: { home: () => home },
+      resourceRoute: (resource) => (resource.reference.address.id === 'i-1' ? route : undefined),
+    }, 'problems');
+    const resource = (id: string) => ({ kind: 'resource', plugin: 'alpha', connection: 'c-1', address: { provider: 'p', type: 't', id, scope: [] } }) as const;
+
+    opener(resource('i-1'), undefined);
+    expect(open).toHaveBeenCalledExactlyOnceWith({ route }, { how: 'smart', source: 'problems' });
+
+    opener(resource('i-2'), undefined);
+    expect(open).toHaveBeenCalledOnce();
+    expect(store.getSnapshot().toasts.items).toHaveLength(1);
+    expect(store.getSnapshot().recent[0]?.title).toBe('Couldn\'t open i-2');
   });
 
   it('opens nothing for a plugin the window has no home for', () => {

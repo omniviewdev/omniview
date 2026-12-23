@@ -217,6 +217,11 @@ export class SearchAnswer {
      * Badge counts the open errors and fatals that are confirmed, of the whole list.
      */
     "badge": number;
+
+    /**
+     * Warnings counts the open warnings that are confirmed, of the whole list.
+     */
+    "warnings": number;
     "leftOut": number;
     "revision": number;
 
@@ -236,6 +241,9 @@ export class SearchAnswer {
         }
         if (!("badge" in $$source)) {
             this["badge"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = 0;
         }
         if (!("leftOut" in $$source)) {
             this["leftOut"] = 0;

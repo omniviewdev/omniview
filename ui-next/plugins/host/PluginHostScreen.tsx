@@ -11,6 +11,7 @@ import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
+import { productionProblemsApi } from './problems/api';
 import { openExternal } from './openExternal';
 import { appToastDuration } from './notices';
 import { readRestoreSession } from './restoreSession';
@@ -42,7 +43,6 @@ import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
-import { devPlugins } from '../../shell/dev-plugins-page';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -363,6 +363,7 @@ export function PluginHostScreen() {
                   toastDuration={toastDuration}
                   scopes={loaded.scopes}
                   connections={productionApi}
+                  problemsService={productionProblemsApi}
                   resourceSearch={observedResourceTransport}
                   terminals={loaded.terminals}
                   activity={activity.feed}
@@ -372,7 +373,6 @@ export function PluginHostScreen() {
                   crashNotices={crashNoticeHost}
                   agentAccess={hostAgentAccess}
                   rail={rail}
-                  devtools={devPlugins}
                 />
               </PluginRoleProvider>
             )}

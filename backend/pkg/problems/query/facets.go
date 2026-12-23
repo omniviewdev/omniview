@@ -31,6 +31,8 @@ type Answer struct {
 	Total int
 	// Badge counts the open errors and fatals of the whole list that are confirmed.
 	Badge int
+	// Warnings counts the open warnings of the whole list that are confirmed.
+	Warnings int
 	// LeftOut counts the records that the bounds of the list left out.
 	LeftOut  int
 	Revision uint64
@@ -82,8 +84,12 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 		if !access.Record(record) {
 			continue
 		}
-		if confirmed(record) {
+		switch {
+		case !confirmed(record):
+		case record.Severity.Rank() >= severity.Error.Rank():
 			out.Badge++
+		case record.Severity == severity.Warning:
+			out.Warnings++
 		}
 		if !q.Match(record) {
 			continue
@@ -130,9 +136,9 @@ func (f *facets) facets() Facets {
 	}
 }
 
-// confirmed says that a record counts in the badge: an open error or fatal that is neither stale nor unknown.
+// confirmed says that a record counts on the tool's tab: an open one that is neither stale nor unknown.
 func confirmed(r *problems.Record) bool {
-	return r.State == problems.StateOpen && !r.Stale && !r.Unknown && r.Severity.Rank() >= severity.Error.Rank()
+	return r.State == problems.StateOpen && !r.Stale && !r.Unknown
 }
 
 // tally counts records by a value.

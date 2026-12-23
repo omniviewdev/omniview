@@ -13,6 +13,8 @@ import { acme, answering, widgetPage, type Widget } from '../../../testing';
 import type { ConnectionsApi } from '../../connections/api';
 import { pluginSource, unusedVerbs } from '../../homeTesting';
 import { PluginHost } from '../../PluginHost';
+import { fakeProblemsService } from '../../problems/testing';
+import type { Row } from '../../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { createActionStore } from '../store';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
 import { projectBulk } from './bulk';
@@ -238,9 +240,12 @@ async function openWindow() {
     onSync: () => () => undefined,
   };
   const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  // The host's row of the firing alert: its fix is what the window offers for it.
+  const problems = fakeProblemsService();
+  problems.holds([{ id: 'relay-alert', source: 'alerts', key: `alert:${firing.id}`, severity: 'warning', label: firing.presentation.title, title: firing.presentation.title, state: 'open', targetName: 'North', firstSeen: '', lastSeen: '', count: 1, subject: { kind: 'connection', plugin: pluginID, connection: route.connection } } as unknown as Row]);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1117);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
-  render(<MenuHost><PluginHost plugins={plugins} inventory="ready"
+  render(<MenuHost><PluginHost plugins={plugins} inventory="ready" problemsService={problems.api}
     link={{ plugin: pluginID, page: 'widgets', connection: route.connection, params: {} }} connections={connections}
     panel={createPanelStore()} activity={activity.feed} onRetry={() => undefined} onRetryInventory={() => undefined} /></MenuHost>);
   const selectAll = await screen.findByRole('checkbox', { name: 'Select all loaded rows' });

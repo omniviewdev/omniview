@@ -5,32 +5,31 @@ import { HOST_SOURCE } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../shell/panel/subject';
 import { OPERATIONS_TOOL_ID, type CancelFailure, type Operations } from '../../shell/panel/operations';
-import { PROBLEMS_TOOL_ID, type Condition, type Problems } from '../../shell/panel/problems';
+import { PROBLEMS_TOOL_ID, type Fixes, type Problems } from '../../shell/panel/problems';
+import type { HostProblems } from './problems/store';
 import type { WindowActionHost } from './actions/host';
 import { problemProposal, projectProblemFixes, sameProblemProposal, type ProblemProposal } from './actions/project/problems';
 import { triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
-import { activityConditions, alertConditions, connectionConditions, devPluginConditions, extensionConditions, pluginConditions } from './conditions';
+import { activityConditions, extensionConditions, pluginConditions } from './conditions';
 import type { ConnectionActions, ConnectionsStore, HostConnection } from './connections';
+import type { Route } from '../../shell';
+import type { LinkedResource } from '@omniviewdev/kit';
 import { HOME_PAGE, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
-import type { DevPluginsSnapshot } from '../../shell/dev-plugins-page';
 
-// The host's side of the Problems and Operations tools (ch16 S121, S122; docs/ui-next/status/PT1.md): which producers feed them and what keeps them true while the window lives. The tools and their models are the shell's
-// (`shell/panel/problems`, `shell/panel/operations`) and know no plugin; the producers are what the window already holds, each read where it is already live and never polled:
+// The host's side of the Problems and Operations tools (ch16 S121, S122; docs/ui-next/status/PT1.md): what keeps them true while the window lives. The list of problems is the host's registry, which keeps the failed
+// connections, the alerts of plugins, the problems of linked plugins and the findings of checks itself; the window reads it (`problems/store`) and publishes to it only what it alone knows, each read where it is already
+// live and never polled:
 //
 //   plugins      the window's plugin entries (`PluginStore`: a plugin that stopped, did not start, was refused or whose interface did not load; the host's events keep it current, PU1 and PU2)
-//   connections  the connection store (a start that failed, by class; `connection/status` keeps it current)
-//   alerts       the activity service's alerts (a condition a plugin process reports and resolves; the runtime's provider observes them and the screen's tap hands them over, `PluginHostScreen.tsx`)
 //   activity     the activity service itself: when the provider could not observe it the feed carries its sentence, and one condition of the host says that nothing is known of the alerts and the tasks while it stands
 //   extensions   the extension authority's refusals (a plugin whose manifest was refused, an offer built against another definition than its owner's: from its static index, never the whole catalogue) and its diagnostics (one that failed, one that was slow)
-//   devtools     the plugins a developer linked from a checkout: what their builds and dev servers say is wrong (the host's development service, one store for the window, which the Dev plugins page reads too)
-//   operations   the activity service's tasks, the same feed
 //
-// A change of a plugin's name or of a connection's makes the rows of every tool say the new name, so a change of the plugins or the connections refreshes all of it; a change of the records is read by the tool that
-// reads them (and by the alerts here): a task's progress tick wakes the Operations model and nothing else.
+// The window also offers a firing alert's fixes, which run through its action host, and feeds the Operations tool with the activity service's tasks. A change of a plugin's name makes the rows of every tool say the new
+// name; a change of the records is read by the tool that reads them: a task's progress tick wakes the Operations model and nothing else.
 
 /** The name of a plugin the window shows: its contribution's name once it is ready, else the name its manifest gives it, else its id (an installed plugin the window has not been told of). */
 function nameOf(entries: readonly PluginEntry[], id: string): string {
@@ -91,17 +90,15 @@ export function resolverOf(plugins: PluginSource, connections: Pick<ConnectionsS
 
 export type PanelToolsDeps = {
   readonly plugins: PluginSource;
-  /** Absent: the window has no connection data, and no connection is ever a problem. */
+  /** Absent: the window has no connection data, and names none. */
   readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'> | undefined;
   /** Absent: the window has no extension authority, and no extension is ever a problem. */
   readonly extensions?: Pick<ExtensionAuthority, 'refusals' | 'sourceName' | 'subscribeCatalogue' | 'diagnostics'> | undefined;
-  /** Absent: the window has no development service, and no linked plugin is ever a problem. */
-  readonly devtools?: { readonly getSnapshot: () => DevPluginsSnapshot; readonly subscribe: (listener: () => void) => () => void } | undefined;
   /** The one action host of this window. */
   readonly actions?: Pick<WindowActionHost, 'store' | 'runner' | 'connectionReady' | 'subscribe'> | undefined;
   readonly problemActionOwners?: ProblemActionOwners | undefined;
   readonly feed: ActivityFeed;
-  readonly problems: Problems;
+  readonly problems: Pick<HostProblems, 'attach' | 'publish' | 'fixes' | 'renamed'>;
   readonly operations: Operations;
   readonly resolve: SourceResolver;
 };
@@ -138,7 +135,6 @@ export function createProblemActionOwners(): ProblemActionOwners {
   };
 }
 
-type Fixes = NonNullable<Condition['fixes']>;
 type LiveProposal = {
   readonly occurrences: number;
   readonly proposal: ProblemProposal;
@@ -337,21 +333,12 @@ function problemActions({ store, runner, connectionReady }: NonNullable<PanelToo
   };
 }
 
-/** Keeps both tools current from their window's producers without polling. Detaching releases all retained catalogs. */
-export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions, devtools, actions, problemActionOwners = createProblemActionOwners() }: PanelToolsDeps): () => void {
+/** Keeps both tools current without polling. Detaching releases all retained catalogs. */
+export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions, actions, problemActionOwners = createProblemActionOwners() }: PanelToolsDeps): () => void {
   const fixes = actions === undefined ? undefined : problemActions(actions, { plugins, feed }, problemActionOwners);
   let syncingAlerts = false;
   const syncPlugins = (): void => {
-    problems.set('plugins', pluginConditions(plugins.getSnapshot()));
-  };
-
-  const syncConnections = (): void => {
-    if (connections === undefined) {
-      problems.set('connections', []);
-      return;
-    }
-
-    problems.set('connections', connectionConditions(connections.getSnapshot(), (id) => resolve.plugin(id).name));
+    problems.publish('plugins', pluginConditions(plugins.getSnapshot()));
   };
 
   const syncAlerts = (): void => {
@@ -364,7 +351,15 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
     try {
       const records = feed.getSnapshot();
       fixes?.sync(records);
-      problems.set('alerts', alertConditions(records, resolve, fixes?.fixesOf));
+      const offered = new Map<string, Fixes>();
+      for (const record of records) {
+        const of = record.alert?.state === 'firing' ? fixes?.fixesOf(record) : undefined;
+        if (of !== undefined) {
+          offered.set(record.id, of);
+        }
+      }
+
+      problems.fixes(offered);
     } finally {
       syncingAlerts = false;
     }
@@ -372,43 +367,34 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
 
   // The feed says the service could not be observed with a sentence: the one condition of the host that says so is true for as long as the sentence is there.
   const syncActivity = (): void => {
-    problems.set('activity', activityConditions(feed.getError(), resolve));
+    problems.publish('activity', activityConditions(feed.getError(), resolve));
   };
 
   const syncExtensions = (): void => {
-    problems.set('extensions', extensions === undefined ? [] : extensionConditions(extensions.refusals(), extensions.diagnostics.getSnapshot(), (id) => extensions.sourceName(id) ?? resolve.plugin(id).name));
-  };
-
-  const syncDevPlugins = (): void => {
-    problems.set('devtools', devtools === undefined ? [] : devPluginConditions(devtools.getSnapshot().plugins));
+    problems.publish('extensions', extensions === undefined ? [] : extensionConditions(extensions.refusals(), extensions.diagnostics.getSnapshot(), (id) => extensions.sourceName(id) ?? resolve.plugin(id).name));
   };
 
   // A plugin's name or a connection's changed: every row that names one is made again.
   const renamed = (): void => {
     syncAlerts();
+    problems.renamed();
     operations.refresh();
   };
 
   syncPlugins();
-  syncConnections();
   syncAlerts();
   syncActivity();
   syncExtensions();
-  syncDevPlugins();
   const stops = [
+    problems.attach(),
     plugins.subscribe(() => {
       syncPlugins();
-      syncConnections();
       syncExtensions();
       renamed();
     }),
-    connections?.subscribe(() => {
-      syncConnections();
-      renamed();
-    }),
+    connections?.subscribe(renamed),
     extensions?.subscribeCatalogue(syncExtensions),
     extensions?.diagnostics.subscribe(syncExtensions),
-    devtools?.subscribe(syncDevPlugins),
     actions?.subscribe(syncAlerts),
     feed.subscribe(() => {
       syncAlerts();
@@ -429,7 +415,7 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
  * What the tool tabs carry: the Problems tab its count of errors (or a dot for warnings), the Operations tab a dot for an unread failure (ch16 S114). One object for the window: its `of` answers the model's own badge, which keeps its
  * identity while it says the same, and a tab is told whenever either model changes and renders when its own badge did.
  */
-export function badgesOf(problems: Problems, operations: Operations): ToolBadges {
+export function badgesOf(problems: Pick<Problems, 'getSnapshot' | 'subscribe'>, operations: Operations): ToolBadges {
   return {
     subscribe: (listener) => {
       const stopProblems = problems.subscribe(listener);
@@ -462,6 +448,8 @@ export function cancelFailed(store: NoticesStore, { title, error, running, retry
 
 export type SubjectOpenerDeps = {
   readonly tabs: Pick<TabsStore, 'open'>;
+  /** The address of the page that shows one resource, where the window has one (`resources.ts`). */
+  readonly resourceRoute: (resource: LinkedResource) => Route | undefined;
   /** `home` is where a plugin's first page is asked of; `availability`, why the host cannot serve a route (the words it would refuse an open of a plugin it does not have with). */
   readonly contributions: Pick<Contributions, 'home' | 'availability'>;
   /** Absent: the window has no connection data, and a row about a connection opens nothing. */
@@ -481,9 +469,9 @@ export type SubjectOpenerDeps = {
  * changes). For a plugin the window does not have (uninstalled or turned off while a record of it remained: an alert, a task of its history) it is what the host says of a route it cannot serve (`availability`), asked of the host and written
  * nowhere here. `source` names the tool in the tab model's record of where an open came from.
  */
-export function subjectOpener({ tabs, contributions, connections, notices, resolve, platform }: SubjectOpenerDeps, source: string): OpenSubject {
+export function subjectOpener({ tabs, resourceRoute, contributions, connections, notices, resolve, platform }: SubjectOpenerDeps, source: string): OpenSubject {
   /** Tells that what the button named could not be opened, with the sentence it was given when it was given one. */
-  const refused = (subject: Exclude<Subject, { readonly kind: 'host' }>, detail: string | undefined): void => {
+  const refused = (subject: Exclude<Subject, { readonly kind: 'host' | 'resource' }>, detail: string | undefined): void => {
     const name = (subject.kind === 'connection' ? resolve.connection(subject.plugin, subject.connection) : undefined) ?? resolve.plugin(subject.plugin).name;
     notices.notify({ severity: 'error', title: `Couldn't open ${name}`, detail, initiator: 'user' });
   };
@@ -493,6 +481,18 @@ export function subjectOpener({ tabs, contributions, connections, notices, resol
     if (subject.kind === 'host') {
       // A page of the host is always there to open: the tab model's own rules (smart open, a singleton page shown where it is) decide where.
       tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: {} } }, { how, source });
+      return;
+    }
+
+    if (subject.kind === 'resource') {
+      const { plugin, connection, address } = subject;
+      const route = resourceRoute({ plugin, connection, reference: { address } });
+      if (route === undefined) {
+        notices.notify({ severity: 'error', title: `Couldn't open ${address.id}`, detail: 'No page shows this resource.', initiator: 'user' });
+      } else {
+        tabs.open({ route }, { how, source });
+      }
+
       return;
     }
 
