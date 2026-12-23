@@ -208,7 +208,7 @@ func matchText(e *entry, n *needle) Tier {
 		return Substring
 	}
 	if n.editable != 0 {
-		if len(n.terms) == 1 && n.literal == n.terms[0] && oneEdit(e.name, n.literal) {
+		if len(n.terms) == 1 && n.literal == n.terms[0] && textfold.OneEdit(e.name, n.literal) {
 			return Typo
 		}
 		if typoPhrase(e.terms, n) {
@@ -258,7 +258,7 @@ func typoPhrase(terms []string, query *needle) bool {
 			if term == want {
 				continue
 			}
-			if edited || query.editable&(1<<at) == 0 || !oneEdit(term, want) {
+			if edited || query.editable&(1<<at) == 0 || !textfold.OneEdit(term, want) {
 				valid = false
 				break
 			}
@@ -269,32 +269,6 @@ func typoPhrase(terms []string, query *needle) bool {
 		}
 	}
 	return false
-}
-
-// After removing the common prefix, one edit must touch the first rune.
-// Comparing suffix slices verifies the edit without allocating rune arrays.
-func oneEdit(a, b string) bool {
-	for a != "" && b != "" {
-		ar, aw := utf8.DecodeRuneInString(a)
-		br, bw := utf8.DecodeRuneInString(b)
-		if ar == br {
-			a, b = a[aw:], b[bw:]
-			continue
-		}
-		at, bt := a[aw:], b[bw:]
-		if at == bt || at == b || a == bt {
-			return true
-		}
-		an, anw := utf8.DecodeRuneInString(at)
-		bn, bnw := utf8.DecodeRuneInString(bt)
-		return anw != 0 && bnw != 0 && an == br && bn == ar && at[anw:] == bt[bnw:]
-	}
-	rest := a
-	if rest == "" {
-		rest = b
-	}
-	_, width := utf8.DecodeRuneInString(rest)
-	return width != 0 && width == len(rest)
 }
 
 // Select exhaustively ranks distinct candidates from another retrieval engine.

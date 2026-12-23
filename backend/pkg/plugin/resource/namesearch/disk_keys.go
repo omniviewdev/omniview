@@ -206,8 +206,8 @@ func (e *diskPostingEntry) prepare(d *Document) bool {
 		e.grams = append(e.grams, gram)
 	}
 	// ASCII token folding only lowercases substrings of the whole name.
-	termGrams := !isASCII(d.Name)
-	visitTerms(d.Name, func(term string) { e.addTerm(term, termGrams) })
+	termGrams := !textfold.IsASCII(d.Name)
+	textfold.VisitTerms(d.Name, func(term string) { e.addTerm(term, termGrams) })
 	slices.Sort(e.grams)
 	e.grams = slices.Compact(e.grams)
 	slices.SortFunc(e.groups, func(a, b diskGroupRef) int { return bytes.Compare(e.group(a), e.group(b)) })
