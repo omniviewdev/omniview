@@ -26,7 +26,9 @@ const readCanary = "c4n4ry-value"
 // declared.
 const readsSchema = `{"type":"object","properties":{"spec":{"type":"object","additionalProperties":true},"metadata":{"type":"object","additionalProperties":true}}}`
 
-func bodyText(value string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: value} }
+func readString(value string) resourcev2.Value {
+	return resourcev2.Value{Kind: "string", String: value}
+}
 
 func members(values map[string]resourcev2.Value) resourcev2.Value {
 	return resourcev2.Value{Kind: "map", Map: values}
@@ -38,7 +40,7 @@ func items(items ...resourcev2.Value) resourcev2.Value {
 
 // specBody is a body that the check of the tests fires on, with the members of spec that a case is about.
 func specBody(with map[string]resourcev2.Value) map[string]resourcev2.Value {
-	spec := map[string]resourcev2.Value{"mode": bodyText("broken")}
+	spec := map[string]resourcev2.Value{"mode": readString("broken")}
 	for name, value := range with {
 		spec[name] = value
 	}
@@ -117,12 +119,12 @@ func document(inner string, depth int) resourcev2.Value {
 		text, _ := json.Marshal(map[string]string{"applied": inner})
 		inner = string(text)
 	}
-	return bodyText(inner)
+	return readString(inner)
 }
 
 func TestAFixIsNotBoundToASecretThatItsNameDoesNotStandBeside(t *testing.T) {
-	canary := bodyText(readCanary)
-	encoded := func(text string) resourcev2.Value { return bodyText(base64.StdEncoding.EncodeToString([]byte(text))) }
+	canary := readString(readCanary)
+	encoded := func(text string) resourcev2.Value { return readString(base64.StdEncoding.EncodeToString([]byte(text))) }
 	spec := func(name string, value resourcev2.Value) map[string]resourcev2.Value {
 		return specBody(map[string]resourcev2.Value{name: value})
 	}
@@ -151,22 +153,22 @@ func TestAFixIsNotBoundToASecretThatItsNameDoesNotStandBeside(t *testing.T) {
 			fix: fixOf("self.body.spec.applied"), body: spec("applied", document(`{"note":"`+readCanary+`"}`, 2)),
 		},
 		"the value after a secret flag": {
-			fix: fixOf("self.body.spec.args[1]"), body: spec("args", items(bodyText("--password"), canary)),
+			fix: fixOf("self.body.spec.args[1]"), body: spec("args", items(readString("--password"), canary)),
 		},
 		"a pair written as a list": {
 			fix:  fixOf("self.body.spec.env[0][1]"),
-			body: spec("env", items(items(bodyText("DB_PASSWORD"), canary))),
+			body: spec("env", items(items(readString("DB_PASSWORD"), canary))),
 		},
 		"a parameter key": {
 			fix: fixOf("self.body.spec.parameters[0].ParameterValue"),
 			body: spec("parameters", items(members(map[string]resourcev2.Value{
-				"ParameterKey": bodyText("DB_PASSWORD"), "ParameterValue": canary,
+				"ParameterKey": readString("DB_PASSWORD"), "ParameterValue": canary,
 			}))),
 		},
 		"a name with a hidden character": {
 			fix: fixOf("self.body.spec.env[0].value"),
 			body: spec("env", items(members(map[string]resourcev2.Value{
-				"name": bodyText("DB_PASS\u200bWORD"), "value": canary,
+				"name": readString("DB_PASS\u200bWORD"), "value": canary,
 			}))),
 		},
 		"a document in base64": {
@@ -184,18 +186,18 @@ func TestAFixIsNotBoundToASecretThatItsNameDoesNotStandBeside(t *testing.T) {
 					Action: &check.ActionRef{Plugin: "p1", ID: "repair"}, Params: map[string]string{"from": "self.body.spec.env[0].value"},
 				},
 			},
-			body: spec("env", items(members(map[string]resourcev2.Value{"name": bodyText("DB_PASSWORD"), "value": canary}))),
+			body: spec("env", items(members(map[string]resourcev2.Value{"name": readString("DB_PASSWORD"), "value": canary}))),
 		},
 		"a secret that the body gains": {
 			fix:  fixOf("self.body.spec.env[0].value"),
-			body: spec("env", items(members(map[string]resourcev2.Value{"name": bodyText("REGION"), "value": bodyText("north")}))),
-			then: spec("env", items(members(map[string]resourcev2.Value{"name": bodyText("DB_PASSWORD"), "value": canary}))),
+			body: spec("env", items(members(map[string]resourcev2.Value{"name": readString("REGION"), "value": readString("north")}))),
+			then: spec("env", items(members(map[string]resourcev2.Value{"name": readString("DB_PASSWORD"), "value": canary}))),
 		},
 		"a metadata value beside the name of the object": {
 			id: "auth-token-service", fix: fixOf("self.body.metadata.value"),
 			body: map[string]resourcev2.Value{
 				"spec":     specBody(nil)["spec"],
-				"metadata": members(map[string]resourcev2.Value{"name": bodyText("auth-token-service"), "value": canary}),
+				"metadata": members(map[string]resourcev2.Value{"name": readString("auth-token-service"), "value": canary}),
 			},
 		},
 		"a metadata name that is not the object's": {
@@ -203,7 +205,7 @@ func TestAFixIsNotBoundToASecretThatItsNameDoesNotStandBeside(t *testing.T) {
 			body: map[string]resourcev2.Value{
 				"spec": specBody(nil)["spec"],
 				"metadata": members(map[string]resourcev2.Value{
-					"name": bodyText("DB_PASSWORD"), "labels": members(map[string]resourcev2.Value{"team": canary}),
+					"name": readString("DB_PASSWORD"), "labels": members(map[string]resourcev2.Value{"team": canary}),
 				}),
 			},
 		},
@@ -219,7 +221,7 @@ func TestAnObjectNamedLikeASecretKeepsTheFixOfItsMetadata(t *testing.T) {
 		body: map[string]resourcev2.Value{
 			"spec": specBody(nil)["spec"],
 			"metadata": members(map[string]resourcev2.Value{
-				"name": bodyText("auth-token-service"), "labels": members(map[string]resourcev2.Value{"team": bodyText("web")}),
+				"name": readString("auth-token-service"), "labels": members(map[string]resourcev2.Value{"team": readString("web")}),
 			}),
 		},
 	})
@@ -231,7 +233,7 @@ func TestAnObjectNamedLikeASecretKeepsTheFixOfItsMetadata(t *testing.T) {
 // A name beside a value at the top of a body is not the name of the object.
 func TestANameAtTheTopOfABodyGuardsWhatLiesBesideIt(t *testing.T) {
 	body := func() (resourcev2.Value, error) {
-		return members(map[string]resourcev2.Value{"Name": bodyText("DB_PASSWORD"), "Value": bodyText(readCanary)}), nil
+		return members(map[string]resourcev2.Value{"Name": readString("DB_PASSWORD"), "Value": readString(readCanary)}), nil
 	}
 
 	secret, _ := mayReadSecret(eval.ParamReads{Known: true, Body: [][]string{{"Value"}}}, nil, body, nil)
@@ -249,7 +251,7 @@ func TestAFactThatTheObjectDoesNotHaveIsNoSecret(t *testing.T) {
 // An object is a name with its value when it is small or a value of it is read. The fields of an ordinary object that
 // lie beside the name of a secret store are no secret.
 func TestAnOrdinaryFieldBesideTheNameOfASecretStoreIsOffered(t *testing.T) {
-	word := bodyText
+	word := readString
 	workload := func(member, name string, with map[string]resourcev2.Value) map[string]resourcev2.Value {
 		object := map[string]resourcev2.Value{member: word(name), "replicas": word("3"), "paused": word("no")}
 		for name, value := range with {
@@ -312,7 +314,7 @@ func bodyReading(body resourcev2.Value, paths ...[]string) bool {
 func TestAValueOfALargeObjectStandsBesideItsName(t *testing.T) {
 	for _, member := range []string{"value", "valueFrom", "data", "content", "default", "current", "text", "string", "literal", "secret", "stringData"} {
 		body := members(map[string]resourcev2.Value{"entry": members(map[string]resourcev2.Value{
-			"name": bodyText("DB_PASSWORD"), member: bodyText(readCanary), "a": bodyText("1"), "b": bodyText("2"),
+			"name": readString("DB_PASSWORD"), member: readString(readCanary), "a": readString("1"), "b": readString("2"),
 		})})
 
 		assert.True(t, bodyReading(body, []string{"entry", member}), member)
@@ -328,10 +330,10 @@ func TestEachRuleWithholdsOnItsOwn(t *testing.T) {
 	}
 	for name, value := range map[string]resourcev2.Value{
 		"bytes":                   {Kind: "bytes", String: "AAAA"},
-		"the mark of redaction":   bodyText("see " + devdiag.Placeholder),
-		"the mark of the catalog": bodyText(resourcecatalog.Withheld),
-		"a member ending in type": members(map[string]resourcev2.Value{"DbType": bodyText("password"), "of": bodyText("x")}),
-		"a list read whole":       items(bodyText("--password"), bodyText("x")),
+		"the mark of redaction":   readString("see " + devdiag.Placeholder),
+		"the mark of the catalog": readString(resourcecatalog.Withheld),
+		"a member ending in type": members(map[string]resourcev2.Value{"DbType": readString("password"), "of": readString("x")}),
+		"a list read whole":       items(readString("--password"), readString("x")),
 	} {
 		assert.True(t, read(value), name)
 	}
@@ -355,7 +357,7 @@ func TestASubjectWithoutABodyHasNoFixThatReadsIt(t *testing.T) {
 // The bytes of the strings that are read are bounded, however many paths read them.
 func TestTheBytesThatTheWalkReadsAreBounded(t *testing.T) {
 	body := func(size int) resourcev2.Value {
-		return members(map[string]resourcev2.Value{"a": bodyText(strings.Repeat(".", size))})
+		return members(map[string]resourcev2.Value{"a": readString(strings.Repeat(".", size))})
 	}
 
 	assert.False(t, bodyReading(body(maxReadBytes), []string{"a"}))
@@ -364,9 +366,9 @@ func TestTheBytesThatTheWalkReadsAreBounded(t *testing.T) {
 }
 
 func TestAFixIsBoundOnlyWhenNothingItReadsMayBeASecret(t *testing.T) {
-	canary := bodyText(readCanary)
+	canary := readString(readCanary)
 	pair := func(name, value string) resourcev2.Value {
-		return members(map[string]resourcev2.Value{name: bodyText("DB_PASSWORD"), value: canary})
+		return members(map[string]resourcev2.Value{name: readString("DB_PASSWORD"), value: canary})
 	}
 	for name, tc := range map[string]struct {
 		param string
@@ -374,19 +376,19 @@ func TestAFixIsBoundOnlyWhenNothingItReadsMayBeASecret(t *testing.T) {
 	}{
 		"a name the walk cannot follow": {
 			`self.body.spec[""] + "` + readCanary + `"`,
-			specBody(map[string]resourcev2.Value{"": bodyText("")}),
+			specBody(map[string]resourcev2.Value{"": readString("")}),
 		},
 		"a secret name in the path": {
 			"self.body.spec.password", specBody(map[string]resourcev2.Value{"password": canary}),
 		},
 		"a member name at a star": {
 			"self.body.spec.data.map(k, k)[0]",
-			specBody(map[string]resourcev2.Value{"data": members(map[string]resourcev2.Value{"api_token": bodyText("x")})}),
+			specBody(map[string]resourcev2.Value{"data": members(map[string]resourcev2.Value{"api_token": readString("x")})}),
 		},
 		"a member at a computed key": {
 			"self.body.spec.data[self.body.spec.which]",
 			specBody(map[string]resourcev2.Value{
-				"which": bodyText("password"), "data": members(map[string]resourcev2.Value{"password": canary}),
+				"which": readString("password"), "data": members(map[string]resourcev2.Value{"password": canary}),
 			}),
 		},
 		"a secret name under what is read": {
@@ -397,11 +399,11 @@ func TestAFixIsBoundOnlyWhenNothingItReadsMayBeASecret(t *testing.T) {
 		},
 		"a value redaction would change": {
 			"self.body.spec.url",
-			specBody(map[string]resourcev2.Value{"url": bodyText("https://user:" + readCanary + "@example.test/")}),
+			specBody(map[string]resourcev2.Value{"url": readString("https://user:" + readCanary + "@example.test/")}),
 		},
 		"a secret in a document inside a string": {
 			"self.body.spec.applied",
-			specBody(map[string]resourcev2.Value{"applied": bodyText(`{"password":"` + readCanary + `"}`)}),
+			specBody(map[string]resourcev2.Value{"applied": readString(`{"password":"` + readCanary + `"}`)}),
 		},
 		"a value beside its name": {
 			"self.body.spec.env.map(e, e.value)[0]",
@@ -437,8 +439,8 @@ func TestAFixIsBoundOnlyWhenNothingItReadsMayBeASecret(t *testing.T) {
 // What is read of an ordinary object is bound, a secret elsewhere in it included.
 func TestAFixThatReadsNothingSecretIsBound(t *testing.T) {
 	body := specBody(map[string]resourcev2.Value{
-		"password": bodyText(readCanary), "replicas": bodyText("3"),
-		"env": items(members(map[string]resourcev2.Value{"name": bodyText("REGION"), "value": bodyText("north")})),
+		"password": readString(readCanary), "replicas": readString("3"),
+		"env": items(members(map[string]resourcev2.Value{"name": readString("REGION"), "value": readString("north")})),
 	})
 	for _, param := range []string{"self.body.spec.replicas", "self.body.spec.env.map(e, e.value)[0]", "self.body.spec.mode"} {
 		call := boundWith(t, param, body, nil)
@@ -465,7 +467,7 @@ func TestTheWalkOfTheReadsIsBounded(t *testing.T) {
 	wide := func(count int) func() (resourcev2.Value, error) {
 		values := make([]resourcev2.Value, count)
 		for i := range values {
-			values[i] = bodyText(strconv.Itoa(i))
+			values[i] = readString(strconv.Itoa(i))
 		}
 		return func() (resourcev2.Value, error) {
 			return members(map[string]resourcev2.Value{"list": items(values...)}), nil
@@ -485,7 +487,7 @@ func TestTheWalkOfTheReadsIsBounded(t *testing.T) {
 // An ordinary fix costs a look at each value on its path.
 func TestAnOrdinaryFixCostsTheValuesOnItsPath(t *testing.T) {
 	body := func() (resourcev2.Value, error) {
-		return members(specBody(map[string]resourcev2.Value{"replicas": bodyText("3")})), nil
+		return members(specBody(map[string]resourcev2.Value{"replicas": readString("3")})), nil
 	}
 
 	secret, looked := mayReadSecret(eval.ParamReads{Known: true, Body: [][]string{{"spec", "replicas"}}}, nil, body, nil)
