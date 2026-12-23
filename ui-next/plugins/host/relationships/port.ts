@@ -29,6 +29,8 @@ export type RelationshipsPort = {
    * ends hold proves), and the probable ones as well (`all`) when the person turned them on (`weak`).
    */
   readonly binding: (request: RelationshipsRequest, weak: boolean) => Cancellable<NeighbourhoodBinding>;
+  /** The authority that is current for a kind of a connection: what a saved reference is read under. */
+  readonly authority: (plugin: string, connection: string, type: string) => Cancellable<string>;
   /** Whether the person turned on the probable links. */
   readonly weakLinks: WeakLinks;
   /** Asks a connection to list again the keys that nothing keeps current, on the person's ask: the host never does it on a timer, and says what it did. */
@@ -70,6 +72,10 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
   const { authority, catalog, weakLinks, refreshLinks } = source;
   const catalogOf = createKindsPort({ catalog });
   const port: RelationshipsPort = {
+    authority: (plugin, connection, type) => cancellable(
+      Promise.resolve(authority.resolve(plugin, { route: { connection }, type })).then(({ target }) => target.authority),
+      () => undefined,
+    ),
     weakLinks,
     refreshLinks: (plugin, connection) => refreshLinks({ pluginID: plugin, route: { connection } }),
     binding: ({ plugin, connection, reference }, weak) => {
