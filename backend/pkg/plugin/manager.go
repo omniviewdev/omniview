@@ -324,6 +324,7 @@ type pluginManager struct {
 	registryClient       *registry.Client
 	registries           *registrySet
 	syncResults          pluginSyncResults
+	noUpdateCheck        sync.Map // registry source stamps without the batch update check, for this run
 	managers             map[string]plugintypes.PluginManager
 	devServerCheck       DevServerChecker
 	devServerMgr         managedDevServers

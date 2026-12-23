@@ -236,6 +236,9 @@ func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner 
 			if len(via) >= maxRedirects {
 				return errors.New("stopped after 10 redirects")
 			}
+			if req.Method != http.MethodGet && req.Method != http.MethodHead && !mayResendBody(via[0].URL, req.URL) {
+				return errBodyRedirect
+			}
 			// A previous CDN URL can carry a signature in its query.
 			req.Header.Del("Referer")
 			req.Header.Del("Authorization")
@@ -244,6 +247,17 @@ func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner 
 	}
 	inner := regclient.NewClient(regclient.WithBaseURL(baseURL), regclient.WithVerificationKey(verificationKey), regclient.WithHTTPClient(httpClient))
 	return inner, httpClient
+}
+
+var errBodyRedirect = errors.New("redirect would send the request body to another host")
+
+// A 307 or 308 keeps the method and sends the body again, which only the host it
+// was written for may receive. Moving that host from HTTP to HTTPS is allowed.
+func mayResendBody(from, to *url.URL) bool {
+	if from.Scheme == to.Scheme && from.Host == to.Host {
+		return true
+	}
+	return from.Scheme == "http" && to.Scheme == "https" && from.Hostname() == to.Hostname()
 }
 
 // compatibilityTransport only decorates direct registry API requests. Redirects
@@ -655,6 +669,29 @@ func IsArtifactChecksum(checksum string) bool {
 		}
 	}
 	return true
+}
+
+// CheckUpdates asks in one request which installed plugins have a release this
+// host can install. It returns the source that answered, like the other reads.
+//
+//nolint:nonamedreturns // Deferred telemetry records the returned error.
+func (c *Client) CheckUpdates(
+	ctx context.Context, plugins []regclient.InstalledPlugin,
+) (updates []regclient.PluginUpdate, source string, err error) {
+	ctx, span := startSpan(ctx, "registry.CheckUpdates", attribute.Int("count", len(plugins)))
+	defer func() { endSpan(span, err) }()
+	inner, source, _ := c.registrySnapshot()
+	updates, err = inner.CheckUpdates(ctx, regclient.CurrentPlatform(), plugins)
+	if errors.Is(err, errBodyRedirect) {
+		// The per-plugin reads can follow this redirect, so ask that way.
+		err = fmt.Errorf("%w: %w", regclient.ErrUpdateCheckUnsupported, errBodyRedirect)
+	}
+	return updates, source, err
+}
+
+// Compatible reports whether this host can run a release with these IDE bounds.
+func (c *Client) Compatible(minimum, maximum string) bool {
+	return c.HostReleaseChannel() == "nightly" || compatibilityReason(minimum, maximum) == ""
 }
 
 // ListChannels returns the active release channels for a plugin.

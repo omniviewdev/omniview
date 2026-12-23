@@ -68,6 +68,7 @@ export {
     PluginProfilingStatus,
     PluginReleaseState,
     PluginUpdate,
+    PluginUpdateBlocked,
     PluginUpdateFailure,
     PluginUpdates,
     Registry,

@@ -34,6 +34,7 @@ type PluginUpdate struct {
 	Name             string `json:"name"`
 	InstalledVersion string `json:"installedVersion"`
 	Version          string `json:"version"`
+	Channel          string `json:"channel"` // "stable" or the feature channel of Version.
 }
 
 // PluginAutoUpdate is an update the start-up sync installed.
@@ -55,6 +56,14 @@ type PluginUpdateFailure struct {
 	Message  string `json:"message"`
 }
 
+// PluginUpdateBlocked is why a newer release, or the installed one, is in the way.
+type PluginUpdateBlocked struct { //nolint:revive // Named like its sibling binding models.
+	PluginID string `json:"pluginID"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Message  string `json:"message"`
+}
+
 // PluginUpdates is what there is to say about updates of the installed plugins. Its slices are never nil.
 //
 //nolint:revive // Named so in the bindings, under which the windows read it.
@@ -62,6 +71,7 @@ type PluginUpdates struct {
 	Available []PluginUpdate        `json:"available"`
 	Applied   []PluginAutoUpdate    `json:"applied"`
 	Failed    []PluginUpdateFailure `json:"failed"`
+	Blocked   []PluginUpdateBlocked `json:"blocked"`
 }
 
 // pluginSyncResults is what the start-up sync did in this run of the host.
@@ -137,7 +147,130 @@ func pluginUpdateMessage(err error) string {
 	}
 }
 
-type pluginUpdateCandidate struct{ id, name, version, pinned string }
+type pluginUpdateCandidate struct{ id, name, version, pinned, channel string }
+
+// pluginUpdateGroup is the plugins installed from one registry snapshot.
+type pluginUpdateGroup struct {
+	client  *registry.Client
+	source  string
+	plugins []pluginUpdateCandidate
+}
+
+// groupByRegistry sorts candidates by the registry they were installed from. A
+// plugin of a removed registry has no update source; a caller who may not
+// install from a private registry is not told about it.
+func (pm *pluginManager) groupByRegistry(
+	ctx context.Context, candidates []pluginUpdateCandidate, allowPrivate bool,
+) ([]*pluginUpdateGroup, map[string]error) {
+	var groups []*pluginUpdateGroup
+	failed := make(map[string]error)
+	bySource := make(map[string]*pluginUpdateGroup)
+	for _, plugin := range candidates {
+		client, origin, err := pm.registryClientForPlugin(ctx, plugin.id)
+		switch {
+		case errors.Is(err, registry.ErrRegistryChanged):
+			continue
+		case err != nil:
+			failed[plugin.id] = err
+			continue
+		case !allowPrivate && !origin.Builtin:
+			continue
+		}
+		group := bySource[origin.Source]
+		if group == nil {
+			group = &pluginUpdateGroup{client: client, source: origin.Source, plugins: nil}
+			bySource[origin.Source] = group
+			groups = append(groups, group)
+		}
+		plugin.channel = pm.effectiveReleaseChannel(plugin.id)
+		group.plugins = append(group.plugins, plugin)
+	}
+	return groups, failed
+}
+
+// checkRegistryUpdates sends one registry its own plugins. ErrRegistryChanged
+// means the answer is not from the configured registry and must be dropped.
+// ErrUpdateCheckUnsupported is remembered for this run against the source stamp,
+// which is replaced whenever the registry's URL, key or token changes.
+func (pm *pluginManager) checkRegistryUpdates(ctx context.Context, group *pluginUpdateGroup) (map[string]regclient.PluginUpdate, error) {
+	if _, known := pm.noUpdateCheck.Load(group.source); known {
+		return nil, regclient.ErrUpdateCheckUnsupported
+	}
+	plugins := make([]regclient.InstalledPlugin, 0, len(group.plugins))
+	for _, plugin := range group.plugins {
+		plugins = append(plugins, regclient.InstalledPlugin{
+			ID: plugin.id, Version: strings.TrimPrefix(plugin.version, "v"), Channel: plugin.channel, Pinned: plugin.pinned != "",
+		})
+	}
+	updates, source, err := group.client.CheckUpdates(ctx, plugins)
+	if source != group.source {
+		return nil, registry.ErrRegistryChanged
+	}
+	if _, _, changed := pm.registryClientForSource(context.WithoutCancel(ctx), source); changed != nil {
+		return nil, registry.ErrRegistryChanged
+	}
+	if errors.Is(err, regclient.ErrUpdateCheckUnsupported) {
+		pm.noUpdateCheck.Store(source, struct{}{})
+		return nil, regclient.ErrUpdateCheckUnsupported
+	}
+	if err != nil {
+		return nil, errors.Join(err, ctx.Err())
+	}
+	answers := make(map[string]regclient.PluginUpdate, len(updates))
+	for _, update := range updates {
+		answers[update.ID] = update
+	}
+	return answers, nil
+}
+
+func stableVersion(version string) bool {
+	core, _, _ := strings.Cut(version, "+")
+	return !strings.Contains(core, "-")
+}
+
+// offeredTarget is the release of a batch answer that this plugin may move to.
+// The host holds the answer to the same rules as a version listing; the artifact
+// checksum is left to the caller.
+func offeredTarget(
+	client *registry.Client, plugin pluginUpdateCandidate, update regclient.PluginUpdate,
+) (regclient.UpdateTarget, bool) {
+	var none regclient.UpdateTarget
+	installed := "v" + strings.TrimPrefix(plugin.version, "v")
+	if update.Status != regclient.UpdateAvailable || update.Target == nil || !semver.IsValid(installed) {
+		return none, false
+	}
+	target := *update.Target
+	target.Channel = cmp.Or(target.Channel, releasechannel.Stable)
+	next := "v" + target.Version
+	if target.Channel != plugin.channel && (target.Channel != releasechannel.Stable || plugin.pinned != "") {
+		return none, false
+	}
+	if target.Channel == releasechannel.Stable && !stableVersion(target.Version) {
+		return none, false
+	}
+	if !client.Compatible(target.MinIDEVersion, target.MaxIDEVersion) || !validChannelVersion(target.Channel, target.Version) ||
+		!semver.IsValid(next) || semver.Compare(next, installed) <= 0 {
+		return none, false
+	}
+	return target, true
+}
+
+// blockedMessage is the sentence for a release that cannot be installed. Only
+// well-formed versions from the registry are quoted.
+func blockedMessage(blocked regclient.BlockedUpdate) string {
+	switch {
+	case blocked.Reason == regclient.BlockHostTooOld && semver.IsValid("v"+blocked.MinIDEVersion):
+		return "Update Omniview to " + blocked.MinIDEVersion + " or newer to get " + blocked.Version + "."
+	case blocked.Reason == regclient.BlockHostTooNew && semver.IsValid("v"+blocked.MaxIDEVersion):
+		return blocked.Version + " supports Omniview " + blocked.MaxIDEVersion + " or older."
+	case blocked.Reason == regclient.BlockNoPlatformArtifact:
+		return blocked.Version + " has no build for this computer."
+	default:
+		return blocked.Version + " cannot be installed."
+	}
+}
+
+const withdrawnMessage = "The installed version is no longer available from the registry."
 
 // ListPluginUpdates reports newer releases of the installed plugins and what the
 // start-up sync did. It installs nothing.
@@ -146,7 +279,9 @@ func (pm *pluginManager) ListPluginUpdates(ctx context.Context) PluginUpdates {
 }
 
 func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate bool) PluginUpdates {
-	result := PluginUpdates{Available: []PluginUpdate{}, Applied: []PluginAutoUpdate{}, Failed: []PluginUpdateFailure{}}
+	result := PluginUpdates{
+		Available: []PluginUpdate{}, Applied: []PluginAutoUpdate{}, Failed: []PluginUpdateFailure{}, Blocked: []PluginUpdateBlocked{},
+	}
 
 	names := make(map[string]string)
 	var candidates []pluginUpdateCandidate
@@ -155,16 +290,15 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 		names[id] = cmp.Or(record.Metadata.Name, id)
 		// The same installations the Plugins page offers a release change for.
 		if record.Enabled && record.Origin != builtinPluginOrigin && !devLinked(record.DevMode, record.DevPath) &&
-			record.ArchiveProvenance.Kind != plugintypes.ArchiveLocal && record.Revision != "" {
+			record.ArchiveProvenance.Kind != plugintypes.ArchiveLocal && record.Revision != "" && record.Metadata.Version != "" {
 			candidates = append(candidates, pluginUpdateCandidate{
-				id: id, name: names[id], version: record.Metadata.Version, pinned: record.ReleaseChannel,
+				id: id, name: names[id], version: record.Metadata.Version, pinned: record.ReleaseChannel, channel: "",
 			})
 		}
 	}
 	pm.recordsMu.RUnlock()
 
-	available, failed := pm.lookupPluginUpdates(ctx, candidates, allowPrivate)
-	result.Available = append(result.Available, available...)
+	failed := pm.lookupPluginUpdates(ctx, candidates, allowPrivate, &result)
 
 	pm.syncResults.mu.Lock()
 	for id, update := range pm.syncResults.applied {
@@ -189,48 +323,131 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	slices.SortFunc(result.Available, func(a, b PluginUpdate) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
 	slices.SortFunc(result.Applied, func(a, b PluginAutoUpdate) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
 	slices.SortFunc(result.Failed, func(a, b PluginUpdateFailure) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
+	slices.SortFunc(result.Blocked, func(a, b PluginUpdateBlocked) int {
+		return cmp.Or(byName(a.Name, a.PluginID, b.Name, b.PluginID), strings.Compare(a.Version, b.Version))
+	})
 	return result
 }
 
-// lookupPluginUpdates asks the registries about the candidates, a few at a time.
-func (pm *pluginManager) lookupPluginUpdates(ctx context.Context, candidates []pluginUpdateCandidate, allowPrivate bool) ([]PluginUpdate, map[string]PluginUpdateFailure) {
-	var available []PluginUpdate
-	failed := make(map[string]PluginUpdateFailure)
+// pluginLookup gathers the answers of the registry requests of one listing.
+type pluginLookup struct {
+	pm           *pluginManager
+	allowPrivate bool
+	slots        chan struct{} // Requests in flight, across registries.
+	wait         sync.WaitGroup
+
+	mu     sync.Mutex // Guards result and failed.
+	result *PluginUpdates
+	failed map[string]PluginUpdateFailure
+}
+
+// lookupPluginUpdates asks each registry once about its plugins, a few requests
+// at a time. It adds what there is to result and returns the failed lookups.
+func (pm *pluginManager) lookupPluginUpdates(
+	ctx context.Context, candidates []pluginUpdateCandidate, allowPrivate bool, result *PluginUpdates,
+) map[string]PluginUpdateFailure {
+	lookup := &pluginLookup{ //nolint:exhaustruct // The locks start at their zero value.
+		pm: pm, allowPrivate: allowPrivate, slots: make(chan struct{}, pluginUpdateLookups),
+		result: result, failed: make(map[string]PluginUpdateFailure),
+	}
 	if pm.registryClient == nil || len(candidates) == 0 {
-		return available, failed
+		return lookup.failed
 	}
 	pm.syncRegistryURL()
 	ctx, cancel := context.WithTimeout(ctx, pluginUpdateBudget)
 	defer cancel()
-	var (
-		mu   sync.Mutex
-		wait sync.WaitGroup
-	)
-	slots := make(chan struct{}, pluginUpdateLookups)
-	for _, candidate := range candidates {
-		slots <- struct{}{}
-		wait.Add(1)
-		go func() {
-			defer func() { <-slots; wait.Done() }()
-			update, found, err := pm.findPluginUpdate(ctx, candidate, allowPrivate)
-			if err != nil {
-				telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "failed to check plugin for updates",
-					registryReadError(err), "pluginID", candidate.id)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				failed[candidate.id] = PluginUpdateFailure{PluginID: candidate.id, Name: candidate.name, Message: pluginUpdateMessage(err)}
-			} else if found {
-				available = append(available, update)
-			}
-		}()
+	groups, unresolved := pm.groupByRegistry(ctx, candidates, allowPrivate)
+	for _, plugin := range candidates {
+		if err := unresolved[plugin.id]; err != nil {
+			lookup.fail(plugin, err)
+		}
 	}
-	wait.Wait()
-	return available, failed
+	for _, group := range groups {
+		lookup.wait.Add(1)
+		go lookup.group(ctx, group)
+	}
+	lookup.wait.Wait()
+	return lookup.failed
 }
 
-// findPluginUpdate picks the release the Plugins page recommends
+func (l *pluginLookup) fail(plugin pluginUpdateCandidate, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.failed[plugin.id] = PluginUpdateFailure{PluginID: plugin.id, Name: plugin.name, Message: pluginUpdateMessage(err)}
+}
+
+// group asks one registry about its plugins in one request, or plugin by plugin
+// when it has no batch check.
+func (l *pluginLookup) group(ctx context.Context, group *pluginUpdateGroup) {
+	defer l.wait.Done()
+	l.slots <- struct{}{}
+	answers, err := l.pm.checkRegistryUpdates(ctx, group)
+	<-l.slots
+	switch {
+	case errors.Is(err, regclient.ErrUpdateCheckUnsupported):
+		for _, plugin := range group.plugins {
+			l.wait.Add(1)
+			go l.plugin(ctx, plugin)
+		}
+	case errors.Is(err, registry.ErrRegistryChanged):
+	case err != nil:
+		// No per-plugin fallback: it would multiply requests against a failing registry.
+		telemetryutil.LogError(ctx, l.pm.logger, logging.LevelWarn, "failed to check plugins for updates",
+			registryReadError(err), "count", len(group.plugins))
+		for _, plugin := range group.plugins {
+			l.fail(plugin, err)
+		}
+	default:
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		for _, plugin := range group.plugins {
+			l.result.add(group.client, plugin, answers[plugin.id])
+		}
+	}
+}
+
+func (l *pluginLookup) plugin(ctx context.Context, plugin pluginUpdateCandidate) {
+	defer l.wait.Done()
+	l.slots <- struct{}{}
+	defer func() { <-l.slots }()
+	update, found, err := l.pm.findPluginUpdate(ctx, plugin, l.allowPrivate)
+	if err != nil {
+		telemetryutil.LogError(ctx, l.pm.logger, logging.LevelWarn, "failed to check plugin for updates",
+			registryReadError(err), "pluginID", plugin.id)
+		l.fail(plugin, err)
+	} else if found {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.result.Available = append(l.result.Available, update)
+	}
+}
+
+// add lists what one batch answer says about a plugin.
+func (result *PluginUpdates) add(client *registry.Client, plugin pluginUpdateCandidate, update regclient.PluginUpdate) {
+	if update.Status == regclient.UpdateNotFound {
+		return
+	}
+	target, offered := offeredTarget(client, plugin, update)
+	offered = offered && registry.IsArtifactChecksum(target.Checksum)
+	if offered {
+		result.Available = append(result.Available, PluginUpdate{
+			PluginID: plugin.id, Name: plugin.name, InstalledVersion: plugin.version, Version: target.Version, Channel: target.Channel,
+		})
+	}
+	block := func(version, message string) {
+		result.Blocked = append(result.Blocked, PluginUpdateBlocked{
+			PluginID: plugin.id, Name: plugin.name, Version: version, Message: message,
+		})
+	}
+	if blocked := update.Blocked; blocked != nil && semver.IsValid("v"+blocked.Version) {
+		block(blocked.Version, blockedMessage(*blocked))
+	}
+	if update.InstalledWithdrawn && !offered {
+		block(plugin.version, withdrawnMessage)
+	}
+}
+
+// findPluginUpdate asks a registry without the batch check about one plugin. It picks the release the Plugins page recommends
 // (recommendedRelease in ui-next/shell/plugins-page/core/catalog.ts) and keeps
 // it only when it is newer than the installed one. A pinned plugin never leaves
 // its channel.
@@ -264,8 +481,7 @@ func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpda
 		return v.Compatible && v.PlatformAvailable != nil && *v.PlatformAvailable && v.ArtifactChecksum != ""
 	}
 	stable := func(v registry.VersionInfo) bool {
-		core, _, _ := strings.Cut(v.Version, "+")
-		return cmp.Or(v.Channel, releasechannel.Stable) == releasechannel.Stable && !strings.Contains(core, "-") && available(v)
+		return cmp.Or(v.Channel, releasechannel.Stable) == releasechannel.Stable && stableVersion(v.Version) && available(v)
 	}
 	index := slices.IndexFunc(versions, func(v registry.VersionInfo) bool {
 		if channel == releasechannel.Stable {
@@ -287,6 +503,6 @@ func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpda
 		return none, false, nil
 	}
 	return PluginUpdate{
-		PluginID: plugin.id, Name: plugin.name, InstalledVersion: plugin.version, Version: version.Version,
+		PluginID: plugin.id, Name: plugin.name, InstalledVersion: plugin.version, Version: version.Version, Channel: releaseChannel,
 	}, true, nil
 }
