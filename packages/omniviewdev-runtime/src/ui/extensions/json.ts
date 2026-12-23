@@ -1,4 +1,4 @@
-import { GRAMMAR, MANIFEST_SHAPE, type RawManifest, type Shape } from './manifest.gen.js';
+import { GRAMMAR } from './manifest.gen.js';
 
 // Structural limits come from the schema (`extensions.v2.schema.json`, `manifest.gen.ts`). Check them during parsing, not after building an untrusted tree.
 /** A list fact holds at most this many strings, each at most this many UTF-16 units; a condition's `includes` string has the same bound. */
@@ -128,29 +128,4 @@ export function parseManifestJson(text: string): unknown {
   whitespace();
   if (pos !== text.length) fail('end of input');
   return root;
-}
-
-function matches(value: unknown, shape: Shape): boolean {
-  switch (shape.kind) {
-    case 'object':
-      return typeof value === 'object' && value !== null && !Array.isArray(value) &&
-        Object.entries(value).every(([key, held]) => Object.hasOwn(shape.members, key) && matches(held, shape.members[key]!));
-    case 'map': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-      const members = Object.entries(value);
-      return members.length <= shape.max && members.every(([key, held]) => key.length <= shape.key && matches(held, shape.of));
-    }
-    case 'list': return Array.isArray(value) && value.length <= shape.max && value.every((item) => matches(item, shape.of));
-    case 'string': return typeof value === 'string' && value.length <= shape.max;
-    case 'scalar': return typeof value === 'number' || (typeof value === 'string' && value.length <= shape.max);
-    case 'number': return typeof value === 'number' && (shape.equals === undefined || value === shape.equals);
-    case 'boolean': return typeof value === 'boolean';
-    case 'any': return true;
-  }
-  return shape satisfies never;
-}
-
-/** Whether what `parseManifestJson` read has the shape of the schema: the members, their types and their bounds, and no rule. The host's decoder takes the same decision (`backend/pkg/plugin/extmanifest`). */
-export function isManifestShape(value: unknown): value is RawManifest {
-  return matches(value, MANIFEST_SHAPE);
 }

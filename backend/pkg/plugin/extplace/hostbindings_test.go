@@ -2,6 +2,7 @@ package extplace
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest"
 )
 
 // The cases of the host's bindings are the window's too (packages/omniviewdev-runtime/src/ui/extensions/hostBindings.cases.json, read by wire.test.ts): a manifest that
@@ -40,6 +43,23 @@ func TestTheCasesOfHostBindingsAreDecidedAsTheWindowDecidesThem(t *testing.T) {
 		require.Contains(t, checked.Error(), "Extension manifest "+c.Refused+": expected ", c.Name)
 	}
 	require.NotZero(t, refused, "no case is refused: the check is not tried")
+}
+
+// CheckHostBindings is what Read says first of a manifest that the host's own rules refuse a part of, or all of; nothing where it has no rule against it, or cannot read it.
+func CheckHostBindings(manifest []byte) error {
+	_, unread, err := Read(manifest)
+	var unreadable *extmanifest.Error
+	switch {
+	case errors.As(err, &unreadable):
+		return nil
+	case err != nil:
+		return err
+	case len(unread) > 0 && errors.As(unread[0].Err, &unreadable):
+		return nil
+	case len(unread) > 0:
+		return unread[0].Err
+	}
+	return nil
 }
 
 // manifestAt is a manifest that offers one item to a host point, as the catalogue lets it, with what a test changes of the offer and of its binding.
@@ -118,11 +138,12 @@ func refusedAt(t *testing.T, entry Entry) {
 	for _, order := range []any{OfferOrderMin - 1, OfferOrderMax + 1, 1.5, "10", []any{}, map[string]any{}} {
 		refusedAs(t, manifestAt(t, entry, map[string]any{"order": order}, nil), "order of "+own)
 	}
-	for _, action := range []string{ActionInfo, ActionOpenView, ActionCommand, ActionAction, "execute"} {
+	for _, action := range []string{ActionInfo, ActionOpenView, ActionCommand, ActionAction} {
 		if !entry.Takes(action) {
 			refusedAs(t, manifestAt(t, entry, map[string]any{"action": map[string]any{"kind": action}}, nil), "action of "+own)
 		}
 	}
+	refusedAs(t, manifestAt(t, entry, map[string]any{"action": map[string]any{"kind": "execute"}}, nil), "action.kind of "+own)
 	refusedAs(t, manifestAt(t, entry, map[string]any{"protocol": entry.HostPoint.Protocol + "0"}, nil), "protocol of "+own)
 	refusedAs(t, manifestAt(t, entry, map[string]any{"kind": KindMenu}, nil), "kind of "+own)
 }
@@ -191,7 +212,6 @@ func TestARefusalNamesAnOfferThatIsNoSegmentByItsPlace(t *testing.T) {
 func TestWhatIsNotAManifestOfHostBindingsIsLeftToTheWindow(t *testing.T) {
 	for _, manifest := range []string{
 		``, `not json`, `[]`, `{"offers":"cost"}`, `{"points":{"id":"x"}}`, `{"offers":[{"id":"cost","requests":"plugin"}]}`,
-		`{"schemaVersion":2,"id":"peer","points":[],"offers":[],"bindings":[{"offer":"absent","target":"host/status-bar"}]}`,
 		`{"schemaVersion":2,"id":"peer","points":[],"offers":[],"bindings":[]}`,
 		// An id over the schema's bound is no manifest's: the offer it names is not read.
 		`{"offers":[{"id":"` + strings.Repeat("x", idLimit+1) + `","protocol":"peer/tools@1","order":1}]}`,

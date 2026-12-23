@@ -390,8 +390,28 @@ export type OutletTests = {
   readonly wordsOf: (test: Comparison) => string;
 };
 export const loadOutletTests = (): Promise<OutletTests> => import('./outletTests.js');
-/** A manifest has a test of what an outlet is at, and the decoder was not given its rules: load them and decode it again. */
-export class OutletTestsNeeded extends Error {}
+/** The reader of a manifest that the strict decoder refuses, for the window: with the rules of the outlet tests, in a chunk of its own. */
+export const loadNewer = (): Promise<NewerReader> => import('./newer.js');
+export type NewerReader = { readonly readExtensionManifest: (installedId: string, json: string) => ReadExtensionManifest };
+/** A manifest as far as this version understands it. */
+export type ReadExtensionManifest = {
+  readonly manifest: Manifest;
+  /** The places of what was left out, such as `offers.cost.targets[0].when[1].matches`: names and positions, never a value. */
+  readonly unread: readonly string[];
+  /** The points of this plugin that were left out, as a binding of another plugin names them. */
+  readonly points: ReadonlySet<string>;
+  /** The names that the role modules may export for the offers left out. */
+  readonly exports: ReadonlySet<string>;
+  /** The rules of the tests of an outlet, which the manifest was read with. */
+  readonly rules: OutletTests;
+};
+
+/** Checks one point, offer or binding of a manifest, and says whether it is kept. The strict decoder keeps every one or refuses the manifest; the reader of a later manifest (`newer.ts`) keeps what it understands. */
+export type Unit = (member: 'points' | 'offers' | 'bindings', at: number, check: () => void) => boolean;
+const every: Unit = (_member, _at, check) => {
+  check();
+  return true;
+};
 
 /**
  * `when` is 1–4 AND-ed tests: of a requested field, with the operator its field's type has (`equals` for a string or number, `includes` for a list), of a link to a type of the contributor's own (`linked`), of the type of the
@@ -406,7 +426,7 @@ function comparisons(value: unknown, from: Offer, bound: Placement | undefined, 
     const test = `condition ${i + 1} of offer "${from.id}"`;
     record(comparison, test, MEMBERS.comparison);
     if ((comparison.type ?? comparison.serves ?? comparison.label) !== undefined) {
-      if (!outlet) throw new OutletTestsNeeded();
+      if (!outlet) fail(test, 'the rules of the tests of an outlet');
       const why = outlet.refusalOf(comparison, seen, bound, from.kind);
       if (why) fail(test, why);
       continue;
@@ -488,7 +508,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   from.targets.add(target);
 }
 
-function manifest(value: unknown, installedId: string, outlet: OutletTests | undefined): asserts value is Manifest {
+export function checkManifest(value: unknown, installedId: string, outlet: OutletTests | undefined, unit: Unit = every): asserts value is Manifest {
   record(value, 'root', MEMBERS.manifest);
   if (value.schemaVersion !== 2) fail('schemaVersion', '2');
   if (!isExtensionOwnerId(installedId) || value.id !== installedId) fail('id', 'the non-reserved installed source ID');
@@ -496,27 +516,37 @@ function manifest(value: unknown, installedId: string, outlet: OutletTests | und
   list(value.offers, 'offers', 0, BOUNDS.manifest.offers);
   list(value.bindings, 'bindings', 0, BOUNDS.manifest.bindings);
 
+  // What concerns one point, offer or binding is checked in its `unit`. What two of them break together (one id twice) refuses the manifest.
   const protocols = new Map<string, Signature>();
   const points = new Map<string, Point>();
   const locators = new Set<string>();
-  for (const [i, p] of value.points.entries()) {
+  value.points = value.points.filter((p, i) => {
     const at = `points[${i}]`;
-    point(p, at, installedId);
-    const target = `${installedId}/${p.id}`;
+    const kept = unit('points', i, () => {
+      point(p, at, installedId);
+      remember(p, at, protocols);
+    });
+    if (!kept) return false;
+    const { id, contract } = p as Point;
+    const target = `${installedId}/${id}`;
     if (points.has(target)) fail(`${at}.id`, 'a unique local point ID');
-    points.set(target, p);
-    const locator = `${p.contract.package}@${p.contract.version}#${p.contract.export}`;
+    points.set(target, p as Point);
+    const locator = `${contract.package}@${contract.version}#${contract.export}`;
     if (locators.has(locator)) fail(`${at}.contract`, 'one point per named package export');
     locators.add(locator);
-    remember(p, at, protocols);
-  }
-  const offers = new Map<string, From>();
-  for (const [i, o] of value.offers.entries()) {
+    return true;
+  });
+  const offers = new Map<string, From & { readonly index: number }>();
+  for (const [i, o] of (value.offers as readonly unknown[]).entries()) {
     const at = `offers[${i}]`;
-    offer(o, at);
-    if (offers.has(o.id)) fail(`${at}.id`, 'a unique local offer ID');
-    offers.set(o.id, { offer: o, at, targets: new Set() });
-    remember(o, at, protocols);
+    const kept = unit('offers', i, () => {
+      offer(o, at);
+      remember(o, at, protocols);
+    });
+    if (!kept) continue;
+    const { id } = o as Offer;
+    if (offers.has(id)) fail(`${at}.id`, 'a unique local offer ID');
+    offers.set(id, { offer: o as Offer, at, index: i, targets: new Set() });
   }
   // The names that offers export are one set: the command of an item has a name of its own, and no other offer may have it.
   for (const { offer } of offers.values()) {
@@ -524,17 +554,23 @@ function manifest(value: unknown, installedId: string, outlet: OutletTests | und
       if (name !== offer.id && offers.has(name)) fail(`id of offer "${name}"`, `an id that is not the export of the command of offer "${offer.id}"`);
     }
   }
-  for (const [i, b] of value.bindings.entries()) binding(b, `bindings[${i}]`, installedId, points, offers, outlet);
-  for (const { offer, at, targets } of offers.values()) {
-    if (!targets.size) fail(at, 'at least one binding for each offer');
-    // A menu's action is always there and an item's may not be: either names the view it opens, which is a local offer of the contributor, bound to the exact point the action names.
-    const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
-    if (action?.kind === 'openView') {
-      const destination = offers.get(action.offer);
-      if (destination?.offer.kind !== 'view') fail(`${at}.action.offer`, 'a local view offer');
-      if (!destination.targets.has(action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
-    }
+  const bindings = (value.bindings as readonly unknown[]).filter((b, i) => unit('bindings', i, () => binding(b, `bindings[${i}]`, installedId, points, offers, outlet))) as Binding[];
+  const dropped = new Set<string>();
+  for (const { offer, at, index, targets } of offers.values()) {
+    const kept = unit('offers', index, () => {
+      if (!targets.size) fail(at, 'at least one binding for each offer');
+      // A menu's action is always there and an item's may not be: either names the view it opens, which is a local offer of the contributor, bound to the exact point the action names.
+      const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
+      if (action?.kind === 'openView') {
+        const destination = offers.get(action.offer);
+        if (destination?.offer.kind !== 'view') fail(`${at}.action.offer`, 'a local view offer');
+        if (!destination.targets.has(action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
+      }
+    });
+    if (!kept) dropped.add(offer.id);
   }
+  value.offers = [...offers.values()].filter(one => !dropped.has(one.offer.id)).map(one => one.offer);
+  value.bindings = bindings.filter(one => !dropped.has(one.offer));
 }
 
 /** Byte readers must cap the artifact at 256 KiB before decoding with fatal UTF-8. This entry never evaluates plugin code. */
@@ -542,7 +578,7 @@ function manifest(value: unknown, installedId: string, outlet: OutletTests | und
 const MAX_LINKED_KINDS = 64;
 const MAX_LINKED_ASKS = 32;
 
-function linkedBounds({ offers, bindings }: Manifest): void {
+export function linkedBounds({ offers, bindings }: Manifest): void {
   const kinds = new Set<string>();
   const asks = new Set<string>();
   const ask = (named: readonly string[], relationships: readonly string[] | undefined, weak: boolean): void => {
@@ -571,7 +607,7 @@ function linkedBounds({ offers, bindings }: Manifest): void {
 
 export function decodeExtensionManifest(installedId: string, json: string, outlet?: OutletTests): Manifest {
   const result = parseManifestJson(json);
-  manifest(result, installedId, outlet);
+  checkManifest(result, installedId, outlet);
   linkedBounds(result);
   return result;
 }

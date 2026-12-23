@@ -78,43 +78,6 @@ func hostTargets() string {
 	return strings.Join(targets, ", ")
 }
 
-// CheckHostBindings applies the rules of the points the host declares, and of the conditions that test what an outlet is at, to a manifest: what the catalogue publishes, an offer names and carries no definition of; an offer of
-// it asks only for the facts of its point, has an order that is a whole number of the range the catalogue gives, and an action that its placement takes; it is bound to
-// that point and to no other, once; and nothing else is bound to a point of the host. The name an item's command is exported under is the id of no other offer. A plugin
-// declares no point and defines no protocol under an owner the host reserves.
-// A manifest that has not the shape of one (extmanifest.Decode) is not refused here: the window's decoder refuses it, in its own words, and decides every other rule. Text
-// that is not UTF-8 is the exception, which the window would read with its bytes replaced: the host publishes none of it, and it does not come here. The error names the offer.
-func CheckHostBindings(manifest []byte) error {
-	decoded, readable := decode(manifest)
-	if !readable {
-		return nil
-	}
-	for i := range decoded.Points {
-		if ReservedOwner(ownerOf(decoded.Points[i].Protocol)) {
-			return refuse("protocol of "+named("point", i, decoded.Points[i].ID), "a private protocol of the point owner")
-		}
-	}
-	offers := make(map[string]declared, len(decoded.Offers))
-	for i := range decoded.Offers {
-		offer := &decoded.Offers[i]
-		found, err := checkOffer(named("offer", i, offer.ID), offer)
-		if err != nil {
-			return err
-		}
-		if _, repeated := offers[offer.ID]; !repeated {
-			offers[offer.ID] = found
-		}
-	}
-	if err := checkExports(decoded.Offers, offers); err != nil {
-		return err
-	}
-	points := make(map[string]string, len(decoded.Points))
-	for i := range decoded.Points {
-		points[decoded.ID+"/"+decoded.Points[i].ID] = decoded.Points[i].Placement
-	}
-	return checkBindings(offers, points, decoded.Bindings)
-}
-
 // commandExportSuffix is what follows the id of an item in the name its command is exported under. The window's decoder makes the name (commandExportOf in wire.ts), and the cases of host bindings
 // hold the two to one rule.
 const commandExportSuffix = "Command"
@@ -133,6 +96,34 @@ func checkExports(list []extmanifest.Offer, offers map[string]declared) error {
 	return nil
 }
 
+// checkPoint applies the rules of one point of a plugin: its protocol is a plugin's, and its kind and placement are ones this host has.
+func checkPoint(name string, point *extmanifest.Point) error {
+	if ReservedOwner(ownerOf(point.Protocol)) {
+		return refuse("protocol of "+name, "a private protocol of the point owner")
+	}
+	if !ownerKind(point.Kind) {
+		return refuse("kind of "+name, "one of "+KindSection+", "+KindMenu+", "+KindView)
+	}
+	// Which kind a placement takes is the window's to hold a point to: here, a place this host does not have.
+	if _, ok := Lookup(point.Placement); !ok {
+		return refuse("placement of "+name, "a placement that this host has")
+	}
+	return nil
+}
+
+func ownerKind(kind string) bool {
+	return kind == KindSection || kind == KindMenu || kind == KindView
+}
+
+// knownAction refuses an action of a kind that this host does not have.
+func knownAction(name string, action *extmanifest.Action) error {
+	kinds := []string{ActionInfo, ActionOpenView, ActionOpenLinked, ActionCommand, ActionAction}
+	if action != nil && !slices.Contains(kinds, action.Kind) {
+		return refuse("action.kind of "+name, strings.Join(kinds, ", "))
+	}
+	return nil
+}
+
 // checkOffer applies the rules of one offer, and answers the host point it is published for when its protocol is one of the catalogue's.
 func checkOffer(name string, offer *extmanifest.Offer) (declared, error) {
 	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil}
@@ -145,8 +136,10 @@ func checkOffer(name string, offer *extmanifest.Offer) (declared, error) {
 		return found, refuse("protocol of "+name, "a protocol the host publishes, or a private protocol of a plugin")
 	case offer.Order != nil:
 		return found, refuse("order of "+name, "this member to be omitted: only an offer at a point the host declares has an order")
+	case !ownerKind(offer.Kind):
+		return found, refuse("kind of "+name, "one of "+KindSection+", "+KindMenu+", "+KindView)
 	}
-	return found, nil
+	return found, knownAction(name, offer.Action)
 }
 
 func checkPublished(name string, offer *extmanifest.Offer, entry *Entry) error {
@@ -169,6 +162,9 @@ func checkPublished(name string, offer *extmanifest.Offer, entry *Entry) error {
 	if offer.Order != nil && !inOrderRange(offer.Order) {
 		return refuse("order of "+name, "a whole number from "+strconv.Itoa(OfferOrderMin)+" to "+strconv.Itoa(OfferOrderMax))
 	}
+	if err := knownAction(name, offer.Action); err != nil {
+		return err
+	}
 	if offer.Action != nil && !entry.Takes(offer.Action.Kind) {
 		return refuse("action of "+name, "a kind that "+entry.Placement+" takes ("+strings.Join(entry.Actions, ", ")+")")
 	}
@@ -184,39 +180,22 @@ func inOrderRange(raw jsontext.Value) bool {
 	return order == math.Trunc(order) && order >= OfferOrderMin && order <= OfferOrderMax
 }
 
-// decode reads a manifest, and says whether it has the shape of one at all.
-func decode(manifest []byte) (*extmanifest.Manifest, bool) {
-	decoded, err := extmanifest.Decode(manifest)
-	return decoded, err == nil
-}
-
-// checkBindings applies the rules of the points the host declares, and of the conditions, to the bindings of the offers a manifest declares. points are the placements
-// of the manifest's own points by the name a binding gives them. A binding of an offer that nothing declares is the window's to refuse.
-func checkBindings(offers map[string]declared, points map[string]string, bindings []extmanifest.Binding) error {
-	seen := make(map[[2]string]bool, len(bindings))
-	for _, binding := range bindings {
-		offer, ok := offers[binding.Offer]
-		if !ok {
-			continue
-		}
-		point, isHostPoint := LookupHostPoint(binding.Target)
-		if ReservedOwner(ownerOf(binding.Target)) && !isHostPoint {
-			return refuse("target of the binding of "+offer.name, "a point of a plugin, or one of the host's points ("+hostTargets()+")")
-		}
-		if isHostPoint {
-			pair := [2]string{binding.Target, offer.id}
-			if seen[pair] {
-				return refuse("binding of "+offer.name+" to "+binding.Target, "a unique (target, offer) pair")
-			}
-			seen[pair] = true
-		}
-		// What the host publishes binds to the one point it is published for, and what a plugin defines to no point of the host.
-		if offer.point != nil && offer.point.Placement != point.Placement || offer.point == nil && isHostPoint {
-			return refuse("target of the binding of "+offer.name, "the point of the protocol of the offer")
-		}
-		if err := checkConditions(offer.name, placementsOf(binding.Target, offer.kind, points), binding.When); err != nil {
-			return err
-		}
+// checkBinding applies the rules of the points the host declares, and of the conditions, to one binding of an offer. points are the placements of the manifest's own points
+// by the name a binding gives them, and source is the plugin of the manifest. bound holds the pairs of a target and an offer that are bound already.
+func checkBinding(source string, offer declared, binding *extmanifest.Binding, points map[string]string, bound map[[2]string]bool) error {
+	point, isHostPoint := LookupHostPoint(binding.Target)
+	if ReservedOwner(ownerOf(binding.Target)) && !isHostPoint {
+		return refuse("target of the binding of "+offer.name, "a point of a plugin, or one of the host's points ("+hostTargets()+")")
 	}
-	return nil
+	if bound[[2]string{binding.Target, offer.id}] {
+		return refuse("binding of "+offer.name+" to "+binding.Target, "a unique (target, offer) pair")
+	}
+	if _, declaredHere := points[binding.Target]; !declaredHere && ownerOf(binding.Target) == source {
+		return refuse("target of the binding of "+offer.name, "a declared point for a same-source binding")
+	}
+	// What the host publishes binds to the one point it is published for, and what a plugin defines to no point of the host.
+	if offer.point != nil && offer.point.Placement != point.Placement || offer.point == nil && isHostPoint {
+		return refuse("target of the binding of "+offer.name, "the point of the protocol of the offer")
+	}
+	return checkConditions(offer.name, placementsOf(binding.Target, offer.kind, points), binding.When)
 }

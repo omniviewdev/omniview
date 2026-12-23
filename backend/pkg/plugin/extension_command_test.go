@@ -350,3 +350,15 @@ func TestResolveExtensionCommandRejectsMutationAfterInventoryPublication(t *test
 		})
 	}
 }
+
+// A plugin made in part for a later Omniview keeps the questions of the commands this one understands, and has none for what it does not.
+func TestACommandIsStillAskedFromAManifestThatHasNewerParts(t *testing.T) {
+	const sweep = `{"id":"sweep","label":"Sweep","kind":"item","protocol":"host/status-item@1","requests":[],"action":{"kind":"command","confirm":{"title":"Sweep?","body":"It sweeps.","verb":"Sweep"}}}`
+	const typed = `{"id":"typed","label":"Typed","kind":"item","protocol":"host/status-item@1","requests":[],"action":{"kind":"command","confirm":{"title":"Drop?","body":"It drops.","verb":"Drop","typing":"name"}}}`
+	manifest, ok := commandManifest([]byte(`{"schemaVersion":2,"id":"acme","themes":[],"points":[],"offers":[`+sweep+`,`+typed+
+		`],"bindings":[{"offer":"sweep","target":"host/status-bar"},{"offer":"typed","target":"host/status-bar"}]}`), "acme")
+	require.True(t, ok)
+	require.Len(t, manifest.Offers, 1)
+	require.Equal(t, "sweep", manifest.Offers[0].ID)
+	require.Len(t, manifest.Bindings, 1)
+}

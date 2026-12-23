@@ -37,9 +37,9 @@ function response(source: string | Promise<string>): PromiseLike<string> & { rea
   return Object.assign(Promise.resolve(source), { cancel: vi.fn(async () => undefined) });
 }
 
-async function host() {
+async function host(sources: readonly ExtensionSource[] = [peer, owner]) {
   const a = new ExtensionAuthority();
-  await a.replaceSources([peer, owner]);
+  await a.replaceSources(sources);
   const placements = points.map(point => a.setPlacement({}, { owner: owner.id, point: `owner/${point.id}`, visible: true, ready: true,
     placement: point.placement as 'overview-section' | 'context-menu' | 'detail-tab', visit: {}, connection: 'private', scopeKey: 'opaque', subject: 'object',
     context: { fact: 'yes', number: 7, get hidden() {
@@ -67,6 +67,15 @@ afterEach(() => {
 });
 
 describe('foreground scalar execution', () => {
+  it('runs the code of what this version understands, in a module that also exports the code of an offer it leaves out', async () => {
+    const later = { ...menu, id: 'later', label: 'Later', action: { kind: 'info' }, requests: [], badge: 'new' };
+    const newer = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [...offers, later], bindings: [...bindings, { offer: 'later', target: 'owner/actions' }] }) };
+    native.mockImplementation(() => response(code.replace('publish({ ', 'publish({ later: () => null, ')));
+    const { a, demand } = await host([newer, owner]);
+    await expect(evaluateExtensionFeature(a, demand('describe'))).resolves.toEqual({ text: 'yes' });
+    a.dispose();
+  });
+
   it('lists and selects openView without reading code; shares the feature code of one generation, never a projection, invocation or result', async () => {
     const { a, demand } = await host();
     await expect(evaluateExtensionFeature(a, demand('jump'))).rejects.toThrow('Feature unavailable');

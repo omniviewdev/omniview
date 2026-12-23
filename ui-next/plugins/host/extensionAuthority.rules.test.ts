@@ -8,9 +8,9 @@ vi.mock('@omniviewdev/runtime/internal/extensions-v2', async (original) => {
   const real = await original<typeof ExtensionsV2>();
   return {
     ...real,
-    loadOutletTests: async () => {
+    loadNewer: async () => {
       load.calls += 1;
-      return load.fails ? Promise.reject(new Error('the chunk did not come')) : real.loadOutletTests();
+      return load.fails ? Promise.reject(new Error('the chunk did not come')) : real.loadNewer();
     },
   };
 });

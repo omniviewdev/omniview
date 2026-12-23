@@ -113,7 +113,7 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 
 // resolveHostCommand is ResolveExtensionCommand for an offer at a point the host declares. The host has no manifest: the catalogue defines the point, so the facts it supplies and
 // which of them are optional are its entry's, and the generation of the build of the catalogue is the owner's, so that a question confirmed for one build is not one for another. An item
-// offer carries no definition of its own (CheckHostBindings refuses one at install), and one that does is not the offer the host publishes. The owner lives as long as the plugin manager.
+// offer carries no definition of its own (extplace.Read leaves one out), and one that does is not the offer the host publishes. The owner lives as long as the plugin manager.
 func (pm *pluginManager) resolveHostCommand(request actions.CommandRequest) (actions.CommandContract, bool) {
 	var denied actions.CommandContract
 	entry, ok := extplace.LookupHostPoint(request.Point)
@@ -186,10 +186,10 @@ func (pm *pluginManager) extensionCommandManifest(install *extensionInstall) (*e
 	return manifest, *published, true
 }
 
-// commandManifest reads the manifest of the plugin `id`, or says that no command's question can be asked from it.
+// commandManifest reads the manifest of the plugin `id`, or says that no command's question can be asked from it. What the host does not understand of it, or refuses by its own rules, is not in the answer (extplace.Read).
 func commandManifest(data []byte, id string) (*extmanifest.Manifest, bool) {
-	manifest, err := extmanifest.Decode(data)
-	if err != nil || manifest.SchemaVersion != 2 || manifest.ID != id || manifest.Points == nil || manifest.Offers == nil || manifest.Bindings == nil {
+	manifest, _, err := extplace.Read(data)
+	if err != nil || manifest.ID != id {
 		return nil, false
 	}
 	return manifest, true

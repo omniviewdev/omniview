@@ -233,7 +233,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     owners.set(point.owner, [...(owners.get(point.owner) ?? []), point]);
   }
 
-  let total = catalogue.waiting.length + catalogue.refusedSources.size;
+  let total = catalogue.waiting.length + catalogue.refusedSources.size + catalogue.newer.size;
   let shown = 0;
   for (const [id, points] of owners) {
     const body: ExtensionsRow[] = [];
@@ -295,21 +295,26 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     rows.push({ kind: 'group', key: 'waiting', title: 'Waiting for an owner', hint: 'Extensions built for a plugin or a point that is not here yet. They appear when it is.', count: waitingShown }, ...waitingRows);
   }
 
-  // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is.
-  const refused: PluginRow[] = [];
-  for (const [id, sentence] of catalogue.refusedSources) {
-    const row: PluginRow = { kind: 'plugin', key: `refused:${id}`, id, name: input.name(id), version: input.source(id)?.version, state: 'refused', sentence };
-    if (matches(`${row.name}\n${id}\n${sentence}\nRefused`)) {
-      counts.refused++;
-      if (filter.state === null || filter.state === 'refused') {
-        refused.push(row);
+  // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is; so is one that is made in part for a later Omniview, whose other parts are above.
+  for (const [group, title, hint, listed] of [
+    ['refused', 'Refused plugins', 'Plugins whose extension manifest could not be used. None of their extensions is placed.', catalogue.refusedSources],
+    ['newer', 'Needs a newer Omniview', 'Parts of these plugins are made for a later version of Omniview and are left out. The rest of each is loaded.', catalogue.newer],
+  ] as const) {
+    const plugins: PluginRow[] = [];
+    for (const [id, sentence] of listed) {
+      const row: PluginRow = { kind: 'plugin', key: `${group}:${id}`, id, name: input.name(id), version: input.source(id)?.version, state: 'refused', sentence };
+      if (matches(`${row.name}\n${id}\n${sentence}\n${title}`)) {
+        counts.refused++;
+        if (filter.state === null || filter.state === 'refused') {
+          plugins.push(row);
+        }
       }
     }
-  }
 
-  if (refused.length > 0) {
-    shown += refused.length;
-    rows.push({ kind: 'group', key: 'refused', title: 'Refused plugins', hint: 'Plugins whose extension manifest could not be used. None of their extensions is placed.', count: refused.length }, ...refused);
+    if (plugins.length > 0) {
+      shown += plugins.length;
+      rows.push({ kind: 'group', key: group, title, hint, count: plugins.length }, ...plugins);
+    }
   }
 
   // Installed plugins that are not running have no state to count: they are listed apart, while nothing is asked of a state, and they are not extensions.

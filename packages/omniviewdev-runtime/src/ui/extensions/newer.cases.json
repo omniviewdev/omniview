@@ -1,0 +1,1120 @@
+{
+ "$comment": "What a manifest from a later Omniview is to this one, read by the window (newer.test.ts) and by the host (backend/pkg/plugin/extplace/newer_test.go). `unread` are the places left out, `kept` what loads; `refused` are refused whole.",
+ "cases": [
+  {
+   "name": "a test of a condition that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [
+       "plugin"
+      ]
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "field": "plugin",
+        "equals": "a"
+       },
+       {
+        "annotation": "a"
+       }
+      ]
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.targets[0].when[1].annotation"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a member of a test that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "label": "tier",
+        "matches": "a"
+       }
+      ]
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.targets[0].when[0].matches"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a member of an offer that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "badge": "new"
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.badge"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a member of a confirmation that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "action": {
+       "kind": "command",
+       "confirm": {
+        "title": "T",
+        "body": "B",
+        "verb": "V",
+        "typing": "yes"
+       }
+      }
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.action.confirm.typing"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a member of a binding that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "unless": []
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.targets[0].unless"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a member of another type than this version reads",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": "all"
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.requests"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "an order that this version does not read",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "order": "first"
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.order"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a kind of action that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "action": {
+       "kind": "stream"
+      }
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.action.kind"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a point of the host that this version does not have",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/resource-tabs@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/resource-tabs"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.protocol"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a major of a protocol of the host that this version does not publish",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@9",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.protocol"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a fifth test of one condition",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [
+       "plugin"
+      ]
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "field": "plugin",
+        "equals": "a"
+       },
+       {
+        "field": "plugin",
+        "equals": "a"
+       },
+       {
+        "field": "plugin",
+        "equals": "a"
+       },
+       {
+        "field": "plugin",
+        "equals": "a"
+       },
+       {
+        "field": "plugin",
+        "equals": "a"
+       }
+      ]
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.targets[0].when"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "one of two bindings is newer: the offer stays with the other",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/top-bar",
+      "later": true
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.targets[1].later"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse",
+     "next"
+    ],
+    "bindings": 2
+   }
+  },
+  {
+   "name": "an offer with no binding at all",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "an offer whose id cannot be read is listed by its place",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "label": "X",
+      "kind": "item",
+      "later": 1
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers[1].later"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a kind of offer that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "canvas",
+      "protocol": "acme/canvas@1",
+      "fields": {},
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "offers.next.kind"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a placement that this version does not have, and the offers at that point",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "holodeck",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     }
+    ],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "panel",
+      "label": "Panel",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "panel",
+      "target": "acme/rows"
+     }
+    ]
+   },
+   "unread": [
+    "points.rows.placement",
+    "offers.panel.targets[0].target"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a member of a point that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      },
+      "badge": 1
+     }
+    ],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   },
+   "unread": [
+    "points.rows.badge"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a member of the manifest that this version does not know",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ],
+    "themes": [
+     {
+      "id": "x"
+     }
+    ]
+   },
+   "unread": [
+    "themes"
+   ],
+   "kept": {
+    "points": [],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  },
+  {
+   "name": "a menu that opens a view this version cannot read is not offered",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [
+     {
+      "id": "rows",
+      "label": "Rows",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "detail-tab",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "rows"
+      }
+     },
+     {
+      "id": "actions",
+      "label": "Rows",
+      "kind": "menu",
+      "protocol": "acme/actions@1",
+      "fields": {
+       "name": "string"
+      },
+      "placement": "context-menu",
+      "contract": {
+       "package": "@acme/contract",
+       "version": "1.0.0",
+       "export": "actions"
+      }
+     }
+    ],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "panel",
+      "label": "Panel",
+      "kind": "view",
+      "protocol": "acme/rows@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "badge": 1
+     },
+     {
+      "id": "open",
+      "label": "Open",
+      "kind": "menu",
+      "protocol": "acme/actions@1",
+      "fields": {
+       "name": "string"
+      },
+      "requests": [],
+      "action": {
+       "kind": "openView",
+       "offer": "panel",
+       "point": "acme/rows"
+      }
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "panel",
+      "target": "acme/rows"
+     },
+     {
+      "offer": "open",
+      "target": "acme/actions"
+     }
+    ]
+   },
+   "unread": [
+    "offers.panel.badge",
+    "offers.open.action.offer"
+   ],
+   "kept": {
+    "points": [
+     "rows",
+     "actions"
+    ],
+    "offers": [
+     "pulse"
+    ],
+    "bindings": 1
+   }
+  }
+ ],
+ "refused": [
+  {
+   "name": "a control character in the value of a label test, among newer parts",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "later": 1
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     },
+     {
+      "offer": "next",
+      "target": "host/status-bar",
+      "when": [
+       {
+        "label": "tier",
+        "equals": "a\u202eb"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a bidi character in a member name",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "a\u202eb": 1
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   }
+  },
+  {
+   "name": "two offers with one id, one of them newer",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     },
+     {
+      "id": "next",
+      "label": "Next",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "later": 1
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a newer schema version",
+   "manifest": {
+    "schemaVersion": 3,
+    "id": "acme",
+    "points": [],
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": []
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   }
+  },
+  {
+   "name": "points that are not a list",
+   "manifest": {
+    "schemaVersion": 2,
+    "id": "acme",
+    "points": {},
+    "offers": [
+     {
+      "id": "pulse",
+      "label": "Pulse",
+      "kind": "item",
+      "protocol": "host/status-item@1",
+      "requests": [],
+      "later": 1
+     }
+    ],
+    "bindings": [
+     {
+      "offer": "pulse",
+      "target": "host/status-bar"
+     }
+    ]
+   }
+  }
+ ]
+}

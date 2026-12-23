@@ -156,6 +156,8 @@ export type ExtensionCatalogue = {
   readonly waiting: readonly CatalogueEntry[];
   /** The plugins whose manifest could not be used, with the host's sentence. */
   readonly refusedSources: ReadonlyMap<string, string>;
+  /** The plugins made in part for a later Omniview, each with the places of its manifest that were left out. */
+  readonly newer: ReadonlyMap<string, string>;
   /** The installed plugins that could publish extensions and are not running, each with the sentence that says why. */
   readonly notRunning: readonly NotRunning[];
 };
@@ -226,6 +228,8 @@ const OFFER_OFF = 'Turned off on the Extensions page.';
 const ALL_OFF = 'All extensions are turned off.';
 /** What a person reads of a plugin's own text (its name, a label) in a sentence of the host's: through the host's text gate, so that no override, zero-width character or terminal escape of a plugin is in it. */
 const said = (text: string): string => line(text, 256);
+const refusalOf = (source: Source): string | undefined => source.refusal;
+const leftOutOf = ({ prepared }: Source): string | undefined => prepared?.newer && `Left out: ${prepared.newer.unread.map(said).join(', ')}`;
 const nameOf = (source: Source): string => said(source.row.name ?? source.row.id);
 
 /**
@@ -668,7 +672,7 @@ export class ExtensionAuthority {
   /** What is wrong with what plugins offer, from the index of sources and edges alone: no point is materialized and no placement is read. The Problems tool reads this, so that it costs nothing while nobody opens the Extensions page. */
   refusals(): ExtensionRefusals {
     if (this.#refusals?.revision !== this.#revision) {
-      this.#refusals = { revision: this.#revision, value: { refusedSources: this.#refusedSources(), refusedOffers: this.#refusedOffers() } };
+      this.#refusals = { revision: this.#revision, value: { refusedSources: this.#perSource(refusalOf), refusedOffers: this.#refusedOffers() } };
     }
 
     return this.#refusals.value;
@@ -1714,16 +1718,17 @@ export class ExtensionAuthority {
       };
   }
 
-  #refusedSources(): ReadonlyMap<string, string> {
-    const refused = new Map<string, string>();
+  /** What is said of each plugin that `of` says something of, in the order of the ids. */
+  #perSource(of: (source: Source) => string | undefined): ReadonlyMap<string, string> {
+    const said = new Map<string, string>();
     for (const id of [...this.#sources.keys()].sort()) {
-      const { refusal } = this.#sources.get(id)!;
-      if (refusal !== undefined) {
-        refused.set(id, refusal);
+      const sentence = of(this.#sources.get(id)!);
+      if (sentence !== undefined) {
+        said.set(id, sentence);
       }
     }
 
-    return refused;
+    return said;
   }
 
   #refusedOffers(): readonly CatalogueEntry[] {
@@ -1837,13 +1842,21 @@ export class ExtensionAuthority {
       for (const name of this.#inHostOrder(edges)) {
         const peer = edges.get(name)!;
         const off = this.#off(name);
-        waiting.push(off === undefined
-          ? this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`, { problem: `It is waiting for the owner to declare ${point.slice(ownerId.length + 1)}.` })
-          : this.#entry(point, name, peer, 'off', off));
+        if (off !== undefined) {
+          waiting.push(this.#entry(point, name, peer, 'off', off));
+          continue;
+        }
+
+        const local = point.slice(ownerId.length + 1);
+        const ownerName = owner ? nameOf(owner) : ownerId;
+        const [why, problem] = owner?.prepared?.newer?.points.has(point)
+          ? [`is waiting. ${ownerName} declares ${local} in a way that needs a newer Omniview.`, 'The owner declares its point in a way that needs a newer Omniview.']
+          : [`is waiting for ${ownerName} to declare ${local}.`, `It is waiting for the owner to declare ${local}.`];
+        waiting.push(this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} ${why}`, { problem }));
       }
     }
 
-    return { points, waiting, refusedSources: this.#refusedSources(), notRunning: this.#notRunning };
+    return { points, waiting, refusedSources: this.#perSource(refusalOf), newer: this.#perSource(leftOutOf), notRunning: this.#notRunning };
   }
 
   #retire(demand: Demand, abort: AbortController[]): void {

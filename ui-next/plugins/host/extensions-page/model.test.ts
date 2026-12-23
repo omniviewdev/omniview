@@ -5,7 +5,7 @@ import type { ExtensionRecord } from '../extensionDiagnostics';
 import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, type EntryRow, type ExtensionsInput, type ExtensionsRow, type PluginRow, type PointRow } from './model';
 
 const entry = (point: string, offer: string, state: ExtensionState = 'active', sentence = '', label = offer.split('/')[1] ?? offer, when?: string, brief?: Brief): CatalogueEntry => ({ point, offer, label, state, sentence, ...(when === undefined ? {} : { when }), ...(brief === undefined ? {} : { brief }) });
-const catalogue = (patch: Partial<ExtensionCatalogue>): ExtensionCatalogue => ({ points: [], waiting: [], refusedSources: new Map(), notRunning: [], ...patch });
+const catalogue = (patch: Partial<ExtensionCatalogue>): ExtensionCatalogue => ({ points: [], waiting: [], refusedSources: new Map(), newer: new Map(), notRunning: [], ...patch });
 const names: Readonly<Record<string, string>> = { owner: 'Owner', other: 'Other Owner', peer: 'Peer', aaa: 'Aaa', gone: 'Gone' };
 const on: ExtensionSwitches = { enabled: true, disabled: new Set() };
 const declaredTabs: DeclaredExtensionPoint = {
@@ -259,6 +259,12 @@ describe('what waits, what was refused and what is not running', () => {
     expect([failedOnly.rows, failedOnly.counts.refused, failedOnly.shown, failedOnly.total]).toEqual([[], 1, 0, 1]);
     const missed = buildExtensionsView(input({ catalogue: only }), { ...NO_FILTER, query: 'nothing like it' });
     expect([missed.counts.refused, missed.shown, missed.total]).toEqual([0, 0, 1]);
+  });
+
+  it('lists what was left out of a plugin made for a later Omniview apart from the refused ones, and counts it among the refusals', () => {
+    const view = buildExtensionsView(input({ catalogue: catalogue({ newer: new Map([['acme', 'Left out: offers.next.badge']]) }) }), NO_FILTER);
+    expect(view.rows).toMatchObject([{ kind: 'group', key: 'newer', title: 'Needs a newer Omniview', count: 1 }, { kind: 'plugin', id: 'acme', state: 'refused', sentence: 'Left out: offers.next.badge' }]);
+    expect([view.shown, view.total, view.counts.refused]).toEqual([1, 1, 1]);
   });
 
   it('lists an extension that is off and waits for an owner nobody runs, so that it can be turned on', () => {
