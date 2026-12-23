@@ -935,8 +935,10 @@ func (c *Config) ApplyPreset(scope Scope, name string) error {
 	if scope.OwnerID != "" {
 		return nil
 	}
+	// What the person chooses on a row ends the answers given to the none it had: a none chosen now is a new one, also where
+	// the app had already written one there.
+	c.forgetNoneAnswered(scope.PluginID, scope.ConnectionID)
 	if name != actions.PresetNone {
-		c.forgetNoneAnswered(scope.PluginID, scope.ConnectionID)
 		return nil
 	}
 	// The preset none that the person chooses is written under the former ids too (closedRows), and the earlier release reads
@@ -965,7 +967,10 @@ func (c *Config) AnswerInheritedNone(pluginID, connectionID string) error {
 	}
 	answered := slices.Clone(row.NoneAnswered)
 	if written {
-		answered = append(answered, row.NoneFrom)
+		// The app's mark outlives a none that the earlier row no longer has: nothing of that one is answered.
+		if c.Connections[pluginID][row.NoneFrom].Preset == actions.PresetNone {
+			answered = append(answered, row.NoneFrom)
+		}
 		row.Preset, row.NoneFrom = "", ""
 	}
 	for id, other := range c.Connections[pluginID] {
@@ -980,6 +985,10 @@ func (c *Config) AnswerInheritedNone(pluginID, connectionID string) error {
 	}
 	row.NoneAnswered = answered
 	c.connectionPolicies(scope)[connectionID] = row
+	if written {
+		// This row stops being none.
+		c.forgetNoneAnswered(pluginID, connectionID)
+	}
 	return nil
 }
 

@@ -12,9 +12,9 @@ const ofOwnID = (row: AgentAccessRow): boolean =>
 /** How much of a connection's name the notice shows. */
 const NAME_LENGTH = 40;
 
-/** A plugin's own text, quoted so that it does not read as the host's words: short, and without control and direction characters. */
+/** A plugin's own text, quoted so that it does not read as the host's words: short, and without control characters, direction characters and the quotes that would end it. */
 function quoted(name: string): string {
-  const plain = Array.from(name.replace(/[\p{Cc}\p{Cf}]/gu, ''));
+  const plain = Array.from(name.replace(/[\p{Cc}\p{Cf}“”]/gu, ''));
   return `“${plain.length > NAME_LENGTH ? `${plain.slice(0, NAME_LENGTH).join('')}…` : plain.join('')}”`;
 }
 
