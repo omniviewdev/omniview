@@ -139,7 +139,10 @@ func goHolds(frame signals.Frame) []map[string]any {
 			}
 			switch field.Type {
 			case signals.TypeTime:
-				values[i] = field.TimeAt(i)
+				// A log line with no time of its own holds 0, which a reader gives as none.
+				if frame.Meta.Kind != signals.KindLogs || field.TimeAt(i) != 0 {
+					values[i] = field.TimeAt(i)
+				}
 			case signals.TypeNumber:
 				values[i] = field.Numbers[i]
 			case signals.TypeInt:
