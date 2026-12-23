@@ -333,10 +333,10 @@ type controller struct {
 	countsArm  *viewdata.CountsArm
 	// authoring holds the per-document completion supersession state (P16).
 	authoring authoringState
+	// rechecks are the catalog reads made for windows that hold a catalog (catalog_revision.go).
+	rechecks catalogRechecks
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
 	// owners and releases its entities name observed.
-	// rechecks are the catalog reads made for windows that hold a catalog (catalog_revision.go).
-	rechecks     catalogRechecks
 	visuals      *derived.Engine
 	visualDemand *visualDemand
 	// graphIngest records what the host observes of the connections whose history a person turned on (graph_ingest.go). It is
