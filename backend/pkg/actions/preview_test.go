@@ -212,7 +212,7 @@ func TestPreviewRefusesBeforeDispatch(t *testing.T) {
 		name, code string
 		prepare    func(*previewRig)
 	}{
-		{"trait absent", "UNSUPPORTED", func(r *previewRig) { r.provider.features.Traits = nil }},
+		{"trait absent", "UNSUPPORTED", func(r *previewRig) { r.provider.features.Traits = []resourcev2.Feature{resourcev2.FeaturePreparedActions} }},
 		{"not declared", "UNSUPPORTED", func(r *previewRig) { r.list[0].Preview = "" }},
 		{"operation ID", "INVALID_REQUEST", func(r *previewRig) { r.request.OperationID = "forged" }},
 		{"parameters", "INVALID_REQUEST", func(r *previewRig) { delete(r.request.Input.Map, "name") }},
