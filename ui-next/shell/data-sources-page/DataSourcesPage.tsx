@@ -9,12 +9,16 @@ import type { CredentialsClient } from '../credentials-page/core/types';
 import { createCredentialsStore, type ConnectionSource, type CredentialsStore } from '../credentials-page/store';
 import { useMaybeNotices } from '../notices/context';
 import styles from './DataSourcesPage.module.css';
+import { RoutesSection } from './Routes';
 import type { Datasource, DatasourcesClient, Form, Provider, SettingField, Target, TestResult } from './types';
+import { sentenceOf } from './words';
 
 // The Data sources page of the host: for every connection of a plugin that serves signals and answers a form, the datasources saved for it, and the form to add, test, change and delete one. It is a host page and knows no plugin: what a datasource
 // takes, what it is called and what it may be bound to are what the plugin's form says. No setting is a secret; a credential is bound to a slot of a SAVED datasource with the sheet of the Credentials page, and never passes through this one.
 //
 // The host asks a person before it saves, deletes or tests. Nothing is shown as saved until the list says so. A connection runs one call at a time. What the page read it keeps only while it is drawn.
+//
+// Under the datasources, the saved routes of a connection (`Routes.tsx`).
 //
 // What a person is told is what the page knows: which credential each datasource has, read again after every save and delete (a plugin may forget one without an event), where a credential goes before it is bound, and what a test did and did not prove.
 
@@ -42,7 +46,6 @@ const ISSUES: Readonly<Record<string, string>> = {
   failed: 'The test failed.',
 };
 const UNPROVEN = 'The address answered. The credential is tested after you save and bind it.';
-const sentenceOf = (error: unknown): string => parseAppError(error).detail || 'Omniview did not answer.';
 const nameOf = (text: string): string => plain(text, BOUNDS.label);
 
 /** A connection the page shows. `fixed`: the host fixes it for the plugin, and a credential is then bound to each datasource; else to the connection. */
@@ -552,7 +555,7 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
       setProviders(undefined);
       refresh();
     }} />;
-  } else if (shown.length === 0) {
+  } else if (shown.length === 0 && listed.length === 0) {
     body = none;
   } else {
     body = (
@@ -565,7 +568,8 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
             }}
           />
         ))}
-        {shown.every((each) => hidden.has(keyOf(each.target))) ? none : null}
+        {shown.every((each) => hidden.has(keyOf(each.target))) && listed.length === 0 ? none : null}
+        {listed.length === 0 ? null : <RoutesSection turn={turn} client={deps.client} serving={providers} connections={listed} providers={shown} />}
       </Stack>
     );
   }

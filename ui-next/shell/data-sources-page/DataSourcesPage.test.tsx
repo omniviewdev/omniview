@@ -20,6 +20,12 @@ function world(over: { saved?: Datasource[]; providers?: Provider[]; save?: () =
   let saved = over.saved ?? [];
   const calls: string[] = [];
   const client = {
+    bindings: async () => [],
+    addBinding: async () => undefined,
+    removeBinding: async () => undefined,
+    preferences: async () => [],
+    setPreference: async () => undefined,
+    signals: async () => [],
     providers: async () => over.providers ?? [over.name === undefined ? FIXED : { ...FIXED, name: over.name }],
     settings: async (_target: { readonly plugin: string }) => FORM,
     list: async (_target: { readonly plugin: string }) => {

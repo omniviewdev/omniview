@@ -12,7 +12,25 @@ export type Datasource = { readonly id: string; readonly name: string; readonly 
 
 export type TestResult = { readonly ok: boolean; readonly issues: ReadonlyArray<{ readonly field: string; readonly code: string }> };
 
+/** A connection of a provider that is bound to the connection asked about, and the datasource of it that was named (empty: none). */
+export type Binding = { readonly provider: { readonly pluginId: string; readonly connection: string }; readonly datasource: string; readonly values: ReadonlyArray<{ readonly name: string; readonly value: string }> };
+
+/** Which source a person chose for a signal of a connection. */
+export type Preference = { readonly signal: string; readonly source: { readonly pluginId: string; readonly connection: string }; readonly datasource: string };
+
+export type Source = { readonly pluginId: string; readonly connectionId: string; readonly datasourceUid: string };
+
+/** A signal of a connection with the source of the claim its reads use and of every other claim on it. */
+export type CatalogSignal = { readonly id: string; readonly display: string; readonly source: Source; readonly alternatives: ReadonlyArray<{ readonly source: Source }> };
+
 export type DatasourcesClient = {
+  readonly bindings: (about: Target) => Promise<readonly Binding[]>;
+  readonly addBinding: (about: Target, provider: Target, datasource: string) => Promise<void>;
+  readonly removeBinding: (about: Target, provider: Target, datasource: string) => Promise<void>;
+  readonly preferences: (about: Target) => Promise<readonly Preference[]>;
+  /** `source` null removes the choice. */
+  readonly setPreference: (about: Target, signal: string, source: Target | null, datasource: string) => Promise<void>;
+  readonly signals: (about: Target) => Promise<readonly CatalogSignal[]>;
   readonly providers: () => Promise<readonly Provider[]>;
   readonly settings: (target: Target) => Promise<Form>;
   readonly list: (target: Target) => Promise<{ readonly datasources: readonly Datasource[]; readonly droppedValues: number }>;
