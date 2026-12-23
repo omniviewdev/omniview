@@ -1,23 +1,25 @@
-/* Holds the form's fields, so that a call locks them all at once; it draws nothing of its own. */
-.fields {
-  display: contents;
-}
+@layer ov.shell {
+  /* Holds the form's fields, so that a call locks them all at once; it draws nothing of its own. */
+  .fields {
+    display: contents;
+  }
 
-.page {
-  padding: var(--ov-spacing-16);
-}
+  .page {
+    padding: var(--ov-spacing-16);
+  }
 
-.row {
-  display: flex;
-  align-items: center;
-  gap: var(--ov-spacing-8);
-  padding: var(--ov-spacing-8) var(--ov-spacing-12);
-}
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
 
-.name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  .name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
