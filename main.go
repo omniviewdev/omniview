@@ -1198,7 +1198,8 @@ func main() {
 
 	// Set up plugin asset handler middleware; visual images are served under /_visuals/.
 	pluginAssetHandler := NewPluginAssetHandler(log, stateDir.RootDir(), pluginManager)
-	pluginAssets = visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets))
+	// Held signal payloads come first: the plugin handler answers every other path under /_/.
+	pluginAssets = signals.payloads(visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets)))
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).

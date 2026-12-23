@@ -68,6 +68,7 @@ Browser windows never report closing (stock Wails' `BrowserWindow.OnWindowEvent`
 | `GET /`, the embedded UI assets, `GET /_/plugins/<id>/(assets\|dist)/...` | GET and HEAD only, matched with the host's own path rules |
 | `/wails/stream/ws`, `/wails/stream/poll`, `/wails/stream/send` | deny: the host registers no stream handler (`ReasonStream`) |
 | `GET /wails/eventpayload/<id>` | deny: it only delivers large events to native webview windows |
+| `GET /_/signals/<session>/<seq>` | deny: it serves the log lines, events and values that a window's signal session holds, to whoever has the session's key. The host answers without the key with one 404 |
 | `GET /health` | optional probe: allow GET only if the gateway needs it |
 | anything else, any other method | 404 or 405 |
 

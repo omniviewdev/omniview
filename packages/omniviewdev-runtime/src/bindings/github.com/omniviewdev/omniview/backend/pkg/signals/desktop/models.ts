@@ -635,6 +635,31 @@ export class Session {
 }
 
 /**
+ * SessionKey is what the call that started a session is answered, and no one else: the key that the session's held payloads are read with, which is empty for a session that
+ * holds none. It is in no event, address or log.
+ */
+export class SessionKey {
+    "key": string;
+
+    /** Creates a new SessionKey instance. */
+    constructor($$source: Partial<SessionKey> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SessionKey instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SessionKey {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SessionKey($$parsedSource as Partial<SessionKey>);
+    }
+}
+
+/**
  * SessionSource is one source of a live session, as a report and a page of sources say it.
  */
 export class SessionSource {
