@@ -113,6 +113,7 @@ import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority'
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
+import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage } from './homePage';
@@ -771,7 +772,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     return opened.status === 'refused' ? ({ ok: false, reason: opened.message } as const) : ({ ok: true } as const);
   };
 
-  const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph) };
+  const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true) };
   const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
@@ -1520,7 +1521,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   // What the contributors to the page read of the object's links, over the one watch the Relationships section follows.
   const linked = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined ? undefined
     : { subject: { plugin: entry.id, connection: readIn, reference: resourceReference }, relationships: relationshipsSource, names };
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), linked);
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), graphs.page, linked);
   const gone = requested && state.kind === 'not-found';
   const shown = gone
     ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
@@ -1626,7 +1627,7 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   // The name the header's heading and the path say the connection by: the host's own for it (`useConnectionName`), else the one this page's lane says, else the one the window has learned for the connection, else none.
   const name = useConnectionName(scope, names, entry.id, connection);
   const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
-  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, layout, connections: connections?.store }, entries, headingOf(detail, params));
+  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, layout, connections: connections?.store }, entries, headingOf(detail, params), graphs.page);
   const face = useMemo(() => describeOverview(pluginName, route, definition, name), [pluginName, route, definition, name]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
@@ -1975,7 +1976,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     <ViewFrame label="View content">
       <div hidden={entry?.phase !== 'ready'}>
         {loading ? <PlaceholderPage title={label ?? 'this view'} state={{ kind: 'loading' }} /> : (
-          <ExtensionView surface="sidebar" placement={placement} binding={binding} onBack={tabs.canBack(tabId) ? () => {
+          <ExtensionView surface="sidebar" placement={placement} binding={binding} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} onBack={tabs.canBack(tabId) ? () => {
             tabs.back(tabId, { origin: visit });
           } : undefined} />
         )}

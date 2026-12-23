@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 31,
+  "revision": 32,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:62d4802682537cd3fd93c3fe5f7935a24b33197d5620a03a7398ed794bc57ea8",
+  "digest": "sha256:de2319d98080d57e2619ba6ab5956d7d002c47c430b8646f63704a2a8815fd86",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -286,6 +286,10 @@
       "since": 0
     },
     {
+      "key": "export:GraphAnchorV1",
+      "since": 32
+    },
+    {
       "key": "export:GraphAnswers",
       "since": 7
     },
@@ -468,6 +472,10 @@
     {
       "key": "export:GraphLinked",
       "since": 24
+    },
+    {
+      "key": "export:GraphLinkedByHandleV1",
+      "since": 32
     },
     {
       "key": "export:GraphLinkedRequest",
@@ -3114,6 +3122,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphAnchorV1.anchor",
+      "since": 32
+    },
+    {
       "key": "member:GraphAnswers.changes",
       "since": 7
     },
@@ -4412,6 +4424,38 @@
     {
       "key": "member:GraphLinked.truncation",
       "since": 24
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.at",
+      "since": 32
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.attributes",
+      "since": 32
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.links",
+      "since": 32
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.perRoot",
+      "since": 32
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.relationships",
+      "since": 32
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.roots",
+      "since": 32
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.target",
+      "since": 32
+    },
+    {
+      "key": "member:GraphLinkedByHandleV1.types",
+      "since": 32
     },
     {
       "key": "member:GraphLinkedRequest.at",
