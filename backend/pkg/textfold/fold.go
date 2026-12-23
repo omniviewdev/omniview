@@ -18,6 +18,15 @@ func Fold(s string) string {
 	return norm.NFC.String(cases.Fold().String(norm.NFC.String(s)))
 }
 
+// Compose is s in the composed form (NFC), in which a letter and its mark are one rune: what Fold does before it folds, for
+// a caller that looks at case first.
+func Compose(s string) string {
+	if IsASCII(s) {
+		return s
+	}
+	return norm.NFC.String(s)
+}
+
 // IsASCII says that s has no byte past the ASCII range.
 func IsASCII(s string) bool {
 	for i := range len(s) {

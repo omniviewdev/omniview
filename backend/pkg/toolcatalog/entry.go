@@ -74,6 +74,7 @@ type Entry struct {
 
 	descriptor *sdkaction.Descriptor
 	mcpName    string
+	words      entryWords
 	// variant tells entries of one id apart where the digest of the descriptor does not: "" is the digest.
 	variant string
 }
