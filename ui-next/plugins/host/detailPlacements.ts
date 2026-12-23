@@ -1,4 +1,4 @@
-import { isExtensionIdSegment, PLACEMENTS, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isExtensionIdSegment, PLACEMENTS, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ArrangedItem } from '../../page/columnLayout';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';

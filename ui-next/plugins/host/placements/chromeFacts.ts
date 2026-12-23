@@ -1,4 +1,4 @@
-import type { PLACEMENTS, PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { PLACEMENTS, PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import { activePageIn } from '../../../shell/core/context';
 import { NO_CONTEXT, type TabContext, type TabsState, type TabsStore } from '../../../shell/core/tabs';
 

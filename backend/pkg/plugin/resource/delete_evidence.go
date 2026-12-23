@@ -286,7 +286,7 @@ func (p *deletePreview) addFinalizers(object resourcev2.Value) {
 			p.limited = true
 			return
 		}
-		if value.Kind != relatedFieldString {
+		if value.Kind != valueKindString {
 			p.limited = true
 			continue
 		}

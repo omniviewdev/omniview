@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createColumnLayouts, type ColumnLayouts, type DetailLayoutStore } from '../../page/columnLayout';
@@ -16,12 +16,12 @@ const locator = { package: '@unit/points', version: '1.2.0', export: 'tabs' };
 const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' } } as const;
 const tabs: ExtensionPoint = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: locator };
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points: [tabs], offers: [], bindings: [] } satisfies ExtensionManifest) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [tabs], offers: [], bindings: [] } satisfies ExtensionManifest) };
 
 function contributor(id: string, names: readonly string[]): ExtensionSource {
   const offers = names.map((name): ExtensionOffer => ({ ...definition, id: name, label: name, requests: ['kind'] }));
   const bindings = names.map((name): ExtensionEdge => ({ offer: name, target: 'owner/tabs' }));
-  return { id, generation: `${id}-life`, ordinaryReady: false, name: id, manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers, bindings } satisfies ExtensionManifest) };
+  return { id, generation: `${id}-life`, ordinaryReady: false, name: id, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers, bindings } satisfies ExtensionManifest) };
 }
 
 // A detail tab shows 4 in all and 3 of one contributor: the fourth offer of `aaa` has no room until one of the first three is hidden.

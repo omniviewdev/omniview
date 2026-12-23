@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react';
-import { isPlacementOf, offerExports, PLACEMENTS, placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf, offerExports, PLACEMENTS, placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { SHARED_V1, UI_RUNTIME_V2 } from '../loader/shared';
 import { EXTENSION_ROLE_IMPORTS_V1 } from '../loader/specifiers';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
-import type { ExtensionRelated } from './extensionRelated';
+import type { LinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { ExtensionInput } from './extensionProjection';
 import { messageOf } from './extensionDiagnostics';
 import { contributorRuntime } from './extensionRuntime';
@@ -15,7 +15,7 @@ type Role = 'features' | 'views';
 type Callable = (...args: never[]) => unknown;
 /** A feature as the contributor wrote it: a card and an information item are given a signal, a command the host's context (`CommandContextV1`), and the `watch` of an item of a bar its `emit` and then its signal. */
 export type Feature = (input: ExtensionInput, second: unknown, third?: unknown) => unknown;
-export type ExtensionBody = (props: { readonly input: ExtensionInput; readonly related?: ExtensionRelated }) => ReactElement | null;
+export type ExtensionBody = (props: { readonly input: ExtensionInput; readonly linked?: LinkedV2 }) => ReactElement | null;
 export const EXTENSION_DEADLINE_MS = 5000;
 export const EXTENSION_TIMEOUT = Symbol('extension deadline');
 const MAX_BYTES = 1 << 20;
@@ -335,11 +335,11 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
   return named;
 }
 
-/** A sidebar and a ready object outlet can share code; they never share scope or props. A surface the catalogue gives no read (the sidebar) may be told facts, never a read. */
+/** A sidebar and a ready object outlet can share code; they never share scope or props. A surface the catalogue gives no links (the sidebar) may be told facts, never a resource's links. */
 export async function loadExtensionBody(authority: ExtensionAuthority, demand: ExtensionDemand, surface: Surface): Promise<ExtensionBody> {
   const { binding } = demand;
   if (binding.placement !== surface || binding.declaration.kind !== 'view' ||
-      (!PLACEMENTS[surface].read && (binding.declaration.requestRead === true || binding.read !== undefined))) {
+      (!PLACEMENTS[surface].linked && binding.declaration.linked !== undefined)) {
     throw unavailable();
   }
 

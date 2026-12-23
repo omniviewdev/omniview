@@ -151,7 +151,7 @@ func checkPublished(name string, offer *extmanifest.Offer, entry *Entry) error {
 	for _, own := range []struct {
 		member string
 		there  bool
-	}{{"fields", offer.Fields != nil}, {"schema", offer.Schema != nil}, {"optional", offer.Optional != nil}, {"read", offer.Read != nil}} {
+	}{{"fields", offer.Fields != nil}, {"schema", offer.Schema != nil}, {"optional", offer.Optional != nil}, {"linked", offer.Linked != nil}} {
 		if own.there {
 			return refuse(own.member+" of "+name, "this member to be omitted: the host publishes the definition of "+entry.HostPoint.Protocol)
 		}

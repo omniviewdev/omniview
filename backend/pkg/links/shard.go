@@ -52,6 +52,9 @@ type resource struct {
 	pos   uint32
 	unit  *unit
 	keys  []keyEntry
+	// incarnation is what the source said of the object with its keys, and revision the number of the last change of either (see [Index.Entry]).
+	incarnation string
+	revision    uint64
 }
 
 // listState is the last result of a listing. The cell remembers it even when no member held a key and the unit itself was released.
@@ -127,9 +130,10 @@ type wireKey struct {
 
 // wireMember is a member of a frame, ready to be applied, with its keys in order and none twice.
 type wireMember struct {
-	scope string
-	name  string
-	keys  []wireKey
+	scope       string
+	name        string
+	incarnation string
+	keys        []wireKey
 }
 
 func compareWire(a, b *wireKey) int {
@@ -147,7 +151,7 @@ func wireOf(members []graphextract.KeyMember) []wireMember {
 		}
 		slices.SortFunc(keys, func(a, b wireKey) int { return compareWire(&a, &b) })
 		keys = slices.CompactFunc(keys, func(a, b wireKey) bool { return compareWire(&a, &b) == 0 })
-		wired[i] = wireMember{scope: members[i].Scope, name: members[i].Name, keys: keys}
+		wired[i] = wireMember{scope: members[i].Scope, name: members[i].Name, incarnation: members[i].Incarnation, keys: keys}
 	}
 	return wired
 }
@@ -279,6 +283,13 @@ func (sh *shard) put(c *cell, name string, m *wireMember, changed *kindSet) {
 	r := &sh.res[id]
 	if r.unit.name == name && sh.sameKeys(r, m.keys) {
 		r.gen = r.unit.gen
+		if r.incarnation != m.incarnation {
+			// Another object at the name is a change of the entry, though it carries the same keys.
+			for i := range m.keys {
+				changed.add(m.keys[i].kind)
+			}
+			sh.reincarnate(r, m.incarnation)
+		}
 		return
 	}
 
@@ -311,7 +322,14 @@ func (sh *shard) replace(c *cell, id uint32, name string, m *wireMember, ended *
 	}
 	r.gen = r.unit.gen
 	sh.addKeys(id, m.keys, nil)
+	sh.reincarnate(r, m.incarnation)
 	return true
+}
+
+// reincarnate gives an entry the incarnation that was listed with its keys and a number of its own. The text is short and is charged as the name is; the bounds are on admission.
+func (sh *shard) reincarnate(r *resource, incarnation string) {
+	sh.charge(int64(len(incarnation)) - int64(len(r.incarnation)))
+	r.incarnation, r.revision = strings.Clone(incarnation), sh.index.clock.Add(1)
 }
 
 // sameKeys says whether a resource holds the keys that a member names.
@@ -384,7 +402,7 @@ func (sh *shard) keysCost(scope string, keys []wireKey) int64 {
 
 // add holds a resource that is not held, if there is room for it and its unit.
 func (sh *shard) add(c *cell, unitName string, m *wireMember, changed *kindSet) bool {
-	need := costResource + int64(len(m.name)) + sh.keysCost(m.scope, m.keys)
+	need := costResource + int64(len(m.name)+len(m.incarnation)) + sh.keysCost(m.scope, m.keys)
 	if c.units[unitName] == nil {
 		need += costUnit + int64(len(unitName))
 	}
@@ -402,16 +420,17 @@ func (sh *shard) add(c *cell, unitName string, m *wireMember, changed *kindSet) 
 		id, sh.free = sh.free[n-1], sh.free[:n-1]
 	} else {
 		id = ref(len(sh.res))
-		sh.res = append(sh.res, resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil})
+		sh.res = append(sh.res, resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil, incarnation: "", revision: 0})
 	}
 	name := strings.Clone(m.name)
-	sh.res[id] = resource{name: name, typ: c.typID, scope: scope, gen: u.gen, pos: ref(len(u.members)), unit: u, keys: nil}
+	sh.res[id] = resource{name: name, typ: c.typID, scope: scope, gen: u.gen, pos: ref(len(u.members)), unit: u, keys: nil, incarnation: "", revision: 0}
 	u.members = append(u.members, id)
 	sh.names[nameKey{typ: c.typID, scope: scope, name: name}] = id
 	sh.count++
 	sh.index.resources.Add(1)
 	sh.charge(costResource + int64(len(name)))
 	sh.addKeys(id, m.keys, changed)
+	sh.reincarnate(&sh.res[id], m.incarnation)
 	return true
 }
 
@@ -515,8 +534,8 @@ func (sh *shard) remove(id uint32, changed *kindSet) {
 		sh.res[moved].pos = r.pos
 	}
 	u.members = trimSparse(u.members[:last])
-	sh.charge(-costResource - int64(len(r.name)) - sh.strs.release(r.scope))
-	*r = resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil}
+	sh.charge(-costResource - int64(len(r.name)+len(r.incarnation)) - sh.strs.release(r.scope))
+	*r = resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil, incarnation: "", revision: 0}
 	sh.free = append(sh.free, id)
 	sh.count--
 	sh.index.resources.Add(-1)

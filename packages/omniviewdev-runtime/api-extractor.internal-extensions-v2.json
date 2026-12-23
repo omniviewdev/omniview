@@ -1,13 +1,13 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
   "extends": "./api-extractor.json",
-  "mainEntryPointFilePath": "<projectFolder>/dist/ui-v2/ui/extensions/v1.d.ts",
+  "mainEntryPointFilePath": "<projectFolder>/dist/ui-v2/ui/extensions/wire.d.ts",
   "compiler": {
     "overrideTsconfig": {
-      "files": ["dist/ui-v2/ui/extensions/v1.d.ts"]
+      "files": ["dist/ui-v2/ui/extensions/wire.d.ts"]
     }
   },
   "apiReport": {
-    "reportFileName": "ui-extensions-v1.api.md"
+    "reportFileName": "internal-extensions-v2.api.md"
   }
 }

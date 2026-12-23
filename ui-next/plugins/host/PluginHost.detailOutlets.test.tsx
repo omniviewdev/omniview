@@ -1,6 +1,6 @@
 import { MenuHost, Sheet } from '@omniviewdev/kit';
 import { PluginManager } from '@omniviewdev/runtime/api';
-import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -38,14 +38,14 @@ vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original
 const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected transport outside the detail fixture'));
 const views = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
   ex('inspect',function Inspect(p){return jsx('button',{children:'Inspect '+JSON.stringify(p)});});
-  ex('notes',function Notes(p){return jsx('p',{children:'Peer notes: '+p.related.state});});
+  ex('notes',function Notes(p){return jsx('p',{children:'Peer notes: '+p.linked.state});});
 }};});`;
 const features = `System.register([],function(ex){return {execute:function(){
   ex('describe',function(p){return {text:'About '+p.tag};});
   ex('usage',function(p){return {label:'Measured',value:String(p.used)+'/'+String(p.capacity)};});
 }};});`;
 const locator = (name: string) => ({ package: '@unit/points', version: '1.0.0', export: name });
-const vp = { kind: 'view', protocol: 'owner/item@1', fields: { note: 'string', tag: 'string' }, optional: ['note', 'tag'], read: { id: 'owner/edges@1', row: { direction: 'string' } } } as const;
+const vp = { kind: 'view', protocol: 'owner/item@1', fields: { note: 'string', tag: 'string' }, optional: ['note', 'tag'] } as const;
 const mp = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' }, optional: ['tag'] } as const;
 const sp = { kind: 'section', protocol: 'owner/facts@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } } as const;
 const points: readonly ExtensionPoint[] = [
@@ -55,7 +55,7 @@ const points: readonly ExtensionPoint[] = [
   { ...sp, id: 'a-facts', label: 'Other measurements', placement: 'overview-section', contract: locator('moreFacts') },
 ];
 const offers = [
-  { ...vp, id: 'notes', label: 'Peer panel', requests: [], requestRead: true },
+  { ...vp, id: 'notes', label: 'Peer panel', requests: [], linked: { kinds: ['widgets'] } },
   { ...vp, id: 'inspect', label: 'Peer panel', requests: ['note', 'tag'] },
   { ...mp, id: 'describe', label: 'Describe item', requests: ['tag'], action: { kind: 'info' } },
   { ...mp, id: 'show', label: 'Show inspection', requests: [], action: { kind: 'openView', point: 'owner/panels', offer: 'inspect' } },
@@ -66,9 +66,9 @@ const edges: readonly ExtensionEdge[] = [
   { target: 'owner/actions', offer: 'describe' }, { target: 'owner/actions', offer: 'show' }, { target: 'owner/facts', offer: 'usage' },
 ];
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', points, offers: [], bindings: [] }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points, offers: [], bindings: [] }) };
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-life', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings: edges }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers, bindings: edges }) };
 // A source minus some of its offers (and their bindings) under a new generation: the way a contribution is withdrawn.
 const without = (source: ExtensionSource, ids: readonly string[]): ExtensionSource => {
   const manifest = JSON.parse(source.manifest) as { offers: Array<{ id: string }>; bindings: Array<{ offer: string }> };
@@ -201,7 +201,7 @@ it('lists ordered rich tabs without code, avoids owner IDs and mounts only on se
   fireEvent.click(activity);
   const ownerState = tabs.getSnapshot().tabs.T;
   fireEvent.keyDown(activity, { key: 'End' });
-  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
+  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
   fireEvent.keyDown(faces[4], { key: 'ArrowLeft' });
   const button = await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"}}' });
   expect(within(screen.getByRole('tabpanel', { name: 'Peer panel (peer/inspect)' })).getByRole('button')).toBe(button);
@@ -209,7 +209,7 @@ it('lists ordered rich tabs without code, avoids owner IDs and mounts only on se
     button.focus();
   });
   const late: ExtensionSource = { id: 'zeta', generation: 'z', ordinaryReady: false,
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'zeta', points: [], offers: [{ ...vp, id: 'late', label: 'Late panel', requests: [] }], bindings: [{ offer: 'late', target: 'owner/panels' }] }) };
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'zeta', points: [], offers: [{ ...vp, id: 'late', label: 'Late panel', requests: [] }], bindings: [{ offer: 'late', target: 'owner/panels' }] }) };
   await act(async () => {
     await authority.replaceSources([late, peer, owner]);
   });
@@ -325,7 +325,7 @@ it('adds the contributor\'s items to the owner\'s header menu after its own, by 
 it('shows at most three items of one contributor in the owner’s header menu, so that another contributor’s are never hidden behind them', async () => {
   // `aaa` sorts first and offers five information items. The limit is the authority's: the shared menu helper asks `eligible` and adds no cap of its own.
   const ids = ['a', 'b', 'c', 'd', 'e'];
-  const crowd: ExtensionSource = { id: 'aaa', generation: 'aaa-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: 'aaa', points: [],
+  const crowd: ExtensionSource = { id: 'aaa', generation: 'aaa-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'aaa', points: [],
     offers: ids.map(id => ({ ...mp, id, label: `Item ${id}`, requests: [], action: { kind: 'info' } })), bindings: ids.map(id => ({ target: 'owner/actions', offer: id })) }) };
   const { authority } = await mount();
   await act(async () => {
@@ -520,7 +520,7 @@ it('leaves out what a person turned off and draws it again when they turn it on:
 it('takes a mounted tab away when its offer is turned off, and does not select it again when it is turned on', async () => {
   const { authority } = await mount();
   fireEvent.click(tab('Peer panel (peer/notes)'));
-  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
+  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
   act(() => {
     authority.setSwitches({ enabled: true, disabled: new Set(['peer/notes']) });
   });
@@ -538,7 +538,7 @@ it('caps visible cards across points in owner order without displacing surviving
   const target = 'owner/a-facts';
   const others: ExtensionSource[] = ['z', 'y', 'x', 'w'].map(id => ({
     id, generation: 'extra', ordinaryReady: false,
-    manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [{ ...sp, id: 'fact', label: 'Extra', requests: [] }], bindings: [{ offer: 'fact', target }] }),
+    manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [{ ...sp, id: 'fact', label: 'Extra', requests: [] }], bindings: [{ offer: 'fact', target }] }),
   }));
   await act(async () => {
     await authority.replaceSources([...others, peer, owner]);
@@ -634,7 +634,7 @@ it('does not let unavailable openView destinations consume the visible menu quot
   const closed = Array.from({ length: 12 }, (_, i) => ({ ...mp, id: `closed${i}`, label: `Unreachable ${i}`, requests: [],
     action: { kind: 'openView', point: 'owner/panels', offer: 'missing' } }));
   const source: ExtensionSource = { id: 'aaa', generation: 'a', ordinaryReady: false,
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'aaa', points: [], offers: [...closed, { ...vp, id: 'missing', label: 'Hidden destination', requests: ['tag'] }],
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'aaa', points: [], offers: [...closed, { ...vp, id: 'missing', label: 'Hidden destination', requests: ['tag'] }],
       bindings: [...closed.map(o => ({ offer: o.id, target: 'owner/actions' })), { offer: 'missing', target: 'owner/panels', when: [{ field: 'tag', equals: 'other' }] }] }) };
   await act(async () => {
     await authority.replaceSources([source, peer, owner]);
@@ -677,7 +677,7 @@ it('notifies an open menu of actual detail membership changes and retires the ol
 it('isolates one contributor load failure and preserves an independently installed sibling', async () => {
   const { authority } = await mount();
   const rival: ExtensionSource = { id: 'rival', generation: 'r', ordinaryReady: false,
-    manifest: JSON.stringify({ schemaVersion: 1, id: 'rival', points: [], offers: [{ ...vp, id: 'bad', label: 'Peer panel', requests: [] }],
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'rival', points: [], offers: [{ ...vp, id: 'bad', label: 'Peer panel', requests: [] }],
       bindings: [{ offer: 'bad', target: 'owner/panels' }] }) };
   await act(async () => {
     await authority.replaceSources([rival, peer, owner]);
@@ -702,7 +702,7 @@ const commandOffers = [
   { ...mp, id: 'fail', label: 'Fail it', requests: [], action: { kind: 'command' } },
 ] as const;
 const commander: ExtensionSource = { id: 'cmd', generation: 'cmd-life', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'cmd', points: [], offers: commandOffers, bindings: commandOffers.map(offer => ({ offer: offer.id, target: 'owner/actions', ...(offer.id === 'run' ? { when: [{ field: 'tag', equals: 'enabled' }] } : {}) })) }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'cmd', points: [], offers: commandOffers, bindings: commandOffers.map(offer => ({ offer: offer.id, target: 'owner/actions', ...(offer.id === 'run' ? { when: [{ field: 'tag', equals: 'enabled' }] } : {}) })) }) };
 const commandCode = `System.register([],function(ex){return {execute:function(){
   ex('run',function(p,c){return __command('run',p,c);});
   ex('wipe',function(p,c){return __command('wipe',p,c);});

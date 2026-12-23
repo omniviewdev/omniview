@@ -8,7 +8,7 @@ Every bundle of the fixture is built by `omniviewBundleV1()` of `@omniviewdev/vi
 
 | Path | What |
 |---|---|
-| [`@omniviewdev/runtime/ui/pages/v1`](../../packages/omniviewdev-runtime/pages-v1/index.d.ts) | The published, type-only page contract for `contributionV1`. Extension offers use `@omniviewdev/runtime/ui/extensions/v1`. Owning pages use `@omniviewdev/runtime/ui/v2` for resource reads and finite action calls |
+| [`@omniviewdev/runtime/ui/pages/v1`](../../packages/omniviewdev-runtime/pages-v1/index.d.ts) | The published, type-only page contract for `contributionV1`. Extension offers use `@omniviewdev/runtime/ui/extensions/v2`. Owning pages use `@omniviewdev/runtime/ui/v2` for resource reads and finite action calls |
 | `contract/admit.ts` | Admission: what a bundle's exports must be before the host builds anything from them. Pure |
 | `contract/paletteRows.ts` | Admission of what a plugin's palette provider answers (C1c): each row is read once, member by member, into a clean copy (bounded lengths, a glyph the kit has, a route to one of the plugin's own pages or a command it registers) or a problem that names it. Pure; `PALETTE_LIMITS` holds the bounds |
 | `contract/sidebarKeywords.ts` | Admission of the keywords a sidebar node carries (C1e): the other names a page is known by, read where they are used (a hook answers its nodes anew on every render) into at most eight words of 1 to 32 characters, or a problem that names the node. Never throws, never refuses a bundle. Pure; `SIDEBAR_KEYWORD_LIMITS` holds the bounds. The host gives them to the palette as the aliases of the page's Go to row |

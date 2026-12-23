@@ -419,6 +419,10 @@ func (r *graphArmRig) updateLinkedPod(connection, revision string) {
 	population := graphhistory.Population{Environment: r.sink.named(connection), Type: "pods", Scope: ""}
 	require.NoError(r.t, r.history.Update(population, []graphhistory.Upsert{pod}, nil))
 	require.True(r.t, r.history.Drain(time.Minute))
+	// As the ingest does, the index is told the keys of what is listed, recorded or not.
+	r.ingest.linkIndex.index.Load().Update(
+		graphextract.KeySource{Plugin: "p1", Connection: connection, Type: "pods", Session: 1, Polled: false}, "",
+		[]graphextract.KeyMember{{Scope: "", Name: pod.Name, Incarnation: pod.Incarnation, Keys: []graphhistory.Key{key}}}, nil)
 }
 
 // addPod gives the connection another pod, and waits until the history has taken it and told the hub.

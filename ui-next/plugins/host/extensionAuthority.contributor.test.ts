@@ -1,4 +1,4 @@
-import type { ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionSource } from './extensionAuthority';
 
@@ -8,7 +8,7 @@ const tabs = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' 
 const detail = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' }, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
 
 function source(id: string, generation: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], extra: Partial<ExtensionSource> = {}): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings: offers.map(each => ({ offer: each.id, target: point })) };
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings: offers.map(each => ({ offer: each.id, target: point })) };
   return { id, generation, manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, ...extra };
 }
 

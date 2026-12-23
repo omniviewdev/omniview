@@ -1,4 +1,4 @@
-import { PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { arranged } from '../extensionOrder';
 import { arrangeBar, arrangementOf, chromeItemsOf, hidingItem, itemsOfLayout, layoutOfItems, withChromeItems } from './arrange';

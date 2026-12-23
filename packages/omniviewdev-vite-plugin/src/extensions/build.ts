@@ -10,7 +10,7 @@ import { moduleBytes } from './module';
 import { authorConfig, checkAuthor } from './project';
 import { StaticGraph } from './static';
 
-const sdk = '@omniviewdev/runtime/ui/extensions/v1';
+const sdk = '@omniviewdev/runtime/ui/extensions/v2';
 
 /** The names that a source file takes of the extension SDK when it runs: TypeScript leaves out what only types use. `undefined` when it does not import it. */
 function takenOfSdk(file: string, text: string): string[] | undefined {
@@ -55,7 +55,7 @@ export async function prepareExtensions(root: string, descriptor: string, develo
   }
 
   const program = checkAuthor(root, descriptor, config, graph.proofs, roles, seen);
-  const assets = new Map([['extensions.v1.json', json]]);
+  const assets = new Map([['extensions.v2.json', json]]);
   for (const role of roles) {
     assets.set(role.asset, await moduleBytes(root, role, program, development, seen, evidence));
   }

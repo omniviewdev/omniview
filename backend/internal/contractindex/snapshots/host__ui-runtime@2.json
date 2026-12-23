@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 29,
+  "revision": 30,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:48a42e68961d772ae1f5476e1d026d869d9468db0d42b6a35f4f24a3f5afc97e",
+  "digest": "sha256:172c87e82ef04d56a3511b446df052d256ee288d548ae5cddcfd03c247a0b2e1",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -127,7 +127,7 @@
     },
     {
       "key": "export:BodyKinds",
-      "since": 29
+      "since": 30
     },
     {
       "key": "export:BranchCondition",
@@ -839,11 +839,11 @@
     },
     {
       "key": "export:PlainBody",
-      "since": 29
+      "since": 30
     },
     {
       "key": "export:PlainValue",
-      "since": 29
+      "since": 30
     },
     {
       "key": "export:PluginData",
@@ -1343,11 +1343,11 @@
     },
     {
       "key": "export:exactAt",
-      "since": 29
+      "since": 30
     },
     {
       "key": "export:exactBody",
-      "since": 29
+      "since": 30
     },
     {
       "key": "export:extensionRootOf",
@@ -5082,6 +5082,10 @@
       "since": 19
     },
     {
+      "key": "member:GraphResource.handle",
+      "since": 29
+    },
+    {
       "key": "member:GraphResource.pluginID",
       "since": 19
     },
@@ -6447,11 +6451,11 @@
     },
     {
       "key": "member:PlainBody.body",
-      "since": 29
+      "since": 30
     },
     {
       "key": "member:PlainBody.bodyKinds",
-      "since": 29
+      "since": 30
     },
     {
       "key": "member:PluginData.getSnapshot",
@@ -7123,23 +7127,23 @@
     },
     {
       "key": "member:Record_2.body",
-      "since": 29
+      "since": 30
     },
     {
       "key": "member:Record_2.coverage",
-      "since": 29
+      "since": 30
     },
     {
       "key": "member:Record_2.reference",
-      "since": 29
+      "since": 30
     },
     {
       "key": "member:Record_2.representation",
-      "since": 29
+      "since": 30
     },
     {
       "key": "member:Record_2.sourceRevision",
-      "since": 29
+      "since": 30
     },
     {
       "key": "member:RecordedFact.id",
@@ -7299,7 +7303,7 @@
     },
     {
       "key": "member:ResourceRecord.bodyKinds",
-      "since": 29
+      "since": 30
     },
     {
       "key": "member:ResourceRecord.coverage",

@@ -22,7 +22,7 @@ const locator = (name: string) => ({ package: '@unit/points', version: '1.0.0', 
 const menu = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' }, optional: ['tag'] } as const;
 const panel = { kind: 'view', protocol: 'owner/panels@1', fields: {} } as const;
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [], points: [
+  manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [], points: [
     { ...menu, id: 'actions', label: 'Actions', placement: 'context-menu', contract: locator('actions') },
     { ...panel, id: 'panels', label: 'Panels', placement: 'detail-tab', contract: locator('panels') },
   ] }) };
@@ -34,7 +34,7 @@ function contributor(id: string, items: readonly Item[]): ExtensionSource {
       : item.action !== undefined ? { kind: 'action', id: item.action } : { kind: 'info' } }));
   const view = items.some(item => item.opens);
   return { id, generation: `${id}-life`, ordinaryReady: false,
-    manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [...offers, ...(view ? [{ ...panel, id: 'panel', label: 'Panel', requests: [] }] : [])],
+    manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [...offers, ...(view ? [{ ...panel, id: 'panel', label: 'Panel', requests: [] }] : [])],
       bindings: [...items.map(item => ({ offer: item.id, target: 'owner/actions', ...(item.only === undefined ? {} : { when: [{ field: 'tag', equals: item.only }] }) })),
         ...(view ? [{ offer: 'panel', target: 'owner/panels' }] : [])] }) };
 }

@@ -704,6 +704,8 @@ export type GraphResource = {
   readonly route: AccessRoute;
   readonly reference: ResourceReference;
   readonly addressKey: string;
+  /** What a caller that reads through handles opens the resource with: the host sets it for a plugin, and for the rows of a contribution. */
+  readonly handle?: string;
 };
 
 /** A population: the resources of one type in one scope. */

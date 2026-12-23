@@ -2,12 +2,12 @@
 import path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import * as sdk from './v1.js';
+import * as sdk from './v2.js';
 
-describe('@omniviewdev/runtime/ui/extensions/v1', () => {
+describe('@omniviewdev/runtime/ui/extensions/v2', () => {
   it('exports only literal author builders, the points of the host and the outlet presenters', () => {
     expect(Object.keys(sdk).sort()).toEqual([
-      'defineItemOffer', 'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineRead', 'defineViewOffer',
+      'defineItemOffer', 'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineViewOffer',
       'hostPoints', 'menuOutlet', 'outlet', 'tabOutlet',
     ]);
   });
@@ -40,14 +40,12 @@ describe('@omniviewdev/runtime/ui/extensions/v1', () => {
     });
   });
 
-  it('preserves read, protocol, point, offer and descriptor data without registering anything', () => {
-    const read = sdk.defineRead('owner/edges@1', { row: { target: 'string' } });
-    expect(read).toEqual({ id: 'owner/edges@1', row: { target: 'string' } });
-    const protocol = sdk.defineProtocol('owner/inspector@1', { kind: 'view', fields: { count: 'number' }, optional: ['count'], read });
-    expect(protocol).toEqual({ id: 'owner/inspector@1', published: false, kind: 'view', fields: { count: 'number' }, optional: ['count'], read });
+  it('preserves protocol, point, offer and descriptor data without registering anything', () => {
+    const protocol = sdk.defineProtocol('owner/inspector@1', { kind: 'view', fields: { count: 'number' }, optional: ['count'] });
+    expect(protocol).toEqual({ id: 'owner/inspector@1', published: false, kind: 'view', fields: { count: 'number' }, optional: ['count'] });
     const point = sdk.definePoint('owner', 'inspectors', protocol, { label: 'Inspectors', placement: 'detail-tab' });
     expect(point).toEqual({ owner: 'owner', id: 'inspectors', protocol, label: 'Inspectors', placement: 'detail-tab' });
-    const options = { label: 'Edges', requests: ['count'], targets: [{ point, when: [{ field: 'count', equals: 0 }] }], requestRead: true } as const;
+    const options = { label: 'Edges', requests: ['count'], targets: [{ point, when: [{ field: 'count', equals: 0 }, { linked: 'edges' }] }], linked: { kinds: ['edges'] } } as const;
     const edges = sdk.defineViewOffer(protocol, options);
     expect(edges).toEqual({ protocol, ...options });
     expect(edges.targets).toBe(options.targets);
@@ -77,7 +75,7 @@ describe('@omniviewdev/runtime/ui/extensions/v1', () => {
   });
 
   it('checks author projections and negative declarations with strict optional properties and no ambient UI or Node types', () => {
-    const fixture = path.resolve(import.meta.dirname, '../../../scripts/fixtures/extensions-v1-author.ts');
+    const fixture = path.resolve(import.meta.dirname, '../../../scripts/fixtures/extensions-v2-author.ts');
     const program = ts.createProgram([fixture], {
       target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
       strict: true, exactOptionalPropertyTypes: true, noEmit: true, types: [], lib: ['lib.es2020.d.ts'],

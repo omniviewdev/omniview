@@ -42,11 +42,11 @@ const definition = { kind: 'menu', protocol: 'unit-owner/info@1', fields: { kind
 const detailPoint = `${owner}/details`;
 const view = { kind: 'view', protocol: 'unit-owner/detail@1', fields: {} } as const;
 const ownerRow: ExtensionSource = { id: owner, generation: 'owner-life', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 1, id: owner, offers: [], bindings: [], points: [{ ...definition, id: 'header', label: 'Header', placement: 'context-menu',
+  manifest: JSON.stringify({ schemaVersion: 2, id: owner, offers: [], bindings: [], points: [{ ...definition, id: 'header', label: 'Header', placement: 'context-menu',
     contract: { package: '@unit/points', version: '1.0.0', export: 'header' } }, { ...view, id: 'details', label: 'Detail panels', placement: 'detail-tab',
     contract: { package: '@unit/points', version: '1.0.0', export: 'details' } }] }) };
 const peerRow: ExtensionSource = { id: peer, generation: 'peer-life', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: peer, points: [], offers: [{ ...definition, id: 'describe', label: 'Describe item', action: { kind: 'info' }, requests: ['mark'] },
+  manifest: JSON.stringify({ schemaVersion: 2, id: peer, points: [], offers: [{ ...definition, id: 'describe', label: 'Describe item', action: { kind: 'info' }, requests: ['mark'] },
     { ...definition, id: 'show', label: 'Open inspection', action: { kind: 'openView', point: detailPoint, offer: 'inspect' }, requests: [] },
     { ...view, id: 'inspect', label: 'Inspection', requests: [] }],
   bindings: [{ target: point, offer: 'describe', when: [{ field: 'mark', equals: 'managed' }] }, { target: point, offer: 'show' }, { target: detailPoint, offer: 'inspect' }] }) };
@@ -83,7 +83,7 @@ const backendAction: ActionDescriptor = {
   paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } },
 };
 const actionRow: ExtensionSource = { id: actionPeer, generation: 'action-life', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: actionPeer, points: [], offers: [{ ...definition, id: 'clear', label: 'Clear data',
+  manifest: JSON.stringify({ schemaVersion: 2, id: actionPeer, points: [], offers: [{ ...definition, id: 'clear', label: 'Clear data',
     action: { kind: 'action', id: backendAction.id }, requests: ['mark'] }], bindings: [{ target: point, offer: 'clear' }] }) };
 
 // The window loads command code on demand. Wipe also requires a native decision.
@@ -93,7 +93,7 @@ const commandOffers = [
   { ...definition, id: 'wipe', label: 'Wipe item', requests: [], action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } } },
 ];
 const commandRow: ExtensionSource = { id: commandPeer, generation: 'cmd-life', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 1, id: commandPeer, points: [], offers: commandOffers, bindings: commandOffers.map(offer => ({ target: point, offer: offer.id })) }) };
+  manifest: JSON.stringify({ schemaVersion: 2, id: commandPeer, points: [], offers: commandOffers, bindings: commandOffers.map(offer => ({ target: point, offer: offer.id })) }) };
 const commandCode = `System.register([],function(ex){return {execute:function(){
   ex('run',function(input,context){return __terminalCommand('run',input,context);});
   ex('wipe',function(input,context){return __terminalCommand('wipe',input,context);});

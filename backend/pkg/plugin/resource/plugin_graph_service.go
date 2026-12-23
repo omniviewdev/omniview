@@ -11,6 +11,8 @@ import (
 // PluginGraphCaller names the page that asks: the plugin it is a page of. It is an attribution and no proof (see [PluginGraphService]).
 type PluginGraphCaller struct {
 	Plugin string `json:"plugin"`
+	// Subject is the resource of the page that the plugin contributes to, and nil for the plugin's own page.
+	Subject *graphquery.Target `json:"subject,omitempty"`
 }
 
 // PluginGraphService is what `ctx.graph` of a plugin's page calls: the typed reads of the graph hub, one method each, of the connections of the page's own plugin. A read is made as the window
@@ -81,6 +83,59 @@ func (s *PluginGraphService) Linked(ctx context.Context, caller PluginGraphCalle
 		withoutEdgeFacts(result.Roots[i].Edges)
 	}
 	return result, err
+}
+
+// Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources alone, each with
+// the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
+// none.
+func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGraphCaller, request graphquery.ContributionRequest) (graphquery.Contribution, error) {
+	var result graphquery.Contribution
+	subject := caller.Subject
+	if subject == nil || subject.Reference == nil {
+		return result, graphquery.Invalid("A contribution reads from the one resource it names as its subject.")
+	}
+	// The subject is of whichever plugin the page is of, so the caller is held to its own name alone.
+	if err := s.admitPage(ctx, caller); err != nil {
+		return result, err
+	}
+	window, _ := s.queries.policy.AuthenticatedWindow(ctx)
+	if !s.queries.ownsWindow(ctx, window) {
+		return result, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
+	}
+	contributor := invocation.ForPluginUI(caller.Plugin, window).Principal()
+	// An answer is joined once more when what it rests on changed before it could go out; a subject whose links keep changing says nothing.
+	for range 2 {
+		var admission graphquery.LinkedRequest
+		admission.Target = *subject
+		err := s.queries.readRoots(ctx, &admission, func(ctx context.Context, principal invocation.Principal) error {
+			var readErr error
+			result, readErr = s.queries.hub.Contributed(ctx, principal, contributor, *subject, request)
+			return readErr
+		})
+		if err != nil {
+			return graphquery.Contribution{}, err
+		}
+		// The read takes a while: before the answer goes out, the subject, its connection, what is recorded and the far ends are read again, and the contributor is looked at again. What the
+		// answer rests on is compared last, after every one of those.
+		var again graphquery.LinkedRequest
+		again.Target = *subject
+		readmitted := false
+		err = s.queries.readRoots(ctx, &again, func(ctx context.Context, _ invocation.Principal) error {
+			var readmitErr error
+			readmitted, readmitErr = s.queries.hub.Readmit(ctx, contributor, &result)
+			return readmitErr
+		})
+		if err == nil {
+			err = s.admitPage(ctx, caller)
+		}
+		if err != nil {
+			return graphquery.Contribution{}, err
+		}
+		if readmitted && s.queries.hub.Stands(contributor, &result) {
+			return result, nil
+		}
+	}
+	return graphquery.Withdrawn(request), ctx.Err()
 }
 
 // History is [GraphQueryService.History] of a resource of the plugin.
