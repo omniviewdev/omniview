@@ -153,6 +153,7 @@ import { usePageMemory, type TabPageMemory } from './pageMemory';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
+import { useLinkedColumns } from './linkedColumns';
 import { ListWithMenus } from './ListWithMenus';
 import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
@@ -717,6 +718,15 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
       ? viewLeaf(authority, owner, route, mountNodes(route))?.binding : undefined;
   }, navigation.ask);
   known.current = connections;
+  // The menus of the page on screen take no newcomer once open: what they ask of its connection is read from when it is shown. A route may name none, where the plugin has one connection.
+  const showPage = () => {
+    const route = activePageIn(tabs)?.location.route;
+    authority?.showPage(route?.plugin, route && panelConnectionOf(route, choiceOf(connections, route.plugin)));
+  };
+
+  tabs.subscribe(showPage);
+  connections?.store.subscribe(showPage);
+  showPage();
   // What the page on screen is, worked out once for the window (`context.ts`), before the action host, which reads its facts: the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
   // The per-tab store follows the tabs from the moment it is made, and for as long as the window lives, like the tab model it follows: a restored page writes in its first layout effect, which runs before any effect of this component, so a store that an
   // effect attached would lose that write. It listens to the tabs store of this window alone, so a host that is made and dropped (a replayed render) leaves nothing behind.
@@ -1249,6 +1259,8 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   );
   // A list opens with the columns the person chose, or, if the host is slow to say what they are, with the declared ones after a moment (`FIRST_READ_MS`): until then the page before it stays, as it does for a plugin that loads.
   const choosing = useColumnLayoutWait(columnLayout);
+  // The columns that count what each row is linked to, where the window reads the graph and the page vouches for its rows.
+  const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows);
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
   useReportSettled(!choosing && listSettled(source, page.kind === 'filter-list'));
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
@@ -1368,10 +1380,10 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     }
 
     return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
-      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} columnLayout={columnLayout} summary={view.summary} />;
+      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} columnLayout={columnLayout} summary={view.summary} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */

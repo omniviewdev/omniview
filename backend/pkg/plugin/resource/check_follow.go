@@ -52,8 +52,10 @@ type checkFollower struct {
 	// mu guards what follows. Only the follower's goroutine writes it.
 	mu sync.Mutex
 	// rows holds what is published, by native address, and nil while nothing is. keys counts the rows of each subject.
+	// part says rows are what the source could list of a type it cannot list whole.
 	rows     map[string]checkRow
 	keys     map[string]int
+	part     bool
 	attempt  string
 	reason   CheckCoverageReason
 	interest *sourceInterest
@@ -301,7 +303,7 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		default:
 			since = pass.watermark
 			f.publish(pass)
-			if pass.complete {
+			if pass.complete || pass.part {
 				*backoff = graphIngestBackoffFloor
 			}
 		}

@@ -1193,6 +1193,8 @@ func main() {
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
+	// The graph history records the credentials and their issuers, with no label and nothing they are made of.
+	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.uninstalls)
 	// A token that a person binds to a datasource is used at the next read.

@@ -17,7 +17,8 @@ permissions:
 
 concurrency:
   group: feature-${{ github.ref }}
-  cancel-in-progress: true
+  # A started build finishes and publishes; of the pushes that wait meanwhile only the newest is built.
+  cancel-in-progress: false
 
 jobs:
   resolve:

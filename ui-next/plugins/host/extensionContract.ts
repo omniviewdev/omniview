@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type OutletTests, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
 
 export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
@@ -35,7 +35,7 @@ type Protocol = {
 };
 export type PreparedPoint = { readonly info: DeclaredExtensionPoint; readonly protocol: Protocol };
 /** `when` is the condition of the binding in the words a person reads; empty where there is none. */
-export type PreparedEdge = { readonly name: string; readonly offer: ExtensionOffer; readonly edge: ExtensionEdge; readonly protocol: Protocol; readonly when: string };
+export type PreparedEdge = { readonly name: string; readonly offer: ExtensionOffer; readonly edge: ExtensionEdge; readonly protocol: Protocol; readonly when: string; readonly rules?: OutletTests | undefined };
 export type PreparedSource = {
   readonly points: readonly PreparedPoint[];
   readonly edges: readonly PreparedEdge[];
@@ -126,7 +126,9 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
 
   const edges = manifest.bindings.map(edge => {
     const offer = offers.get(edge.offer)!; // The canonical decoder resolved every local offer.
-    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules) };
+    // The rules go with a condition that tests its outlet and is answered: a later manifest is read with them whether or not it has one.
+    const rules = edge.when?.some(test => test.type !== undefined || test.serves !== undefined) ? newer?.rules : undefined;
+    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules), rules };
   });
   const points = manifest.points.map(declaration => {
     const info = Object.freeze({ point: `${source.id}/${declaration.id}`, declaration, sourceGeneration: source.generation });

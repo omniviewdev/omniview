@@ -63,7 +63,7 @@ func TestPluginGraphCatalogTellsAPageTheLinkedTypesOfItsOwnPluginAlone(t *testin
 		window, err := reads.queries.Catalog(own.ctx, request)
 		require.NoError(t, err)
 		require.NotNil(t, window.LinkedTypes)
-		assert.Contains(t, window.LinkedTypes.Types, graphquery.LinkedType{PluginID: "p2", Type: "vpcs", Weak: false}, "the person's window is told")
+		assert.Contains(t, window.LinkedTypes.Types, graphquery.LinkedType{PluginID: "p2", Type: "vpcs", Weak: false, Connection: "cloud"}, "the person's window is told")
 
 		page, err := reads.service.Catalog(own.ctx, PluginGraphCaller{Plugin: "p1"}, request)
 		require.NoError(t, err)

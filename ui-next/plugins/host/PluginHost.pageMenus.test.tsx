@@ -34,6 +34,7 @@ import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
+import { servedNeeds, setServed } from './servedNeeds';
 import { NO_ROUTE } from './route';
 
 
@@ -292,6 +293,8 @@ const baselineCounts = (): BaselineCounts => ({ windowCommits: 0, listCellRender
 const listRenders = (baseline: BaselineCounts) => ({ listCellRenders: baseline.listCellRenders, listDataRenders: counts.usePage });
 
 type Options = {
+  /** The route of the tab names no connection. */
+  readonly unnamed?: boolean;
   readonly contributing?: ExtensionSource;
   readonly rows?: readonly Row[];
   readonly record?: (row: Row) => HostRecord | undefined;
@@ -314,7 +317,7 @@ type Options = {
   readonly contributor?: boolean;
 };
 
-async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing, unnamed = false }: Options = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(tool ? [peerTools, ownerTools] : [contributing ?? peer, owner]);
   let rows = initialRows;
@@ -409,7 +412,8 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
   });
   const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation },
     ...(contributor ? [{ id: 'cmd', phase: 'ready' as const, name: 'Cmd', contribution: acme() }] : [])]);
-  const here = kind === 'list' ? listRoute : kind === 'board' ? boardRoute : landingRoute;
+  const routed = kind === 'list' ? listRoute : kind === 'board' ? boardRoute : landingRoute;
+  const here = unnamed ? { ...routed, params: {} } : routed;
   const tabs = [
     { id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } },
     ...(two ? [{ id: 'U', pinned: false, preview: false, route: boardRoute, history: { entries: [boardRoute], index: 0 } }] : []),
@@ -443,9 +447,15 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
     await act(async () => undefined);
   };
 
+  let also: readonly string[] = [];
+  const join = (key: string) => {
+    also = [key];
+    relist(listed);
+  };
+
   const states = async () => {
     reads += 1;
-    return { owner: [{ connection: { id: listed, name: listed }, readiness: connected ? 'CONNECTED' : 'DISCONNECTED' }] };
+    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected ? 'CONNECTED' : 'DISCONNECTED' })) };
   };
 
   const tree = <MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
@@ -461,7 +471,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
     baseline.windowCommits += 1;
   }}>{tree}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: 'Card a' }));
-  return { authority, set, relist, relisted, ready, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, relist, relisted, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -610,6 +620,53 @@ it('reads the links of the object a row is when the submenu opens, not of the on
 
   expect(await screen.findByRole('menuitem', { name: 'Nothing linked' })).toBeVisible();
   expect(contribution.mock.calls.map(([, subject]) => subject.reference)).toEqual([replaced.record?.record.reference]);
+});
+
+it('offers on a row menu what its connection serves, from the first opening after the catalog has loaded', async () => {
+  const serves: ExtensionSource = { ...peer, manifest: manifest('peer', { offers, bindings: edges.map((edge) => edge.offer === 'always'
+    ? { ...edge, when: [{ serves: [{ provider: 'owner', type: '*' }] }] }
+    : edge) }) };
+  const { authority } = await mount('list', { contributing: serves });
+  const key = JSON.stringify(['owner', 'west']);
+  await waitFor(() => {
+    expect(servedNeeds(authority)).toBe(key);
+  });
+  act(() => {
+    setServed(authority, key, { provider: 'owner', types: [itemType.type], unread: [] });
+  });
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
+  dismissMenu();
+  openRow('alpha');
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
+});
+
+it('asks of the only connection of a plugin for a page whose route names none, and no longer once there is another', async () => {
+  const serves: ExtensionSource = { ...peer, manifest: manifest('peer', { offers, bindings: edges.map((edge) => edge.offer === 'always'
+    ? { ...edge, when: [{ serves: [{ provider: 'owner', type: '*' }] }] }
+    : edge) }) };
+  const { authority, join } = await mount('list', { contributing: serves, unnamed: true });
+  await waitFor(() => {
+    expect(servedNeeds(authority)).toBe(JSON.stringify(['owner', 'west']));
+  });
+  join('east');
+  await waitFor(() => {
+    expect(servedNeeds(authority)).toBe('');
+  });
+});
+
+it('asks for the page of the tab as the tab goes elsewhere', async () => {
+  const serves: ExtensionSource = { ...peer, manifest: manifest('peer', { offers, bindings: edges.map((edge) => edge.offer === 'always'
+    ? { ...edge, when: [{ serves: [{ provider: 'owner', type: '*' }] }] }
+    : edge) }) };
+  const { authority, tabs } = await mount('list', { contributing: serves, contributor: true });
+  await waitFor(() => {
+    expect(servedNeeds(authority)).toBe(JSON.stringify(['owner', 'west']));
+  });
+  act(() => {
+    tabs().open({ route: { plugin: 'cmd', contribution: 'widgets', params: { connection: 'west' } } }, { how: 'here' });
+  });
+  expect(servedNeeds(authority)).toBe('');
 });
 
 it('combines local and contributed items with ordered row actions, and keeps destructive actions last', async () => {

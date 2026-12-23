@@ -12,7 +12,12 @@ import (
 // selected family and that its original admitted bytes are unchanged. It uses
 // the same confined reader as the catalog without reparsing other families.
 func MatchesPaintSource(root *os.Root, installed config.PluginMeta, linked bool, path string, admitted []byte) bool {
-	source, err := ReadMetadata(root)
+	read := ReadInstalled
+	if linked {
+		read = ReadMetadataReporting
+	}
+	manifest, err := read(root)
+	source := manifest.Meta
 	if err != nil || source.ID != installed.ID || !slices.Equal(source.Capabilities, installed.Capabilities) ||
 		(!linked && source.Version != installed.Version) || source.Themes == nil || !slices.Contains(source.Themes.Families, path) {
 		return false
