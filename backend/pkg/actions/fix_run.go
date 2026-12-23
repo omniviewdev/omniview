@@ -14,15 +14,15 @@ import (
 )
 
 const (
-	maxEvidenceRows      = 16
-	maxShownChanges      = 16
-	maxCheckTitleBytes   = 256
-	maxFindingBytes      = 1024
-	maxVerificationBytes = 512
-	maxEvidenceLabel     = 128
-	maxEvidenceValue     = 512
-	maxRunNotes          = 4
-	maxRunNoteBytes      = 256
+	MaxEvidenceRows       = 16
+	maxShownChanges       = 16
+	MaxCheckTitleBytes    = 256
+	MaxFindingBytes       = 1024
+	maxVerificationBytes  = 512
+	MaxEvidenceLabelBytes = 128
+	MaxEvidenceValueBytes = 512
+	maxRunNotes           = 4
+	maxRunNoteBytes       = 256
 )
 
 const invalidRunContext = "Invalid action run context."
@@ -102,14 +102,14 @@ func WithRunContext(ctx context.Context, reason access.RunContext) context.Conte
 // A present but nil explanation is a rejected input, not an absent one. Check
 // the bounds before copying or redacting any caller-owned data.
 func checkExplanation(reason access.RunContext) *access.RunContext {
-	if len(reason.Evidence) > maxEvidenceRows || !explanationText(&reason.CheckTitle, maxCheckTitleBytes) ||
-		!explanationText(&reason.Message, maxFindingBytes) || !explanationText(&reason.Verification, maxVerificationBytes) {
+	if len(reason.Evidence) > MaxEvidenceRows || !explanationText(&reason.CheckTitle, MaxCheckTitleBytes) ||
+		!explanationText(&reason.Message, MaxFindingBytes) || !explanationText(&reason.Verification, maxVerificationBytes) {
 		return nil
 	}
 	reason.Evidence = slices.Clone(reason.Evidence)
 	for i := range reason.Evidence {
 		row := &reason.Evidence[i]
-		if !explanationText(&row.Label, maxEvidenceLabel) || !explanationText(&row.Value, maxEvidenceValue) {
+		if !explanationText(&row.Label, MaxEvidenceLabelBytes) || !explanationText(&row.Value, MaxEvidenceValueBytes) {
 			return nil
 		}
 	}

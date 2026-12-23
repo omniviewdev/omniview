@@ -33,7 +33,7 @@ func brokenRig(t *testing.T) (*checkRig, scriptedSourceOpen, string) {
 	return rig, open, found.ID
 }
 
-func (r *checkRig) judgeFinding(t *testing.T, id string) CheckJudgement {
+func (r *checkRig) judgeFinding(t *testing.T, id string) checks.Judgement {
 	t.Helper()
 	judged, err := r.host.Judge(t.Context(), "p1", checkRigConnection, id)
 	require.NoError(t, err)
@@ -41,9 +41,9 @@ func (r *checkRig) judgeFinding(t *testing.T, id string) CheckJudgement {
 	return judged
 }
 
-func requireUnproven(t *testing.T, judged CheckJudgement, reason CheckJudgeReason) {
+func requireUnproven(t *testing.T, judged checks.Judgement, reason checks.JudgeReason) {
 	t.Helper()
-	require.Equal(t, CheckJudgeUnproven, judged.State, "reason %q", judged.Reason)
+	require.Equal(t, checks.JudgeUnproven, judged.State, "reason %q", judged.Reason)
 	require.Equal(t, reason, judged.Reason)
 	require.Empty(t, judged.Fixes)
 }
@@ -54,7 +54,7 @@ func TestJudgeSaysAFindingStillFiresAndBindsItsFixes(t *testing.T) {
 
 		judged := rig.judgeFinding(t, id)
 
-		require.Equal(t, CheckJudgeFires, judged.State, "reason %q", judged.Reason)
+		require.Equal(t, checks.JudgeFires, judged.State, "reason %q", judged.Reason)
 		require.Empty(t, judged.Reason)
 		require.Equal(t, "one", judged.Reference.Address.ID)
 		require.NotZero(t, judged.Version)
@@ -73,7 +73,7 @@ func TestJudgeSaysClearOfWhatItJudgedClear(t *testing.T) {
 
 		judged := rig.judgeFinding(t, id)
 
-		require.Equal(t, CheckJudgeClear, judged.State, "reason %q", judged.Reason)
+		require.Equal(t, checks.JudgeClear, judged.State, "reason %q", judged.Reason)
 		require.Empty(t, judged.Fixes)
 	})
 }
@@ -87,9 +87,9 @@ func TestJudgeNeverSaysClearOfATypeThatIsNotReadInFull(t *testing.T) {
 		return f
 	}
 	//nolint:exhaustive // The reasons that are not of a type have tests of their own.
-	cases := map[CheckJudgeReason]func(t *testing.T, rig *checkRig){
-		CheckJudgeOff: func(_ *testing.T, rig *checkRig) { rig.background.Store(false) },
-		CheckJudgeStopped: func(_ *testing.T, rig *checkRig) {
+	cases := map[checks.JudgeReason]func(t *testing.T, rig *checkRig){
+		checks.JudgeOff: func(_ *testing.T, rig *checkRig) { rig.background.Store(false) },
+		checks.JudgeStopped: func(_ *testing.T, rig *checkRig) {
 			rig.host.connectionStopped("p1", checkRigConnection)
 		},
 	}
@@ -97,7 +97,7 @@ func TestJudgeNeverSaysClearOfATypeThatIsNotReadInFull(t *testing.T) {
 		CheckCoverageWaiting, CheckCoverageUnsupported, CheckCoverageDenied, CheckCoverageUnavailable, CheckCoverageOverLimit,
 		CheckCoverageIncomplete, CheckCoverageNoBody, CheckCoverageWithheld,
 	} {
-		cases[CheckJudgeReason(reason)] = func(t *testing.T, rig *checkRig) { follow(t, rig).setReason(reason) }
+		cases[checks.JudgeReason(reason)] = func(t *testing.T, rig *checkRig) { follow(t, rig).setReason(reason) }
 	}
 	for reason, spoil := range cases {
 		t.Run(string(reason), func(t *testing.T) {
@@ -138,7 +138,7 @@ func TestJudgeSaysNothingOfAQuarantinedCheck(t *testing.T) {
 			rig.judge()
 		}
 
-		requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeQuarantined)
+		requireUnproven(t, rig.judgeFinding(t, found.ID), checks.JudgeQuarantined)
 	})
 }
 
@@ -150,7 +150,7 @@ func TestJudgeSaysNothingOfALostSource(t *testing.T) {
 		f.lost(CheckCoverageUnavailable)
 		rig.judge()
 
-		requireUnproven(t, rig.judgeFinding(t, id), CheckJudgeReason(CheckCoverageUnavailable))
+		requireUnproven(t, rig.judgeFinding(t, id), checks.JudgeReason(CheckCoverageUnavailable))
 	})
 }
 
@@ -167,7 +167,7 @@ func TestJudgeOfAConnectionWithNoCatalogIsUnproven(t *testing.T) {
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
 		rig.host.connectionReady("p1", checkRigConnection, rig.ctrl.plugins["p1"])
 		synctest.Wait()
-		requireUnproven(t, rig.judgeFinding(t, "any"), CheckJudgeReason(CheckCoverageWaiting))
+		requireUnproven(t, rig.judgeFinding(t, "any"), checks.JudgeReason(CheckCoverageWaiting))
 		require.NoError(t, rig.host.Close())
 	})
 }
@@ -176,7 +176,7 @@ func TestJudgeOfAFindingThatIsNotHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig, _, _ := brokenRig(t)
 
-		requireUnproven(t, rig.judgeFinding(t, "nothing"), CheckJudgeNoFinding)
+		requireUnproven(t, rig.judgeFinding(t, "nothing"), checks.JudgeNoFinding)
 	})
 }
 
@@ -186,7 +186,7 @@ func TestJudgeOfAFindingWhoseCheckNoLongerRuns(t *testing.T) {
 		loadChecks(t, rig, bodyCheck("other", judgedMode, nil))
 		rig.judge()
 
-		requireUnproven(t, rig.judgeFinding(t, id), CheckJudgeWithdrawn)
+		requireUnproven(t, rig.judgeFinding(t, id), checks.JudgeWithdrawn)
 	})
 }
 
@@ -201,10 +201,10 @@ func TestJudgeSaysGoneOfASubjectThatLeftAFullPopulation(t *testing.T) {
 
 		judged := rig.judgeFinding(t, id)
 
-		require.Equal(t, CheckJudgeGone, judged.State, "reason %q", judged.Reason)
+		require.Equal(t, checks.JudgeGone, judged.State, "reason %q", judged.Reason)
 		f, _ := rig.host.follower(checkRigKey(), "pods")
 		f.setReason(CheckCoverageIncomplete)
-		requireUnproven(t, rig.judgeFinding(t, id), CheckJudgeReason(CheckCoverageIncomplete))
+		requireUnproven(t, rig.judgeFinding(t, id), checks.JudgeReason(CheckCoverageIncomplete))
 	})
 }
 
@@ -227,14 +227,14 @@ func TestJudgeSaysClearOfAPartThatIsNoLongerThere(t *testing.T) {
 		open := rig.listBody(t, body("bad", "fine"))
 		found := rig.found("part")
 		require.NotNil(t, found)
-		require.Equal(t, CheckJudgeFires, rig.judgeFinding(t, found.ID).State)
+		require.Equal(t, checks.JudgeFires, rig.judgeFinding(t, found.ID).State)
 		ingestChanged(open, ingestObservation(open, "one", "uid-1", body("fine"), nil))
 		rig.judge()
 		require.Zero(t, rig.findings().Len(), "the engine resolved it")
 
 		judged := rig.judgeFinding(t, found.ID)
 
-		require.Equal(t, CheckJudgeClear, judged.State, "reason %q", judged.Reason)
+		require.Equal(t, checks.JudgeClear, judged.State, "reason %q", judged.Reason)
 	})
 }
 
@@ -274,7 +274,7 @@ func TestJudgeSaysNothingWhenChecksGoOffWhileItJudges(t *testing.T) {
 		rig, _, found := factRig(t, &step)
 		step = func() { rig.background.Store(false) }
 
-		requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeOff)
+		requireUnproven(t, rig.judgeFinding(t, found.ID), checks.JudgeOff)
 	})
 }
 
@@ -286,13 +286,13 @@ func TestJudgeSaysNothingWhenTheSourceIsLostWhileItJudges(t *testing.T) {
 		f, _ := rig.host.follower(checkRigKey(), "pods")
 		step = func() { f.setReason(CheckCoverageUnavailable) }
 
-		requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeReason(CheckCoverageUnavailable))
+		requireUnproven(t, rig.judgeFinding(t, found.ID), checks.JudgeReason(CheckCoverageUnavailable))
 	})
 }
 
 // judgeWaiting starts a judgement of a finding while the test holds the population, and returns its answer's channel.
-func judgeWaiting(ctx context.Context, rig *checkRig, id string) <-chan CheckJudgement {
-	done := make(chan CheckJudgement, 1)
+func judgeWaiting(ctx context.Context, rig *checkRig, id string) <-chan checks.Judgement {
+	done := make(chan checks.Judgement, 1)
 	go func() {
 		judged, _ := rig.host.Judge(ctx, "p1", checkRigConnection, id)
 		done <- judged
@@ -305,15 +305,15 @@ func judgeWaiting(ctx context.Context, rig *checkRig, id string) <-chan CheckJud
 func TestJudgeAsksAgainUnderTheLockOfThePopulation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		meanwhile func(t *testing.T, rig *checkRig, found *checks.Finding)
-		reason    CheckJudgeReason
+		reason    checks.JudgeReason
 	}{
 		"the finding was withdrawn": {func(t *testing.T, rig *checkRig, found *checks.Finding) {
 			require.True(t, rig.host.engine.WithdrawType(found.Connection, "pods", nil))
-		}, CheckJudgeNoFinding},
+		}, checks.JudgeNoFinding},
 		"the source was lost": {func(_ *testing.T, rig *checkRig, _ *checks.Finding) {
 			f, _ := rig.host.follower(checkRigKey(), "pods")
 			f.setReason(CheckCoverageDenied)
-		}, CheckJudgeReason(CheckCoverageDenied)},
+		}, checks.JudgeReason(CheckCoverageDenied)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -348,7 +348,7 @@ func TestJudgeThatIsGivenUpDoesNotWaitForAScan(t *testing.T) {
 
 		select {
 		case judged := <-done:
-			require.Equal(t, CheckJudgeUnproven, judged.State)
+			require.Equal(t, checks.JudgeUnproven, judged.State)
 		default:
 			t.Error("the call waits for the population")
 		}
@@ -378,7 +378,7 @@ func TestJudgeSaysNothingOfAnUnreadRevisionOrOfNoRows(t *testing.T) {
 				rig, _, found := factRig(t, &step)
 				spoil(rig)
 
-				requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeReason(CheckCoverageWaiting))
+				requireUnproven(t, rig.judgeFinding(t, found.ID), checks.JudgeReason(CheckCoverageWaiting))
 			})
 		})
 	}
@@ -393,7 +393,7 @@ func TestJudgeNeverReadsAnUnknownResultAsClear(t *testing.T) {
 		ingestChanged(open, observation)
 		rig.judge()
 
-		requireUnproven(t, rig.judgeFinding(t, id), CheckJudgeUndecided)
+		requireUnproven(t, rig.judgeFinding(t, id), checks.JudgeUndecided)
 	})
 }
 
@@ -406,7 +406,7 @@ func TestJudgeSaysGoneOfAnObjectThatWasReplaced(t *testing.T) {
 
 		judged := rig.judgeFinding(t, id)
 
-		require.Equal(t, CheckJudgeGone, judged.State, "reason %q", judged.Reason)
+		require.Equal(t, checks.JudgeGone, judged.State, "reason %q", judged.Reason)
 	})
 }
 
@@ -427,7 +427,7 @@ func TestJudgeBindsNoFixOfASensitiveType(t *testing.T) {
 
 		judged := rig.judgeFinding(t, rig.findings().At(0).ID)
 
-		require.Equal(t, CheckJudgeFires, judged.State, "reason %q", judged.Reason)
+		require.Equal(t, checks.JudgeFires, judged.State, "reason %q", judged.Reason)
 		require.True(t, judged.Sensitive)
 		require.Empty(t, judged.Fixes)
 	})
@@ -477,7 +477,7 @@ func TestJudgeCountsNoBreach(t *testing.T) {
 		rig.judge()
 
 		for range checks.BreachLimit {
-			requireUnproven(t, rig.judgeFinding(t, found.ID), CheckJudgeUndecided)
+			requireUnproven(t, rig.judgeFinding(t, found.ID), checks.JudgeUndecided)
 		}
 	})
 }
@@ -529,7 +529,7 @@ func TestJudgeHoldsThePopulationWhileItJudges(t *testing.T) {
 
 		judged := rig.judgeFinding(t, found.ID)
 
-		require.Equal(t, CheckJudgeFires, judged.State, "reason %q", judged.Reason)
+		require.Equal(t, checks.JudgeFires, judged.State, "reason %q", judged.Reason)
 		require.Positive(t, asked, "the check read the subject")
 		require.False(t, writable, "no writer may change the population while it is judged")
 	})
