@@ -818,6 +818,19 @@ describe('host resource deletion', () => {
     expect(await screen.findByText('0 of 3 deletion requests accepted. alpha: replaced. beta, gamma: gone.')).toBeVisible();
   });
 
+  it('takes no title of a plugin for a word of its own', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
+      record, outcomes: request.targets.map((target): DeleteBatchResult['outcomes'][number] => ({
+        target, status: 'failed', error: { type: 'omniview:resource/conflict', title: 'constructor', status: 409, code: 'CONFLICT', detail: 'The provider refused it.', notDispatched: true },
+      })),
+    }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
+    await user.click(bulk());
+    expect(await screen.findByText('0 of 3 deletion requests accepted. alpha, beta, gamma: The provider refused it.')).toBeVisible();
+  });
+
   it('keeps the selection and reports uncertainty when the native result is lost', async () => {
     refuseNext(new Error('lost native reply'));
     const { user, refresh } = scenario();
