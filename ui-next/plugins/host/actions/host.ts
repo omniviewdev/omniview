@@ -134,6 +134,8 @@ type Publication = {
   readonly instanceSubject: SubjectV1 | undefined;
   readonly evidence: ActionPageEvidence;
   readonly wasCurrent: boolean;
+  /** The last answer of `evidence.current` while the document showed. */
+  stood: boolean;
 };
 
 type Projection = {
@@ -328,8 +330,9 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       return;
     }
 
-    if (document.hidden && foreground !== undefined) {
-      const value = shownEvidence();
+    // The page is not asked whether it is current: a page says it is not while the document is hidden.
+    if (document.hidden && foreground !== undefined && publication?.foreground === foreground && publication.stood) {
+      const value = valueOf(publication, foreground);
       covered = value === undefined ? covered : { location: foreground.location, value };
     }
 
@@ -340,28 +343,34 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     changed();
   }
 
-  /** What the publication of the foreground page says, whether or not the document shows. */
-  function shownEvidence(): ActionEvidence | undefined {
-    const page = publication;
-    if (page === undefined || foreground === undefined || page.foreground !== foreground || (page.type === undefined && page.instance === undefined) || !page.evidence.current()) {
-      return undefined;
-    }
-
+  /** What a publication says of its page, the same frozen object while it says the same. It does not ask whether the page is current. */
+  function valueOf(page: Publication, live: Foreground): ActionEvidence | undefined {
     const held = projectedEvidence;
-    if (held?.foreground === foreground && held.type === page.type && held.instance === page.instance) {
+    if (held?.foreground === live && held.type === page.type && held.instance === page.instance) {
       return held.value;
     }
 
     const type = typeSubjectOf(page.type);
     const instance = page.instanceSubject;
     const value: ActionEvidence | undefined = type === undefined && instance === undefined ? undefined : Object.freeze({
-      tabId: foreground.tabId,
-      visit: foreground.visit,
+      tabId: live.tabId,
+      visit: live.visit,
       ...(type === undefined ? {} : { type }),
       ...(instance === undefined ? {} : { instance }),
     });
-    projectedEvidence = { foreground, type: page.type, instance: page.instance, value };
+    projectedEvidence = { foreground: live, type: page.type, instance: page.instance, value };
     return value;
+  }
+
+  /** What the page on screen says now: its publication, while the document shows and the page says it is current. */
+  function liveEvidence(): ActionEvidence | undefined {
+    const page = publication;
+    if (page === undefined || foreground === undefined || page.foreground !== foreground || readForeground() !== foreground || (page.type === undefined && page.instance === undefined)) {
+      return undefined;
+    }
+
+    page.stood = page.evidence.current();
+    return page.stood ? valueOf(page, foreground) : undefined;
   }
 
   /** What was kept of the covered page, while that page is still the one on screen. */
@@ -670,9 +679,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     },
     visit: livePage,
     evidence() {
-      const page = publication;
-      const live = page !== undefined && foreground !== undefined && readForeground() === foreground ? shownEvidence() : undefined;
-      return live ?? coveredEvidence();
+      return liveEvidence() ?? coveredEvidence();
     },
     applyRecord() {
       const page = publication;
@@ -711,7 +718,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         const instance = previous?.evidence.instanceRevision === evidence.instanceRevision && sameTarget(previous?.instance, nextInstance) ? previous?.instance : nextInstance;
         // The instance is admitted once, here: what the host later shows, runs or applies on is this copy, whatever the page does to its object afterwards.
         const instanceSubject = instance === previous?.instance ? previous?.instanceSubject : instanceSubjectOf(instance);
-        publication = { slot, foreground: visit, type, instance, instanceSubject, evidence, wasCurrent };
+        publication = { slot, foreground: visit, type, instance, instanceSubject, evidence, wasCurrent, stood: wasCurrent };
         const changedReadiness = wasCurrent !== previous?.wasCurrent;
         const changedType = changedReadiness || type !== previous?.type;
         const changedInstance = changedReadiness || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision;
