@@ -246,32 +246,32 @@ func (t *PIDTracker) MayRun(id string) error {
 	}
 	live, err := devsession.ProcessRecordLive(record)
 	if err != nil {
-		return &processStillThere{record: record, cause: err}
+		return &processStillThereError{record: record, cause: err}
 	}
 	if live {
-		return &processStillThere{record: record, cause: nil}
+		return &processStillThereError{record: record, cause: nil}
 	}
 	return nil
 }
 
-// processStillThere is why a recorded process may still run: it does, or it cannot be looked at.
-type processStillThere struct {
+// processStillThereError is why a recorded process may still run: it does, or it cannot be looked at.
+type processStillThereError struct {
 	record devcontract.ProcessIdentity
 	cause  error
 }
 
-func (e *processStillThere) Error() string {
+func (e *processStillThereError) Error() string {
 	if e.cause != nil {
 		return fmt.Sprintf("process %d (%s) cannot be looked at: %v", e.record.PID, e.record.Executable, e.cause)
 	}
 	return fmt.Sprintf("process %d (%s) is running", e.record.PID, e.record.Executable)
 }
 
-func (e *processStillThere) Unwrap() error { return e.cause }
+func (e *processStillThereError) Unwrap() error { return e.cause }
 
 // interruptedProcess is which process an error of MayRun is about; empty where the record could not be read.
 func interruptedProcess(mayRun error) *plugintypes.InterruptedProcess {
-	var there *processStillThere
+	var there *processStillThereError
 	if !errors.As(mayRun, &there) {
 		return &plugintypes.InterruptedProcess{PID: 0, Path: ""}
 	}
