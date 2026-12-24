@@ -1,13 +1,16 @@
 import { Button, IconButton, menuTrigger, PaneStack, tip, useMenu, type MenuItem, type PaneStackPane, type TreeHandle } from '@omniviewdev/kit';
 import type { TreeMemory } from '@omniviewdev/kit/tree';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
-import { createRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createRef, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MAIN_PANE, resetPanes, sidebarPanes, type PanelStore, type SidebarLayout } from './core/panel';
 import type { ModifierEvent } from './core/tabs';
 import type { ShellSidebar, ShellSidebarPane } from './registration';
 import { focusPane, paneDefaults, paneRegion } from './paneRegions';
 import styles from './Sidebar.module.css';
 import { Tree, type TreeIntent } from './Tree';
+
+/** Read when the person first asks for it. */
+const SidebarViews = lazy(async () => import('./SidebarViews'));
 
 /** The commands of a header that are buttons; the others are in its More menu. */
 const BUTTONS = 2;
@@ -120,6 +123,7 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
       ...(rest.length === 0 ? [] : [{ kind: 'separator', id: 'own' } as const]),
       { kind: 'action', id: 'host.collapse', label: 'Collapse all groups', onSelect: () => trees.get(found.id)?.current?.collapseAll() },
       { kind: 'action', id: 'host.reset', label: 'Reset pane sizes', onSelect: () => store?.setPanes(owner, defaults, resetPanes(store.getSnapshot().sidebar, owner, defaults)) },
+      ...(sidebar.views === undefined ? [] : [{ kind: 'action', id: 'host.views', label: 'Choose views…', onSelect: sidebar.views.onOpen } as const]),
     ];
   });
 
@@ -183,6 +187,7 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
     >
       <PaneStack
         key={owner}
+        onMove={sidebar.views?.onMove}
         onChange={(next) => {
           store?.setPanes(owner, defaults, next);
         }}
@@ -208,6 +213,7 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
           ),
         }))}
       />
+      {sidebar.views?.open === true ? <Suspense fallback={null}><SidebarViews views={sidebar.views} anchor={stack} /></Suspense> : null}
     </div>
   );
 }

@@ -1,0 +1,198 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { LineChart, type LineChartProps } from './LineChart';
+
+const series = [{ id: 'a', label: 'Queue', tone: 'blue', points: [{ timeMs: 100, value: 1 }, { timeMs: 130, value: null }, { timeMs: 200, value: 2 }] }] as const;
+const range = { startMs: 100, endMs: 200 };
+const chart = (props: Partial<LineChartProps>) => <LineChart label="Work" series={series} range={range} {...props} />;
+const point = { id: 'a', startMs: 130, label: 'Rollout', tone: 'info' } as const;
+const items = [
+  { ...point, id: 'before', startMs: 75, endMs: 100, label: 'Previous' },
+  { ...point, id: 'left', startMs: 80, endMs: 120, label: 'Upgrade' },
+  point, { ...point, id: 'b', label: 'Incident' },
+  { ...point, id: 'right', startMs: 180, endMs: 250, label: 'Repair' },
+  { ...point, id: 'end', startMs: 200, label: 'Final' },
+];
+
+it('clips crossing intervals to the actual plot and keeps coincident events independently selectable', () => {
+  const onSelect = vi.fn();
+  const draw = (selectedId: string | null) => chart({ annotations: { items, selectedId, onSelect } });
+  const view = render(draw(null));
+  expect(screen.queryByText('Previous')).toBeNull();
+  const bands = () => [...document.querySelectorAll('[data-ov-part="annotations"] rect')].map(rect => [rect.getAttribute('x'), rect.getAttribute('width')]);
+  expect(bands()).toEqual([['0', '200'], ['800', '200']]);
+  const button = screen.getByRole('button', { name: 'Incident' });
+  fireEvent.click(button);
+  expect(onSelect).toHaveBeenCalledWith('b');
+  view.rerender(draw('b'));
+  expect(screen.getByRole('button', { pressed: true })).toBe(button);
+  expect(screen.getByRole('button', { name: 'Rollout' })).toBeTruthy();
+  expect(document.querySelector('[data-ov-part="annotations"] line')?.getAttribute('x1')).toBe('300');
+  expect(screen.getByRole('button', { name: 'Rollout' }).hasAttribute('data-ov-hidden')).toBe(true);
+  fireEvent.click(button);
+  expect(onSelect).toHaveBeenLastCalledWith(null);
+  view.rerender(draw('withdrawn'));
+  expect(bands()).toHaveLength(2);
+  expect(screen.queryByRole('button', { pressed: true })).toBeNull();
+});
+
+it('accepts exactly 32 marks, rejecting overflow and malformed sets without losing the chart', () => {
+  const good = Array.from({ length: 32 }, (_, i) => ({ ...point, id: String(i) }));
+  const draw = (marks: NonNullable<LineChartProps['annotations']>['items']) => chart({ annotations: { items: marks, selectedId: null, onSelect: vi.fn() } });
+  const view = render(draw(good));
+  expect(screen.getAllByRole('button')).toHaveLength(32);
+  for (const bad of [[...good, point], [point, point], [{ ...point, id: ' ' }], [{ ...point, startMs: NaN }], [{ ...point, endMs: Infinity }], [{ ...point, endMs: 130 }], [{ ...point, endMs: 99 }]]) {
+    view.rerender(draw(bad));
+    expect(screen.getByText(/Events are not shown/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('img')).toBeTruthy();
+  }
+});
+
+const stops = [{ timeMs: 100, text: 'Zero' }, { timeMs: 130, text: 'Missing' }, { timeMs: 200, text: 'Reported' }];
+it('uses controlled, unsampled readings and no derived summary; navigation keeps the static drawing', () => {
+  const onChange = vi.fn();
+  const format = vi.fn(String);
+  const draw = (timeMs: number) => chart({ format, inspection: { summary: 'Partial coverage', stops, timeMs, onChange } });
+  const view = render(draw(100));
+  const slider = screen.getByRole('slider');
+  expect(slider.closest('[role="img"]')).toBeNull();
+  expect(screen.getByRole('img', { name: 'Work: Partial coverage' })).toBeTruthy();
+  expect(document.querySelector('[data-ov-part="column"]')).toBeNull();
+  format.mockClear();
+  fireEvent.keyDown(slider, { key: 'ArrowRight' });
+  expect(onChange).toHaveBeenLastCalledWith(130);
+  expect(slider.getAttribute('aria-valuetext')).toBe('Zero');
+  view.rerender(draw(130));
+  expect(slider.getAttribute('aria-valuetext')).toBe('Missing');
+  expect(format).not.toHaveBeenCalled();
+  fireEvent.keyDown(slider, { key: 'End' });
+  expect(onChange).toHaveBeenLastCalledWith(200);
+  fireEvent.keyDown(slider, { key: 'Home' });
+  expect(onChange).toHaveBeenLastCalledWith(100);
+});
+
+it('keeps input, focus and the plot gutter when the inspected time is withdrawn or not chosen yet', () => {
+  const onChange = vi.fn();
+  const draw = (timeMs: number | null, readings = stops) => chart({ inspection: { summary: 'Queue', stops: readings, timeMs, onChange } });
+  const view = render(draw(130));
+  const slider = screen.getByRole('slider');
+  slider.focus();
+  view.rerender(draw(130, [stops[0]!, stops[2]!]));
+  expect(document.activeElement).toBe(slider);
+  expect(slider.getAttribute('aria-valuetext')).toBe('No reading selected');
+  expect(document.querySelector('[data-ov-part="guide"]')).toBeNull();
+  // The first arrow restores the nearest reading and does not skip it.
+  fireEvent.keyDown(slider, { key: 'ArrowRight' });
+  expect(onChange).toHaveBeenLastCalledWith(100);
+  view.rerender(draw(null));
+  fireEvent.keyDown(slider, { key: 'ArrowLeft' });
+  expect(onChange).toHaveBeenLastCalledWith(200);
+  expect(slider.closest('[data-ov-inspection]')).not.toBeNull();
+});
+
+it('prints the reading outside the plot', () => {
+  render(chart({ inspection: { summary: 'Queue', stops, timeMs: 100, onChange: vi.fn() } }));
+  const reading = screen.getByText('Zero');
+  expect(reading.closest('[data-ov-part="plot"]')).toBeNull();
+});
+
+it('keeps the room of the tallest reading at every instant, and takes the main button only', () => {
+  const onChange = vi.fn();
+  const texts = [{ timeMs: 100, text: 'A long reading on one line' }, { timeMs: 130, text: 'One\nTwo' }, { timeMs: 200, text: 'Three\nFour' }];
+  const draw = (timeMs: number | null) => chart({ inspection: { summary: 'Queue', stops: texts, timeMs, onChange } });
+  const view = render(draw(100));
+  const room = () => document.querySelector('[data-ov-part="reading"] [data-ov-room]')?.textContent;
+  expect(room()).toBe('Three\nFour');
+  view.rerender(draw(null));
+  expect(room()).toBe('Three\nFour');
+  expect(document.querySelector('[data-ov-part="reading"]')?.children).toHaveLength(1);
+  fireEvent.pointerDown(screen.getByRole('slider'), { button: 2, clientX: 5 });
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('paints events over the guide and gives each of three simultaneous events its own dashes', () => {
+  const three = ['x', 'y', 'z'].map(id => ({ ...point, id, label: id }));
+  render(chart({ annotations: { items: three, selectedId: null, onSelect: vi.fn() }, inspection: { summary: 'Queue', stops, timeMs: 130, onChange: vi.fn() } }));
+  const layer = document.querySelector('[data-ov-part="annotations"]')!;
+  expect(screen.getByRole('slider').compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(new Set([...layer.querySelectorAll('line')].map(line => line.getAttribute('stroke-dashoffset'))).size).toBe(3);
+});
+
+it('keeps threshold context, preserves shortcuts and commits the last touch before pointer leave', () => {
+  const onChange = vi.fn();
+  render(chart({ thresholds: [{ label: 'Budget 10', value: 10 }], inspection: { summary: 'Queue', stops, timeMs: 100, onChange } }));
+  expect(screen.getByRole('img', { name: 'Work: Queue; Budget 10' })).toBeTruthy();
+  const slider = screen.getByRole('slider');
+  fireEvent.keyDown(slider, { key: 'End', metaKey: true });
+  fireEvent.keyDown(slider, { key: 'ArrowRight', isComposing: true });
+  expect(onChange).not.toHaveBeenCalled();
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
+  fireEvent.pointerMove(slider, { clientX: 30, pointerType: 'touch' });
+  fireEvent.pointerUp(slider, { clientX: 98, pointerType: 'touch' });
+  fireEvent.pointerLeave(slider);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(200);
+});
+
+it('selects on a tap but not on the press that may start a scroll, and keeps the last move before the pointer leaves', () => {
+  const onChange = vi.fn();
+  render(chart({ inspection: { summary: 'Queue', stops, timeMs: 100, onChange } }));
+  const slider = screen.getByRole('slider');
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
+  const frame = vi.spyOn(window, 'requestAnimationFrame');
+  fireEvent.pointerDown(slider, { clientX: 98, clientY: 90, pointerType: 'touch' });
+  fireEvent.pointerMove(slider, { clientX: 96, clientY: 80, pointerType: 'touch' });
+  expect(frame).not.toHaveBeenCalled();
+  frame.mockRestore();
+  fireEvent.pointerCancel(slider, { pointerType: 'touch' });
+  fireEvent.pointerLeave(slider, { pointerType: 'touch' });
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.pointerMove(slider, { clientX: 98, pointerType: 'mouse' });
+  fireEvent.pointerLeave(slider, { clientX: 120, pointerType: 'mouse' });
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(200);
+});
+
+it('cancels queued work on a linked endpoint key and on withdrawal', () => {
+  const onChange = vi.fn();
+  const props = { inspection: { summary: 'Queue', stops, timeMs: 100, onChange } };
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame');
+  try {
+    const view = render(<>{chart(props)}{chart(props)}</>);
+    const [first, second] = screen.getAllByRole('slider');
+    fireEvent.pointerMove(first!, { clientX: 90 });
+    fireEvent.pointerMove(first!, { clientX: 100 });
+    fireEvent.keyDown(second!, { key: 'Home' });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.pointerMove(first!, { clientX: 80 });
+    view.unmount();
+    expect(cancel).toHaveBeenCalledTimes(2);
+  } finally {
+    cancel.mockRestore();
+  }
+});
+
+it('keeps stops beyond the tip sampling limit and ignores stale or unordered readings', () => {
+  const onChange = vi.fn();
+  const all = Array.from({ length: 1440 }, (_, i) => ({ timeMs: i, text: `Stop ${String(i)}` }));
+  const draw = (readings: typeof all) => chart({ range: { startMs: 0, endMs: 1439 }, inspection: { summary: 'History', stops: readings, timeMs: 720, onChange } });
+  const view = render(draw(all));
+  for (const [init, time] of [
+    [{ key: 'ArrowLeft' }, 719], [{ key: 'ArrowRight', shiftKey: true }, 730], [{ key: 'ArrowDown', shiftKey: true }, 710],
+    [{ key: 'PageUp' }, 864], [{ key: 'PageDown' }, 576],
+  ] as const) {
+    fireEvent.keyDown(screen.getByRole('slider'), init);
+    expect(onChange).toHaveBeenLastCalledWith(time);
+  }
+
+  view.rerender(draw([]));
+  expect(screen.queryByRole('slider')).toBeNull();
+  expect(screen.queryByText(/Readings are not shown/)).toBeNull();
+  for (const invalid of [all.toReversed(), [...all, { timeMs: Infinity, text: 'Outside' }], [...all, all[0]!], [{ timeMs: 0, text: ' ' }]]) {
+    view.rerender(draw(invalid));
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.queryByText('Stop 720')).toBeNull();
+    expect(screen.getByText(/Readings are not shown/)).toBeTruthy();
+    expect(screen.getByRole('img')).toBeTruthy();
+  }
+});

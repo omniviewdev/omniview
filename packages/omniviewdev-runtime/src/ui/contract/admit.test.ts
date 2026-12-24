@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ContributionV1, ListPageDefinition, PageV1, PanelV1, ScopeDimensionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { admit, liveProblems, paneHeader, openable, readTree, unconnected, CONTRIBUTION_EXPORT_V1 } from './admit.js';
+import { admit, liveProblems, paneHeader, openable, readPanes, readTree, unconnected, CONTRIBUTION_EXPORT_V1 } from './admit.js';
 
 // Admission reads what a bundle hands the host as `unknown`. Each test breaks one thing in an otherwise good contribution, and the problem must name it:
 // that is what a plugin author reads in the log. The names are invented (Acme, widgets); the host knows no plugin.
@@ -72,6 +72,7 @@ describe('admit', () => {
     ['a colour the shell does not have', contribution({ plugin: { name: 'Acme', accent: 'chartreuse' } }), 'plugin.accent "chartreuse" is not one of the shell\'s colours'],
     ['a rail that is not an entry', contribution({ rail: 1 }), 'rail is neither absent, true, nor an entry'],
     ['a sidebar without a title', contribution({ sidebar: sidebar({ title: '' }) }), 'sidebar needs a label and a title'],
+    ['a hook of panes that is not a function', contribution({ sidebar: sidebar({ usePanes: [] }) }), 'sidebar.usePanes is not a function'],
     ['a sidebar hook that is not a function', contribution({ sidebar: sidebar({ useNodes: 'yes' }) }), 'sidebar.useNodes is not a function'],
     ['a sidebar facts hook that is not a function', contribution({ sidebar: sidebar({ outlet: 'tools', useOutletContext: 'yes' }) }), 'sidebar.useOutletContext is not a function'],
     ['a sidebar naming another owner’s point', contribution({ sidebar: sidebar({ outlet: 'peer/tools' }) }), 'sidebar.outlet is not a local extension point ID'],
@@ -461,6 +462,44 @@ describe('a node that is not what the contract says', () => {
 
   it('keeps the object it is, answer after answer, so that a row is drawn again only when its node is another', () => {
     expect(openable([good], pages)[0]).toBe(openable([good], pages)[0]);
+  });
+});
+
+describe('readPanes', () => {
+  const pane = (id: string, more: Loose = {}): Loose => ({ id, title: 'Shelf', icon: 'layers', useTree: () => ({ state: 'loading' }), ...more });
+
+  it('does not know yet, or has the panes that are well formed, each id once and none of the static ones', () => {
+    expect(readPanes(undefined, [])).toBeUndefined();
+    const good = pane('Shelf 2/ü');
+    expect(readPanes([good, pane('orders'), pane('Shelf 2/ü'), pane('main'), pane('x', { icon: 'no-such-glyph' }), 4], ['orders'])).toEqual({
+      panes: [good],
+      problems: ['usePanes()[1].id "orders" is used twice', 'usePanes()[2].id "Shelf 2/ü" is used twice', 'usePanes()[3].id "main" is the main tree\'s', 'usePanes()[4].icon is not a glyph name', 'usePanes()[5] is not an object'],
+    });
+    expect(readPanes('no', [])).toEqual({ panes: [], problems: ['usePanes answered what is no list'] });
+  });
+
+  it('refuses an id with a control character or half a character: the window parts its own keys with them, and keeps no broken text', () => {
+    const { panes, problems } = readPanes(['a\u0000b', 'a\nb', '\u007f', 'a\ud800', 'a/b c'].map((id) => pane(id)), [])!;
+    expect(panes.map(({ id }) => id)).toEqual(['a/b c']);
+    expect(problems).toHaveLength(4);
+  });
+
+  it('leaves out a pane that throws, holds itself or carries what is no pane\'s, and keeps the others', () => {
+    const cycle: Record<string, unknown> = { id: 'c', label: 'C', icon: 'box' };
+    cycle.children = [cycle];
+    const throwing = { ...pane('throws'), get title() {
+      throw new Error('no title');
+    } };
+    const { panes, problems } = readPanes([pane('one'), throwing, pane('cycle', { nodes: [cycle] }), pane('more', { own: cycle })], [])!;
+    expect(panes.map(({ id }) => id)).toEqual(['one', 'more']);
+    expect(() => JSON.stringify(panes)).not.toThrow();
+    expect(problems.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reads so many panes and says that there are more', () => {
+    const { panes, problems } = readPanes(Array.from({ length: 5000 }, (_, at) => pane(String(at))), [])!;
+    expect(panes).toHaveLength(256);
+    expect(problems).toEqual(['usePanes answered 5000 panes: the first 256 are read']);
   });
 });
 

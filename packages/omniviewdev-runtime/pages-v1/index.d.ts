@@ -337,7 +337,7 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // when the host did not answer in time (the answer is applied when it comes). `unreadable()` is true when the host cannot read the choices (its read failed, or it holds a document of another build): the page draws the columns it declares and says why it offers no change. The handle is bound to the plugin whose page it is given to, so a page reads and writes
 // the choices of its own plugin's lists and of no other's, and it is the same object for as long as the page is drawn. It has no way to start, stop or write out the store, which are the window's. A contributor never has it (decision A29): the page context is made in one place, `CustomContribution`, for the owner's Body.
 //
-// The panes of a sidebar are minor, on the terms of the object of a custom page: `SidebarV1` gains ONE NEW optional member, `panes`, more trees under the main one, as many as the plugin has. (1) Nothing that exists is removed, renamed or given another meaning: a sidebar without it is drawn as it was, with no pane around its tree.
+// The panes of a sidebar are minor, on the terms of the object of a custom page: `SidebarV1` gains TWO NEW optional members, `panes`, more trees under the main one, as many as the plugin has, and `usePanes`, those that are known only at run time. (1) Nothing that exists is removed, renamed or given another meaning: a sidebar without it is drawn as it was, with no pane around its tree.
 // (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `definition`: admission never refused a member it does not know, so a host that predates it draws the main tree alone, and what a plugin has in a pane cannot be reached from its sidebar there. A
 // plugin that moves entries to a pane raises the least host version it installs on. The host that ships it refuses malformed panes by name.
 //
@@ -977,10 +977,15 @@ export type SidebarV1 = {
   readonly nodes: readonly SidebarNodeV1[];
   readonly useNodes?: ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined) | undefined;
   /**
-   * More trees under the main one, in this order, as many as the plugin has. A person sizes, closes and opens each, and the window remembers it. Absent: one tree, drawn as it always was. A pane is for another way of working with a scope of its own ("Orders" under "Parts"), or
+   * More trees under the main one, in this order, as many as the plugin has. A person sizes, closes and opens each, moves it and hides it, and the host remembers it. Absent: one tree, drawn as it always was. A pane is for another way of working with a scope of its own ("Orders" under "Parts"), or
    * for one of several like things that is worked in by itself, not for a kind of thing, which is a group of the main tree. How many the host draws is the host's to say, and never a reason to refuse the plugin. The host's Extensions group stays in the main tree.
    */
   readonly panes?: readonly SidebarPaneV1[] | undefined;
+  /**
+   * More panes, after those of `panes`: for as many as there are now, such as one for each of what the plugin has found. It is mounted for as long as the sidebar is on the rail, so it reads what the plugin holds or needs to know which panes there are, and never what is in one. `undefined`:
+   * not known yet, and the panes that were there in this connection stay. A pane it leaves out goes, and its size, its place, its open groups and whether the person hid it are kept for its `id`. The hooks of a pane are the ones it was first answered with: give one function, and read `context.pane` in it.
+   */
+  readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
   /**
    * The facts of the sidebar's extension point (`outlet`) for the connection the sidebar is for: what a contributor's entry may test (`{ field: 'capabilities', includes: 'logs' }`) and be told, by the names the point declares. A string, a finite number, or a list of at most 64 strings of
    * at most 256 characters; a fact that is anything else is no fact, and a field the point does not declare reaches nobody. It is called with the context `useNodes` is, in a component of its own inside the sidebar's boundary, where it may read a hook of the plugin's own.

@@ -1,5 +1,5 @@
 import { isIconName, isStatusRefinement } from '@omniviewdev/kit';
-import type { ContributionV1, SidebarNodeV1, SidebarPaneActionV1, SidebarPaneHeaderV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContributionV1, SidebarNodeV1, SidebarPaneV1, SidebarPaneActionV1, SidebarPaneHeaderV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isExtensionIdSegment } from '../extensions/wire.js';
 import { isListFilterCatalog } from './listFilterCatalog.js';
 import { PALETTE_LIMITS } from './paletteLimits.js';
@@ -1012,6 +1012,10 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
       problems.push('sidebar.useNodes is not a function');
     }
 
+    if (sidebar.usePanes !== undefined && !isFunction(sidebar.usePanes)) {
+      problems.push('sidebar.usePanes is not a function');
+    }
+
     if (sidebar.useOutletContext !== undefined && !isFunction(sidebar.useOutletContext)) {
       problems.push('sidebar.useOutletContext is not a function');
     }
@@ -1364,6 +1368,52 @@ export function unconnected(nodes: readonly SidebarNodeV1[], pages: Readonly<Rec
     const page = 'target' in read && read.target.kind === 'page' ? pages[read.target.page] : undefined;
     return ('target' in read && read.target.kind === 'connection') || (isRecord(page) && page.kind === 'custom' && page.scope === 'plugin') ? [node] : [];
   });
+}
+
+/** What a sidebar's `usePanes` answered, as the window may draw it: the panes that are well formed and whose id none of `taken` has, and a sentence for each of the others, for the plugin's author. `undefined`: not known yet. */
+export function readPanes(answer: unknown, taken: readonly string[]): { readonly panes: readonly SidebarPaneV1[]; readonly problems: readonly string[] } | undefined {
+  if (answer === undefined) {
+    return undefined;
+  }
+
+  if (!Array.isArray(answer)) {
+    return { panes: [], problems: ['usePanes answered what is no list'] };
+  }
+
+  const ids = new Set(taken);
+  const problems: string[] = answer.length > MOST.panes ? [`usePanes answered ${String(answer.length)} panes: the first ${String(MOST.panes)} are read`] : [];
+  const panes = answer.slice(0, MOST.panes).flatMap((given: unknown, index): readonly SidebarPaneV1[] => {
+    const at = `usePanes()[${String(index)}]`;
+    if (!isRecord(given)) {
+      problems.push(`${at} is not an object`);
+      return [];
+    }
+
+    // Each pane is read by itself, once, and only for the contract's members: what is wrong with one costs the others nothing.
+    try {
+      const { id, title, icon, visual, nodes, useTree, useHeader, size, collapsed } = given;
+      const read = nodes === undefined ? undefined : readNodes(nodes);
+      const pane = Object.fromEntries(Object.entries({ id, title, icon, visual, nodes: nodes === undefined ? undefined : read?.nodes ?? null, useTree, useHeader, size, collapsed }).filter(([, value]) => value !== undefined));
+      const wrong: Problems = (read?.problems ?? []).map((problem) => `${at}.nodes: ${problem}`);
+      const mine = new Set(ids);
+      checkPane(pane, at, wrong, mine);
+      if (pane.nodes !== undefined) {
+        checkNodes(pane.nodes, `${at}.nodes`, wrong, new Set(), []);
+      }
+
+      problems.push(...wrong);
+      if (wrong.length > 0) {
+        return [];
+      }
+
+      ids.add(id as string);
+      return [pane as unknown as SidebarPaneV1];
+    } catch {
+      problems.push(`${at} could not be read`);
+      return [];
+    }
+  });
+  return { panes, problems };
 }
 
 /** How much of one tree the host draws. */

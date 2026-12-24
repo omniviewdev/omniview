@@ -387,7 +387,7 @@ describe('Mark all as read, Clear finished and Undo', () => {
     expect(rows()).toHaveLength(0);
     const empty = dialog().querySelector('[data-notices-part="centreEmpty"]');
     expect(empty?.textContent).toContain('Cleared 2 notifications');
-    expect(empty?.textContent).toContain('Undo brings them back for 10 seconds.');
+    expect(empty?.textContent).toContain('Undo within 10 seconds to bring them back.');
     expect(m.announcer.polite.getSnapshot().text).toBe('Cleared 2 notifications. Undo is available for 10 seconds');
   });
 

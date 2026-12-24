@@ -6,6 +6,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { ContributionV1, CustomPageV1, PaneContextV1, SidebarNodeV1, SidebarPaneV1, TreeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { createPanelStore } from '../../shell';
 import { installPopover, teardown } from '../../shell/notices/testing';
+import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { PluginHost } from './PluginHost';
@@ -77,11 +79,30 @@ const connections: ConnectionsApi = {
   onSync: () => () => undefined,
 };
 
-function mount(entry = plugin([orders, notes]), link: HostRoute = { plugin: 'acme', page: 'widgets', connection: 'north', params: {} }) {
+function mount(entry = plugin([orders, notes]), link: HostRoute = { plugin: 'acme', page: 'widgets', connection: 'north', params: {} }, kept?: unknown) {
   const panel = createPanelStore();
-  const entries = [entry];
-  render(<MenuHost><PluginHost plugins={{ getSnapshot: () => entries, subscribe: () => () => undefined }} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} panel={panel} connections={connections} terminals={{ shells: NO_SHELLS }} /></MenuHost>);
-  return { panel, user: userEvent.setup() };
+  let entries = [entry];
+  const listeners = new Set<() => void>();
+  const backend = fakeBackend(kept);
+  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined } });
+  layouts.activate();
+  backend.answer();
+  render(<ColumnLayoutsContext.Provider value={layouts}><MenuHost><PluginHost plugins={{ getSnapshot: () => entries, subscribe: (listener) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  } }} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} panel={panel} connections={connections} terminals={{ shells: NO_SHELLS }} /></MenuHost></ColumnLayoutsContext.Provider>);
+  const load = (next: PluginEntry) => {
+    act(() => {
+      entries = [next];
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+  };
+
+  return { panel, backend, layouts, load, user: userEvent.setup() };
 }
 
 const pane = (name: string) => screen.getByRole('region', { name });
@@ -228,7 +249,7 @@ describe('a plugin with more trees in its sidebar', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     mount(plugin(Array.from({ length: 20 }, (_, at) => ({ ...notes, id: `Notes of ${String(at)}`, title: `Notes ${String(at)}` }))));
     expect(screen.getAllByRole('region', { name: /^Notes/ })).toHaveLength(16);
-    expect(warn.mock.calls).toEqual([['[plugins] acme sidebar: it has 20 panes, and the window draws the first 16']]);
+    expect(warn.mock.calls).toEqual([['[plugins] acme sidebar: it has more than 16 panes, and the window draws the first 16']]);
   });
 
   it('draws the first thousand entries of a tree that has more, and says how many are not shown', () => {
@@ -279,6 +300,7 @@ describe('a hook that waits, or answers what is wrong, costs its own pane and no
 
   it.each<[string, () => PluginEntry]>([
     ['useHeader', () => live({}, [{ ...orders, useHeader: waits }, notes])],
+    ['usePanes', () => live({ usePanes: waits })],
     ['useNodes', () => live({ useNodes: waits })],
     ['useTree', () => live({}, [{ ...orders, useTree: waits }, notes])],
   ])('%s that waits from the start', async (_hook, entry) => {
@@ -512,6 +534,124 @@ describe('a live entry that opens an object', () => {
     await user.click(within(pane('Orders')).getByRole('button', { name: 'Orders' }));
     expect(within(pane('Orders')).queryByRole('treeitem', { name: /Gizmo a/ })).toBeNull();
     expect(warn.mock.calls).toEqual([['[plugins] acme sidebar pane orders: the sidebar entry "a" opens a custom page of one object, which needs an object: its params have no "bay"']]);
+  });
+});
+
+describe('panes that are known only at run time', () => {
+  const asked: string[] = [];
+  function useShelf({ pane: id }: PaneContextV1): TreeV1 {
+    asked.push(id);
+    return { state: 'ready', nodes: [{ id: 'item', label: `Item of ${id}`, icon: 'box', page: 'gadgets', params: { shelf: id } }] };
+  }
+
+  const shelf = (id: string): SidebarPaneV1 => ({ id, title: id, icon: 'layers', useTree: useShelf });
+  const found = { current: undefined as readonly SidebarPaneV1[] | undefined };
+  const live = (more: Partial<ContributionV1['sidebar']> = {}): PluginEntry => {
+    const entry = plugin(undefined);
+    return entry.phase === 'ready' ? { ...entry, contribution: { ...entry.contribution, sidebar: { ...entry.contribution.sidebar, usePanes: () => found.current, ...more } } } : entry;
+  };
+
+  const titles = () => screen.getAllByRole('region').map((region) => within(region).queryAllByRole('heading', { level: 2 })[0]?.textContent).filter((text) => text !== undefined);
+
+  it('stand after the static ones, each asked by its own id with one hook, and a pane keeps its state while it is away', async () => {
+    found.current = undefined;
+    const { user, panel } = mount(live({ panes: [notes] }));
+    expect(titles()).toEqual(['Acme', 'Notes']);
+    found.current = [shelf('North / 1'), shelf('South "2"')];
+    await user.click(entryOf('Acme', 'Gadgets'));
+    await waitFor(() => {
+      expect(titles()).toEqual(['Acme', 'Notes', 'North / 1', 'South "2"']);
+    });
+    await user.click(entryOf('South "2"', 'Item of South "2"'));
+    await waitFor(() => {
+      expect(entryOf('South "2"', 'Item of South "2"')).toHaveAttribute('aria-selected', 'true');
+    });
+    expect(entryOf('North / 1', 'Item of North / 1')).toHaveAttribute('aria-selected', 'false');
+    await user.click(within(pane('North / 1')).getByRole('button', { name: 'North / 1' }));
+    found.current = [shelf('South "2"')];
+    await user.click(entryOf('Acme', 'Widgets'));
+    await waitFor(() => {
+      expect(titles()).toEqual(['Acme', 'Notes', 'South "2"']);
+    });
+    // Not known is not none.
+    found.current = undefined;
+    await user.click(entryOf('Acme', 'Gadgets'));
+    expect(titles()).toEqual(['Acme', 'Notes', 'South "2"']);
+    found.current = [shelf('North / 1'), shelf('South "2"')];
+    asked.length = 0;
+    await user.click(entryOf('Acme', 'Widgets'));
+    await waitFor(() => {
+      expect(titles()).toEqual(['Acme', 'Notes', 'North / 1', 'South "2"']);
+    });
+    expect(within(pane('North / 1')).queryByRole('tree')).toBeNull();
+    expect(asked).not.toContain('North / 1');
+    expect(panel.getSnapshot().sidebar.panes).toEqual({ 'acme/North / 1': { collapsed: true } });
+  });
+
+  it('run the hooks of the plugin that is loaded, also under an id the plugin had before', async () => {
+    found.current = [shelf('north')];
+    const { load } = mount(live());
+    expect(await screen.findByText('Item of north')).toBeInTheDocument();
+    found.current = [{ ...shelf('north'), useTree: function useNewer() {
+      return { state: 'ready', nodes: [{ id: 'item', label: useState('Newer')[0], icon: 'box', page: 'gadgets', params: {} }] };
+    } }];
+    load(live());
+    expect(await screen.findByText('Newer')).toBeInTheDocument();
+  });
+
+  it('cost the static ones and the main tree nothing when the hook throws', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mount(live({ panes: [notes], usePanes: () => {
+      throw new Error('panes boom');
+    } }));
+    expect(titles()).toEqual(['Acme', 'Notes']);
+    expect(entryOf('Acme', 'Widgets')).toBeInTheDocument();
+  });
+});
+
+describe('the views of a sidebar', () => {
+  const titles = () => [...document.querySelectorAll('[data-ov-part="pane"] h2')].map((heading) => heading.textContent);
+  const arranged = (...trees: ReadonlyArray<{ readonly id: string; readonly hidden?: true }>) => ({ version: 1, sidebars: { acme: { trees } } });
+
+  it('are drawn as the person arranged them: the order, the main tree in it, and without the hidden, whose hooks do not run', () => {
+    mount(plugin([orders, notes]), undefined, arranged({ id: 'notes' }, { id: 'main' }, { id: 'orders', hidden: true }));
+    expect(titles()).toEqual(['Notes', 'Acme']);
+    expect(within(pane('Notes')).getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+    expect(told).toEqual({ nodes: [], header: [] });
+  });
+
+  it('are moved by Alt with Up and Down on a title, hidden and shown in the list, and kept with an id that is not there now', async () => {
+    const { user, backend, layouts } = mount(plugin([orders, notes]), undefined, arranged({ id: 'main' }, { id: 'gone', hidden: true }, { id: 'orders' }, { id: 'notes' }));
+    act(() => {
+      within(pane('Notes')).getByRole('button', { name: 'Notes' }).focus();
+    });
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    expect(titles()).toEqual(['Acme', 'Notes', 'Orders']);
+    expect(within(pane('Notes')).getByRole('button', { name: 'Notes' })).toHaveFocus();
+    await user.click(within(pane('Orders')).getByRole('button', { name: 'More actions for Orders' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Choose views…' }));
+    const list = await screen.findByRole('dialog', { name: 'Sidebar views' });
+    expect(within(list).queryByText('gone')).toBeNull();
+    const box = () => within(list).getByRole('checkbox', { name: /Orders/ });
+    expect(within(list).getAllByRole('checkbox')).toHaveLength(2);
+    await user.click(box());
+    expect(titles()).toEqual(['Acme', 'Notes']);
+    act(() => {
+      layouts.of('acme').flush();
+    });
+    await waitFor(() => {
+      expect(backend.host().value).toMatchObject(arranged({ id: 'main' }, { id: 'gone', hidden: true }, { id: 'notes' }, { id: 'orders', hidden: true }));
+    });
+    await user.click(box());
+    expect(titles()).toEqual(['Acme', 'Notes', 'Orders']);
+  });
+
+  it('are opened from the palette too, also when the person hid every pane but the main one', async () => {
+    const { user } = mount(plugin([orders]), undefined, arranged({ id: 'main' }, { id: 'orders', hidden: true }));
+    expect(titles()).toEqual(['Acme']);
+    await search(user, 'choose sidebar views');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Sidebar views' })).toBeInTheDocument();
   });
 });
 

@@ -33,7 +33,11 @@
       "kind": "wheel",
       "name": "part-alpha"
     },
-    "valuesHidden": false
+    "valuesHidden": false,
+    "health": {
+      "checked": true,
+      "open": 0
+    }
   },
   "scope": [
     {

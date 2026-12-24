@@ -40,7 +40,7 @@
 //               holds nothing: no listener, observer or timer more than before the first toast, whether the stack was emptied by the user or its toasts closed by themselves (the model's own pending timers are counted on the clock
 //               the probe drives), and nothing runs while it is empty.
 //   placement   (P7, S79) on the real shell at both sizes, with the panel closed and open, and with the palette open, and with probe-only controls where the stack stands (a button 2 px from home, a column of row buttons, a button
-//               over the whole window): `data-place`, the stack's box and the nearest control to it are recorded in a table; no toast is ever over the centre of a control (every control's centre is hit-tested), at home no control is
+//               over the whole window), and with the window made smaller and restored under a moved stack (at once it is inside and keeps its right and bottom distances): `data-place`, the stack's box and the nearest control to it are recorded in a table; no toast is ever over the centre of a control (every control's centre is hit-tested), at home no control is
 //               nearer than 4 px and moved none is nearer than 8, the palette takes the stack away and it comes back, and a stack with no room is hidden, inert, no F6 stop, told once, and comes home when room is made. With the focus in the
 //               stack when it yields (F6 into the first toast, then the button over the window) the focus goes back to the control it came from, or, when that was removed, to a control before the stack in the document (here the status
 //               bar's panel toggle); never to the body, never left in the stack.
@@ -495,7 +495,7 @@ const PERTURBATIONS = {
   },
   // A stack that is moved over the controls it was moved for.
   covers: {
-    css: '[data-notices-part="host"][data-place="moved"] { left: calc(var(--_x) + 40px) !important; }',
+    css: '[data-notices-part="host"][data-place="moved"] { right: calc(var(--_right) - 40px) !important; }',
     sections: ['placement'],
     scenes: ['column'],
     expected: /^placement [^:]* column: a toast covers/,
@@ -1574,7 +1574,7 @@ function focusFacts() {
   };
 }
 
-const PLACE_STATES = ['closed', 'open', 'cap', 'tall', 'palette', 'near', 'column', 'column-open', 'yield', 'yield-focus'];
+const PLACE_STATES = ['closed', 'open', 'cap', 'tall', 'palette', 'near', 'column', 'column-open', 'resize', 'yield', 'yield-focus'];
 const STATE_NOTES = {
   closed: 'the real shell, panel closed',
   open: 'the real shell, panel open',
@@ -1649,13 +1649,13 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
     const label = `placement ${where} ${state}`;
     const { page, context, errors } = await scenePage(browser, origin, viewport, 'case=real', { init: [script(recorder)] });
     try {
-      if (state === 'open' || state === 'cap' || state === 'tall' || state === 'column-open') {
+      if (state === 'open' || state === 'cap' || state === 'tall' || state === 'column-open' || state === 'resize') {
         await page.evaluate(() => window.__panel.show({ tool: 'terminal' }));
         await sleep(400);
       }
 
-      await page.evaluate(state === 'cap' ? RAISE.errors : state === 'tall' ? RAISE.three : RAISE.pair);
-      const toasts = state === 'cap' || state === 'tall' ? 3 : 2;
+      await page.evaluate(state === 'cap' ? RAISE.errors : state === 'tall' || state === 'resize' ? RAISE.three : RAISE.pair);
+      const toasts = state === 'cap' || state === 'tall' || state === 'resize' ? 3 : 2;
       if (!(await waitStack(page, toasts))) fail(label, `the stack of ${toasts} toasts was not drawn`);
       await sleep(300);
 
@@ -1713,6 +1713,34 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
         expectPlace(state, got, 'moved');
         rowOf(state, got, state === 'column' ? 'a probe-only column of row buttons at the right edge, panel closed' : 'the same column, panel open: the stack stands beside it, over the panel');
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `toast-moved-column-${state === 'column' ? 'closed' : 'open'}-${engine}-${viewportName}.png`) });
+      } else if (state === 'resize') {
+        // The window is resized under a moved stack. At once, before the rule decides again, the stack is inside the window and as far from its right and bottom edges as it was; once settled the rule's findings hold.
+        let got = await stand(page);
+        expectPlace(state, got, 'moved');
+        for (const [step, size] of [['smaller', { width: width - 160, height: height - 100 }], ['restored', { width, height }]]) {
+          const before = await page.evaluate(() => {
+            const box = document.querySelector('[data-notices-part="host"]').getBoundingClientRect();
+            // Read in the resize event itself: no timer of the page has run since the window changed.
+            window.__atResize = null;
+            window.addEventListener(
+              'resize',
+              () => {
+                const now = document.querySelector('[data-notices-part="host"]').getBoundingClientRect();
+                window.__atResize = { inside: now.left >= 0 && now.top >= 0 && now.right <= innerWidth && now.bottom <= innerHeight, box: [now.left, now.top, now.right, now.bottom], gaps: [innerWidth - now.right, innerHeight - now.bottom] };
+              },
+              { once: true },
+            );
+            return [innerWidth - box.right, innerHeight - box.bottom];
+          });
+          await page.setViewportSize(size);
+          const at = await (await page.waitForFunction(() => window.__atResize, null, { timeout: WAIT })).jsonValue();
+          if (!at.inside) fail(label, `at once after the window was ${step} the stack is outside it: ${at.box.map(round).join(',')}`);
+          if (at.gaps.some((gap, axis) => Math.abs(gap - before[axis]) > WHOLE)) fail(label, `at once after the window was ${step} the stack is ${at.gaps.map(round).join(',')} px from its right and bottom edges, it was ${before.map(round).join(',')}`);
+          got = await stand(page);
+          judge(state, got);
+          const hide = got.controls.find((control) => control.label === 'Hide panel');
+          rowOf(`resize: ${step}`, got, `the panel open, three toasts, the window ${step}; Hide panel at ${hide === undefined ? 'no box' : hide.box.map(round).join(',')}`);
+        }
       } else if (state === 'yield-focus') {
         // The focus is in the stack when it yields. The stack becomes inert, which the engine answers by dropping the focus to the body; the layer gives it back first (S12: a layer that goes never drops the focus), to the control it
         // came from, and, when that is gone, to the nearest control before the stack in the document (the mock's `rescueFocus`): never to the body, never left in the stack. Two runs in one page: the control it came from kept, and removed.

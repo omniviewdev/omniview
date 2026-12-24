@@ -5,6 +5,12 @@
     max-width: 560px;
   }
 
+  .pair {
+    display: grid;
+    gap: var(--ov-spacing-16);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .small {
     width: 100%;
     max-width: 320px;

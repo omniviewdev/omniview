@@ -642,6 +642,18 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       }
     }
 
+    if (sidebar.views !== undefined) {
+      const { onOpen } = sidebar.views;
+      commands.push({ id: `${PANE_COMMAND}views`, title: 'Choose sidebar views', context: 'Sidebar', icon: 'panel-left', run: () => {
+        if (panel.getSnapshot().sidebar.collapsed) {
+          panel.toggleSidebar();
+        }
+
+        setTimeout(onOpen, 0);
+        return true;
+      } });
+    }
+
     commands.push({ id: `${PANE_COMMAND}reset`, title: 'Reset pane sizes', context: 'Sidebar', icon: 'panel-left', run: () => {
       panel.setPanes(owner, defaults, resetPanes(panel.getSnapshot().sidebar, owner, defaults));
       return true;
@@ -1411,7 +1423,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       bars = next;
     },
     showPanes: (owner, sidebar) => {
-      stacked = owner === undefined || sidebar?.panes === undefined || sidebar.panes.length === 0 ? undefined : { owner, sidebar };
+      stacked = owner === undefined || sidebar?.panes === undefined || (sidebar.panes.length === 0 && sidebar.views === undefined) ? undefined : { owner, sidebar };
     },
   };
 }

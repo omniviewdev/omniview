@@ -54,8 +54,9 @@ describe('emptyOf', () => {
   });
 
   it('says what was cleared and for how long it can be brought back, while Undo is offered', () => {
-    expect(emptyOf({ total: 0, matched: 0, undo: { count: 3 } })).toEqual({ icon: 'trash', title: 'Cleared 3 notifications', hint: 'Undo brings them back for 10 seconds.', action: undefined });
+    expect(emptyOf({ total: 0, matched: 0, undo: { count: 3 } })).toEqual({ icon: 'trash', title: 'Cleared 3 notifications', hint: 'Undo within 10 seconds to bring them back.', action: undefined });
     expect(emptyOf({ total: 0, matched: 0, undo: { count: 1 } })?.title).toBe('Cleared 1 notification');
+    expect(emptyOf({ total: 0, matched: 0, undo: { count: 1 } })?.hint).toBe('Undo within 10 seconds to bring it back.');
   });
 
   it('says that nothing matches the source, with the one button that leads out, when the history is not empty but the filter leaves nothing', () => {

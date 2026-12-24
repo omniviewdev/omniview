@@ -1641,12 +1641,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 7,
+      "revision": 8,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:55558da883bd67df796f24a73b585071373055d798b532907f59a5eeeeefcdf8",
+      "digest": "sha256:cec6b935c75dd1cd98c2a20cfc5956ea7b1b276bb93ddad13342b8186b6303ac",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2426,13 +2426,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 9,
+      "revision": 10,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:c16334edcb3b336912c480c3608cadb1ce16ad03adaad184d2dc4a727942e44f",
+      "digest": "sha256:5a552df18806313e3462c29119d2491367458b4b3380fcb63720a126d96a71ac",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2629,6 +2629,22 @@
         {
           "key": "export:ChangeStepperProps",
           "since": 0
+        },
+        {
+          "key": "export:ChartAnnotation",
+          "since": 9
+        },
+        {
+          "key": "export:ChartAnnotations",
+          "since": 9
+        },
+        {
+          "key": "export:ChartInspection",
+          "since": 9
+        },
+        {
+          "key": "export:ChartStop",
+          "since": 9
         },
         {
           "key": "export:Checkbox",
@@ -4788,7 +4804,7 @@
         },
         {
           "key": "export:RowCell",
-          "since": 9
+          "since": 10
         },
         {
           "key": "export:RunChordScope",
@@ -5956,7 +5972,7 @@
         },
         {
           "key": "export:rowCells",
-          "since": 9
+          "since": 10
         },
         {
           "key": "export:runChord",
