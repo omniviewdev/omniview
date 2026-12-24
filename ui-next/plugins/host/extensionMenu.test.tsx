@@ -84,6 +84,8 @@ function surface(over: Partial<MenuActs> = {}): Surface {
 async function trigger(contributors: readonly ExtensionSource[], acts: MenuActs | ((authority: ExtensionAuthority) => MenuActs), place: Partial<MenuOpening> = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([owner, ...contributors]);
+  // What fills an action's parameter comes in a chunk that a source does not wait for: here an item is there, or not offered, once it has come.
+  await import('./actions/filled');
   const surfaceActs = typeof acts === 'function' ? acts(authority) : acts;
   let opened: Contributed | undefined;
   function Menu() {
