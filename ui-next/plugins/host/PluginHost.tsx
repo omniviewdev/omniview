@@ -2439,7 +2439,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const { tabs, frames, names, nodes, routes, opened } = host;
   const { open: openView, selection, dialog: navigationDialog, userTabs } = useViewNavigation(tabs, host.notices.store, host.navigation);
   // The window says how it opens a resource, for the code of a plugin that asks the runtime to (`openResource`): the same opening as a link to the resource has.
-  const resourceLinks = useMemo(() => createResourceLinks({ tabs: userTabs, plugins, platform }), [userTabs, plugins, platform]);
+  // It finds pages from the plugins the window has now, so it is another when they change, and the links of a contributed view below are drawn again.
+  const resourceLinks = useMemo(() => createResourceLinks({ tabs: userTabs, plugins: { ...plugins, getSnapshot: () => entries }, platform }), [userTabs, entries, plugins, platform]);
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);

@@ -58,12 +58,11 @@ export function wantsOf(uses: readonly LinkedUse[]): LinkedWant[] {
   return [...wants].sort(([a], [b]) => (a < b ? -1 : 1)).map(([contributor, { load, asks }]) => ({ contributor, load, asks: [...asks.values()] }));
 }
 
-const NO_TARGETS: ReadonlyMap<string, LinkedResource> = new Map();
+const askFor = (answer: LinkedAnswer | undefined, offer: OfferLinkedV2): AskRows | undefined =>
+  (answer?.state === 'ready' ? answer.asks.get(askId(offer.kinds, offer.relationships, offer.includeWeak === true)) : undefined);
 
-/** What the rows an offer was given name, by their handles. */
-export function linkedTargetsFor(answer: LinkedAnswer | undefined, offer: OfferLinkedV2): ReadonlyMap<string, LinkedResource> {
-  return (answer?.state === 'ready' ? answer.asks.get(askId(offer.kinds, offer.relationships, offer.includeWeak === true))?.targets : undefined) ?? NO_TARGETS;
-}
+/** What a row an offer was given names, by its handle. */
+export const linkedTargetOf = (answer: LinkedAnswer | undefined, offer: OfferLinkedV2, handle: string): LinkedResource | undefined => askFor(answer, offer)?.targets.get(handle);
 
 /** What an offer is shown of its contributor's read: the answer to its own ask. */
 export function linkedFor(answer: LinkedAnswer | undefined, offer: OfferLinkedV2): LinkedV2 {
@@ -71,7 +70,7 @@ export function linkedFor(answer: LinkedAnswer | undefined, offer: OfferLinkedV2
     return answer ?? LOADING;
   }
 
-  const ask = answer.asks.get(askId(offer.kinds, offer.relationships, offer.includeWeak === true));
+  const ask = askFor(answer, offer);
   return ask ? Object.freeze({ state: 'ready', rows: ask.rows, coverage: ask.coverage, truncated: ask.truncated }) : LOADING;
 }
 

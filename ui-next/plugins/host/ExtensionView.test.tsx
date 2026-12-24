@@ -209,14 +209,19 @@ describe('selected owner sidebar Body', () => {
     const visit = {};
     const placement = a.setPlacement({}, { owner: owner.id, point: target, placement: 'detail-tab' as const, visit, visible: true, ready: true,
       scopeKey: 'object-incarnation', subject: 'private-subject', connection: 'private-connection', context: {} })!;
-    native.read.mockReturnValueOnce(cancellable(Promise.resolve(`System.register(['react/jsx-runtime','@omniviewdev/kit'],function(ex){var jsx,Link;return{
-      setters:[function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){ex({rows:Rows});function Rows(props){
-        const rows=props.linked.state==='ready'?props.linked.rows:[];
-        return jsx('ul',{children:rows.concat([{handle:'made-up',displayName:'invented'}]).map(function(row){return jsx('li',{children:jsx(Link,{to:{linked:row.handle},children:row.displayName})},row.handle);})});
+    // The row is memoised, as a contributor's own list may be: nothing but the host's links draws it again.
+    native.read.mockReturnValueOnce(cancellable(Promise.resolve(`System.register(['react','react/jsx-runtime','@omniviewdev/kit'],function(ex){var memo,jsx,Link;return{
+      setters:[function(m){memo=m.memo;},function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
+        var Row=memo(function Row(p){return jsx('li',{children:jsx(Link,{to:{linked:p.handle},children:p.name})});});
+        ex({rows:Rows});function Rows(props){
+          const rows=props.linked.state==='ready'?props.linked.rows:[{handle:'h1',displayName:'second'}];
+          return jsx('ul',{children:rows.concat([{handle:'made-up',displayName:'invented'}]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});
       }}};});`)));
     const second = { plugin: 'workspace', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
     const unshown = { plugin: 'peer', connection: 'north', reference: { address: { provider: 'peer', type: 'widgets', scope: [], id: 'w1' } } };
-    const links = { hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin }) => (plugin === 'workspace' ? '#/workspace/item?name=second' : undefined)), onOpen: vi.fn<ResourceLinkHandler['onOpen']>() };
+    // No test makes a trusted event: what takes a press for a person's is the test's here, and the kit's own check where the host gives none.
+    const person = vi.fn(() => true);
+    const links = { hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin }) => (plugin === 'workspace' ? '#/workspace/item?name=second' : undefined)), onOpen: vi.fn<ResourceLinkHandler['onOpen']>(), trusts: person };
     render(<ContributorLinksContext value={links}>
       <ExtensionAuthorityContext.Provider value={a}>
         <ExtensionView placement={placement} binding={a.eligible(placement)[0]} />
@@ -224,11 +229,12 @@ describe('selected owner sidebar Body', () => {
     </ContributorLinksContext>);
     expect(await screen.findByText('invented')).toBeVisible();
     const row = (handle: string, displayName: string) => ({ relationship: 'uses', sense: 'outgoing' as const, plugin: 'peer', type: 'widgets', connectionLabel: 'West', name: displayName, displayName, handle });
+    const answer = { state: 'ready' as const, asks: new Map([[askId(['widgets'], undefined, false), {
+      linked: 'yes' as const, rows: [row('h1', 'second'), row('h2', 'w1')], targets: new Map([['h1', second], ['h2', unshown]]), truncated: false,
+      coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, refused: undefined,
+    }]]) };
     act(() => {
-      a.setLinked(visit, 'peer', 'peer-1', { state: 'ready', asks: new Map([[askId(['widgets'], undefined, false), {
-        linked: 'yes', rows: [row('h1', 'second'), row('h2', 'w1')], targets: new Map([['h1', second], ['h2', unshown]]), truncated: false,
-        coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, refused: undefined,
-      }]]) });
+      a.setLinked(visit, 'peer', 'peer-1', answer);
     });
 
     const link = screen.getByRole('link', { name: 'second' });
@@ -236,8 +242,26 @@ describe('selected owner sidebar Body', () => {
     fireEvent.click(link);
     expect(links.onOpen).toHaveBeenCalledWith(second, expect.objectContaining({ type: 'click', button: 0 }));
     expect(screen.getAllByRole('link')).toHaveLength(1);
-    expect(screen.getByText('(No page shows it.)', { exact: false })).toBeVisible();
-    expect(screen.getByText('(Not one of the rows this view was given.)', { exact: false })).toBeInTheDocument();
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByRole('img', { name: 'Link: No page shows it.' })).toBeVisible();
+    expect(screen.getByText('invented')).toBeVisible();
+
+    // A press that is no person's opens nothing.
+    person.mockReturnValueOnce(false);
+    fireEvent.click(link);
+    expect(links.onOpen).toHaveBeenCalledOnce();
+
+    // A press opens what the handle names when it is pressed, not when the link was drawn.
+    const read = vi.spyOn(a, 'linkedOf').mockReturnValue(undefined);
+    fireEvent.click(link);
+    expect(links.onOpen).toHaveBeenCalledOnce();
+    read.mockRestore();
+
+    // Rows that are taken back are links no more, memoised or not.
+    act(() => {
+      a.clearLinked(visit);
+    });
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('keeps a committed detail Body, its local state and focus when another surface selects information', async () => {

@@ -164,7 +164,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>);
   await (kind === 'detail' ? screen.findByRole('tab', { name: 'Peer panel (peer/inspect)' }) : screen.findByRole('heading', { name: 'Usage' }));
-  return { tabs, set, authority, changeConnection, notices: () => notices };
+  return { tabs, set, authority, changeConnection, notices: () => notices, plugins };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -267,28 +267,31 @@ it('offers on the page of a resource what opens its links, read for the contribu
   });
 });
 
-it('opens a row of a contributed view in the window that draws it, as a link to the resource does', async () => {
-  const rows = `System.register(['react/jsx-runtime','@omniviewdev/kit'],function(ex){var jsx,Link;return {setters:[function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
+it('draws a row of a contributed view as a link once the plugin that shows it is there', async () => {
+  const rows = `System.register(['react','react/jsx-runtime','@omniviewdev/kit'],function(ex){var memo,jsx,Link;return {setters:[function(m){memo=m.memo;},function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
+    var Row=memo(function Row(p){return jsx('li',{children:jsx(Link,{to:{linked:p.handle},children:p.name})});});
     ex('inspect',function Inspect(){return null;});
-    ex('notes',function Notes(p){return jsx('ul',{children:(p.linked.state==='ready'?p.linked.rows:[]).map(function(row){return jsx('li',{children:jsx(Link,{to:{linked:row.handle},children:row.displayName})},row.handle);})});});
+    ex('notes',function Notes(p){return jsx('ul',{children:(p.linked.state==='ready'?p.linked.rows:[]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});});
   }};});`;
   readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : rows));
   const mounted = await mount();
-  const second = { plugin: 'owner', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
-  const row = { relationship: 'uses', sense: 'outgoing' as const, plugin: 'owner', type: 'widgets', connectionLabel: 'West', name: 'second', displayName: 'second', handle: 'h1' };
-  vi.spyOn(mounted.authority, 'linkedOf').mockReturnValue({ state: 'ready', asks: new Map([[askId(['widgets'], undefined, false), {
-    linked: 'yes', rows: [row], targets: new Map([['h1', second]]), truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
-  }]]) });
+  const elsewhere = { plugin: 'widgetry', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
+  const row = { relationship: 'uses', sense: 'outgoing' as const, plugin: 'widgetry', type: 'widgets', connectionLabel: 'West', name: 'second', displayName: 'second', handle: 'h1' };
+  const answer = { state: 'ready' as const, asks: new Map([[askId(['widgets'], undefined, false), {
+    linked: 'yes' as const, rows: [row], targets: new Map([['h1', elsewhere]]), truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+  }]]) };
+  vi.spyOn(mounted.authority, 'linkedOf').mockReturnValue(answer);
 
   fireEvent.click(tab('Peer panel (peer/notes)'));
-  const link = await screen.findByRole('link', { name: 'second' });
-  expect(link.getAttribute('href')).toContain('second');
-  fireEvent.click(link);
+  expect(await screen.findByRole('img', { name: 'Link: No page shows it.' })).toBeInTheDocument();
 
-  await waitFor(() => {
-    const { active, tabs } = mounted.tabs.getSnapshot();
-    expect(tabs[active!]?.location.route).toMatchObject({ plugin: 'owner', contribution: 'item', params: { name: 'second', connection: 'west' } });
+  const [owned] = mounted.plugins.getSnapshot();
+  act(() => {
+    mounted.plugins.set([owned, { ...owned, id: 'widgetry', name: 'Widgetry' }]);
   });
+
+  // Its address is the window's own for that resource: a press opens it as any link to it does.
+  expect((await screen.findByRole('link', { name: 'second' })).getAttribute('href')).toContain('widgetry');
 });
 
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {

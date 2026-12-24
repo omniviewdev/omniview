@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { MissingValue } from '../MissingValue';
 import styles from './Link.module.css';
 
 /** A page of the plugin the link is in, in the host's words: one of its pages, and that page's parameters. */
@@ -62,7 +63,7 @@ export type ResourceLinkHandler = {
 };
 
 /** Where a row that the host named by a handle goes: its address, the link's `href`, and the opening. */
-export type LinkedRowOpening = { readonly href: string; readonly onOpen: (activation: LinkActivation) => void };
+export type LinkedRowOpening = { readonly href: string; readonly open: (activation: LinkActivation) => void };
 
 export type LinkHandler = {
   /** The address a target stands for: the link's `href` (a real anchor: the platform shows it, "Copy Link" copies it). */
@@ -72,9 +73,15 @@ export type LinkHandler = {
   /** How a resource is opened. Absent: a link to a resource is drawn as plain text, because this host has no page to take it to. */
   readonly resources?: ResourceLinkHandler | undefined;
   /**
-   * Where the row of a handle goes, or why it opens nothing, in words a person is told. Absent: a link to a row is drawn as its text, because this host handed out no rows.
+   * Where the row of a handle goes, why it opens nothing (in words a person is told), or `undefined` for a handle the host did not give: the link is then its text. Absent: a link to a row is drawn as its text, because this host
+   * handed out no rows.
    */
-  readonly linked?: ((handle: string) => LinkedRowOpening | string) | undefined;
+  readonly linked?: ((handle: string) => LinkedRowOpening | string | undefined) | undefined;
+  /**
+   * Whether a press of a link to a row is a person's: a row opens for no other, so that code which can reach the anchor cannot press it. Absent: the platform's own word (`Event.isTrusted`). A test, which can make no trusted
+   * event, gives its own.
+   */
+  readonly trusts?: ((event: Event) => boolean) | undefined;
   /**
    * Pointer intent starts when a mouse or pen moves over the link without a button held. Entry alone (such as a row scrolling under a stationary pointer) does not start it. Leaving, pressing, or opening the context menu ends pointer intent.
    * Focus starts a separate intent that ends on blur. Unmounting the link or hiding its tab ends both, with `off` sent for the same target and to the same handler as `on`. The host decides how long each intent must last before acting.
@@ -169,8 +176,7 @@ type Opening = { readonly href: string; readonly open: (activation: LinkActivati
  */
 function openingOf(handler: LinkHandler, to: LinkTarget | LinkedRowLinkTarget): Opening | string | undefined {
   if ('linked' in to) {
-    const row = handler.linked?.(to.linked);
-    return typeof row === 'object' ? { href: row.href, open: row.onOpen } : row;
+    return handler.linked?.(to.linked);
   }
 
   if ('page' in to) {
@@ -236,16 +242,24 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
   }
 
   if (typeof opening === 'string') {
-    return <span {...dataAttributes(rest)} data-ov-tip={opening}>{children}<span className={styles.hidden}> ({opening})</span></span>;
+    // A mark that names why, and never a sentence on the page.
+    return <>{children} <MissingValue name="Link" reason={opening} data-ov-tip={opening} {...dataAttributes(rest)} /></>;
   }
+
+  // A link to a row opens for a person's press alone; a press that is none still leaves the page where it is.
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    if (!('linked' in to) || (handler.trusts?.(event.nativeEvent) ?? event.nativeEvent.isTrusted)) {
+      opening.open(activationOf(event));
+    }
+  };
 
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || event.button !== 0) {
       return;
     }
 
-    event.preventDefault();
-    opening.open(activationOf(event));
+    open(event);
   };
 
   // The middle button fires auxclick, not click: it opens in the background, and the platform's own new tab is not wanted.
@@ -254,8 +268,7 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
       return;
     }
 
-    event.preventDefault();
-    opening.open(activationOf(event));
+    open(event);
   };
 
   // No autoscroll cursor on a middle press.

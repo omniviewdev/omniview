@@ -1,4 +1,4 @@
-import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler, type ResourceLinkHandler } from '@omniviewdev/kit';
+import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensions/v2';
@@ -12,11 +12,11 @@ import { PanelProvider } from '../../shell/panel/context';
 import { SettingsProvider } from '../../shell/settings/context';
 import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
-import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLinks } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
-import { linkedFor, linkedTargetsFor } from './extensionLinked';
+import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 
 type Props = {
@@ -38,21 +38,25 @@ type State = { readonly mount: Mount | null };
 const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
 
 /**
- * The links of one mounted view: a press on a row it was given opens the resource the row names, as a link to it would. A view names a row by its handle alone, so it opens nothing that the host did not tell it here.
+ * The links of a view that reads what is linked, as its rows stand: a press on a row it was given opens the resource the row names, as a link to it would. A view names a row by its handle alone, so it opens nothing that the host did
+ * not tell it here, and what a press opens is what the handle names when it is pressed: a row that was taken back since it was drawn opens nothing.
  */
-function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, resources: ResourceLinkHandler | undefined): LinkHandler {
-  const offer = linkedOfferOf(demand.binding.declaration);
+function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: OfferLinkedV2, answer: LinkedAnswer | undefined, resources: ContributorLinks | undefined): LinkHandler {
   return {
     ...isolatedLinks,
+    trusts: resources?.trusts,
     linked: handle => {
-      const target = offer && linkedTargetsFor(authority.linkedOf(demand), offer).get(handle);
-      if (target === undefined) {
-        return 'Not one of the rows this view was given.';
+      const drawn = linkedTargetOf(answer, offer, handle);
+      if (drawn === undefined) {
+        return undefined;
       }
 
-      const href = resources?.hrefOf(target);
-      return href === undefined ? 'No page shows it.' : { href, onOpen: activation => {
-        resources!.onOpen(target, activation);
+      const href = resources?.hrefOf(drawn);
+      return href === undefined ? 'No page shows it.' : { href, open: activation => {
+        const named = linkedTargetOf(authority.linkedOf(demand), offer, handle);
+        if (named !== undefined) {
+          resources!.onOpen(named, activation);
+        }
       } };
     },
   };
@@ -65,7 +69,10 @@ function LinkedBody({ authority, demand, offer, reads, Body }: {
   const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
   const linked = useMemo(() => linkedFor(answer, offer), [answer, offer]);
-  return <Body input={demand.input} linked={linked} {...reads} />;
+  const resources = useContext(ContributorLinksContext);
+  // Another handler when the rows change, so that every link of the view is drawn again, one that the contributor memoised too.
+  const links = linksOf(authority, demand, offer, answer, resources);
+  return <LinkProvider handler={links}><Body input={demand.input} linked={linked} {...reads} /></LinkProvider>;
 }
 
 /**
@@ -95,8 +102,6 @@ function LiveBody({ authority, demand, onCommit, body }: { readonly authority: E
     };
   }, [signal]);
   const isWithdrawn = useSyncExternalStore(subscribe, () => signal.aborted);
-  const resources = useContext(ContributorLinksContext);
-  const links = useMemo(() => linksOf(authority, demand, resources), [authority, demand, resources]);
   useLayoutEffect(() => {
     onCommit(demand);
   }, [demand, onCommit]);
@@ -110,7 +115,7 @@ function LiveBody({ authority, demand, onCommit, body }: { readonly authority: E
               <PaletteProvider palette={null}>
                 <SettingsProvider settings={null}>
                   <NoticesProvider notices={null}>
-                    <LinkProvider handler={links}><Attributed authority={authority} binding={demand.binding}>{body}</Attributed></LinkProvider>
+                    <LinkProvider handler={isolatedLinks}><Attributed authority={authority} binding={demand.binding}>{body}</Attributed></LinkProvider>
                   </NoticesProvider>
                 </SettingsProvider>
               </PaletteProvider>
