@@ -1405,7 +1405,7 @@ describe('the PageHeader stylesheet', () => {
 describe('the tile of a brand', () => {
   const tileOf = (tile: PageHeaderProps['tile'], note?: string) => {
     const { container, unmount } = render(<PageHeader title="Main" tile={tile} note={note} />);
-    const found = container.querySelector('[data-ov-header-tile]') as HTMLElement;
+    const found = container.querySelector('[data-ov-header-tile]')!;
     return { found, unmount };
   };
 
@@ -1420,7 +1420,7 @@ describe('the tile of a brand', () => {
 
   it('draws the image of a mark the kit does not hold, and the glyph when the image cannot be loaded', () => {
     const { found, unmount } = tileOf({ icon: 'cable', image: '/assets/mark.svg' });
-    const image = found.querySelector('img') as HTMLImageElement;
+    const image = found.querySelector('img')!;
     expect(image.getAttribute('src')).toBe('/assets/mark.svg');
     fireEvent.error(image);
     expect(found.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('cable');
