@@ -207,6 +207,7 @@ func (s *CredentialService) ReplaceCredentialMaterial(ctx context.Context, crede
 	if !made(err) {
 		return CredentialInfo{}, s.failure(err)
 	}
+	s.secretChanged(context.WithoutCancel(ctx), stored, id)
 	known.ID, known.Updated, known.Revision, known.Status = id, time.Now().UTC(), revision, CredentialReady
 	known.Kind = CredentialKindStored
 	return s.readBack(ctx, stored, id, known), nil
@@ -246,6 +247,7 @@ func (s *CredentialService) DeleteCredential(ctx context.Context, credentialID s
 	if !made(err) {
 		return s.failure(err)
 	}
+	s.secretChanged(context.WithoutCancel(ctx), stored, credentialhost.CredentialID(credentialID))
 	return nil
 }
 

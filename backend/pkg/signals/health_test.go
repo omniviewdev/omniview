@@ -606,7 +606,7 @@ func TestANewSignInDropsItsDatasourceAlone(t *testing.T) {
 		read := start(t.Context(), h.hub, host(), current("b", "cpu"))
 		advance(time.Second)
 
-		h.hub.SignInChanged(hubtest.Alpha, "ds-cpu")
+		h.hub.SignInChanged(hubtest.Alpha, "", "ds-cpu")
 		close(gate)
 		<-read
 

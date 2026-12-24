@@ -424,6 +424,10 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 	if err == nil {
 		return &signals.TestResult{OK: true, Issues: nil}, nil
 	}
+	// No issue says that a source was not read in time, which a read of it says as this.
+	if in.ByID() && errors.Is(err, errDeadline) {
+		return nil, signals.DeadlineExceeded(err)
+	}
 	code := signals.IssueFailed
 	switch {
 	case errors.Is(err, errDenied):

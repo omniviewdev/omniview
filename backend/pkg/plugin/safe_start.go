@@ -25,11 +25,13 @@ func (pm *pluginManager) WindowLoadRefusal(id string) error {
 		"Omniview was started without plugins. Start the plugin on the Plugins page.").WithInstance(id)
 }
 
-// OnBuiltinBindingChange has changed told of the plugin and the datasource each time a binding of a built-in's credential
-// slot is saved or cleared, so that what was read with the credential before is not shown again. It must be called before
-// plugin operations begin; the manager holds no lock of its own while it calls changed.
-func OnBuiltinBindingChange(manager Manager, changed func(pluginID, datasource string)) {
+// OnBoundSecretChange has changed told of each place whose bound secret is another now, so that what was read with the one
+// before is not shown again: a binding of a built-in's credential slot that was saved or cleared, and a credential whose secret was
+// replaced or removed, for everything that is bound to it. A built-in's datasource is named, with no connection; a
+// connection of a plugin's process is, with no datasource. It must be called before plugin operations begin; the manager
+// holds no lock of its own while it calls changed.
+func OnBoundSecretChange(manager Manager, changed func(pluginID, connectionID, datasource string)) {
 	if pm, ok := manager.(*pluginManager); ok {
-		pm.builtinBindingChanged = changed
+		pm.boundSecretChanged = changed
 	}
 }

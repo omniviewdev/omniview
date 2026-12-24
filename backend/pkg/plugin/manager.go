@@ -277,7 +277,7 @@ func NewManager(
 		pluginStateRelease:    nil, // set by SetPluginStateReleaser
 		startupEraseBudget:    0,   // zero: defaultStartupUninstallBudget
 		uninstallObservers:    nil, // set by AddUninstallObserver
-		builtinBindingChanged: nil, // set by OnBuiltinBindingChange
+		boundSecretChanged: nil, // set by OnBoundSecretChange
 		backendFactory:        nil, // tests only
 		telemetryConfigFn:     telemetryConfigFn,
 		pluginPprofEnabled:    pluginPprofEnabled,
@@ -366,8 +366,8 @@ type pluginManager struct {
 	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
 	startupEraseBudget time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers []UninstallObserver
-	// builtinBindingChanged is told of each saved change of a built-in's credential bindings; see OnBuiltinBindingChange.
-	builtinBindingChanged func(pluginID, datasource string)
+	// boundSecretChanged is told of each place whose bound secret is another now; see OnBoundSecretChange.
+	boundSecretChanged func(pluginID, connectionID, datasource string)
 	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
 	crashReported         func() // tests only: a controller's report is about to wait for the plugin's lock
 	emitter               resource.EventEmitter

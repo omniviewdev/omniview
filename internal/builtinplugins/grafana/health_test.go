@@ -104,6 +104,18 @@ func (h *heard) health(t *testing.T) hub.SourceHealth {
 	return all[0]
 }
 
+// test tests the saved datasource as a person does.
+func (h *heard) test(t *testing.T) (signals.ConfigureResponse, error) {
+	t.Helper()
+	response, err := h.hub.Configure(t.Context(), invocation.NewScope(invocation.KindWindow).Principal(), hub.ConfigCall{
+		Plugin:  ID,
+		Request: signals.ConfigureRequest{Connection: ConnectionID, Test: &signals.Datasource{ID: "ds-1"}},
+		Current: func() error { return nil },
+	})
+	synctest.Wait()
+	return response, err
+}
+
 func TestAServerThatNeverAnswersIsRecorded(t *testing.T) {
 	withHub(t, func(t *testing.T, h *heard) {
 		good := h.read(t)
@@ -118,6 +130,19 @@ func TestAServerThatNeverAnswersIsRecorded(t *testing.T) {
 	})
 }
 
+func TestATestOfAServerThatNeverAnswersSaysWhatAReadSays(t *testing.T) {
+	withHub(t, func(t *testing.T, h *heard) {
+		h.server.hold = make(chan struct{})
+
+		_, err := h.test(t)
+
+		assert.ErrorIs(t, err, hub.NewError(hub.ClassDeadline))
+		assert.Equal(t, hub.ClassDeadline, h.health(t).Class)
+	})
+}
+
+// A read and a test of one answer give the source one class. A query that the server refuses says nothing of the source;
+// the test's query is the host's own, which a source does not refuse.
 func TestWhatAServerAnswersIsWhatItsSourceIsSaidToBe(t *testing.T) {
 	refusing := func(code int) func(*heard) {
 		return func(h *heard) { h.server.refuses = func(string, string) int { return code } }
@@ -126,21 +151,22 @@ func TestWhatAServerAnswersIsWhatItsSourceIsSaidToBe(t *testing.T) {
 		return func(h *heard) { h.server.says = body }
 	}
 	for name, c := range map[string]struct {
-		server func(*heard)
-		class  hub.Class
+		server     func(*heard)
+		read, test hub.Class
 	}{
-		"gone":                          {refusing(http.StatusNotFound), hub.ClassFailed},
-		"moved":                         {refusing(http.StatusFound), hub.ClassFailed},
-		"a server that failed":          {refusing(http.StatusServiceUnavailable), hub.ClassFailed},
-		"a login page":                  {saying("<html>Sign in</html>"), hub.ClassFailed},
-		"an error of its own":           {saying(`{"status":"error","errorType":"internal","error":"x"}`), hub.ClassFailed},
-		"the token written back":        {saying(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"` + secret + `"},"value":[1700000000,"1"]}]}}`), hub.ClassFailed},
-		"a refused token":               {refusing(http.StatusUnauthorized), hub.ClassDenied},
-		"not reached":                   {func(h *heard) { h.server.down = true }, hub.ClassUnavailable},
-		"a refused query":               {refusing(http.StatusBadRequest), ""},
-		"a query that failed":           {refusing(http.StatusUnprocessableEntity), ""},
-		"a query that it says is wrong": {saying(`{"status":"error","errorType":"bad_data","error":"x"}`), ""},
-		"more than it may answer":       {saying(string(make([]byte, signals.MaxResponseBytes+1))), ""},
+		"gone":                   {refusing(http.StatusNotFound), hub.ClassFailed, hub.ClassFailed},
+		"moved":                  {refusing(http.StatusFound), hub.ClassFailed, hub.ClassFailed},
+		"asked too often":        {refusing(http.StatusTooManyRequests), hub.ClassFailed, hub.ClassFailed},
+		"a server that failed":   {refusing(http.StatusServiceUnavailable), hub.ClassFailed, hub.ClassFailed},
+		"a login page":           {saying("<html>Sign in</html>"), hub.ClassFailed, hub.ClassFailed},
+		"an error of its own":    {saying(`{"status":"error","errorType":"internal","error":"x"}`), hub.ClassFailed, hub.ClassFailed},
+		"the token written back": {saying(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"` + secret + `"},"value":[1700000000,"1"]}]}}`), hub.ClassFailed, hub.ClassFailed},
+		"a refused token":        {refusing(http.StatusUnauthorized), hub.ClassDenied, hub.ClassDenied},
+		"not reached":            {func(h *heard) { h.server.down = true }, hub.ClassUnavailable, hub.ClassUnavailable},
+		"a refused query":        {refusing(http.StatusBadRequest), "", hub.ClassFailed},
+		"a query that failed":    {refusing(http.StatusUnprocessableEntity), "", hub.ClassFailed},
+		"a query that it says is wrong": {saying(`{"status":"error","errorType":"bad_data","error":"x"}`), "", hub.ClassFailed},
+		"more than it may answer":       {saying(string(make([]byte, signals.MaxResponseBytes+1))), "", hub.ClassFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			withHub(t, func(t *testing.T, h *heard) {
@@ -149,9 +175,18 @@ func TestWhatAServerAnswersIsWhatItsSourceIsSaidToBe(t *testing.T) {
 
 				got := h.read(t)
 
-				assert.Equal(t, c.class, got.Class)
+				assert.Equal(t, c.read, got.Class)
 				assert.Zero(t, got.Unanswered, "a refused query is not a source that gives no answer")
 				assert.Equal(t, good.LastGood, got.LastGood)
+			})
+			withHub(t, func(t *testing.T, h *heard) {
+				c.server(h)
+
+				response, err := h.test(t)
+
+				require.NoError(t, err)
+				assert.False(t, response.Test.OK)
+				assert.Equal(t, c.test, h.health(t).Class)
 			})
 		})
 	}
@@ -165,11 +200,7 @@ func TestAStoredSignInThatCannotBeReadIsNotOneTheServerRefused(t *testing.T) {
 		assert.Zero(t, h.server.used())
 	}, broken)
 	withHub(t, func(t *testing.T, h *heard) {
-		response, err := h.hub.Configure(t.Context(), invocation.NewScope(invocation.KindWindow).Principal(), hub.ConfigCall{
-			Plugin:  ID,
-			Request: signals.ConfigureRequest{Connection: ConnectionID, Test: &signals.Datasource{ID: "ds-1"}},
-			Current: func() error { return nil },
-		})
+		response, err := h.test(t)
 
 		require.NoError(t, err)
 		assert.Equal(t, []signals.SettingIssue{{Field: "", Code: signals.IssueRequired}}, response.Test.Issues)

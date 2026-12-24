@@ -349,7 +349,7 @@ func (pm *pluginManager) changeBinding(
 		turn.let()
 		if tell {
 			// A built-in's connections are its datasources.
-			pm.builtinBindingChanged(pluginID, connectionID)
+			pm.boundSecretChanged(pluginID, "", connectionID)
 		}
 	}()
 	for range bindingChangeAttempts {
@@ -360,7 +360,7 @@ func (pm *pluginManager) changeBinding(
 		case !wrote.changed:
 			return pm.unchangedBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		}
-		tell = tell || pm.builtinBindingChanged != nil && pm.takesBuiltinCredentials(pluginID)
+		tell = tell || pm.boundSecretChanged != nil && pm.takesBuiltinCredentials(pluginID)
 		outcome, applyErr := pm.applyBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		if !errors.Is(applyErr, errBindingsMoved) {
 			return outcome, applyErr

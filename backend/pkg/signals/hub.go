@@ -221,9 +221,9 @@ func (h *Hub) shut() []*Live {
 // an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
 func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connection, nil, "") }
 
-// SignInChanged is [Hub.Retire] of a plugin for a new sign-in of one of its datasources: everything of the plugin is retired, and of what was heard of its sources
-// only that datasource's is dropped.
-func (h *Hub) SignInChanged(plugin, datasource string) { h.retireExcept(plugin, "", nil, datasource) }
+// SignInChanged is [Hub.Retire] for a new sign-in: of a connection, or, with no connection, of one datasource of a plugin that reads its sign-ins at each request.
+// Such a plugin is retired whole, and of what was heard of its sources only that datasource's is dropped.
+func (h *Hub) SignInChanged(plugin, connection, datasource string) { h.retireExcept(plugin, connection, nil, datasource) }
 
 // retiredBy is the cause that the sessions of a retired connection end with, and of a plugin when the connection is empty.
 func retiredBy(connection string) EndCause {
