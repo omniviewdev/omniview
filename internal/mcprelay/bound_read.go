@@ -120,7 +120,7 @@ func (b BoundRead) Sharing() ContextSharing {
 	if b.config == nil {
 		return SharingOff
 	}
-	return b.config.Context.Sharing
+	return b.config.sharing()
 }
 
 // SearchText says whether the text that the person typed into a search field may be part of what [BoundRead.Sharing] lets through. It is
