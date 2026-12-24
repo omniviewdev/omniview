@@ -827,6 +827,92 @@ func TestTheGateIsAskedBeforeWhatIsKeptIsShown(t *testing.T) {
 	})
 }
 
+// limitedHub refuses one agent session what a limit of the hub refuses it: the list of signals, the values or the events.
+type limitedHub struct {
+	*hub.Hub
+	session, part string
+}
+
+func (h limitedHub) Catalog(ctx context.Context, caller invocation.Principal, request hub.CatalogRequest) (hub.Catalog, error) {
+	if h.part == "list" && caller.Session() == h.session {
+		return hub.Catalog{}, hub.NewError(hub.ClassTooLarge)
+	}
+	return h.Hub.Catalog(ctx, caller, request)
+}
+
+func (h limitedHub) Read(ctx context.Context, caller invocation.Principal, request hub.ReadRequest) (hub.ReadAnswer, error) {
+	part := "values"
+	if request.Window.Rows != nil {
+		part = "events"
+	}
+	if h.part == part && caller.Session() == h.session {
+		return hub.ReadAnswer{}, hub.NewError(hub.ClassTooLarge)
+	}
+	return h.Hub.Read(ctx, caller, request)
+}
+
+// What a limit of the hub stops can be a limit of one agent's session: it is not kept, so no other is told it.
+func TestWhatALimitStoppedForOneAgentIsNotKeptForAnother(t *testing.T) {
+	for _, part := range []string{"list", "values", "events"} {
+		t.Run(part, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own())
+				f.differential()
+				source := contextsource.New(contextsource.Config{
+					Hub: limitedHub{Hub: f.hub, session: "busy", part: part}, Serves: func(string) bool { return true }, Now: time.Now, AfterFunc: after,
+				})
+				store := agentcontext.NewStore()
+				store.SetSharing(agentcontext.SharingPage)
+				f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
+				t.Cleanup(f.view.Close)
+				f.publish(t, store, "widgets")
+				busy := newGate()
+				busy.principal = invocation.ForAgent("busy").Principal()
+
+				body, _ := f.agent(t, busy)
+				require.Contains(t, body, "too large")
+				synctest.Wait()
+				body, got := f.agent(t, newGate())
+
+				assert.NotContains(t, body, "too large")
+				values, warnings := told(t, got)
+				assert.Equal(t, "0.25", values["cpu"])
+				assert.Len(t, warnings, 2)
+			})
+		})
+	}
+}
+
+// Agents that may read different sources each have what was read for them: one does not take the place of another's.
+func TestAgentsWithOtherRightsKeepTheirOwnReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		less := newGate()
+		less.untold[bound()] = true
+		asked := func() [2]int { return [2]int{len(f.alpha.Queries()), len(f.beta.Queries())} }
+		read := func() (string, string) {
+			all, _ := f.agent(t, newGate())
+			synctest.Wait()
+			some, _ := f.agent(t, less)
+			synctest.Wait()
+			return all, some
+		}
+
+		all, some := read()
+		first := asked()
+		require.Contains(t, all, "remote")
+		require.NotContains(t, some, "remote")
+		for range 3 {
+			again, less := read()
+			assert.Equal(t, all, again)
+			assert.Equal(t, some, less)
+		}
+
+		assert.Equal(t, first, asked(), "no source is asked again for either of them")
+	})
+}
+
 // A caller that goes away while the source is read says nothing of the source: the next one has it read.
 func TestAReadThatItsCallerEndedIsNotKept(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

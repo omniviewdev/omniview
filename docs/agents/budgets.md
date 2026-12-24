@@ -64,10 +64,10 @@ The budgets of the page that an agent reads are counts of calls and bytes, held 
 | Answer | At most 8 KiB and the room of the call | `TestAnAgentReadsNoMoreOfAPageThanItShows`, `TestAPageAtTheLeastReplySizeIsCutAndNotRefused` |
 | `resources/updated` | At most 1 a second for a subscription; none for what the subscriber may not see; no read of a signal | `TestContextUpdatesCoalesce`, `TestWhatIsKeptFromAnAgentLeavesNoTrace` |
 | One read with signals | For the subject and the focus: one catalog of each, one read of current values of each source, one read of events. 2 s deadline for all | `TestTheRowsOfEventsAreReadOnceInAStep` (`backend/pkg/signals/contextsource`) |
-| The same read again within its 15 s step | No call to a source, whether it answered, refused, failed or timed out | `TestTheRowsOfEventsAreReadOnceInAStep`, `TestAReadOfEventsThatWasNotAnsweredIsAskedOnceInAStep`, `TestASourceIsAskedOnceInAStepWhateverItAnswers` |
+| The same read again within its 15 s step | No call to a source, whether it answered, refused, failed or timed out. A read that passed a limit of the hub is not kept | `TestTheRowsOfEventsAreReadOnceInAStep`, `TestAReadOfEventsThatWasNotAnsweredIsAskedOnceInAStep`, `TestASourceIsAskedOnceInAStepWhateverItAnswers`, `TestWhatALimitStoppedForOneAgentIsNotKeptForAnother` |
 | A source that fails the list of its signals | Asked for it once in a step; twice where it is the resource's own and another source is read, because the hub asks again as it reads that one | `TestAListThatFailsIsNotAskedAgainInTheStep` |
 | Health | From memory: no plugin call. A change of the checks is told once, after the list of problems has taken it up | By construction: `backend/pkg/checks/healthsource` reads the registry and the check host; `TestANewFindingIsToldOnce` |
-| Reads kept | At most 32 resources, each at most 6 values and 5 events, for one 15 s step | `TestWhatIsKeptIsDroppedAtTheEndOfItsStep`, `TestTheTextsOfKeptEventsAreRedactedAndCut` |
+| Reads kept | At most 32 reads (one of a resource for each set of permissions), each at most 6 values and 5 events, for one 15 s step | `TestWhatIsKeptIsDroppedAtTheEndOfItsStep`, `TestTheTextsOfKeptEventsAreRedactedAndCut`, `TestAgentsWithOtherRightsKeepTheirOwnReads` |
 | Idle | No publish, no update, no periodic timer. A read that is kept sets one timer of at most 15 s, which drops it | `TestContextUpdatesCoalesce`, `TestWhatIsKeptIsDroppedAtTheEndOfItsStep` |
 
 | Benchmark (`backend/pkg/agentcontext`) | Bytes, the same on every machine | Time |
