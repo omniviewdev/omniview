@@ -287,13 +287,14 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     store.notify({ severity: 'error', title, detail, initiator: 'user' });
   };
 
-  // The plugin a file installed is shown once the list holds it.
-  const [arrived, setArrived] = useState<string | null>(null);
-  const arrivedRow = useRow(model, arrived ?? '');
+  // The plugin a file installed is shown once the list holds it, and only then: a new object for each install.
+  const [arrived, setArrived] = useState<{ readonly id: string } | null>(null);
+  const arrivedRow = useRow(model, arrived?.id ?? '');
+  const selectedArrival = useRef<object>(null);
   useEffect(() => {
-    if (arrived !== null && arrivedRow !== undefined) {
-      model.select(arrived);
-      setArrived(null);
+    if (arrived !== null && arrivedRow !== undefined && selectedArrival.current !== arrived) {
+      selectedArrival.current = arrived;
+      model.select(arrived.id);
     }
   }, [model, arrived, arrivedRow]);
   const [installing, setInstalling] = useState<string | null>(null);
@@ -301,7 +302,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     mutationFn: async () => deps.local?.installFile(),
     onSuccess: (installed) => {
       if (installed) {
-        setArrived(installed.id);
+        setArrived({ id: installed.id });
         setSource('installed');
         store.notify({ severity: 'success', title: `${installed.name} ${installed.version} is installed`, initiator: 'user' });
       }
