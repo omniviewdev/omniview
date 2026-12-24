@@ -181,6 +181,15 @@
     background-color: var(--ov-bg-inline);
   }
 
+  /* One parameter of a borrowed run to a line, its spaces kept. */
+  .given {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
   .quote + * {
     margin-block-start: var(--ov-spacing-4);
   }

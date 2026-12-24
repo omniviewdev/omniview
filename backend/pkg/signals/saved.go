@@ -428,6 +428,17 @@ func (s *Saved) Snapshot() Preferences {
 	return preferenceSnapshot(s.set.preferences)
 }
 
+var _ ChosenSources = preferenceSnapshot(nil)
+
+// Chosen is the source that the person named for the signal, and whether they named one.
+func (p preferenceSnapshot) Chosen(subject access.Key, signal string) (access.Key, bool) {
+	at := slices.IndexFunc(p, Preference{Subject: subject, Signal: signal, Source: access.Key{Plugin: "", Connection: ""}, Datasource: ""}.sameSignal)
+	if at < 0 {
+		return access.Key{Plugin: "", Connection: ""}, false
+	}
+	return p[at].Source, true
+}
+
 // Prefer answers the candidate that the person's preference names, and none when there is no preference or its source is not among them.
 func (s *Saved) Prefer(subject access.Key, signal string, candidates []signals.Source) int {
 	return s.Snapshot().Prefer(subject, signal, candidates)

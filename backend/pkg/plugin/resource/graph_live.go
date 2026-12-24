@@ -307,7 +307,12 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 			}
 			return err
 		}
-		declarations, err := relations.GetRelationships(resourcev2.WithCatalogRevision(admitted, w.catalog.Revision), w.route, descriptor.Type)
+		// Another walk of the same call may have been told: the type is admitted for this one as for that.
+		key := w.catalog.Revision + "\x00" + descriptor.Type
+		declarations, told := w.request.Declarations[key]
+		if !told {
+			declarations, err = relations.GetRelationships(resourcev2.WithCatalogRevision(admitted, w.catalog.Revision), w.route, descriptor.Type)
+		}
 		if stopped := ctx.Err(); stopped != nil {
 			return stopped
 		}
@@ -334,6 +339,9 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 			return err
 		}
 		w.declarations[descriptor.Type] = declarations
+		if w.request.Declarations != nil {
+			w.request.Declarations[key] = declarations
+		}
 	}
 	return nil
 }
@@ -341,7 +349,7 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 // compile makes what reads the edges of each type of the catalog, from the declarations the host takes of the plugin and the relations its types declare for their links, by
 // the rules the history is recorded with: a declaration is read by the end that holds it, to a type of the catalog in the same environment.
 func (w *liveWalk) compile(ctx context.Context) error {
-	readers, candidates, refused := compileLiveReaders(w.pluginID, w.declarations, w.catalog.Types)
+	readers, candidates, refused := w.compileReaders(w.catalog.Types)
 	w.readers, w.candidates = readers, candidates
 	w.sayLeftOut(ctx, refused)
 	if _, reads := w.readers[w.root.Address.Type]; !reads && slices.ContainsFunc(w.catalog.Types, func(t resourcev2.ResourceType) bool {
@@ -423,6 +431,19 @@ func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.Re
 		}
 	}
 	readers, candidates := readersOf(kept, byType, declared)
+	return readers, candidates, refused
+}
+
+// compileReaders is [compileLiveReaders] of the walk's declarations. A walk that is asked for the edges that name their other end reads no selector, and so lists nothing for one.
+func (w *liveWalk) compileReaders(catalogTypes []resourcev2.ResourceType) (map[string]graphextract.Reader, map[string]bool, []resourcev2.RelationshipType) {
+	readers, candidates, refused := compileLiveReaders(w.pluginID, w.declarations, catalogTypes)
+	if w.request.Exact {
+		for typ, reader := range readers {
+			reader.Rules = slices.DeleteFunc(reader.Rules, func(rule graphextract.Rule) bool { return rule.Selecting() })
+			readers[typ] = reader
+		}
+		clear(candidates)
+	}
 	return readers, candidates, refused
 }
 
@@ -1440,7 +1461,7 @@ func (w *liveWalk) sameDeclarations(ctx context.Context, catalog resourcev2.Cata
 	}
 	// The declarations are as they were, but what the members of a type are read for comes from the catalog too: the relations a type declares for its links, the types they may
 	// point at and the environments those are in.
-	readers, candidates, _ := compileLiveReaders(w.pluginID, w.declarations, catalog.Types)
+	readers, candidates, _ := w.compileReaders(catalog.Types)
 	if !reflect.DeepEqual(readers, w.readers) || !maps.Equal(candidates, w.candidates) {
 		return resourcev2.NewError("RESET_REQUIRED", "Graph link declarations changed.")
 	}

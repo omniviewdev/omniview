@@ -12,7 +12,7 @@ pnpm add @omniviewdev/kit@feature-ui-next
 
 Pin the same version as the plugin's `@omniviewdev/runtime`. React and React DOM (`^19.3.1`) are peer dependencies. Import the parts from `@omniviewdev/kit` and the stylesheet from `@omniviewdev/kit/styles.css`.
 
-The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools and `@omniviewdev/kit/tree`, the framework-free tree model (rows, keys, open state, filter, type-ahead). `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
+The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools and `@omniviewdev/kit/tree`, the framework-free tree model (rows, keys, open state, filter, type-ahead). `@omniviewdev/kit/splitter` is the resize engine of a separator (one style a frame, one commit on release, Escape, the keys), which the shell and `PaneStack` use. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
 
 ## Extending the editor from a plugin
 

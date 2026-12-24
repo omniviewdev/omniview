@@ -47,12 +47,14 @@ function DetailHeaderView({ target, capture }: Pick<Parameters<typeof ListAction
 }
 
 function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial = target) {
+  // What the window offers is of the page's target as it is now.
+  let shown = initial;
   const store = createActionStore(async () => [descriptor]);
   const readItems = vi.spyOn(store, 'items');
   const runner = createActionRunner(store);
   const publications = new Set<() => void>();
   const host: ActionHost = {
-    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(initial), evidence: () => undefined, applyRecord: () => undefined,
+    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(shown), evidence: () => undefined, applyRecord: () => undefined, pin: () => () => true, gone: () => false, markGone: () => undefined,
     subscribe(listener) {
       publications.add(listener);
       const unwatch = store.subscribe(listener);
@@ -87,6 +89,7 @@ function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial =
       } 
     },
     show(next: ActionTargetV1) {
+      shown = next;
       rerender(draw(next)); 
     },
     dispose() {
@@ -95,7 +98,7 @@ function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial =
   };
 }
 
-it('withdraws a released catalog from an open header, retaining the local session control', async () => {
+it('runs nothing of a released catalog from an open header, retaining the local session control', async () => {
   const openSession = vi.fn();
   const mounted = setup(inspect, { primary: { id: 'session', label: 'Open session', onSelect: openSession } });
   const session = screen.getByRole('button', { name: 'Open session' });
@@ -106,12 +109,11 @@ it('withdraws a released catalog from an open header, retaining the local sessio
   expect(screen.getByRole('menuitem', { name: 'Inspect collection' })).toBeVisible();
   expect(mounted.readItems).toHaveBeenCalledTimes(reads);
 
-  // MenuHost closes a removed menu after its registration cleanup's microtask.
-  await act(async () => {
-    mounted.release();
-    await Promise.resolve();
-  });
-  expect(screen.queryByRole('menu')).toBeNull();
+  act(mounted.release);
+  // The open menu stays; what is chosen in it is no longer offered.
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Inspect collection' }));
+  expect(native.callHostAction).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('button', { name: 'More actions for Items' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Open session' })).toBe(session);
   fireEvent.click(session);
@@ -125,7 +127,7 @@ it('refuses a form submission when the list evidence changes before the header r
     paramsSchema: { type: 'object', properties: { mode: { type: 'string' } }, required: ['mode'] },
   });
   fireEvent.click(await screen.findByRole('button', { name: 'Inspect collection' }));
-  const form = within(screen.getByRole('dialog', { name: 'Inspect collection' }));
+  const form = within(await screen.findByRole('dialog', { name: 'Inspect collection' }));
   fireEvent.change(form.getByRole('textbox', { name: 'mode' }), { target: { value: 'summary' } });
 
   mounted.capture.live = false;
@@ -136,7 +138,58 @@ it('refuses a form submission when the list evidence changes before the header r
   act(mounted.dispose);
 });
 
-it.each(['publication', 'commit'] as const)('cancels pending native consent after the displayed detail revision changes by %s', async (kind) => {
+it('keeps the form of a detail page through many versions of its object, and says when the page no longer finds it', async () => {
+  const reference = { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'item' }, incarnation: 'original' };
+  const at = (sourceRevision: string): ActionTargetV1 => ({
+    pluginID: target.pluginID, route: target.route, reference,
+    record: { reference, body: null, representation: { id: 'main', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision },
+  });
+  native.watchHostActionReadiness.mockReturnValue(() => undefined);
+  native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run) => run());
+  native.callHostAction.mockResolvedValue({ kind: 'null' });
+  const mounted = setup({
+    ...inspect, scope: 'instance', label: 'Tag item', presentation: { primary: true },
+    paramsSchema: { type: 'object', properties: { tag: { type: 'string' } }, required: ['tag'] },
+  }, undefined, at('1'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
+  const form = within(await screen.findByRole('dialog', { name: 'Tag item' }));
+  fireEvent.change(form.getByRole('textbox', { name: 'tag' }), { target: { value: 'kept' } });
+  for (let version = 2; version < 6; version++) {
+    mounted.show(at(String(version)));
+  }
+
+  expect(form.queryByRole('alert')).toBeNull();
+  expect(form.getByRole('textbox', { name: 'tag' })).toHaveValue('kept');
+  await act(async () => {
+    fireEvent.click(form.getByRole('button', { name: 'Continue' }));
+  });
+  expect(native.callHostAction).toHaveBeenCalledOnce();
+  expect(native.callHostAction.mock.calls[0]?.[0]).toMatchObject({ request: { reference, input: { value: { tag: { value: 'kept' } } } } });
+  act(mounted.dispose);
+});
+
+it('asks to open the action again when an object without an identity gets a new version, and sends nothing', async () => {
+  const reference = { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'item' } };
+  const at = (sourceRevision: string): ActionTargetV1 => ({
+    pluginID: target.pluginID, route: target.route, reference,
+    record: { reference, body: null, representation: { id: 'main', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision },
+  });
+  const mounted = setup({
+    ...inspect, scope: 'instance', label: 'Tag item', presentation: { primary: true },
+    paramsSchema: { type: 'object', properties: { tag: { type: 'string' } } },
+  }, undefined, at('1'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
+  const form = within(await screen.findByRole('dialog', { name: 'Tag item' }));
+  mounted.show(at('2'));
+  expect(form.getByRole('alert')).toHaveTextContent(
+    'This resource changed and may have been replaced by another one with the same name. Close this form and open the action again.',
+  );
+  fireEvent.click(form.getByRole('button', { name: 'Continue' }));
+  expect(native.callHostAction).not.toHaveBeenCalled();
+  act(mounted.dispose);
+});
+
+it.each(['publication', 'commit'] as const)('cancels pending native consent when the page moves or shows a replacement, by %s', async (kind) => {
   const reference = { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'item' }, incarnation: 'original' };
   const record = { reference, body: null, representation: { id: 'main', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision: '1' } as const;
   const before: ActionTargetV1 = { pluginID: target.pluginID, route: target.route, reference, record };
@@ -165,11 +218,16 @@ it.each(['publication', 'commit'] as const)('cancels pending native consent afte
     mounted.capture.live = false;
     act(mounted.publish);
   } else {
+    // A new version of the same object withdraws nothing.
     mounted.show({ ...before, record: { ...record, sourceRevision: '2' } });
+    expect(cancel).not.toHaveBeenCalled();
+    mounted.show({ ...before, reference: { ...reference, incarnation: 'other' }, record: { ...record, reference: { ...reference, incarnation: 'other' } } });
   }
 
   const failure = await screen.findByRole('dialog', { name: 'Action failed' });
-  expect(within(failure).getByRole('alert')).toHaveTextContent('This action is no longer available for the current target.');
+  expect(within(failure).getByRole('alert')).toHaveTextContent(kind === 'publication'
+    ? 'The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'
+    : 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.');
   expect(cancel).toHaveBeenCalledOnce();
   act(mounted.dispose);
 });

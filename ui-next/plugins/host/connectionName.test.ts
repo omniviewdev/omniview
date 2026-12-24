@@ -566,6 +566,7 @@ describe('the files that read a route\'s connection parameter', () => {
     'plugins/host/PluginHost.tsx': 'tells a page\'s hook the connection it is read in, opens a link, and carries the connection of the plugin a sidebar was last shown for',
     'plugins/host/palette.ts': 'opens a place in the connection it was last used in, and compares a chip\'s id with the key: what is drawn is the name',
     'plugins/host/panel.ts': 'addresses a route a session of the bottom panel can open again',
+    'plugins/host/sidebarContext.ts': 'tells the sidebar\'s hooks the connection they are read in; nothing of it is drawn',
     'plugins/host/sidebarMount.ts': 'checks an owner sidebar against the connected inventory; a view face shows the connection name if known, never the route key',
   };
 

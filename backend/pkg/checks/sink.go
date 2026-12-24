@@ -94,6 +94,18 @@ type Release struct {
 	At time.Time
 }
 
+// FirstPass is told when a pass over the objects of a type of a connection has ended that was the first of a check: what
+// that check did not find on them says something from then on. It may have found nothing, and then nothing else is told.
+type FirstPass struct {
+	// Connection is the connection and Type the type of the objects.
+	Connection, Type string
+}
+
+// FirstPassSink is a [FindingSink] that is also told of each [FirstPass], in its order among the rest.
+type FirstPassSink interface {
+	FirstPassed(ctx context.Context, pass FirstPass)
+}
+
 // FindingSink is told what the store does: every transition of every finding, and the start and the end of a
 // quarantine. It is the seam that the problems registry and the history take.
 //
@@ -124,6 +136,12 @@ func (t Transition) tell(ctx context.Context, sink FindingSink) { sink.Transitio
 func (q Quarantine) tell(ctx context.Context, sink FindingSink) { sink.Quarantined(ctx, q) }
 
 func (r Release) tell(ctx context.Context, sink FindingSink) { sink.Released(ctx, r) }
+
+func (f FirstPass) tell(ctx context.Context, sink FindingSink) {
+	if to, ok := sink.(FirstPassSink); ok {
+		to.FirstPassed(ctx, f)
+	}
+}
 
 // sinkQueue is what is waiting to be told for one connection. Its goroutine runs while it is not empty and ends when it is:
 // at rest nothing of the store is running.

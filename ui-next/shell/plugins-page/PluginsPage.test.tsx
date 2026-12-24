@@ -26,6 +26,8 @@ import type { RegistryClient, ReleaseHistory } from './core/catalog';
 import type { InventoryEntry } from './core/types';
 import type * as Hooks from './hooks';
 import { catalogKey, watchRegistryCache } from './registry';
+// A chunk of its own: loaded here, its first load is not part of the first test that draws it.
+import './OutdatedLane';
 import { createPluginsPage, openThemeRegistry, PLUGINS_ROUTE, type PluginsPageDeps } from './PluginsPage';
 
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is
@@ -224,9 +226,11 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
 let popoverRule: HTMLStyleElement;
 
 beforeAll(loadMarkdown);
-// The page loads it at the first press: a slow load would take the time that a test waits for the notice.
+// The page loads these when it first needs them: a slow load would take the time that a test waits for what they draw.
 beforeAll(async () => {
   await import('./installFromFile');
+  await import('./OutdatedLane');
+  await import('./UninstallConfirm');
 });
 
 beforeAll(() => {
@@ -1019,6 +1023,23 @@ describe('registry', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
 
     expect(await within(detail()).findByText('This plugin needs the “Cedar” update first.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('says which Omniview a release needs, in the host’s words, with no Retry', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/needs-newer-omniview', 'Update Omniview, then install it again, or install an earlier version of Alpha.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('Update Omniview, then install it again, or install an earlier version of Alpha.')).toBeInTheDocument();
     expect(detail()).not.toHaveTextContent('Update failed');
     expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });

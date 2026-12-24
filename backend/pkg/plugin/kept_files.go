@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/themepack"
 )
 
 // What a recovery sets aside is a person's, so it stays until they say: the Plugins page names the folders and offers to delete them, and uninstalling the plugin deletes them with it.
@@ -69,8 +70,9 @@ func (pm *pluginManager) keptName(folder string) string {
 		if err != nil {
 			continue // What was set aside may hold no package: only the data a plugin wrote.
 		}
-		if metadata, decodeErr := decodePluginManifest(manifest); decodeErr == nil {
-			return metadata.Name
+		// The name of one that needs a newer Omniview is still its name, so this is no install's decode.
+		if decoded, decodeErr := themepack.DecodeManifest(manifest); decodeErr == nil {
+			return decoded.Meta.Name
 		}
 	}
 	return ""

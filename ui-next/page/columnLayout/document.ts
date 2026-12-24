@@ -2,7 +2,7 @@ import type { DataTableLayout } from '@omniviewdev/kit';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 
 // What the host keeps of the arrangements a person chose: ONE document for the whole window, the host's settings category `layout` (`internal/settings/layout.go` guards its envelope; this file is the only code that reads or writes what is
-// in it). Shape: `{ version: 1, revision, lists: { [<owner>/<scope>]: { columns: [{ id, hidden?, width? }] } }, details: { [<owner>/<scope>]: { tabs: [{ id, hidden? }], sections: [{ id, hidden? }] } }, chrome: { statusBar: [{ id, hidden? }], topBar: [{ id, hidden? }] } }`.
+// in it). Shape: `{ version: 1, revision, lists: { [<owner>/<scope>]: { columns: [{ id, hidden?, width? }] } }, details: { [<owner>/<scope>]: { tabs: [{ id, hidden? }], sections: [{ id, hidden? }] } }, chrome: { statusBar: [{ id, hidden? }], topBar: [{ id, hidden? }] }, sidebars: { [<plugin>]: { trees: [{ id, hidden? }] } } }`.
 // The owner is the plugin whose type or page the scope names, or `host:tables` for the host's own tables. The position of an item in its group is its place in the order, `hidden: true` is an item the person took off, `width` is the width the person
 // gave a column in px (padding included, the unit of `DataTableColumn.width`). An item that is in a group is an item the person HAS SEEN: one the owner offers and the group does not name is new to them, and the owner's default says where it goes.
 // The shape is the one the composable views' `list` and `detail` documents will carry, so a move to them is a change of storage.
@@ -38,7 +38,7 @@ export type StoredColumn = StoredItem & { readonly width?: number | undefined };
 /** An item as a person arranged it: an id, and whether it is hidden. */
 export type ArrangedItem = { readonly id: string; readonly hidden?: boolean | undefined };
 
-/** The groups of items one entry keeps, by the group's name: `columns` of a list; `tabs` and `sections` of a detail page; `statusBar` and `topBar` of the chrome. A group with no item is not there. */
+/** The groups of items one entry keeps, by the group's name: `columns` of a list; `tabs` and `sections` of a detail page; `statusBar` and `topBar` of the chrome; `trees` of a sidebar. A group with no item is not there. */
 export type StoredEntry = Readonly<Record<string, readonly StoredColumn[] | undefined>>;
 
 export type StoredList = StoredEntry & { readonly columns: readonly StoredColumn[] };
@@ -48,6 +48,8 @@ export type StoredDocument = {
   readonly lists: ReadonlyMap<string, StoredList>;
   /** The detail pages that could be read, by `<owner>/<scope>`. */
   readonly details: ReadonlyMap<string, StoredEntry>;
+  /** The sidebars that could be read, by plugin. */
+  readonly sidebars: ReadonlyMap<string, StoredEntry>;
   /** The order of the bars' items, when there is any. */
   readonly chrome: StoredEntry | undefined;
   /** A newer build's document: nothing in it is read, and nothing may be written over it. */
@@ -56,24 +58,27 @@ export type StoredDocument = {
   readonly dropped: number;
 };
 
-type Section = 'lists' | 'details' | 'chrome';
+type Section = 'lists' | 'details' | 'sidebars' | 'chrome';
 
 const GROUPS: Readonly<Record<Section, readonly string[]>> = {
   lists: ['columns'],
   details: ['tabs', 'sections'],
+  sidebars: ['trees'],
   chrome: ['statusBar', 'topBar'],
 };
 
 /** What the store files an entry under: its section and its name (`<owner>/<scope>`); the chrome is one entry. */
 const LISTS = 'lists/';
 const DETAILS = 'details/';
+const SIDEBARS = 'sidebars/';
 export const CHROME_KEY = 'chrome';
 export const listKey = (name: string): string => `${LISTS}${name}`;
 export const detailKey = (name: string): string => `${DETAILS}${name}`;
+export const sidebarKey = (plugin: string): string => `${SIDEBARS}${plugin}`;
 
 const NO_LISTS: ReadonlyMap<string, StoredList> = new Map();
 const NO_DETAILS: ReadonlyMap<string, StoredEntry> = new Map();
-const NOTHING: StoredDocument = { lists: NO_LISTS, details: NO_DETAILS, chrome: undefined, foreign: false, dropped: 0 };
+const NOTHING: StoredDocument = { lists: NO_LISTS, details: NO_DETAILS, sidebars: NO_DETAILS, chrome: undefined, foreign: false, dropped: 0 };
 
 /** A width the table can use: a positive whole number of px, cut at the widest column a table has. Anything else is no width. */
 function widthOf(value: unknown): number | undefined {
@@ -152,8 +157,9 @@ export function readDocument(value: unknown): StoredDocument {
 
   const lists = new Map<string, StoredList>();
   const details = new Map<string, StoredEntry>();
+  const sidebars = new Map<string, StoredEntry>();
   let dropped = 0;
-  for (const section of ['lists', 'details'] as const) {
+  for (const section of ['lists', 'details', 'sidebars'] as const) {
     const held = value[section];
     if (held === undefined) {
       continue;
@@ -179,7 +185,7 @@ export function readDocument(value: unknown): StoredDocument {
       if (section === 'lists') {
         lists.set(name, read.entry as StoredList);
       } else {
-        details.set(name, read.entry);
+        (section === 'details' ? details : sidebars).set(name, read.entry);
       }
     }
   }
@@ -191,13 +197,17 @@ export function readDocument(value: unknown): StoredDocument {
     chrome = read.entry;
   }
 
-  return { lists, details, chrome, foreign: false, dropped };
+  return { lists, details, sidebars, chrome, foreign: false, dropped };
 }
 
-/** The entry of a document under a key made by `listKey`, `detailKey` or `CHROME_KEY`. */
+/** The entry of a document under a key made by `listKey`, `detailKey`, `sidebarKey` or `CHROME_KEY`. */
 export function entryOf(document: StoredDocument, key: string): StoredEntry | undefined {
   if (key === CHROME_KEY) {
     return document.chrome;
+  }
+
+  if (key.startsWith(SIDEBARS)) {
+    return document.sidebars.get(key.slice(SIDEBARS.length));
   }
 
   return key.startsWith(LISTS) ? document.lists.get(key.slice(LISTS.length)) : document.details.get(key.slice(DETAILS.length));
@@ -356,36 +366,32 @@ function encodeEntry(held: unknown, entry: StoredEntry, section: Section): Recor
  */
 export function writeDocument(stored: unknown, changes: ReadonlyMap<string, StoredEntry | null>): Record<string, unknown> {
   const base = isPlainObject(stored) && stored.version === VERSION ? stored : {};
-  const held = (section: 'lists' | 'details'): Map<string, unknown> => new Map(isPlainObject(base[section]) ? Object.entries(base[section]) : []);
-  const lists = held('lists');
-  const details = held('details');
-  let detailsChanged = false;
+  const held = (section: 'lists' | 'details' | 'sidebars'): Map<string, unknown> => new Map(isPlainObject(base[section]) ? Object.entries(base[section]) : []);
+  const sections = { lists: held('lists'), details: held('details'), sidebars: held('sidebars') };
+  const written = new Set<string>(['lists']);
   let chrome: unknown = base.chrome;
-  let chromeChanged = false;
   for (const [key, entry] of changes) {
     if (key === CHROME_KEY) {
-      chromeChanged = true;
+      written.add('chrome');
       chrome = entry === null ? {} : encodeEntry(chrome, entry, 'chrome');
       continue;
     }
 
-    const isList = key.startsWith(LISTS);
-    const name = key.slice(isList ? LISTS.length : DETAILS.length);
-    const section = isList ? lists : details;
-    detailsChanged ||= !isList;
+    const section = key.startsWith(LISTS) ? 'lists' : key.startsWith(SIDEBARS) ? 'sidebars' : 'details';
+    const name = key.slice(section.length + 1);
+    written.add(section);
     if (entry === null) {
-      section.delete(name);
+      sections[section].delete(name);
     } else {
-      section.set(name, encodeEntry(section.get(name), entry, isList ? 'lists' : 'details'));
+      sections[section].set(name, encodeEntry(sections[section].get(name), entry, section));
     }
   }
 
   return {
     ...base,
     version: VERSION,
-    lists: Object.fromEntries(lists),
-    ...(detailsChanged ? { details: Object.fromEntries(details) } : {}),
-    ...(chromeChanged ? { chrome } : {}),
+    ...Object.fromEntries(Object.entries(sections).flatMap(([section, entries]) => (written.has(section) ? [[section, Object.fromEntries(entries)]] : []))),
+    ...(written.has('chrome') ? { chrome } : {}),
   };
 }
 

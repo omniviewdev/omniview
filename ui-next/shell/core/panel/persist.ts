@@ -7,7 +7,7 @@ import { limitsOf, MIN_HEIGHT } from './height';
 import { SIDEBAR_MIN } from './sidebar';
 import { DEFAULT_SIDEBAR, emptyPanel, identifier, own, patch, settle } from './state';
 import { RATIO_EPSILON, equalRatios } from './ratios';
-import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type SidebarLayout, type TabContext, type ToolId, type VisualSubject } from './types';
+import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type SidebarLayout, type SidebarPaneLayout, type TabContext, type ToolId, type VisualSubject } from './types';
 
 // The saved panel (ch16 S103, S116, S150). The document carries its version, `migrate` brings an older one up to the current, and what is read back is repaired rather than discarded: a
 // damaged session is dropped alone and the rest is kept. It saves what the user chose (open, height, the tool, the session of each tool) and each session's identity; never what a session
@@ -59,7 +59,7 @@ export function serialise(state: PanelState): PersistedPanel {
   return {
     version: PANEL_VERSION, open: state.open, height: state.height, tool: state.tool, active: Object.fromEntries(chosen), sessions,
     ...(layout === undefined ? {} : { layout }),
-    ...(sidebar === DEFAULT_SIDEBAR ? {} : { sidebar: { width: sidebar.width, collapsed: sidebar.collapsed } }),
+    ...(sidebar === DEFAULT_SIDEBAR ? {} : { sidebar }),
   };
 }
 
@@ -81,7 +81,31 @@ function readSidebar(saved: unknown, problems: string[]): SidebarLayout {
   }
 
   const kept = sized ? Math.max(SIDEBAR_MIN, Math.round(width)) : null;
-  return kept === null && collapsed !== true ? DEFAULT_SIDEBAR : Object.freeze({ width: kept, collapsed: collapsed === true });
+  const panes = readPanes(saved.panes, problems);
+  return kept === null && collapsed !== true && panes === undefined ? DEFAULT_SIDEBAR : Object.freeze({ width: kept, collapsed: collapsed === true, ...(panes === undefined ? {} : { panes }) });
+}
+
+/** The saved panes of sidebars: each stands alone, so one that is damaged is at its default and the others are as they were left. */
+function readPanes(saved: unknown, problems: string[]): SidebarLayout['panes'] {
+  if (saved === undefined) {
+    return undefined;
+  }
+
+  if (!isPlainObject(saved)) {
+    problems.push('the sidebar panes are not an object');
+    return undefined;
+  }
+
+  const kept: Array<readonly [string, SidebarPaneLayout]> = [];
+  for (const [key, pane] of Object.entries(saved).slice(-LIMITS.sidebarPanes)) {
+    if (isPlainObject(pane) && (pane.weight === undefined || (typeof pane.weight === 'number' && pane.weight > 0 && pane.weight <= LIMITS.paneWeight)) && typeof pane.collapsed === 'boolean') {
+      kept.push([key, Object.freeze({ ...(pane.weight === undefined ? {} : { weight: pane.weight }), collapsed: pane.collapsed })]);
+    } else {
+      problems.push(`the sidebar pane ${key} is not a weight and whether it is collapsed`);
+    }
+  }
+
+  return kept.length === 0 ? undefined : Object.freeze(Object.fromEntries(kept));
 }
 
 /**

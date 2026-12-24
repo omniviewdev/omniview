@@ -380,6 +380,36 @@ export type ChangeStepperProps = {
 export function changeTimes(pages: readonly AxisChangePage[]): readonly bigint[];
 
 // @public
+export type ChartAnnotation = {
+    readonly id: string;
+    readonly label: string;
+    readonly startMs: number;
+    readonly endMs?: number | undefined;
+    readonly tone: 'info' | 'warning' | 'error';
+};
+
+// @public (undocumented)
+export type ChartAnnotations = {
+    readonly items: readonly ChartAnnotation[];
+    readonly selectedId: string | null;
+    readonly onSelect: (id: string | null) => void;
+};
+
+// @public (undocumented)
+export type ChartInspection = {
+    readonly summary: string;
+    readonly stops: readonly ChartStop[];
+    readonly timeMs: number | null;
+    readonly onChange: (timeMs: number) => void;
+};
+
+// @public
+export type ChartStop = {
+    readonly timeMs: number;
+    readonly text: string;
+};
+
+// @public
 export function Checkbox(input: CheckboxProps): JSX.Element;
 
 // @public (undocumented)
@@ -825,6 +855,7 @@ export type DataTableProps<TRow> = {
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
+    readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
     readonly pending?: boolean | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
@@ -1473,6 +1504,9 @@ export function focusEntry(root: Element): boolean;
 
 // @public
 export function focusSearch(root: Element): boolean;
+
+// @public
+export function followedMenu(menu: readonly MenuItem[] | MenuSource, opened: (follow: MenuFollow) => (() => void), alike?: (id: string) => string): MenuSource;
 
 // @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;
@@ -2698,6 +2732,9 @@ export type KindTileSize = 16 | 20 | 24 | 32;
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 // @public
+export function latestMenuItems(items: readonly MenuItem[], changed: () => readonly MenuItem[] | undefined, refused: () => void, alike?: (id: string) => string): readonly MenuItem[];
+
+// @public
 export function Legend(input: LegendProps): JSX.Element | null;
 
 // @public (undocumented)
@@ -2734,7 +2771,7 @@ export type LevelMeterProps = {
 export function Line(input: LineProps): JSX.Element;
 
 // @public
-export function LineChart(input: LineChartProps): JSX.Element;
+export function LineChart(props: LineChartProps): JSX.Element;
 
 // @public
 export type LineChartHeight = 120 | 160 | 200;
@@ -2760,6 +2797,9 @@ export type LineChartProps = {
     readonly height?: LineChartHeight | undefined;
     readonly legend?: boolean | undefined;
     readonly zone?: TimeZoneMode | undefined;
+    readonly view?: LineChartView | undefined;
+    readonly annotations?: ChartAnnotations | undefined;
+    readonly inspection?: ChartInspection | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -2778,6 +2818,9 @@ export type LineChartThreshold = {
     readonly label: string;
     readonly tone?: ChipTone | undefined;
 };
+
+// @public
+export type LineChartView = 'chart' | 'table';
 
 // @public
 export type LineElement = 'span' | 'div' | 'li';
@@ -3278,7 +3321,7 @@ export type MenuCheckbox = MenuEntry & {
 };
 
 // @public
-export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined) => readonly MenuItem[] | MenuSource | null | undefined);
+export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined, trigger: HTMLElement) => readonly MenuItem[] | MenuSource | null | undefined);
 
 // @public (undocumented)
 export type MenuEntry = {
@@ -3302,6 +3345,12 @@ export type MenuFlyoutTriggerAttributes = MenuTriggerAttributes & {
     readonly onPointerOver: (event: PointerEvent_2<HTMLElement>) => void;
     readonly onPointerMove: (event: PointerEvent_2<HTMLElement>) => void;
     readonly onPointerLeave: (event: PointerEvent_2<HTMLElement>) => void;
+};
+
+// @public
+export type MenuFollow = {
+    readonly restate: (newer: readonly MenuItem[]) => void;
+    readonly dismiss: () => void;
 };
 
 // @public (undocumented)
@@ -3362,7 +3411,7 @@ export type MenuSeparator = {
 // @public
 export type MenuSource = {
     readonly items: readonly MenuItem[];
-    readonly subscribe: (update: (items: readonly MenuItem[] | null) => void) => (selected?: string) => void;
+    readonly subscribe: (update: (items: readonly MenuItem[] | null) => void, upward?: boolean) => (selected?: string) => void;
 };
 
 // @public (undocumented)
@@ -3806,6 +3855,7 @@ export type PageHeaderProps = {
     readonly note?: string | undefined;
     readonly commands?: PageHeaderCommands | undefined;
     readonly menuRevision?: string | undefined;
+    readonly onMenuRefused?: (() => void) | undefined;
     readonly extendMenu?: ({
         readonly present: boolean;
         readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
@@ -3855,6 +3905,41 @@ export type PageOperationAction = {
 
 // @public
 export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+
+// @public
+export function PaneStack(input: PaneStackProps): JSX.Element;
+
+// @public (undocumented)
+export type PaneStackPane = {
+    readonly id: string;
+    readonly title: string;
+    readonly note?: string | undefined;
+    readonly weight?: number | undefined;
+    readonly defaultWeight: number;
+    readonly collapsed: boolean;
+    readonly status?: {
+        readonly role: StatusRole;
+        readonly label: string;
+    } | undefined;
+    readonly current?: boolean | undefined;
+    readonly actions?: ReactNode;
+    readonly end?: ReactNode;
+    readonly closedTitle?: DataAttributes | undefined;
+    readonly children: ReactNode;
+} & DataAttributes;
+
+// @public (undocumented)
+export type PaneStackProps = {
+    readonly panes: readonly PaneStackPane[];
+    readonly onChange: (next: Readonly<Record<string, PaneStackState>>) => void;
+    readonly onMove?: ((id: string, before: string | undefined) => void) | undefined;
+} & DataAttributes;
+
+// @public
+export type PaneStackState = {
+    readonly weight?: number | undefined;
+    readonly collapsed: boolean;
+};
 
 // @public
 export function parseInstant(text: string): bigint | undefined;
@@ -4404,6 +4489,15 @@ export type RovingGroupProps = {
     readonly role?: 'group' | 'toolbar' | undefined;
     readonly children?: ReactNode;
 } & DataAttributes;
+
+// @public
+export type RowCell = {
+    readonly header: string;
+    readonly text: string;
+};
+
+// @public
+export function rowCells(trigger: Element, textOf?: (column: string) => string | undefined): RowCell[];
 
 // @public
 export function runChord(scope?: RunChordScope | undefined): string;
@@ -5231,6 +5325,7 @@ export type TabsItem = {
     readonly label: string;
     readonly icon?: IconName | undefined;
     readonly count?: number | undefined;
+    readonly note?: string | undefined;
 };
 
 // @public (undocumented)
@@ -6191,6 +6286,9 @@ export type VisualSourceProviderProps = {
     readonly source: VisualSource;
     readonly children?: ReactNode;
 };
+
+// @public
+export function withheldMenuItems(items: readonly MenuItem[], reason: string): readonly MenuItem[];
 
 // @public (undocumented)
 export type WizardStep = {

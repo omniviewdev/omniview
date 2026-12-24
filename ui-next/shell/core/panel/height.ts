@@ -2,7 +2,7 @@
 // default, never less than 120, never more than the window minus 312 (the page island keeps its room). Pure: the stylesheet reads the same expressions (`Panel.module.css`), so what
 // the model says and what is drawn are one number, and the splitter's `aria-valuenow` is true.
 
-import { sizeKey, type SizeKey, type SizeLimits } from './size';
+import { sizeKey, type SizeKey, type SizeLimits } from '@omniviewdev/kit/splitter';
 
 /** The least a panel is drawn at. */
 export const MIN_HEIGHT = 120;

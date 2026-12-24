@@ -482,6 +482,9 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		}
 		// What is held of a type is what the binding says of the catalog, also at its first.
 		c.heldChanged()
+		c.presentationMu.Lock()
+		c.tellAwaitedLocked(pluginID, connection, revision)
+		c.presentationMu.Unlock()
 		if previous != "" && c.toldRevision(schemaRoute{pluginID: pluginID, connection: connection}, revision) {
 			emitRevision(windows, CatalogRevisionChange{PluginID: pluginID, ConnectionID: connection, Revision: revision})
 		}

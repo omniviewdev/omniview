@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
@@ -31,6 +32,8 @@ type cutHost struct {
 	pm  *pluginManager
 	// bound bounds the wait of the next host for a process that was left. Without one, it has already run out, and a start is over when the host has given up.
 	bound func(context.Context) (context.Context, context.CancelFunc)
+	// logger is what the next host logs to, where a test listens.
+	logger logging.Logger
 	// erased is what every host over these directories was told to erase of the plugins' credentials.
 	erased *erasures
 }
@@ -50,6 +53,9 @@ func (h *cutHost) wire(pm *pluginManager) {
 	}
 	pm.connfullControllers[capability.Resource] = &trackingController{}
 	pm.AddUninstallObserver(h.erased)
+	if h.logger != nil {
+		pm.logger = h.logger
+	}
 	pm.leftoverBound = h.bound
 	if h.bound == nil {
 		pm.leftoverBound = func(parent context.Context) (context.Context, context.CancelFunc) {

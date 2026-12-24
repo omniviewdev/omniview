@@ -191,8 +191,11 @@ func (k *handleKey) open(sealed Handle) (Target, bool) {
 // notFound is the answer to a read of a resource that is not found and to a handle that does not open, in the words of a history that holds nothing for the request: the one answer to a
 // resource that was never recorded, one that the caller may not read, one that was replaced by another and a handle that is not the caller's, so that none can be told from another.
 func notFound() error {
-	return resourcev2.NewError("NOT_FOUND", "No history was found for this request.")
+	return resourcev2.NewError(codeNotFound, "No history was found for this request.")
 }
+
+// codeNotFound is the class of a resource that is not there, or may not be told apart from one that is not.
+const codeNotFound = "NOT_FOUND"
 
 // OpenHandle names the resource that a handle was sealed for, for the caller it was sealed for: the holder and the kind of the principal must be the ones the handle was given to, and the UI of a
 // window that has closed has none. It answers the target of a read, which the read then holds to the reach of its moment as it holds every target: a handle grants nothing, and the resource that it names may be

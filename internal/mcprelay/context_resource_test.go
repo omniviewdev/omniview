@@ -125,7 +125,7 @@ func newPageRig(t *testing.T, connectionName, pluginName string, configure ...fu
 		sentinel: make(chan struct{}, 256),
 	}
 	clock := func() time.Time { return time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC) }
-	r.view = agentcontext.NewView(r.store, port, port, mainWindow{}, clock)
+	r.view = agentcontext.NewView(r.store, port, port, heldHost{}, heldHost{}, mainWindow{}, clock)
 	t.Cleanup(r.view.Close)
 	port.Observe(r.view.Changed)
 	r.subscriptionsFixture = newSubscriptionsFixture(t, func(o *Options) {

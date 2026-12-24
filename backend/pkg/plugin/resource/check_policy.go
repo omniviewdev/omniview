@@ -92,7 +92,10 @@ type checkSinks struct {
 	others []checks.FindingSink
 }
 
-var _ checks.FindingSink = (*checkSinks)(nil)
+var (
+	_ checks.FindingSink   = (*checkSinks)(nil)
+	_ checks.FirstPassSink = (*checkSinks)(nil)
+)
 
 func (s *checkSinks) Transition(ctx context.Context, transition checks.Transition) {
 	s.changed(transition.Finding.Connection, transition.Finding.Type)
@@ -124,6 +127,14 @@ func (s *checkSinks) Released(ctx context.Context, release checks.Release) {
 	s.changed(release.Connection, "")
 	for _, sink := range s.others {
 		sink.Released(ctx, release)
+	}
+}
+
+// FirstPassed tells the windows and who follows the connection that what was not checked now is: a pass that found
+// nothing tells no finding, and a window may show that the check had not run. It wakes no badge: none changed.
+func (s *checkSinks) FirstPassed(_ context.Context, pass checks.FirstPass) {
+	if key, held := s.keyOf(pass.Connection); held {
+		s.host.announceCoverage(key)
 	}
 }
 

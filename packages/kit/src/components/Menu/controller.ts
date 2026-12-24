@@ -61,7 +61,7 @@ export type MenuController = {
   readonly attachPanel: (level: MenuLevel, element: HTMLDivElement) => () => void;
   /** Where the root level's trigger is while the menu is laid out against it: the box the panel measured, or, for a menu that opens at a point, the one the controller reads. A scroll that leaves it there does not dismiss the menu. */
   readonly anchor: (level: MenuLevel, edges: Edges | undefined) => void;
-  readonly panelReady: (level: MenuLevel) => void;
+  readonly panelReady: (level: MenuLevel, upward: boolean) => void;
   readonly panelBlur: (level: MenuLevel) => void;
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
   readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
@@ -484,7 +484,7 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     const definition = definitionFor(trigger.id);
-    let items = typeof definition === 'function' ? definition(trigger.key ?? undefined) : definition;
+    let items = typeof definition === 'function' ? definition(trigger.key ?? undefined, trigger.element) : definition;
     let source: MenuSource | undefined;
     if (items != null && 'subscribe' in items) {
       source = items;
@@ -693,7 +693,7 @@ export function createMenuController(rootId: string): MenuController {
     panels.get(level)?.element.focus({ preventScroll: true });
   }
 
-  function panelReady(level: MenuLevel) {
+  function panelReady(level: MenuLevel, upward: boolean) {
     const open = live(level);
     if (open === undefined) {
       return;
@@ -723,7 +723,7 @@ export function createMenuController(rootId: string): MenuController {
 
       const unsubscribe = source.subscribe((items) => {
         update(open, items);
-      });
+      }, upward);
       open.dismiss = (row) => {
         unsubscribe(row?.entry.id);
         row?.select?.();

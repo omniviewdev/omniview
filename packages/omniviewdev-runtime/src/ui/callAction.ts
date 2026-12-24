@@ -206,7 +206,9 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
   };
   const work = (async (): Promise<Value> => {
     try {
-      return await withHostActionConnectionReady(pluginID, sent.route, dispatch, beforeDispatch);
+      // An action that borrows a connection runs on one of its owner's: that is the one to be ready. A page cannot run one.
+      const readyIn = (!resourceOnly && sent.expectedDescriptor?.connectionOwner) || pluginID;
+      return await withHostActionConnectionReady(readyIn, sent.route, dispatch, beforeDispatch);
     } catch (cause) {
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
       if (answered) throw rejection(changed);

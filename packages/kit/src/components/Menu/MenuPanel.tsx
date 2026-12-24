@@ -9,7 +9,7 @@ import { KeyHint } from '../KeyHint';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { rowAt, type MenuController, type MenuLevel, type MenuView } from './controller';
 import type { MenuKeyHint, MenuModel, MenuRow } from './items';
-import { placeMenu, type MenuPlacement, type MenuPosition } from './placement';
+import { keepMenu, placeMenu, type MenuPlacement, type MenuPosition } from './placement';
 import styles from './Menu.module.css';
 
 type Expanded = { readonly index: number; readonly id: string };
@@ -229,6 +229,9 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
   const child = view.levels[level.depth + 1];
   const ref = useRef<HTMLDivElement>(null);
   const measured = useRef<MenuLevel>(undefined);
+  const placed = useRef<MenuPlacement>(undefined);
+  /** How far the body of a menu that opened upward can scroll. */
+  const past = useRef<number>(undefined);
   const [layout, setLayout] = useState<{ level: MenuLevel; placement: MenuPlacement }>();
   const [focused, setFocused] = useState<number>();
 
@@ -263,16 +266,26 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     // Keep an already-capped body scrolled. Its clipped content still counts toward the natural height used to place it.
     const body = popup.style.getPropertyValue('--_max-height') === '' ? null : popup.firstElementChild;
     const natural = body === null ? size : { width: size.width, height: size.height + Math.max(0, body.scrollHeight - body.clientHeight) };
-    setLayout({ level, placement: placeMenu(position, natural, {
-      width: viewport.clientWidth, height: viewport.clientHeight,
-    }, rtl) });
+    const room = { width: viewport.clientWidth, height: viewport.clientHeight };
+    // A submenu is placed again, beside the row that holds it; the menu itself is placed once for an opening.
+    placed.current = level.depth === 0 && placed.current !== undefined ? keepMenu(placed.current, natural, room) : placeMenu(position, natural, room, rtl);
+    setLayout({ level, placement: placed.current });
   }, [controller, level, mode, parentPlaced, rtl]);
 
   useLayoutEffect(() => {
     const popup = ref.current;
     if (layout?.level === level && popup !== null) {
+      const upward = layout.placement.side === 'top';
+      if (upward) {
+        // The rows on screen keep their distance from the edge that stays: what comes is above them.
+        const body = popup.firstElementChild!;
+        const next = body.scrollHeight - body.clientHeight;
+        body.scrollTop += next - (past.current ?? next);
+        past.current = next;
+      }
+
       describeClippedRows(popup, level);
-      controller.panelReady(level);
+      controller.panelReady(level, upward);
       if (level.focus === 'none') {
         const active = popup.ownerDocument.activeElement;
         setFocused(popup.contains(active) ? rowAt(level, active)?.index : undefined);

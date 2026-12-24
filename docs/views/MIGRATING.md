@@ -1,6 +1,58 @@
 # Migrate views
 
 Each entry names what was removed, why, and what replaces it.
+
+## A sidebar can have more trees
+
+Nothing was removed. `SidebarV1.panes` is new and optional: more trees under the main one (`SidebarPaneV1`), as many as the plugin has, each in a pane that a person sizes, closes and opens, and that the window remembers.
+
+| Without it | With it |
+| --- | --- |
+| a second way of working is one more group in the one tree | it has a pane of its own, which stays as it is while the tree above it changes |
+| a group on a page of a connection and a group in the navigator of a landing are two groups, each with its own open state | one pane, with one size and one set of open groups |
+| the sidebar's hook reads for every group, whoever looks at them | the hook of a pane runs only while its tree can be seen |
+| nothing says that something in a closed group needs a person | a closed pane has a status, from `useHeader` |
+| a command of a group is an entry that opens a page | a header has actions: the first two are buttons |
+
+- `useTree(context)` answers a `TreeV1`: `{ state: 'loading' }`, `{ state: 'ready', nodes, actions? }`, or `{ state: 'unavailable', reason }` with `no-access`, `not-lent` (the plugin was not given what the tree is of), `not-running` or `failed`. The host has the words for each, and for a tree with nothing in it. Do not answer an empty tree for a read that failed.
+- The host mounts `useTree` while the pane is open, or while its flyout is in the collapsed sidebar, and only then. What a closed pane says comes from `useHeader`, which is always mounted, so it reads what the plugin holds already.
+- `nodes` is optional beside `useTree`. It is drawn until the hook has answered.
+- `context.pane` is the pane's id, so that one function serves several panes. `context.open` has the open groups of that pane's own tree.
+- Each answer is read once and copied. A node with an `id`, `label`, `icon`, `page`, `params` or `connection` that is not what the contract says is left out, and the log says which. This holds for the main tree's `useNodes` too.
+- The id of a node is unique in its own tree. `panes[].id` is any text up to 128 characters, with no control character, unique among the plugin's panes. The window keeps the size under it, so do not change it.
+- The host draws at most 16 panes of a plugin, and 1,000 nodes and 8 levels of one tree. More than that refuses nothing: the rest is left out, the person is told how many entries are not shown, and the log says it once.
+- The palette lists the entries of `panes[].nodes`. An entry that only a hook answers is in no palette, as before.
+- An entry that a hook answers, in any tree of the sidebar, may open the page of one object: a detail page, or a custom page with a `definition`. Its `params` have the name and every facet of `definition.identity`. One that lacks a parameter is left out, as every such entry was before, and the log now says which parameter is missing.
+- Such an entry, and a header action, may name the connection of its page: `{ connection, page, params }`. The object is then of that connection, whatever the page on screen is read in. Where the tree is read in no connection (a landing, or a route that names none of several) an entry of an object **must** name it, and is left out when it does not. The press opens the page and does not start the connection.
+- A host from before this change ignores `panes`, so what is in one cannot be reached there. Raise the least host version of the plugin in the release that moves entries to a pane.
+
+## A sidebar's panes can be known at run time, and a person arranges them
+
+Added, optional: `SidebarV1.usePanes(context)`, which answers more panes after those of `panes`, for as many as there are now.
+
+- `undefined` is "not known yet": the panes that were there in this connection stay. A list is what there is: a pane it leaves out goes.
+- The size, the place, the open groups and the choice to hide a pane are kept under its `id`, also while it is away. Take the id from what the pane is of, and not from its place in the list.
+- Give every pane one and the same `useTree`, and read `context.pane` in it. The host keeps the hooks a pane was first answered with, so a pane that had no `useTree` then does not get one while it stays. Data for the header or the tree comes from the hooks, not from a function that is made anew in `usePanes`.
+- `usePanes` is mounted for as long as the sidebar is on the rail, so it reads only what it needs to know which panes there are.
+- A malformed pane is left out and said in the log. It costs no other pane anything.
+
+A person shows, hides and moves the trees of a sidebar: with **Choose views…** in the menu of a header or in the palette, by dragging a header, or with Alt and Up or Down on its title. The main tree can move and cannot be hidden. The choice is kept in the layout document of the host (`sidebars`, by plugin), so every window has it. The hooks of a hidden pane do not run. Where a plugin has more than 16 panes, the first 16 that are not hidden are drawn, and the list says so.
+
+What a plugin changes: nothing. Do not write in a page where a tree stands, because the person may have moved it.
+
+## A custom page can name the object it shows
+
+Nothing was removed. `CustomPageV1.definition` is new and optional: the `kind`, `tile`, `identity` and `list` of a detail page's definition, for a custom page of scope `connection` that is the page of one object.
+
+| Without it | With it |
+| --- | --- |
+| every tab of the page is called by its `title`, with its `icon` | `{name} · {Kind}`, with the shortest qualifier and the type's glyph |
+| the path ends in the `title` | the path links to the list and ends in the object's name |
+| no entry of the sidebar is current | the list's entry is |
+| a connection chosen on the tab keeps the page and drops its parameters | the list opens in that connection |
+
+`list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
+
 ## A detail page names the type it shows (BREAKING)
 
 Changes to what a contribution may say, in `@omniviewdev/runtime/ui/pages/v1` and in the admission of a bundle:
@@ -289,7 +341,7 @@ Removed from the detail contract (`@omniviewdev/runtime/ui/pages/v1`), by sectio
 { id: 'parts', kind: 'table', title: 'Parts', columns: [{ id: 'image', header: 'Image', keepEnd: () => 20, cell: (r) => ({ kind: 'text', text: r.image, mono: true }) }], rows, getRowKey }
 ```
 
-Added: `DetailView.layer`, a node mounted once for the page, whichever tab is shown, inside the page's focus tracking and in a boundary of its own: a sheet or a dialog that a section opens goes there instead of being carried inside the first row of a card. The host reads it as an own data member, so a view whose `layer` is a getter has none.
+Added: `DetailView.layer`, a node mounted once for the page, whichever tab is shown, inside the page's focus tracking and in a boundary of its own: a sheet or a dialog that a section opens goes there instead of being carried inside the first row of a card. The host reads it as an own data member, so a view whose `layer` is a getter has none. A list page has the same member, `ListPageViewV1.layer`, for the dialogs its row menus open.
 
 The text of a `text` or `ref` cell may be up to 512 units (it was 128, a word's length: `CELL_LIMITS.text`; labels, status words and tags stay at 128 and tips at 512). A section value is a value that is read, not a word: an image reference (`registry/org/app@sha256:<64 hex>` is 110 to 160 units), a path, an object's name or an annotation is drawn, cut by its box with its whole in the tip, and is not refused for its length.
 
@@ -535,7 +587,7 @@ Why: the graph has no answer for a type it does not record, and its answer to a 
 
 Changed, in the host:
 
-- A session that follows its source stays open after its last reader, for as long as the idle sessions of the whole host hold no more than 256 MiB together. There is no timer: the one that was left longest ago closes first when the host needs the room, and a session with a reader never closes for another. One that no reader can ask for again (of an object that a closed window showed, of an agent, or of an older contract) closes with its last reader. `sourceSessionLinger` (30 s) and `maxSourceSessions` (64 for a connection) are gone, and so is the refusal of a list because a connection had 64 sessions (the reason `connection_sessions` of the span `viewdata.open`).
+- A session that follows its source stays open after its last reader, for as long as the idle sessions of the whole host hold no more than 256 MiB together. A list has no timer: the one that was left longest ago closes first when the host needs the room, and a session with a reader never closes for another. A session of one object (an `object` binding, or a scope that names one object by its ID) also closes when it has had no reader for 2 minutes: it holds one row, so the memory never bounds it, and the watches that it keeps at the source would add up with each object that a person passes. One that no reader can ask for again (of an object that a closed window showed, of an agent, or of an older contract) closes with its last reader. `sourceSessionLinger` (30 s) and `maxSourceSessions` (64 for a connection) are gone, and so is the refusal of a list because a connection had 64 sessions (the reason `connection_sessions` of the span `viewdata.open`).
 - What is read in the background (graph ingest and its watches, checks, plugins and agents) has an allowance of its own, as large as that of the pages, for what is open and for the bytes read at once. Neither can use up the other's.
 
 Added:
@@ -552,6 +604,30 @@ Added:
 What a plugin changes: a test that builds a `DataState` with an `error` gives it a `class`. A page that reads `error.code` to decide what to offer reads `error.class`.
 
 Why: a page could be refused because of work that nobody on it asked for, and the words it was given told the person to change a request that was right.
+
+## A source that lost its server says so early, and comes back by itself
+
+Changed, in the host:
+
+- A changed coverage is told with a `status` event, also when no row changed with it. A source that reports `unknown` for as long as its server is quiet is heard at once, and no longer has to change a row to be heard.
+- A source that ends with a failure is opened again by the host while somebody reads it: after 5, 10, 20, 40 and then every 60 seconds, each up to a quarter longer, and from the start after it held for a minute. A page is told nothing of an attempt that fails too. It was opened again only when its stream broke, three times, and then waited for a person. A refusal (`denied`), a request that the source cannot serve (`invalid`) and a source that is read once are not opened again by that rule, and neither is anything of a connection that is stopped.
+- While a server does not answer the check of its connection, the host opens no source of the connection again. The first check that is answered opens again what failed and a page shows, once, also what is read once or was refused (`denied`). The sources of a connection are opened at least 200 ms apart, and those of a plugin at least 25 ms.
+- The check of a connection runs every 10 seconds while a window reads a source of it that is followed (30 otherwise, and while its rows change), and at once when a source loses its server. While it fails it runs after 5, 10, 20, 40 and then every 60 seconds, as before, and also when a source finds its server again.
+- A check that is answered `UNAUTHORIZED` twice in a row is not made again by itself: the login needs a person, and asking could open a browser each time. The next check is made when a person presses Retry, comes back to the window or connects again. A plugin reports a login helper that failed as `UNAUTHORIZED`, not as `ERROR`, to have this.
+- `freshness` is `stale`, and `degraded` is true, on the state of a view that follows its source when two checks in a row were not answered, or one waited 5 seconds for nothing. The rows stay. The connection is `FAILED` when nothing answered for 15 seconds; it was at the second failed check.
+- A window hears `CONNECTED` only after it heard of a loss, found a failure with a check of its own, or had a call fail while the checks failed. It also did after one failed check of the host, and read all of its pages again.
+
+What a plugin changes: nothing. A page that asks a failed source again by a timer of its own no longer has to.
+
+Why: after an outage a page stayed on its error until somebody pressed Retry, and it could say that it was live for as long as a silent network took to be noticed.
+
+## A custom page can have the control of a scope dimension
+
+Added, optional: `CustomPageV1.dimensions`, the name of the dimension of `ContributionV1.scopes` that a page of scope `connection` follows, in a list of at most one. The host draws its control in the scope lane beside the connection, as a list page has it by a face with a `dimension`, and the page reads the choice in `context.scope`, as before.
+
+Admission refuses a name that `scopes` does not declare, more than one name (the lane has two faces, and the connection is the first), and `dimensions` on a page of scope `plugin`.
+
+What a plugin changes: nothing. A page that reads `context.scope` names the dimension, so that a person can see and change what narrows it. A host that predates the member draws the connection alone.
 
 
 ## A record's body is the JSON it is, and `exactBody` gives the exact value (BREAKING)

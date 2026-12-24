@@ -2,7 +2,7 @@
  * Run after the build: what the package ships must be what the package says it ships. It reads the directory the build wrote to, which is `dist` unless a
  * managed workspace stages it elsewhere (`outputDirectory`); the messages name the path the package ships.
  *
- *   - `exports` holds exactly `.`, `./examples`, `./theme`, `./tree` and `./styles.css`, and every target exists
+ *   - `exports` holds exactly `.`, `./examples`, `./theme`, `./tree`, `./splitter` and `./styles.css`, and every target exists
  *   - the published package (`publishConfig.exports`, `files`) is the same minus the examples entry: no example script or declaration ships
  *   - shipped JavaScript uses the React Compiler for JSX and imports only internal chunks and React; the examples entry may also import the kit
  *     itself, the root holds no example, and the theme tools need no browser or React
@@ -65,13 +65,14 @@ async function packedOutput(): Promise<ReadonlySet<string>> {
 const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as PublishedManifest;
 assert.deepEqual(
   Object.keys(manifest.exports).sort(),
-  ['.', './examples', './styles.css', './theme', './tree'],
-  'exports must hold exactly ".", "./examples", "./theme", "./tree" and "./styles.css"',
+  ['.', './examples', './splitter', './styles.css', './theme', './tree'],
+  'exports must hold exactly ".", "./examples", "./theme", "./tree", "./splitter" and "./styles.css"',
 );
 problems.push(...checkPublished(manifest));
 
 const themeExport = manifest.exports['./theme'] as { types: string; import: string };
 const treeExport = manifest.exports['./tree'] as { types: string; import: string };
+const splitterExport = manifest.exports['./splitter'] as { types: string; import: string };
 
 async function checkOutput() {
   const targets = [
@@ -80,6 +81,7 @@ async function checkOutput() {
     ...Object.values(manifest.exports['./examples'] as Record<string, string>),
     ...Object.values(manifest.exports['./theme'] as Record<string, string>),
     ...Object.values(manifest.exports['./tree'] as Record<string, string>),
+    ...Object.values(splitterExport),
   ];
   for (const target of targets) {
     assert.equal(typeof target, 'string');
@@ -137,14 +139,16 @@ async function checkOutput() {
 
   cache?.save();
 
-  // The model may sit in a chunk the entry shares with the root entry (the `Tree` part draws with it); that chunk and every chunk it reaches must import nothing from outside.
-  const treeScripts = new Set([treeExport.import.replace(/^\.\/dist\//, '')]);
-  for (const script of treeScripts) {
-    for (const specifier of importsByScript.get(script) ?? []) {
-      if (!specifier.startsWith('.')) {
-        problems.push(`Tree model imports ${specifier}; it must stay free of React and the browser`);
-      } else {
-        treeScripts.add(path.posix.join(path.posix.dirname(script), specifier));
+  // A model may sit in a chunk its entry shares with the root entry (the `Tree` and the `PaneStack` part draw with one); that chunk and every chunk it reaches must import nothing from outside.
+  for (const [name, target] of [['Tree model', treeExport.import], ['Splitter', splitterExport.import]] as const) {
+    const modelScripts = new Set([target.replace(/^\.\/dist\//, '')]);
+    for (const script of modelScripts) {
+      for (const specifier of importsByScript.get(script) ?? []) {
+        if (!specifier.startsWith('.')) {
+          problems.push(`${name} imports ${specifier}; it must stay free of React`);
+        } else {
+          modelScripts.add(path.posix.join(path.posix.dirname(script), specifier));
+        }
       }
     }
   }
@@ -241,9 +245,9 @@ for (const target of Object.values(themeExport)) {
   }
 }
 
-for (const target of Object.values(treeExport)) {
+for (const target of [...Object.values(treeExport), ...Object.values(splitterExport)]) {
   if (!packed.has(target.slice(2))) {
-    problems.push(`Tree export ${target} is missing from the packed kit`);
+    problems.push(`Export ${target} is missing from the packed kit`);
   }
 }
 

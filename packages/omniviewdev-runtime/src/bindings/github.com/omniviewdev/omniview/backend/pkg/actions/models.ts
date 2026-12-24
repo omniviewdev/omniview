@@ -96,6 +96,12 @@ export class ActionSnapshot {
 export class CatalogRoute {
     "connection": string;
 
+    /**
+     * Owner, when set, is the plugin whose connection this is: the catalog is then of the actions that run on it for a window,
+     * by a grant.
+     */
+    "owner"?: string;
+
     /** Creates a new CatalogRoute instance. */
     constructor($$source: Partial<CatalogRoute> = {}) {
         if (!("connection" in $$source)) {
@@ -186,9 +192,11 @@ export class DeleteBatchResult {
     }
 }
 
+/**
+ * DeleteBatchTarget names an object by its incarnation and no version of it: a person deletes the object, whatever version it is at.
+ */
 export class DeleteBatchTarget {
     "reference": resourcev2$0.ResourceReference;
-    "expectedRevision"?: string | null;
 
     /** Creates a new DeleteBatchTarget instance. */
     constructor($$source: Partial<DeleteBatchTarget> = {}) {

@@ -112,8 +112,10 @@ function observeFact(scope: DetailScope, placement: ExtensionPlacement, binding:
   };
 }
 
-export function DetailFact({ scope, placement, binding, label, by }: {
+export function DetailFact({ scope, placement, binding, label, by, refreshes }: {
   readonly scope: DetailScope; readonly placement: ExtensionPlacement; readonly binding: ExtensionBinding; readonly label: string;
+  /** The page's count of the person's Refresh: the card is asked again when it changes. */
+  readonly refreshes: number;
   /** The plugin the card is of, said on it: a card at a point of the host is beside no name of the page's plugin. */
   readonly by?: string | undefined;
 }) {
@@ -130,7 +132,7 @@ export function DetailFact({ scope, placement, binding, label, by }: {
   const { authority, visit } = scope;
   const subscribeLinked = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const linked = useSyncExternalStore(subscribeLinked, () => (linkedOfferOf(binding.declaration) ? authority.linkedAnswer(visit, binding) : undefined));
-  useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked]);
+  useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked, refreshes]);
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
   // What a screen reader calls the card says whose it is, as the card does.
   const named = by === undefined ? label : `${label}, ${by}`;

@@ -5,6 +5,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ActionDialogs } from './ActionDialogs';
+// The form is a chunk of its own: loaded here, its first load is not part of the first test that draws it.
+import './ActionParameters';
 import { createActionRunner, triggerAction, type ActionRunner } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';

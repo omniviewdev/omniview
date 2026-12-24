@@ -40,6 +40,13 @@ type Preferences interface {
 	Prefer(key access.Key, signal string, candidates []signals.Source) int
 }
 
+// ChosenSources are Preferences that say which source a person chose for a signal of a connection, also where the hub
+// does not know the claims of that source. The preferences of a saved set are.
+type ChosenSources interface {
+	// Chosen is the source of the signal that the person named, and whether they named one.
+	Chosen(subject access.Key, signal string) (access.Key, bool)
+}
+
 // NativeFirst is the choice of a hub that has no preferences: a native source before any other, then the plugin id, then the datasource, in the order of the texts. Two
 // candidates that are alike in every one of them are chosen between by position, so the choice does not depend on the order that a map was walked.
 type NativeFirst struct{}

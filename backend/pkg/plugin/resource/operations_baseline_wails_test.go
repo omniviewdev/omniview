@@ -110,7 +110,7 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 		Scope: []sdkresource.ScopeEntry{{Dimension: "namespace", Value: "baseline"}}, Representation: representation,
 	})
 	require.NoError(t, err)
-	catalogRoute := actions.CatalogRoute(resolved.Route)
+	catalogRoute := actions.CatalogRoute{Connection: resolved.Route.Connection, Owner: ""}
 	menu, err := f.actions.ListPinned(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
 	require.NoError(t, err)
 	var options []struct {

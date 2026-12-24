@@ -2,6 +2,8 @@ package actions
 
 import (
 	"maps"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,7 +30,87 @@ const (
 	// applyConflictRunes is the public sentence's bound.
 	applyConflictRunes    = 512
 	applyConflictSentence = "The resource changed since it was read."
+	applyRefusalSentence  = "The plugin refused the edited object."
+	applyPolicyReason     = "forbidden by a policy"
 )
+
+// applyRefusalReason is what a refused field is said to be. A plugin's field map says one of these reasons word for word; any other value of it reads
+// as "refused", so that none of the plugin's text is shown.
+func applyRefusalReason(said string) string {
+	switch said {
+	case "cannot be changed after creation", "cannot be changed while the object is marked immutable", "required", "not one of the allowed values",
+		"not valid", "too long or too many", "duplicate", applyPolicyReason:
+		return said
+	}
+	return "refused"
+}
+
+// refusedField is a place of the edit a plugin refused, as far as the host names it: inside says that the plugin's place is further in.
+type refusedField struct {
+	path   resourcev2.FieldPath
+	said   string
+	inside bool
+}
+
+// refusedFields are the places of the edit that the plugin's map holds: each change the map names, and what it names inside one.
+func refusedFields(patch []resourcev2.FieldChange, fields map[string]string, scope ApplyScope) []refusedField {
+	keys := slices.Sorted(maps.Keys(fields))
+	var held []refusedField
+	for _, change := range patch {
+		pointer := change.Path.Pointer()
+		if said, ok := fields[pointer]; ok {
+			held = append(held, refusedField{path: change.Path, said: said, inside: false})
+		}
+		for _, key := range keys {
+			if rest, under := strings.CutPrefix(key, pointer+"/"); under {
+				path, whole := innerPath(scope, change, strings.Split(rest, "/"))
+				held = append(held, refusedField{path: path, said: fields[key], inside: !whole})
+			}
+		}
+	}
+	return held
+}
+
+// memberIdentifier is what the name of a member of a type looks like.
+var memberIdentifier = regexp.MustCompile(`^[A-Za-z0-9_.$/-]{1,63}$`)
+
+// innerPath is the place that rest names under a change, as far as the host knows its names: a position of a list of the sent value, or a member the
+// type's schema declares, which a required member that is not set is. Any other segment is a key of a value, or nothing of the type, and ends the path,
+// as the first hidden field does. whole says that the path reaches the place.
+func innerPath(scope ApplyScope, change resourcev2.FieldChange, rest []string) (resourcev2.FieldPath, bool) {
+	path := slices.Clip(change.Path)
+	for _, segment := range path {
+		if scope != nil {
+			scope = scope.Member(segment)
+		}
+	}
+	value := noValue()
+	if change.Value != nil {
+		value = *change.Value
+	}
+	for _, segment := range rest {
+		if scope == nil || scope.Hidden() {
+			return path, false
+		}
+		if value.Kind == applyListKind {
+			i, err := strconv.Atoi(segment)
+			if err != nil || i < 0 || i >= len(value.List) || strconv.Itoa(i) != segment {
+				return path, false
+			}
+			value = value.List[i]
+		} else {
+			segment = strings.ReplaceAll(strings.ReplaceAll(segment, "~1", "/"), "~0", "~")
+			// The schema is the plugin's too: a name it declares is shown only where it reads as a member's and not as a sentence.
+			if !memberIdentifier.MatchString(segment) || !scope.Declares(segment) {
+				return path, false
+			}
+			value = value.Map[segment]
+		}
+		path = append(path, segment)
+		scope = scope.Member(segment)
+	}
+	return path, true
+}
 
 // applyReview is what a person is told of one write: the changes it makes of what was read, and after a dry run where what the server would store
 // differs from the edit (before is what was asked for, after what the server would store).
@@ -93,7 +175,7 @@ func ownedRefusal(plan ApplyPlan, draft resourcev2.Value) string {
 	if len(edited) == 0 {
 		return ""
 	}
-	names, unnamed := fieldList(edited, plan.Privacy, applyOwnedBytes)
+	names, unnamed := fieldList(edited, plan.Privacy, applyOwnedBytes, nil)
 	switch {
 	case len(names) == 0:
 		return "The edit changes a field the server owns. Put it back as it was read."
@@ -120,7 +202,7 @@ func ApplyConflictSentence(patch []resourcev2.FieldChange, fields map[string]str
 			held = append(held, change.Path)
 		}
 	}
-	names, unnamed := fieldList(held, scope, applyFieldBytes)
+	names, unnamed := fieldList(held, scope, applyFieldBytes, nil)
 	sentence := applyConflictSentence
 	if len(names) > 0 {
 		sentence += " These fields no longer hold what was read: " + strings.Join(names, ", ") + "."
@@ -137,19 +219,67 @@ func ApplyConflictSentence(patch []resourcev2.FieldChange, fields map[string]str
 	return sentence
 }
 
-// fieldList names paths for a sentence, each once, up to the byte bound, and counts those it cannot name.
-func fieldList(paths []resourcev2.FieldPath, scope ApplyScope, limit int) ([]string, int) {
+// ApplyRefusalSentence is the host's sentence for a write that a plugin refuses as not valid. The plugin's field map is untrusted, as a conflict's is:
+// only the places of the host's own edit, and what is inside one, are looked up in it, and each value only says which of the host's reasons to give. A
+// field is named by the host's own path, and inside a changed field by positions and names the host knows (see innerPath); the path ends at the first
+// hidden field, and no value is named. The edit of a patch is its changes; the edit of a write of the whole object is what the host finds between the
+// stored object and the one sent. A refusal by a policy alone names no field: the policy refused the change.
+func ApplyRefusalSentence(stored resourcev2.Value, sent resourcev2.MutationRequest, fields map[string]string, scope ApplyScope) string {
+	if len(fields) == 0 || len(fields) > resourcev2.MaxConflictFields {
+		return applyRefusalSentence
+	}
+	patch := sent.Patch
+	if patch == nil {
+		patch = buildPatch(stored, sent.Input)
+	}
+	held := refusedFields(patch, fields, scope)
+	if len(held) == 0 {
+		return applyRefusalSentence
+	}
+	if !slices.ContainsFunc(held, func(field refusedField) bool { return field.said != applyPolicyReason }) {
+		return applyRefusalSentence + " A policy forbids this change."
+	}
+	paths := make([]resourcev2.FieldPath, len(held))
+	for i, field := range held {
+		paths[i] = field.path
+	}
+	names, unnamed := fieldList(paths, scope, applyFieldBytes, func(i int) string {
+		if held[i].inside {
+			return " (a field inside it: " + applyRefusalReason(held[i].said) + ")"
+		}
+		return " (" + applyRefusalReason(held[i].said) + ")"
+	})
+	sentence := applyRefusalSentence
+	if len(names) > 0 {
+		sentence += " Refused fields: " + strings.Join(names, ", ") + "."
+	}
+	if unnamed > 0 {
+		sentence += " Refused fields that are not named: " + strconv.Itoa(unnamed) + "."
+	}
+	if public, ok := apperror.PublicText(sentence, applyConflictRunes); !ok || public != sentence {
+		return applyRefusalSentence
+	}
+	return sentence
+}
+
+// fieldList names paths for a sentence, each once, up to the byte bound, and counts those it cannot name. note, where there is one, is what the
+// sentence says after the name of the path at an index; of the paths that read the same, the first one's is said.
+func fieldList(paths []resourcev2.FieldPath, scope ApplyScope, limit int, note func(int) string) ([]string, int) {
 	var names []string
 	seen := map[string]bool{}
 	size, unnamed := 0, 0
-	for _, path := range paths {
+	for i, path := range paths {
 		words, ok := fieldWords(shownPrefix(scope, path))
+		name := words
+		if note != nil {
+			name += note(i)
+		}
 		switch {
 		case ok && seen[words]:
-		case ok && size+len(words)+len(", ") <= limit:
+		case ok && size+len(name)+len(", ") <= limit:
 			seen[words] = true
-			names = append(names, words)
-			size += len(words) + len(", ")
+			names = append(names, name)
+			size += len(name) + len(", ")
 		default:
 			unnamed++
 		}

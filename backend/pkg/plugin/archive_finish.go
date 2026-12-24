@@ -32,13 +32,13 @@ const keptPrefix = ".kept-"
 const uninstallStagePrefix = ".uninstall-"
 
 // finishArchiveRecoveries ends what it can of the installations that were cut off, and answers whether it set about any: the files and the state file may have changed then, whether or not it got to the end.
-// skip names the plugins that another recovery holds.
-func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) bool {
+// left is, by plugin, why one stopped at a process (MayRun), which awaitLeftovers goes by. It is what this look saw: the process may have ended by the next one. skip names the plugins that another recovery holds.
+func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) (bool, map[string]*processStillThereError) {
 	entries, err := pm.stateRoot.ReadDir(".")
 	if err != nil {
-		return false // reconcileArchiveRecoveries reads the same directory and fails the start on this.
+		return false, nil // reconcileArchiveRecoveries reads the same directory and fails the start on this.
 	}
-	tried := false
+	tried, left := false, make(map[string]*processStillThereError)
 	for _, entry := range entries {
 		name, found := strings.CutPrefix(entry.Name(), archiveRecoveryPrefix)
 		if !found {
@@ -63,15 +63,23 @@ func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) bool {
 		if finishErr := pm.finishArchiveRecovery(recovery); finishErr != nil {
 			pm.installLogger().Warnw(pm.installBaseContext(), "interrupted installation was not recovered", "pluginID", id,
 				"committed", recovery.committed, "errorClass", telemetryutil.ErrorClass(finishErr))
+			var there *processStillThereError
+			if errors.As(finishErr, &there) {
+				left[id] = there
+			}
 			continue
 		}
 		pm.installLogger().Infow(pm.installBaseContext(), "interrupted installation recovered", "pluginID", id, "committed", recovery.committed)
 	}
-	return tried
+	return tried, left
 }
 
 // finishArchiveRecovery ends one installation that was cut off. Every step leaves a state that it, run again, ends the same way.
 func (pm *pluginManager) finishArchiveRecovery(recovery *archiveRecovery) error {
+	// Nothing moves and nothing is erased while a process of the plugin may still use it.
+	if err := pm.processMayRun(recovery.ID); err != nil {
+		return err
+	}
 	// A person's choice to remove is finished as they made it, in the home they made it in, whatever the marker proves of the directories: they are moved by name, and kept.
 	switch {
 	case !recovery.removing:
@@ -80,10 +88,6 @@ func (pm *pluginManager) finishArchiveRecovery(recovery *archiveRecovery) error 
 		}
 	case recovery.foreign:
 		return errForeignRecovery
-	}
-	// Nothing moves and nothing is erased while a process of the plugin may still use it.
-	if err := pm.processMayRun(recovery.ID); err != nil {
-		return err
 	}
 	if recovery.removing {
 		ctx, cancel := context.WithTimeout(pm.installBaseContext(), pm.startupUninstallBudget())

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { SIDEBAR_COLLAPSED, resolveWidth, sidebarCollapses, sidebarLimits, widthKey, type PanelStore, type SidebarLayout } from './core/panel';
-import { createSplitter, type Splitter, type SplitterModel } from './splitter';
+import { createSplitter, type Splitter, type SplitterModel } from '@omniviewdev/kit/splitter';
 
 /** The width the sidebar is drawn at in a window this wide: its column when collapsed, else what the user chose within the window's limits. */
 export const sidebarWidth = (sidebar: SidebarLayout, viewport: number): number => (sidebar.collapsed ? SIDEBAR_COLLAPSED : resolveWidth(sidebar.width, viewport));
@@ -72,8 +72,8 @@ const SCROLLER = '[role="tree"], [data-shell-part="sidebarColumn"]';
  */
 export function useSidebarSplitter(element: RefObject<HTMLElement | null>, store: PanelStore, layout: SidebarLayout): { readonly splitter: Splitter; readonly collapsed: boolean; readonly previewing: boolean } {
   const [preview, setPreview] = useState<boolean | null>(null);
-  /** The scroll offset of each form a drag has left, by whether it is the collapsed one. */
-  const [scrolled] = useState(() => new Map<boolean, number>());
+  /** The scroll offsets of each form a drag has left (a sidebar with more trees has one for each), by whether it is the collapsed one. */
+  const [scrolled] = useState(() => new Map<boolean, readonly number[]>());
   const [splitter] = useState(() =>
     createSplitter({
       axis: 'x',
@@ -86,10 +86,7 @@ export function useSidebarSplitter(element: RefObject<HTMLElement | null>, store
           return;
         }
 
-        const top = element.current?.querySelector<HTMLElement>(SCROLLER)?.scrollTop;
-        if (top !== undefined) {
-          scrolled.set(!next, top);
-        }
+        scrolled.set(!next, [...element.current?.querySelectorAll<HTMLElement>(SCROLLER) ?? []].map((scroller) => scroller.scrollTop));
 
         // Told from an animation frame: drawn now, or that frame shows the old form at the new width.
         flushSync(() => {
@@ -105,10 +102,11 @@ export function useSidebarSplitter(element: RefObject<HTMLElement | null>, store
   }, [splitter, layout]);
 
   useLayoutEffect(() => {
-    const scroller = element.current?.querySelector<HTMLElement>(SCROLLER);
-    const top = scrolled.get(collapsed);
-    if (scroller != null && top !== undefined) {
-      scroller.scrollTop = top;
+    const tops = scrolled.get(collapsed);
+    if (tops !== undefined) {
+      element.current?.querySelectorAll<HTMLElement>(SCROLLER).forEach((scroller, at) => {
+        scroller.scrollTop = tops[at] ?? 0;
+      });
       // Given back once: what is scrolled from here on is the user's.
       scrolled.delete(collapsed);
     }
