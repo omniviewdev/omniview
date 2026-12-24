@@ -215,7 +215,10 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 				ID: "peek", Label: "Peek", Description: "Reads the connection.", Scope: sdkaction.ScopeConnection,
 				Effect: sdkaction.EffectRead, ConnectionOwner: "widgets", Presentation: &sdkaction.Presentation{Agent: new(true)},
 				ParamsSchema: &sdkaction.Schema{
-					Properties: map[string]sdkaction.SchemaProperty{"node": {Type: sdkaction.SchemaString}}, AdditionalProperties: new(false),
+					Properties: map[string]sdkaction.SchemaProperty{
+						"node": {Type: sdkaction.SchemaString}, "note": {Type: sdkaction.SchemaString}, "short": {Type: sdkaction.SchemaString, Enum: []string{"abc"}},
+					},
+					AdditionalProperties: new(false),
 				},
 			}, {
 				ID: "poke", Label: "Poke", Description: "Writes one object of the connection.", Scope: sdkaction.ScopeConnection,
@@ -357,14 +360,28 @@ func TestTheHostFillsAParameterFromTheChosenObject(t *testing.T) {
 		return runChosen(owner, t, service, &descriptor, input, reference, map[string]string{"node": fact})
 	}
 
+	// The question names the object whichever fact of it is filled: an incarnation alone would say nothing to a person.
+	object := &access.BorrowedObject{Kind: "Items", ID: "ip-10-0-1-7", Scope: []string{"zone=west"}}
 	for fact, value := range map[string]string{"id": "ip-10-0-1-7", "scope.zone": "west", "incarnation": "uid-1"} {
 		require.NoError(t, run(noInput(), node, fact))
 		asked := <-rig.asked
-		require.Equal(t, []access.Given{{Name: "node", Value: value, From: "Items"}}, asked.Borrowed.Given)
+		require.Equal(t, object, asked.Borrowed.Object)
+		require.Equal(t, []access.Given{{Name: "node", Value: value, Filled: true}}, asked.Borrowed.Given)
 		given := <-rig.given
 		require.Equal(t, value, given.Map["node"].String)
 		require.NoError(t, <-rig.read)
 	}
+
+	noted := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"note": {Kind: "string", String: "drain"}}}
+	require.NoError(t, run(noted, node, "incarnation"))
+	require.Equal(t, []access.Given{{Name: "node", Value: "uid-1", Filled: true}, {Name: "note", Value: "drain"}}, (<-rig.asked).Borrowed.Given)
+	<-rig.given
+	require.NoError(t, <-rig.read)
+
+	// A filled value is held to the action's schema as a typed one is, before the person is asked.
+	require.Error(t, runChosen(owner, t, service, &descriptor, noInput(), node, map[string]string{"short": "id"}))
+	require.Empty(t, rig.asked)
+	require.Empty(t, rig.given)
 
 	// What the window says of the object is only what the host looks it up by: an object the host does not hold as it is said
 	// is refused, so no value of it is one the window made up.

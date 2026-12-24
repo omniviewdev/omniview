@@ -99,7 +99,8 @@ func TestAWindowRunsABorrowedActionThroughTheController(t *testing.T) {
 		nodes = append(nodes, ran.Input.Map["node"].String)
 	}
 	require.Equal(t, []string{"ip-10-0-1-7", "ip-10-0-1-7"}, nodes)
-	require.Contains(t, asked[1].Borrowed.Given, access.Given{Name: "node", Value: "ip-10-0-1-7", From: "Nodes"})
+	require.Contains(t, asked[1].Borrowed.Given, access.Given{Name: "node", Value: "ip-10-0-1-7", Filled: true})
+	require.Equal(t, &access.BorrowedObject{Kind: "Nodes", ID: "ip-10-0-1-7", Scope: []string{}}, asked[1].Borrowed.Object)
 	require.Len(t, asked, 2, "each run is asked about")
 	require.Equal(t, "Widgets", asked[0].Borrowed.Owner)
 	require.Equal(t, "widgets", asked[0].Borrowed.OwnerID)

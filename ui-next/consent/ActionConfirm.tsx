@@ -215,31 +215,63 @@ function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
   );
 }
 
+type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
+type Parameters = NonNullable<Borrowed['given']>;
+
+// One group of the parameters. Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
+function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: Parameters }) {
+  return (
+    <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
+      <ul className={styles.given}>
+        {parameters.map(({ name, value }) => {
+          const named = cut(name, NAME_LIMIT);
+          const shown = cut(value, MESSAGE_LIMIT);
+          return (
+            <li key={name}>
+              <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
+              <Cutoff hidden={named.hidden + shown.hidden} />
+            </li>
+          );
+        })}
+      </ul>
+    </blockquote>
+  );
+}
+
+// The object that parameters were filled from, named whichever of its facts they took.
+function FilledObject({ object }: { readonly object: NonNullable<Borrowed['object']> }) {
+  const kind = cut(object.kind, KIND_LIMIT);
+  const id = cut(object.id, MESSAGE_LIMIT);
+  const scope = cut((object.scope ?? []).map(entry => `, ${entry}`).join(''), MESSAGE_LIMIT);
+  return (
+    <div role="group" aria-label="Object">
+      <Text as="p">
+        Object: <bdi>{visibleText(kind.text)}</bdi><Cutoff hidden={kind.hidden} />{' '}
+        <code className={styles.path}><bdi>{visibleText(id.text)}</bdi></code><Cutoff hidden={id.hidden} />
+        <bdi>{visibleText(scope.text)}</bdi><Cutoff hidden={scope.hidden} />
+      </Text>
+    </div>
+  );
+}
+
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
-// Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
-function Given({ verb, parameters }: { readonly verb: string; readonly parameters: NonNullable<NonNullable<ActionConfirmProps['request']['borrowed']>['given']> }) {
+// What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
+function Given({ verb, object, parameters }: { readonly verb: string; readonly object: Borrowed['object']; readonly parameters: Parameters }) {
   const headingId = useId();
   const unchecked = `Omniview does not check which objects the action ${verb}, or how many.`;
+  const taken = parameters.filter(parameter => parameter.filled);
+  const given = parameters.filter(parameter => !parameter.filled);
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
+      {object !== undefined && <FilledObject object={object} />}
       <Text as="p">{parameters.length === 0 ? `${unchecked} It was given no parameters.` : `${unchecked} This is all that it was given:`}</Text>
-      {parameters.length > 0 && <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label="Parameters given">
-        <ul className={styles.given}>
-          {parameters.map(({ name, value, from }) => {
-            const named = cut(name, NAME_LIMIT);
-            const shown = cut(value, MESSAGE_LIMIT);
-            return (
-              <li key={name}>
-                <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
-                <Cutoff hidden={named.hidden + shown.hidden} />
-                {/* The host's own words, in an element and a colour of their own: no value passes for them. */}
-                {from !== undefined && <span className={styles.filled} data-filled="">, taken by Omniview from the <bdi>{visibleText(from)}</bdi> you chose</span>}
-              </li>
-            );
-          })}
-        </ul>
-      </blockquote>}
+      {taken.length > 0 && <>
+        <Text as="h3" variant="body">Taken by Omniview from the object</Text>
+        <ParameterList label="Parameters taken from the object" parameters={taken} />
+      </>}
+      {taken.length > 0 && given.length > 0 && <Text as="h3" variant="body">Given to the action</Text>}
+      {given.length > 0 && <ParameterList label="Parameters given" parameters={given} />}
     </section>
   );
 }
@@ -382,7 +414,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
         </div>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || borrowed !== undefined || context !== undefined || dependentCounts !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined || rolled !== undefined ? 0 : undefined}>
-        {borrowed !== undefined && <Given verb={verb} parameters={borrowed.given ?? []} />}
+        {borrowed !== undefined && <Given verb={verb} object={borrowed.object} parameters={borrowed.given ?? []} />}
         {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
         {rolled !== undefined && <DependentsRollup counts={rolled} />}
         {linkedEvidence !== undefined && <Linked evidence={linkedEvidence} />}

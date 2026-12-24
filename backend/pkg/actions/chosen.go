@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -43,6 +44,17 @@ func (c *Chosen) fact(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// object is the chosen object as the question of its run names it, whichever facts of it are filled. It is said only of a
+// reference that [Borrowing.Borrow] accepted.
+func (c *Chosen) object(kind string) *access.BorrowedObject {
+	address := c.Reference.Address
+	scope := make([]string, len(address.Scope))
+	for i, entry := range address.Scope {
+		scope[i] = entry.Dimension + "=" + entry.Value
+	}
+	return &access.BorrowedObject{Kind: kind, ID: address.ID, Scope: scope}
 }
 
 // fill puts the chosen object's facts into the input of a request.

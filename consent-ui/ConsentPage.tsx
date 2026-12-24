@@ -97,8 +97,10 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly pageOf?: string;
   /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
   readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
-    /** Everything the action was given, one entry for each parameter. `from` is what the owner calls the type of the object the person chose, on a parameter the host filled from it. */
-    readonly given?: ReadonlyArray<{ readonly name: string; readonly value: string; readonly from?: string }>;
+    /** The object the host filled parameters from, as it holds it on the lent connection. */
+    readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
+    /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
+    readonly given?: ReadonlyArray<{ readonly name: string; readonly value: string; readonly filled?: true }>;
   };
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
@@ -187,11 +189,17 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isGiven(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'from']) && isText(value.name) && isText(value.value) && (value.from === undefined || isText(value.from));
+  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled']) && isText(value.name) && isText(value.value) && (value.filled === undefined || value.filled === true);
+}
+
+function isBorrowedObject(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['kind', 'id', 'scope']) && isText(value.kind) && isText(value.id) && value.id !== ''
+    && (value.scope === undefined || Array.isArray(value.scope) && value.scope.every(isText));
 }
 
 function isBorrowed(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'given']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
+  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'object', 'given']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
+    && (value.object === undefined || isBorrowedObject(value.object))
     && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
 }
 

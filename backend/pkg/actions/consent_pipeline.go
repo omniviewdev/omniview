@@ -590,10 +590,9 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 			return err
 		}
 		if chosen := chosenOf(ctx); chosen != nil {
+			confirmation.Borrowed.Object = chosen.object(lent.kind)
 			for i, given := range confirmation.Borrowed.Given {
-				if _, filled := chosen.Fill[given.Name]; filled {
-					confirmation.Borrowed.Given[i].From = lent.kind
-				}
+				_, confirmation.Borrowed.Given[i].Filled = chosen.Fill[given.Name]
 			}
 		}
 	}

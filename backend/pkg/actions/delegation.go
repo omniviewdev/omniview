@@ -110,7 +110,7 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 		kind: consentText(loan.ChosenKind, subjectLabelRunes),
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
-			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Given: nil,
+			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil,
 		},
 	}), nil
 }
@@ -141,7 +141,7 @@ func givenParameters(input resourcev2.Value) ([]access.Given, error) {
 			}
 			text = strings.TrimSuffix(out.String(), "\n")
 		}
-		given = append(given, access.Given{Name: name, Value: text, From: ""})
+		given = append(given, access.Given{Name: name, Value: text, Filled: false})
 	}
 	return given, nil
 }

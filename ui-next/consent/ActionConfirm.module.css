@@ -190,10 +190,6 @@
     white-space: pre-wrap;
   }
 
-  .filled {
-    color: var(--ov-fg-muted);
-  }
-
   .quote + * {
     margin-block-start: var(--ov-spacing-4);
   }
