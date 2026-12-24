@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 37,
+  "revision": 38,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f3e14e8fc3921b1c26fc88b12897e52aeba2943c1b9bb3e1b6f71d43e85900cc",
+  "digest": "sha256:1c588cc523e072ffc1ac3ff3d9f53aebae18a9271e03a219c154d683e8f8a8ec",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -3452,6 +3452,10 @@
     {
       "key": "member:GraphCoverage.dangling",
       "since": 19
+    },
+    {
+      "key": "member:GraphCoverage.historyOff",
+      "since": 38
     },
     {
       "key": "member:GraphCoverage.historyStart",
