@@ -144,8 +144,18 @@ type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
  * tone and starts the focus on Cancel. The words are bounded: `title` at most 120 UTF-16 units, `body` 1,024 and `verb` 32, none blank.
  */
 export type CommandConfirmV1 = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
-/** Names a backend action. The host resolves its target and handles inputs and consent; no contributor code runs. */
-export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string };
+/**
+ * A fact of the object a menu is on that can fill a parameter of an action: its `id` in its address, the `key` the host has for that address, its `incarnation`, or the value of one dimension of its scope
+ * (`scope.<dimension>`).
+ */
+export type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
+/**
+ * Names a backend action. The host resolves its target and handles inputs and consent; no contributor code runs.
+ *
+ * `fill` is for an action on a connection that the page's plugin lends (`connectionOwner`): by the name of a text parameter, the fact of the menu's object that the host puts there. The form does not ask for it, and the
+ * host's question says the value was taken from the object. The item is offered only where the menu is on an object that has every fact named. An older host leaves an item with `fill` out.
+ */
+export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string; readonly fill?: Readonly<Record<string, FilledFactV1>> };
 type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string }
   | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 }
   | { readonly kind: 'openLinked' }

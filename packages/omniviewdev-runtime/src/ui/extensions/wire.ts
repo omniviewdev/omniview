@@ -291,6 +291,17 @@ function confirmation(value: unknown, offerId: string): asserts value is Confirm
   if (value.destructive !== undefined && value.destructive !== true) fail(`destructive of ${of}`, 'true, or to be omitted');
 }
 
+/** The facts an action's parameters are filled with: a closed list, and at most 8 parameters. */
+function filled(value: unknown, at: string): void {
+  record(value, at);
+  const entries = Object.entries(value);
+  if (entries.length === 0 || entries.length > BOUNDS.action.fill) fail(at, `an object of 1–${BOUNDS.action.fill} parameters`);
+  for (const [name, fact] of entries) {
+    if (name.length === 0 || name.length > BOUNDS.action.fillName || unsafeKey(name)) fail(at, 'parameter names');
+    if (typeof fact !== 'string' || !/^(?:id|key|incarnation|scope\..{1,128})$/u.test(fact)) fail(`${at}.${name}`, 'id, key, incarnation or scope.<dimension>');
+  }
+}
+
 /** What an offer does when it is chosen: the kind of action and what that kind carries. Which kinds a placement takes is the catalogue's, and is checked where the offer is bound. */
 function action(value: unknown, at: string, offerId: string): asserts value is Action {
   record(value, at);
@@ -310,9 +321,10 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
       if (value.confirm !== undefined) confirmation(value.confirm, offerId);
       break;
     case 'action':
-      record(value, at, ['kind', 'id']);
+      record(value, at, ['kind', 'id', 'fill']);
       // The resource SDK accepts nonempty UTF-8 action tokens. The JSON reader already checks Unicode.
       if (typeof value.id !== 'string' || value.id.length === 0) fail(`${at}.id`, 'a nonempty SDK action ID');
+      if (value.fill !== undefined) filled(value.fill, `${at}.fill`);
       break;
     default:
       fail(`${at}.kind`, 'info, openView, openLinked, command or action');

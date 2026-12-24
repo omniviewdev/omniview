@@ -17,6 +17,15 @@ export function needsParameters(descriptor: ActionDescriptor): boolean {
     (schema.required?.length ?? 0) > 0 || Object.keys(schema.properties ?? {}).length > 0);
 }
 
+/** The descriptor as its form draws it: without the parameters that the host fills. */
+export function withoutFilled(descriptor: ActionDescriptor, fill: Readonly<Record<string, string>>): ActionDescriptor {
+  const schema = descriptor.paramsSchema!;
+  const given = (name: string) => !Object.hasOwn(fill, name);
+  return { ...descriptor, paramsSchema: {
+    ...schema, properties: Object.fromEntries(Object.entries(schema.properties ?? {}).filter(([name]) => given(name))), required: schema.required?.filter(given) ?? [],
+  } };
+}
+
 export function emptyParameters(descriptor: ActionDescriptor): Value {
   return descriptor.paramsSchema === undefined ? { kind: 'null' } : { kind: 'map', value: {} };
 }

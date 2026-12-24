@@ -1,3 +1,4 @@
+import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
@@ -605,7 +606,7 @@ export class ExtensionAuthority {
   }
 
   /** The named backend action comes from the installed contributor, never the owner placement. */
-  backendActionOf(binding: ExtensionBinding): { readonly pluginID: string; readonly id: string } | undefined {
+  backendActionOf(binding: ExtensionBinding): { readonly pluginID: string; readonly id: string; readonly fill: ChosenObject['fill'] | undefined } | undefined {
     const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
     if (row?.binding !== binding) {
       return undefined;
@@ -617,7 +618,7 @@ export class ExtensionAuthority {
     }
 
     const { row: source, life } = row.peer.source;
-    return source.backend === false || life.signal.aborted ? undefined : { pluginID: source.id, id: declaration.action.id };
+    return source.backend === false || life.signal.aborted ? undefined : { pluginID: source.id, id: declaration.action.id, fill: declaration.action.fill };
   }
 
   /** What one plugin's code has asked of its runtime since this load of it began (`RuntimeCalls`): a live count that tells nobody when it moves, so the Extensions page shows it as of the last time it built its rows (it builds them again for every change it is told of), in the details of an extension's row. Nothing for a plugin that has no source. */

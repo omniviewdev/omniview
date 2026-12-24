@@ -4,11 +4,11 @@ import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
-  type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
+  type ActionSnapshot, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
 import type { Refused } from './refusal';
-import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
+import { emptyParameters, withoutFilled, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
 import type { ActionHost } from './host';
 import type { ActionStore } from './store';
@@ -24,6 +24,8 @@ type BulkOptions = LiveOptions & { readonly input?: Value };
 /** The newest version of the object an action was chosen on, or why that object can no longer take it. */
 export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn' | 'elsewhere';
 type RunOptions = BulkOptions & {
+  /** The object the host fills parameters from, for an action on a borrowed connection: the form does not ask for them. */
+  readonly chosen?: ChosenObject;
   /**
    * The same action on the newest version of the same object. With it, `current` speaks of the place alone, and a new version of the object withdraws nothing:
    * the form and the call belong to the object. `undefined` where it cannot be told just now, from which nothing is concluded.
@@ -323,7 +325,7 @@ function bindSourceRevision(input: Value, revision: string): Value {
 
 function singleEnvelope(
   item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined, revision: string | undefined,
-  catalogToken: string | undefined,
+  catalogToken: string | undefined, chosen?: ChosenObject,
 ): Exclude<HostActionBudgetRequest, { lane: 'bulk' }> {
   const request = requestFor(item, revision === undefined ? input : bindSourceRevision(input, revision));
   const observation = catalogToken === undefined ? undefined : { catalogToken };
@@ -334,7 +336,7 @@ function singleEnvelope(
   if (tracked) {
     const { label } = item.descriptor;
     const title = fitsActivityTitle(label) ? label : fitsActivityTitle(request.action) ? request.action : 'Resource action';
-    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title }, ...observation } };
+    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title }, ...observation, ...(chosen && { chosen }) } };
   }
 
   return { lane: item.descriptor.streaming ? 'stream' : 'unary', request };
@@ -924,13 +926,15 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw new RunIssue(stale);
       }
 
-      const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(descriptor) || previewFirst);
+      const chosen = options?.chosen;
+      const drawn = chosen === undefined ? descriptor : withoutFilled(descriptor, chosen.fill);
+      const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(drawn) || previewFirst);
       let refused: Refused | undefined;
       // What the form showed when it was submitted is what runs.
       let shown = latest;
       const fits = (value: Value) => {
         const catalogToken = tracked ? store.catalogToken(latest) : undefined;
-        assertHostActionRequestBudget(pluginID, singleEnvelope(latest, value, tracked, retryOf, revisionOf(latest), catalogToken));
+        assertHostActionRequestBudget(pluginID, singleEnvelope(latest, value, tracked, retryOf, revisionOf(latest), catalogToken, chosen));
       };
 
       /**
@@ -977,13 +981,13 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         shown = latest;
         held = undefined;
         const input = asks
-          ? await ask(intent, latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
+          ? await ask(intent, chosen === undefined ? latest : { ...latest, descriptor: drawn }, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
           }, options?.subject, lapse?.message, admit, edit)
           : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
         verify();
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
-        const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken);
+        const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken, chosen);
         // Close the form; the triggering control shows the wait while the host confirms and dispatches.
         show(null);
         setPending(new Set([actionPendingKey(item)]));
@@ -1008,7 +1012,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
               sent(pluginID, request.route);
               signal.throwIfAborted();
             }, beforeDispatch)
-            : await callHostAction({ pluginID, request, signal, authorize, current: () => {
+            : await callHostAction({ pluginID, request, signal, authorize, chosen, current: () => {
               if (!current()) {
                 return false;
               }

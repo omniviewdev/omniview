@@ -13,7 +13,7 @@ export const MEMBERS = {
   contract: ['package', 'version', 'export'],
   linked: ['of', 'kinds', 'relationships', 'includeWeak'],
   schema: ['label', 'value'],
-  action: ['kind', 'point', 'offer', 'id', 'confirm'],
+  action: ['kind', 'point', 'offer', 'id', 'confirm', 'fill'],
   confirm: ['title', 'body', 'verb', 'destructive'],
   manifest: ['schemaVersion', 'id', 'points', 'offers', 'bindings'],
 } as const;
@@ -28,7 +28,7 @@ export const BOUNDS = {
   contract: { package: 214, version: 128, export: 128 },
   linked: { of: 128, kinds: 16, kindsItem: 256, relationships: 16, relationshipsItem: 128 },
   schema: { label: 32, value: 32 },
-  action: { kind: 32, point: 257, offer: 128 },
+  action: { kind: 32, point: 257, offer: 128, fill: 8, fillItem: 134, fillName: 128 },
   confirm: { title: 120, body: 1024, verb: 32 },
   manifest: { id: 128, points: 1024, offers: 1024, bindings: 1024 },
 } as const;
@@ -107,6 +107,7 @@ export type RawAction = {
   readonly offer?: string;
   readonly id?: string;
   readonly confirm?: RawConfirm;
+  readonly fill?: Readonly<Record<string, string>>;
 };
 
 export type RawConfirm = {

@@ -96,6 +96,18 @@ describe('backend action offers', () => {
     expect(decodeAction(action).offers[0]).toEqual({ ...offer, action });
   });
 
+  it('reads which parameter takes which fact of the object', () => {
+    const action = { kind: 'action', id: 'restart', fill: { node: 'id', zone: 'scope.zone', uid: 'incarnation', at: 'key' } };
+    expect(decodeAction(action).offers[0]).toEqual({ ...offer, action });
+  });
+
+  it.each([
+    ['no parameter', {}], ['a fact it does not know', { node: 'labels' }], ['a scope with no dimension', { node: 'scope.' }],
+    ['a parameter with no name', { '': 'id' }], ['a value that is no text', { node: 1 }], ['a list', ['id']],
+  ])('rejects a fill with %s', (_name, fill) => {
+    expect(() => decodeAction({ kind: 'action', id: 'restart', fill })).toThrow(/action\.fill/);
+  });
+
   it.each([undefined, '', 1, {}, '\uD800'])('rejects invalid SDK action ID %j', id => {
     expect(() => decodeAction({ kind: 'action', id })).toThrow(/action\.id|well-formed Unicode/);
   });

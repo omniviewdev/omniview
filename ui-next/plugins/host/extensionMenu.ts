@@ -6,6 +6,7 @@ import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
 import { projectExtensionAction, type LentConnection } from './actions/project/extension';
 import type { ActionItemV1 } from './actions/types';
+import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
@@ -37,12 +38,14 @@ export type MenuOpening = {
 };
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
+/** A backend action as an item of a menu has it: what runs, and the object the host fills parameters from, where the item says so. */
+type BackendItem = { readonly item: ActionItemV1; readonly chosen?: ChosenObject };
 type BackendActions = {
-  /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. */
-  readonly resolve: (binding: ExtensionBinding, lent?: LentConnection) => ActionItemV1 | undefined;
+  /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. `object` is what the menu is on. */
+  readonly resolve: (binding: ExtensionBinding, lent?: LentConnection, object?: LinkedObject) => BackendItem | undefined;
   readonly retained: (item: ActionItemV1) => boolean;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly run: (binding: ExtensionBinding, demand: ExtensionDemand, item: ActionItemV1) => Promise<void>;
+  readonly run: (binding: ExtensionBinding, demand: ExtensionDemand, chosen: BackendItem) => Promise<void>;
 };
 type ActionOrigin = {
   readonly claim: (binding: ExtensionBinding, demand: ExtensionDemand) => boolean;
@@ -104,7 +107,7 @@ const SEPARATOR: MenuItem = { id: 'extension:separator', kind: 'separator' };
 
 type MenuTargets = {
   readonly views: Map<ExtensionBinding, ExtensionBinding>;
-  actions?: Map<ExtensionBinding, ActionItemV1>;
+  actions?: Map<ExtensionBinding, BackendItem>;
 };
 
 /** The connection of the page's plugin that a menu on one may lend: the plugin of the resource at a point of the host, else the owner of the point. */
@@ -142,10 +145,10 @@ export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'com
       case 'action': {
         const before = pinned?.actions?.get(binding);
         if (before !== undefined) {
-          return acts.action?.retained(before) === true;
+          return acts.action?.retained(before.item) === true;
         }
 
-        const item = acts.action?.resolve(binding, lent);
+        const item = acts.action?.resolve(binding, lent, acts.linked);
         if (item === undefined) {
           return false;
         }
@@ -233,7 +236,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   };
 
   // Local commands are busy per offer and subject. Backend actions are busy per contributor and exact action, even across offers.
-  const actionKey = (binding: ExtensionBinding, item: ActionItemV1) => JSON.stringify([item.ref.target.pluginID, binding.contributorGeneration, item.ref.action, item.ref.target.route.connection]);
+  const actionKey = (binding: ExtensionBinding, { item }: BackendItem) => JSON.stringify([item.ref.target.pluginID, binding.contributorGeneration, item.ref.action, item.ref.target.route.connection]);
   const runnerOf = (binding: ExtensionBinding) => commandActionOf(binding.declaration) === undefined ? undefined : acts.command;
   const actionItems = pinned.actions;
   const actionRuns = actionItems === undefined ? undefined : commandsOf(authority);
@@ -250,7 +253,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   const choose = (binding: ExtensionBinding, open?: () => void) => {
     const command = runnerOf(binding);
     const item = actionItems?.get(binding);
-    if (item?.disabledReason !== undefined || withdrawn.has(binding)) {
+    if (item?.item.disabledReason !== undefined || withdrawn.has(binding)) {
       return;
     }
 
@@ -315,7 +318,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       } : [];
     }
 
-    const backend = actionItems?.get(binding);
+    const backend = actionItems?.get(binding)?.item;
     return {
       id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label, metadata,
       disabled: withdrawn.has(binding) ? 'No longer applies.' : busy(binding) ? 'Running…' : backend?.disabledReason,
@@ -471,22 +474,39 @@ export function commandActs(authority: ExtensionAuthority, notices: NoticesStore
   } };
 }
 
+/** The object and the facts that fill `item`'s parameters, where the menu is on an object of the lent connection that has each, and the action takes each as text. */
+function filledFrom(item: ActionItemV1, fill: ChosenObject['fill'], lent: LentConnection | undefined, object: LinkedObject | undefined): ChosenObject | undefined {
+  const reference = lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
+  const properties = item.descriptor.paramsSchema?.properties;
+  const has = (fact: string) => fact === 'key' || (fact === 'id' ? reference?.address.id : fact === 'incarnation' ? reference?.incarnation
+    : reference?.address.scope.find(({ dimension }) => `scope.${dimension}` === fact)?.value);
+  return reference && Object.entries(fill).every(([name, fact]) => properties && Object.hasOwn(properties, name) && properties[name]?.type === 'string' && has(fact))
+    ? { reference, fill } : undefined;
+}
+
 /** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
 export function backendActionActs(authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, current: () => boolean, origin?: ActionOrigin): BackendActions {
   return {
-    resolve(binding, lent) {
+    resolve(binding, lent, object) {
       const action = authority.backendActionOf(binding);
       if (action === undefined) {
         return undefined;
       }
 
-      const { pluginID, id } = action;
-      return projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id) ?? (lent === undefined ? undefined
+      const { pluginID, id, fill } = action;
+      // The host fills only an action on a lent connection: its question says where each value came from.
+      const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
         : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
+      if (!item || !fill) {
+        return item && { item };
+      }
+
+      const chosen = filledFrom(item, fill, lent, object);
+      return chosen && { item, chosen };
     },
     retained: store.current,
     subscribe: store.subscribe,
-    async run(binding, demand, item) {
+    async run(binding, demand, { item, chosen }) {
       const release = () => {
         authority.endDemand(demand); 
       };
@@ -504,7 +524,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release,
+          current: allowed, signal: demand.signal, release, ...(chosen && { chosen }),
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {
