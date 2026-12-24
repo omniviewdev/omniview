@@ -303,8 +303,10 @@ async function rows(records: ReadonlyArray<{ readonly displayName: string }>) {
 
 /** The list's table, by its scroll region, which the page names with its title. */
 const table = async (title: string) => screen.findByRole('region', { name: title }, LONG);
-const headers = (within_: HTMLElement) => within(within_).getAllByRole('columnheader').map((header) => header.textContent?.trim()).filter(Boolean);
-const cellsOf = (region: HTMLElement, name: string) => within(within(region).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').map((cell) => cell.textContent);
+// Both without the column of the rows' menu buttons, which every list has.
+const ofData = (cell: HTMLElement) => cell.getAttribute('data-ov-kind') !== 'menu';
+const headers = (within_: HTMLElement) => within(within_).getAllByRole('columnheader').filter(ofData).map((header) => header.textContent?.trim()).filter(Boolean);
+const cellsOf = (region: HTMLElement, name: string) => within(within(region).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').filter(ofData).map((cell) => cell.textContent);
 
 const width = window.innerWidth;
 beforeAll(() => {

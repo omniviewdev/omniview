@@ -395,6 +395,46 @@
     outline-offset: -2px;
   }
 
+  /* The button that ends a row and opens its menu (`rowMenuLabel`). It is drawn while the row is under the pointer or holds the focus, and while its menu is open; opacity and not `display`, so that it is always a Tab stop with a name. A
+     screen that cannot hover draws it always. */
+  .menu {
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--ov-row-target);
+    height: var(--ov-row-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-icon);
+    cursor: pointer;
+    vertical-align: middle;
+    opacity: 0;
+  }
+
+  .row:hover .menu,
+  .row:focus-within .menu,
+  .menu[aria-expanded='true'] {
+    opacity: 1;
+  }
+
+  .menu:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .menu:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  @media (hover: none) {
+    .menu {
+      opacity: 1;
+    }
+  }
+
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
      appear 250 ms after they mount, with a 150 ms fade, so a fast read never flashes them; under reduced motion the 250 ms stays and the fade goes (the first-load skeleton's rule). */
   .cell[data-ov-align='end'] > [data-ov-bar] {

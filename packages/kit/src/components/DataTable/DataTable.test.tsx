@@ -2,10 +2,12 @@
 // not Tab stops, a selection column of named checkboxes, one click handler for activation. jsdom has no layout, so the region's size is
 // stubbed; what is asserted is structure, state and calls, not pixels (the probes read pixels against the mock in WebKit and Chromium).
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, type MenuAction } from '../Menu';
 import { DataTable } from './DataTable';
+import { rowCells } from './rowCells';
 import type { DataTableColumn, DataTableSort } from './types';
 
 const VIEWPORT = { height: 600, width: 1117 };
@@ -579,7 +581,7 @@ describe('rowMenu', () => {
     render(withMenu(10));
     expect(resolver).not.toHaveBeenCalled();
     fireEvent.contextMenu(cellOf(bodyRow(3), 1), { button: 2, clientX: 40, clientY: 60 });
-    expect(resolver).toHaveBeenCalledExactlyOnceWith('k3');
+    expect(resolver).toHaveBeenCalledExactlyOnceWith('k3', expect.any(HTMLElement));
     expect(screen.getByRole('menuitem', { name: 'Open k3' })).toBeTruthy();
   });
 
@@ -724,5 +726,59 @@ describe('a held selection column', () => {
     render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={{ ...held, disabledReason: undefined, onToggle }} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-2' }));
     expect(onToggle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the row menu button', () => {
+  const resolver = vi.fn((key: string | undefined): MenuAction[] | null => (key === undefined ? null : [{ kind: 'action', id: 'open', label: `Open ${key}`, onSelect: () => undefined }]));
+  const table = (rowCount: number) => (
+    <MenuHost menus={{ rows: resolver }}>
+      <DataTable label="Items" rows={items(rowCount)} getRowKey={getRowKey} columns={columns} rowMenu="rows" rowMenuLabel={(row) => `Actions for ${row.name}`} />
+    </MenuHost>
+  );
+
+  afterEach(() => {
+    resolver.mockClear();
+  });
+
+  it('ends each row in one button that opens the menu of that row, by pointer and by keyboard', async () => {
+    const user = userEvent.setup();
+    render(table(3));
+    const button = screen.getByRole('button', { name: 'Actions for item-1' });
+    expect(within(bodyRow(1)).getAllByRole('button')).toEqual([button]);
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
+    expect(resolver).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(screen.getByRole('menuitem', { name: 'Open k1' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(button);
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menuitem', { name: 'Open k1' })).toBe(document.activeElement);
+  });
+
+  it('keeps its column in a table with no rows yet, and draws none without a label', () => {
+    const { rerender } = render(table(3));
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent || header.getAttribute('aria-label')).at(-1)).toBe('Actions');
+    rerender(<DataTable label="Items" rows={[]} pending getRowKey={getRowKey} columns={columns} rowMenu="rows" rowMenuLabel={(row) => row.name} />);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(columns.length + 1);
+    rerender(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} rowMenu="rows" />);
+    expect(screen.queryByRole('button', { name: /^Actions/ })).toBeNull();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(columns.length);
+  });
+
+  it('says what each column of a row says, without the selection, the menu or a missing value', () => {
+    const extra: Array<DataTableColumn<Item>> = [{ id: 'none', header: 'Node', fit: 'fixed', width: 80, cell: () => <span role="img" aria-label="Not scheduled">—</span> }];
+    let trigger: HTMLElement | undefined;
+    render(
+      <MenuHost menus={{ rows: (_key, element) => {
+        trigger = element;
+        return null;
+      } }}>
+        <DataTable label="Items" rows={items(2)} getRowKey={getRowKey} columns={[...columns, ...extra]} rowMenu="rows" rowMenuLabel={(row) => `Actions for ${row.name}`} />
+      </MenuHost>,
+    );
+    fireEvent.contextMenu(cellOf(bodyRow(1), 0), { button: 2 });
+    expect(rowCells(trigger!).map(({ header }) => header)).not.toContain('Node');
+    expect(rowCells(trigger!)[0]).toEqual({ header: columns[0]!.header, text: cellOf(bodyRow(1), 0).textContent });
   });
 });

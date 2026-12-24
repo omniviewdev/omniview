@@ -484,7 +484,7 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     const definition = definitionFor(trigger.id);
-    let items = typeof definition === 'function' ? definition(trigger.key ?? undefined) : definition;
+    let items = typeof definition === 'function' ? definition(trigger.key ?? undefined, trigger.element) : definition;
     let source: MenuSource | undefined;
     if (items != null && 'subscribe' in items) {
       source = items;

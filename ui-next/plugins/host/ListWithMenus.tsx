@@ -3,7 +3,7 @@ import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { useMaybeNotices } from '../../shell';
+import { copyToClipboard, useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
 import { ACCESS_CHECKING } from './actions/availability';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
@@ -35,7 +35,7 @@ type Props<TRow> = {
   /** The installed plugins, by which a contributor is named. */
   readonly entries: readonly PluginEntry[];
   readonly view: ListPageViewV1<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'onCopyValue' | 'onRowMenuGone' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -125,7 +125,21 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     };
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
   const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
-  const announcer = useMaybeNotices()?.announcer.polite;
+  const notices = useMaybeNotices();
+  const announcer = notices?.announcer.polite;
+  // A copy that worked is only said. One that did not, and a menu that closed because its row went, are notices: the person sees why nothing happened.
+  const copyValue = useCallback((text: string) => {
+    void copyToClipboard(text).then((copied) => {
+      if (copied) {
+        announcer?.announce('Copied to the clipboard.');
+      } else {
+        notices?.store.notify({ severity: 'warning', title: 'Couldn\u2019t copy. The clipboard isn\u2019t available here.', initiator: 'user' });
+      }
+    });
+  }, [announcer, notices]);
+  const rowMenuGone = useCallback((label: string) => {
+    notices?.store.notify({ severity: 'info', title: `${label} is no longer in the list`, initiator: 'user' });
+  }, [notices]);
   const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
   // The host's own points of a row's resource, where something is offered at them and the list vouches for its rows with a record.
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
@@ -273,7 +287,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, extendMenu, tableData })}
+    {children({ commands, extendRowMenu, extendMenu, tableData, onCopyValue: copyValue, onRowMenuGone: rowMenuGone })}
     {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
   </>;
 }

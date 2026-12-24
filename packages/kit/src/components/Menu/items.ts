@@ -92,7 +92,7 @@ export type MenuSource = {
 };
 
 /** A list or a resolver called only on invocation. An array is a snapshot; a source can update only its own opening. */
-export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined) => readonly MenuItem[] | MenuSource | null | undefined);
+export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined, trigger: HTMLElement) => readonly MenuItem[] | MenuSource | null | undefined);
 
 export type MenuRegistry = Readonly<Record<string, MenuDefinition>>;
 

@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import styles from './DataTable.module.css';
 import type { DataTableColumn } from './types';
@@ -29,6 +30,8 @@ type RowProps<TRow> = {
   readonly pins: Pins;
   /** The id of the view's menu, when rows open one: the row is its context trigger, keyed by the row's identity. */
   readonly menu: string | undefined;
+  /** The name of the button that ends the row and opens its menu; undefined when rows end in none. */
+  readonly menuLabel: string | undefined;
   /** The row's identity (`getRowKey`), the context key of the menu. */
   readonly rowKey: string;
   /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
@@ -39,7 +42,7 @@ type RowProps<TRow> = {
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
   const cells = (
     <>
@@ -75,6 +78,13 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
           </td>
         );
       })}
+      {menu === undefined || menuLabel === undefined ? null : (
+        <td className={styles.cell} data-ov-kind="menu" data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}>
+          <button type="button" className={styles.menu} aria-label={menuLabel} data-ov-tip="Actions" {...menuTrigger(menu, rowKey)}>
+            <Icon name="ellipsis" />
+          </button>
+        </td>
+      )}
     </>
   );
   const group = start ? 'start' : undefined;

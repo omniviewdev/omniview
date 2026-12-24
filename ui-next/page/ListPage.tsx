@@ -19,6 +19,7 @@ import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilter
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
+import { rowCopyItems } from './rowCopy';
 import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type SelectedRows } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
@@ -34,6 +35,12 @@ type ListMenus<TRow> = {
    * A page that has it has a menu on every row, whatever `rowMenu` is: a row with nothing to show opens none, and the table's own contextual menu is as it was.
    */
   readonly extendRowMenu?: ((row: TRow, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
+  /**
+   * Host-only: puts the text a person chose in a row's menu on the clipboard and says how that went. With it every row has a menu, which offers what each column of the row says and, from a selected row among several, their names.
+   */
+  readonly onCopyValue?: ((text: string) => void) | undefined;
+  /** Host-only: the object whose row menu was open is no longer listed, so the menu was closed. It is told what the row was called. */
+  readonly onRowMenuGone?: ((label: string) => void) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   /** Host-only: changing the revision dismisses an open header menu even if the list scope is unchanged. */
@@ -691,7 +698,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuGone,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -748,7 +755,8 @@ function ListCollection<TRow>({
   const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
     action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
   )?.limit?.reason ?? selected.captureReason;
-  const identityText = drawn ? definition.columns.find(column => column.fit === 'id')?.text : undefined;
+  // What the person calls a row: the checkbox of the row, the button of its menu and the names that are copied say it.
+  const nameColumn = definition.columns.find(column => column.fit === 'id')?.text;
   // The header's checkbox stays with the column, for rows that are on screen: rows that may not be acted on have no selection to read it from, and it reads as nothing selected.
   const noneOf = rows.length === 0 ? undefined : false;
   const allState = heldReason === undefined && drawn ? selected.all : noneOf;
@@ -756,7 +764,7 @@ function ListCollection<TRow>({
   // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
   const selection = drawn && state.kind !== 'error' ? {
     selected: selected.checked,
-    label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
+    label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
       if (canSelect()) {
         selected.toggle(row);
@@ -815,7 +823,28 @@ function ListCollection<TRow>({
       <WorkspaceToolbar label={`Search and filter ${definition.title}`} end={columnsSlot}>{toolbar}</WorkspaceToolbar>
     );
 
-  const opening = useRef<{ readonly row: TRow; readonly selectionScope: Record<string, unknown> | undefined; readonly dismiss: () => void } | undefined>(undefined);
+  // `rowLabel` is asked of rows that are drawn only where their checkboxes ask it already; a page without them asks it when a menu opens.
+  const rowMenuLabel = (row: TRow) => {
+    const name = (drawn ? rowName(definition.rowLabel, row) : undefined) ?? identityName(nameColumn, row);
+    return name === undefined ? 'Row actions' : `Actions for ${name}`;
+  };
+  /** The names to copy from the menu of one of several selected rows. */
+  const selectedNames = (key: string) => {
+    if (actionRows === undefined || selected.checked.size < 2 || !selected.checked.has(key)) {
+      return undefined;
+    }
+
+    return actionRows.filter(row => selected.checked.has(getRowKey(row))).map(row => identityName(nameColumn, row) ?? rowName(definition.rowLabel, row) ?? definition.nouns.one);
+  };
+
+  const opening = useRef<{
+    readonly row: TRow;
+    readonly key: string;
+    /** The menu holds items bound to this very row object, so a changed row ends it. */
+    readonly bound: boolean;
+    readonly selectionScope: Record<string, unknown> | undefined;
+    readonly dismiss: () => void;
+  } | undefined>(undefined);
   // Check identity only while a menu is open. An immutable row can survive a watch patch or sort by reference.
   useLayoutEffect(() => {
     const target = opening.current;
@@ -825,20 +854,32 @@ function ListCollection<TRow>({
 
     const actionUnavailable = target.selectionScope !== undefined
       && (!ready || rowItems === undefined || target.selectionScope !== selectionScope || (actionRows !== rows && !rows.includes(target.row)));
-    if (!actionRows?.includes(target.row) || actionUnavailable) {
+    const replaced = actionRows?.includes(target.row) !== true;
+    // A changed row has the same key: only an object that is not listed any more is gone.
+    if (replaced && actionRows !== undefined && !actionRows.some(row => getRowKey(row) === target.key)) {
+      onRowMenuGone?.(rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one);
+      target.dismiss();
+    } else if (target.bound && (replaced || actionUnavailable)) {
       target.dismiss();
     }
-  }, [actionRows, ready, rowItems, rows, selectionScope]);
+  }, [actionRows, definition, getRowKey, nameColumn, onRowMenuGone, ready, rowItems, rows, selectionScope]);
   useLayoutEffect(() => () => opening.current?.dismiss(), []);
 
-  const rowMenu = useMenu((key) => {
-    if (heldReason !== undefined) {
+  const rowMenu = useMenu((key, trigger) => {
+    // Copying reads what is on screen, so rows that nothing may be done to offer it too.
+    const copying = (of: string, after: boolean) => onCopyValue === undefined ? NO_ITEMS : rowCopyItems(trigger, selectedNames(of), onCopyValue, after);
+    if (heldReason !== undefined || actionRows === undefined) {
       const held = key === undefined ? undefined : rows.find((candidate) => getRowKey(candidate) === key);
-      const items = held === undefined ? NO_ITEMS : ownItems(definition, held);
-      return items.length === 0 ? null : withheldItems(items, heldReason);
+      if (key === undefined || held === undefined) {
+        return null;
+      }
+
+      const own = heldReason === undefined ? NO_ITEMS : withheldItems(ownItems(definition, held), heldReason);
+      const items = [...own, ...copying(key, own.length !== 0)];
+      return items.length === 0 ? null : items;
     }
 
-    const row = key === undefined ? undefined : actionRows?.find((candidate) => getRowKey(candidate) === key);
+    const row = key === undefined ? undefined : actionRows.find((candidate) => getRowKey(candidate) === key);
     if (key === undefined || row === undefined) {
       return null;
     }
@@ -850,17 +891,19 @@ function ListCollection<TRow>({
 
     const added = rowAction?.(row, guardBatch(selected.rowBatch(row, key), authority, selectionScope));
     const own = ownItems(definition, row);
-    const items = added === undefined || added.length === 0 ? own : [...own, ...added];
-    const actionScope = items === own ? undefined : selectionScope;
+    const copy = copying(key, own.length !== 0);
+    const items = copy.length === 0 && (added === undefined || added.length === 0) ? own : [...own, ...copy, ...added ?? NO_ITEMS];
+    const actionScope = added === undefined || added.length === 0 ? undefined : selectionScope;
     const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
-    if (!compact && actionScope === undefined) {
+    const bound = compact === true || actionScope !== undefined;
+    if (!bound && onRowMenuGone === undefined) {
       return menu;
     }
 
     return {
       items: 'subscribe' in menu ? menu.items : menu,
       subscribe(update) {
-        const target = { row, selectionScope: actionScope, dismiss: () => {
+        const target = { row, key, bound, selectionScope: actionScope, dismiss: () => {
           update(null);
         } };
         opening.current = target;
@@ -910,9 +953,11 @@ function ListCollection<TRow>({
           onRowFocus(ready ? row : undefined, ready ? key : undefined);
         },
         selection,
-        rowMenu: (heldReason === undefined
+        // With Copy there is a menu whatever the rows may be used for, so that its column stays.
+        rowMenu: onCopyValue !== undefined || (heldReason === undefined
           ? actionRows !== undefined && (definition.rowMenu !== undefined || extendRowMenu !== undefined || (ready && rowItems !== undefined))
           : definition.rowMenu !== undefined) ? rowMenu : undefined,
+        rowMenuLabel,
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,

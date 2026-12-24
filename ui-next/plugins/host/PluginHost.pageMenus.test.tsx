@@ -527,7 +527,8 @@ afterEach(() => {
 
 const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr')!;
 /** What the open menu draws, in order, by the labels of its items. */
-const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
+// Without the host's own Copy, which every row's menu has (`page/ListPage.rowActions.test.tsx`).
+const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label')).filter((label) => label !== 'Copy');
 const told = (store: NoticesStore) => store.selectors.recent().map((record) => [record.source, record.title, record.text, record.severity]);
 const openRow = (name: string) => fireEvent.contextMenu(rowOf(name), { button: 2, clientX: 40, clientY: 60 });
 const dismissMenu = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });

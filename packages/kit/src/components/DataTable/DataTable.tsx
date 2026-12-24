@@ -60,11 +60,11 @@ function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableCo
 }
 
 /** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
-function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, sortable: boolean, widths: DataTableLayout['widths']): Array<FitColumn<SortedRow<TRow>>> {
+function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, hasMenu: boolean, sortable: boolean, widths: DataTableLayout['widths']): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
-    const trailing = endsRow(columns, index, sortable);
+    const trailing = !hasMenu && endsRow(columns, index, sortable);
     return {
       id: column.id,
       // What the fit remembers about the column is kept under the caller's column, not under this one, which the next list makes again.
@@ -83,7 +83,8 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
   });
-  return hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
+  const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
+  return hasMenu ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46, trailing: true, text: () => '' }] : led;
 }
 
 /** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
@@ -120,6 +121,7 @@ export function DataTable<TRow>({
   rowsAreImmutable = false,
   maxHeight,
   rowMenu,
+  rowMenuLabel,
   pending = false,
   rowGlyph,
   groupStart,
@@ -149,6 +151,8 @@ export function DataTable<TRow>({
   const items = small ? undefined : windowed.items;
 
   const hasSelection = selection !== undefined;
+  const menuLabel = rowMenu === undefined ? undefined : rowMenuLabel;
+  const hasMenu = menuLabel !== undefined;
   const placeholder = pending && sorted.length === 0;
   // The selection is unavailable for a reason: its column stays, its checkboxes say why and do nothing. A blank reason is no reason, as a command reads its own.
   const reasonId = useId();
@@ -156,7 +160,7 @@ export function DataTable<TRow>({
   const selectReason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const canSort = onSortChange !== undefined;
   const widths = layout?.widths;
-  const fitted = useMemo(() => fitColumns(visible, hasSelection, canSort, widths), [visible, hasSelection, canSort, widths]);
+  const fitted = useMemo(() => fitColumns(visible, hasSelection, hasMenu, canSort, widths), [visible, hasSelection, hasMenu, canSort, widths]);
   const first = items?.[0];
   const last = items?.at(-1);
   const { plan, inputs } = useTableFit({
@@ -293,12 +297,13 @@ export function DataTable<TRow>({
       reasonId={reasonId}
       pins={pins}
       menu={rowMenu}
+      menuLabel={menuLabel}
       groupStart={sort === undefined ? groupStart : undefined}
       span={fitted.length}
       placeholder={placeholder}
       onClick={onBodyClick}
     />
-  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, sort, groupStart, fitted.length, placeholder, onBodyClick]);
+  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, menuLabel, sort, groupStart, fitted.length, placeholder, onBodyClick]);
 
   // Moving the body window changes none of the header controls or their drag bindings.
   const header = useMemo(() => (
@@ -314,8 +319,9 @@ export function DataTable<TRow>({
       pins={pins}
       sizable={sizable}
       reorder={reorder}
+      menu={hasMenu}
     />
-  ), [visible, selection, selectReason, reasonId, sort, onSortChange, pins, sizable, reorder]);
+  ), [visible, selection, selectReason, reasonId, sort, onSortChange, pins, sizable, reorder, hasMenu]);
 
   return (
     <div
