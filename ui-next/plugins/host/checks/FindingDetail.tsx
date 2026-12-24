@@ -6,7 +6,7 @@ import type { Condition, FindingRef, Severity } from '../../../shell/panel/probl
 import type { OpenSubject, Subject } from '../../../shell/panel/subject';
 import type { HostProblems } from '../problems/store';
 import styles from './FindingDetail.module.css';
-import { FixSection } from './FixSection';
+import { FixSection, latestRun } from './FixSection';
 import { NO_SUPPRESSION, SnoozeForm, snoozeInput, SuppressForm, suppressInput, type SuppressDraft } from './forms';
 import { createFindingView, type FindingSnapshot } from './store';
 import { ABSENT_WORDS, ACTIONS, causeWords, coverWords, evidenceText, REASONS, relistWords, resolvedWords, stepWords, timeWords } from './words';
@@ -21,7 +21,7 @@ import { ABSENT_WORDS, ACTIONS, causeWords, coverWords, evidenceText, REASONS, r
 type Step = 'detail' | 'suppress' | 'snooze';
 
 function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnapshot; readonly fromRow: boolean; readonly retry: () => void }) {
-  const { explanation, absent, problem, suppression, typeUnread, failed, refused } = snapshot;
+  const { explanation, absent, problem, suppression, typeUnread, failed } = snapshot;
   const finding = explanation?.detail.finding;
   const notices: ReactNode[] = [];
   const notice = (key: string, tone: 'info' | 'success' | 'warning', words: string): void => {
@@ -30,10 +30,6 @@ function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnaps
 
   if (failed) {
     notices.push(<Notice key="failed" tone="error" live="alert" actions={<Button size="compact" onClick={retry}>Retry</Button>}>Couldn&apos;t read the finding</Notice>);
-  }
-
-  if (refused !== undefined) {
-    notices.push(<Notice key="refused" tone="error" live="alert">{refused}</Notice>);
   }
 
   if (absent !== undefined) {
@@ -259,17 +255,24 @@ export function FindingDetail({ host, row, finding, open, close }: {
       meta={target === undefined ? source : `${source} · ${target}`}
       data-ov-form={step === 'detail' ? undefined : step}
       onClose={close}
-      footer={<div className={styles.commands} onFocus={hold}>{commands()}</div>}
+      footer={(
+        <div className={styles.commands} onFocus={hold}>
+          {/* The answer to a press on a fix stands beside what was pressed; every other stands here, by the commands. */}
+          {snapshot.said === undefined || /^(apply|rollback):/.test(snapshot.said.at) ? null : <div className={styles.said}><Notice tone={snapshot.said.tone} live="alert">{snapshot.said.words}</Notice></div>}
+          {commands()}
+        </div>
+      )}
     >
       <div ref={content} className={styles.content} role="region" aria-label="Finding" tabIndex={0} data-ov-scroll-region="" onFocus={hold}>
         <Banners snapshot={snapshot} fromRow={row !== undefined} retry={view.retry} />
         {sentence === undefined ? null : <p data-ov-selectable="">{sentence}</p>}
+        <p role="status" aria-label="Latest run" className={styles.spoken}>{latestRun(snapshot.fixes)}</p>
         {step === 'suppress' ? <SuppressForm draft={draft} scope={(explanation?.detail.subject.reference.address as ResourceAddress | undefined)?.scope ?? []} onChange={setDraft} /> : null}
         {step === 'snooze' ? <SnoozeForm ends={snoozeEnds} onChange={setSnoozeEnds} /> : null}
         {step !== 'detail' ? null : (
           <>
             <Facts row={row} snapshot={snapshot} />
-            <FixSection snapshot={snapshot} view={view} live={live} />
+            <FixSection snapshot={snapshot} view={view} live={live} undoable={now !== undefined && now.resolution !== 'subject-gone'} />
             <Read snapshot={snapshot} openLink={view.openLink} />
           </>
         )}

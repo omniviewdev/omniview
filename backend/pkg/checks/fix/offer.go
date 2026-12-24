@@ -190,6 +190,9 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	}
 	var undoParams json.RawMessage
 	undoer, cannot := rollbackAction(f, declared, listed)
+	if cannot != "" {
+		offer.Rollback, offer.RollbackReason = RollbackUnavailable, noRunNote+cannot+"."
+	}
 	if undoer != nil && made.Rollback != nil {
 		if undoParams, _, reason = readParams(made.Rollback); reason != "" {
 			return refuse(reason)

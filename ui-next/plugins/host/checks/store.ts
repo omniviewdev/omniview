@@ -20,9 +20,15 @@ export type FixesRead = {
   /** The offers, and the runs that are remembered. */
   readonly offers: OffersAnswer | undefined;
   readonly runs: readonly FixRun[];
-  /** Why they were not read, in the host's words. */
+  /** The titles of the fixes as the offers of this sheet said them, which a run is named by when its fix is offered no more. */
+  readonly titles: Readonly<Record<string, string>>;
+  /** Why they were not read, in the host's words, and whether reading them again may help. */
   readonly unread: string | undefined;
+  readonly retry: boolean;
 };
+
+/** What came of a press that changed nothing, or of a link that did not open: `at` is what was pressed. */
+export type Said = { readonly at: string; readonly tone: 'error' | 'warning'; readonly words: string };
 
 /** What a person asked to see of one fix before it is run: the offer as the preview answered it, which is what an apply names. */
 export type FixPreview = { readonly fix: string; readonly offer: FixOffer | undefined; readonly step: PreviewStep };
@@ -43,16 +49,14 @@ export type FindingSnapshot = {
   readonly failed: boolean;
   readonly fixes: FixesRead | undefined;
   readonly preview: FixPreview | undefined;
-  /** Why an apply ran nothing though nobody refused it. */
-  readonly fixNote: string | undefined;
   /** An action is out: its question, and then its change. */
   readonly running: string | undefined;
   /** Why the last action changed nothing, or what the host does not know of it. */
-  readonly refused: string | undefined;
+  readonly said: Said | undefined;
 };
 
 const NOTHING = {
-  explanation: undefined, absent: undefined, problem: undefined, suppression: undefined, typeUnread: undefined, failed: false, fixes: undefined, preview: undefined, fixNote: undefined, running: undefined, refused: undefined,
+  explanation: undefined, absent: undefined, problem: undefined, suppression: undefined, typeUnread: undefined, failed: false, fixes: undefined, preview: undefined, running: undefined, said: undefined,
 } as const;
 
 export type FindingView = {
@@ -130,14 +134,22 @@ async function listed(api: FindingApi, { plugin, connection, id }: FindingRef, c
   return undefined;
 }
 
-async function fixesOf(api: FindingApi, { plugin, connection, id }: FindingRef): Promise<FixesRead> {
+/**
+ * The fixes of a finding: what is offered, where it can be read, and the runs that are remembered, which the host tells also of a finding that it serves no more. `titles` gathers what each offer was called.
+ */
+async function fixesOf(api: FindingApi, { plugin, connection, id }: FindingRef, offered: boolean, titles: Map<string, string>): Promise<FixesRead> {
   const of = JSON.stringify({ plugin, connection, id });
   try {
-    const [offers, runs] = await Promise.all([api.offers(of), api.fixRuns(of)]);
-    return { offers: offers ?? undefined, runs: runs?.runs ?? [], unread: undefined };
+    const [offers, runs] = await Promise.all([offered ? api.offers(of) : undefined, api.fixRuns(of)]);
+    for (const offer of offers?.fixes ?? []) {
+      titles.set(offer.id, offer.title);
+    }
+
+    return { offers: offers ?? undefined, runs: runs?.runs ?? [], titles: Object.fromEntries(titles), unread: undefined, retry: false };
   } catch (error) {
     const { code, detail } = parseAppError(error);
-    return { offers: undefined, runs: [], unread: code === 'FORBIDDEN' ? FIXES_FORBIDDEN : detail };
+    const forbidden = code === 'FORBIDDEN';
+    return { offers: undefined, runs: [], titles: Object.fromEntries(titles), unread: forbidden ? FIXES_FORBIDDEN : detail, retry: !forbidden };
   }
 }
 
@@ -148,6 +160,7 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
   let row = opened;
   /** The latest preview that was asked for: an answer to an older one is not shown. */
   let previews = 0;
+  const titles = new Map<string, string>();
   let snapshot: FindingSnapshot = { ...NOTHING, ...names() };
   let api: FindingApi | undefined;
   let stop: (() => void) | undefined;
@@ -188,12 +201,16 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
 
       const relisted = explanation?.detail.finding.staleCause === 'relist' ? explanation.detail.finding.type : undefined;
       const typeUnread = relisted === undefined ? undefined : (await coverageOf(from))?.types.find((one) => one.type === relisted)?.reason;
-      const fixes = (explanation?.detail.finding.fixes?.length ?? 0) === 0 ? undefined : await fixesOf(from, finding);
+      // A finding that cannot be read may have been run for: its runs are asked of all the same.
+      const declares = (explanation?.detail.finding.fixes?.length ?? 0) > 0;
+      const fixes = explanation !== undefined && !declares ? undefined : await fixesOf(from, finding, declares, titles);
       const absent = explanation === undefined ? await whyAbsent(from) : undefined;
       const by = explanation?.detail.finding.suppressedBy ?? '';
       const suppression = by === '' ? undefined : await suppressionOf(from, finding, by);
       if (current()) {
-        publish({ explanation: explanation ?? snapshot.explanation, absent, problem, suppression, typeUnread, fixes: explanation === undefined ? snapshot.fixes : fixes, failed: false });
+        // What was said of a press is of the finding as it then stood.
+        const turned = absent !== snapshot.absent || explanation?.detail.finding.state !== snapshot.explanation?.detail.finding.state;
+        publish({ explanation: explanation ?? snapshot.explanation, absent, problem, suppression, typeUnread, fixes, failed: false, ...(turned && absent === undefined && explanation?.detail.finding.state === 'resolved' ? { said: undefined } : {}) });
       }
     },
     () => {
@@ -202,11 +219,11 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
   );
 
   /** What came of an apply or a rollback: a run, or the offers that stand where the named one no longer does. */
-  function ran(answer: ApplyAnswer | null): void {
+  function ran(at: string, answer: ApplyAnswer | null): void {
     const fresh = answer?.fresh ?? undefined;
     publish({
       preview: undefined,
-      fixNote: fresh === undefined ? undefined : OFFER_CHANGED,
+      said: fresh === undefined ? undefined : { at, tone: 'warning', words: OFFER_CHANGED },
       ...(fresh === undefined || snapshot.fixes === undefined ? {} : { fixes: { ...snapshot.fixes, offers: fresh } }),
     });
   }
@@ -217,12 +234,12 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
       return false;
     }
 
-    publish({ running: key, refused: undefined, fixNote: undefined });
+    publish({ running: key, said: undefined });
     try {
       await call(api);
     } catch (error) {
       const { code, detail } = parseAppError(error);
-      publish({ running: undefined, refused: code === silent ? undefined : detail });
+      publish({ running: undefined, said: code === silent ? undefined : { at: key, tone: 'error', words: detail } });
       return false;
     }
 
@@ -291,7 +308,7 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
 
       previews += 1;
       const mine = previews;
-      publish({ preview: { fix, offer: undefined, step: { status: 'loading' } }, fixNote: undefined, refused: undefined });
+      publish({ preview: { fix, offer: undefined, step: { status: 'loading' } }, said: undefined });
       let preview: FixPreview;
       try {
         const answer = await from.previewFix(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, id: finding.id, fix }));
@@ -307,14 +324,14 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
       }
     },
     apply: async (fix, offer) => change(`apply:${fix}`, async (from) => {
-      ran(await from.applyFix(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, id: finding.id, fix, offer })));
+      ran(`apply:${fix}`, await from.applyFix(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, id: finding.id, fix, offer })));
     }),
     rollback: async (run) => change(`rollback:${run}`, async (from) => {
-      ran(await from.rollback(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, run })));
+      ran(`rollback:${run}`, await from.rollback(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, run })));
     }),
     openLink: (url) => {
       void api?.openLink(url).catch(() => {
-        publish({ refused: 'The host did not open this address.' });
+        publish({ said: { at: 'link', tone: 'error', words: 'The host did not open this address.' } });
       });
     },
   };

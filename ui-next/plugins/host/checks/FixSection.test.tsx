@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
+import type { FixRun } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
 import { FindingDetail } from './FindingDetail';
@@ -70,7 +71,7 @@ describe('what is offered', () => {
 
     expect(await within(fixes).findByText('Set one replica')).toBeInTheDocument();
     expect(fixes).toHaveTextContent('Writes to the object. Can be rolled back.');
-    expect(fixes).toHaveTextContent('Destroys something. Cannot be rolled back: A deleted widget is gone.');
+    expect(fixes).toHaveTextContent('Destroys something. Cannot be rolled back. The check says: “A deleted widget is gone.”.');
     expect(fixes).toHaveTextContent('Not offered. It reads a value that may be a secret.');
     expect(fixes).toHaveTextContent('Add a replica by hand');
     expect(fixes).toHaveTextContent('To be done by hand.');
@@ -354,5 +355,262 @@ describe('the runs of a fix', () => {
     await screen.findByText(/no longer holds this finding/);
     expect(inSheet(/^Roll back/)).toBeNull();
     fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  });
+});
+
+const run = (over: Partial<FixRun> = {}): FixRun => ({ fix: 'scale', record: 'run-1', state: 'not-cleared', canRollBack: true, ...over });
+const cleared = { state: 'resolved', resolution: 'cleared' } as const;
+const absent = () => hostError('NOT_FOUND', 'The finding was not found.');
+
+describe('after a run', () => {
+  it('rolls back a fix that cleared the finding', async () => {
+    const findings = fakeFindingService(fixed({ finding: cleared }));
+    findings.ran([run({ state: 'cleared' })]);
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+
+    await user.click(await screen.findByRole('button', { name: 'Roll back Set one replica' }));
+
+    expect(named('rollback')).toEqual([{ plugin: 'alpha', connection: 'c-1', run: 'run-1' }]);
+  });
+
+  it('offers no roll back of an object that is gone', async () => {
+    const findings = fakeFindingService(fixed({ finding: { state: 'resolved', resolution: 'subject-gone' } }));
+    findings.ran([run({ state: 'cleared' })]);
+    mount(findings);
+
+    await screen.findByRole('list', { name: 'Runs' });
+
+    expect(inSheet(/^Roll back/)).toBeNull();
+  });
+
+  it('asks for the runs of a finding that cannot be read, and follows them', async () => {
+    const findings = fakeFindingService(absent());
+    findings.ran([run({ state: 'running', canRollBack: false })]);
+    mount(findings);
+    const runs = await screen.findByRole('list', { name: 'Runs' });
+    expect(runs).toHaveTextContent('scale: Running');
+
+    findings.ran([run({ state: 'unproven' })]);
+    act(() => {
+      findings.says();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('list', { name: 'Runs' })).toHaveTextContent('It can\'t be told whether the finding cleared');
+    });
+    expect(inSheet(/^Roll back/)).toBeNull();
+  });
+
+  it('keeps the runs and their titles when the connection drops, and says what became of them', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run({ state: 'running', canRollBack: false })]);
+    mount(findings);
+    await screen.findByRole('list', { name: 'Runs' });
+
+    findings.ran([run({ state: 'unproven' })]);
+    act(() => {
+      findings.holds(absent());
+    });
+
+    await screen.findByText(/no longer holds this finding/);
+    await waitFor(() => {
+      expect(screen.getByRole('list', { name: 'Runs' })).toHaveTextContent('Set one replica: It can\'t be told whether the finding cleared');
+    });
+  });
+
+  it('keeps the title of a fix whose object is gone', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run({ state: 'verifying', canRollBack: false })]);
+    mount(findings);
+    await screen.findByRole('list', { name: 'Runs' });
+
+    findings.offers({ state: 'gone', fixes: [] });
+    findings.ran([run({ state: 'gone', canRollBack: false })]);
+    act(() => {
+      findings.says();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('list', { name: 'Runs' })).toHaveTextContent('Set one replica: The object is gone');
+    });
+  });
+
+  it('says that a run which undoes a fix is one', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run(), run({ record: 'run-2', state: 'rolled-back', canRollBack: false, ofRun: 'run-1' })]);
+    mount(findings);
+
+    const items = within(await screen.findByRole('list', { name: 'Runs' })).getAllByRole('listitem');
+
+    expect(items[1]).toHaveTextContent('Rollback of Set one replica: Rolled back');
+    expect(items[0]).not.toHaveTextContent('Rollback of');
+  });
+
+  it('tells a screen reader of the latest run in a line that is there before any run', async () => {
+    const findings = fakeFindingService(fixed());
+    mount(findings);
+    await screen.findByText('Set one replica');
+    const line = screen.getByRole('status', { name: 'Latest run' });
+    expect(line).toBeEmptyDOMElement();
+
+    findings.ran([run({ record: 'run-0', state: 'run-failed', canRollBack: false }), run({ state: 'running', canRollBack: false })]);
+    act(() => {
+      findings.says();
+    });
+
+    await waitFor(() => {
+      expect(line).toHaveTextContent(/^Set one replica: Running$/);
+    });
+  });
+
+  it('draws no heading where there is nothing to say under it', async () => {
+    const findings = fakeFindingService(fixed({ finding: cleared }));
+    mount(findings);
+    await screen.findByText('The finding cleared.');
+    await waitFor(() => {
+      expect(findings.calls.length).toBeGreaterThan(0);
+    });
+    await act(async () => undefined);
+
+    expect(screen.queryByRole('heading', { name: 'Fixes' })).toBeNull();
+  });
+});
+
+describe('a refused change', () => {
+  it('is said beside the Apply that was refused, and takes the focus there', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.applies(hostError('CONFLICT', 'It is busy or changed. Read it again.'));
+    const { user } = await previewed(findings);
+
+    await user.click(inSheet('Apply Set one replica')!);
+
+    const said = await screen.findByRole('alert');
+    expect(said).toHaveTextContent('It is busy or changed. Read it again.');
+    expect(inSheet('Apply Set one replica')!.closest('li')).toContainElement(said);
+    expect(said.parentElement).toHaveFocus();
+
+    act(() => {
+      findings.holds(fixed({ finding: cleared }));
+    });
+    await screen.findByText('The finding cleared.');
+    expect(screen.queryByText('It is busy or changed. Read it again.')).toBeNull();
+  });
+
+  it('is said at the offer when the offer that stands is another', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.applies({ fresh: { state: 'fires', fixes: [offerOf({ offer: 'hash-2' })] } });
+    const { user } = await previewed(findings);
+    findings.offers({ state: 'fires', fixes: [offerOf({ offer: 'hash-2' })] });
+
+    await user.click(inSheet('Apply Set one replica')!);
+
+    const said = await screen.findByRole('alert');
+    expect(said).toHaveTextContent('The offer changed, so nothing was run. Preview it again.');
+    expect(inSheet('Preview Set one replica')!.closest('li')).toContainElement(said);
+  });
+
+  it('is said beside the Roll back that was refused', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run()]);
+    findings.applies(hostError('CONFLICT', 'It is busy or changed. Read it again.'));
+    const { user } = mount(findings);
+
+    await user.click(await screen.findByRole('button', { name: 'Roll back Set one replica' }));
+
+    const said = await screen.findByRole('alert');
+    expect(inSheet('Roll back Set one replica')!.closest('li')).toContainElement(said);
+  });
+
+  it('leaves the fix buttons busy and unavailable while another change is out', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run()]);
+    const { user } = await previewed(findings);
+    const done = findings.waits();
+
+    await user.click(inSheet('Apply Set one replica')!);
+
+    expect(inSheet('Apply Set one replica')).toHaveAttribute('aria-busy', 'true');
+    expect(inSheet('Apply Set one replica')).not.toHaveAttribute('aria-disabled');
+    expect(inSheet('Roll back Set one replica')).toHaveAttribute('aria-disabled', 'true');
+    // What the host offers while the run is under way is not a change of what was previewed.
+    findings.offers({ state: 'fires', fixes: [offerOf({ offer: 'hash-2' })] });
+    act(() => {
+      findings.says();
+    });
+    await act(async () => undefined);
+    expect(screen.queryByText('The offer changed since this preview. Preview it again.')).toBeNull();
+    expect(inSheet('Apply Set one replica')).toBeInTheDocument();
+    await act(async () => {
+      done();
+    });
+  });
+
+  it('is not the offer having changed where the host only says that a run is under way', async () => {
+    const { findings } = await previewed();
+    findings.offers({ state: 'fires', fixes: [offerOf({ offer: '', reason: 'running' })] });
+
+    act(() => {
+      findings.says();
+    });
+
+    expect(await screen.findByText('A run of this finding is under way.')).toBeInTheDocument();
+    expect(screen.queryByText('The offer changed since this preview. Preview it again.')).toBeNull();
+    expect(inSheet(/^Apply/)).toBeNull();
+  });
+
+  it('gives a window that may not ask no Retry that cannot help', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers(hostError('FORBIDDEN', 'The call is not allowed.'));
+    mount(findings);
+
+    const fixes = await section();
+    await within(fixes).findByText('Fixes can\'t be applied from this window.');
+
+    expect(within(fixes).queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
+describe('how a fix says it is undone', () => {
+  it.each([
+    ['none', 'A deleted widget is gone.', 'Cannot be rolled back. The check says: “A deleted widget is gone.”.'],
+    ['none', '', 'Cannot be rolled back.'],
+    ['unavailable', 'This fix cannot be undone here: the action that would undo it is not listed.', 'This fix cannot be undone here: the action that would undo it is not listed.'],
+  ])('words a rollback that is %s', async (rollback, rollbackReason, words) => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ rollback, rollbackReason })] });
+    mount(findings);
+
+    expect(await screen.findByText(`Writes to the object. ${words}`)).toBeInTheDocument();
+  });
+});
+
+describe('a preview whose values are withheld', () => {
+  it.each([
+    'Values that may be secrets are withheld.',
+    'Values are withheld for this sensitive resource type. Some warnings were omitted.',
+  ])('says so where each value would be, and says the host\'s notice in no one else\'s name: %s', async (notice) => {
+    const findings = fakeFindingService(fixed());
+    findings.previews({
+      fix: offerOf(), blockers: [], warnings: ['Restarts.', notice],
+      changes: [{ op: ChangeOp.ChangeReplace, path: '/a' }, { op: ChangeOp.ChangeAdd, path: '/b' }, { op: ChangeOp.ChangeRemove, path: '/c' }],
+    });
+    await previewed(findings);
+    const result = screen.getByRole('region', { name: 'Preview' });
+    const rows = within(result).getAllByRole('listitem');
+
+    expect(rows.map((one) => within(one).queryAllByText('Value withheld').length)).toEqual([2, 1, 1]);
+    expect([...result.querySelectorAll('q')].map((one) => one.textContent)).toEqual(['Restarts.']);
+    expect(within(result).getByText(notice)).toBeInTheDocument();
+    expect(screen.getByText('3 changes, 1 warning')).toBeInTheDocument();
+  });
+
+  it('quotes a warning that reads like the notice where no value is withheld', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.previews({ fix: offerOf(), blockers: [], warnings: ['Values that may be secrets are withheld.'], changes: [{ op: ChangeOp.ChangeReplace, path: '/a', before: '1', after: '2' }] });
+    await previewed(findings);
+
+    expect(screen.getByRole('region', { name: 'Preview' }).querySelector('q')).toHaveTextContent('Values that may be secrets are withheld.');
+    expect(screen.queryByText('Value withheld')).toBeNull();
   });
 });

@@ -998,4 +998,18 @@ describe('an operation that a fix of a finding made', () => {
     expect(open).not.toHaveBeenCalled();
     expect(opener).toHaveFocus();
   });
+
+  it('takes the sheet away when the sheet says it closes', async () => {
+    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+    const operations = createOperations({ feed: control.feed, resolve: names().resolve });
+    operations.attach();
+    control.push([of('a', 'fix')]);
+    render(<OperationsBody operations={operations} open={vi.fn()} finding={(_finding, close) => <button type="button" onClick={close}>Close the sheet</button>} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Fix for a finding: Task a' }));
+
+    await user.click(screen.getByRole('button', { name: 'Close the sheet' }));
+
+    expect(screen.queryByRole('button', { name: 'Close the sheet' })).toBeNull();
+  });
 });

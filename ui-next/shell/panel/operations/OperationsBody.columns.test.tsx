@@ -308,3 +308,12 @@ describe('the choices persist', () => {
     expect([...held.cells.keys()]).toEqual([]);
   });
 });
+
+describe('the words the Operation column is fitted to', () => {
+  it('hold what the cell says of an operation that a fix made, before its title', () => {
+    mount([{ ...task('a', { source: { pluginID: 'alpha', connectionID: 'c-1' } }), origin: { kind: 'fix', checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' } }]);
+    const column = lastTable().columns.find((one) => one.id === 'operation');
+
+    expect(column?.text?.(lastTable().rows[0])).toBe('Fix for a finding Task a');
+  });
+});

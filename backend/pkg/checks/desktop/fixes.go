@@ -30,7 +30,7 @@ type FixOffer struct {
 	// Kind is "action" or "manual".
 	Kind   string `json:"kind"`
 	Effect string `json:"effect,omitempty"`
-	// Rollback is "bound" or "none".
+	// Rollback is "bound", "none" where the check says why in RollbackReason, or "unavailable" where the host does.
 	Rollback       string `json:"rollback,omitempty"`
 	RollbackReason string `json:"rollbackReason,omitempty"`
 	// Offer names what is offered, for an apply. It is empty when the fix cannot be applied, and Reason says why.

@@ -118,6 +118,21 @@ func TestARollbackIsOfferedForAnyEndedFixAndNoOtherRun(t *testing.T) {
 	}
 }
 
+// A run whose object is gone has nothing to write back to.
+func TestARunOfAnObjectThatIsGoneIsNotOfferedARollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.set(func(r *rig) { r.judged.State = checks.JudgeGone })
+
+		v.end(sdkaction.EventComplete)
+
+		require.Equal(t, fix.StateGone, v.state(t))
+		assert.False(t, v.history(t)[0].CanRollBack)
+		_, err := v.rollback(t)
+		require.Error(t, err)
+	})
+}
+
 func TestARollbackNeedsTheObjectThatTheFixWrote(t *testing.T) {
 	other := "uid-2"
 	for name, spoil := range map[string]func(r *rig){

@@ -83,8 +83,11 @@ type entry struct {
 	of   string
 }
 
-// undoable says a fix has ended and can be undone. A rollback is not undone.
-func (e *entry) undoable() bool { return e.undo != nil && !e.state.live() && e.of == "" }
+// undoable says a fix has ended and can be undone. A rollback is not undone, and nothing is written back to an object
+// that is gone.
+func (e *entry) undoable() bool {
+	return e.undo != nil && !e.state.live() && e.state != StateGone && e.of == ""
+}
 
 // ledger holds the runs, oldest first. It is in memory: a restart forgets them, with the findings. Coordinator.mu guards
 // it.

@@ -593,7 +593,7 @@ export class FixOffer {
     "effect"?: string;
 
     /**
-     * Rollback is "bound" or "none".
+     * Rollback is "bound", "none" where the check says why in RollbackReason, or "unavailable" where the host does.
      */
     "rollback"?: string;
     "rollbackReason"?: string;

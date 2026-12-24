@@ -67,8 +67,13 @@ export const offerReasonWords = (reason: string, detail: string | undefined): st
 /** What a fix does to the object, and whether it can be undone, which the check says. */
 export function effectWords({ effect, rollback, rollbackReason }: { readonly effect?: string; readonly rollback?: string; readonly rollbackReason?: string }): string {
   const does = effect === undefined || effect === '' ? '' : `${said({ write: 'Writes to the object', destructive: 'Destroys something' }, effect)}. `;
+  // What the check says of why is quoted as the check's; why the named action cannot run is the host's own sentence.
   if (rollback === 'none') {
-    return `${does}${rollbackReason === undefined || rollbackReason === '' ? 'Cannot be rolled back.' : `Cannot be rolled back: ${rollbackReason}`}`;
+    return `${does}Cannot be rolled back.${rollbackReason === undefined || rollbackReason === '' ? '' : ` The check says: \u201c${rollbackReason}\u201d.`}`;
+  }
+
+  if (rollback === 'unavailable') {
+    return `${does}${rollbackReason ?? ''}`.trim();
   }
 
   return rollback === 'bound' ? `${does}Can be rolled back.` : does.trim();
