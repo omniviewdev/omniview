@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -103,8 +104,9 @@ func TestHostThatLeavesAPluginProcessHelper(t *testing.T) {
 	t.Fatalf("the update returned: %v", err)
 }
 
-// A release host is killed while the new version of an update loads: its process lives on, with the plugin's data in the new version's directory.
-func TestNothingMovesWhileThePluginProcessOfAKilledReleaseHostRuns(t *testing.T) {
+// leftByAKilledHost is what a release host leaves when it is killed while the new version of an update loads: the old version's files moved aside, the plugin's data with the new one, and the new one's process still running.
+func leftByAKilledHost(t *testing.T) (*cutHost, devcontract.ProcessIdentity) {
+	t.Helper()
 	asRelease(t)
 	dir := filepath.Join(t.TempDir(), "state")
 	host := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHostThatLeavesAPluginProcessHelper$", "-test.count=1")
@@ -132,6 +134,13 @@ func TestNothingMovesWhileThePluginProcessOfAKilledReleaseHostRuns(t *testing.T)
 	t.Cleanup(func() { killProcess(record.PID) })
 	require.False(t, processRecordGone(record), "precondition: the plugin's process outlived its host")
 
+	return h, record
+}
+
+// A release host is killed while the new version of an update loads: its process lives on, with the plugin's data in the new version's directory.
+func TestNothingMovesWhileThePluginProcessOfAKilledReleaseHostRuns(t *testing.T) {
+	h, record := leftByAKilledHost(t)
+
 	require.NoError(t, h.start())
 
 	assert.Equal(t, "2.0.0", h.installedVersion(), "nothing moved")
@@ -141,7 +150,7 @@ func TestNothingMovesWhileThePluginProcessOfAKilledReleaseHostRuns(t *testing.T)
 	require.NotNil(t, listed[0].InterruptedProcess)
 	assert.Equal(t, record.PID, listed[0].InterruptedProcess.PID, "the person is told which process")
 	assert.Equal(t, record.Executable, listed[0].InterruptedProcess.Path)
-	_, err = h.pm.ResolveInterruptedInstall(cutPlugin, true)
+	_, err := h.pm.ResolveInterruptedInstall(cutPlugin, true)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), strconv.Itoa(record.PID))
 	assert.Contains(t, err.Error(), record.Executable)
@@ -150,6 +159,48 @@ func TestNothingMovesWhileThePluginProcessOfAKilledReleaseHostRuns(t *testing.T)
 	require.Eventually(t, func() bool { return processRecordGone(record) }, time.Minute, 10*time.Millisecond)
 	require.NoError(t, h.start())
 	h.requireWhole("1.0.0", true)
+}
+
+// A person who opens the host again at once meets the process of the one that died while it is still there: the start waits for that process, and recovers when it ends.
+func TestAStartWaitsForThePluginProcessOfAKilledHostAndThenRecovers(t *testing.T) {
+	h, record := leftByAKilledHost(t)
+	h.bound = context.WithCancel // A bound that does not run out.
+
+	require.NoError(t, h.start())
+
+	assert.Equal(t, "2.0.0", h.installedVersion(), "nothing moved")
+	listed := h.pm.ListPlugins()
+	require.Len(t, listed, 1, "and the start does not wait for it")
+	assert.Equal(t, string(lifecycle.PhaseStarting), listed[0].Phase)
+	assert.Empty(t, listed[0].Interrupted, "nothing is asked of the person yet")
+
+	killProcess(record.PID)
+	h.pm.leftoverWaits.Wait()
+
+	h.requireWhole("1.0.0", true)
+}
+
+func TestAPluginIsHeldOnceTheWaitForItsLeftProcessRunsOut(t *testing.T) {
+	h, _ := updateWithDataMoved(t)
+	h.backendRecord()
+	var runOut context.CancelFunc
+	h.bound = func(parent context.Context) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(parent)
+		runOut = cancel
+		return ctx, cancel
+	}
+	require.NoError(t, h.start())
+	require.Equal(t, string(lifecycle.PhaseStarting), h.pm.ListPlugins()[0].Phase)
+	require.NotNil(t, runOut)
+
+	runOut()
+	h.pm.leftoverWaits.Wait()
+
+	listed := h.pm.ListPlugins()[0]
+	assert.Equal(t, string(lifecycle.PhaseFailed), listed.Phase)
+	assert.Equal(t, plugintypes.InterruptedRestorable, listed.Interrupted)
+	require.NotNil(t, listed.InterruptedProcess)
+	assert.Equal(t, "2.0.0", h.installedVersion(), "nothing moved")
 }
 
 func TestAPluginProcessIsRecordedBeforeItAnswersTheHost(t *testing.T) {

@@ -3,6 +3,7 @@
 package devsession
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -32,6 +33,47 @@ func processStartIdentity(pid int) (string, error) {
 	}
 	defer windows.CloseHandle(handle)
 	return windowsHandleStart(handle)
+}
+
+func awaitProcessEnd(ctx context.Context, pid int, start string) error {
+	handle, err := openWindowsProcess(pid, 0)
+	if errors.Is(err, ErrProcessGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(handle)
+	current, err := windowsHandleStart(handle)
+	if errors.Is(err, ErrProcessGone) || (err == nil && current != start) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cancelled, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return fmt.Errorf("watch process: %w", err)
+	}
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		_ = windows.SetEvent(cancelled)
+	})
+	defer func() {
+		if !stop() {
+			<-done
+		}
+		_ = windows.CloseHandle(cancelled)
+	}()
+	state, err := windows.WaitForMultipleObjects([]windows.Handle{handle, cancelled}, false, windows.INFINITE)
+	if err != nil {
+		return fmt.Errorf("watch process: %w", err)
+	}
+	if state == windows.WAIT_OBJECT_0 {
+		return nil
+	}
+	return ctx.Err()
 }
 
 // windowsHandleStart is when the process of the handle was made, or ErrProcessGone when it has ended.

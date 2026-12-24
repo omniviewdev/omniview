@@ -1,6 +1,7 @@
 package devsession
 
 import (
+	"context"
 	"os"
 	"testing"
 
@@ -21,4 +22,15 @@ func TestARecordedProcessWhoseIDAnotherUsersProcessHasNowIsGone(t *testing.T) {
 
 	require.NoError(t, err)
 	require.False(t, live)
+}
+
+func TestAWaitForAProcessEndsWithItsBoundAndNeverForAnotherProcess(t *testing.T) {
+	record, err := CaptureProcess(os.Getpid(), ProcessOwner{WorkspaceID: "6ba7b810-9dad-11d1-80b4-00c04fd430c8", Generation: "1", Role: "plugin-backend", Source: "test"})
+	require.NoError(t, err)
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, AwaitProcessEnd(ended, record), context.Canceled, "the process runs")
+	record.StartIdentity += "0"
+	require.NoError(t, AwaitProcessEnd(ended, record), "the recorded process is gone, whoever has its id")
 }

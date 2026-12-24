@@ -244,6 +244,12 @@ func (pm *pluginManager) endInterrupted(id string) error {
 	if err := syncUninstallDirectory(pm.stateRoot, "."); err != nil {
 		return err
 	}
+	pm.releaseHeld(id)
+	return nil
+}
+
+// releaseHeld drops the record that held the plugin back.
+func (pm *pluginManager) releaseHeld(id string) {
 	stateMu.Lock()
 	pm.recordsMu.Lock()
 	delete(pm.records, id)
@@ -252,7 +258,6 @@ func (pm *pluginManager) endInterrupted(id string) error {
 	pm.recordsMu.Unlock()
 	stateMu.Unlock()
 	pm.emitThemesChanged(id, themesChanged)
-	return nil
 }
 
 // startRecovered loads a plugin that was put back as a start of the host loads it.

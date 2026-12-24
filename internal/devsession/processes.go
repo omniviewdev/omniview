@@ -3,6 +3,7 @@
 package devsession
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -128,6 +129,14 @@ func TerminateOwnedProcess(record devcontract.ProcessIdentity, expected ProcessO
 		return err
 	}
 	return terminateExactProcess(record)
+}
+
+// AwaitProcessEnd returns nil once the recorded process is gone: it has ended, or its id is another's by now. It waits for the system's word that that very process ended; ctx bounds the wait, and its error is the answer then.
+func AwaitProcessEnd(ctx context.Context, record devcontract.ProcessIdentity) error {
+	if err := validateOwnedRecord(record, ownerOf(record)); err != nil {
+		return err
+	}
+	return awaitProcessEnd(ctx, record.PID, record.StartIdentity)
 }
 
 // ProcessRecordLive asks whether the recorded process lifetime still exists,

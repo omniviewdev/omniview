@@ -29,6 +29,8 @@ type cutHost struct {
 	t   *testing.T
 	svc *appstate.Service
 	pm  *pluginManager
+	// bound bounds the wait of the next host for a process that was left. Without one, it has already run out, and a start is over when the host has given up.
+	bound func(context.Context) (context.Context, context.CancelFunc)
 	// erased is what every host over these directories was told to erase of the plugins' credentials.
 	erased *erasures
 }
@@ -48,6 +50,14 @@ func (h *cutHost) wire(pm *pluginManager) {
 	}
 	pm.connfullControllers[capability.Resource] = &trackingController{}
 	pm.AddUninstallObserver(h.erased)
+	pm.leftoverBound = h.bound
+	if h.bound == nil {
+		pm.leftoverBound = func(parent context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(parent)
+			cancel()
+			return ctx, cancel
+		}
+	}
 }
 
 // cutAfter lets n changes of the host's directories through and fails every one after. A negative n lets every one through. It answers how many changes were asked for.
@@ -73,7 +83,11 @@ func (h *cutHost) start() error {
 	h.pm = pm
 	ctx, cancel := context.WithCancel(h.t.Context())
 	h.t.Cleanup(cancel)
-	return pm.Initialize(ctx)
+	err := pm.Initialize(ctx)
+	if h.bound == nil {
+		pm.leftoverWaits.Wait()
+	}
+	return err
 }
 
 func cutArchive(t *testing.T, version string) string {

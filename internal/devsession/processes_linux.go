@@ -4,6 +4,7 @@ package devsession
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -57,6 +58,48 @@ func linuxStartIdentity(pid int) (string, error) {
 
 func processStartIdentity(pid int) (string, error) {
 	return linuxStartIdentity(pid)
+}
+
+func awaitProcessEnd(ctx context.Context, pid int, start string) error {
+	descriptor, err := unix.PidfdOpen(pid, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("watch process: %w", err)
+	}
+	defer unix.Close(descriptor)
+	// The descriptor is of one process from here on, so a start read now says whether it is the recorded one.
+	current, err := linuxStartIdentity(pid)
+	if errors.Is(err, ErrProcessGone) || (err == nil && current != start) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Closing the write end wakes the poll when ctx ends.
+	ended, wake, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer ended.Close()
+	defer wake.Close()
+	stop := context.AfterFunc(ctx, func() { _ = wake.Close() })
+	defer stop()
+	//nolint:gosec // Descriptors fit in the int32 that poll takes.
+	watched := []unix.PollFd{{Fd: int32(descriptor), Events: unix.POLLIN}, {Fd: int32(ended.Fd()), Events: unix.POLLIN}}
+	for {
+		if _, err = unix.Poll(watched, -1); errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("watch process: %w", err)
+		}
+		if watched[0].Revents != 0 {
+			return nil
+		}
+		return ctx.Err()
+	}
 }
 
 func inspectProcess(pid int) (string, string, error) {
