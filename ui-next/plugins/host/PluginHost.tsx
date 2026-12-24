@@ -803,7 +803,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     return opened.status === 'refused' ? ({ ok: false, reason: opened.message } as const) : ({ ok: true } as const);
   };
 
-  const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true) };
+  const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true, actions.store) };
   const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;

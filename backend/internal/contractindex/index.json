@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 36,
+      "revision": 37,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:100c54b4a346dc1af6a98da0388773bd6aabddb923390db0aa3ce0fa8ba9875b",
+      "digest": "sha256:f3e14e8fc3921b1c26fc88b12897e52aeba2943c1b9bb3e1b6f71d43e85900cc",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -517,8 +517,16 @@
           "since": 24
         },
         {
+          "key": "export:GraphPageActionRun",
+          "since": 37
+        },
+        {
           "key": "export:GraphPageActionRunsRequest",
           "since": 24
+        },
+        {
+          "key": "export:GraphPageActionRunsResult",
+          "since": 37
         },
         {
           "key": "export:GraphPageChangesRequest",
@@ -2201,13 +2209,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 6,
+      "revision": 7,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:67573dc64b0b02d72345b3b4132280f97015c68033d2680f89752c87548fb825",
+      "digest": "sha256:1e1e757a974b5dd6400d01c75aed522b85c2c3adbf5f317e7cc58d0afecd218a",
       "items": [
         {
           "key": "export:CommandConfirmV1",

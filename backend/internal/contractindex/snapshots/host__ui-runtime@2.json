@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 36,
+  "revision": 37,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:100c54b4a346dc1af6a98da0388773bd6aabddb923390db0aa3ce0fa8ba9875b",
+  "digest": "sha256:f3e14e8fc3921b1c26fc88b12897e52aeba2943c1b9bb3e1b6f71d43e85900cc",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -510,8 +510,16 @@
       "since": 24
     },
     {
+      "key": "export:GraphPageActionRun",
+      "since": 37
+    },
+    {
       "key": "export:GraphPageActionRunsRequest",
       "since": 24
+    },
+    {
+      "key": "export:GraphPageActionRunsResult",
+      "since": 37
     },
     {
       "key": "export:GraphPageChangesRequest",
@@ -4702,6 +4710,62 @@
       "since": 19
     },
     {
+      "key": "member:GraphPageActionRun.actionID",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.actorKind",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.disposition",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.finished",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.incomplete",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.links",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.origin",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.outcome",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.removed",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.role",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.runID",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.sessionLabel",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.started",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.title",
+      "since": 37
+    },
+    {
       "key": "member:GraphPageActionRunsRequest.attributes",
       "since": 24
     },
@@ -4728,6 +4792,30 @@
     {
       "key": "member:GraphPageActionRunsRequest.to",
       "since": 24
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.next",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.runs",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.settled",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.skipped",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.trimmed",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.truncation",
+      "since": 37
     },
     {
       "key": "member:GraphPageChangesRequest.cursor",

@@ -25,7 +25,7 @@ Every page has `ctx.graph`; `ctx.history` existed only where the window records 
 | `history.coverage(request)` | `graph.coverage(request)` |
 | `history.find(request)` | `graph.find(request)` |
 | `history.info()` | `graph.info(request)`: the same five members (`GraphPageInfo`: `available`, `reason`, `historyStart`, `neighbourhoodDepth`, `recording`). A page's `info` binding is told no other either: the other members of its answer are zero or empty |
-| `history.actionRuns(request)` | `graph.actionRuns(request)`: the request must name a resource |
+| `history.actionRuns(request)` | `graph.actionRuns(request)`: the request must name a resource. A run carries `title` where the window knows its action, or `removed` where the action is proven to be offered no longer |
 | `history.show(request)` | `graph.show({ target, at? })`: the target names the resource; only the page's own plugin |
 | `history.onChange(listener)` | `useBinding({ source: 'graph', read: 'history' \| 'changes' \| 'info', request })`: a change moves the binding's `data` and `generation` |
 | `history.onLive(listener)` | the binding's `state`: `live`, or `stale` with the reason |
