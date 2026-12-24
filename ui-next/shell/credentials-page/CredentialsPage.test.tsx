@@ -2916,7 +2916,7 @@ describe('the slots of each connection', () => {
     it('names a new credential after what it signs in as, and says where no role is set', async () => {
       await openSuggested(suggesting([CLEAN, way({ parameters: { cluster: 'payments', region: 'eu-west-1' } })]));
       expect(within(slotDetail()).getByText('No role')).toBeInTheDocument();
-      fireEvent.click(within(within(slotDetail()).getAllByRole('group', { name: /^Sign in through/ })[0]!).getByRole('button', { name: 'Review\u2026' }));
+      fireEvent.click(within(within(slotDetail()).getAllByRole('group', { name: /^Sign in through/ })[0]).getByRole('button', { name: 'Review\u2026' }));
       await loaded();
       const sheet = screen.getByRole('dialog');
       expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveValue('prod-profile a-role-with-a-name-long-enough-that-a-row-would-cut-it eu-west-1 payments');
