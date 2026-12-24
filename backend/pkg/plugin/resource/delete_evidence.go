@@ -49,10 +49,10 @@ func deleteRepresentation(descriptor resourcev2.ResourceType) string {
 // them of the object by its name.
 var (
 	errDeleteGone = &resourcev2.ResourceOperationError{
-		Code: hostGraphNotFoundCode, Title: "Resource gone", Message: "This resource is gone. It was not deleted.",
+		Code: hostGraphNotFoundCode, Title: "Resource gone", Message: "This resource is gone. It was not deleted.", Suggestions: nil, Fields: nil, Err: nil,
 	}
 	errDeleteReplaced = &resourcev2.ResourceOperationError{
-		Code: scopeCodeResetRequired, Title: "Resource replaced", Message: "This resource was replaced by another one with the same name. It was not deleted.",
+		Code: scopeCodeResetRequired, Title: "Resource replaced", Message: "This resource was replaced by another one with the same name. It was not deleted.", Suggestions: nil, Fields: nil, Err: nil,
 	}
 )
 
