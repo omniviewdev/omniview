@@ -36,6 +36,7 @@ const (
 type inertSink struct{}
 
 func (inertSink) windowFocused(string)                 {}
+func (inertSink) windowLoaded(string)                  {}
 func (inertSink) windowVisibilityChanged(string, bool) {}
 func (inertSink) windowBoundsChanged(string, Bounds)   {}
 func (inertSink) shutdownStarted() bool                { return false }

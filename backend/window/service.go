@@ -86,6 +86,8 @@ type windowEventSink interface {
 	windowBoundsChanged(name string, bounds Bounds)
 	shutdownStarted() bool
 	windowClosed(name string)
+	// windowLoaded says that a page of the window has loaded, again or for the first time.
+	windowLoaded(name string)
 }
 
 // windowHost creates OS windows and routes their lifecycle events to sink.
@@ -163,6 +165,10 @@ type Service struct {
 	reportState  ReportLaunch
 	reportClosed func()
 
+	// changed and loaded are what [Observe] is told. Guarded by mu.
+	changed func()
+	loaded  func(name string)
+
 	// mu guards registry, drags, shuttingDown and the restore queue. Events
 	// are emitted while holding it so their order matches the state
 	// transitions.
@@ -190,6 +196,8 @@ func newService(deps serviceDependencies) *Service {
 		settingsRender:  nil,
 		reportState:     ReportLaunch{RequestID: 0, Category: "", Plugin: "", CrashID: ""},
 		reportClosed:    deps.reportClosed,
+		changed:         func() {},
+		loaded:          func(string) {},
 		mu:              sync.Mutex{},
 		registry:        newWindowRegistry(),
 		drags:           map[string]*dragSession{},
@@ -568,8 +576,12 @@ func (s *Service) windowFocused(name string) {
 	if !ok || s.shuttingDown {
 		return
 	}
+	shown := entry.hidden
 	entry.hidden = false
 	if s.registry.focusedName() == name {
+		if shown {
+			s.changed()
+		}
 		return
 	}
 	s.registry.bringToFront(name)
@@ -583,9 +595,17 @@ func (s *Service) windowVisibilityChanged(name string, visible bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if entry, ok := s.registry.get(name); ok {
+	if entry, ok := s.registry.get(name); ok && entry.hidden == visible {
 		entry.hidden = !visible
+		s.changed()
 	}
+}
+
+func (s *Service) windowLoaded(name string) {
+	s.mu.Lock()
+	loaded := s.loaded
+	s.mu.Unlock()
+	loaded(name)
 }
 
 func (s *Service) windowBoundsChanged(name string, bounds Bounds) {
@@ -766,6 +786,7 @@ func (s *Service) newWindowNameLocked() (string, error) {
 }
 
 func (s *Service) emitWindowsChangedLocked() {
+	s.changed()
 	s.emitter.emit(EventWindowsChanged, WindowsChangedEvent{Windows: s.registry.infos()})
 }
 

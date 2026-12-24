@@ -30,6 +30,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
+	agentcontextdesktop "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
@@ -175,6 +177,14 @@ func (r checkPackReports) CheckPackReport(pluginID string) plugin.CheckPackRepor
 	return (*r.manager).CheckPackReport(pluginID)
 }
 
+// pageWindows asks the window service, which the composition makes after what asks it: page context answers no call
+// before the application runs.
+type pageWindows struct{ service **window.Service }
+
+func (w pageWindows) Workspaces() []agentcontext.Workspace {
+	return window.Workspaces(*w.service).Workspaces()
+}
+
 // checkWake is what a change of the findings of a connection wakes: what shows its badges, and the windows.
 func checkWake(badges func(pluginID, connection string), windows *checksdesktop.Events) func(pluginID, connection string) {
 	return func(pluginID, connection string) {
@@ -229,6 +239,7 @@ func boundServiceTypes() []any {
 		(*plugin.ThemeService)(nil),
 		(*plugin.CredentialService)(nil),
 		(*mcprelay.ServiceWrapper)(nil),
+		(*agentcontextdesktop.Service)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
 		(*report.Binding)(nil),
@@ -989,6 +1000,20 @@ func main() {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
 	}
+	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
+	// answers of it and of what the host holds of its plugins.
+	pageStore := agentcontext.NewStore()
+	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
+		name, nameErr := pluginName(id)
+		return name, nameErr == nil
+	})
+	if pageHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
+		os.Exit(1)
+	}
+	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageWindows{&windowService}, time.Now)
+	app.OnShutdown(pageView.Close)
+	pageHost.Observe(pageView.Changed)
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -1078,7 +1103,10 @@ func main() {
 		},
 	})
 	defer connectionProblems.Close()
-	if observeErr := resource.OnConnectionsChange(resourceController, connectionProblems.Changed); observeErr != nil {
+	if observeErr := resource.OnConnectionsChange(resourceController, func() {
+		connectionProblems.Changed()
+		pageView.Changed()
+	}); observeErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", observeErr)
 		os.Exit(1)
 	}
@@ -1503,6 +1531,7 @@ func main() {
 		HostTools:           hostFamilies,
 		Access:              graphAccess,
 		Notifier:            mcprelay.NewWailsNotifier(),
+		ContextWants:        agentcontextdesktop.SharingSink(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) }),
 		RefusedPluginIDs:    pluginManager.RefusedPluginIDs,
 		QuarantineSettled:   pluginManager.SettleRefusedIDs,
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
@@ -1602,6 +1631,7 @@ func main() {
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
 		application.NewService(relayService),
+		application.NewService(agentcontextdesktop.New(authenticatedWindows, pageStore)),
 		application.NewService(report.NewBinding(reportService, func(ctx context.Context) bool {
 			if serverBuild || !window.OwnsReportPage(ctx, windowService) {
 				return false
@@ -1790,6 +1820,8 @@ func main() {
 			go visibility.run(app.Context())
 		},
 	})
+	// A page that loads says nothing of what the one before it showed.
+	window.Observe(windowService, pageView.Changed, pageStore.Unload)
 	audit.verifyAuditPolicy(windowService)
 	app.RegisterService(application.NewService(windowService))
 	audit.verifyServiceTypes(append(registered, windowService)...)

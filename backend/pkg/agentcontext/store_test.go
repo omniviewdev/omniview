@@ -252,3 +252,65 @@ func TestWhetherTheWindowIsOpenIsAskedUnderTheStoresLock(t *testing.T) {
 
 	assert.True(t, asked)
 }
+
+// A window that is reloaded keeps its name and its scope: what tells the new page from the old is its document.
+func TestAReloadedWindowKeepsNoRecordAndItsOldPageWritesNone(t *testing.T) {
+	store := sharing(SharingPage)
+	old := window(1)
+	old.Document = "first"
+	loaded := old
+	loaded.Document = "second"
+	require.NoError(t, store.Publish(old, titled(t, "one"), live))
+
+	require.NoError(t, store.Arrive(loaded, live))
+	holdsNothing(t, store, "w1")
+
+	require.ErrorIs(t, store.Publish(old, titled(t, "late"), live), invocation.ErrWindowUnavailable)
+	require.ErrorIs(t, store.Arrive(old, live), invocation.ErrWindowUnavailable)
+	holdsNothing(t, store, "w1")
+
+	require.NoError(t, store.Publish(loaded, titled(t, "two"), live))
+	require.ErrorIs(t, store.Publish(old, "", live), invocation.ErrWindowUnavailable)
+	require.NoError(t, store.Arrive(loaded, live), "the page that is there says so again")
+	assert.Equal(t, "two", title(t, store, "w1"))
+}
+
+// A page that publishes without having said that it loaded takes the place of the one before all the same.
+func TestTheFirstRecordOfANewPageTakesThePlaceOfTheOldOnes(t *testing.T) {
+	store := sharing(SharingPage)
+	old := window(1)
+	old.Document = "first"
+	loaded := old
+	loaded.Document = "second"
+	require.NoError(t, store.Publish(old, titled(t, "one"), live))
+	require.NoError(t, store.Publish(loaded, titled(t, "two"), live))
+
+	require.ErrorIs(t, store.Publish(old, titled(t, "late"), live), invocation.ErrWindowUnavailable)
+
+	assert.Equal(t, "two", title(t, store, "w1"))
+}
+
+func TestAClosedWindowLeavesNothingOfItsDocuments(t *testing.T) {
+	store := sharing(SharingPage)
+	for i := range 100 {
+		open := window(1)
+		open.Document = "first"
+		require.NoError(t, store.Publish(open, titled(t, fmt.Sprint(i)), live))
+		store.Retire(open.Scope)
+	}
+	assert.Zero(t, held(store))
+	assert.Empty(t, store.documents)
+}
+
+func TestAPageThatLoadedLosesWhatItsWindowHeld(t *testing.T) {
+	store := sharing(SharingPage)
+	open := window(1)
+	open.Document = "first"
+	require.NoError(t, store.Publish(open, titled(t, "one"), live))
+	require.NoError(t, store.Publish(window(2), titled(t, "two"), live))
+
+	store.Unload("w1")
+
+	holdsNothing(t, store, "w1")
+	assert.Equal(t, "two", title(t, store, "w2"))
+}

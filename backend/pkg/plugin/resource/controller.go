@@ -229,6 +229,8 @@ type controller struct {
 	emitter          EventEmitter
 	// connectionsObserver is told as the windows are, see [OnConnectionsChange].
 	connectionsObserver atomic.Pointer[func()]
+	// heldObserver is told when the types held of a connection may be others, see [PageContext.Observe].
+	heldObserver atomic.Pointer[func()]
 
 	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
 	presentationNotices sync.Map
@@ -251,7 +253,9 @@ type controller struct {
 	// lostConnections is, by plugin and connection, what the host listed when a refresh or a load failed and emptied the
 	// list: what was read is of it, so the next list that is listed successfully is compared with it (connection_change.go).
 	// Guarded by connsMu.
-	lostConnections      map[string]map[string][]types.Connection
+	lostConnections map[string]map[string][]types.Connection
+	// stoppedOwners are, by plugin, the ids of the connections that it listed when it stopped. Guarded by connsMu.
+	stoppedOwners        map[string]map[string]struct{}
 	profilesMu           sync.Mutex
 	profileNative        map[string][]types.Connection
 	connectionChangeHook func(pluginID, connectionID string) func()
@@ -700,6 +704,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.sources.invalidate(pluginID, "")
 
 	c.connsMu.Lock()
+	c.rememberOwnedLocked(pluginID)
 	delete(c.connections, pluginID)
 	delete(c.lostConnections, pluginID)
 	c.pruneStartFailuresLocked(pluginID)
