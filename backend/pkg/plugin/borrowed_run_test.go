@@ -42,9 +42,10 @@ func (w *borrowedRunWindow) OnWindowEvent(_ events.WindowEventType, fn func(*app
 	return func() {}
 }
 
-type borrowedRunApprover struct{}
+type borrowedRunApprover struct{ asked chan access.Confirmation }
 
-func (borrowedRunApprover) Approve(context.Context, access.Confirmation) (bool, error) {
+func (a borrowedRunApprover) Approve(_ context.Context, confirmation access.Confirmation) (bool, error) {
+	a.asked <- confirmation
 	return true, nil
 }
 
@@ -69,6 +70,8 @@ func bufconnClient(t *testing.T, register func(*grpc.Server), options ...grpc.Se
 type borrowedRun struct {
 	ctrl     hostresource.Controller
 	read     chan error
+	given    chan resourcev2.Value
+	asked    chan access.Confirmation
 	mu       sync.Mutex
 	settings string
 }
@@ -82,7 +85,9 @@ func noInput() resourcev2.Value {
 
 func newBorrowedRun(t *testing.T) *borrowedRun {
 	t.Helper()
-	rig := &borrowedRun{read: make(chan error, 1), settings: "one"}
+	rig := &borrowedRun{
+		read: make(chan error, 1), given: make(chan resourcev2.Value, 1), asked: make(chan access.Confirmation, 1), settings: "one",
+	}
 	pm := newTestManager(t)
 	state := appstate.NewTestService(t)
 	boundary := invocation.NewBoundary(activityBrokerRegistrar{})
@@ -91,7 +96,7 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 	pm.configureConnectionSharing(rig.ctrl, boundary)
 	brokered, ok := rig.ctrl.(interface{ SetBroker(*actions.Broker) })
 	require.True(t, ok)
-	brokered.SetBroker(actions.NewBroker(borrowedRunApprover{}))
+	brokered.SetBroker(actions.NewBroker(borrowedRunApprover{asked: rig.asked}))
 
 	resources, isShared := rig.ctrl.(connshare.Resources)
 	require.True(t, isShared)
@@ -165,9 +170,12 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 			Actions: []sdkaction.Descriptor{{
 				ID: "peek", Label: "Peek", Description: "Reads the connection.", Scope: sdkaction.ScopeConnection,
 				Effect: sdkaction.EffectRead, ConnectionOwner: "widgets", Presentation: &sdkaction.Presentation{Agent: new(true)},
-				ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{}, AdditionalProperties: new(false)},
+				ParamsSchema: &sdkaction.Schema{
+					Properties: map[string]sdkaction.SchemaProperty{"node": {Type: sdkaction.SchemaString}}, AdditionalProperties: new(false),
+				},
 			}},
 			Action: func(ctx context.Context, _ *string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+				rig.given <- request.Input
 				rig.read <- readBorrowed(ctx, request.Route)
 				return resourcev2.Value{Kind: "null"}, nil
 			},
@@ -206,8 +214,9 @@ func readBorrowed(ctx context.Context, route resourcev2.AccessRoute) error {
 	return err
 }
 
-func TestAPersonsBorrowedRunReadsTheOwnersConnectionThroughTheBroker(t *testing.T) {
-	rig := newBorrowedRun(t)
+// person is the window of a person at the host, with what it offers of gadgets on the lent connection.
+func (rig *borrowedRun) person(t *testing.T) (*actions.Service, context.Context, sdkaction.Descriptor) {
+	t.Helper()
 	var onCreate func(application.Window)
 	realm := invocation.NewWindowRealm(func(string) {}, invocation.WithNativeWindowCreation(func(fn func(application.Window)) { onCreate = fn }))
 	windows := invocation.NewAuthenticatedWindows(realm)
@@ -224,14 +233,67 @@ func TestAPersonsBorrowedRunReadsTheOwnersConnectionThroughTheBroker(t *testing.
 	}
 	require.NoError(t, json.Unmarshal([]byte(listed), &options))
 	require.Len(t, options, 1)
-	request, err := json.Marshal(resourcev2.ActionRequest{
-		Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Action: "peek",
-		ExpectedDescriptor: &options[0].Descriptor, Input: noInput(),
-	})
+	return service, owner, options[0].Descriptor
+}
+
+func peekRequest(descriptor *sdkaction.Descriptor, input resourcev2.Value) resourcev2.ActionRequest {
+	return resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Action: "peek", ExpectedDescriptor: descriptor, Input: input,
+	}
+}
+
+func TestAPersonsBorrowedRunReadsTheOwnersConnectionThroughTheBroker(t *testing.T) {
+	rig := newBorrowedRun(t)
+	service, owner, descriptor := rig.person(t)
+	request, err := json.Marshal(peekRequest(&descriptor, noInput()))
 	require.NoError(t, err)
 	_, err = service.Run(owner, "gadgets", "unary", string(request))
 	require.NoError(t, err)
 	require.NoError(t, <-rig.read)
+}
+
+// The window says which object the person chose an item on and which parameter takes which fact of it. The host takes the value
+// from the object, says so in its question, and refuses before the question what it cannot say truly.
+func TestTheHostFillsAParameterFromTheChosenObject(t *testing.T) {
+	rig := newBorrowedRun(t)
+	service, owner, descriptor := rig.person(t)
+	object := func(typ, id string) resourcev2.ResourceReference {
+		return resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+			Provider: "widgets-provider", Authority: "realm", Type: typ, ID: id,
+			Scope: []resourcev2.ScopeEntry{{Dimension: "zone", Value: "west"}},
+		}}
+	}
+	run := func(input resourcev2.Value, reference resourcev2.ResourceReference, fact string) error {
+		encoded, err := json.Marshal(map[string]any{
+			"request": peekRequest(&descriptor, input),
+			"chosen":  actions.Chosen{Reference: reference, Fill: map[string]string{"node": fact}},
+		})
+		require.NoError(t, err)
+		_, err = service.Run(owner, "gadgets", "chosen", string(encoded))
+		return err
+	}
+
+	for fact, value := range map[string]string{"id": "ip-10-0-1-7", "scope.zone": "west"} {
+		require.NoError(t, run(noInput(), object("opaque/items", "ip-10-0-1-7"), fact))
+		asked := <-rig.asked
+		require.Equal(t, []access.Given{{Name: "node", Value: value, From: "Items"}}, asked.Borrowed.Given)
+		given := <-rig.given
+		require.Equal(t, value, given.Map["node"].String)
+		require.NoError(t, <-rig.read)
+	}
+
+	typed := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"node": {Kind: "string", String: "another"}}}
+	for name, refused := range map[string]error{
+		"a value of its own for a parameter the host fills": run(typed, object("opaque/items", "ip-10-0-1-7"), "id"),
+		"an object with no such fact":                       run(noInput(), object("opaque/items", "ip-10-0-1-7"), "scope.rack"),
+		"an object with no incarnation":                     run(noInput(), object("opaque/items", "ip-10-0-1-7"), "incarnation"),
+		"a fact that the host does not know":                run(noInput(), object("opaque/items", "ip-10-0-1-7"), "labels"),
+		"an object of a type that is not lent":              run(noInput(), object("secret/items", "token"), "id"),
+	} {
+		require.Error(t, refused, name)
+	}
+	require.Empty(t, rig.asked, "nothing is asked of what is refused")
+	require.Empty(t, rig.given)
 }
 
 func TestAnAgentsBorrowedRunReadsTheOwnersConnectionThroughTheBroker(t *testing.T) {

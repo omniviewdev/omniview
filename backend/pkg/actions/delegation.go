@@ -41,7 +41,9 @@ type Borrowing interface {
 	// the grant of `update`. It reads what the host holds and asks no plugin.
 	MayBorrow(consumer string, descriptor sdkaction.Descriptor) error
 	// Borrow pins connection, a started connection of descriptor.ConnectionOwner, for one run, before the person is asked.
-	Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string) (Loan, error)
+	// chosen is the object whose facts the host filled parameters with, nil where it filled none: it is refused unless its
+	// type is one of the owner's connection that consumer is lent.
+	Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, chosen *resourcev2.ResourceAddress) (Loan, error)
 }
 
 // Loan is one window's run on a borrowed connection, as it was when the person was asked.
@@ -51,6 +53,8 @@ type Loan struct {
 	Context context.Context
 	// PluginName and OwnerName are what the manifests call the plugin that acts and the plugin whose connection it is.
 	PluginName, OwnerName string
+	// ChosenKind is what the owner calls the type of the chosen object, empty where nothing was chosen.
+	ChosenKind string
 	// Check refuses a loan whose grant ended. It is asked again as the grant for the call is made.
 	Check func() error
 }
@@ -67,6 +71,8 @@ type lentRun struct {
 	check   func() error
 	plugins access.Borrowed
 	record  recordedOwner
+	// kind is what the question calls the chosen object, empty where the host filled nothing.
+	kind string
 }
 
 func loanOf(ctx context.Context) *lentRun {
@@ -86,7 +92,11 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if h.borrowing == nil {
 		return ctx, resourcev2.DelegationNotActive()
 	}
-	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection)
+	var address *resourcev2.ResourceAddress
+	if chosen := chosenOf(ctx); chosen != nil {
+		address = &chosen.Reference.Address
+	}
+	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection, address)
 	if err != nil {
 		return ctx, err
 	}
@@ -96,6 +106,7 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	}
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
 		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
+		kind: consentText(loan.ChosenKind, subjectLabelRunes),
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
 			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Given: nil,
@@ -129,7 +140,7 @@ func givenParameters(input resourcev2.Value) ([]access.Given, error) {
 			}
 			text = strings.TrimSuffix(out.String(), "\n")
 		}
-		given = append(given, access.Given{Name: name, Value: text})
+		given = append(given, access.Given{Name: name, Value: text, From: ""})
 	}
 	return given, nil
 }

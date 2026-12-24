@@ -277,6 +277,8 @@ type Borrowed struct {
 type Given struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// From is what the owner calls the type of the object the person chose, on a parameter that the host filled from it.
+	From string `json:"from,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,
