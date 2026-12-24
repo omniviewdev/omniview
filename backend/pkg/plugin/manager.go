@@ -857,7 +857,8 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	pm.removeUnnamedStages()
 	// An install or update that was cut off is ended here; what it restores is what the plugins are loaded from.
 	// Also where one did not get to its end: the state read before it may be of an installation that it has undone.
-	if pm.finishArchiveRecoveries(blockedUninstalls) {
+	tried, leftRunning := pm.finishArchiveRecoveries(blockedUninstalls)
+	if tried {
 		if states, err = pm.startupStates(pluginDir); err != nil {
 			return errors.Join(builtinErr, err)
 		}
@@ -938,7 +939,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "failed to merge and persist plugin state", err)
 	}
 
-	pm.awaitLeftovers(ctx, blockedArchives)
+	pm.awaitLeftovers(ctx, leftRunning)
 
 	pm.railSettled.Store(true)
 	pm.emitter.Emit(EventInitComplete)

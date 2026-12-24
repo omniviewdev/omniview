@@ -35,13 +35,13 @@
     pointer-events: none;
   }
 
-  /* Placement (./placement.ts; the mock's P7): the stack is home until it would cover a control. Then it stands in the box of its own that the rule found, physical left and top from the window's corner (they are measured
-     from the window, so they do not mirror) and the width it was tried at, or it has no room, and is hidden and inert, and waits. */
+  /* Placement (./placement.ts; the mock's P7): the stack is home until it would cover a control. Then it stands in the box of its own that the rule found, physical right and bottom from the window's edges (they are measured
+     from the window, so they do not mirror; home follows the same edges, so a resize carries the stack with it) and the width it was tried at, never past the left edge while a shrinking window waits to be decided again, or it has no room, and is hidden and inert, and waits. */
   .host[data-place='moved'] {
     position: fixed;
     inset: auto;
-    left: var(--_x, 0);
-    top: var(--_y, 0);
+    right: min(var(--_right, 0px), calc(100vw - var(--_w, 0px) - 12px));
+    bottom: var(--_bottom, 0px);
     inline-size: var(--_w, 100%);
   }
 

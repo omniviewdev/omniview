@@ -25,6 +25,7 @@ import { createRoot } from 'react-dom/client';
 import { Profiler, useEffect, useState, type ReactNode } from 'react';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ShellRegistration } from '..';
+import { arrangeViews } from '../../plugins/host/sidebarViews';
 import { staticTabs, StaticShell, STATIC_RAIL, type StaticPage } from '../testing';
 import type { ToolInput } from '../core/panel';
 import { StreamBody, staticPanel } from '../panel/testing';
@@ -304,6 +305,25 @@ function InspectorFrame() {
   );
 }
 
+/** What `?case=panes` lets a person arrange, as the host keeps it. */
+function PanesFrame({ children }: { readonly children: ReactNode }) {
+  const [trees, setTrees] = useState<Parameters<typeof arrangeViews>[1]>([]);
+  const [listed, setListed] = useState(false);
+  const { sidebar } = registration;
+  const panes = sidebar?.panes ?? [];
+  const { shown, list } = arrangeViews([{ id: 'main', title: sidebar?.title ?? '' }, ...panes], trees, 16, setTrees);
+  const views = { ...list, open: listed, onOpen: () => {
+    setListed(true);
+  }, onClose: () => {
+    setListed(false);
+  } };
+  return (
+    <StaticShell registration={{ ...registration, sidebar: sidebar && { ...sidebar, panes: panes.filter(({ id }) => shown.includes(id)), order: shown, views } }} tabs={tabs} panel={panel}>
+      {children}
+    </StaticShell>
+  );
+}
+
 // Every commit of the shell's tree, so a probe can count what a tab switch costs. React's Profiler calls this once per commit that rendered something under it.
 const commits: Array<{ readonly phase: string; readonly actualDuration: number }> = [];
 Reflect.set(window, '__commits', commits);
@@ -322,9 +342,9 @@ createRoot(document.getElementById('root')!).render(
         </MenuHost>
       ) : params.get('case') === 'panes' ? (
         <MenuHost>
-          <StaticShell registration={registration} tabs={tabs} panel={panel}>
+          <PanesFrame>
             <Page />
-          </StaticShell>
+          </PanesFrame>
         </MenuHost>
       ) : (
         <StaticShell

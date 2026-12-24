@@ -125,7 +125,7 @@ const orders = {
 
 export const contributionV1 = {
   plugin: { name: 'Items', accent: 'blue' },
-  sidebar: { label: 'Workspace navigation', title: 'Workspace', nodes: [node], panes: [orders] },
+  sidebar: { label: 'Workspace navigation', title: 'Workspace', nodes: [node], panes: [orders], usePanes: ({ open }) => (open.length === 0 ? undefined : open.map((key) => ({ ...orders, id: `of ${key}`, title: key }))) },
   pages: { items: list, item: detail, sheet, board },
   home: 'items',
 } satisfies PagesV1.ContributionV1;
