@@ -97,6 +97,7 @@ type Options = {
   readonly local?: PluginsPageDeps['local'];
   readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
   readonly development?: PluginsPageDeps['development'];
+  readonly kept?: PluginsPageDeps['kept'];
 };
 
 type Mounted = {
@@ -126,6 +127,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     local: options.local,
     readInstalledReadme: options.readInstalledReadme,
     development: options.development,
+    kept: options.kept,
     events: h.events.source,
     seed: options.seeded === true ? () => plugins : undefined,
   };
@@ -220,6 +222,10 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
 let popoverRule: HTMLStyleElement;
 
 beforeAll(loadMarkdown);
+// The page loads it at the first press: a slow load would take the time that a test waits for the notice.
+beforeAll(async () => {
+  await import('./installFromFile');
+});
 
 beforeAll(() => {
   // jsdom has no `showModal` or `close`: stand-ins that set and remove the attribute, as the markup would. Local to this file, never in the shared setup.
@@ -281,6 +287,8 @@ const flush = async (): Promise<void> => {
 async function choose(label: string): Promise<void> {
   fireEvent.click(within(detail()).getByRole('button', { name: /^More actions for/ }));
   fireEvent.click(await screen.findByRole('menuitem', { name: label, hidden: true }));
+  // The confirm is read when it is first asked for.
+  await act(async () => vi.dynamicImportSettled());
   await flush();
 }
 
@@ -927,6 +935,23 @@ describe('registry', () => {
     expect(within(incompatible).getByRole('button', { name: 'Update' })).toHaveAttribute('aria-disabled', 'true');
     await user.click(within(incompatible).getByRole('button', { name: 'Update' }));
     expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the host’s words for an update that needs another plugin’s first, with no Retry', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/owner-update-needed', 'This plugin needs the “Cedar” update first.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('This plugin needs the “Cedar” update first.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   it('does not start a disabled plugin through a package change', async () => {
@@ -1744,6 +1769,134 @@ describe('Uninstall', () => {
 
     const section = within(dialog()).getByRole('heading', { name: 'Open tabs', hidden: true }).parentElement;
     expect(section).toHaveTextContent(sentence);
+  });
+});
+
+describe('a plugin held back on an installation that was cut off', () => {
+  /** The page over `plugins`, with what it reads on first use read. */
+  const opened = async (plugins: readonly InventoryEntry[], options?: Options) => {
+    const mounted = await mount(plugins, options);
+    await act(async () => vi.dynamicImportSettled());
+
+    return mounted;
+  };
+
+  const held = [inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore' })];
+
+  it('offers to put the old version back, and asks the host for it', async () => {
+    const { h, user } = await opened(held);
+
+    const putBack = await within(detail()).findByRole('button', { name: 'Put back' });
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).toBeNull();
+    await user.click(putBack);
+    await flush();
+
+    expect(h.actions.resolve).toHaveBeenCalledExactlyOnceWith('alpha', true);
+  });
+
+  it('removes it after a confirm that says its files are kept', async () => {
+    const { h, user } = await opened(held);
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    expect(dialog).toHaveAccessibleName('Remove Alpha?');
+    expect(dialog).toHaveTextContent('Its files and data are not deleted');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove', hidden: true }));
+    await flush();
+
+    expect(h.actions.resolve).toHaveBeenCalledExactlyOnceWith('alpha', false);
+    expect(h.actions.uninstall).not.toHaveBeenCalled();
+  });
+
+  it('offers only removal where the old version is not there', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'remove' })]);
+
+    expect(await within(detail()).findByRole('button', { name: 'Remove…' })).toBeVisible();
+    expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
+  });
+
+  it('says that nothing was moved where a process of it may still run', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: { pid: 4242, path: '/profile/plugins/alpha/bin/plugin' } })]);
+
+    expect(detail()).toHaveTextContent('Process 4242 (/profile/plugins/alpha/bin/plugin) from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.');
+  });
+
+  it('says so without naming a process where the host could not read which', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: {} })]);
+
+    expect(detail()).toHaveTextContent('A process of it from before may still be running, so nothing was moved.');
+  });
+
+  it('says before removing it that its credentials are erased', async () => {
+    const { user } = await opened(held);
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
+
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    expect(dialog).toHaveTextContent('The credentials it saved are erased and can\'t come back. Its connection profiles stay in the kept folder until you delete it.');
+    expect(dialog).not.toHaveTextContent('connection profiles and the credentials it saved are erased');
+  });
+
+  it('keeps the focus in the plugin\'s header once the old version is put back', async () => {
+    const { h, user } = await opened(held);
+    const resolved = Promise.withResolvers<undefined>();
+    h.actions.resolve.mockReturnValueOnce(resolved.promise);
+    const read = Promise.withResolvers<readonly InventoryEntry[]>();
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Put back' }));
+    h.read.mockReturnValueOnce(read.promise);
+    resolved.resolve(undefined);
+    await flush();
+    read.resolve([inventoryEntry('alpha')]);
+    await flush();
+
+    expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
+    expect(document.activeElement?.closest('[data-pl-part="head"]')).not.toBeNull();
+  });
+});
+
+describe('the files a recovery kept', () => {
+  const opened = async (options: Options) => {
+    const mounted = await mount(four, options);
+    await flush();
+    await act(async () => vi.dynamicImportSettled());
+
+    return mounted;
+  };
+
+  const files = [{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA'] }, { pluginID: 'gone', name: 'Gone Plugin', folders: ['/profile/plugins/.kept-gone-BBBB'] }];
+  const keptFiles = () => ({
+    read: vi.fn<NonNullable<PluginsPageDeps['kept']>['read']>().mockResolvedValue(files),
+    remove: vi.fn<NonNullable<PluginsPageDeps['kept']>['remove']>().mockResolvedValue(undefined),
+  });
+
+  it('says where they are, and deletes them once the person says so', async () => {
+    const kept = keptFiles();
+    const { user } = await opened({ kept });
+
+    expect(await screen.findByText('/profile/plugins/.kept-gone-BBBB')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Delete the files kept for Gone Plugin…' }));
+    expect(kept.remove).not.toHaveBeenCalled();
+    kept.read.mockResolvedValue(files.slice(0, 1));
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: 'Delete', hidden: true }));
+    await flush();
+
+    expect(kept.remove).toHaveBeenCalledExactlyOnceWith('gone');
+    await waitFor(() => {
+      expect(screen.queryByText('/profile/plugins/.kept-gone-BBBB')).toBeNull();
+    });
+    expect(screen.getByText('/profile/plugins/.kept-alpha-AAAA')).toBeVisible();
+    expect(document.activeElement?.closest('[data-pl-part="row"]')).not.toBeNull();
+  });
+
+  it('are named by the uninstall of their plugin, which deletes them', async () => {
+    await opened({ kept: keptFiles() });
+    await screen.findByText('/profile/plugins/.kept-alpha-AAAA');
+
+    await choose('Uninstall…');
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('The files kept for it after an interrupted install are deleted too: /profile/plugins/.kept-alpha-AAAA');
+    expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-gone');
   });
 });
 

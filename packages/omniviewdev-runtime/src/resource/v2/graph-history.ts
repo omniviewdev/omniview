@@ -1047,7 +1047,7 @@ export type GraphWatchEdgeChange = {
 export type GraphWatchRunLink = { readonly resource: GraphResource; readonly role: 'target' | 'affected'; readonly disposition: string };
 
 /**
- * An action run that touched resources a watch follows: the second kind of change. What it says of the session that made it and of its parameters is for a person at a window of the host: `sessionLabel` and `paramsHash` are empty for any other
+ * An action run that touched resources a watch follows: the second kind of change. What it says of the session that made it is for a person at a window of the host: `sessionLabel` is empty for any other
  * caller.
  */
 export type GraphWatchRunChange = {
@@ -1055,7 +1055,6 @@ export type GraphWatchRunChange = {
   readonly actionID: string;
   readonly actorKind: string;
   readonly sessionLabel: string;
-  readonly paramsHash: string;
   readonly started: GraphHistoryInstant;
   readonly finished: GraphHistoryInstant;
   readonly outcome: string;

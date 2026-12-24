@@ -111,8 +111,8 @@ func (s *PluginGraphService) anchoredLinked(ctx context.Context, caller PluginGr
 	return answer.Linked(request.PerRoot)
 }
 
-// Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources alone, each with
-// the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
+// Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources, or of the types
+// that the page's plugin lends it, each row with the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
 // none.
 func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGraphCaller, request graphquery.ContributionRequest) (graphquery.Contribution, error) {
 	var result graphquery.Contribution
@@ -270,7 +270,7 @@ func (s *PluginGraphService) Catalog(ctx context.Context, caller PluginGraphCall
 	return result, err
 }
 
-// ActionRuns is [GraphQueryService.ActionRuns] of one resource of the plugin, as a browser page is told them: without session labels and parameter hashes, and by the hub's names.
+// ActionRuns is [GraphQueryService.ActionRuns] of one resource of the plugin, as a browser page is told them: without session labels, and by the hub's names.
 func (s *PluginGraphService) ActionRuns(ctx context.Context, caller PluginGraphCaller, request graphquery.ActionRunsRequest) (graphquery.ActionRunsResult, error) {
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.ActionRunsResult{}, err

@@ -3115,7 +3115,7 @@ describe('the update commands', () => {
   const at = (state: string, main = true) => {
     const request = vi.fn();
     const snapshot: UpdatesSnapshot = {
-      main, status: parseStatus({ state }), progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], restart: { phase: 'none', work: [] }, error: '', open: false,
+      main, status: parseStatus({ state }), progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], unstarted: false, restart: { phase: 'none', work: [] }, error: '', open: false,
     };
     const w = build({ updates: { request, getSnapshot: () => snapshot } });
     w.store.open({ kind: 'commands' });

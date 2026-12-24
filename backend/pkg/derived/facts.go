@@ -274,7 +274,7 @@ func (s *FactSet) Lookup(name string) (Value, bool) {
 	if s == nil {
 		return absent()
 	}
-	return lookupFact(s.facts, name)
+	return pluginFact(s.facts, name)
 }
 
 // Lookup reads one part fact; the part's name is the fact "name".
@@ -282,11 +282,19 @@ func (p *PartFacts) Lookup(name string) (Value, bool) {
 	if name == nameFact {
 		return stringValue(p.Name), true
 	}
-	return lookupFact(p.facts, name)
+	return pluginFact(p.facts, name)
 }
 
 // Lookup reads one link fact.
-func (l *Link) Lookup(name string) (Value, bool) { return lookupFact(l.facts, name) }
+func (l *Link) Lookup(name string) (Value, bool) { return pluginFact(l.facts, name) }
+
+// pluginFact reads a fact a plugin derived, which is never one of the host's names.
+func pluginFact(facts []fact, name string) (Value, bool) {
+	if hostSaid(name) {
+		return absent()
+	}
+	return lookupFact(facts, name)
+}
 
 // owner reports whether l names the carrying object's controlling owner: the
 // carrier is the owned end, so the link is incoming.

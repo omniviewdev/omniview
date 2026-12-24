@@ -24,6 +24,9 @@ const (
 	gzipHeader                         = 4
 )
 
+// HoldsGzip says that text holds a run of base64 that begins gzip data, in one, two or three layers.
+func HoldsGzip(text string) bool { return withoutCompressed(text) != text }
+
 // withoutCompressed returns text with each run of base64 that begins compressed data replaced by [Redacted], the lines
 // that wrap the run with it. It returns text itself, uncopied, when there is none.
 func withoutCompressed(text string) string {

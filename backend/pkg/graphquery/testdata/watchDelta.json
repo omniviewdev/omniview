@@ -173,7 +173,6 @@
       "actionID": "restart",
       "actorKind": "agent",
       "sessionLabel": "a1b2c3d4",
-      "paramsHash": "digest",
       "started": "1699999999000000",
       "finished": "1700000000000000",
       "outcome": "succeeded",

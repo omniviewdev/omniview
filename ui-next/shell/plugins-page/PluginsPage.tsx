@@ -1,7 +1,7 @@
 import { ConfirmDialog, Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { TabsStore } from '../core/tabs';
 import { usePageLocation } from '../tabs/drawn';
 import { usePageMemory } from '../../plugins/host/pageMemory';
@@ -14,20 +14,28 @@ import { onHostCategories } from '../settings/changes';
 import { pluginTarget } from '../settings/model/target';
 import { capabilityWord } from './capabilityWords';
 import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type RegistryClient, type RegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
-import { uninstallWords } from './core/words';
 import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPreview } from './core/types';
-import { ConfirmUninstall } from './ConfirmUninstall';
 import { Detail, type ReleaseFailure } from './Detail';
-import { RELEASE_REFUSALS } from './releaseRefusals';
+import { releaseRefusal } from './releaseRefusals';
 import type { OfferedRelease } from './registry';
 import type { DevelopmentClient } from './Development';
 import { reportFailure } from './failureReport';
 import { useList, useRow } from './hooks';
+import type { KeptFilesProps, KeptSource } from './KeptFiles';
+import type { UninstallConfirmProps } from './UninstallConfirm';
 import { List } from './List';
+import { NotLoaded } from './NotLoaded';
 import { useRegistryCatalog } from './registry';
 import styles from './PluginsPage.module.css';
 import { ThemeRegistryPreview } from './ThemeRegistryPreview';
+
+// Read when a person first asks to uninstall.
+const UninstallConfirm = lazy(async () => import('./UninstallConfirm')
+  .catch(() => ({ default: ({ onCancel }: UninstallConfirmProps) => <NotLoaded then={onCancel} /> })));
+
+// What recoveries of interrupted installations kept, read with the page and drawn where there is any.
+const KeptFiles = lazy(async () => import('./KeptFiles').catch(() => ({ default: (_: KeptFilesProps) => <NotLoaded /> })));
 
 // The installed inventory and its lifecycle actions remain the host's. The catalog augments it without taking ownership of installed state.
 
@@ -58,6 +66,8 @@ export type PluginsPageDeps = {
     readonly linkFolder: (token: string) => Promise<void>;
   } | undefined;
   readonly development?: DevelopmentClient | undefined;
+  /** What recoveries of interrupted installations kept (`PluginManager.ListKeptPluginFiles`), and the deletion of one plugin's. */
+  readonly kept?: KeptSource | undefined;
   /** The runtime's `Events`. */
   readonly events: EventSource;
   /** The inventory the window already holds, so the first frame has the list. */
@@ -142,8 +152,7 @@ function releaseOperations(client: RegistryClient) {
         (error: unknown) => {
           const problem = parseAppError(error);
           const { type } = problem;
-          const refusal = manifestRefusal(problem, change.from !== undefined) ??
-            (Object.hasOwn(RELEASE_REFUSALS, type) ? RELEASE_REFUSALS[type] : undefined);
+          const refusal = manifestRefusal(problem, change.from !== undefined) ?? releaseRefusal(problem);
           const failure = refusal ?? { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };
           publish({ running: null, failed: { change, failure, settings: type === 'omniview:settings/invalid-config', retryable: refusal === undefined } });
         },
@@ -418,6 +427,11 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         onClearThemeFilter={themesOnly ? () => {
           clearThemeFilter('registry');
         } : undefined}
+        footer={deps.kept === undefined ? undefined : (
+          <Suspense fallback={null}>
+            <KeptFiles source={deps.kept} events={deps.events} nameOf={(pluginID) => model.row(pluginID)?.plugin.name} />
+          </Suspense>
+        )}
         working={installing} releaseChangingId={running?.id} localBusy={installFile.isPending || pickFolder.isPending || linkFolder.isPending} onLocalPick={deps.local === undefined ? undefined : (kind) => {
           if (kind === 'archive') {
             installFile.mutate();
@@ -457,21 +471,21 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         }}
       />
       {target === undefined ? null : (
-        <ConfirmUninstall
-          words={uninstallWords(
-            target.plugin.name,
-            target.plugin.devMode,
-            Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length,
-          )}
-          version={target.plugin.version}
-          onConfirm={() => {
-            setConfirming(null);
-            model.uninstall(target.id);
-          }}
-          onCancel={() => {
-            setConfirming(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <UninstallConfirm
+            plugin={target.plugin}
+            id={target.id}
+            tabs={Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length}
+            kept={deps.kept}
+            onConfirm={() => {
+              setConfirming(null);
+              model.uninstall(target.id);
+            }}
+            onCancel={() => {
+              setConfirming(null);
+            }}
+          />
+        </Suspense>
       )}
       {requested === null ? null : (
         <ConfirmDialog

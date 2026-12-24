@@ -7,15 +7,15 @@ import { UpdatesDialog } from './UpdatesDialog';
 import type { PluginUpdate } from './types';
 import { percentOf } from './words';
 
-/** The status bar's item: absent unless there is an app update to tell of. */
+/** The status bar's item: absent unless there is an app update to tell of, or the plugins are being updated, which goes on with the dialog closed. */
 function useStatusItem(updates: Updates): void {
-  const { status, progress } = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
+  const { status, progress, updating } = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
   const state = status?.state;
   // A download that failed by itself leaves the update there to be taken.
   const offered = state === 'available' || (state === 'error' && status?.availableVersion !== '');
   const percent = percentOf(progress);
   const downloading = percent === 'indeterminate' ? 'Downloading update' : `Downloading update ${percent}%`;
-  const word = offered ? 'Update available' : state === 'ready' ? 'Restart to update' : state === 'downloading' ? downloading : undefined;
+  const word = updating ? 'Updating plugins' : offered ? 'Update available' : state === 'ready' ? 'Restart to update' : state === 'downloading' ? downloading : undefined;
   const spec = useMemo((): HostBarSpec | undefined => (word === undefined ? undefined : {
     id: 'host/updates',
     point: 'status-bar',

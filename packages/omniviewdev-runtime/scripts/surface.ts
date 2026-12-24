@@ -565,6 +565,20 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'A list has one way to show its rows while it loads, so the option goes in place, with no new major (DQ13).',
     revision: 33,
   },
+  {
+    surface: 'host/ui-runtime@2',
+    exports: ['GraphChangeRun.paramsHash', 'GraphWatchRunChange.paramsHash'],
+    pr: 1846,
+    reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
+    revision: 36,
+  },
+  {
+    surface: 'host/ui-extensions@2',
+    exports: ['GraphChangeRun.paramsHash', 'GraphWatchRunChange.paramsHash'],
+    pr: 1846,
+    reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
+    revision: 6,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */

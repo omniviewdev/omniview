@@ -161,6 +161,11 @@ func TestCapabilitiesFenceReadWriteAndReplay(t *testing.T) {
 	provider.onMutate = func() { write.validate = func() error { return denied() } }
 	_, err = s.Update(context.Background(), writeToken, "kubernetes", "target", req)
 	require.Error(t, err)
+	// The write was made: that the grant ended during it does not make it one that failed.
+	var unknown interface{ ActionOutcomeUnknown() bool }
+	require.ErrorAs(t, err, &unknown)
+	require.True(t, unknown.ActionOutcomeUnknown())
+	require.Equal(t, "INTERNAL", v2.ErrorCode(err), "the code a borrower takes for an outcome that is not known")
 	require.EqualValues(t, 2, provider.writes.Load())
 	s.retire(hex.EncodeToString(writeToken), write)
 	_, err = s.Update(context.Background(), writeToken, "kubernetes", "target", req)

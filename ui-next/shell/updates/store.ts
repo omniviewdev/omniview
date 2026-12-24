@@ -30,6 +30,8 @@ export type UpdatesSnapshot = {
   /** How many plugins the last such pass updated, and those it could not. */
   readonly updated: number;
   readonly refused: readonly PluginUpdateRefusal[];
+  /** The last press for such a pass could not start it: its chunk did not load. */
+  readonly unstarted: boolean;
   readonly restart: Restart;
   /** A call of this window that failed and that the host's status does not say. */
   readonly error: string;
@@ -65,7 +67,7 @@ const NO_RESTART: Restart = Object.freeze({ phase: 'none', work: [] });
 
 export function createUpdates(client: UpdateClient, options: { readonly modalOpen?: () => boolean } = {}): Updates {
   const { modalOpen = () => false } = options;
-  let snapshot: UpdatesSnapshot = { status: undefined, main: undefined, progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], restart: NO_RESTART, error: '', open: false };
+  let snapshot: UpdatesSnapshot = { status: undefined, main: undefined, progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], unstarted: false, restart: NO_RESTART, error: '', open: false };
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<UpdatesSnapshot>): void => {
     snapshot = { ...snapshot, ...patch };
@@ -226,17 +228,33 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
       return;
     }
 
-    publish({ updating: true, step: undefined, updated: 0, refused: [] });
-    const { updateEach } = await import('./updateEach');
-    const pass = await updateEach(snapshot.plugins.available, {
-      install: client.install,
-      read: async () => readPlugins('check'),
-      offers: () => snapshot.plugins.available,
-      at: (name, left) => {
-        publish({ step: { name, left } });
-      },
+    publish({ updating: true, step: undefined, updated: 0, refused: [], unstarted: false });
+    // A chunk of its own, loaded at the press.
+    const chunk = await import('./updateEach').catch((error: unknown) => {
+      console.warn('[updates] the update of the plugins could not be loaded', error);
+      return undefined;
     });
-    publish({ updating: false, step: undefined, ...pass });
+    if (chunk === undefined) {
+      publish({ updating: false, unstarted: true });
+      return;
+    }
+
+    try {
+      const { installed, ...pass } = await chunk.updateEach(snapshot.plugins.available, {
+        install: client.install,
+        read: async () => readPlugins('check'),
+        offers: () => snapshot.plugins.available,
+        at: (name, left) => {
+          publish({ step: { name, left } });
+        },
+      });
+      // Where the offers could not be read again, what was installed is still listed: it is no offer any more.
+      publish({ ...pass, plugins: { ...snapshot.plugins, available: snapshot.plugins.available.filter((offer) => !installed.has(offer)) } });
+    } catch (error) {
+      console.warn('[updates] the plugins could not be updated', error);
+    } finally {
+      publish({ updating: false, step: undefined });
+    }
   };
 
   const cancel = async (): Promise<void> => {

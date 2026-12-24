@@ -53,7 +53,7 @@ func waitActionGraphSources(t *testing.T, rig *ingestRig, types ...string) {
 func actionGraphStart(rig *ingestRig, target resourcev2.ReadTarget, runID string) actions.RunStart {
 	return actions.RunStart{
 		RunID: runID, PluginID: "p1", ActorKind: "person", Started: rig.clock.Now(),
-		DescriptorDigest: strings.Repeat("a", 64), ParamsHash: strings.Repeat("b", 64),
+		DescriptorDigest: strings.Repeat("a", 64),
 		Request: resourcev2.ActionRequest{
 			Route: target.Route, Action: "drain",
 			Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{

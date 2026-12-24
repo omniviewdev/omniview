@@ -4,6 +4,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import { recordsConnection, type RecordedState, type RecordedStore } from '../../shell/settings/model/recordedConnections';
+import type { ActionStore } from './actions/store';
 import type { GraphReads } from './graphReads';
 import type { RelationshipsSource } from './relationships/port';
 
@@ -101,11 +102,11 @@ function isReference(value: unknown): value is ResourceReference {
 export type Rooted = { readonly subject?: GraphTarget | undefined; readonly shown?: (() => boolean) | undefined; readonly weak?: (() => boolean) | undefined };
 
 /** What `ctx.graph` is for one plugin. Every read of it is asynchronous, so the code that makes them (`graphReads.ts`) is loaded by a handle's first one: the entry of the window holds none of it. */
-function handleFor(plugin: string, source: PageGraphSource, open: OpenGraph, rooted: Rooted): GraphHostV1 {
+function handleFor(plugin: string, source: PageGraphSource, open: OpenGraph, rooted: Rooted, actions: ActionStore | undefined): GraphHostV1 {
   let loaded: Promise<GraphReads> | undefined;
   // A load that failed is not kept: the next read asks for the code again.
   const reads = async (): Promise<GraphReads> => (loaded ??= import('./graphReads').then(
-    ({ graphReadsOf }) => graphReadsOf(plugin, source, rooted),
+    ({ graphReadsOf }) => graphReadsOf(plugin, source, rooted, actions),
     (error: unknown) => {
       loaded = undefined;
       throw error;
@@ -139,18 +140,18 @@ function handleFor(plugin: string, source: PageGraphSource, open: OpenGraph, roo
 
 /**
  * The window's `ctx.graph` handles, one for each plugin, made on the first ask and given again as it was; and, for a view on the page of a resource, one that also reads from that resource, the
- * `subject`, which the caller holds for as long as the page shows it.
+ * `subject`, which the caller holds for as long as the page shows it. `actions` is what the window already knows of the actions: a run is titled from it, and nothing is read for a title.
  */
-export function pageGraphsOf(source: PageGraphSource, open: OpenGraph, weak?: () => boolean): Graphs['page'] {
+export function pageGraphsOf(source: PageGraphSource, open: OpenGraph, weak?: () => boolean, actions?: ActionStore): Graphs['page'] {
   const made = new Map<string, GraphHostV1>();
   return (plugin, subject, shown) => {
     if (subject) {
-      return handleFor(plugin, source, open, { subject, shown, weak });
+      return handleFor(plugin, source, open, { subject, shown, weak }, actions);
     }
 
     let handle = made.get(plugin);
     if (handle === undefined) {
-      handle = handleFor(plugin, source, open, {});
+      handle = handleFor(plugin, source, open, {}, actions);
       made.set(plugin, handle);
     }
 

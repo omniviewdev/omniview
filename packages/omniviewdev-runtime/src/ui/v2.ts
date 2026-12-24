@@ -313,7 +313,7 @@ export { isCancelledError, parseAppError } from '../errors/parseAppError';
 
 // The types of the graph handle that a plugin's pages are given (`ContextV1.graph`: the typed reads of the graph of the plugin's own connections) and what its reads answer. The handle is the host's and every page has it; a plugin's tests of a view
 // make a stand-in with `createGraphDouble` (`@omniviewdev/runtime/ui/testing`).
-export type { GraphAnchorV1, GraphByHandleV1, GraphHandleTargetV1, GraphHostV1, GraphLinkedByHandleV1, GraphPageActionRunsRequest, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphResourceTarget, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
+export type { GraphAnchorV1, GraphByHandleV1, GraphHandleTargetV1, GraphHostV1, GraphLinkedByHandleV1, GraphPageActionRun, GraphPageActionRunsRequest, GraphPageActionRunsResult, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphResourceTarget, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
 export type {
   GraphActionRun,
   GraphActionRunsRequest,

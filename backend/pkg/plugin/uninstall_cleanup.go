@@ -152,7 +152,7 @@ func observeUninstalled(ctrl any, id string) error {
 // time budget for the start's pass over the pending uninstalls.
 func (pm *pluginManager) finishPendingUninstall(ctx context.Context, recovery *uninstallRecovery) error {
 	id := recovery.Plugin.ID
-	err := pm.removeUninstallRecovery(recovery, func() error { return pm.finishUninstall(ctx, id) })
+	err := pm.removeUninstallRecovery(recovery, func() error { return pm.completeUninstall(ctx, id) })
 	if err != nil {
 		pm.installLogger().Warnw(ctx, "pending plugin uninstall could not be completed at startup",
 			"pluginID", id, "errorClass", telemetryutil.ErrorClass(err))

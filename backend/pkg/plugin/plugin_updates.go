@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
 )
 
@@ -142,7 +143,7 @@ func pluginUpdateMessage(err error) string {
 		return "The registry changed while the update was being checked."
 	case errors.As(err, &problem):
 		if problem.Type == apperror.TypePluginThemeConsentMismatch || problem.Type == apperror.TypePluginVerificationFailed ||
-			problem.Type == apperror.TypePluginSelectionChanged || problem.Status == http.StatusBadGateway {
+			problem.Type == apperror.TypePluginSelectionChanged || problem.Type == apperror.TypePluginOwnerUpdateNeeded || problem.Status == http.StatusBadGateway {
 			return problem.Detail
 		}
 		return "The update could not be installed. The installed version was kept."
@@ -308,11 +309,7 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	pm.recordsMu.RLock()
 	for id, record := range pm.records {
 		names[id] = cmp.Or(record.Metadata.Name, id)
-		if requires := record.Metadata.Requires; requires != nil {
-			for _, connection := range requires.Connections {
-				borrows[id] = append(borrows[id], connection.Plugin)
-			}
-		}
+		borrows[id] = ownersOf(record.Metadata)
 		// The same installations the Plugins page offers a release change for.
 		if record.Enabled && record.Origin != builtinPluginOrigin && !devLinked(record.DevMode, record.DevPath) &&
 			record.ArchiveProvenance.Kind != plugintypes.ArchiveLocal && record.Revision != "" && record.Metadata.Version != "" {
@@ -347,7 +344,7 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 		return cmp.Or(strings.Compare(strings.ToLower(aName), strings.ToLower(bName)), strings.Compare(aID, bID))
 	}
 	slices.SortFunc(result.Available, func(a, b PluginUpdate) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
-	result.Available = ownersFirst(result.Available, borrows)
+	result.Available = ownersFirst(result.Available, func(update PluginUpdate) string { return update.PluginID }, borrows)
 	slices.SortFunc(result.Applied, func(a, b PluginAutoUpdate) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
 	slices.SortFunc(result.Failed, func(a, b PluginUpdateFailure) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
 	slices.SortFunc(result.Blocked, func(a, b PluginUpdateBlocked) int {
@@ -356,15 +353,27 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	return result
 }
 
-// ownersFirst orders the offered updates so that a plugin comes after those it borrows connections from: a borrower that
-// is updated first may need what the old owner does not give. It keeps the order otherwise; of plugins that borrow from
-// each other, one comes first.
-func ownersFirst(updates []PluginUpdate, borrows map[string][]string) []PluginUpdate {
-	waiting := make(map[string]PluginUpdate, len(updates))
-	for _, update := range updates {
-		waiting[update.PluginID] = update
+// ownersOf are the plugins that a manifest borrows connections from.
+func ownersOf(meta config.PluginMeta) []string {
+	if meta.Requires == nil {
+		return nil
 	}
-	ordered := make([]PluginUpdate, 0, len(updates))
+	var owners []string
+	for _, connection := range meta.Requires.Connections {
+		owners = append(owners, connection.Plugin)
+	}
+	return owners
+}
+
+// ownersFirst orders updates, each of the plugin that idOf names, so that a plugin comes after those it borrows
+// connections from: a borrower that is updated first may need what the old owner does not give. It keeps the order
+// otherwise; of plugins that borrow from each other, one comes first.
+func ownersFirst[T any](updates []T, idOf func(T) string, borrows map[string][]string) []T {
+	waiting := make(map[string]T, len(updates))
+	for _, update := range updates {
+		waiting[idOf(update)] = update
+	}
+	ordered := make([]T, 0, len(updates))
 	var place func(id string)
 	place = func(id string) {
 		update, ok := waiting[id]
@@ -378,7 +387,7 @@ func ownersFirst(updates []PluginUpdate, borrows map[string][]string) []PluginUp
 		ordered = append(ordered, update)
 	}
 	for _, update := range updates {
-		place(update.PluginID)
+		place(idOf(update))
 	}
 	return ordered
 }

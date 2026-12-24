@@ -518,7 +518,6 @@ func TestGraphWatchNextUsesCurrentDetail(t *testing.T) {
 	assert.Equal(t, run.SessionLabel, read(full, watched).SessionLabel)
 	for _, short := range []graphquery.RunChange{read(trimmed, watched), read(full, limited)} {
 		assert.Empty(t, short.SessionLabel)
-		assert.Empty(t, short.ParamsHash)
 		assert.NotEqual(t, run.RunID, short.RunID)
 	}
 }
