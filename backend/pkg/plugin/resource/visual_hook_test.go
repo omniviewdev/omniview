@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -135,15 +136,13 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	}}})
 	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	records := recordsByID(waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" && len(e.Records) == 2 }).Records)
-	snapshot := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return toldWithVisuals("gold")(e) && len(e.Records) == 2 })
-	coloured := recordsByID(snapshot.Records)
-	gold := coloured["gold"]
+	records, last := heldRows(t, events, view.ViewID, 2, "gold")
+	gold := records["gold"]
 	require.NotNil(t, gold.Visuals.Self)
 	require.Equal(t, visuals.ToneRed, gold.Visuals.Self.Tone)
 	require.Equal(t, "gold", gold.Visuals.Self.Identity)
-	require.Contains(t, coloured, "hostile")
-	require.Nil(t, coloured["hostile"].Visuals, "facts the type does not declare are dropped, so no rule reads them")
+	require.Contains(t, records, "hostile")
+	require.Nil(t, records["hostile"].Visuals, "facts the type does not declare are dropped, so no rule reads them")
 	facts, ok := engine.Facts(records["hostile"].AddressKey)
 	require.True(t, ok, "the member is kept without its facts")
 	encoded, err := json.Marshal(facts.Facts)
@@ -169,7 +168,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	sourceSend(again.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{tiered(target.Target, "gold", "gold", nil)}}})
 	sourceSend(again.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	refreshed := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
-		return e.Kind == "snapshot" && e.ViewGeneration != snapshot.ViewGeneration && len(e.Records) == 1
+		return e.Kind == "snapshot" && e.ViewGeneration != last.ViewGeneration && len(e.Records) == 1
 	})
 	require.NotNil(t, refreshed.Records[0].Visuals)
 	require.Equal(t, before, log.cleared(key), "the refresh retracted a member it kept")
@@ -180,6 +179,19 @@ func controllerLink(target resourcev2.ReadTarget, id, uid string) resourcev2.Der
 	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: uid, Target: resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: visualOwnerType, ID: id, Scope: []resourcev2.ScopeEntry{}},
 	}}
+}
+
+// heldRows waits until a view that was told count rows holds the member with its visuals, and answers what it was told of each
+// row last, with the event that brought the visuals. The rows of a list that is still loading are told without visuals; once it
+// is read, only what changed is told again, in one event or in several.
+func heldRows(t *testing.T, events *recordingEmitter, view string, count int, member string) (map[string]viewdata.ViewRecord, viewdata.Event) {
+	t.Helper()
+	rows := map[string]viewdata.ViewRecord{}
+	last := waitSourceView(t, events, view, func(e viewdata.Event) bool {
+		maps.Copy(rows, recordsByID(slices.Concat(e.Records, e.Upserts)))
+		return len(rows) == count && rows[member].Visuals != nil
+	})
+	return rows, last
 }
 
 // toldWithVisuals matches the snapshot event that tells the member id with its visuals. A view is told the rows of a
