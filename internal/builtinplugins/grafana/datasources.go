@@ -426,9 +426,12 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 	}
 	code := signals.IssueFailed
 	switch {
-	case errors.Is(err, errDenied), errors.Is(err, errCredential):
+	case errors.Is(err, errDenied):
 		code = signals.IssueUnauthorized
-	case errors.Is(err, errUnreachable):
+	// The server was not asked: the sign-in that the datasource needs cannot be read.
+	case errors.Is(err, errCredential):
+		code = signals.IssueRequired
+	case errors.Is(err, errUnreachable), errors.Is(err, errDeadline):
 		code = signals.IssueUnreachable
 	}
 	return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: code}}}, nil

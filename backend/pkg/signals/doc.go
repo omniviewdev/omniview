@@ -64,14 +64,13 @@
 //
 // # Health
 //
-// The hub keeps in memory, for each source (a provider's connection and a datasource of it), when it last answered and, since then, the first failure, the class of
-// the last one, their count and the connections whose reads failed ([SourceHealth]). It is written by the answers of the reads that the hub makes anyway and by the
-// test of a saved datasource; the hub reads no source to learn it, keeps no text of a plugin or a server, and saves none of it. Only a failure of the source counts:
-// unreachable, too slow, the sign-in refused, a setting that a test says is not taken, and a failure of the plugin. A read that its caller gave up, one that the rules
-// refuse, a query that is refused as it is or not served, and a frame that only says "failed" say nothing. A retirement drops the records of what it retires, so an
-// answer that comes after it writes nothing, and the source is not read yet again; a save or a delete of a datasource drops that datasource's alone. At most
-// [MaxSourceRecords] are kept. [Hub.SourceHealth] answers a window, and [Hub.OnHealthChanged] is told of changes at most once each [HealthEventInterval]. Live
-// sessions, previews and discoveries write nothing.
+// The hub keeps in memory, for each source (a provider's connection and a datasource of it), what it has heard of it ([SourceHealth]): when it last answered; since
+// then, the first failure, the class of the last one, their count and the connections whose reads failed; and, apart from those, the answers that held only rows that
+// say "failed". It is written by the answers of the reads that the hub makes anyway and by the test of a saved datasource; the hub reads no source to learn it, keeps
+// no text of a plugin or a server, and saves none of it. docs/signals/decisions.md holds the table of what each answer is. A retirement drops the records of what it
+// retires, so an answer that comes after it writes nothing, and the source is not read yet again; a save or a delete of a datasource, and [Hub.SignInChanged], drop
+// that datasource's alone. At most [MaxSourceRecords] are kept. [Hub.SourceHealth] answers a window, and [Hub.OnHealthChanged] is told at most once each
+// [HealthEventInterval].
 //
 // # Saved routes
 //

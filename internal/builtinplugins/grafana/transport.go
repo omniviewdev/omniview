@@ -21,6 +21,9 @@ const requestTimeout = 30 * time.Second
 var (
 	errDenied      = errors.New("grafana: the metrics server refused the credential")
 	errUnreachable = errors.New("grafana: the metrics server was not reached")
+	errDeadline    = errors.New("grafana: the metrics server did not answer in time")
+	errRefused     = errors.New("grafana: the metrics server refused the query")
+	errTooLarge    = errors.New("grafana: the answer of the metrics server is larger than a response may be")
 	errFailed      = errors.New("grafana: the metrics server did not answer the request")
 	errServer      = errors.New("grafana: the metrics server failed")
 	errCredential  = errors.New("grafana: the credential of the datasource cannot be read")
@@ -28,12 +31,44 @@ var (
 	errRedirect    = errors.New("grafana: redirects are not followed")
 )
 
-// status is what a frame says of a request that failed.
+// status is what a frame says of a request that failed. A query that the server refused is one that is wrong, and is not
+// said to have failed as a source that answers nothing that can be read is.
 func status(err error) signals.Status {
-	if errors.Is(err, errDenied) || errors.Is(err, errCredential) {
+	switch {
+	case errors.Is(err, errDenied), errors.Is(err, errCredential):
 		return signals.StatusDenied
+	case errors.Is(err, errRefused):
+		return signals.StatusInvalidContext
 	}
 	return signals.StatusFailed
+}
+
+// unheard says whether a failure of a request is one of a server that did not answer it: it was not reached, was not
+// read in time, failed, answered what is no answer of the API, or was not asked for want of the credential. An answer that
+// is larger than a response may be is one of them too, so that it is asked for in parts.
+func unheard(err error) bool {
+	for _, kind := range []error{errDeadline, errUnreachable, errServer, errFailed, errCredential, errTooLarge} {
+		if errors.Is(err, kind) {
+			return true
+		}
+	}
+	return false
+}
+
+// silence is the error of a read of which nothing was answered, of the kind of its first failure. A failure that has no
+// kind is the server's or the plugin's, which the SDK says of an error that it does not know.
+func silence(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, errDeadline):
+		return signals.DeadlineExceeded(err)
+	case errors.Is(err, errUnreachable):
+		return signals.Unavailable(err)
+	case errors.Is(err, errTooLarge):
+		return signals.TooLarge(err)
+	case errors.Is(err, errCredential):
+		markUnreadable(ctx)
+	}
+	return err
 }
 
 // generation is the HTTP client of one saved state of a datasource. A save or a delete retires it, which cancels what
@@ -108,8 +143,8 @@ func (c call) authorize(ctx context.Context, request *http.Request) (string, fun
 
 // send makes one request, with the credential of the datasource read for it, and returns the body of a successful
 // answer. A form is sent in the body of a POST. An answer that writes the token back is refused. No error holds the
-// address, the body or the credential, and errUnreachable is one of a server that gave no answer while the caller still
-// waited.
+// address, the body or the credential. errUnreachable is one of a server that gave no answer while the caller still
+// waited, and errDeadline one that had not answered when the caller's time was up.
 func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, error) {
 	caller := ctx
 	ctx, cancel := context.WithCancel(ctx)
@@ -130,15 +165,23 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	if form != nil {
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
+	late := func() bool { return errors.Is(caller.Err(), context.DeadlineExceeded) }
 	token, release, err := c.authorize(ctx, request)
 	if err != nil {
+		if late() {
+			return nil, errDeadline
+		}
 		return nil, err
 	}
 	defer release()
 	response, err := c.generation.client.Do(request)
 	switch {
+	case err != nil && late():
+		return nil, errDeadline
+	case err != nil && c.generation.done():
+		return nil, errStopped
 	// A redirect is an answer of a server that was reached.
-	case err != nil && !errors.Is(err, errRedirect) && caller.Err() == nil && !c.generation.done():
+	case err != nil && !errors.Is(err, errRedirect) && caller.Err() == nil:
 		return nil, errUnreachable
 	case err != nil:
 		return nil, errFailed
@@ -149,6 +192,9 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 		return nil, errDenied
 	case response.StatusCode >= http.StatusInternalServerError:
 		return nil, errServer
+	// What the Prometheus API answers a query that is wrong with.
+	case response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity:
+		return nil, errRefused
 	case response.StatusCode < 200 || response.StatusCode >= 300:
 		return nil, errFailed
 	}
@@ -157,7 +203,14 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 	// A password may be a word that a series holds, so only the echo of a bearer token fails a read; what is shown as it
 	// is refuses both.
 	secret := token != "" && (c.verbatim || c.target.value(settingUsername) == "")
-	if err != nil || len(data) > signals.MaxResponseBytes || (secret && bytes.Contains(data, []byte(token))) {
+	switch {
+	case err != nil && late():
+		return nil, errDeadline
+	case err != nil:
+		return nil, errFailed
+	case len(data) > signals.MaxResponseBytes:
+		return nil, errTooLarge
+	case secret && bytes.Contains(data, []byte(token)):
 		return nil, errFailed
 	}
 	if c.generation.done() {

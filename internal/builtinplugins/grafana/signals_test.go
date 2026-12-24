@@ -148,6 +148,9 @@ func (p *prometheus) answer(w http.ResponseWriter, path, body string) {
 		query, _ := unescape(strings.TrimPrefix(body, "query="))
 		if code := p.refuses(path, query); code != 0 {
 			// The body is one that would be read, so that the status alone refuses it.
+			if code >= http.StatusMultipleChoices && code < http.StatusBadRequest {
+				w.Header().Set("Location", "http://elsewhere.test/")
+			}
 			w.WriteHeader(code)
 			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
 			return
@@ -340,7 +343,8 @@ func TestARedirectCarriesNoToken(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, response.Test.OK)
-	assert.Equal(t, signals.StatusFailed, statusOf(r.read(t)))
+	_, err = r.query(t.Context())
+	assert.Equal(t, signals.FailInternal, signals.ProviderErrorKindOf(err), "a redirect is a failure of the source")
 	assert.Empty(t, presented, "the other server was not asked")
 }
 
@@ -458,7 +462,8 @@ func TestAServersFailureIsNotAnAnswerThatIsKept(t *testing.T) {
 	r.server.refuses = func(string, string) int { return code }
 
 	_, err := r.queryOf(t.Context(), "ds-1")
-	assert.Equal(t, signals.FailUnavailable, signals.ProviderErrorKindOf(err))
+	// A server that answered is not one that was not reached.
+	assert.Equal(t, signals.FailInternal, signals.ProviderErrorKindOf(err))
 
 	code = 0
 	_, err = r.queryOf(t.Context(), "ds-1")
@@ -502,12 +507,14 @@ func TestASaveCancelsWhatIsInFlight(t *testing.T) {
 	assert.Equal(t, signals.StatusFailed, statusOf((<-answered).Frames))
 }
 
-func TestAnUnboundDatasourceIsDeniedAndSendsNothing(t *testing.T) {
+func TestAnUnboundDatasourceSendsNothing(t *testing.T) {
 	r := newRig(t)
 	r.save(t, datasourceAt("ds-1", fakeURL))
 	r.provider.port = refusing{r.keys}
 
-	assert.Equal(t, signals.StatusDenied, statusOf(r.read(t)))
+	_, err := r.query(t.Context())
+
+	require.ErrorIs(t, err, errCredential)
 	assert.Empty(t, r.server.queries)
 }
 
@@ -589,7 +596,7 @@ func TestSignalsThatEndDifferentlyAreAskedApart(t *testing.T) {
 	response, err := r.provider.Query(t.Context(), ranged(subjects, 3, cores()))
 	require.NoError(t, err)
 	require.Len(t, response.Frames, 1)
-	assert.Equal(t, signals.StatusFailed, response.Frames[0].Meta.Status)
+	assert.Equal(t, signals.StatusInvalidContext, response.Frames[0].Meta.Status)
 }
 
 func TestPointsThatDoNotFitAreAskedForInParts(t *testing.T) {
@@ -631,20 +638,29 @@ func TestWhatAServerAnswersBecomesAStatus(t *testing.T) {
 		code   int
 		says   string
 		status signals.Status
+		// failure is the kind of a read that nothing was answered of, which has no frames.
+		failure signals.ProviderErrorKind
 	}{
-		"unauthorized":       {code: http.StatusUnauthorized, status: signals.StatusDenied},
-		"forbidden":          {code: http.StatusForbidden, status: signals.StatusDenied},
-		"a server's refusal": {code: http.StatusBadRequest, status: signals.StatusFailed},
+		"unauthorized":         {code: http.StatusUnauthorized, status: signals.StatusDenied},
+		"forbidden":            {code: http.StatusForbidden, status: signals.StatusDenied},
+		"a server's refusal":   {code: http.StatusBadRequest, status: signals.StatusInvalidContext},
+		"nothing of that path": {code: http.StatusNotFound, failure: signals.FailInternal},
 		"the token written back": {says: `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"a","seen":"` +
-			secret + `"},"value":[1700000000,"1"]}]}}`, status: signals.StatusFailed},
-		"more than a response may be": {says: strings.Repeat(" ", signals.MaxResponseBytes+1), status: signals.StatusFailed},
+			secret + `"},"value":[1700000000,"1"]}]}}`, failure: signals.FailInternal},
+		"more than a response may be": {says: strings.Repeat(" ", signals.MaxResponseBytes+1), failure: signals.FailTooLarge},
 	} {
 		r := newRig(t)
 		r.save(t, datasourceAt("ds-1", fakeURL))
 		r.server.says = c.says
 		r.server.refuses = func(string, string) int { return c.code }
 
-		assert.Equal(t, c.status, statusOf(r.read(t)), name)
+		response, err := r.query(t.Context())
+
+		if c.failure != "" {
+			assert.Equal(t, c.failure, signals.ProviderErrorKindOf(err), name)
+		} else if assert.NoError(t, err, name) {
+			assert.Equal(t, c.status, statusOf(response.Frames), name)
+		}
 		assert.Zero(t, r.keys.held, "the lease is given back: %s", name)
 	}
 }

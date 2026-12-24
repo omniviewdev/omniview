@@ -14,6 +14,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/promql"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/promql/recipe"
 )
 
@@ -153,6 +154,8 @@ func (p *Provider) Query(ctx context.Context, request signals.QueryRequest) (sig
 		return out, err
 	}
 	read := reading{divisible: len(request.Subjects)*len(request.Signals) > 1, points: 0, size: 0, gaps: nil}
+	// silent is the first failure of a server that did not answer, and answered says that another signal was answered.
+	var silent error
 	answered := false
 	for _, signal := range request.Signals {
 		at := slices.IndexFunc(request.Recipes, func(r signals.Recipe) bool { return r.ID == signal })
@@ -163,18 +166,22 @@ func (p *Provider) Query(ctx context.Context, request signals.QueryRequest) (sig
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return signals.QueryResponse{}, ctx.Err()
 		}
-		// A server that was not reached, or that failed, has not answered: what it may answer later is not held back by
-		// an answer that is kept.
-		answered = answered || !errors.Is(failure, errUnreachable) && !errors.Is(failure, errServer)
+		switch {
+		case !unheard(failure):
+			answered = true
+		case silent == nil:
+			silent = failure
+		}
 		if !read.add(frames) {
 			return signals.QueryResponse{}, signals.TooLarge(errSplit)
 		}
 		out.Frames = append(out.Frames, frames...)
 	}
 	switch {
-	// Nothing was answered: an answer of frames would be kept and shown again, and there is none to keep.
-	case !answered:
-		return signals.QueryResponse{}, signals.Unavailable(errUnreachable)
+	// Nothing was answered: an answer of frames would be kept and shown again, and there is none to keep. What the server
+	// may answer later is not held back, and the host is told how the source failed.
+	case !answered && silent != nil:
+		return signals.QueryResponse{}, silence(ctx, silent)
 	case !read.fits(request):
 		return signals.QueryResponse{}, signals.TooLarge(errSplit)
 	}
@@ -259,7 +266,19 @@ func evaluate(
 	}
 	frames, err := compiled.Decode(body, from, window)
 	if err != nil {
-		return unanswered(from, wanted, subjects, window, signals.StatusFailed), err
+		var refused *promql.Error
+		if errors.As(err, &refused) {
+			switch refused.Kind {
+			// The server says that the query is wrong.
+			case promql.InvalidQuery:
+				err = errRefused
+			// It answered the query with what no signal can be read from, which the frames say as a failure.
+			case promql.InvalidResult:
+			case promql.Unavailable, promql.InvalidRequest:
+				err = errFailed
+			}
+		}
+		return unanswered(from, wanted, subjects, window, status(err)), err
 	}
 	return frames, nil
 }

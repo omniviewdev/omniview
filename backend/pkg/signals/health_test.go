@@ -83,7 +83,7 @@ func (h *health) read(t *testing.T, pod, id string) {
 }
 
 // native is a signal of a source of the connection's own, with no datasource.
-func native(id, provider string) signals.Source {
+func native(provider string) signals.Source {
 	out := hubtest.Source(hubtest.Alpha)
 	out.ProviderID, out.DatasourceKind, out.DatasourceUID = provider, "", ""
 	return out
@@ -552,7 +552,7 @@ func TestTheSourcesOfAConnectionWithNoDatasourceAreApart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHealth(t)
 		cpu, lines := descriptor(hubtest.Alpha, "cpu"), descriptor(hubtest.Alpha, "memory")
-		cpu.Source, lines.Source = native("cpu", "metrics-server"), native("memory", "events")
+		cpu.Source, lines.Source = native("metrics-server"), native("events")
 		h.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{cpu, lines}})
 		h.alpha.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
 			if request.Signals[0] == "cpu" {
@@ -578,7 +578,7 @@ func TestARowThatANativeSourceDeniesIsNotARefusedSignIn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHealth(t)
 		cpu := descriptor(hubtest.Alpha, "cpu")
-		cpu.Source = native("cpu", "events")
+		cpu.Source = native("events")
 		h.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{cpu}})
 		h.alpha.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
 			return rowsOf(cpu.Source, request, signals.StatusDenied)
