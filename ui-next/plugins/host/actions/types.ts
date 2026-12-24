@@ -23,6 +23,8 @@ export const HOST_DELETE_ENTRY = 'omniview/resource.delete.v1';
 export type ActionTargetV1 = {
   readonly pluginID: string;
   readonly route: AccessRoute;
+  /** The plugin whose connection `route` names, where it is not `pluginID`: the catalog is then of the actions that run on it by a grant. No item carries it. */
+  readonly owner?: string;
   readonly reference?: ResourceReference;
   /** Narrows what is meant for the person who reads it: one part of a resource that has no address of its own (the Go `resourcev2.Part`). The plugin is not sent it and no run records it. */
   readonly part?: PartV1;

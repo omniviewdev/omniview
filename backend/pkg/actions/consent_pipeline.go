@@ -72,7 +72,8 @@ func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 	}
 	switch request.Principal().Kind() {
 	case invocation.KindWindow:
-		return originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
+		// A borrowed connection is asked for every time: no descriptor turns that off, and no yes is kept.
+		return borrows(descriptor) || originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
 	case invocation.KindAutomation:
 		return true
 	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
@@ -375,6 +376,13 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	}
 	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
 	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
+	if confirmation.Borrowed != nil {
+		// The person knows the lent connection by its name, which is then the subject, with the id under it.
+		if name, named := h.connectionName(confirmation.Borrowed.OwnerID, confirmation.ConnectionID); named {
+			subject.Name = name
+		}
+		return nil
+	}
 	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
 	if confirmation.Stage != "command" {
 		subject.Meta = h.namedConnection(confirmation.PluginID, confirmation.ConnectionID, subject.Meta)
@@ -385,14 +393,22 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 // namedConnection is a connection as a question says it: the name the host has for it with what is already said of it,
 // and that alone where the host has none.
 func (h *Hub) namedConnection(plugin, connection, said string) string {
-	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
-	if !ok || said == "" {
+	if said == "" {
 		return said
 	}
-	if text, safe := apperror.PublicText(names.ConsentConnectionName(plugin, connection), subjectLabelRunes); safe && text != said {
-		return text + " (" + said + ")"
+	if name, named := h.connectionName(plugin, connection); named && name != said {
+		return name + " (" + said + ")"
 	}
 	return said
+}
+
+// connectionName is the name the host has for a connection, where it has one that may be shown.
+func (h *Hub) connectionName(plugin, connection string) (string, bool) {
+	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
+	if !ok {
+		return "", false
+	}
+	return apperror.PublicText(names.ConsentConnectionName(plugin, connection), subjectLabelRunes)
 }
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
@@ -567,6 +583,12 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
 	if err != nil {
 		return err
+	}
+	if lent := loanOf(ctx); lent != nil {
+		confirmation.Borrowed = new(lent.plugins)
+		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
+			return err
+		}
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))

@@ -1157,4 +1157,18 @@ describe('a form belongs to the object, not to one version of it', () => {
     changed();
     await expect(run).rejects.toThrow('The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.');
   });
+
+  it('says the same of a write on a borrowed connection, which the host asks about whatever it declares', async () => {
+    const action = item({ scope: 'connection', effect: 'write', connectionOwner: 'owner' });
+    const { runner, changed } = setup();
+    let here = true;
+    const admission = Promise.withResolvers<{ id: string }>();
+    native.startResourceAction.mockReturnValue(Object.assign(admission.promise, { cancel: vi.fn() }));
+    const sent = nextNativeDispatch();
+    const run = runner.runAction(action, { current: () => here, input });
+    await sent;
+    here = false;
+    changed();
+    await expect(run).rejects.toThrow('Nothing was sent, unless you had just approved it');
+  });
 });

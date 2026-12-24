@@ -115,8 +115,8 @@ function withdrawnCall(why: Withdrawal, asked: boolean): string {
 }
 
 /** The host's own rule for asking before it runs (`DescriptorRequiresConfirmation`). */
-function asksFirst({ confirmation, effect }: ActionItemV1['descriptor']): boolean {
-  return confirmation !== undefined || effect === 'destructive';
+function asksFirst({ confirmation, effect, connectionOwner }: ActionItemV1['descriptor']): boolean {
+  return connectionOwner !== undefined || confirmation !== undefined || effect === 'destructive';
 }
 
 const catalogChanged = 'The available actions changed. Select the action again.';
@@ -427,9 +427,11 @@ type MutationEnvelope = Extract<HostActionBudgetRequest, { lane: 'tracked' | 'bu
 async function admitMutation(
   pluginID: string, route: AccessRoute, signal: AbortSignal, envelope: MutationEnvelope,
   dispatch: () => void, beforeDispatch?: () => Promise<void>,
+  // The plugin whose connection `route` names: another than `pluginID` for an action that borrows one.
+  readyIn = pluginID,
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
-  const work = withHostActionConnectionReady(pluginID, route, async () => {
+  const work = withHostActionConnectionReady(readyIn, route, async () => {
     let settled = false;
     // A raw Wails reply can already have queued its projection when readiness invalidates.
     const stop = () => {
@@ -575,8 +577,11 @@ type Intent = {
   readonly signal: AbortSignal;
   readonly current: () => boolean;
   readonly check: () => void;
-  /** `writes` marks a send after which only the host's record says what happened, and says whether the host asks before it runs it. */
-  readonly sent: (pluginID: string, route: AccessRoute, writes?: { readonly asked: boolean }) => void;
+  /**
+   * `writes` marks a send after which only the host's record says what happened, and says whether the host asks before it runs it. `readyIn` is the plugin whose
+   * connection `route` names: another than `pluginID` for an action that borrows one.
+   */
+  readonly sent: (pluginID: string, route: AccessRoute, writes?: { readonly asked: boolean }, readyIn?: string) => void;
   readonly cancel: () => void;
   readonly withdraw: (issue: RunIssue) => void;
 };
@@ -733,7 +738,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     let dispatched = false;
     let written: { readonly asked: boolean } | undefined;
     let owner = catalogItem?.ref.target.pluginID;
-    const sent = (pluginID: string, route: AccessRoute, writes?: { readonly asked: boolean }) => {
+    const sent = (pluginID: string, route: AccessRoute, writes?: { readonly asked: boolean }, readyIn = pluginID) => {
       dispatched = true;
       written = writes;
       owner = pluginID;
@@ -741,7 +746,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       preflight = undefined;
       // A form that a run sent back is run again.
       unwatchReadiness?.();
-      unwatchReadiness = watchHostActionReadiness(pluginID, route, () => {
+      unwatchReadiness = watchHostActionReadiness(readyIn, route, () => {
         ready = false;
         changed();
       });
@@ -876,6 +881,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
       const { authorize, retryOf } = options ?? {};
+      // The plugin whose connection the route names: another than the action's own where it borrows one.
+      const readyIn = item.descriptor.connectionOwner ?? pluginID;
       /** Before anything is sent: the place stands and the newest version takes the action. */
       const verify = () => {
         check();
@@ -954,7 +961,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       const sendWrite = (route: AccessRoute) => {
         verify();
-        sent(pluginID, route, { asked: asksFirst(descriptor) });
+        sent(pluginID, route, { asked: asksFirst(descriptor) }, readyIn);
         signal.throwIfAborted();
         sentToHost = true;
       };
@@ -985,7 +992,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
           const { route } = envelope.request.request;
           await admitMutation(pluginID, route, signal, envelope, () => {
             sendWrite(route);
-          }, beforeDispatch);
+          }, beforeDispatch, readyIn);
           // Admission is not completion. The operation's host-owned activity reports its outcome.
           show(null);
           return;
@@ -1006,7 +1013,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
                 return false;
               }
 
-              sent(pluginID, request.route);
+              sent(pluginID, request.route, undefined, readyIn);
               return !signal.aborted;
             } });
         } catch (error) {
