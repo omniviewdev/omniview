@@ -36,7 +36,11 @@
       "kind": "wheel",
       "name": "part-seen"
     },
-    "valuesHidden": false
+    "valuesHidden": false,
+    "health": {
+      "checked": true,
+      "open": 0
+    }
   },
   "unsaved": false,
   "withheld": {

@@ -165,6 +165,11 @@ export type DataTableProps<TRow> = {
    */
   readonly rowMenu?: string | undefined;
   /**
+   * With `rowMenu`: each row ends in a button that opens the row's menu, named by what this says of the row ("Actions for web-1"). It is drawn while the row is under the pointer or holds the focus and is always a Tab stop, and its column
+   * stays at the end edge while the table scrolls sideways.
+   */
+  readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
+  /**
    * The rows are on their way and there are none to show yet: the header stays as it will be (the columns, the sort, the selection column), and the body draws static placeholder rows as tall as real rows, so nothing around the table moves when the rows arrive.
    * The placeholders appear 250 ms after they mount (at once under reduced motion), so a fast read never flashes them. Ignored while `rows` holds rows: a refresh keeps the rows it has. A `DataView` sets it while its state is `loading`.
    */

@@ -36,6 +36,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/healthsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
@@ -1017,21 +1018,6 @@ func main() {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
 	}
-	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
-	// answers of it and of what the host holds of its plugins.
-	pageStore := agentcontext.NewStore()
-	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
-		name, nameErr := pluginName(id)
-		return name, nameErr == nil
-	})
-	if pageHostErr != nil {
-		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
-		os.Exit(1)
-	}
-	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageWindows{&windowService}, time.Now)
-	app.OnShutdown(pageView.Close)
-	pageHost.Observe(pageView.Changed)
-	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -1103,6 +1089,22 @@ func main() {
 	defer checkFacts.Close()
 	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
+	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
+	// answers of it, of what the host holds of its plugins and of what the checks found.
+	pageStore := agentcontext.NewStore()
+	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
+		name, nameErr := pluginName(id)
+		return name, nameErr == nil
+	})
+	if pageHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
+		os.Exit(1)
+	}
+	pageHealth := healthsource.New(healthsource.Config{Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks})
+	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageWindows{&windowService}, time.Now)
+	app.OnShutdown(pageView.Close)
+	pageHost.Observe(pageView.Changed)
+	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
 	// worded again after each of its reads.
 	problemPlugin := func(id string) string {

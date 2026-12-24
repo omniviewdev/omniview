@@ -47,6 +47,7 @@ const table = {
   initialFit: { width: 640, fontFamily: 'sans-serif', fontSize: 13 },
   maxHeight: 300,
   rowMenu: 'row-menu',
+  rowMenuLabel: (row) => `Actions for ${row.name}`,
   pending: false,
   groupStart: (row: Item) => row.key === 'b',
   layout,
