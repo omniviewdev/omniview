@@ -23,6 +23,8 @@ type checkRow struct {
 	subject checks.Subject
 	// held is the member whose body the subject reads, retained while the row stands. It is zero for a row without one.
 	held sourceMember
+	// since is the publication that brought the object in. The engine judges it while that publication is under way.
+	since uint64
 }
 
 // checkPass is what one read of the interest stages. It is published outside the read, so that no session is held over
@@ -299,7 +301,7 @@ func (f *checkFollower) publish(pass checkPass) {
 	newPart = newPart || pass.part && pass.whole && len(gone) != 0
 	// Asked before the publication, which judges the new versions: afterwards nothing says what had a badge.
 	badged := f.badged(replaced)
-	removed, dropped := f.record(pass, gone)
+	removed, dropped, entered := f.record(pass, gone)
 	switch {
 	case newPart:
 		f.writer.partial(subjectsOf(pass.rows))
@@ -320,8 +322,12 @@ func (f *checkFollower) publish(pass checkPass) {
 		f.bodiesStaged()
 		f.attempt, f.reason = pass.attempt, pass.reason
 	})
-	if f.conn.settled(f.typ) || badged || withheld {
+	switch {
+	case f.conn.settled(f.typ) || badged || withheld:
 		f.conn.host.findingsChanged(f.conn.key)
+	case entered:
+		// An object that the checks found nothing on is told of too: until now it was not judged.
+		f.conn.host.notify(f.conn.key)
 	}
 }
 
@@ -405,11 +411,12 @@ func (f *checkFollower) difference(pass checkPass) ([]checks.Subject, []checkRow
 	return changed, replaced, gone
 }
 
-// record makes the rows those of a pass, and answers the subject keys that no address holds any more and the members
-// that no row holds any more. Only the follower's goroutine writes rows and keys: it reads them without mu, and a
-// badge reads rows under it.
-func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourceMember) {
+// record makes the rows those of a pass, and answers the subject keys that no address holds any more, the members that
+// no row holds any more and whether an object came in. Only the follower's goroutine writes rows and keys: it reads them
+// without mu, and a badge reads rows under it.
+func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourceMember, bool) {
 	var dropped []sourceMember
+	entered := false
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.rows == nil {
@@ -438,14 +445,21 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 		// Another object under the name: the one that was held is gone.
 		if known && !sameObject(before.subject.Reference.Incarnation, row.subject.Reference.Incarnation) {
 			f.rememberLocked(address, before.subject.Reference.Incarnation)
+			known = false
 		}
-		if !known || before.subject.Key != row.subject.Key {
-			if known {
+		if known {
+			row.since = before.since
+		} else {
+			row.since, entered = f.published+1, true
+		}
+		// before is the zero row of an address that held nothing.
+		if before.subject.Key != row.subject.Key {
+			if before.subject.Key != "" {
 				release(before.subject.Key)
 			}
 			f.keys[row.subject.Key]++
 		}
-		if known && before.held.ref != row.held.ref {
+		if before.held.ref != row.held.ref && before.subject.Key != "" {
 			dropped = append(dropped, before.held)
 		}
 		f.rows[address] = row
@@ -458,7 +472,7 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 			removed = append(removed, key)
 		}
 	}
-	return removed, dropped
+	return removed, dropped, entered
 }
 
 // settled takes the transitions that reached the sink while the type was being published, when its badge was hidden.
