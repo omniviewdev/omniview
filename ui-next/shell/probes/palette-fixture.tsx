@@ -20,6 +20,7 @@ import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createAnnouncer, createPaletteStore, seedChips, type PaletteBindings, type PaletteCandidate, type PaletteSource } from '..';
 import { observedResourceSource } from '../../plugins/host/resourceSearch';
+import { createSettingsControl } from '../settings/host';
 import { StaticShell, staticTabs, STATIC_RAIL } from '../testing';
 
 const params = new URLSearchParams(window.location.search);
@@ -238,6 +239,9 @@ const palette: PaletteBindings = {
   opening: () => (Reflect.get(window, '__scoped') === true ? { scope: seedChips({ plugin: 'acme', pluginName: 'Acme Cloud', pluginIcon: 'layers', scope: { id: 'north', label: 'north · Everything' }, scopeIcon: 'server' }) } : {}),
 };
 
+// The row's gear, as the app has it: the Search control stands before it. Nothing here opens it, so its code is never asked for.
+const settings = createSettingsControl({ load: () => new Promise<never>(() => undefined) });
+
 // Every commit of the shell's tree. React's Profiler calls this once for each commit that rendered something under it.
 const commits: Array<{ readonly phase: string; readonly actualDuration: number }> = [];
 Reflect.set(window, '__commits', commits);
@@ -251,7 +255,7 @@ createRoot(document.getElementById('root')!).render(
           commits.push({ phase, actualDuration });
         }}
       >
-        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} tabs={tabs} palette={palette}>
+        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} tabs={tabs} palette={palette} settings={settings}>
           <button type="button">A control in the page</button>
         </StaticShell>
       </Profiler>
