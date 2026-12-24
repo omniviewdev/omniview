@@ -132,7 +132,7 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
 });
 
 // Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
-const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? [];
+const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
 
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the

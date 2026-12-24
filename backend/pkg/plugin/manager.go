@@ -151,7 +151,7 @@ type Manager interface {
 	GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error)
 	InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error)
 	ListPluginUpdates(ctx context.Context) PluginUpdates
-	TakeUnreadSetups() []UnreadSetup
+	TakeUnreadSetups() map[string]string
 	// WindowLoadRefusal says why a window may not load the plugin by itself; nil when it may.
 	WindowLoadRefusal(id string) error
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)

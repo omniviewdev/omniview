@@ -762,7 +762,7 @@ func TestUnreadSetupsAreTheOnesOfEnabledBuiltins(t *testing.T) {
 	_, err := pm.SetPluginEnabled("off", false)
 	require.NoError(t, err)
 
-	require.Equal(t, []UnreadSetup{{Name: "Name of holds", File: "/state/holds/old"}}, pm.TakeUnreadSetups())
+	require.Equal(t, map[string]string{"Name of holds": "/state/holds/old"}, pm.TakeUnreadSetups())
 	require.ElementsMatch(t, []string{"holds", "has-none", "broken"}, asked, "one that is off is not asked, so it is told of once it is on")
 }
 
@@ -776,7 +776,7 @@ func TestAnUnreadSetupsFileUnderTheHomeIsNamedFromIt(t *testing.T) {
 	pm := catalogManager(t, []CatalogEntry{{Metadata: config.PluginMeta{ID: "holds", Name: "Holds", Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: "holds", TakeUnreadSetup: func() (string, error) { return file, nil }}})
 	require.NoError(t, pm.Initialize(context.Background()))
 
-	require.Equal(t, []UnreadSetup{{Name: "Holds", File: filepath.Join("~", ".state", "old.json")}}, pm.TakeUnreadSetups())
+	require.Equal(t, map[string]string{"Holds": filepath.Join("~", ".state", "old.json")}, pm.TakeUnreadSetups())
 }
 
 func TestOnlyTheMainWindowTakesTheUnreadSetups(t *testing.T) {

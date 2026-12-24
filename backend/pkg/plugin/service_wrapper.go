@@ -207,9 +207,9 @@ func (s *ServiceWrapper) ListPluginUpdates(ctx context.Context) PluginUpdates {
 }
 
 // TakeUnreadSetups is for the main window alone, which keeps the history of notices: what is answered is not answered again.
-func (s *ServiceWrapper) TakeUnreadSetups(ctx context.Context) []UnreadSetup {
+func (s *ServiceWrapper) TakeUnreadSetups(ctx context.Context) map[string]string {
 	if s.AuthorizeMainWindow == nil || !s.AuthorizeMainWindow(ctx) {
-		return []UnreadSetup{}
+		return map[string]string{}
 	}
 	return s.Mgr.TakeUnreadSetups()
 }

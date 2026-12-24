@@ -130,15 +130,10 @@ export const credentialsClient: CredentialsClient = {
   plugins: async (signal) => {
     signal.throwIfAborted();
     const listed = (await PluginManager.ListPlugins()) ?? [];
-    const takes = await Promise.all(listed.map(async ({ id, origin, metadata }) => {
-      // A list Go sent as `null` is empty.
-      const capabilities = metadata.capabilities as readonly string[] | null | undefined;
-      if (capabilities?.includes(PluginCapability.Credential) === true) {
-        return true;
-      }
-
-      return origin === 'builtin' && (await abortable(CredentialService.GetCredentialDeclarations(id), signal)).reason !== DeclarationsReason.DeclarationsNone;
-    }));
+    // A list Go sent as `null` is empty.
+    const takes = await Promise.all(listed.map(async ({ id, origin, metadata }) => (origin === 'builtin'
+      ? (await abortable(CredentialService.GetCredentialDeclarations(id), signal)).reason !== DeclarationsReason.DeclarationsNone
+      : (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Credential) === true)));
     return listed
       .filter((_, at) => takes[at])
       .map(({ id, metadata, enabled, phase, iconUrl }) => ({ id, name: metadata.name, running: enabled && phase === 'Running', icon: metadata.icon, iconUrl }));

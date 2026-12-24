@@ -142,7 +142,7 @@ import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { watchAgentAccessNotice } from './agentAccessNotice';
-import { tellUnreadSetups, type UnreadSetup } from './unreadSetupNotice';
+import type { UnreadSetups } from './unreadSetupNotice';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
 import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
 import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
@@ -294,7 +294,7 @@ export type PluginHostProps = {
   /** The host's word that Omniview quit unexpectedly last time (`crashNotice.ts`): shown as a notice per the consent level, with Review, Send and Don't send, or the safe start after a crash loop. Absent: the window shows none (a test of another part). */
   readonly crashNotices?: CrashNoticeHost | undefined;
   /** The built-ins with a setup that is not read, each answered one time (`unreadSetupNotice.ts`). Absent: the window says nothing of them. */
-  readonly unreadSetups?: (() => Promise<readonly UnreadSetup[]>) | undefined;
+  readonly unreadSetups?: (() => Promise<UnreadSetups>) | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
   readonly agentAccess?: Pick<AgentAccessClient, 'list' | 'onChanged'> | undefined;
   /**
@@ -2575,8 +2575,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // What an earlier launch left behind: the host's crash notice, once and for the window it is for.
   useEffect(() => (crashNotices === undefined ? undefined : watchCrashNotices(crashNotices, host.notices.store)), [crashNotices, host]);
   useEffect(() => {
+    // Loaded apart from the entry chunk: nearly every window has nothing to tell.
     if (unreadSetups !== undefined) {
-      void tellUnreadSetups(unreadSetups, host.notices.store);
+      void import('./unreadSetupNotice').then(async ({ tellUnreadSetups }) => tellUnreadSetups(unreadSetups, host.notices.store));
     }
   }, [unreadSetups, host]);
 

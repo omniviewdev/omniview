@@ -41,17 +41,11 @@ type CatalogEntry struct {
 	TakeUnreadSetup func() (string, error)
 }
 
-// UnreadSetup is a setup of an earlier build that a built-in does not read.
-type UnreadSetup struct {
-	Name string `json:"name"`
-	// File still holds what the earlier build saved, secrets included.
-	File string `json:"file"`
-}
-
-// TakeUnreadSetups answers the built-ins that are on and hold a setup that this build does not read. Each is answered
-// one time only, so the caller shows what it takes.
-func (pm *pluginManager) TakeUnreadSetups() []UnreadSetup {
-	out := []UnreadSetup{}
+// TakeUnreadSetups answers the built-ins that are on and hold a setup that this build does not read: for each name, the
+// file that still holds what the earlier build saved, secrets included. Each is answered one time only, so the caller
+// shows what it takes.
+func (pm *pluginManager) TakeUnreadSetups() map[string]string {
+	out := map[string]string{}
 	if pm.catalog == nil {
 		return out
 	}
@@ -70,7 +64,7 @@ func (pm *pluginManager) TakeUnreadSetups() []UnreadSetup {
 			continue
 		}
 		if file != "" {
-			out = append(out, UnreadSetup{Name: entry.Metadata.Name, File: fromHome(file)})
+			out[entry.Metadata.Name] = fromHome(file)
 		}
 	}
 	return out
