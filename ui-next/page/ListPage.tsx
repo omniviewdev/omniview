@@ -828,6 +828,7 @@ function ListCollection<TRow>({
     const name = (drawn ? rowName(definition.rowLabel, row) : undefined) ?? identityName(nameColumn, row);
     return name === undefined ? 'Row actions' : `Actions for ${name}`;
   };
+
   /** The names to copy from the menu of one of several selected rows. */
   const selectedNames = (key: string) => {
     if (actionRows === undefined || selected.checked.size < 2 || !selected.checked.has(key)) {
