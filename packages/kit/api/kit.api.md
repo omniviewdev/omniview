@@ -3357,6 +3357,7 @@ export type MenuRegistry = Readonly<Record<string, MenuDefinition>>;
 export type MenuSeparator = {
     readonly kind: 'separator';
     readonly id: string;
+    readonly later?: boolean | undefined;
 };
 
 // @public
