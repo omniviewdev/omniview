@@ -603,6 +603,8 @@ type flight struct {
 	deadline *armed
 	// stale is set when the lease that the attempt renews has ended, so that what it returns is not wanted.
 	stale bool
+	// beforeSignIn is set when a person made the sign-in of the recipe's candidate while the attempt was under way (SignedIn).
+	beforeSignIn bool
 	// handle is the handle that an issue gives its lease, which is the cache's own copy of IssueCall.Handle: the grant that the lease
 	// becomes takes it over, as does the lease that is retired unserved, and what no lease took is wiped when the attempt lands.
 	handle []byte
@@ -1162,6 +1164,26 @@ func (c *LeaseCache) ResetAll(id CredentialID) bool {
 		}
 	}
 	return reset
+}
+
+// SignedIn is Reset for what a person's sign-in has just answered: the entries, for every plugin that reads them, of the recipes that ask the plugin's
+// issuers for the candidate and that are parked because an issuer needs a person (ParkSignIn). An entry that is parked for anything else stays: a sign-in
+// changes neither a refusal, nor a target's rejection, nor an input that is gone. An attempt that is under way for such a recipe began before the sign-in
+// was made: when it finds that a sign-in is needed, it is made again and does not park the entry.
+func (c *LeaseCache) SignedIn(plugin, candidate string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.entries {
+		if e.recipe.Issuer.Plugin != plugin || e.recipe.Candidate != candidate {
+			continue
+		}
+		switch {
+		case e.parked == ParkSignIn:
+			c.resetLocked(e)
+		case e.blocked == nil && e.flight != nil:
+			e.flight.beforeSignIn = true
+		}
+	}
 }
 
 // resetLocked is Reset for an entry that is parked, and what InputReplaced does for one that waits for its input.
@@ -1912,6 +1934,9 @@ func (c *LeaseCache) landLocked(e *entry, fl *flight, issued Issued, err error, 
 	case fl.stale:
 		c.startFlightLocked(e, issueAttempt)
 		return unwanted(e, fl, issued, err)
+	case fl.beforeSignIn && err != nil && parkReason(failureOf(err)) == ParkSignIn:
+		c.startFlightLocked(e, e.nextKind(c.clock.Now()))
+		return nil
 	case err != nil:
 		c.failLocked(e, err, c.clock.Now())
 		return nil
@@ -1935,19 +1960,35 @@ func (c *LeaseCache) failLocked(e *entry, err error, now time.Time) {
 	if errors.As(e.failed, &input) {
 		e.input = input.Slot
 	}
-	switch {
-	case input != nil && input.Failure == InputGone:
-		c.blockLocked(e, ParkInputGone, e.failed)
-	case input == nil && errors.Is(e.failed, ErrSignInRequired):
-		c.blockLocked(e, ParkSignIn, ErrSignInRequired)
-	case input == nil && errors.Is(e.failed, ErrPermanent):
-		c.blockLocked(e, ParkRefused, ErrSignInRequired)
-	default:
+	switch why := parkReason(e.failed); why {
+	case ParkNone:
 		e.retryAt = now.Add(c.backoff(e.failures))
 		c.scheduleLocked(e, e.retryAt)
+	case ParkInputGone:
+		c.blockLocked(e, why, e.failed)
+	case ParkSignIn, ParkRefused, ParkRejected:
+		c.blockLocked(e, why, ErrSignInRequired)
 	}
 	c.wakeLocked(e)
 	c.noteLocked(e)
+}
+
+// parkReason is what a failed attempt parks its entry for, from the fixed answer that stands for its failure (failureOf), and ParkNone for a failure
+// that may end of itself.
+func parkReason(failed error) ParkReason {
+	var input *InputError
+	switch {
+	case errors.As(failed, &input):
+		if input.Failure == InputGone {
+			return ParkInputGone
+		}
+		return ParkNone
+	case errors.Is(failed, ErrSignInRequired):
+		return ParkSignIn
+	case errors.Is(failed, ErrPermanent):
+		return ParkRefused
+	}
+	return ParkNone
 }
 
 // failureOf is the fixed answer that stands for an error of a backend or of the recipe book: nothing of the error is kept but the

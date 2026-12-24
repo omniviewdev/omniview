@@ -29,7 +29,9 @@ import (
 //  5. when the issuer answers, hands the lease that it made to the engine that revokes if its issuer revokes what it makes (the issuer
 //     ends what a sign-in made as it ends any lease), and wipes it: the issuer keeps what the sign-in established where the connection
 //     reads it (for AWS, the AWS CLI's token cache), and the lease proves the sign-in and nothing more;
-//  6. tells the windows how the sign-in ended, with the host's words of a failure, and the window that asked for it starts the
+//  6. once it signed the connection in, asks again for the recipes of issued credentials that were parked because this plugin needed a person for that
+//     candidate (credentialhost.LeaseCache.SignedIn);
+//  7. tells the windows how the sign-in ended, with the host's words of a failure, and the window that asked for it starts the
 //     connection again once it is signed in.
 //
 // Only a person's request starts a sign-in, one at a time for each connection, and it ends when the issuer answers, when a person
@@ -169,6 +171,10 @@ func (s *IssuedCredentials) runSignIn(ctx context.Context, process credentialPro
 	s.retireSignedIn(ctx, declared, operation, in, result)
 	err = signedIn(result, err)
 	s.endSignIn(operation, in)
+	if err == nil {
+		// What waited for this sign-in is asked for again before the windows are told, so that what they start next does not find it still waiting.
+		s.cache.SignedIn(in.key.plugin, in.key.connection)
+	}
 	in.surface.ended(SignInEnded{
 		ID: in.id, PluginID: in.key.plugin, ConnectionID: in.key.connection, Outcome: signInOutcome(err), Code: "", Detail: "",
 	}, err)
