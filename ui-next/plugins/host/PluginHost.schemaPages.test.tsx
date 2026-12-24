@@ -2095,7 +2095,7 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     }, LONG);
     const [plugin, request] = vi.mocked(runDeleteBatch).mock.calls[0];
     expect(plugin).toBe('acme');
-    expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ expectedRevision: '7', reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
+    expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
   });
 
   it('draws no card before the values of the object are drawn, so that they push none', async () => {

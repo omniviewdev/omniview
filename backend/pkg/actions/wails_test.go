@@ -335,8 +335,6 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 		require.Equal(t, "conn-1", input.Route.Connection)
 		require.Len(t, input.Targets, 1)
 		require.Equal(t, deleteToken, input.Token)
-		require.NotNil(t, input.Targets[0].ExpectedRevision)
-		require.Equal(t, "v1", *input.Targets[0].ExpectedRevision)
 		return DeleteBatchResult{Record: sdkactivity.Record{ID: "delete-parent"}, Outcomes: nil}, nil
 	}
 	var answer bool
@@ -368,7 +366,7 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 	require.NotNil(t, retry.Record)
 	require.Equal(t, "retry-attempt", retry.Record.ID)
 
-	deletion, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`,"expectedRevision":"v1"}],"token":"`+deleteToken+`"}`)
+	deletion, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`}],"token":"`+deleteToken+`"}`)
 	require.NoError(t, err)
 	require.NotNil(t, deletion.Delete)
 	require.Equal(t, "delete-parent", deletion.Delete.Record.ID)

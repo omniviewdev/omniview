@@ -263,3 +263,18 @@ func TestARefusedLinkReadIsNotChecked(t *testing.T) {
 	assert.Equal(t, access.LinksNotChecked(), *refused)
 	assert.Equal(t, refused, noGraph)
 }
+
+// A question lists eight linked resources. Another one past them must still make the next reading differ.
+func TestTheQuestionKnowsTheLinksItDoesNotList(t *testing.T) {
+	read := func(last string) *access.LinkedEvidence {
+		others := make([]linkedNode, access.MaxLinkedEvidence+1)
+		for i, name := range append(numbered("claim-", access.MaxLinkedEvidence), last) {
+			others[i] = linkedNode{"other", "west", "claims", name}
+		}
+		answer := neighbourhoodWith(others...)
+		return linkedOf("acme", &answer)
+	}
+
+	require.Equal(t, read("zz-first").Items, read("zz-second").Items)
+	require.NotEqual(t, read("zz-first"), read("zz-second"))
+}

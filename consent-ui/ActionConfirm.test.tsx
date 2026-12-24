@@ -328,7 +328,7 @@ function batchTarget(index: number) {
 }
 
 function deleteTarget(index: number) {
-  return { ...batchTarget(index), expectedRevision: `revision-${index}` };
+  return batchTarget(index);
 }
 
 const batchTargets = [
@@ -383,7 +383,7 @@ it.each([
   { problem: '51 targets', overrides: { argumentsJSON: batchArguments([...batchTargets, batchTarget(51)]) } },
   { problem: 'no targets', overrides: { argumentsJSON: batchArguments([]) } },
   { problem: 'duplicate targets', overrides: { argumentsJSON: batchArguments([batchTarget(1), batchTarget(1)]) } },
-  { problem: 'an unsupported revision', overrides: { argumentsJSON: batchArguments([deleteTarget(1)]) } },
+  { problem: 'an unsupported revision', overrides: { argumentsJSON: batchArguments([{ ...batchTarget(1), expectedRevision: 'revision-1' }]) } },
   { problem: 'conflicting IDs inside one address', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"id":', '"id":"different-id","id":') } },
   { problem: 'invalid JSON', overrides: { argumentsJSON: '{"targets":[' } },
   { problem: 'unknown input tag', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"double"', '"unknown"') } },
@@ -444,7 +444,7 @@ it('shows readable exact identities for deletions with the same ID in different 
   const dialog = within(await findDialog());
   const entries = dialog.getByRole('list', { name: 'Affected targets' }).children;
   expect(entries).toHaveLength(2);
-  for (const [index, { reference, expectedRevision }] of affected.entries()) {
+  for (const [index, { reference }] of affected.entries()) {
     const entry = within(entries[index] as HTMLElement);
     const expectedID = `same-${inert}⟦U+202E⟧`;
     const expectedType = 'objects/v1⟦U+200D⟧';
@@ -484,7 +484,7 @@ it('shows readable exact identities for deletions with the same ID in different 
       ],
     }, null, 2));
     expect(entry.getByText('Incarnation').nextElementSibling?.textContent).toBe(reference.incarnation);
-    expect(entry.getByText('Expected revision').nextElementSibling?.textContent).toBe(expectedRevision);
+    expect(entry.queryByText('Expected revision')).toBeNull();
   }
 
   expect(dialog.queryByRole('img')).toBeNull();
@@ -510,7 +510,6 @@ it('shows native deletion warnings and exact dependents without implying missing
   expect(dialog.getByText('Effect').nextElementSibling).toHaveTextContent('Host classification: destructive');
   const targets = dialog.getByRole('list', { name: 'Affected targets' }).children;
   expect(targets).toHaveLength(2);
-  expect(targets[0]).toHaveTextContent('revision-1');
   expect(targets[0]).toHaveTextContent('incarnation-1');
   expect(targets[0]).toHaveTextContent('Foreground');
   expect(targets[0]).toHaveTextContent('pending-finalizer');
@@ -542,7 +541,6 @@ it('supports a single deletion when its exact pins match the native summary', as
   const target = dialog.getByRole('listitem');
   expect(target).toHaveTextContent('object-1');
   expect(target).toHaveTextContent('incarnation-1');
-  expect(target).toHaveTextContent('revision-1');
 });
 
 it('matches the singleton deletion scope by dimension, not by order', async () => {
@@ -638,7 +636,7 @@ it('preserves legacy exact deletion requests with an explicitly unpinned incarna
 it.each([
   { problem: 'an invalid warning list', argumentsJSON: deleteArguments([{ ...deleteTarget(1), evidence: { warnings: { hidden: 'Not a list' } } }]) },
   { problem: 'duplicate warning fields', argumentsJSON: deleteArguments([{ ...deleteTarget(1), evidence: { warnings: ['visible'] } }]).replace('"warnings":', '"warnings":["hidden"],"warn\\u0069ngs":') },
-  { problem: 'a missing revision', argumentsJSON: deleteArguments([batchTarget(1)]) },
+  { problem: 'a revision', argumentsJSON: deleteArguments([{ ...deleteTarget(1), expectedRevision: 'revision-1' }]) },
   { problem: 'a missing incarnation', argumentsJSON: deleteArguments([{ ...deleteTarget(1), reference: { address: batchTarget(1).reference.address } }]) },
   { problem: 'a different incarnation in its summary', argumentsJSON: deleteArguments([deleteTarget(1)]), incarnation: 'different' },
   ...['label', 'displayName', 'kind', 'qualifier'].map(field => ({
@@ -2049,7 +2047,7 @@ describe('the next window for what depends on the target of a destructive reques
     const { prompt, dependents } = await section(counted);
     expect(dependents.getByRole('heading', { level: 2, name: 'Dependents' })).toBeVisible();
     expect(dependents.getByText('The graph counted 5 dependency links to this.')).toBeVisible();
-    expect(dependents.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+    expect(dependents.getByText('Counted when this was asked. A resource may be counted more than once.')).toBeVisible();
     const types = within(dependents.getByLabelText('Dependents by type')).getByRole('list');
     expect(types).toHaveTextContent('Pod: 3');
     expect(types).toHaveTextContent('ReplicaSet: 2');
@@ -2063,7 +2061,7 @@ describe('the next window for what depends on the target of a destructive reques
     expect(dependents.getByText('The graph gave no count of what depends on this, so nothing can be said about it.')).toBeVisible();
     expect(dependents.getByText('Not counted')).toBeVisible();
     expect(dependents.queryByText(/counted no dependency/)).toBeNull();
-    expect(dependents.queryByText(/not checked again/)).toBeNull();
+    expect(dependents.queryByText(/Counted when this was asked/)).toBeNull();
     expect(dependents.queryByRole('list')).toBeNull();
   });
 
@@ -2183,7 +2181,7 @@ describe('the next window for what depends on the target of a destructive reques
       });
       const section = within(prompt.getByRole('region', { name: 'Dependents' }));
       expect(section.getByText('At least 1 of 4 targets have dependency links; 2 not counted in full.')).toBeVisible();
-      expect(section.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+      expect(section.getByText('Counted when this was asked. A resource may be counted more than once.')).toBeVisible();
       expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
     });
 

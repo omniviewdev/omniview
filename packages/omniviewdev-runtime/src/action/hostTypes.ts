@@ -34,7 +34,6 @@ export type HostActionBudgetRequest =
 
 export interface DeleteBatchTarget {
   readonly reference: ResourceReference;
-  readonly expectedRevision?: string;
 }
 
 export interface DeleteBatchRequest {

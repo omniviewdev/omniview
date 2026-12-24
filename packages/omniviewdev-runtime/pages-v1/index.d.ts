@@ -429,7 +429,10 @@ export type RouteV1 = {
   readonly params: Readonly<Record<string, string>>;
 };
 
-/** One observed resource to name in a deletion confirmation. Its label is never used to resolve the mutation target. */
+/**
+ * One observed resource to name in a deletion confirmation. Its label is never used to resolve the mutation target. The delete is of the object its `reference` names, at whatever version
+ * it is by then: `expectedRevision` protects nothing. The window still refuses a target that states none.
+ */
 export type ResourceDeleteTargetV1 = {
   readonly reference: ResourceReference;
   readonly name: string;
