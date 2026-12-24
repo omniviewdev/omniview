@@ -102,7 +102,7 @@ describe('backend action offers', () => {
   });
 
   it.each([
-    ['no parameter', {}], ['a fact it does not know', { node: 'labels' }], ['a scope with no dimension', { node: 'scope.' }],
+    ['no parameter', {}], ['a fact it does not know', { node: 'labels' }], ['a scope with no dimension', { node: 'scope.' }], ['a dimension that is too long for the host, which counts UTF-16 units', { node: `scope.${'\u{1F600}'.repeat(65)}` }],
     ['a parameter with no name', { '': 'id' }], ['a value that is no text', { node: 1 }], ['a list', ['id']],
   ])('rejects a fill with %s', (_name, fill) => {
     expect(() => decodeAction({ kind: 'action', id: 'restart', fill })).toThrow(/action\.fill/);

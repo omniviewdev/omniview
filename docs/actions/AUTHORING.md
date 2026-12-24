@@ -86,7 +86,7 @@ To act on the object a menu is on, say in the item which fact of it fills a para
 
 The host takes the values from its own reading of the object. It refuses an object it does not hold on that connection, and it checks again as it makes the grant, after the person answered. That check refuses a replaced or deleted object only once the host's own source has seen the change, and nothing is checked while your action runs. **An action that writes must fill `incarnation` as well, and always compare it with the object it is about to write.**
 
-`fill` belongs to a menu item. Where the action is also open to agents, an agent gives such a parameter itself, as any other. An Omniview that does not know `fill` leaves the item out and says that it needs a newer Omniview.
+`fill` belongs to a menu item. Where the action is also open to agents, an agent gives such a parameter itself, as any other. An Omniview that does not know `fill` leaves the item out and says that it needs a newer Omniview. One that is older than that reader of later manifests refuses the whole manifest, so raise your plugin's minimum version to one that has it.
 
 **A borrowed action takes no secret:** the question shows every parameter as it was given, and a parameter cannot be marked as one to hide. Your plugin learns the id of a page's connection before anyone presses: while a page of the owner is on screen, Omniview asks a plugin that has the grant for its actions on that connection, so that the menu has them when it opens.
 

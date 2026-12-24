@@ -320,7 +320,7 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
         const entries = Object.entries(value.fill);
         // A name that could be a member of every object never gets this far: the JSON reader refuses it.
         if (!entries.length || entries.length > BOUNDS.action.fill || !entries.every(([name, fact]) => name && name.length <= BOUNDS.action.fillName
-          && typeof fact === 'string' && /^(id|key|incarnation|scope\..{1,128})$/u.test(fact))) fail(member, 'facts');
+          && typeof fact === 'string' && /^(id|key|incarnation|scope\..{1,128})$/.test(fact))) fail(member, 'facts');
       }
       break;
     default:
