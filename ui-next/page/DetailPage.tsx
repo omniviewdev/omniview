@@ -120,9 +120,9 @@ function LinkedCharts({ children }: { readonly children: ReactNode }) {
 function ChartSection({ section, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' }>; readonly actions: ReactNode }) {
   const [view, setView] = useState<LineChartView>('chart');
   const inspection = useContext(InspectedTimeContext);
-  // A time that the pointer only passed over goes with it. It stays while a chart has the focus: after a click, or for the keys.
+  // A time that the pointer only passed over goes with it. It stays while a chart's cursor has the focus: after a click, or for the keys.
   const release = (event: PointerEvent) => {
-    if (event.pointerType !== 'touch' && !document.activeElement?.closest('[data-detail-chart]')) {
+    if (event.pointerType !== 'touch' && !document.activeElement?.closest('[data-detail-chart] [role="slider"]')) {
       inspection.onChange(null);
     }
   };

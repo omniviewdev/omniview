@@ -1022,6 +1022,11 @@ describe('the charts of an Overview (kit wave B)', () => {
       fireEvent.keyDown(slider('trend'), { key: 'End' });
       leave('other');
       expect(reading('other')).toMatch(/ · Out 4\/s$/);
+
+      // The focus on the switch of a card is not a chart in use.
+      within(section('trend')).getByRole('radio', { name: 'Chart' }).focus();
+      leave('other');
+      expect(reading('other')).toBe(none);
     });
 
     it('is still there when a table is a chart again, and shows nothing where a chart has no reading at that time', () => {
