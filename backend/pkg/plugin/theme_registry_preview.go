@@ -68,6 +68,10 @@ func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID stri
 	if errors.Is(err, errArchiveDigestMismatch) {
 		return nil, registryDownloadError(err)
 	}
+	var refused *apperror.AppError
+	if errors.As(err, &refused) && refused.Type == apperror.TypePluginNeedsNewerOmniview {
+		return nil, refused
+	}
 	if err != nil {
 		return nil, apperror.WrapWithDetail(err, apperror.TypeValidation, http.StatusUnprocessableEntity,
 			"Theme package cannot be previewed", "This release is not a valid data-only theme package.")

@@ -149,6 +149,11 @@ describe('incompatibleFailure', () => {
     expect(readIncompatibility({ ...PROTOCOL_TWO, minOmniview: { major: 0, minor: 'a newer one', patch: 0 } })).toEqual(PROTOCOL_TWO);
   });
 
+  it('says that the plugin it waits for needs a newer Omniview, not an update', () => {
+    const facts = readIncompatibility({ ...PROTOCOL_TWO, waitsFor: 'alpha', minOmniview: { major: 0, minor: 37, patch: 0 } });
+    expect(incompatibleFailure(facts ?? PROTOCOL_TWO).message).toBe('Waits for alpha, which needs a newer Omniview.');
+  });
+
   it('offers no action and no word the window cannot stand behind: no update is promised, no retry is named', () => {
     const { message } = incompatibleFailure(PROTOCOL_TWO);
 

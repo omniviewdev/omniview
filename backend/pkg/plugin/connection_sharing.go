@@ -262,7 +262,7 @@ func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, o
 		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
 			// An owner that waits itself passes on what it waits for: that update is the one that starts them all.
 			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
-				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: cmp.Or(facts.WaitsFor, id), MinOmniview: nil,
+				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: cmp.Or(facts.WaitsFor, id), MinOmniview: facts.MinOmniview,
 			}}
 		}
 		return ownerUnavailable()

@@ -153,7 +153,7 @@ export class Incompatibility {
     "waitsFor"?: string;
 
     /**
-     * MinOmniview is the oldest Omniview that runs the plugin, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
+     * MinOmniview is the oldest Omniview that runs the plugin, or the one it waits for, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
      */
     "minOmniview"?: HostVersion | null;
 

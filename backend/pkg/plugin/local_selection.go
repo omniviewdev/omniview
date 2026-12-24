@@ -62,6 +62,11 @@ func (pm *pluginManager) previewLocalPlugin(path string) (*LocalPluginPreview, e
 	if errors.Is(err, errInvalidPluginManifest) {
 		return nil, incompatibleManifestError(err)
 	}
+	// A refusal the host has worded, such as for the release the plugin needs, says what it is.
+	var refused *apperror.AppError
+	if errors.As(err, &refused) {
+		return nil, refused
+	}
 	if err != nil {
 		return nil, apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Could not read the selected plugin")
 	}

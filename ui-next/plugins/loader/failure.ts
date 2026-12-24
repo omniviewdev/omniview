@@ -37,7 +37,7 @@ export type Incompatibility = {
   readonly wire?: true | undefined;
   /** The id of the plugin this one reads through, where that one needs an update. */
   readonly waitsFor?: string | undefined;
-  /** The oldest Omniview that runs the plugin, where this one is older (`HostVersion`). The protocol numbers then say nothing. */
+  /** The oldest Omniview that runs the plugin, or the one it waits for, where this one is older (`HostVersion`). The protocol numbers then say nothing. */
   readonly minOmniview?: HostVersion | undefined;
 };
 
@@ -83,12 +83,12 @@ export function readIncompatibility(value: unknown): Incompatibility | undefined
   }
 
   const facts: Incompatibility = { pluginProtocol, accepted: { oldest, newest } };
+  const minOmniview = readHostVersion(Reflect.get(value, 'minOmniview'));
   const waitsFor: unknown = Reflect.get(value, 'waitsFor');
   if (typeof waitsFor === 'string' && waitsFor !== '') {
-    return { ...facts, waitsFor };
+    return minOmniview === undefined ? { ...facts, waitsFor } : { ...facts, waitsFor, minOmniview };
   }
 
-  const minOmniview = readHostVersion(Reflect.get(value, 'minOmniview'));
   if (minOmniview !== undefined) {
     return { ...facts, minOmniview };
   }
@@ -134,7 +134,7 @@ export function unloadedFailure(cause: PlainGoneCause): LoadFailure {
 const INCOMPATIBLE_SENTENCE = 'This plugin was built for a different version of Omniview.';
 
 /** The sentence of a plugin that waits for `owner`, the other plugin's name or id. */
-export const waitsSentence = (owner: string): string => `Waits for ${owner}, which needs an update.`;
+export const waitsSentence = (owner: string, needsOmniview?: boolean): string => `Waits for ${owner}, which needs ${needsOmniview === true ? 'a newer Omniview' : 'an update'}.`;
 
 /** What is said instead where the window has no plugin by the id that one waits for, so that nothing is claimed of it. */
 export const waitsUnavailableSentence = (owner: string): string => `Waits for ${owner}, which is not available.`;
@@ -152,7 +152,7 @@ export function incompatibleFailure(facts: Incompatibility): LoadFailure {
   return {
     kind: 'unloaded',
     cause: 'incompatible',
-    message: facts.waitsFor !== undefined ? waitsSentence(facts.waitsFor)
+    message: facts.waitsFor !== undefined ? waitsSentence(facts.waitsFor, facts.minOmniview !== undefined)
       : facts.minOmniview !== undefined ? `Needs Omniview ${releaseName(facts.minOmniview)} or newer. Update Omniview, or install an earlier version of this plugin.` : spoken,
     incompatibility: facts,
   };

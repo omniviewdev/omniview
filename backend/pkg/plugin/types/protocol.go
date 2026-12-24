@@ -56,7 +56,7 @@ type Incompatibility struct {
 	Wire bool `json:"wire,omitempty"`
 	// WaitsFor is the id of the plugin this one reads through, where that one needs an update and this one cannot start before it has it.
 	WaitsFor string `json:"waitsFor,omitempty"`
-	// MinOmniview is the oldest Omniview that runs the plugin, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
+	// MinOmniview is the oldest Omniview that runs the plugin, or the one it waits for, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
 	MinOmniview *HostVersion `json:"minOmniview,omitempty"`
 }
 
@@ -78,6 +78,9 @@ func (v HostVersion) String() string {
 // String is the host's sentence for the refusal, composed from the two numbers. It is what the log and the old shell's plugin page show; the new window words the same facts itself.
 func (i Incompatibility) String() string {
 	if i.WaitsFor != "" {
+		if i.MinOmniview != nil {
+			return "Waits for " + i.WaitsFor + ", which needs a newer Omniview."
+		}
 		return "Waits for " + i.WaitsFor + ", which needs an update."
 	}
 	if i.MinOmniview != nil {

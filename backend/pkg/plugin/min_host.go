@@ -31,7 +31,7 @@ func neededHost(minimum string) *plugintypes.HostVersion {
 
 // newerHostRefusal is the refusal of a package of the plugin called name, which needs the release needed.
 func newerHostRefusal(name string, needed *plugintypes.HostVersion) *apperror.AppError {
-	return apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity,
+	return apperror.New(apperror.TypePluginNeedsNewerOmniview, http.StatusUnprocessableEntity,
 		fmt.Sprintf("%s needs Omniview %s or newer", name, needed),
 		fmt.Sprintf("Update Omniview, then install it again, or install an earlier version of %s.", name))
 }

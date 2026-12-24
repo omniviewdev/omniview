@@ -1,7 +1,9 @@
 package plugin
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 // The test binary is a development build, so it is compared as the release its source holds: far below 999.0.0 and
@@ -142,4 +145,74 @@ func TestAStartReadsTheMinimumOfAnInstalledPlugin(t *testing.T) {
 			assert.Contains(t, fmt.Sprint(told[0]["incompatibility"]), "minOmniview:map[major:999 minor:1 patch:2]")
 		})
 	}
+}
+
+// The pass that updates on its own records why it kept the installed version.
+func TestAnAutomaticUpdateSaysWhichOmniviewTheReleaseNeeds(t *testing.T) {
+	release, key := signedTestRelease(t, themeNeeding(t, "2.0.0", "min_ide_version: 999.0.0\n"))
+	server, _ := serveIntegrityReleases(t, map[string]integrityRelease{"2.0.0": release})
+	pm := newTestManager(t)
+	_, err := pm.InstallPluginFromPath(themeNeeding(t, "1.0.0", ""))
+	require.NoError(t, err)
+	pm.registryClient = registry.NewClient(server.URL)
+	pm.registryClient.Configure(server.URL, key)
+	setUpdateMode(pm, "automatic")
+	record := pm.records[themeOwner]
+	record.ArchiveProvenance = plugintypes.ArchiveProvenance{} // A file install follows no channel.
+
+	err = pm.installHostChannelRelease(t.Context(), hostChannelCandidate{id: themeOwner, version: "1.0.0", revision: record.Revision},
+		registry.VersionInfo{Version: "2.0.0", RegistrySource: pm.primaryRegistry().Source, ArtifactChecksum: release.checksum})
+
+	require.Error(t, err)
+	assert.Contains(t, pm.syncResults.failed[themeOwner].Message, "Arctic needs Omniview 999.0 or newer")
+	assert.Equal(t, "1.0.0", listedPlugin(t, pm, themeOwner).Metadata.Version)
+}
+
+func TestAPickedFolderThatNeedsANewerOmniviewSaysSoBeforeItsReview(t *testing.T) {
+	_, err := newTestManager(t).previewLocalPlugin(devSourceFixture(t, uiOnlyYaml+"min_ide_version: 999.0.0\n"))
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	assert.Equal(t, "flux needs Omniview 999.0 or newer", problem.Title)
+}
+
+func TestAThemePreviewOfAReleaseThatNeedsANewerOmniviewSaysSo(t *testing.T) {
+	data, checksum, signature, key := signedArtifact(t, themeNeeding(t, "1.0.0", "min_ide_version: 999.0.0\n"))
+	pm := catalogManager(t, nil)
+	server := serveRegistryThemePreview(t, pm, "1.0.0", integrityRelease{data, checksum, signature}, false, false)
+	pm.registryClient = registry.NewClient(server.URL)
+	pm.registryClient.Configure(server.URL, key)
+	service := &ThemeService{Mgr: pm, AuthorizeUserThemes: func(context.Context) bool { return true }}
+
+	_, err := service.PreviewRegistryTheme(t.Context(), themeOwner, RegistryThemeSelection{
+		Version: "1.0.0", Channel: "stable", RegistrySource: pm.primaryRegistry().Source, ArtifactChecksum: checksum,
+	})
+
+	requireTooOld(t, err)
+}
+
+// A plugin that reads through one that needs a newer Omniview waits for that, not for an update of the other plugin.
+func TestAPluginThatReadsThroughOneThatNeedsANewerOmniviewSaysSo(t *testing.T) {
+	refused := map[string]bool{}
+	pm := refusingManager(t, refused, "owner")
+	installManifest(t, pm, "owner", exportingOwner+"min_ide_version: 999.0.0\n")
+
+	err := pm.startRequiredOwner(config.PluginMeta{ID: "borrower"}, "owner", &LoadPluginOptions{dependencyOwner: true})
+
+	facts, ok := plugintypes.IncompatibilityOf(err)
+	require.True(t, ok)
+	assert.Equal(t, "owner", facts.WaitsFor)
+	assert.Equal(t, "Waits for owner, which needs a newer Omniview.", err.Error())
+
+	// Installed from a file, it is refused with the same reason.
+	pm = borrowingManager(t, "supported", map[string]bool{})
+	installManifest(t, pm, "owner", exportingOwner+"min_ide_version: 999.0.0\n")
+	require.NoError(t, os.RemoveAll(pm.pluginsRoot.ResolvePath(borrowerID)))
+	_, err = pm.InstallPluginFromPath(writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0o644, body: requiringManifest(borrowerID, "owner")},
+		{name: "bin/", mode: 0o755, dir: true},
+		{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
+	}))
+	var answer *apperror.AppError
+	require.ErrorAs(t, err, &answer)
+	assert.Equal(t, "This plugin needs “owner”, which needs a newer Omniview.", answer.Detail)
 }

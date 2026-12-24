@@ -71,7 +71,7 @@ function goneState(failure: LoadFailure, name: string): State {
     tone: words.faulted ? 'error' : 'neutral',
     busy: !words.faulted,
     cause,
-    title: needed === undefined ? GONE_TITLES[cause](name) : `${name} needs Omniview ${releaseName(needed)} or newer`,
+    title: needed === undefined || failure.incompatibility?.waitsFor !== undefined ? GONE_TITLES[cause](name) : `${name} needs Omniview ${releaseName(needed)} or newer`,
     sentence: failure.message,
     waitsFor: failure.incompatibility?.waitsFor,
     needsOmniview: needed === undefined ? undefined : true,
