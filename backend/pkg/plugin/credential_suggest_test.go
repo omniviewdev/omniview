@@ -292,6 +292,134 @@ func TestManyHoldersGiveFourSuggestionsInAStableOrder(t *testing.T) {
 	require.Equal(t, []CredentialSlotSuggestions{{Slot: api, Ways: want, LeftOut: 36}}, s.suggest())
 }
 
+// attests has the issuer of widgets say of every lease that it is for the server of acme's connection.
+func (s *suggestFixture) attests() {
+	s.client.issue = func(credential.IssueRequest) (credential.IssueResult, error) {
+		lease := credential.Issued(credential.Material{"token": []byte("tok")}, credential.Until(time.Now().Add(time.Hour)))
+		lease.Target = pinOrigins(s.t, acmeServer)
+		return lease, nil
+	}
+}
+
+// lease has the host serve the plugin a lease of the recipe.
+func (s *suggestFixture) lease(plugin string, id credentialhost.CredentialID) {
+	s.t.Helper()
+	cache := s.pm.IssuedCredentials().Cache()
+	lease, err := cache.Lease(s.t.Context(), who(plugin), id)
+	require.NoError(s.t, err)
+	cache.Release(lease)
+}
+
+// summary is each way of the answer as its reason, its holder, the role it signs in as and the credential it binds.
+func summary(t *testing.T, got []CredentialSlotSuggestions) []string {
+	t.Helper()
+	require.Len(t, got, 1)
+	var said []string
+	for _, way := range got[0].Ways {
+		said = append(said, fmt.Sprintf("%s %s %s %s", way.Reason, way.HolderConnection, way.Parameters["role"], way.Credential))
+	}
+	return said
+}
+
+// The audience of a lease says that a credential is for the server, not who it signs in as: with several roles of one
+// cluster, the way that the configuration of the connection states comes first and is never among those left out.
+func TestWithSeveralRolesOnOneServerTheWayTheConnectionStatesComesFirst(t *testing.T) {
+	s := newSuggestFixture(t)
+	s.attests()
+	var others []credentialhost.CredentialID
+	for _, role := range []string{"admin", "r1", "r2", "r3"} {
+		parameters := signInParameters()
+		parameters["role"] = role
+		id := s.recipe(parameters)
+		s.lease(acmePlugin, id)
+		others = append(others, id)
+	}
+	audience := func(i int, role string) string { return fmt.Sprintf("audience  %s %s", role, others[i]) }
+
+	require.Equal(t, []string{"sign-in team role-one ", audience(0, "admin"), audience(1, "r1"), audience(2, "r2")}, summary(t, s.suggest()))
+	require.Equal(t, 1, s.suggest()[0].LeftOut)
+
+	// The credential that the connection states, with a live lease of its own, is that one way still.
+	stated := s.recipe(signInParameters())
+	s.lease(acmePlugin, stated)
+
+	require.Equal(t, []string{
+		"sign-in team role-one " + string(stated), audience(0, "admin"), audience(1, "r1"), audience(2, "r2"),
+	}, summary(t, s.suggest()))
+	require.Equal(t, 1, s.suggest()[0].LeftOut, "it is counted once")
+}
+
+func TestARecipeOfAnotherConnectionIsNoMatch(t *testing.T) {
+	s := newSuggestFixture(t)
+	s.client.candidates = candidatesOf(credential.TypeBearer, "team", "other")
+	_, err := s.pm.IssuedCredentials().Create(t.Context(), NewIssuedCredential{
+		IssuerPlugin: widgetsPlugin, Issuer: widgetIssuer, Candidate: "other", Label: "another", Parameters: signInParameters(),
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, forAPI(createSuggestion(widgetsPlugin, "team")), s.suggest())
+}
+
+// The asking plugin may have an issuer of its own, and hold the value itself: that is no other plugin's sign-in.
+func TestTheConnectionsOfTheAskingPluginHoldNothingForIt(t *testing.T) {
+	s := newSuggestFixture(t)
+	inventory := bindingInventory(acmePlugin)
+	inventory.Issuers = []credential.IssuerDeclaration{widgetDeclaration()}
+	b := &s.pm.credentialBinds
+	b.mu.Lock()
+	process := b.processes[acmePlugin]
+	process.declarations, process.issuer = inventory, s.client
+	b.processes[acmePlugin] = process
+	b.mu.Unlock()
+	s.lists[acmePlugin] = append(s.lists[acmePlugin], holderOf("team"))
+	delete(s.lists, widgetsPlugin)
+
+	require.Empty(t, s.suggest())
+}
+
+func TestAConnectionOfTheSameIDInAnotherPluginIsNotRead(t *testing.T) {
+	s := newSuggestFixture(t)
+	theirs := s.lists[acmePlugin][0]
+	s.lists[acmePlugin][0].SignIn = nil
+	s.lists[widgetsPlugin] = append(s.lists[widgetsPlugin], theirs)
+
+	require.Empty(t, s.suggest())
+}
+
+// The host's own check of a binding says whether a credential is offered, and one that is held is not made again.
+func TestARecipeThatTheHostWouldNotBindIsNotOffered(t *testing.T) {
+	s := newSuggestFixture(t)
+	s.recipe(signInParameters())
+	s.service = NewCredentialService(refusingBindings{s.pm}, s.events, nil, nil)
+
+	require.Empty(t, s.suggest())
+}
+
+type refusingBindings struct{ Manager }
+
+func (refusingBindings) CheckCredentialBinding(context.Context, string, string, credentialhost.CredentialID) error {
+	return ErrCredentialNotFound
+}
+
+// Two plugins say one value in two spellings of it, and a value that its kind refuses is no value.
+func TestValuesAreComparedAsTheirKindWritesThem(t *testing.T) {
+	for name, c := range map[string]struct {
+		stated, held string
+		want         int
+	}{
+		"two spellings of one origin":   {stated: "https://team.example.test", held: "HTTPS://Team.Example.Test:443/", want: 1},
+		"a value that the kind refuses": {stated: "https://user@team.example.test", held: "https://user@team.example.test", want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSuggestFixture(t)
+			s.lists[acmePlugin][0].SignIn = link.SignIns{{Kind: link.KindHTTPOrigin, Value: c.stated, Parameters: signInParameters()}}
+			s.lists[widgetsPlugin][0].Keys = []link.ConnectionKey{{Kind: link.KindHTTPOrigin, Value: c.held}}
+
+			require.Len(t, s.suggest(), c.want)
+		})
+	}
+}
+
 // hangingIssuer never says what it offers.
 type hangingIssuer struct{ *scriptedIssuerClient }
 
@@ -319,22 +447,12 @@ func TestACredentialWhoseAudienceHoldsTheServerOfTheConnectionIsSuggestedFromThe
 	s := newSuggestFixture(t)
 	s.lists[acmePlugin][0].SignIn = nil
 	id := s.recipe(signInParameters())
-	s.client.issue = func(credential.IssueRequest) (credential.IssueResult, error) {
-		lease := credential.Issued(credential.Material{"token": []byte("tok")}, credential.Until(time.Now().Add(time.Hour)))
-		lease.Target = pinOrigins(t, acmeServer)
-		return lease, nil
-	}
-	cache := s.pm.IssuedCredentials().Cache()
-	take := func(plugin string) {
-		lease, err := cache.Lease(t.Context(), who(plugin), id)
-		require.NoError(t, err)
-		cache.Release(lease)
-	}
+	s.attests()
 	require.Empty(t, s.suggest(), "nothing is known of the audience of a recipe that no lease was made of")
-	take(widgetsPlugin)
+	s.lease(widgetsPlugin, id)
 	require.Empty(t, s.suggest(), "the lease of another plugin says nothing to this one")
 
-	take(acmePlugin)
+	s.lease(acmePlugin, id)
 
 	require.Equal(t, forAPI(CredentialSuggestion{
 		Action: CredentialSuggestionBind, Reason: CredentialSuggestionAudience, Credential: id,
