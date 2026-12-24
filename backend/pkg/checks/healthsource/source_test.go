@@ -41,8 +41,8 @@ type host struct {
 	mu       sync.Mutex
 	serving  bool
 	coverage resource.CheckConnectionCoverage
-	// gone says the checks list the type whole and do not name the object.
-	gone bool
+	// presence is what the checks have seen of the object, where a test says.
+	presence resource.CheckPresence
 	// reads counts the readings of the coverage: one for each computation of an answer that asks for findings.
 	reads       int
 	subscribers []func(string, string)
@@ -76,15 +76,14 @@ func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
 
 func (h *host) TypeNames(string, string, string) [3]string { return [3]string{"Widget"} }
 
-// Subject is the object of the address as the checks hold it: the one that the tests put a finding on, and whatever a
-// test took away.
-func (h *host) Subject(string, string, string, string) (string, bool) {
+// Subject is the object of the address as the checks have seen it: held, unless a test says otherwise.
+func (h *host) Subject(string, string, string, string, string) (string, resource.CheckPresence) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.gone {
-		return "", true
+	if h.presence != resource.CheckObjectUnknown {
+		return "", h.presence
 	}
-	return object, false
+	return object, resource.CheckObjectHeld
 }
 
 func (h *host) OnChange(subscriber func(string, string)) func() {
@@ -513,7 +512,7 @@ func TestAnObjectThatIsGoneSaysSo(t *testing.T) {
 		r := newRig(t)
 		// The list still holds its finding for a moment.
 		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:open", plugin+"/failed", object, severity.Error)}, nil)
-		r.host.set(func() { r.host.gone = true })
+		r.host.set(func() { r.host.presence = resource.CheckObjectGone })
 
 		got, body := r.health(t, gate{})
 
@@ -590,5 +589,16 @@ func TestWhenNoCheckCouldJudgeTheObjectIsNotChecked(t *testing.T) {
 		})
 		got, body = r.health(t, gate{})
 		assert.Equal(t, health{Why: "could-not-judge", Checks: 2, CouldNotJudge: 2}, got, body)
+	})
+}
+
+func TestAnObjectThatHasNotReachedTheChecksIsNotYet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.host.set(func() { r.host.presence = resource.CheckObjectUnseen })
+
+		got, body := r.health(t, gate{})
+
+		assert.Equal(t, health{Why: "not-yet", Checks: 2}, got, body)
 	})
 }

@@ -29,7 +29,7 @@ func (heldHost) Owners(string) []string { return nil }
 func (heldHost) Follow(func()) func() { return func() {} }
 
 // Findings is one open finding of whatever is asked.
-func (heldHost) Findings(plugin, _, _, _ string, named func(string) bool) agentcontext.Findings {
+func (heldHost) Findings(plugin, _, _, _, _ string, named func(string) bool) agentcontext.Findings {
 	var found agentcontext.Findings
 	found.Open, found.Worst = 1, severity.Error
 	if named(plugin) {

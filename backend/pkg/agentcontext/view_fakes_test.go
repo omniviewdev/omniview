@@ -87,7 +87,7 @@ type fakeHost struct {
 }
 
 // Findings answers what was put for the object, with the checks that may be named.
-func (h *fakeHost) Findings(plugin, connection, typ, addressKey string, named func(string) bool) Findings {
+func (h *fakeHost) Findings(plugin, connection, typ, addressKey, _ string, named func(string) bool) Findings {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var address []any

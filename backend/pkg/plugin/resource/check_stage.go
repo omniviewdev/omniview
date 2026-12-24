@@ -425,12 +425,20 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 	for _, address := range gone {
 		if before, known := f.rows[address]; known {
 			delete(f.rows, address)
+			// A part that is read again whole leaves out also what it could not list, which is not removed.
+			if !pass.part || !pass.whole {
+				f.rememberLocked(address, before.subject.Reference.Incarnation)
+			}
 			release(before.subject.Key)
 			dropped = append(dropped, before.held)
 		}
 	}
 	for address, row := range pass.rows {
 		before, known := f.rows[address]
+		// Another object under the name: the one that was held is gone.
+		if known && !sameObject(before.subject.Reference.Incarnation, row.subject.Reference.Incarnation) {
+			f.rememberLocked(address, before.subject.Reference.Incarnation)
+		}
 		if !known || before.subject.Key != row.subject.Key {
 			if known {
 				release(before.subject.Key)

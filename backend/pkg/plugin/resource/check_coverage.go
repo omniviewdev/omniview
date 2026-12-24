@@ -461,10 +461,25 @@ func (c *CheckConnectionCoverage) Pending(typ string, judged func(check string) 
 	})
 }
 
-// Subject is what checks hold of one object of a connection, by the key of its address: the key that its findings are
-// kept under, and whether the object is gone, which is said only where its type is listed whole and does not name it. An
-// object of which neither can be said, as of a type that is not listed, has no key and is not gone.
-func (h *CheckHost) Subject(pluginID, connection, typ, addressKey string) (string, bool) {
+// CheckPresence says what checks have seen of one object.
+type CheckPresence int
+
+const (
+	// CheckObjectUnknown says nothing can be said of the object: its type is not listed.
+	CheckObjectUnknown CheckPresence = iota
+	// CheckObjectHeld says the checks hold the object.
+	CheckObjectHeld
+	// CheckObjectGone says they held it and it was removed.
+	CheckObjectGone
+	// CheckObjectUnseen says the type is listed whole and they have not held the object: it has not reached them yet, or
+	// it went while nothing of the type was read.
+	CheckObjectUnseen
+)
+
+// Subject is what checks hold of one object of a connection, by the key of its address and the incarnation that the
+// caller knows it by, empty for one that it knows none of: the key that its findings are kept under, where it is held,
+// and what was seen of it.
+func (h *CheckHost) Subject(pluginID, connection, typ, addressKey, incarnation string) (string, CheckPresence) {
 	var follower *checkFollower
 	h.mu.Lock()
 	if c := h.liveLocked(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
@@ -474,13 +489,29 @@ func (h *CheckHost) Subject(pluginID, connection, typ, addressKey string) (strin
 	}
 	h.mu.Unlock()
 	if follower == nil {
-		return "", false
+		return "", CheckObjectUnknown
+	}
+	var asked *string
+	if incarnation != "" {
+		asked = &incarnation
 	}
 	follower.mu.Lock()
 	defer follower.mu.Unlock()
 	if follower.rows == nil {
-		return "", false
+		return "", CheckObjectUnknown
 	}
 	row, held := follower.rows[addressKey]
-	return row.subject.Key, !held && !follower.part
+	if held && sameObject(row.subject.Reference.Incarnation, asked) {
+		return row.subject.Key, CheckObjectHeld
+	}
+	if was, removed := follower.left[addressKey]; removed && sameObject(was.incarnation, asked) {
+		return "", CheckObjectGone
+	}
+	if follower.part && !held {
+		return "", CheckObjectUnknown
+	}
+	return "", CheckObjectUnseen
 }
+
+// sameObject says that two incarnations of one address are not known to be of two objects.
+func sameObject(a, b *string) bool { return a == nil || b == nil || *a == "" || *b == "" || *a == *b }

@@ -32,7 +32,7 @@ type Host interface {
 	Serves(pluginID, connection string) bool
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
 	OnChange(subscriber func(pluginID, connection string)) func()
-	Subject(pluginID, connection, typ, addressKey string) (key string, gone bool)
+	Subject(pluginID, connection, typ, addressKey, incarnation string) (string, resource.CheckPresence)
 	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
 }
 
@@ -62,13 +62,14 @@ func New(config Config) *Source { return &Source{config: config} }
 // reads, and serves them under the same rules: none of a connection that checks do not serve. Of a record it reads the
 // state, the severity and the check's id, never its sentence; a check's name is the one of the loaded check.
 //
-// No open finding is said only of an object that was checked: one that is gone, one of a type that no check looks at or
-// that none could judge, and one of which a check has not finished or the list has not caught up, each say so.
-func (s *Source) Findings(plugin, connection, typ, addressKey string, named func(owner string) bool) agentcontext.Findings {
+// No open finding is said only of an object that was checked: one that was held and is gone, one of a type that no check
+// looks at or that none could judge, and one that has not reached the checks, of which a check has not finished or the
+// list has not caught up, each say so.
+func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation string, named func(owner string) bool) agentcontext.Findings {
 	coverage := s.config.Host.Coverage(plugin, connection)
 	var out agentcontext.Findings
 	out.Uncovered = string(coverage.Uncovered(typ))
-	subject, gone := s.config.Host.Subject(plugin, connection, typ, addressKey)
+	subject, presence := s.config.Host.Subject(plugin, connection, typ, addressKey, incarnation)
 	// The engine is asked before the list is read: a finding that the list takes up meanwhile is not missing from it.
 	var live checks.Snapshot
 	if subject != "" {
@@ -82,7 +83,7 @@ func (s *Source) Findings(plugin, connection, typ, addressKey string, named func
 		out.Uncovered = cmp.Or(out.Uncovered, string(resource.CheckCoverageWaiting))
 		return out
 	}
-	if gone {
+	if presence == resource.CheckObjectGone {
 		out.Uncovered = whyGone
 		return out
 	}
@@ -108,7 +109,8 @@ func (s *Source) Findings(plugin, connection, typ, addressKey string, named func
 		}
 	}
 	if out.Uncovered == "" {
-		verdict(&out, &coverage, typ, func(check string) bool { return judged[check] }, unlisted(live, listed))
+		behind := presence == resource.CheckObjectUnseen || unlisted(live, listed)
+		verdict(&out, &coverage, typ, func(check string) bool { return judged[check] }, behind)
 	}
 	return out
 }

@@ -1,12 +1,15 @@
 package resource
 
 import (
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -32,22 +35,23 @@ func TestTheCheckHostSaysWhetherItHoldsAnObjectAndHasJudgedIt(t *testing.T) {
 		reference := sourceTestRecord(open.request.Target, "one", "uid-1").Reference
 		address, err := resourcev2.AddressKey(reference.Address)
 		require.NoError(t, err)
-		key, gone := rig.host.Subject("p1", checkRigConnection, "nodes", address)
-		assert.False(t, gone)
-		require.NotEmpty(t, key)
-
 		other := reference.Address
 		other.ID = "two"
-		address, err = resourcev2.AddressKey(other)
+		never, err := resourcev2.AddressKey(other)
 		require.NoError(t, err)
-		key, gone = rig.host.Subject("p1", checkRigConnection, "nodes", address)
-		assert.True(t, gone, "the type is listed whole and does not name it")
-		assert.Empty(t, key)
-
-		_, gone = rig.host.Subject("p1", checkRigConnection, "pods", address)
-		assert.False(t, gone, "of a type that is not listed nothing is known")
-		_, gone = rig.host.Subject("p1", "elsewhere", "nodes", address)
-		assert.False(t, gone)
+		subject := func(typ, addressKey, incarnation string) CheckPresence {
+			_, presence := rig.host.Subject("p1", checkRigConnection, typ, addressKey, incarnation)
+			return presence
+		}
+		key, presence := rig.host.Subject("p1", checkRigConnection, "nodes", address, "uid-1")
+		assert.Equal(t, CheckObjectHeld, presence)
+		require.NotEmpty(t, key)
+		assert.Equal(t, CheckObjectHeld, subject("nodes", address, ""), "a page that says no incarnation")
+		assert.Equal(t, CheckObjectUnseen, subject("nodes", never, ""), "one that they have not held is not gone")
+		assert.Equal(t, CheckObjectUnseen, subject("nodes", address, "uid-2"), "nor a successor that has not reached them")
+		assert.Equal(t, CheckObjectUnknown, subject("pods", never, ""), "of a type that is not listed nothing is known")
+		_, presence = rig.host.Subject("p1", "elsewhere", "nodes", address, "uid-1")
+		assert.Equal(t, CheckObjectUnknown, presence)
 
 		// A check that is switched on beside another reads the objects that are held, and its first pass ends.
 		require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{
@@ -80,12 +84,93 @@ func TestTheCheckHostSaysWhetherItHoldsAnObjectAndHasJudgedIt(t *testing.T) {
 		require.Len(t, held.Engine.Rows, 2)
 		assert.Equal(t, uint64(1), held.Engine.Rows[1].Cleared, "and it has judged the object")
 
-		removed := resourcev2.SourceChange{Kind: resourcev2.SourceChangeRemove, Reference: &reference}
+		// Another object takes the name, with no removal told: the one that was held is gone.
+		successor := ingestObservation(open, "one", "uid-2", map[string]resourcev2.Value{}, nil)
+		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
+			{Kind: resourcev2.SourceChangeUpsert, Observation: &successor},
+		}}})
+		rig.judge()
+		assert.Equal(t, CheckObjectHeld, subject("nodes", address, "uid-2"))
+		assert.Equal(t, CheckObjectGone, subject("nodes", address, "uid-1"))
+
+		later := sourceTestRecord(open.request.Target, "one", "uid-2").Reference
+		removed := resourcev2.SourceChange{Kind: resourcev2.SourceChangeRemove, Reference: &later}
 		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{removed}}})
 		rig.judge()
-		address, err = resourcev2.AddressKey(reference.Address)
-		require.NoError(t, err)
-		_, gone = rig.host.Subject("p1", checkRigConnection, "nodes", address)
-		assert.True(t, gone, "deleted")
+		assert.Equal(t, CheckObjectGone, subject("nodes", address, "uid-2"), "deleted")
+		assert.Equal(t, CheckObjectGone, subject("nodes", address, ""))
+		assert.Equal(t, CheckObjectUnseen, subject("nodes", address, "uid-3"), "a successor of it is not")
 	})
+}
+
+// A pass that finds nothing tells no finding, and its end is still a change: what was not checked before it now is.
+func TestTheEndOfAFirstPassTellsWhoFollows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		pack := func(ids ...string) []check.Pack {
+			out := check.Pack{Schema: check.PackSchema}
+			for _, id := range ids {
+				out.Checks = append(out.Checks, check.Check{
+					ID: id, Version: "1.0.0", Title: "Stopped resource", Category: check.CategoryReliability,
+					Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: "nodes"},
+					When: `self.facts.phase == "Stopped"`, Message: "Resource is stopped",
+				})
+			}
+			return []check.Pack{out}
+		}
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", pack("p1/first")))
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "nodes", resourcev2.EnumerationExhausted)
+		var connection checks.Connection
+		for _, watched := range rig.host.Watched() {
+			connection = checks.Connection{ID: watched.ID, Provider: watched.Provider}
+		}
+		var told, checked atomic.Int64
+		t.Cleanup(rig.host.OnChange(func(string, string) {
+			told.Add(1)
+			coverage := rig.host.Coverage("p1", checkRigConnection)
+			if coverage.Checks("nodes") == 2 && !coverage.Pending("nodes", func(string) bool { return false }) {
+				checked.Add(1)
+			}
+		}))
+
+		// The pass of the check that is switched on waits for the objects, which the test holds.
+		population := rig.host.feed.population(connection, "nodes")
+		require.NotNil(t, population)
+		population.pass.Lock()
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", pack("p1/first", "p1/second")))
+		rig.host.PacksChanged("p1")
+		synctest.Wait()
+		held := rig.host.Coverage("p1", checkRigConnection)
+		assert.True(t, held.Pending("nodes", func(string) bool { return false }))
+		require.Positive(t, told.Load(), "the switch itself was told")
+		require.Zero(t, checked.Load())
+
+		population.pass.Unlock()
+		rig.judge()
+
+		assert.Positive(t, checked.Load(), "and the end of the pass is")
+		assert.Zero(t, rig.findings().Len())
+	})
+}
+
+// A follower remembers a bounded number of removed objects, and of those it forgets the oldest first.
+func TestAFollowerForgetsTheOldestOfTheRemovedObjectsItRemembers(t *testing.T) {
+	follower := new(checkFollower)
+	follower.rememberLocked("again", nil)
+	for i := range maxLeftObjects - 1 {
+		follower.rememberLocked(strconv.Itoa(i), nil)
+	}
+	require.Len(t, follower.left, maxLeftObjects)
+
+	// Removed a second time, it is among the newest: the turn of its first removal does not forget it.
+	follower.rememberLocked("0", nil)
+	follower.rememberLocked("again", nil)
+	follower.rememberLocked("next", nil)
+
+	assert.Len(t, follower.left, maxLeftObjects)
+	assert.Len(t, follower.leftRing, maxLeftObjects)
+	assert.Contains(t, follower.left, "again")
+	assert.Contains(t, follower.left, "next")
+	assert.NotContains(t, follower.left, "1", "the oldest that was not removed again")
 }

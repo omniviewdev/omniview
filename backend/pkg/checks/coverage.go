@@ -146,10 +146,14 @@ func (s *Store) PassDone(connection, typ string) {
 	defer s.mu.Unlock()
 	p := s.partition(connection)
 	p.passes++
+	ended := false
 	for key, row := range p.rows {
 		if key.typ == typ {
-			row.first = false
+			ended, row.first = ended || row.first, false
 		}
+	}
+	if ended {
+		s.enqueue(p.connection, FirstPass{Connection: p.connection, Type: typ})
 	}
 }
 

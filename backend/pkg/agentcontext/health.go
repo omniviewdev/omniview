@@ -11,9 +11,10 @@ const MaxListedFindings = 5
 
 // Health is what the checks found on the resources of connections. Every method answers from memory.
 type Health interface {
-	// Findings is what the checks say of one object of a type, by the key of its address. named says of which owners of
-	// checks a finding's check may be named: the others are counted and not listed.
-	Findings(plugin, connection, typ, addressKey string, named func(owner string) bool) Findings
+	// Findings is what the checks say of one object of a type, by the key of its address and the incarnation that the page
+	// knows it by, empty where it says none. named says of which owners of checks a finding's check may be named: the
+	// others are counted and not listed.
+	Findings(plugin, connection, typ, addressKey, incarnation string, named func(owner string) bool) Findings
 	// Follow has changed told when what Findings answers may be another, until the function it answers is called. changed
 	// does not block, and may be called from any goroutine.
 	Follow(changed func()) func()
@@ -77,8 +78,11 @@ func (r *pageReading) health(out *answerSubject, subject *Subject) {
 		out.Health = healthWithheld
 		return
 	}
-	plugin := out.plugin
-	found := r.view.health.Findings(plugin, subject.Route.Connection, subject.Reference.Address.Type, subject.AddressKey,
+	plugin, incarnation := out.plugin, ""
+	if said := subject.Reference.Incarnation; said != nil {
+		incarnation = *said
+	}
+	found := r.view.health.Findings(plugin, subject.Route.Connection, subject.Reference.Address.Type, subject.AddressKey, incarnation,
 		func(owner string) bool { return r.gate.PluginContent(plugin) && r.gate.PluginContent(owner) })
 	out.Health = healthOf(found)
 }

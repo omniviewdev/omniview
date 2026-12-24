@@ -53,9 +53,14 @@ type checkFollower struct {
 	mu sync.Mutex
 	// rows holds what is published, by native address, and nil while nothing is. keys counts the rows of each subject.
 	// part says rows are what the source could list of a type it cannot list whole.
-	rows     map[string]checkRow
-	keys     map[string]int
-	part     bool
+	rows map[string]checkRow
+	keys map[string]int
+	part bool
+	// left holds, by address, the objects that were held and were removed, with the incarnation each had: at most
+	// maxLeftObjects of them, whose addresses leftRing holds from the oldest at leftNext.
+	left     map[string]leftObject
+	leftRing []string
+	leftNext int
 	attempt  string
 	reason   CheckCoverageReason
 	interest *sourceInterest
@@ -67,6 +72,33 @@ type checkFollower struct {
 	hidden    bool
 	// admissions counts what became of the bodies the engine asked for under the schema.
 	admissions *checkAdmissions
+}
+
+// maxLeftObjects is the most removed objects that a follower remembers. One that is forgotten is as one never held.
+const maxLeftObjects = 1024
+
+type leftObject struct {
+	incarnation *string
+	slot        int
+}
+
+// rememberLocked keeps that an object was held and was removed. f.mu is held.
+func (f *checkFollower) rememberLocked(address string, incarnation *string) {
+	if f.left == nil {
+		f.left = make(map[string]leftObject)
+	}
+	slot := f.leftNext
+	f.leftNext = (slot + 1) % maxLeftObjects
+	if slot == len(f.leftRing) {
+		f.leftRing = append(f.leftRing, address)
+	} else {
+		// The oldest is forgotten, unless it was removed again since.
+		if old := f.leftRing[slot]; f.left[old].slot == slot {
+			delete(f.left, old)
+		}
+		f.leftRing[slot] = address
+	}
+	f.left[address] = leftObject{incarnation: incarnation, slot: slot}
 }
 
 // stands says the follower may still have an effect.
