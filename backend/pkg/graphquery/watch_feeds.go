@@ -1195,7 +1195,7 @@ func (c *call) keyChangesOf(ctx context.Context, in []graphhistory.KeyChange) ([
 }
 
 // runChangesOf names the resources that the runs of a page touched in the caller's terms, and decides what the caller is told of each run: the whole of it for a person at a window of the
-// host, and for every other caller a name of the hub's in place of the identifier of the run, no session label and no parameter hash. A run that touched more resources than a delta lists
+// host, and for every other caller a name of the hub's in place of the identifier of the run, and no session label. A run that touched more resources than a delta lists
 // says so in the truncation.
 func (c *call) runChangesOf(ctx context.Context, page *graphhistory.PopulationActionRunsResult, detail Detail, truncation *Truncation) ([]RunChange, error) {
 	var names hash.Hash

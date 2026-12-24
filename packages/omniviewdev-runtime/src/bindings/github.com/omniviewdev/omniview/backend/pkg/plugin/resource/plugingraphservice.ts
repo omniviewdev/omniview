@@ -25,7 +25,7 @@ import * as graphquery$0 from "../../graphquery/models.js";
 import * as $models from "./models.js";
 
 /**
- * ActionRuns is [GraphQueryService.ActionRuns] of one resource of the plugin, as a browser page is told them: without session labels and parameter hashes, and by the hub's names.
+ * ActionRuns is [GraphQueryService.ActionRuns] of one resource of the plugin, as a browser page is told them: without session labels, and by the hub's names.
  */
 export function ActionRuns(caller: $models.PluginGraphCaller, request: graphquery$0.ActionRunsRequest): $CancellablePromise<graphquery$0.ActionRunsResult> {
     return $Call.ByID(2776534575, caller, request).then(($result: any) => {
