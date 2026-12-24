@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 5,
+  "revision": 6,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9cc71f5ee4b1a52b192c0fb75dc472aa4b79f6c219595e83e5d291598f969111",
+  "digest": "sha256:9081f3facf897f750bcf4a5906001aa045b169175d25088fc2d69cfbee32942f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1508,6 +1508,14 @@
     {
       "key": "export:LinkedResource",
       "since": 0
+    },
+    {
+      "key": "export:LinkedRowLinkTarget",
+      "since": 6
+    },
+    {
+      "key": "export:LinkedRowOpening",
+      "since": 6
     },
     {
       "key": "export:ListFilterBar",
@@ -9154,6 +9162,10 @@
       "since": 0
     },
     {
+      "key": "member:LinkHandler.linked",
+      "since": 6
+    },
+    {
       "key": "member:LinkHandler.onIntent",
       "since": 0
     },
@@ -9164,6 +9176,10 @@
     {
       "key": "member:LinkHandler.resources",
       "since": 0
+    },
+    {
+      "key": "member:LinkHandler.trusts",
+      "since": 6
     },
     {
       "key": "member:LinkProps.children",
@@ -9256,6 +9272,18 @@
     {
       "key": "member:LinkedResource.reference.incarnation",
       "since": 0
+    },
+    {
+      "key": "member:LinkedRowLinkTarget.linked",
+      "since": 6
+    },
+    {
+      "key": "member:LinkedRowOpening.href",
+      "since": 6
+    },
+    {
+      "key": "member:LinkedRowOpening.open",
+      "since": 6
     },
     {
       "key": "member:ListFilterBarField.aliases",

@@ -1,3 +1,5 @@
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
+import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import type { CoverageAnswer, Explanation, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
@@ -38,6 +40,11 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const waiting: Array<() => void> = [];
   let waits = 0;
   const runs: Run[] = [];
+  /** The rows the host holds of resources, of which it answers those of the one that is asked for. */
+  let ofResources: readonly Row[] = [];
+  /** Reads of a resource's problems that fail, and how many were asked. */
+  let subjectFails = 0;
+  const subjects: Array<{ plugin: string; connection: string; addressKey: string }> = [];
   const refusals: Error[] = [];
   const opened: string[] = [];
   const asked: string[] = [];
@@ -55,6 +62,18 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       }
 
       return explanation;
+    },
+    subject: async (encoded) => {
+      const wanted = JSON.parse(encoded) as (typeof subjects)[number];
+      subjects.push(wanted);
+      if (subjectFails > 0) {
+        subjectFails -= 1;
+        throw hostError('UNAVAILABLE', 'The window is not ready.');
+      }
+
+      const rows = ofResources.filter(({ subject }) => subject.plugin === wanted.plugin && subject.connection === wanted.connection
+        && subject.reference !== undefined && subject.reference !== null && addressKey(subject.reference.address as ResourceAddress) === wanted.addressKey);
+      return { rows };
     },
     coverage: async () => ({ off: false, types: [], skipped: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage }),
     suppressions: async () => ({ suppressions: [...suppressions], next: '' }),
@@ -126,6 +145,17 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       before = pages;
     },
     searched,
+    subjects,
+    changed,
+    /** The host now holds these rows of resources, and says that findings changed. */
+    ofResources: (next: readonly Row[]): void => {
+      ofResources = next;
+      changed();
+    },
+    /** The next read of a resource's problems fails. */
+    failsSubject: (): void => {
+      subjectFails += 1;
+    },
     /** The host answers this from now, and says nothing. */
     holdsQuietly: (next: Explanation): void => {
       explanation = next;

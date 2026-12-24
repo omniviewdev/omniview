@@ -302,10 +302,16 @@ test('a view and a feature may import the curated runtime entry, and no other pa
 
   // Owner-page capabilities are refused by name before contribution code can run.
   for (const [file, text] of [[body, views], [featureFile, features]] as const) {
-    for (const [name, type] of [['callAction', 'CallActionOptions'], ['extensionRootOf', 'ExtensionRootV1'], ['pluginData', 'PluginData']] as const) {
+    for (const [name, type] of [['callAction', 'CallActionOptions'], ['extensionRootOf', 'ExtensionRootV1'], ['openResource', 'OpenedResource'], ['pluginData', 'PluginData'], ['runAction', 'ActionOutcome'], ['telemetry', 'PluginTelemetry']] as const) {
       for (const statement of [`import { ${name} } from '${RUNTIME}'; void ${name};`, `import { ${name} as root } from '${RUNTIME}'; void root;`, `export { ${name} } from '${RUNTIME}';`]) {
         write(file, `${text}\n${statement}`);
         await assert.rejects(compile(root), new RegExp(`gives a contribution no ${name}:`), `${path.basename(file)}: ${statement}`);
+      }
+
+      // A contribution that would open a resource is told what to write in its place.
+      if (name === 'openResource') {
+        write(file, `${text}\nimport { openResource } from '${RUNTIME}'; void openResource;`);
+        await assert.rejects(compile(root), /gives a contribution no openResource: .*`Link` with `to=\{\{ linked: handle \}\}`/);
       }
 
       write(file, `${text}\nimport type { ${type} } from '${RUNTIME}'; export type Held = ${type};`);

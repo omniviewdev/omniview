@@ -5,6 +5,3 @@
 export const SECTION_ID = 'host/relationships';
 
 export const TITLE = 'Relationships';
-
-/** What the section's boundary says when what it draws throws: the page's own sentence for a section that cannot be drawn. */
-export const FAILED_TO_DISPLAY = `${TITLE} failed to display.`;
