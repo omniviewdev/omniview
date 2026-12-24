@@ -34,7 +34,7 @@ function legendBox(dock: Dock, open: boolean): Box {
 }
 
 /** What the authority says now: the live slots by point and the catalogue, built when asked for. */
-const readFacts = (authority: ExtensionAuthority): Omit<SlotFacts, 'name'> => ({
+const readFacts = (authority: ExtensionAuthority): Pick<SlotFacts, 'live' | 'catalogue'> => ({
   live: new Map(authority.slots().map((slot) => [slot.point, slot])),
   catalogue: authority.catalogue(),
 });
@@ -43,7 +43,7 @@ const readFacts = (authority: ExtensionAuthority): Omit<SlotFacts, 'name'> => ({
  * The facts, read when the layer is mounted and again each time the authority tells those who watch the live slots. Every change of the sources, of the switches and of a page's placement does (the authority's refresh ends in it), and nothing else changes what the legend says, so
  * this is the one subscription the overlay holds, and only while it is on. The tests pin what it says after each of those changes.
  */
-function useFacts(authority: ExtensionAuthority, name: SlotFacts['name']): SlotFacts {
+function useFacts(authority: ExtensionAuthority, { name, connection }: Pick<SlotFacts, 'name' | 'connection'>): SlotFacts {
   const [told, setTold] = useState(() => readFacts(authority));
   useEffect(() => {
     const refresh = (): void => {
@@ -53,7 +53,7 @@ function useFacts(authority: ExtensionAuthority, name: SlotFacts['name']): SlotF
     refresh();
     return authority.subscribeSlots(refresh);
   }, [authority]);
-  return { ...told, name };
+  return { ...told, name, connection };
 }
 
 /** Escape turns the overlay off from anywhere in the window, unless something that is open took the key first (a menu, a dialog, a field). */
@@ -223,8 +223,8 @@ function Legend({ rows, extra, active, onActive, dock, onDock, open, onOpen, slo
   );
 }
 
-function Layer({ slots, authority, name }: { readonly slots: SlotSwitch; readonly authority: ExtensionAuthority; readonly name: SlotFacts['name'] }) {
-  const facts = useFacts(authority, name);
+function Layer({ slots, authority, name, connection }: { readonly slots: SlotSwitch; readonly authority: ExtensionAuthority } & Pick<SlotFacts, 'name' | 'connection'>) {
+  const facts = useFacts(authority, { name, connection });
   const markers = useMarkers();
   const [open, setOpen] = useState(false);
   const [dock, setDock] = useState<Dock>('bottom-start');
@@ -280,8 +280,8 @@ function Layer({ slots, authority, name }: { readonly slots: SlotSwitch; readonl
   );
 }
 
-/** The overlay, mounted while the switch is on and nothing otherwise. A window with no extension authority has no places to show. `name` says how a plugin is called, as the rest of the window says it. */
-export function SlotOverlay({ slots, authority, name }: { readonly slots: SlotSwitch; readonly authority: ExtensionAuthority | null; readonly name: SlotFacts['name'] }) {
+/** The overlay, mounted while the switch is on and nothing otherwise. A window with no extension authority has no places to show. `name` and `connection` say how a plugin and a connection are called, as the rest of the window says them. */
+export function SlotOverlay({ slots, authority, name, connection }: { readonly slots: SlotSwitch; readonly authority: ExtensionAuthority | null } & Pick<SlotFacts, 'name' | 'connection'>) {
   const on = useSyncExternalStore(slots.subscribe, slots.getSnapshot);
-  return on && authority !== null ? <Layer slots={slots} authority={authority} name={name} /> : null;
+  return on && authority !== null ? <Layer slots={slots} authority={authority} name={name} connection={connection} /> : null;
 }
