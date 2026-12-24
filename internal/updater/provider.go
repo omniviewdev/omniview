@@ -286,7 +286,7 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 	case goosDarwin:
 		arch = "universal"
 	case "linux", "windows":
-		if arch != "amd64" {
+		if !hasRelease(req.Platform, arch) {
 			p.logger.Printf("unsupported architecture: %s/%s", req.Platform, arch)
 			return nil, nil
 		}
@@ -327,6 +327,11 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 	return &wails.Release{Version: m.Version, Channel: m.Channel, Provider: "", Name: "Omniview " + m.Version, Notes: m.Notes, PublishedAt: m.IssuedAt, Artifact: wails.Artifact{Filename: filename, Filetype: "", Size: selected.Size, Platform: req.Platform, Arch: arch}, Verification: &wails.Verification{DigestAlgo: "sha256", Digest: digest, SignatureAlgo: "", Signature: nil}, Metadata: map[string]any{ReleaseDetailsKey: p.details(&m, target, req.Platform, arch)}}, nil
 }
 
+// hasRelease reports whether releases hold an update for this Linux or Windows architecture.
+func hasRelease(platform, arch string) bool {
+	return arch == "amd64" || platform == "windows" && arch == "arm64"
+}
+
 func (p *Provider) details(m *manifest, target, platform, arch string) ReleaseDetails {
 	details := ReleaseDetails{GitSHA: "", ReleaseURL: m.ReleaseURL, InstallerURL: "", Changes: parseChanges(m.Changes)}
 	if validSHA(m.GitSHA) {
@@ -337,7 +342,7 @@ func (p *Provider) details(m *manifest, target, platform, arch string) ReleaseDe
 	case goosDarwin:
 		filename = "Omniview_" + m.Version + "_darwin_universal.dmg"
 	case "windows":
-		filename = "Omniview_" + m.Version + "_windows_amd64_setup.exe"
+		filename = "Omniview_" + m.Version + "_windows_" + arch + "_setup.exe"
 	default:
 		return details
 	}
@@ -360,9 +365,9 @@ func (p *Provider) Download(ctx context.Context, r *wails.Release, dst io.Writer
 	switch {
 	case a.Platform == goosDarwin && a.Arch == "universal":
 		name += ".zip"
-	case a.Platform == "windows" && a.Arch == "amd64":
+	case a.Platform == "windows" && hasRelease(a.Platform, a.Arch):
 		name += ".exe"
-	case a.Platform == "linux" && a.Arch == "amd64":
+	case a.Platform == "linux" && hasRelease(a.Platform, a.Arch):
 	default:
 		return fmt.Errorf("invalid update platform")
 	}

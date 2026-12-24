@@ -61,7 +61,7 @@ test('manifest envelope round trip and key validation', () => {
 async function fixture(t, handler, version = '1.4.0', github = (_req, res) => res.writeHead(200).end('[]')) {
   const dir = await mkdtemp(join(tmpdir(), 'updater-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  for (const suffix of ['darwin_universal.zip', 'darwin_universal.dmg', 'linux_amd64', 'windows_amd64.exe', 'windows_amd64_setup.exe']) {
+  for (const suffix of ['darwin_universal.zip', 'darwin_universal.dmg', 'linux_amd64', 'windows_amd64.exe', 'windows_amd64_setup.exe', 'windows_arm64.exe', 'windows_arm64_setup.exe']) {
     await writeFile(join(dir, `Omniview_${version}_${suffix}`), `artifact ${suffix}`);
   }
   const server = createServer((req, res) => (req.url.startsWith('/repos/') ? github : handler)(req, res));
@@ -208,7 +208,7 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
       uploads.set(name, Buffer.concat(chunks));
       res.writeHead(200).end('{}');
     } else if (req.method === 'POST' && req.url.endsWith('/finalize')) {
-      assert.equal(uploads.size, 6);
+      assert.equal(uploads.size, 8);
       finalized = true;
       res.writeHead(202).end('{}');
     } else {
@@ -224,12 +224,15 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
   const payload = Buffer.from(envelope.payload, 'base64');
   assert.ok(verify(null, payload, publicKey, Buffer.from(envelope.signatures[0].signature, 'base64')));
   const manifest = JSON.parse(payload);
-  assert.equal(manifest.artifacts.length, 5);
+  assert.equal(manifest.artifacts.length, 7);
   assert.deepEqual(manifest.changes, [
     { sha: 'a'.repeat(40), subject: 'fix:tabs and bells' },
     { sha: 'c'.repeat(40), subject: `${'x'.repeat(199)}\u{1F600}` },
   ]);
-  assert.deepEqual(manifest.artifacts.filter((a) => a.platform === 'windows').map((a) => [a.kind, a.filename]), [['update', 'Omniview_1.4.0_windows_amd64.exe'], ['installer', 'Omniview_1.4.0_windows_amd64_setup.exe']]);
+  assert.deepEqual(manifest.artifacts.filter((a) => a.platform === 'windows').map((a) => [a.arch, a.kind, a.filename]), [
+    ['amd64', 'update', 'Omniview_1.4.0_windows_amd64.exe'], ['amd64', 'installer', 'Omniview_1.4.0_windows_amd64_setup.exe'],
+    ['arm64', 'update', 'Omniview_1.4.0_windows_arm64.exe'], ['arm64', 'installer', 'Omniview_1.4.0_windows_arm64_setup.exe'],
+  ]);
   assert.equal(manifest.composition.baseline, '1.4.0');
   assert.match(manifest.composition.ui.version, /^\d+\.\d+\.\d+/);
   assert.match(manifest.composition.sdk.version, /^v\d+\.\d+\.\d+/);

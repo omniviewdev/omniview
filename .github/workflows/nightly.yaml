@@ -114,7 +114,11 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v4
         with:
-          name: nightly-windows-binary
+          name: nightly-windows-amd64-binary
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly-windows-arm64-binary
           path: dist
       - name: Publish signed update
         shell: bash
@@ -170,7 +174,7 @@ jobs:
           mkdir -p release
           cp artifacts/nightly-macos-dmg/*.dmg release/
           cp artifacts/nightly-linux-binary/* release/
-          cp artifacts/nightly-windows-binary/*.exe release/
+          cp artifacts/nightly-windows-*-binary/*.exe release/
 
       - name: Generate checksums
         shell: bash

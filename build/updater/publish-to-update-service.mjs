@@ -145,6 +145,8 @@ async function main() {
     describeFile(dir, channel, version, 'linux', 'amd64', 'update', 'linux_amd64'),
     describeFile(dir, channel, version, 'windows', 'amd64', 'update', 'windows_amd64.exe'),
     describeFile(dir, channel, version, 'windows', 'amd64', 'installer', 'windows_amd64_setup.exe'),
+    describeFile(dir, channel, version, 'windows', 'arm64', 'update', 'windows_arm64.exe'),
+    describeFile(dir, channel, version, 'windows', 'arm64', 'installer', 'windows_arm64_setup.exe'),
   ]);
   const composition = await releaseComposition(channel, version, process.env.BUILD_OVERRIDES);
   const changes = await recentChanges(gitSha, process.env.GITHUB_TOKEN);
