@@ -161,7 +161,7 @@ export function watchObject(host: HostProblems, plugin: string, target: GraphRes
   };
 }
 
-export function objectSnapshot(host: HostProblems, plugin: string, target: GraphResourceTarget): FindingsV1 {
+export function objectSnapshot(host: HostProblems, plugin: string, target: GraphResourceTarget): FindingsV1 | undefined {
   const object = askedOf(host, plugin, target);
-  return object === undefined ? UNAVAILABLE : views.get(host)?.get(JSON.stringify(object))?.view.getSnapshot() ?? LOADING;
+  return object === undefined ? UNAVAILABLE : views.get(host)?.get(JSON.stringify(object))?.view.getSnapshot();
 }

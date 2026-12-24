@@ -40,8 +40,8 @@ export type FindingsV1 =
 export type FindingsHostV1 = {
   /** Reads the resource's findings and follows their changes until the function it answers is called; `listener` is called after each change. Readers of one resource share one read. */
   readonly subscribe: (target: GraphResourceTarget, listener: () => void) => () => void;
-  /** What is known now: the same object until another is known. */
-  readonly getSnapshot: (target: GraphResourceTarget) => FindingsV1;
+  /** What is known now, the same object until another is known; `undefined` before anything is. */
+  readonly getSnapshot: (target: GraphResourceTarget) => FindingsV1 | undefined;
 };
 
 const LOADING: FindingsV1 = { state: 'loading' };
@@ -59,5 +59,5 @@ export function useFindings(host: FindingsHostV1 | undefined, target: GraphResou
   const named = JSON.stringify(target) as string | undefined;
   const held = useMemo(() => named && JSON.parse(named) as GraphResourceTarget, [named]) as GraphResourceTarget | undefined;
   const subscribe = useCallback((listener: () => void) => (host && held ? host.subscribe(held, listener) : nothing), [host, held]);
-  return useSyncExternalStore(subscribe, () => (!host ? UNAVAILABLE : held ? host.getSnapshot(held) : LOADING));
+  return useSyncExternalStore(subscribe, () => (!host ? UNAVAILABLE : (held && host.getSnapshot(held)) ?? LOADING));
 }
