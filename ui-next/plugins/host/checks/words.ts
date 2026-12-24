@@ -1,4 +1,4 @@
-import type { Uncovered } from './coverage';
+import type { Uncovered, Unjudged } from './coverage';
 import type { Absent } from './store';
 
 // The words of a finding's sheet. What the host says in words of its own (a cause, a reason, a step) is put in a sentence here; a word this window does not know is said as it is.
@@ -52,6 +52,7 @@ const NOT_CHECKED_TYPE = {
   incomplete: 'Only partly checked: only part of its type was listed.',
   'no-body': 'Not checked: the content of its type is not read.',
   'withheld-labels': 'Not checked: its type withholds label values, so its content is not read.',
+  'turned-off': 'Not checked: every check of this type is turned off.',
 };
 
 /** What the page of an object says where an empty answer would not mean that nothing is wrong with it. */
@@ -62,6 +63,11 @@ export function notCheckedWords({ of, reason }: Uncovered): string {
 
   return Object.hasOwn(NOT_CHECKED_TYPE, reason) ? said(NOT_CHECKED_TYPE, reason) : `Not checked (${reason}).`;
 }
+
+export const unjudgedWords = ({ checks, all }: Unjudged): string =>
+  `${String(checks)} ${checks === 1 ? 'check' : 'checks'} could not judge ${all ? 'this resource' : 'some resources of this type'}.`;
+
+export const OPEN_PROBLEMS = 'Open Problems';
 
 /** What a suppression hides, in the words of the choice that makes one. */
 export function coverWords({ scope, dimension, value }: { readonly scope: string; readonly dimension?: string; readonly value?: string }): string {

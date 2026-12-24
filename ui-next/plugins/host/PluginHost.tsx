@@ -901,7 +901,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     feed,
     resolve,
     openers,
-    findings: { host: problems, open: openers.problems },
+    findings: { host: problems, open: openers.problems, showProblems: () => {
+      store.show({ tool: PROBLEMS_TOOL_ID });
+    } },
   };
 }
 
