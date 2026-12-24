@@ -57,6 +57,7 @@ export {
     HostSourceStates,
     LabelAnswer,
     LabelTest,
+    LinkedChangedPayload,
     ObservedResourceHit,
     ObservedResourceKindHints,
     ObservedResourceRankingContext,

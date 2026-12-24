@@ -20,7 +20,7 @@ type Versioned = `${string}/${string}@${number}`;
 /**
  * What a view or a section reads through the links of the page's resource. `kinds` are types of the contributor's own plugin, or, with `of`, types of the plugin of the page's connection, which lends them: the contributor's manifest requires them (`get`) and that plugin exports
  * them. A type of another plugin than `of` or the contributor's matches nothing, and one of the host is refused when the plugin loads. `relationships` keeps the links of those
- * relationships alone. `includeWeak` asks for the links of weak keys too, which the host reads only while the person's setting allows them. The links are those that keys make: a link that only a connection's declaration makes is not among them.
+ * relationships alone. `includeWeak` asks for the links of weak keys too, which the host reads only while the person's setting allows them. The links are those that keys make; for types of the page's plugin (`of`, or your own on your own plugin's page) also the relationships that it declares between them and that name their target. A selector match is none.
  */
 export type OfferLinkedV2 = { readonly of?: string; readonly kinds: readonly [string, ...string[]]; readonly relationships?: readonly [string, ...string[]]; readonly includeWeak?: true };
 
@@ -356,7 +356,7 @@ export type LinkedRowV2 = {
   readonly handle: string;
   /** Since when the link holds, and until when for one that has ended. Both are empty for a link that no history records. */
 };
-/** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it. `not-recorded` says that nothing is recorded or listed of the page's resource. */
+/** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it, or `historyOff`: the person records no resource history, so that links that keys make are not followed. `not-recorded` says that nothing is recorded or listed of the page's resource, or that resource history is off and nothing that is declared links it. */
 export type LinkedV2 = { readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' } | {
   readonly state: 'ready';
   readonly rows: readonly LinkedRowV2[];

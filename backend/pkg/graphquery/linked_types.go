@@ -28,6 +28,18 @@ type TypeDeclaration struct {
 	Refers []TypeReference
 	// Targets are the types of the same connection that a relationship it declares points at.
 	Targets []string
+	// Relations are the relationships of its members whose edges are read, those that its declarations hold and those of the links its members carry.
+	Relations []TypeRelation
+}
+
+// TypeRelation is one relationship that the members of a type hold.
+type TypeRelation struct {
+	// Target is the type of the same connection at the other end, and is empty for the relation of a link that a member carries, which names its target itself.
+	Target string
+	// Relationship and Label are what its edges are said with.
+	Relationship, Label string
+	// Selects says that a selector chooses the other end by its labels, so that no one resource is named.
+	Selects bool
 }
 
 // TypeReference is a kind of key that a type refers to.

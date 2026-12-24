@@ -82,6 +82,7 @@ func init() {
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
 	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
 	application.RegisterEvent[application.Void](EventEstateInventoryChanged)
+	application.RegisterEvent[LinkedChangedPayload](EventLinkedChanged)
 	application.RegisterEvent[graphquery.Nudge](EventGraphWatchChanged)
 	application.RegisterEvent[viewdata.Batch](viewdata.EventViewData)
 }

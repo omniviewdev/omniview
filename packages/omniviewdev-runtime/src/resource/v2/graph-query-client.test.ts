@@ -86,7 +86,7 @@ const resourceKeys = keysOf<GraphResource>('pluginID', 'route', 'reference', 'ad
 const populationKeys = keysOf<GraphPopulation>('type', 'scope');
 const coverageKeys = keysOf<GraphCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart', 'skipped');
 // A neighbourhood can also report unread types and the coverage of its links.
-const coverageOptional = keysOf<GraphCoverage>('unread', 'indexing', 'indexingTotal', 'keysLeft', 'dangling', 'left');
+const coverageOptional = keysOf<GraphCoverage>('unread', 'indexing', 'indexingTotal', 'keysLeft', 'dangling', 'left', 'historyOff');
 
 function readsAsCoverage(coverage: unknown): void {
   readsAs(coverage, coverageKeys, coverageOptional);
