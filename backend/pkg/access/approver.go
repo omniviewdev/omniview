@@ -232,7 +232,7 @@ type Confirmation struct {
 	Target           invocation.Target `json:"target"`
 	PolicyRevision   uint64            `json:"policyRevision"`
 	CatalogRevision  uint64            `json:"catalogRevision"`
-	Stage            string            `json:"stage"` // group, exact, settings, credential, command, action-batch or resource-delete
+	Stage            string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch or resource-delete
 	Title            string            `json:"title"`
 	Message          string            `json:"message"`
 	Label            string            `json:"label"`

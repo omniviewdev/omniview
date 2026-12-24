@@ -375,20 +375,6 @@ func (pm *pluginManager) failedDevInstall(
 	return record.ToInfo(), cause
 }
 
-// InstallFromPathPrompt installs a plugin from a file selected via dialog.
-func (pm *pluginManager) InstallFromPathPrompt() (*config.PluginMeta, error) {
-	path, err := application.Get().Dialog.OpenFile().
-		PromptForSingleSelection()
-	if err != nil {
-		return nil, err
-	}
-	if path == "" {
-		return nil, apperror.Cancelled()
-	}
-
-	return pm.InstallPluginFromPath(path)
-}
-
 // InstallPluginVersion installs a plugin from the registry.
 //
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
