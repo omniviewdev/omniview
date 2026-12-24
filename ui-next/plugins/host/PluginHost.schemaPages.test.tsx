@@ -2005,6 +2005,7 @@ const headerMenu = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(await screen.findByRole('button', { name: /^More actions for/ }, LONG));
   return within(await screen.findByRole('menu', undefined, LONG));
 };
+
 const items = (menu: Awaited<ReturnType<typeof headerMenu>>) => menu.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label') ?? item.textContent);
 
 describe('the host\'s points and actions on its page of an object', { timeout: 30_000 }, () => {
