@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 38,
+      "revision": 39,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:1c588cc523e072ffc1ac3ff3d9f53aebae18a9271e03a219c154d683e8f8a8ec",
+      "digest": "sha256:df3a9b83224e2d2e1d78fa2653812390dd70e15a0d4d1aed0350dd903857dcfe",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -279,6 +279,18 @@
         {
           "key": "export:FieldPath",
           "since": 15
+        },
+        {
+          "key": "export:FindingV1",
+          "since": 39
+        },
+        {
+          "key": "export:FindingsHostV1",
+          "since": 39
+        },
+        {
+          "key": "export:FindingsV1",
+          "since": 39
         },
         {
           "key": "export:GraphActionRun",
@@ -1557,6 +1569,10 @@
           "since": 0
         },
         {
+          "key": "export:useFindings",
+          "since": 39
+        },
+        {
           "key": "export:useGraphSignalDemand",
           "since": 4
         },
@@ -1641,12 +1657,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 8,
+      "revision": 9,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:cec6b935c75dd1cd98c2a20cfc5956ea7b1b276bb93ddad13342b8186b6303ac",
+      "digest": "sha256:67dbe2960772523adf48d8ccd9b5db177d27488cb51729dc19cff909c5406326",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
