@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -318,6 +319,25 @@ func TestALentResourceThatThePersonsWindowMayNotReachIsNoRow(t *testing.T) {
 	})
 }
 
+// With the recording of the page's connection off, a read of a lent type says what a read of the contributor's own says: nothing is recorded of the subject. It gives no row and no verdict.
+func TestALentReadWhereRecordingIsOffSaysThatNothingIsRecorded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := newLentPage(t)
+		require.Equal(t, []string{"held"}, rowNames(page.one(t, lentAsk("p1", "pods"))), "while it is recorded")
+		page.rig.settings.silence("p1", "busy", true)
+		page.rig.ingest.SettingsChanged()
+		page.rig.settleState()
+
+		got, err := page.ask(lentAsk("p1", "pods"))
+
+		require.NoError(t, err)
+		assert.True(t, got.Unrecorded)
+		require.Len(t, got.Asks, 1)
+		assert.Equal(t, graphquery.LinkedUnknown, got.Asks[0].Linked)
+		assert.Empty(t, got.Asks[0].Nodes)
+	})
+}
+
 // A type that the owner's connection does not serve has nothing to link to: it is no, and not forever loading.
 func TestALentTypeThatTheConnectionDoesNotServeIsNotLinked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -466,12 +486,23 @@ func addType(name string) func(*resourcev2.Catalog) {
 	}
 }
 
-// The catalog of an open connection gains a type. Until the ingest has planned from it, whether the subject is linked to the type is not known: for a contributor that is lent it, and for the owner.
+// The catalog of an open connection gains a type. Until the ingest has planned from it, whether the subject is linked to the type is not known: for a contributor that is lent it, and for the owner. The read that
+// kept the catalog is what the ingest plans again from: no session has to read it.
 func TestATypeThatTheIngestHasNotPlannedYetIsNotSaidToBeUnlinked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		page := newLentPage(t)
 		page.manifests.exports("cogs")
 		page.manifests.asks([]string{"get"}, "cogs")
+		// The ingest's plan is held at what it asks of the plugin, so that the asks are made while there is none of the new catalog.
+		planning := make(chan struct{})
+		declared := page.rig.provider.GetRelationshipsFunc
+		page.rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+			<-planning
+			if declared == nil {
+				return nil, nil
+			}
+			return declared(ctx, route, typ)
+		}
 		page.recatalog(t, "r2", addType("cogs"))
 
 		lent := page.one(t, lentAsk("p1", "cogs"))
@@ -487,8 +518,31 @@ func TestATypeThatTheIngestHasNotPlannedYetIsNotSaidToBeUnlinked(t *testing.T) {
 		assert.Equal(t, graphquery.LinkedUnknown, got.Asks[0].Linked, "the owner's own ask")
 		assert.Empty(t, got.Asks[0].Refused)
 
-		page.replan()
+		close(planning)
+		synctest.Wait()
 		assert.Equal(t, graphquery.LinkedNo, page.one(t, lentAsk("p1", "cogs")).Linked, "planned, and nothing of it is linked")
+	})
+}
+
+// A plugin that answers another revision at every read: the ingest plans from what another read kept, and does not wake itself with its own.
+func TestACatalogOfAnotherRevisionAtEveryReadDoesNotKeepTheIngestPlanning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := newLentPage(t)
+		provider := page.rig.provider
+		serve := provider.currentCatalog()
+		var reads atomic.Int32
+		provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := serve(ctx, request)
+			// The twentieth revision is the last, so that a host that does not stop by itself fails here and does not hang.
+			catalog.Revision = fmt.Sprintf("another-%d", min(reads.Add(1), 20))
+			return catalog, err
+		})
+
+		_, _, err := page.rig.ingest.ctrl.ObserveCatalog(invocation.HostContext(t.Context()), "p1", page.reads.busy.Route)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		assert.Less(t, reads.Load(), int32(10))
 	})
 }
 

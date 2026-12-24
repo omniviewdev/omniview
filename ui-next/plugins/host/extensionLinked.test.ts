@@ -69,6 +69,82 @@ describe('the rows of a contribution', () => {
   });
 });
 
+describe('an ask of the types that the page’s plugin lends', () => {
+  const uses = [{ contributor: 'peer', load: 'one', linked: { of: 'acme', kinds: ['groups'] } as const, when: [{ linked: 'groups', of: 'acme' }, { linked: 'groups' }] }];
+  const lent = askId(['groups'], undefined, false, 'acme');
+
+  it('names the plugin, and is another ask than that of the contributor’s own type of the same name', () => {
+    expect(wantsOf(uses)).toEqual([{ contributor: 'peer', load: 'one', asks: [{ id: lent, of: 'acme', kinds: ['groups'] }, { id: groups, kinds: ['groups'] }] }]);
+  });
+
+  it('shows the offer the rows of its own ask and the types that are not shared', () => {
+    const answer = linkedAnswerOf(answered([
+      { id: groups, linked: 'yes', truncated: false, nodes: [node('peer', 'north', 'groups', 'own', 'h1')], edges: [edge(0, 1, 'uses')] },
+      { id: lent, linked: 'no', truncated: false, nodes: [], edges: [], notLent: ['groups'] },
+    ]), labelOf);
+
+    expect(linkedFor(answer, { of: 'acme', kinds: ['groups'] })).toMatchObject({ state: 'ready', rows: [], notLent: ['groups'] });
+    expect(linkedFor(answer, { kinds: ['groups'] })).not.toHaveProperty('notLent');
+    expect(holdsLink(answer, 'groups', false, 'acme')).toBe(false);
+    expect(holdsLink(answer, 'groups', false)).toBe(true);
+  });
+});
+
+describe('rows that were shown', () => {
+  const lent = askId(['groups', 'volumes'], undefined, false, 'acme');
+  const own = askId(['groups', 'volumes'], undefined, false);
+  const shownOf = (id: string, linked: 'yes' | 'unknown', rows: ReadonlyArray<readonly [string, string, string]>, coverage: Partial<GraphCoverage> = {}, notLent?: string[]): PluginGraphClient.ContributionAnswer => ({
+    asks: [{
+      id, linked, truncated: false, coverage: { ...covered, partial: true, ...coverage }, ...(notLent ? { notLent } : {}),
+      nodes: rows.map(([connection, type, name]) => node('acme', connection, type, name, `h-${name}`)), edges: rows.map((_, i) => edge(0, i + 1, 'uses')),
+    }],
+    unrecorded: false,
+  });
+  const unlisted = (connection: string, type: string) => ({ plugin: 'acme', connection, type, state: 'warming', polled: false, stale: false, listedAt: '', dropped: 0 }) as unknown as NonNullable<GraphCoverage['indexing']>[number];
+  const names = (answer: LinkedAnswer, id: string) => (answer.state === 'ready' ? answer.asks.get(id)!.rows.map(row => `${row.name} ${row.handle}`) : []);
+  const first = [['north', 'groups', 'web'], ['south', 'groups', 'db'], ['north', 'volumes', 'disk']] as const;
+
+  it('stay exactly where the answer names their own type and connection as not listed, whatever its verdict', () => {
+    const held = new Map<string, string>();
+    const before = linkedAnswerOf(shownOf(own, 'yes', first), labelOf, held);
+    const after = (linked: 'yes' | 'unknown', rows: ReadonlyArray<readonly [string, string, string]>, coverage: Partial<GraphCoverage>) =>
+      names(linkedAnswerOf(shownOf(own, linked, rows, coverage), labelOf, new Map(held), before), own);
+
+    // A type that is listed has lost its row, whatever another type waits for.
+    expect(after('unknown', [], { indexing: [unlisted('north', 'groups')] })).toEqual(['web h-web']);
+    // A row of an answer that says something is linked stays too where its type waits, and keeps the handle it had.
+    expect(after('yes', [['north', 'volumes', 'disk']], { indexing: [unlisted('north', 'groups')] })).toEqual(['disk h-disk', 'web h-web']);
+    // Of one type in two connections, the one that is not listed keeps its row.
+    expect(after('unknown', [], { indexing: [unlisted('south', 'groups')] })).toEqual(['db h-db']);
+    // A connection of which nothing is known keeps what was shown of it, of every type.
+    expect(after('unknown', [], { skipped: [{ plugin: 'acme', connection: 'north', reason: 'notObserved' }] as GraphCoverage['skipped'] })).toEqual(['web h-web', 'disk h-disk']);
+    // A part that names neither the type nor the connection keeps nothing.
+    expect(after('unknown', [], {})).toEqual([]);
+    // A row that the answer says again is said once.
+    expect(after('yes', [['north', 'groups', 'web']], { indexing: [unlisted('north', 'groups')] })).toEqual(['web h-web']);
+  });
+
+  it('make no more than the ten rows of an offer, those the answer says first, and say that there are more', () => {
+    const held = new Map<string, string>();
+    const before = linkedAnswerOf(shownOf(own, 'yes', [['north', 'groups', 'web']]), labelOf, held);
+    const volumes = Array.from({ length: 10 }, (_, i) => ['north', 'volumes', `disk-${String(i)}`] as const);
+    const after = linkedAnswerOf(shownOf(own, 'yes', volumes, { indexing: [unlisted('north', 'groups')] }), labelOf, held, before);
+    const ask = after.state === 'ready' ? after.asks.get(own)! : undefined;
+
+    expect(ask?.rows.map(row => row.name)).toEqual(volumes.map(([, , name]) => name));
+    expect([ask?.truncated, ask?.targets.size]).toEqual([true, 10]);
+  });
+
+  it('leave with a type that is no longer shared, also where the answer names it as not listed', () => {
+    const held = new Map<string, string>();
+    const before = linkedAnswerOf(shownOf(lent, 'yes', first), labelOf, held);
+    // A lent answer names no connection.
+    const after = linkedAnswerOf(shownOf(lent, 'unknown', [], { indexing: [unlisted('', 'groups'), unlisted('', 'volumes')] }, ['volumes']), labelOf, held, before);
+
+    expect(names(after, lent)).toEqual(['web h-web', 'db h-db']);
+  });
+});
+
 describe('when a subject is linked', () => {
   const verdict = (linked: 'yes' | 'no' | 'unknown') => linkedAnswerOf(answered([{ id: groups, linked, truncated: false, nodes: [], edges: [] }]), labelOf);
 

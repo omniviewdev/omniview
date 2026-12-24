@@ -941,6 +941,17 @@ describe('an object binding by the handle of a row', () => {
     expect(mocks.openHandle).toHaveBeenCalledTimes(2);
   });
 
+  it('reads nothing by the handle of another plugin’s resource, and says that it is refused', async () => {
+    owner = 'plugin';
+    mocks.openHandle.mockResolvedValue({ pluginID: 'lender', route, reference: object.subject.reference });
+
+    const view = renderHook(() => useBinding({ source: 'object', plugin: 'plugin', handle: 'h1' }), { wrapper });
+
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('denied'); });
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.resolveTarget).not.toHaveBeenCalled();
+  });
+
   it('opens nothing for a handle that does not open, and says why', async () => {
     owner = 'plugin';
     mocks.openHandle.mockRejectedValue(new Error(JSON.stringify({ code: 'NOT_FOUND', title: 'Not found', message: 'No history was found for this request.' })));

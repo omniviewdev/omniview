@@ -286,6 +286,20 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 	}
 }
 
+// catalogKept says that the host kept a catalog of another revision of a connection, from a read that no plan was being
+// made from. The connection decides again what it follows: until it has, [graphLinkSource.Bearing] says that there is no plan.
+func (g *GraphIngest) catalogKept(pluginID, connection string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held != nil {
+		held.wake()
+	}
+}
+
 // FindingsChanged tells the windows that follow a connection's graph that its findings changed.
 func (g *GraphIngest) FindingsChanged(pluginID, connection string) {
 	if feed := g.watchFeed(); feed != nil {

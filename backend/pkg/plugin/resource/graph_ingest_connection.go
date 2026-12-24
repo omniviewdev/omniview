@@ -223,11 +223,14 @@ func (c *ingestConnection) retryLater(message string, err error) <-chan time.Tim
 	return g.clock.After(graphIngestPlanRetry)
 }
 
+// planningReadKey marks the context of the read of a catalog that a plan is made from.
+type planningReadKey struct{}
+
 // loadPlan reads the catalog of a connection and the relationships its plugin declares, and decides what to record.
 func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (ingestPlan, error) {
 	var none ingestPlan
 	c := g.ctrl
-	ctx = invocation.HostContext(ctx)
+	ctx = context.WithValue(invocation.HostContext(ctx), planningReadKey{}, true)
 	admission, catalog, err := c.routeCatalog(ctx, pluginID, route)
 	if err != nil {
 		return none, err
@@ -391,7 +394,8 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	defer c.ingest.stateChangedOf(c.key)
 	c.mu.Lock()
-	first, wasOutdated := c.revision == "", c.outdated
+	// Of another catalog than the plan before it, or the first of the connection.
+	revised, wasOutdated := c.revision != plan.revision, c.outdated
 	// The plan is published with its rules in force, in one step: a connection that is read as planned adds no rule later, which a read takes as proof that nothing it did not join is linked.
 	c.ingest.ruleSet.set(c.key, plan.contribution)
 	c.revision, c.outdated = plan.revision, false
@@ -402,7 +406,7 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		held[typ] = source
 	}
 	c.mu.Unlock()
-	if views := c.ingest.views.Load(); views != nil && (first || wasOutdated) {
+	if views := c.ingest.views.Load(); views != nil && (revised || wasOutdated) {
 		// Once its sources are begun, below.
 		defer views.connectionReady()
 	}
