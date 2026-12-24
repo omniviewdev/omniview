@@ -107,7 +107,7 @@ func (s *suggestFixture) issuerPlugin(id string, declared credential.IssuerDecla
 	b.processes[id] = process
 }
 
-func (s *suggestFixture) suggest() []CredentialSuggestion {
+func (s *suggestFixture) suggest() []CredentialSlotSuggestions {
 	s.t.Helper()
 	got, err := s.service.SuggestCredentials(s.t.Context(), acmePlugin, acmeCluster)
 	require.NoError(s.t, err)
@@ -124,9 +124,14 @@ func (s *suggestFixture) recipe(parameters map[string]string) credentialhost.Cre
 	return id
 }
 
+// forAPI is the answer that gives the ways to the slot "api", with none left out.
+func forAPI(ways ...CredentialSuggestion) []CredentialSlotSuggestions {
+	return []CredentialSlotSuggestions{{Slot: api, Ways: ways, LeftOut: 0}}
+}
+
 func createSuggestion(holder, connection string) CredentialSuggestion {
 	return CredentialSuggestion{
-		Slot: api, Action: CredentialSuggestionCreate, Reason: CredentialSuggestionSignIn, Credential: "",
+		Action: CredentialSuggestionCreate, Reason: CredentialSuggestionSignIn, Credential: "",
 		IssuerPlugin: holder, Issuer: widgetIssuer, Candidate: connection, Parameters: signInParameters(),
 		HolderPlugin: holder, HolderConnection: connection,
 	}
@@ -171,7 +176,7 @@ func TestASignInThatAnotherPluginHoldsSuggestsACredentialOfItsIssuerAndWritesNot
 	})
 	s.service = NewCredentialService(writeNothing{Manager: s.pm, t: t}, s.events, nil, nil)
 
-	require.Equal(t, []CredentialSuggestion{createSuggestion(widgetsPlugin, "team")}, s.suggest())
+	require.Equal(t, forAPI(createSuggestion(widgetsPlugin, "team")), s.suggest())
 
 	require.Empty(t, s.client.asked(), "no lease is asked for")
 	require.Empty(t, s.events.events, "and nothing is told")
@@ -182,7 +187,7 @@ func TestARecipeOfTheSameIssuerCandidateAndSettingsIsOfferedInsteadOfAnother(t *
 	other := signInParameters()
 	delete(other, "role")
 	s.recipe(other)
-	require.Equal(t, []CredentialSuggestion{createSuggestion(widgetsPlugin, "team")}, s.suggest(),
+	require.Equal(t, forAPI(createSuggestion(widgetsPlugin, "team")), s.suggest(),
 		"a recipe with other settings signs in as another identity")
 
 	first, second := s.recipe(signInParameters()), s.recipe(signInParameters())
@@ -192,7 +197,9 @@ func TestARecipeOfTheSameIssuerCandidateAndSettingsIsOfferedInsteadOfAnother(t *
 		suggestion.Action, suggestion.Credential = CredentialSuggestionBind, id
 		return suggestion
 	}
-	require.ElementsMatch(t, []CredentialSuggestion{bind(first), bind(second)}, s.suggest(), "two that fit are both shown")
+	got := s.suggest()
+	require.Len(t, got, 1)
+	require.ElementsMatch(t, []CredentialSuggestion{bind(first), bind(second)}, got[0].Ways, "two that fit are both shown")
 }
 
 func TestNothingIsSuggestedThatWouldNotSignInAsTheConfigurationSays(t *testing.T) {
@@ -282,7 +289,7 @@ func TestManyHoldersGiveFourSuggestionsInAStableOrder(t *testing.T) {
 		want = append(want, createSuggestion(widgetsPlugin, id))
 	}
 
-	require.Equal(t, want, s.suggest())
+	require.Equal(t, []CredentialSlotSuggestions{{Slot: api, Ways: want, LeftOut: 36}}, s.suggest())
 }
 
 // hangingIssuer never says what it offers.
@@ -303,7 +310,7 @@ func TestAnIssuerThatHangsDropsOnlyItsOwnSuggestion(t *testing.T) {
 		got, err := s.service.SuggestCredentials(t.Context(), acmePlugin, acmeCluster)
 
 		require.NoError(t, err)
-		require.Equal(t, []CredentialSuggestion{createSuggestion(widgetsPlugin, "team")}, got)
+		require.Equal(t, forAPI(createSuggestion(widgetsPlugin, "team")), got)
 		require.Equal(t, issuedDiscoverTimeout, time.Since(began), "the hanging ask ends at the host's deadline of an ask")
 	})
 }
@@ -329,11 +336,11 @@ func TestACredentialWhoseAudienceHoldsTheServerOfTheConnectionIsSuggestedFromThe
 
 	take(acmePlugin)
 
-	require.Equal(t, []CredentialSuggestion{{
-		Slot: api, Action: CredentialSuggestionBind, Reason: CredentialSuggestionAudience, Credential: id,
+	require.Equal(t, forAPI(CredentialSuggestion{
+		Action: CredentialSuggestionBind, Reason: CredentialSuggestionAudience, Credential: id,
 		IssuerPlugin: widgetsPlugin, Issuer: widgetIssuer, Candidate: "team", Parameters: signInParameters(),
 		HolderPlugin: "", HolderConnection: "",
-	}}, s.suggest())
+	}), s.suggest())
 
 	s.lists[acmePlugin][0].Keys[0].Value = "https://elsewhere.example.test:6443"
 	require.Empty(t, s.suggest(), "a connection that reaches another server")
@@ -358,7 +365,56 @@ func TestASuggestionsSettingsAreItsOwnCopy(t *testing.T) {
 	s := newSuggestFixture(t)
 	want := maps.Clone(signInParameters())
 
-	s.suggest()[0].Parameters["role"] = "changed"
+	s.suggest()[0].Ways[0].Parameters["role"] = "changed"
 
 	require.Equal(t, want, s.lists[acmePlugin][0].SignIn[0].Parameters)
+}
+
+// A plugin whose id sorts first, with many connections that say they hold the value, takes one place before another plugin
+// has its first.
+func TestAPluginWithManyWaysDoesNotHideTheWayOfAnother(t *testing.T) {
+	s := newSuggestFixture(t)
+	var ids []string
+	for i := range 40 {
+		id := fmt.Sprintf("bait-%02d", i)
+		ids = append(ids, id)
+		s.lists[gadgetsPlugin] = append(s.lists[gadgetsPlugin], holderOf(id))
+	}
+	s.issuerPlugin(gadgetsPlugin, widgetDeclaration(), &scriptedIssuerClient{candidates: candidatesOf(credential.TypeBearer, ids...)})
+
+	got := s.suggest()
+	require.Len(t, got, 1)
+	var holders []string
+	for _, way := range got[0].Ways {
+		holders = append(holders, way.HolderPlugin+"/"+way.HolderConnection)
+	}
+
+	require.Equal(t, []string{"gadgets/bait-00", "widgets/team", "gadgets/bait-01", "gadgets/bait-02"}, holders)
+	require.Equal(t, 37, got[0].LeftOut)
+}
+
+// A plugin says how many connections it has. What is kept of them is what its issuers offer.
+func TestOfManyHoldersOnlyThoseThatAnIssuerOffersAreKept(t *testing.T) {
+	lists := listedConnections{widgetsPlugin: nil}
+	for i := range 100_000 {
+		lists[widgetsPlugin] = append(lists[widgetsPlugin], holderOf(fmt.Sprintf("team-%d", i)))
+	}
+	signIns := []signInEvidence{{value: link.ConnectionKey{Kind: link.KindAWSProfile, Value: sharedProfile}, parameters: nil}}
+	issuers := []fittingIssuer{{
+		plugin: widgetsPlugin, issuer: widgetIssuer, produces: credential.TypeBearer, fits: 1,
+		offered: map[string]bool{"team-7": true, "team-99999": true, "not-listed": true},
+	}}
+
+	require.Len(t, holdersAmong(lists, acmePlugin, signIns, issuers), 2)
+}
+
+// A sign-in that is stated twice, and two that the same connection holds with the same settings, are one way.
+func TestEqualWaysAreCountedOnce(t *testing.T) {
+	s := newSuggestFixture(t)
+	signIn := s.lists[acmePlugin][0].SignIn[0]
+	role := link.SignIn{Kind: link.KindAWSARN, Value: "arn:aws:iam::123456789012:role/deploy", Parameters: signInParameters()}
+	s.lists[acmePlugin][0].SignIn = link.SignIns{signIn, signIn, role}
+	s.lists[widgetsPlugin][0].Keys = append(s.lists[widgetsPlugin][0].Keys, link.ConnectionKey{Kind: role.Kind, Value: role.Value})
+
+	require.Equal(t, forAPI(createSuggestion(widgetsPlugin, "team")), s.suggest())
 }

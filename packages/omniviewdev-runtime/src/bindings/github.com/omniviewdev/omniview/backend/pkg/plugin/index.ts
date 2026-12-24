@@ -43,6 +43,7 @@ export {
     CredentialRevocationReason,
     CredentialRevocationState,
     CredentialSlotDeclaration,
+    CredentialSlotSuggestions,
     CredentialStatus,
     CredentialStoreErasure,
     CredentialStoreStatus,
