@@ -1,17 +1,18 @@
 [
-  {"name": "covered and judged", "type": "widgets", "coverage": {"rows": [{"type": "widgets", "check": "p/a", "cleared": 4}]}},
+  {"name": "covered and judged", "type": "widgets", "coverage": {"reads": ["widgets"], "rows": [{"type": "widgets", "check": "p/a", "cleared": 4}]}},
   {"name": "off", "type": "widgets", "coverage": {"off": true, "unread": "waiting"}, "gap": "off"},
   {"name": "unread with no type named", "type": "widgets", "coverage": {"unread": "unavailable"}, "gap": "unavailable"},
   {"name": "turned off", "type": "widgets", "coverage": {"turnedOff": ["widgets"]}, "gap": "turned-off"},
   {"name": "denied", "type": "widgets", "coverage": {"types": [{"type": "widgets", "reason": "denied"}]}, "gap": "denied"},
   {"name": "unsupported", "type": "widgets", "coverage": {"types": [{"type": "widgets", "reason": "unsupported"}]}, "gap": "unsupported"},
   {"name": "incomplete", "type": "widgets", "coverage": {"types": [{"type": "widgets", "reason": "incomplete"}]}, "gap": "incomplete"},
-  {"name": "a gap of another type", "type": "widgets", "coverage": {"types": [{"type": "gadgets", "reason": "denied"}], "turnedOff": ["gadgets"]}},
+  {"name": "a gap of another type", "type": "widgets", "coverage": {"reads": ["*"], "types": [{"type": "gadgets", "reason": "denied"}], "turnedOff": ["gadgets"]}},
+  {"name": "no check targets the type: the page says nothing, since it claims nothing, and an agent is told", "type": "widgets", "coverage": {"reads": ["gadgets"]}, "gap": "no-check", "page": "silent"},
   {
     "name": "checks that judged nothing of the type, are stopped or are refused",
     "type": "widgets",
     "unjudged": 4,
-    "coverage": {"rows": [
+    "coverage": {"reads": ["widgets"], "rows": [
       {"type": "widgets", "check": "p/unknown", "unknown": {"missing": 2}},
       {"type": "widgets", "check": "p/skipped", "skipped": 1},
       {"type": "widgets", "check": "p/stopped", "cleared": 3, "quarantined": true},
@@ -27,7 +28,7 @@
     "type": "widgets",
     "found": ["p/stopped"],
     "unjudged": 1,
-    "coverage": {"rows": [
+    "coverage": {"reads": ["widgets"], "rows": [
       {"type": "widgets", "check": "p/stopped", "quarantined": true},
       {"type": "widgets", "check": "p/unknown", "unknown": {"forbidden": 1}}
     ]}

@@ -30,6 +30,8 @@ type Findings struct {
 	Listed []Finding
 	// The findings that are counted and never listed.
 	Suppressed, Snoozed, Resolving, Stale int
+	// Checks counts the checks that are on for the object's type.
+	Checks int
 	// CouldNotJudge counts the checks that are known not to have judged the object, where the type is covered.
 	CouldNotJudge int
 }
@@ -54,6 +56,7 @@ type answerHealth struct {
 	Snoozed       int `json:"snoozed,omitempty"`
 	Resolving     int `json:"resolving,omitempty"`
 	Stale         int `json:"stale,omitempty"`
+	Checks        int `json:"checks,omitempty"`
 	CouldNotJudge int `json:"couldNotJudge,omitempty"`
 }
 
@@ -95,7 +98,7 @@ func healthOf(found Findings) *answerHealth {
 		}
 	}
 	out.Suppressed, out.Snoozed, out.Resolving, out.Stale = found.Suppressed, found.Snoozed, found.Resolving, found.Stale
-	out.CouldNotJudge = found.CouldNotJudge
+	out.Checks, out.CouldNotJudge = found.Checks, found.CouldNotJudge
 	return out
 }
 

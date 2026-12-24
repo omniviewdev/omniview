@@ -63,9 +63,14 @@ func TestNoFindingsNotCheckedAndCouldNotJudgeAreDifferent(t *testing.T) {
 	_, tree := r.read(t, newGate())
 	assert.Equal(t, members{"checked": true, "open": float64(0)}, healthAt(t, tree, "subject"))
 
-	r.host.find(firstFinding, Findings{CouldNotJudge: 2})
+	r.host.find(firstFinding, Findings{Checks: 3, CouldNotJudge: 2})
 	_, tree = r.read(t, newGate())
-	assert.Equal(t, members{"checked": true, "open": float64(0), "couldNotJudge": float64(2)}, healthAt(t, tree, "subject"))
+	assert.Equal(t, members{"checked": true, "open": float64(0), "checks": float64(3), "couldNotJudge": float64(2)}, healthAt(t, tree, "subject"))
+
+	// Where no check could judge, how many there are is said beside why.
+	r.host.find(firstFinding, Findings{Uncovered: "could-not-judge", Checks: 1, CouldNotJudge: 1})
+	_, tree = r.read(t, newGate())
+	assert.Equal(t, members{"checked": false, "why": "could-not-judge", "checks": float64(1), "couldNotJudge": float64(1)}, healthAt(t, tree, "subject"))
 
 	for _, why := range []string{"off", "denied", "waiting", "unsupported", "turned-off", "unavailable"} {
 		r.host.find(firstFinding, Findings{Uncovered: why})

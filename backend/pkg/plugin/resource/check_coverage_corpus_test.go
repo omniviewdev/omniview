@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,6 +34,8 @@ type corpusCoverage struct {
 	} `json:"types"`
 	TurnedOff []string    `json:"turnedOff"`
 	Rows      []corpusRow `json:"rows"`
+	// Reads are the types that the checks that are on target, which the page is not told.
+	Reads []string `json:"reads"`
 }
 
 func (c *corpusCoverage) host() CheckConnectionCoverage {
@@ -46,6 +49,11 @@ func (c *corpusCoverage) host() CheckConnectionCoverage {
 		row.Type, row.Check, row.Cleared, row.Fired, row.Skipped = one.Type, one.Check, one.Cleared, one.Fired, one.Skipped
 		row.Unknown, row.Quarantined, row.Refused = one.Unknown, one.Quarantined, one.Refused
 		coverage.Engine.Rows = append(coverage.Engine.Rows, row)
+	}
+	for i, typ := range c.Reads {
+		var target checks.Target
+		target.Check.ID, target.Type = "p/reads-"+strconv.Itoa(i), typ
+		coverage.Reads = append(coverage.Reads, target)
 	}
 	return coverage
 }

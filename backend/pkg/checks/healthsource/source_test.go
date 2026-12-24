@@ -41,6 +41,8 @@ type host struct {
 	mu       sync.Mutex
 	serving  bool
 	coverage resource.CheckConnectionCoverage
+	// gone says the checks list the type whole and do not name the object.
+	gone bool
 	// reads counts the readings of the coverage: one for each computation of an answer that asks for findings.
 	reads       int
 	subscribers []func(string, string)
@@ -74,6 +76,17 @@ func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
 
 func (h *host) TypeNames(string, string, string) [3]string { return [3]string{"Widget"} }
 
+// Subject is the object of the address as the checks hold it: the one that the tests put a finding on, and whatever a
+// test took away.
+func (h *host) Subject(_, _, _, addressKey string) (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.gone {
+		return "", true
+	}
+	return object, false
+}
+
 func (h *host) OnChange(subscriber func(string, string)) func() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -93,6 +106,23 @@ func (h *host) set(change func()) {
 	for _, one := range subscribers {
 		one(plugin, connection)
 	}
+}
+
+// covered is the coverage of a connection on which both checks have judged the type.
+func covered(change ...func(rows []checks.CoverageRow)) resource.CheckConnectionCoverage {
+	var coverage resource.CheckConnectionCoverage
+	for _, id := range []string{plugin + "/failed", plugin + "/sick"} {
+		var target checks.Target
+		target.Check.ID, target.Type = id, "widget"
+		var row checks.CoverageRow
+		row.Type, row.Check, row.Cleared = "widget", id, 1
+		coverage.Reads = append(coverage.Reads, target)
+		coverage.Engine.Rows = append(coverage.Engine.Rows, row)
+	}
+	for _, one := range change {
+		one(coverage.Engine.Rows)
+	}
+	return coverage
 }
 
 // window is the one window that asks the list of problems, as the findings section of a page does.
@@ -168,7 +198,7 @@ func newRig(t *testing.T) *rig {
 		widgetCheck(plugin+"/sick", "Widget is sick", severity.Warning, "failed"),
 	}}}))
 	require.NoError(t, r.engine.Observe(checks.Connection{ID: engineID, Provider: plugin}))
-	r.host = &host{engine: r.engine, serving: true}
+	r.host = &host{engine: r.engine, serving: true, coverage: covered()}
 	r.registry = problems.New(nil)
 	t.Cleanup(r.registry.Close)
 	section, err := problemsdesktop.New(problemsdesktop.Config{
@@ -214,6 +244,7 @@ type health struct {
 	Snoozed       int       `json:"snoozed"`
 	Resolving     int       `json:"resolving"`
 	Stale         int       `json:"stale"`
+	Checks        int       `json:"checks"`
 	CouldNotJudge int       `json:"couldNotJudge"`
 }
 
@@ -381,7 +412,7 @@ func TestAConnectionThatIsNotServedSaysNoFinding(t *testing.T) {
 			"denied":      {Types: []resource.CheckTypeCoverage{{Type: "widget", Reason: resource.CheckCoverageDenied}}},
 			"unsupported": {Types: []resource.CheckTypeCoverage{{Type: "widget", Reason: resource.CheckCoverageUnsupported}}},
 			// Nothing says why, and it is not served all the same.
-			"waiting": {},
+			"waiting": covered(),
 		} {
 			r.host.set(func() { r.host.coverage = coverage })
 			got, body := r.health(t, gate{})
@@ -393,8 +424,7 @@ func TestAConnectionThatIsNotServedSaysNoFinding(t *testing.T) {
 func TestAServedTypeThatIsNotCoveredSaysWhyAndWhatWasFound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
-		var coverage resource.CheckConnectionCoverage
-		coverage.Engine.Rows = []checks.CoverageRow{{Type: "widget", Check: plugin + "/sick", Quarantined: true}}
+		coverage := covered(func(rows []checks.CoverageRow) { rows[1].Quarantined = true })
 		r.host.set(func() { r.host.coverage = coverage })
 
 		got := r.same(t)
@@ -475,5 +505,90 @@ func TestNothingIsSaidOnceTheFollowingEnded(t *testing.T) {
 		synctest.Wait()
 
 		assert.Zero(t, told, "also of a change that was waiting")
+	})
+}
+
+func TestAnObjectThatIsGoneSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		// The list still holds its finding for a moment.
+		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:open", plugin+"/failed", object, severity.Error)}, nil)
+		r.host.set(func() { r.host.gone = true })
+
+		got, body := r.health(t, gate{})
+
+		assert.Equal(t, health{Why: "gone"}, got, body)
+	})
+}
+
+func TestATypeThatNoCheckTargetsIsNotChecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.host.set(func() { r.host.coverage = resource.CheckConnectionCoverage{} })
+
+		got, body := r.health(t, gate{})
+
+		assert.Equal(t, health{Why: "no-check"}, got, body)
+	})
+}
+
+func TestACheckWhoseFirstPassHasNotEndedIsNotYet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		unstarted := covered()
+		unstarted.Engine.Rows = unstarted.Engine.Rows[:1]
+		for name, coverage := range map[string]resource.CheckConnectionCoverage{
+			"in its first pass": covered(func(rows []checks.CoverageRow) { rows[1].First, rows[1].Cleared = true, 0 }),
+			"not started":       unstarted,
+		} {
+			r.host.set(func() { r.host.coverage = coverage })
+			got, body := r.health(t, gate{})
+			assert.Equal(t, health{Why: "not-yet", Checks: 2}, got, "%s: %s", name, body)
+		}
+	})
+}
+
+func TestAFindingThatIsNotListedYetIsNotReadAsNone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		publisher := problemsource.New(problemsource.Config{
+			Host: r.host, Registry: r.registry, Checks: r.engine.Checks,
+			Damaged: func(string, string) bool { return false }, Background: func() bool { return true },
+		})
+		t.Cleanup(publisher.Close)
+		r.inputs.Replace(checks.Connection{ID: engineID, Provider: plugin}, "widget", memports.Object{
+			Key: object, Durable: true, Authority: "authority-1",
+			Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact("failed")},
+		})
+		synctest.Wait()
+		r.engine.Flush()
+
+		// The engine has the findings and the list, which is rebuilt once in a while, does not.
+		got, body := r.health(t, gate{})
+		assert.Equal(t, health{Why: "not-yet", Checks: 2}, got, body)
+
+		publisher.Changed(plugin, connection)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.Len(t, r.same(t).Findings, 2)
+	})
+}
+
+func TestWhenNoCheckCouldJudgeTheObjectIsNotChecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		unknown := func(row *checks.CoverageRow) {
+			row.Cleared, row.Unknown = 0, map[check.Reason]uint64{check.ReasonMissing: 1}
+		}
+		r.host.set(func() { r.host.coverage = covered(func(rows []checks.CoverageRow) { unknown(&rows[0]) }) })
+		got, body := r.health(t, gate{})
+		assert.True(t, got.Checked, body)
+		assert.Equal(t, []int{2, 1}, []int{got.Checks, got.CouldNotJudge})
+
+		r.host.set(func() {
+			r.host.coverage = covered(func(rows []checks.CoverageRow) { unknown(&rows[0]); unknown(&rows[1]) })
+		})
+		got, body = r.health(t, gate{})
+		assert.Equal(t, health{Why: "could-not-judge", Checks: 2, CouldNotJudge: 2}, got, body)
 	})
 }

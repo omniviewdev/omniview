@@ -39,6 +39,8 @@ const (
 	CheckCoverageOff CheckCoverageReason = "off"
 	// CheckCoverageTurnedOff says every check of the type is turned off. Only [CheckConnectionCoverage.Uncovered] says it.
 	CheckCoverageTurnedOff CheckCoverageReason = "turned-off"
+	// CheckCoverageNoCheck says no check targets the type. Only [CheckConnectionCoverage.Uncovered] says it.
+	CheckCoverageNoCheck CheckCoverageReason = "no-check"
 )
 
 // CheckTypeCoverage is a type that checks read and that is not fully read.
@@ -72,6 +74,8 @@ type CheckConnectionCoverage struct {
 	Skipped []CheckTypeSkip
 	// TurnedOff are the types of the catalog that checks target and every one of those checks is off, ordered by name.
 	TurnedOff []string
+	// Reads are what the checks that are on target, of the connection's provider once that is known.
+	Reads []checks.Target
 	// Sources are the sources of signals that keep something from the checks, ordered by check, binding and reason.
 	Sources []CheckSourceCoverage
 	// Engine is what the engine counted: nothing for a connection it does not watch.
@@ -238,6 +242,7 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	h.followed(types, held.followers)
 	// What the checks that are on read, whatever the engine or the table know of them yet.
 	targets, off := h.targets(key, held.observed)
+	coverage.Reads = targets
 	if held.catalog != nil {
 		nameWanted(types, held.catalog, targets)
 		coverage.TurnedOff = turnedOff(held.catalog, targets, off)
@@ -388,7 +393,8 @@ func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower,
 
 // Uncovered says why the checks of the connection do not cover a type, and is empty where they do, which alone lets no
 // finding of an object of it read as nothing wrong: checks are on for the connection, what it holds is read, some check
-// of the type is on, and no gap names the type. The findings section of a resource asks the same (coverage.ts).
+// targets the type and is on, and no gap names the type. The findings section of a resource asks the same (coverage.ts),
+// but for a type that no check targets.
 func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
 	switch {
 	case c.Off:
@@ -402,6 +408,10 @@ func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
 		if one.Type == typ {
 			return one.Reason
 		}
+	}
+	// The page of such a type says nothing of checks, and so claims nothing. An answer in words has to say it.
+	if c.Checks(typ) == 0 {
+		return CheckCoverageNoCheck
 	}
 	return ""
 }
@@ -421,4 +431,56 @@ func (c *CheckConnectionCoverage) Unjudged(typ string, judged func(check string)
 		}
 	}
 	return count
+}
+
+// Checks counts the checks that are on for a type.
+func (c *CheckConnectionCoverage) Checks(typ string) int {
+	count := 0
+	for _, target := range c.Reads {
+		if checkPatternMatches(target.Type, typ) {
+			count++
+		}
+	}
+	return count
+}
+
+// Pending says whether a check of a type that is covered has not finished its first pass over it, so that no finding of
+// that check says nothing yet. judged is as for [CheckConnectionCoverage.Unjudged].
+func (c *CheckConnectionCoverage) Pending(typ string, judged func(check string) bool) bool {
+	return slices.ContainsFunc(c.Reads, func(target checks.Target) bool {
+		id := target.Check.ID
+		if !checkPatternMatches(target.Type, typ) || judged(id) {
+			return false
+		}
+		i := slices.IndexFunc(c.Engine.Rows, func(row checks.CoverageRow) bool { return row.Type == typ && row.Check == id })
+		if i < 0 {
+			return true
+		}
+		row := &c.Engine.Rows[i]
+		return row.First && !row.Quarantined && len(row.Refused) == 0
+	})
+}
+
+// Subject is what checks hold of one object of a connection, by the key of its address: the key that its findings are
+// kept under, and whether the object is gone, which is said only where its type is listed whole and does not name it. An
+// object of which neither can be said, as of a type that is not listed, has no key and is not gone.
+func (h *CheckHost) Subject(pluginID, connection, typ, addressKey string) (string, bool) {
+	var follower *checkFollower
+	h.mu.Lock()
+	if c := h.liveLocked(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
+		if entry, held := c.table[typ]; held {
+			follower = entry.follower
+		}
+	}
+	h.mu.Unlock()
+	if follower == nil {
+		return "", false
+	}
+	follower.mu.Lock()
+	defer follower.mu.Unlock()
+	if follower.rows == nil {
+		return "", false
+	}
+	row, held := follower.rows[addressKey]
+	return row.subject.Key, !held && !follower.part
 }

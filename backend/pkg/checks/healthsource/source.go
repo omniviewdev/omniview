@@ -20,11 +20,20 @@ import (
 // word, which reads the coverage of a connection and the whole list.
 const quiet = 100 * time.Millisecond
 
+// The words of the host for an object that is not checked, beside those of the coverage.
+const (
+	whyGone          = "gone"
+	whyNotYet        = "not-yet"
+	whyCouldNotJudge = "could-not-judge"
+)
+
 // Host is what the source asks about connections. [resource.CheckHost] implements it.
 type Host interface {
 	Serves(pluginID, connection string) bool
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
 	OnChange(subscriber func(pluginID, connection string)) func()
+	Subject(pluginID, connection, typ, addressKey string) (key string, gone bool)
+	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
 }
 
 // Registry is the list of problems. [problems.Registry] implements it.
@@ -52,25 +61,40 @@ func New(config Config) *Source { return &Source{config: config} }
 // Findings is what the checks say of one object. It reads the records that the findings section of the object's page
 // reads, and serves them under the same rules: none of a connection that checks do not serve. Of a record it reads the
 // state, the severity and the check's id, never its sentence; a check's name is the one of the loaded check.
+//
+// No open finding is said only of an object that was checked: one that is gone, one of a type that no check looks at or
+// that none could judge, and one of which a check has not finished or the list has not caught up, each say so.
 func (s *Source) Findings(plugin, connection, typ, addressKey string, named func(owner string) bool) agentcontext.Findings {
 	coverage := s.config.Host.Coverage(plugin, connection)
 	var out agentcontext.Findings
 	out.Uncovered = string(coverage.Uncovered(typ))
+	subject, gone := s.config.Host.Subject(plugin, connection, typ, addressKey)
+	// The engine is asked before the list is read: a finding that the list takes up meanwhile is not missing from it.
+	var live checks.Snapshot
+	if subject != "" {
+		var query checks.Query
+		query.Subject = subject
+		live = s.config.Host.Findings(plugin, connection, query)
+	}
 	records := s.config.Registry.ForSubject(plugin, connection, addressKey)
 	// Asked after the records are read: what ended meanwhile is not said.
 	if !s.config.Host.Serves(plugin, connection) {
 		out.Uncovered = cmp.Or(out.Uncovered, string(resource.CheckCoverageWaiting))
 		return out
 	}
+	if gone {
+		out.Uncovered = whyGone
+		return out
+	}
 	// The checks that have a finding on the object, of any state, judged it.
-	judged := map[string]bool{}
+	judged, listed := map[string]bool{}, map[string]bool{}
 	var loaded []checks.LoadedCheck
 	for _, record := range records {
 		if record.Source.Name != problemsource.Name || !strings.HasPrefix(record.Key, problemsource.FindingKey) {
 			continue
 		}
 		id := record.Labels["check"]
-		judged[id] = true
+		judged[id], listed[record.Key] = true, true
 		if !count(&out, record) || len(out.Listed) == agentcontext.MaxListedFindings {
 			continue
 		}
@@ -84,9 +108,33 @@ func (s *Source) Findings(plugin, connection, typ, addressKey string, named func
 		}
 	}
 	if out.Uncovered == "" {
-		out.CouldNotJudge = coverage.Unjudged(typ, func(check string) bool { return judged[check] })
+		verdict(&out, &coverage, typ, func(check string) bool { return judged[check] }, unlisted(live, listed))
 	}
 	return out
+}
+
+// unlisted says that the list, which is rebuilt once in a while, lacks a finding that the engine has.
+func unlisted(live checks.Snapshot, listed map[string]bool) bool {
+	for f := range live.All() {
+		if !listed[problemsource.FindingKey+f.ID] {
+			return true
+		}
+	}
+	return false
+}
+
+// verdict says of an object of a covered type how far its checks got, and why it is not checked where that is not far
+// enough for no finding to say anything.
+func verdict(out *agentcontext.Findings, coverage *resource.CheckConnectionCoverage, typ string, judged func(string) bool, behind bool) {
+	out.Checks = coverage.Checks(typ)
+	if behind || coverage.Pending(typ, judged) {
+		out.Uncovered = whyNotYet
+		return
+	}
+	out.CouldNotJudge = coverage.Unjudged(typ, judged)
+	if out.CouldNotJudge >= out.Checks {
+		out.Uncovered = whyCouldNotJudge
+	}
 }
 
 // count counts one finding under where it stands, and says whether it is open and confirmed, which alone is listed.

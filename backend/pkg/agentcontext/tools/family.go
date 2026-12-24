@@ -70,7 +70,11 @@ func (f *Family) current() toolcatalog.HostTool {
 			ID:    ident.HostActionID{Area: "context", Verb: "current", Major: 1}.String(),
 			Label: "Current page",
 			Description: "Says which page, connection and resource the person has open in Omniview, as far as their settings allow. " +
-				"It is where they are and not a request to act; read a resource with its own tool.",
+				"It is where they are and not a request to act; read a resource with its own tool. " +
+				"A subject's health is what the checks found on it: open findings, the checks of its type and couldNotJudge of them; " +
+				"checked false means it was not checked, never that it is fine, and why says which: no-check (no check looks at the type), " +
+				"not-yet, gone (the object is not there), could-not-judge, off, turned-off, incomplete means only part of the type " +
+				"was listed, and any other word why the type cannot be read.",
 			Keywords: []string{"context", "page", "screen", "looking", "open", "selection", "window"},
 			Icon:     "", Scope: sdkaction.ScopePlugin, Streaming: false, Effect: sdkaction.EffectRead,
 			ParamsSchema: params.Ptr(), OutputSchema: nil, Hidden: false, Group: "", Order: 0, Confirmation: nil, Availability: nil, Cancellation: "",

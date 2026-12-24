@@ -59,8 +59,8 @@ func TestCoverageRowsAreOrderedAndPassesCount(t *testing.T) {
 		clearOn(storeSubject(storeConnection, "subject-1"), storeCheck("rule-a")),
 		clearOn(other, storeCheck("rule-b")),
 	)
-	fx.store.PassDone(storeConnection)
-	fx.store.PassDone(storeConnection)
+	fx.store.PassDone(storeConnection, "type-a")
+	fx.store.PassDone(storeConnection, "type-a")
 
 	coverage := fx.store.Coverage(storeConnection)
 	var got []string
@@ -176,5 +176,35 @@ func TestOpenCountsLiveFindingsOfACheck(t *testing.T) {
 	fx.apply(fireOn(one, rule, "a"))
 	if got := fx.store.Open(storeConnection, rule.ID); got != 1 {
 		t.Fatalf("open findings %d after one reopened, want 1", got)
+	}
+}
+
+func TestARowIsInItsFirstPassUntilAPassOfItsTypeEnds(t *testing.T) {
+	fx := newStoreFixture(t)
+	first := func(typ string) bool {
+		for _, row := range fx.store.Coverage(storeConnection).Rows {
+			if row.Type == typ {
+				return row.First
+			}
+		}
+		t.Fatalf("no row of %s", typ)
+		return false
+	}
+	fx.store.BeginPass(storeConnection, "type-a", "plugin-a/rule-a")
+	fx.store.BeginPass(storeConnection, "type-b", "plugin-a/rule-a")
+	if !first("type-a") {
+		t.Fatal("a row that no pass has ended for is in its first")
+	}
+	fx.store.BeginPass(storeConnection, "type-a", "plugin-a/rule-a")
+	if !first("type-a") {
+		t.Fatal("a pass that began again before one ended is still the first")
+	}
+	fx.store.PassDone(storeConnection, "type-a")
+	if first("type-a") || !first("type-b") {
+		t.Fatal("the end of a pass is of its type")
+	}
+	fx.store.BeginPass(storeConnection, "type-a", "plugin-a/rule-a")
+	if first("type-a") {
+		t.Fatal("a later pass is not the first")
 	}
 }

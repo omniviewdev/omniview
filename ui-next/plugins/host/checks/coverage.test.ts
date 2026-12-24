@@ -13,6 +13,8 @@ type Case = {
   readonly found?: readonly string[];
   readonly gap?: string;
   readonly unjudged?: number;
+  /** The gap is one that the page says nothing of: it draws no section there, and so claims nothing. */
+  readonly page?: 'silent';
 };
 
 const cases = JSON.parse(
@@ -25,9 +27,9 @@ const answerOf = ({ rows = [], ...coverage }: Case['coverage']): CoverageAnswer 
 });
 
 describe('what the checks of a connection cover', () => {
-  it.each(cases)('$name', ({ type, coverage, found = [], gap, unjudged: missed = 0 }) => {
+  it.each(cases)('$name', ({ type, coverage, found = [], gap, page, unjudged: missed = 0 }) => {
     const answer = answerOf(coverage);
-    expect(uncovered(answer, type)?.reason).toBe(gap);
+    expect(uncovered(answer, type)?.reason).toBe(page === 'silent' ? undefined : gap);
     if (gap === undefined) {
       expect(unjudged(answer, type, new Set(found))).toBe(missed);
     }

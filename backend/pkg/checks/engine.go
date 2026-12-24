@@ -686,7 +686,7 @@ func (p *pass) completePart() {
 	ts.relisting = false
 	ts.mu.Unlock()
 	p.e.store.Settle(p.c.conn.ID, ts.typ)
-	p.e.store.PassDone(p.c.conn.ID)
+	p.e.store.PassDone(p.c.conn.ID, p.ts.typ)
 	p.finish()
 }
 
@@ -750,7 +750,7 @@ func (p *pass) complete() {
 	if settle {
 		p.e.store.Settle(p.c.conn.ID, ts.typ)
 	}
-	p.e.store.PassDone(p.c.conn.ID)
+	p.e.store.PassDone(p.c.conn.ID, p.ts.typ)
 	p.finish()
 }
 
@@ -1366,7 +1366,7 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*c
 	if err != nil || e.ctx.Err() != nil || c.closing.Load() {
 		return
 	}
-	e.store.PassDone(c.conn.ID)
+	e.store.PassDone(c.conn.ID, ts.typ)
 	p.finish()
 }
 
