@@ -17,6 +17,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -318,4 +319,33 @@ func TestTheEndOfOneProcessKeepsTheRecordOfAnother(t *testing.T) {
 	require.NoError(t, h.pm.pidTracker.Ended(newest))
 
 	require.ErrorContains(t, h.pm.processMayRun(cutPlugin), strconv.Itoa(os.Getpid()))
+}
+
+// whenSaid runs do as the host says message.
+type whenSaid struct {
+	message string
+	do      func()
+}
+
+func (w whenSaid) Write(_ context.Context, record logging.Record) error {
+	if record.Message == w.message {
+		w.do()
+	}
+	return nil
+}
+
+// A left process can end just after the start looked at it and held its plugin for it: that start still ends the installation, and nobody is asked to.
+func TestAProcessThatEndsAsTheStartHoldsItsPluginIsRecoveredByThatStart(t *testing.T) {
+	h, _ := updateWithDataMoved(t)
+	pid, end := otherProcess(t)
+	require.NoError(t, h.pm.pidTracker.RecordOwned(cutPlugin, pid, h.releaseOwner()))
+	require.NoError(t, h.pm.pidTracker.Save())
+	h.bound = context.WithCancel
+	h.logger = logging.New(logging.Config{Name: "plugins", Backend: logging.NewSinkBackend(whenSaid{"interrupted installation was not recovered", end}),
+		Level: logging.NewLevelController(logging.LevelDebug)})
+
+	require.NoError(t, h.start())
+	h.pm.leftoverWaits.Wait()
+
+	h.requireWhole("1.0.0", true)
 }
