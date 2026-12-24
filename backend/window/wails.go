@@ -196,6 +196,9 @@ func attachMainWindow(main wailsWindow, sink windowEventSink) {
 }
 
 func wireFocusAndVisibility(window application.Window, name string, sink windowEventSink) {
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+		sink.windowLoaded(name)
+	})
 	window.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
 		sink.windowFocused(name)
 	})

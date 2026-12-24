@@ -108,10 +108,14 @@ func (c *controller) observeHintCatalog(pluginID string, route resourcev2.Access
 		record.vetting = nil
 	}
 	record.dropChangedFlights(&catalog)
+	moved := record.connection != connection || record.catalog.Revision != catalog.Revision || record.catalog.Provider != catalog.Provider
 	record.order, record.catalog, record.connection, record.retired = order, catalog, connection, false
 	windows := record.windows()
 	c.presentationMu.Unlock()
 	emitWithdrawn(windows, at, gone)
+	if moved {
+		c.heldChanged()
+	}
 }
 
 // observeReadCatalog makes a valid catalog that an operation asked the plugin for the route's, as routeCatalog does, also

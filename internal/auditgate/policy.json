@@ -37,6 +37,8 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.Subscribe", "decision": "allow", "reason": "in-memory activity feed subscription or snapshot; changes flow as activity/change/* events"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.Unsubscribe", "decision": "allow", "reason": "in-memory activity feed subscription or snapshot; changes flow as activity/change/* events"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.UpsertAlert", "decision": "deny", "reason": "writes or clears persisted activity messages, alerts or presentation state"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop.Service.Publish", "decision": "deny", "reason": "keeps what a person has on screen for agents; only a window of the host says what it shows"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop.Service.Wants", "decision": "deny", "reason": "a call of a window of the host: it drops what another page of the window sent"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/derived.ResourceVisuals.Catalog", "decision": "allow", "reason": "read of the in-memory visual rule catalog: known types, connection and folder names, pack rules and rule issues"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/derived.ResourceVisuals.Preview", "decision": "allow", "reason": "evaluates a draft visual rule against the in-memory derived store; changes nothing"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/derived.ResourceVisuals.PutAsset", "decision": "deny", "reason": "writes an uploaded image into the persisted visual asset store"},
