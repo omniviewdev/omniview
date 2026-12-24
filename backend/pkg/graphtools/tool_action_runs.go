@@ -87,7 +87,7 @@ func prepareActionRuns(arguments json.RawMessage) (prepared, error) {
 		targets:   targets,
 		following: false,
 		read: func(r *reading) (result, error) {
-			// The runs of an agent are always the trimmed ones: no session label, no parameter hash and no identifier of the record the host keeps.
+			// The runs of an agent are always the trimmed ones: no session label and no identifier of the record the host keeps.
 			out, readErr := r.hub.ActionRuns(r.ctx, r.principal, request, graphquery.DetailTrimmed, options...)
 			if readErr != nil {
 				return nil, readErr

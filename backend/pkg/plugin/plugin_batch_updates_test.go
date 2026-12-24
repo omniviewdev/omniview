@@ -2,6 +2,9 @@ package plugin
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +20,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	regclient "github.com/omniviewdev/registry"
 )
 
@@ -124,8 +129,16 @@ func TestPluginUpdatesComeFromOneBatch(t *testing.T) {
 	require.Len(t, server.askedIDs()[0], 9)
 	require.Zero(t, server.others)
 	require.Contains(t, server.asked[0], regclient.InstalledPlugin{ID: "h-pinned", Version: "1.0.0", Channel: "feature-abc", Pinned: true})
-	require.Equal(t, []PluginUpdate{{PluginID: "g-replaced", Name: "g-replaced", InstalledVersion: "1.0.0", Version: "1.1.0", Channel: "stable"}},
-		updates.Available, "a pinned plugin never leaves its channel")
+	installed := "1.0.0"
+	source, _ := pm.registryClient.SourceSnapshot()
+	require.Equal(t, []PluginUpdate{{
+		PluginID: "g-replaced", Name: "g-replaced", InstalledVersion: "1.0.0", Version: "1.1.0", Channel: "stable",
+		Registry: "Omniview Registry",
+		Release: RegistryRelease{
+			PreviousVersion: &installed, PreviousRevision: "revision-g-replaced", Version: "1.1.0", Channel: "stable",
+			RegistrySource: source, ArtifactChecksum: reviewTestChecksum, Unreviewed: true,
+		},
+	}}, updates.Available, "a pinned plugin never leaves its channel")
 	require.Empty(t, updates.Failed)
 	entry := func(id, version, message string) PluginUpdateBlocked {
 		return PluginUpdateBlocked{PluginID: id, Name: id, Version: version, Message: message}
@@ -271,6 +284,88 @@ func TestHostChannelSyncInstallsFromTheBatch(t *testing.T) {
 	require.Equal(t, next, pm.records["flux"].Metadata.Version)
 	require.Equal(t, previous, pm.records["other"].Metadata.Version, "a stable fallback is never installed at start")
 	require.Equal(t, []string{"/v1/plugins/flux/versions/" + next}, lookups, "discovery took one request")
+}
+
+// oldOwnerController refuses the wire of the owner's first version alone, as a host does that the owner's update is built for.
+type oldOwnerController struct {
+	archiveDeadRuntimeShutdownController
+}
+
+func (*oldOwnerController) OnPluginStart(id string, meta config.PluginMeta, _ plugintypes.PluginBackend) error {
+	if id != "owner" || meta.Version != "1.0.0" {
+		return nil
+	}
+	return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+		PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "",
+	}}
+}
+
+// The automatic pass takes an owner before its borrower: the borrower's new version needs the owner to run.
+func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
+	const next = "1.0.1-feature-abc.1.1"
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	type artifact struct {
+		data                []byte
+		checksum, signature string
+	}
+	artifacts := map[string]artifact{}
+	for id, manifest := range map[string]string{"owner": exportingOwner, borrowerID: requiringManifest(borrowerID, "owner")} {
+		data, checksum, signature := signTestArchive(t, writeTestTarball(t, []tarEntry{
+			{name: "plugin.yaml", mode: 0o644, body: strings.Replace(manifest, "version: 1.0.0", "version: "+next, 1)},
+			{name: "bin/", mode: 0o755, dir: true},
+			{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
+		}), privateKey)
+		artifacts[id] = artifact{data: data, checksum: checksum, signature: signature}
+	}
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply := func(body any) {
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
+		}
+		if r.URL.Path == "/v1/plugins/updates" {
+			var body struct {
+				Plugins []regclient.InstalledPlugin `json:"plugins"`
+			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			results := []regclient.PluginUpdate{}
+			for _, plugin := range body.Plugins {
+				result := offers(next, "feature-abc")
+				result.ID, result.Target.Checksum = plugin.ID, artifacts[plugin.ID].checksum
+				results = append(results, result)
+			}
+			reply(results)
+			return
+		}
+		if id, ok := strings.CutPrefix(r.URL.Path, "/artifact/"); ok {
+			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(artifacts[id].data))
+			return
+		}
+		id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/plugins/"), "/")
+		if strings.Contains(r.URL.Path, "/download/") {
+			http.Redirect(w, r, server.URL+"/artifact/"+id, http.StatusFound)
+			return
+		}
+		reply(map[string]any{"version": next, "artifacts": map[string]any{
+			regclient.CurrentPlatform(): map[string]string{"checksum": artifacts[id].checksum, "signature": artifacts[id].signature},
+		}})
+	}))
+	defer server.Close()
+	pm := borrowingManager(t, "supported", map[string]bool{})
+	pm.connfullControllers[capability.Resource] = &oldOwnerController{}
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	pm.registryClient.Configure(server.URL, hex.EncodeToString(publicKey))
+	setUpdateMode(pm, "automatic")
+	for _, id := range []string{"owner", borrowerID} {
+		_, loadErr := pm.LoadPlugin(id, nil)
+		require.Error(t, loadErr, "the owner needs its update, and the borrower waits for it")
+	}
+
+	pm.syncHostChannelPlugins(t.Context())
+	pm.borrowerStarts.Wait()
+
+	require.Equal(t, next, pm.records["owner"].Metadata.Version)
+	require.Equal(t, next, pm.records[borrowerID].Metadata.Version, "%v", pm.syncResults.failed)
 }
 
 func TestPluginUpdatesSendTheInstalledVersionWithoutItsPrefix(t *testing.T) {

@@ -18,11 +18,10 @@ import (
 )
 
 // The host can die at any point of a first installation. What it leaves is the recovery marker, which says that the installation
-// never committed, and the next start blocks the ID on it: it does not undo the installation, and a person recovers it by hand.
-// What the start does about the plugin's credential records is the rule of eraseFailedInstall for a plugin that is not installed,
+// never committed, and the next start undoes the installation from it (finishArchiveRecoveries). Where the start cannot, the ID
+// stays blocked on the marker. What the start does about the plugin's credential records is the rule of eraseFailedInstall for a plugin that is not installed,
 // and these tests run it from each point at which the host can die, with the real manager, the real files and a real store: the
-// records are erased or owed at that start, and a plugin installed under the ID after the person recovered it is served
-// nothing of them.
+// records are erased or owed at that start, and a plugin installed under the ID afterwards is served nothing of them.
 
 // killOn is an emitter that ends the process, as a crash does, when it is given the event: the panic unwinds the stack, so that
 // nothing after the event runs.
@@ -52,6 +51,8 @@ func (h *rollbackHost) restart(before ...func()) {
 	pm.pidTracker = NewPIDTracker(pm.stateRoot)
 	pm.logger = h.pm.logger
 	pm.backendFactory = h.pm.backendFactory
+	// The process of the host that died may still be ending: the start waits for it, however long that takes, and so does the test.
+	pm.leftoverBound = context.WithCancel
 	h.mu.Lock()
 	h.front = &hookedStore{Store: h.f.open(t, h.custody)}
 	h.mu.Unlock()
@@ -63,6 +64,7 @@ func (h *rollbackHost) restart(before ...func()) {
 		arrange()
 	}
 	require.NoError(t, pm.Initialize(context.Background()))
+	pm.leftoverWaits.Wait()
 }
 
 // recoverByHand is what a person does to an installation that the host died in, once they have decided that it is not to be
@@ -99,6 +101,29 @@ func (h *rollbackHost) requireBlockedByTheMarker(archive string) {
 	var appErr *apperror.AppError
 	require.ErrorAs(t, err, &appErr)
 	assert.Equal(t, "Plugin archive replacement requires recovery", appErr.Title, "the ID cannot be installed")
+}
+
+// requireUndone requires that the start undid the installation: the plugin is not listed, and neither its directory nor the marker is left.
+func (h *rollbackHost) requireUndone() {
+	t := h.t
+	t.Helper()
+	_, listed := h.listed()
+	assert.False(t, listed)
+	marker, err := h.pm.readArchiveRecovery(credentialPluginID)
+	require.NoError(t, err)
+	assert.Nil(t, marker)
+	assert.NoDirExists(t, h.pm.pluginsRoot.ResolvePath(credentialPluginID))
+}
+
+// requireInstalledAgain installs the plugin again, and requires that nothing is bound for it and that nothing of its record is left
+// under the state root.
+func (h *rollbackHost) requireInstalledAgain(archive string, id credentialhost.CredentialID, owed []string) {
+	t := h.t
+	t.Helper()
+	_, err := h.pm.InstallPluginFromPath(archive)
+	require.NoError(t, err, "the plugin is installed again")
+	h.requireServedNothing()
+	h.requireNothingOf(id, owed)
 }
 
 // requireInstalledAfterRecovery recovers the installation by hand and installs the plugin again, and requires that nothing is bound for
@@ -171,9 +196,9 @@ func TestAHostThatDiesDuringAFirstInstallationHasItsPluginsRecordsErasedByTheNex
 
 			h.restart()
 
-			h.requireBlockedByTheMarker(archive)
+			h.requireUndone()
 			h.requireNothingOf(id, nil)
-			h.requireInstalledAfterRecovery(archive, id, nil)
+			h.requireInstalledAgain(archive, id, nil)
 		})
 	}
 }
@@ -201,9 +226,9 @@ func TestAHostThatDiesWhileARealPluginLoadsHasItsRecordsErasedByTheNextStart(t *
 
 	h.restart()
 
-	h.requireBlockedByTheMarker(archive)
+	h.requireUndone()
 	h.requireNothingOf(id, nil)
-	h.requireInstalledAfterRecovery(archive, id, nil)
+	h.requireInstalledAgain(archive, id, nil)
 }
 
 // The host dies while the erasure of a store that only a person can open is recorded, at each step of the record: after the
@@ -228,7 +253,7 @@ func TestAHostThatDiesWhileAnErasureIsRecordedLeavesItOwedByTheNextStart(t *test
 
 			h.restart()
 
-			h.requireBlockedByTheMarker(archive)
+			h.requireUndone()
 			assert.Equal(t, []string{credentialPluginID}, owedOnDisk(t, h.root()), "the start owes the erasure, whatever the host had done of it")
 			assert.Equal(t, []string{credentialStoreFile}, filesHolding(t, h.root(), string(id)), "and the records are as they were")
 			_, err := h.pm.CredentialBindings(t.Context(), credentialPluginID, "")
@@ -239,13 +264,14 @@ func TestAHostThatDiesWhileAnErasureIsRecordedLeavesItOwedByTheNextStart(t *test
 			h.restart()
 
 			h.requireNothingOf(id, nil)
-			h.requireInstalledAfterRecovery(archive, id, nil)
+			h.requireInstalledAgain(archive, id, nil)
 		})
 	}
 }
 
 // What the start does not erase: the records of a plugin that may be installed. The marker alone does not say that an installation
 // never committed: the commit is the inventory and a committed marker, and the start erases only for a plugin that has neither.
+// One that the inventory already lists is finished rather than undone.
 func TestTheStartKeepsTheRecordsOfAPluginWhoseInstallationMayHaveCommitted(t *testing.T) {
 	rows := []struct {
 		name string
@@ -286,7 +312,10 @@ func TestTheStartKeepsTheRecordsOfAPluginWhoseInstallationMayHaveCommitted(t *te
 			assert.Empty(t, owedOnDisk(t, h.root()), "and nothing is owed")
 			record, listed := h.listed()
 			require.True(t, listed)
-			assert.Equal(t, lifecycle.PhaseFailed, record.Phase, "the plugin stays blocked on its marker, for a person to recover")
+			assert.Equal(t, lifecycle.PhaseRunning, record.Phase, "the start finishes the installation that may have committed")
+			marker, err := h.pm.readArchiveRecovery(credentialPluginID)
+			require.NoError(t, err)
+			assert.Nil(t, marker)
 		})
 	}
 }
@@ -347,7 +376,8 @@ func TestTheStartOwesWhatItCannotEraseForAnInstallationTheHostDiedIn(t *testing.
 
 	assert.Equal(t, []string{credentialPluginID}, owedOnDisk(t, h.root()), "the erasure is owed")
 	h.f.custody.fail(nil)
-	h.requireInstalledAfterRecovery(archive, id, nil)
+	h.requireUndone()
+	h.requireInstalledAgain(archive, id, nil)
 }
 
 // What the start can neither erase nor record is said, once, with the class of the error and nothing of the records, and stays as

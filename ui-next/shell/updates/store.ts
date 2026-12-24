@@ -1,4 +1,4 @@
-import { NO_PLUGIN_UPDATES, parseActiveWork, parsePluginUpdates, parseProgress, parseStatus, type ActiveWork, type DownloadProgress, type PluginUpdates, type UpdateClient, type UpdateStatus } from './types';
+import { NO_PLUGIN_UPDATES, parseActiveWork, parsePluginUpdates, parseProgress, parseStatus, type ActiveWork, type DownloadProgress, type PluginUpdateRefusal, type PluginUpdates, type UpdateClient, type UpdateStatus } from './types';
 
 // The window's one model of updates: the app's status, the plugins' updates, the restart question and whether the dialog is open. Framework-free, over an injected client. Nothing polls: the host's events say what changed.
 
@@ -23,6 +23,15 @@ export type UpdatesSnapshot = {
   readonly progress: DownloadProgress | undefined;
   readonly plugins: PluginUpdates;
   readonly checking: boolean;
+  /** Every listed plugin update is being installed, one after another. */
+  readonly updating: boolean;
+  /** The plugin that pass is at, and how many are left with it. */
+  readonly step: { readonly name: string; readonly left: number } | undefined;
+  /** How many plugins the last such pass updated, and those it could not. */
+  readonly updated: number;
+  readonly refused: readonly PluginUpdateRefusal[];
+  /** The last press for such a pass could not start it: its chunk did not load. */
+  readonly unstarted: boolean;
   readonly restart: Restart;
   /** A call of this window that failed and that the host's status does not say. */
   readonly error: string;
@@ -43,6 +52,8 @@ export type Updates = {
   readonly refresh: () => Promise<void>;
   readonly check: () => Promise<void>;
   readonly download: () => Promise<void>;
+  /** Installs each listed plugin update, with the release the host offered for it (`updateEach.ts`). */
+  readonly updateAll: () => Promise<void>;
   readonly cancel: () => Promise<void>;
   /** Restarts into the prepared update, asking first when that would end work. */
   readonly restart: () => Promise<void>;
@@ -56,7 +67,7 @@ const NO_RESTART: Restart = Object.freeze({ phase: 'none', work: [] });
 
 export function createUpdates(client: UpdateClient, options: { readonly modalOpen?: () => boolean } = {}): Updates {
   const { modalOpen = () => false } = options;
-  let snapshot: UpdatesSnapshot = { status: undefined, main: undefined, progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, restart: NO_RESTART, error: '', open: false };
+  let snapshot: UpdatesSnapshot = { status: undefined, main: undefined, progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], unstarted: false, restart: NO_RESTART, error: '', open: false };
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<UpdatesSnapshot>): void => {
     snapshot = { ...snapshot, ...patch };
@@ -209,6 +220,40 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
       await readStatus();
     } catch (error) {
       await failed(error);
+    }
+  };
+
+  const updateAll = async (): Promise<void> => {
+    if (snapshot.updating) {
+      return;
+    }
+
+    publish({ updating: true, step: undefined, updated: 0, refused: [], unstarted: false });
+    // A chunk of its own, loaded at the press.
+    const chunk = await import('./updateEach').catch((error: unknown) => {
+      console.warn('[updates] the update of the plugins could not be loaded', error);
+      return undefined;
+    });
+    if (chunk === undefined) {
+      publish({ updating: false, unstarted: true });
+      return;
+    }
+
+    try {
+      const { installed, ...pass } = await chunk.updateEach(snapshot.plugins.available, {
+        install: client.install,
+        read: async () => readPlugins('check'),
+        offers: () => snapshot.plugins.available,
+        at: (name, left) => {
+          publish({ step: { name, left } });
+        },
+      });
+      // Where the offers could not be read again, what was installed is still listed: it is no offer any more.
+      publish({ ...pass, plugins: { ...snapshot.plugins, available: snapshot.plugins.available.filter((offer) => !installed.has(offer)) } });
+    } catch (error) {
+      console.warn('[updates] the plugins could not be updated', error);
+    } finally {
+      publish({ updating: false, step: undefined });
     }
   };
 
@@ -406,7 +451,8 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
     request,
     close: () => {
       if (snapshot.restart.phase !== 'restarting') {
-        publish({ open: false, restart: snapshot.restart.phase === 'stuck' ? snapshot.restart : NO_RESTART, error: '' });
+        // What a pass ended on is told once.
+        publish({ open: false, restart: snapshot.restart.phase === 'stuck' ? snapshot.restart : NO_RESTART, error: '', ...(snapshot.updating ? {} : { updated: 0, refused: [] }) });
       }
     },
     refresh: async () => {
@@ -415,6 +461,7 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
     },
     check,
     download,
+    updateAll,
     cancel,
     restart,
     restartAnyway: async () => (snapshot.restart.phase === 'confirm' ? perform(true) : undefined),

@@ -17,7 +17,7 @@ export type SectionCardProps = {
   readonly meta?: string | undefined;
   /** Commands at the end of the lane (ghost, compact `Button`s or `IconButton`s). */
   readonly actions?: ReactNode;
-  /** The body sits on the section's inset (12px above and below): key-value rows, chips, text. A table sits flush: no `pad`. */
+  /** The body sits on the section's inset (12px on every side): key-value rows, chips, text. A table or a list sits flush, its own cells 12px in: no `pad`. */
   readonly pad?: boolean | undefined;
   /**
    * Makes the body collapsible: the lane draws a chevron toggle as its last control, and the body is not mounted while closed. The
@@ -35,7 +35,7 @@ const HEADINGS = { 2: 'h2', 3: 'h3', 4: 'h4' } as const;
 const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
 
 /**
- * A section of a page: no box and no fill, a heading lane (28 px, a 1 px rule under it) and a body (the mock's `H.card`, design 12 section 13).
+ * A section of a page as a bounded panel: a 1 px edge and the content fill, a heading lane (28 px, the inline fill, a 1 px rule under it) and a body. Never put one inside another.
  * The lane holds the title (13/16, 600, a real `h2`, `h3` or `h4`: the heading is the page's outline, so the card itself is a plain `div`),
  * an optional count in the count box of the kit and a muted fragment after it (a scope) on the title's baseline (a `Line`), and the commands at
  * the end: ghost, compact buttons, or a search field and a filter of the section, which are row size so that the lane keeps its height. When the

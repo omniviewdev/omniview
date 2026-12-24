@@ -5769,7 +5769,7 @@ export type TimelineProps = {
     readonly selectedId?: string | undefined;
     readonly onSelect?: ((id: string) => void) | undefined;
     readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
-    readonly metaWidth?: 160 | 240 | undefined;
+    readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;
 
 // @public (undocumented)

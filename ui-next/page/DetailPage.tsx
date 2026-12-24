@@ -10,6 +10,7 @@ import {
   LoadingRegion,
   PageHeader,
   SectionCard,
+  SectionGrid,
   Stack,
   StackBar,
   StatStrip,
@@ -214,6 +215,9 @@ type OverviewProps = {
   readonly arranged?: readonly ArrangedItem[] | undefined;
 };
 
+/** The kinds that take a whole row of the main column: their columns or their axis read across. The others (facts, tags, a list, a bar, a ring) share a row with their neighbours where the width holds two. */
+const WIDE: ReadonlySet<DetailSection['kind']> = new Set(['table', 'stats', 'chart']);
+
 /**
  * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip
  * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
@@ -225,9 +229,11 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
   const { main, aside } = overviewColumns(limited.sections, arranged);
   const column = (
     <Stack gap={12}>
-      {main.map((section) => (
-        <Section key={section.id} section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />
-      ))}
+      <SectionGrid sections={main.map((section) => ({
+        id: section.id,
+        span: WIDE.has(section.kind) ? 'full' : undefined,
+        content: <Section section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />,
+      }))} />
       {hostSections}
       {relationships}
       {afterMainSections}
@@ -276,7 +282,8 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
       const style = getComputedStyle(node);
       const fontFamily = style.fontFamily;
       const fontSize = Number.parseFloat(style.fontSize);
-      const fit = (pixels: number): InitialFit => ({ width: pixels, fontFamily, fontSize });
+      // A table is inside the panel's two edges.
+      const fit = (pixels: number): InitialFit => ({ width: pixels - 2, fontFamily, fontSize });
       setSlots({ single: fit(width), main: fit(node.children[0].clientWidth), aside: fit(node.children[1].clientWidth) });
     });
     observer.observe(node);

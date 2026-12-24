@@ -58,7 +58,7 @@
     margin: 0;
     padding: 0;
     border-radius: var(--ov-radius-control);
-    cursor: pointer;
+    cursor: default;
     touch-action: pan-y pinch-zoom;
   }
 

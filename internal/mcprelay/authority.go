@@ -86,10 +86,12 @@ type Authority struct {
 	cfg                    Config
 	credential             string
 	epoch, policy, catalog uint64
-	tools                  []ToolInfo
-	calls                  map[string]*authorityCall
-	audit                  func(AuditEvent)
-	sessions               map[*mcp.ServerSession]*authoritySession
+	// views counts the views of the connections that changed what a bound read answers with no new revision of the policy.
+	views    uint64
+	tools    []ToolInfo
+	calls    map[string]*authorityCall
+	audit    func(AuditEvent)
+	sessions map[*mcp.ServerSession]*authoritySession
 	// sessionIDs holds the same sessions by the id the host issued them, which is what an agent's principal names as its session ([access.AgentPolicy]). A session is in it from the first
 	// call it makes until the SDK says that it ended, as it is in sessions.
 	sessionIDs map[string]*authoritySession

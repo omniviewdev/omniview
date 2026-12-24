@@ -20,6 +20,8 @@ type ServiceWrapper struct {
 	AuthorizeLocalInstall    func(context.Context) bool
 	// ApproveInstall asks the person before a package file is installed. A host without it installs none.
 	ApproveInstall InstallApproval
+	// AuthorizeMainWindow says whether the caller is the main window. A host without it has none.
+	AuthorizeMainWindow func(context.Context) bool
 }
 
 func (s *ServiceWrapper) permitsPrivateRegistry(ctx context.Context) bool {
@@ -34,6 +36,8 @@ func (s *ServiceWrapper) localAccess(ctx context.Context) bool {
 func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
 	return s.localAccess(ctx) || (s.AuthorizeLocalInstall != nil && s.AuthorizeLocalInstall(ctx))
 }
+
+var errPersonOnly = errors.New("Only Omniview's own window can do this.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
 
 var errLocalInstallOnly = errors.New("Installing from this computer requires a local Omniview window or loopback tool.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
 // A window's page, and so a plugin's, never names a path to install from: the person picks in the host's own dialog. A path is a first-party tool's to give.
@@ -120,6 +124,11 @@ func (s *ServiceWrapper) LoadPlugin(ctx context.Context, id string, opts *LoadPl
 	if opts != nil && opts.DevModePath != "" && !s.allowPath(ctx) {
 		return plugintypes.PluginInfo{}, errPathInstall
 	}
+	if opts == nil || !opts.DevMode {
+		if err := s.Mgr.WindowLoadRefusal(id); err != nil {
+			return plugintypes.PluginInfo{}, err
+		}
+	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.LoadPlugin(id, opts))
 }
 func (s *ServiceWrapper) ReloadPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
@@ -130,6 +139,26 @@ func (s *ServiceWrapper) RetryFailedPlugin(ctx context.Context, id string) (plug
 }
 func (s *ServiceWrapper) UninstallPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UninstallPlugin(id))
+}
+func (s *ServiceWrapper) ResolveInterruptedInstall(ctx context.Context, id string, restore bool) (plugintypes.PluginInfo, error) {
+	if !s.localAccess(ctx) {
+		return plugintypes.PluginInfo{}, errPersonOnly
+	}
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.ResolveInterruptedInstall(id, restore))
+}
+
+// ListKeptPluginFiles names folders of this computer, and DeleteKeptPluginFiles deletes them: both are the person's own window's.
+func (s *ServiceWrapper) ListKeptPluginFiles(ctx context.Context) ([]plugintypes.KeptPluginFiles, error) {
+	if !s.localAccess(ctx) {
+		return nil, errPersonOnly
+	}
+	return s.Mgr.ListKeptPluginFiles()
+}
+func (s *ServiceWrapper) DeleteKeptPluginFiles(ctx context.Context, id string) error {
+	if !s.localAccess(ctx) {
+		return errPersonOnly
+	}
+	return s.Mgr.DeleteKeptPluginFiles(id)
 }
 func (s *ServiceWrapper) GetPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.GetPlugin(id))
@@ -197,6 +226,14 @@ func (s *ServiceWrapper) ListPluginUpdates(ctx context.Context) PluginUpdates {
 		return pm.listPluginUpdates(ctx, s.permitsPrivateRegistry(ctx))
 	}
 	return s.Mgr.ListPluginUpdates(ctx)
+}
+
+// TakeUnreadSetups is for the main window alone, which keeps the history of notices: what is answered is not answered again.
+func (s *ServiceWrapper) TakeUnreadSetups(ctx context.Context) map[string]string {
+	if s.AuthorizeMainWindow == nil || !s.AuthorizeMainWindow(ctx) {
+		return map[string]string{}
+	}
+	return s.Mgr.TakeUnreadSetups()
 }
 func (s *ServiceWrapper) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	return s.Mgr.GetPluginReviews(pluginID, page)

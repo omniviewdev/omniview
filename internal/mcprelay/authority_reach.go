@@ -84,15 +84,18 @@ func (a *Authority) Reads(session, plugin, connection string) bool {
 	return a.sessionCurrentLocked(session) && a.connectionReadableLocked(plugin, connection)
 }
 
-// Reach and native admission use the same effective resource-read policy, including
-// saved presets and overrides. A "none" preset opts out even with a group exception.
+// connectionReadableLocked is what a read of the graph needs of a connection: the graph switch and the resource reads.
 func (a *Authority) connectionReadableLocked(plugin, connection string) bool {
-	if !a.cfg.GraphReads {
-		return false
-	}
-	preset := a.cfg.effectivePreset(Scope{PluginID: plugin, ConnectionID: connection})
+	return a.cfg.GraphReads && a.cfg.readsGroup(plugin, connection, resourceReadGroup)
+}
+
+// readsGroup says whether an agent has a read group of the resource tools on a plugin's own connection. Reach, native
+// admission and the gate of page context use this one effective policy, saved presets and overrides included. A "none"
+// preset opts out even with a group exception.
+func (c *Config) readsGroup(plugin, connection, group string) bool {
+	preset := c.effectivePreset(Scope{PluginID: plugin, OwnerID: "", ConnectionID: connection})
 	var read ToolInfo
-	read.PluginID, read.MCPName = plugin, ident.MCPName(plugin, "resource_"+resourceReadGroup)
-	read.Group, read.ReadOnly = resourceReadGroup, true
-	return preset != actions.PresetNone && a.cfg.ConnectionEnabled(plugin, connection, read)
+	read.PluginID, read.MCPName = plugin, ident.MCPName(plugin, "resource_"+group)
+	read.Group, read.ReadOnly = group, true
+	return preset != actions.PresetNone && c.ConnectionEnabled(plugin, connection, read)
 }

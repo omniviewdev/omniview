@@ -477,7 +477,12 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 	previous := state.revision
 	// A first binding replaces nothing that a window holds.
 	told := func() {
-		if previous != "" && previous != revision && c.toldRevision(schemaRoute{pluginID: pluginID, connection: connection}, revision) {
+		if previous == revision {
+			return
+		}
+		// What is held of a type is what the binding says of the catalog, also at its first.
+		c.heldChanged()
+		if previous != "" && c.toldRevision(schemaRoute{pluginID: pluginID, connection: connection}, revision) {
 			emitRevision(windows, CatalogRevisionChange{PluginID: pluginID, ConnectionID: connection, Revision: revision})
 		}
 	}
@@ -737,6 +742,7 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 	if seed, _ := actionWarmupFromContext(ctx); seed != nil {
 		return seed.catalog, nil
 	}
+	defer s.ctrl.beginCatalogRead()()
 	catalog, read, err := s.ctrl.askCatalog(ctx, s.provider, resourcev2.CatalogRequest{Route: s.route, Refresh: false})
 	if err != nil {
 		return actions.Catalog{}, err
@@ -744,6 +750,7 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
 		return actions.Catalog{}, err
 	}
+	s.ctrl.observeReadCatalog(ctx, s.plugin, s.route, s.admission, catalog, read)
 	encoded, err := json.Marshal(catalog)
 	if err != nil {
 		return actions.Catalog{}, err

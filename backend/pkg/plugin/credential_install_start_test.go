@@ -100,19 +100,19 @@ func (h *rollbackHost) failsToStopItsCandidate() (*loadStage, *atomic.Bool) {
 
 // The candidate of a first installation that fails cannot be stopped: the rollback ends as one that requires recovery, and nothing
 // erases what was entered while the plugin loaded. The erasure is owed, which needs neither the store nor the process, so that the
-// installation that follows the person's recovery settles it before it reads, and is served nothing, in whichever order the host
-// is started again, the failure recovered, and the plugin installed.
+// installation that follows the recovery settles it before it reads, and is served nothing. The inventory lists the plugin as failed, so a
+// start of the host leaves it to a person, and in whichever order the host is started again, the failure recovered, and the plugin installed.
 func TestARollbackThatCannotStopItsCandidateOwesTheErasureAndTheInstallationThatFollowsItsRecoveryHasNothingBound(t *testing.T) {
 	orders := []struct {
 		name string
-		// beforeRecovery is what happens between the failed installation and the person's recovery of it.
-		beforeRecovery func(h *rollbackHost)
-		// afterRecovery is what happens between the recovery and the installation that follows.
+		// startHolds says that the host is started again while the installation is as the rollback left it, and a person then removes it.
+		startHolds bool
+		// afterRecovery is what happens between a person's recovery and the installation that follows.
 		afterRecovery func(h *rollbackHost)
 	}{
-		{"the installation is tried again at once", func(*rollbackHost) {}, func(*rollbackHost) {}},
-		{"the host is started again before the recovery", func(h *rollbackHost) { h.restart() }, func(*rollbackHost) {}},
-		{"the host is started again after the recovery", func(*rollbackHost) {}, func(h *rollbackHost) { h.restart() }},
+		{"the installation is tried again at once", false, func(*rollbackHost) {}},
+		{"the host is started again before a person removes it", true, nil},
+		{"the host is started again after the recovery", false, func(h *rollbackHost) { h.restart() }},
 	}
 	for _, order := range orders {
 		t.Run(order.name, func(t *testing.T) {
@@ -134,14 +134,22 @@ func TestARollbackThatCannotStopItsCandidateOwesTheErasureAndTheInstallationThat
 			assert.Equal(t, []string{string(id)}, recordIDs(t, h.f.open(t, h.f.custody), credentialPluginID), "and the record is where it was")
 			assert.Len(t, owedRollbackLogs(h.f.sink, credentialPluginID), 1, "the rollback says so once")
 
-			order.beforeRecovery(h)
-			_, err = h.pm.InstallPluginFromPath(archive)
-			require.ErrorAs(t, err, &appErr)
-			assert.Equal(t, "Plugin archive replacement requires recovery", appErr.Title, "the ID cannot be installed until a person recovers it")
-
-			refuse.Store(false)
-			h.recoverByHand()
-			order.afterRecovery(h)
+			if order.startHolds {
+				refuse.Store(false)
+				h.restart()
+				record, listed := h.listed()
+				require.True(t, listed)
+				require.Equal(t, plugintypes.InterruptedRemovable, record.Interrupted, "the start leaves it to a person")
+				_, err = h.pm.ResolveInterruptedInstall(credentialPluginID, false)
+				require.NoError(t, err)
+			} else {
+				_, err = h.pm.InstallPluginFromPath(archive)
+				require.ErrorAs(t, err, &appErr)
+				assert.Equal(t, "Plugin archive replacement requires recovery", appErr.Title, "the ID cannot be installed until it is recovered")
+				refuse.Store(false)
+				h.recoverByHand()
+				order.afterRecovery(h)
+			}
 			delete(h.pm.managers, rollbackProbe)
 			_, err = h.pm.InstallPluginFromPath(archive)
 			require.NoError(t, err, "the plugin is installed again, with the erasure settled first")

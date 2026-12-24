@@ -81,6 +81,12 @@
     outline: 0;
   }
 
+  /* The window has lost the system's focus (the shell marks its element): the selection calms, as a native source list's does. */
+  :global([data-window-inactive]) .root:focus-within .row[aria-selected='true'],
+  :global([data-window-inactive]) .root:focus-within .row[data-ov-selected='true'] {
+    background-color: var(--ov-selection-inactive);
+  }
+
   /* A selected row is the filled bar (accent while the tree has focus, muted otherwise); only a row that is not selected shows the keyboard ring. */
   .row:focus-visible:not([aria-selected='true'], [data-ov-selected='true']) {
     outline: 2px solid var(--ov-focus-ring);
@@ -103,7 +109,7 @@
     inline-size: var(--ov-disclosure-size);
     block-size: var(--ov-disclosure-size);
     color: var(--ov-icon);
-    cursor: pointer;
+    cursor: default;
   }
 
   .row[aria-expanded='true'] .disclosure > svg {

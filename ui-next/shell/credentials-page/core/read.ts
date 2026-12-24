@@ -174,6 +174,7 @@ export function pluginsOf(wire: unknown): readonly CredentialPlugin[] {
       id,
       name: plain(record.name, BOUNDS.plugin) || plain(id, BOUNDS.plugin),
       running: record.running === true,
+      ...(record.builtin === true ? { builtin: true } : {}),
       ...(icon === '' ? {} : { icon }),
       ...(iconUrl === '' ? {} : { iconUrl }),
     });

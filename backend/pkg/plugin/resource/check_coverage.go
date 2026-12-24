@@ -66,6 +66,8 @@ type CheckConnectionCoverage struct {
 	Types []CheckTypeCoverage
 	// Skipped are ordered by type, and the checks of each by id.
 	Skipped []CheckTypeSkip
+	// TurnedOff are the types of the catalog that checks target and every one of those checks is off, ordered by name.
+	TurnedOff []string
 	// Sources are the sources of signals that keep something from the checks, ordered by check, binding and reason.
 	Sources []CheckSourceCoverage
 	// Engine is what the engine counted: nothing for a connection it does not watch.
@@ -231,9 +233,10 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	types := held.types
 	h.followed(types, held.followers)
 	// What the checks that are on read, whatever the engine or the table know of them yet.
-	targets := h.targets(key, held.observed)
+	targets, off := h.targets(key, held.observed)
 	if held.catalog != nil {
 		nameWanted(types, held.catalog, targets)
+		coverage.TurnedOff = turnedOff(held.catalog, targets, off)
 		coverage.Skipped = checkSkips(held.catalog, held.followers, targets)
 	}
 	// What the engine counted stands only beside the table it was counted under.
@@ -321,12 +324,39 @@ func (h *CheckHost) followed(types map[string]CheckCoverageReason, followers map
 	}
 }
 
-// targets lists what the loaded checks that are on read of a connection, of its provider once that is known.
-func (h *CheckHost) targets(key ingestConnectionKey, observed *checks.Connection) []checks.Target {
+// targets lists what the loaded checks read of a connection, of its provider once that is known: first what those that
+// are on read, then what those that are off would.
+func (h *CheckHost) targets(key ingestConnectionKey, observed *checks.Connection) ([]checks.Target, []checks.Target) {
+	var on, off []checks.Target
 	document := h.store.For(key.pluginID, key.connection)
-	return slices.DeleteFunc(h.engine.Targets(key.pluginID), func(target checks.Target) bool {
-		return observed != nil && target.Provider != observed.Provider || !document.Check(target.Check, h.development).Enabled
-	})
+	for _, target := range h.engine.Targets(key.pluginID) {
+		switch {
+		case observed != nil && target.Provider != observed.Provider:
+		case document.Check(target.Check, h.development).Enabled:
+			on = append(on, target)
+		default:
+			off = append(off, target)
+		}
+	}
+	return on, off
+}
+
+// turnedOff names the types of a catalog that no check that is on reads and one that is off would.
+func turnedOff(catalog *resourcev2.Catalog, on, off []checks.Target) []string {
+	if len(off) == 0 {
+		return nil
+	}
+	reads := func(targets []checks.Target, typ string) bool {
+		return slices.ContainsFunc(targets, func(target checks.Target) bool { return checkPatternMatches(target.Type, typ) })
+	}
+	var types []string
+	for i := range catalog.Types {
+		if typ := catalog.Types[i].Type; !reads(on, typ) && reads(off, typ) {
+			types = append(types, typ)
+		}
+	}
+	slices.Sort(types)
+	return types
 }
 
 // checkSkips names, for each sensitive type that is read, the checks that reach it without naming it.

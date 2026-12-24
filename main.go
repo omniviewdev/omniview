@@ -30,8 +30,11 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
+	agentcontextdesktop "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
@@ -175,6 +178,14 @@ func (r checkPackReports) CheckPackReport(pluginID string) plugin.CheckPackRepor
 	return (*r.manager).CheckPackReport(pluginID)
 }
 
+// pageWindows asks the window service, which the composition makes after what asks it: page context answers no call
+// before the application runs.
+type pageWindows struct{ service **window.Service }
+
+func (w pageWindows) Workspaces() []agentcontext.Workspace {
+	return window.Workspaces(*w.service).Workspaces()
+}
+
 // checkWake is what a change of the findings of a connection wakes: what shows its badges, and the windows.
 func checkWake(badges func(pluginID, connection string), windows *checksdesktop.Events) func(pluginID, connection string) {
 	return func(pluginID, connection string) {
@@ -229,6 +240,7 @@ func boundServiceTypes() []any {
 		(*plugin.ThemeService)(nil),
 		(*plugin.CredentialService)(nil),
 		(*mcprelay.ServiceWrapper)(nil),
+		(*agentcontextdesktop.Service)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
 		(*report.Binding)(nil),
@@ -944,7 +956,7 @@ func main() {
 		graphIngest.SetLinks(graphLinks)
 		runHistories = append(runHistories, graphIngest)
 	}
-	actionHistory := actions.WithRunParamsKey(actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns())...))
+	actionHistory := actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns())...)
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
 	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,
@@ -952,8 +964,13 @@ func main() {
 	// One policy says what a caller may read of the recorded graph: the ingest says what each connection observes and what the host records of itself, the person's switches
 	// which connections are recorded, and the transport which windows it authenticated. An agent reads the connections that the relay's settings allow its session, which the relay's
 	// authority says for each call, and every other rule of the policy holds for it as it holds for any caller: the tools of the graph family are what asks.
+	// The plugin manager, which is built below, knows the manifests that the windows of one plugin are lent another's types by.
+	var pluginManager plugin.Manager
+	lenders := resource.NewLenders(func(consumer, owner string) resource.PluginLending {
+		return plugin.LendingOf(pluginManager, consumer, owner)
+	}, resourceController)
 	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows), access.WithHost(graphIngest),
-		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority))
+		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority), access.WithLending(lenders))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
 	graphLive.SetKeyPolicy(graphKeyPolicy)
@@ -983,12 +1000,26 @@ func main() {
 	}
 	// Who answers both: a development instance's approver says yes, and every other instance's puts the question in a dialog, one at a time (credentialApprover).
 	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
-	// The question about a binding names plugins as the plugin manager, which is built below, knows them.
-	var pluginManager plugin.Manager
+	// The question about a binding names plugins as the plugin manager knows them.
 	pluginName := func(id string) (string, error) {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
 	}
+	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
+	// answers of it and of what the host holds of its plugins.
+	pageStore := agentcontext.NewStore()
+	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
+		name, nameErr := pluginName(id)
+		return name, nameErr == nil
+	})
+	if pageHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
+		os.Exit(1)
+	}
+	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageWindows{&windowService}, time.Now)
+	app.OnShutdown(pageView.Close)
+	pageHost.Observe(pageView.Changed)
+	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -1055,6 +1086,10 @@ func main() {
 	})
 	defer checkProblems.Close()
 	checkHost.OnChange(checkProblems.Changed)
+	// Visual rules read the worst finding of an object and how many it has.
+	checkFacts := factsource.New(checkHost, visualEngine)
+	defer checkFacts.Close()
+	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
 	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
 	// worded again after each of its reads.
@@ -1078,7 +1113,10 @@ func main() {
 		},
 	})
 	defer connectionProblems.Close()
-	if observeErr := resource.OnConnectionsChange(resourceController, connectionProblems.Changed); observeErr != nil {
+	if observeErr := resource.OnConnectionsChange(resourceController, func() {
+		connectionProblems.Changed()
+		pageView.Changed()
+	}); observeErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", observeErr)
 		os.Exit(1)
 	}
@@ -1372,7 +1410,7 @@ func main() {
 	// registration (NewService requires a concrete pointer type).
 	pluginManagerSvc := &plugin.ServiceWrapper{
 		Mgr: pluginManager, AuthorizePrivateRegistry: nil, AuthorizeLocalInstall: nil,
-		ApproveInstall: pluginInstallApproval(authenticatedWindows, broker),
+		ApproveInstall: pluginInstallApproval(authenticatedWindows, broker), AuthorizeMainWindow: window.FromMainWindow,
 	}
 	// A plugin page's telemetry is accepted only under the names its running plugin's manifest declares.
 	telemetryBinding := telemetry.NewTelemetryBinding(telemetrySvc)
@@ -1503,6 +1541,7 @@ func main() {
 		HostTools:           hostFamilies,
 		Access:              graphAccess,
 		Notifier:            mcprelay.NewWailsNotifier(),
+		ContextWants:        pageEvents.SetSharing,
 		RefusedPluginIDs:    pluginManager.RefusedPluginIDs,
 		QuarantineSettled:   pluginManager.SettleRefusedIDs,
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
@@ -1602,6 +1641,7 @@ func main() {
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
 		application.NewService(relayService),
+		application.NewService(agentcontextdesktop.New(authenticatedWindows, pageStore)),
 		application.NewService(report.NewBinding(reportService, func(ctx context.Context) bool {
 			if serverBuild || !window.OwnsReportPage(ctx, windowService) {
 				return false
@@ -1790,6 +1830,8 @@ func main() {
 			go visibility.run(app.Context())
 		},
 	})
+	// A page that loads says nothing of what the one before it showed.
+	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
 	audit.verifyAuditPolicy(windowService)
 	app.RegisterService(application.NewService(windowService))
 	audit.verifyServiceTypes(append(registered, windowService)...)

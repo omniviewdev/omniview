@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -117,16 +116,11 @@ func TestApplyRunDigestIsTheHashOfTheApplyID(t *testing.T) {
 	sum := sha256.Sum256([]byte("omniview/native/action/v1:" + ApplyActionID))
 	require.Equal(t, applyRunDigest, hex.EncodeToString(sum[:]))
 
-	history := &keyedRunHistory{params: sync.OnceValue(newRunParamsHasher)}
 	request := resourcev2.ActionRequest{Action: ApplyActionID}
-	digest, params := history.digests(&request, nil)
-	require.Equal(t, applyRunDigest, digest)
-	require.Equal(t, history.params().empty, params)
+	require.Equal(t, applyRunDigest, descriptorDigest(&request, nil))
 
 	request.Input = applyTestInput(applyTestMap(map[string]resourcev2.Value{"token": applyTestString("private-value")}), "r1")
-	digest, params = history.digests(&request, nil)
-	require.Equal(t, applyRunDigest, digest)
-	require.Equal(t, history.params().empty, params, "the record carries no hash of the object")
+	require.Equal(t, applyRunDigest, descriptorDigest(&request, nil))
 	require.Equal(t, "Apply resource", actionRecordTitle(&request))
 }
 

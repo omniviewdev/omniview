@@ -1,6 +1,9 @@
 import { withCurrentAuthority, type Cancellable, type GraphHistoryReads } from '@omniviewdev/runtime/api';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { GraphAnchorV1, GraphHandleTargetV1, GraphHostV1, GraphLinkedByHandleV1, GraphReadOptionsV1, GraphTarget } from '@omniviewdev/runtime/ui/v2';
+import { runTitle } from './actions/runTitle';
+import type { ActionStore } from './actions/store';
+import { isHostActionID } from './actions/types';
 import type { PageGraphSource, Rooted } from './graphHost';
 
 // The reads of `ctx.graph`, made by the first one that a handle is asked for (see `graphHost.ts`).
@@ -60,7 +63,7 @@ type Plain<Request> = { [Member in keyof Request]: Exclude<Request[Member], Grap
 /** The reads of a handle. */
 export type GraphReads = Omit<GraphHostV1, 'show'>;
 
-export function graphReadsOf(plugin: string, { reads, authority }: PageGraphSource, { subject, shown = () => true, weak = () => false }: Rooted): GraphReads {
+export function graphReadsOf(plugin: string, { reads, authority }: PageGraphSource, { subject, shown = () => true, weak = () => false }: Rooted, actions?: ActionStore): GraphReads {
   // The reads that name one resource are made with the authority that is current for its kind.
   const named = withCurrentAuthority<GraphHistoryReads>({
     info: (request) => reads.info(plugin, request),
@@ -139,6 +142,35 @@ export function graphReadsOf(plugin: string, { reads, authority }: PageGraphSour
     }
   };
 
+  // Each run with the title the window has for its action, once a read of the catalog that is under way has ended. The handle's own plugin names the catalogs, whatever the request says.
+  const actionRuns: GraphReads['actionRuns'] = async (asked, options) => {
+    let connection = '';
+    let type = '';
+    const page = await own(asked, (request) => {
+      const { route, reference }: GraphTarget = request.target;
+      connection = route.connection;
+      type = reference?.address.type ?? '';
+      return named.actionRuns(request);
+    }, options);
+    if (actions === undefined) {
+      return page;
+    }
+
+    const loading = page.runs.some((run) => run.role === 'target' && !isHostActionID(run.actionID)) ? actions.typeLoad(plugin, connection, type) : undefined;
+    if (loading !== undefined) {
+      // oxlint-disable-next-line typescript/promise-function-async -- `ended` takes a promise with a `cancel` of its own, which an async function would wrap away
+      await ended(() => Object.assign(loading.then(() => undefined), { cancel: () => undefined }), options);
+    }
+
+    return {
+      ...page,
+      runs: page.runs.map((run) => {
+        const title = runTitle(actions, plugin, connection, type, run);
+        return title === undefined ? run : { ...run, ...title };
+      }),
+    };
+  };
+
   return {
     info: async (request, options) => own(request, (r) => named.info(r), options),
     neighbourhood: async (request, options) => own(request, (r) => named.neighbourhood(r), options),
@@ -152,6 +184,6 @@ export function graphReadsOf(plugin: string, { reads, authority }: PageGraphSour
     dependents: async (request, options) => own(request, (r) => reads.dependents(plugin, r), options),
     coverage: async (request, options) => own(request, (r) => named.coverage(r), options),
     catalog: async (request, options) => own(request, (r) => reads.catalog(plugin, r), options),
-    actionRuns: async (request, options) => own(request, (r) => named.actionRuns(r), options),
+    actionRuns,
   };
 }

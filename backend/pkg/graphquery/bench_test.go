@@ -309,7 +309,7 @@ func (e *estate) recordRuns(tb testing.TB, first, count int) {
 		target := e.ref0("nodes", "", "node-"+fmt.Sprintf("%02d", i%benchTargets))
 		run := graphhistory.ActionRun{
 			Environment: e.env, RunID: "run-" + fmt.Sprintf("%05d", i), PluginID: "kubernetes", ActionID: "drain", DescriptorDigest: digest,
-			ParamsHash: digest, ActorKind: "person", SessionLabel: "", Outcome: "succeeded", RetryOf: "", ParentID: "", Started: stamp, Finished: stamp,
+			ActorKind: "person", SessionLabel: "", Outcome: "succeeded", RetryOf: "", ParentID: "", Started: stamp, Finished: stamp,
 			Admitted: "", Incomplete: false,
 			Links: []graphhistory.ActionLink{{Node: target, Incarnation: "uid-" + target.Name, Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 		}
