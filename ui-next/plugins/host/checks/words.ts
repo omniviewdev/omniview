@@ -1,4 +1,4 @@
-import type { Uncovered, Unjudged } from './coverage';
+import type { Uncovered } from './coverage';
 import type { Absent } from './store';
 
 // The words of a finding's sheet. What the host says in words of its own (a cause, a reason, a step) is put in a sentence here; a word this window does not know is said as it is.
@@ -64,8 +64,7 @@ export function notCheckedWords({ of, reason }: Uncovered): string {
   return Object.hasOwn(NOT_CHECKED_TYPE, reason) ? said(NOT_CHECKED_TYPE, reason) : `Not checked (${reason}).`;
 }
 
-export const unjudgedWords = ({ checks, all }: Unjudged): string =>
-  `${String(checks)} ${checks === 1 ? 'check' : 'checks'} could not judge ${all ? 'this resource' : 'some resources of this type'}.`;
+export const unjudgedWords = (checks: number): string => `${String(checks)} ${checks === 1 ? 'check' : 'checks'} could not judge this resource.`;
 
 export const OPEN_PROBLEMS = 'Open Problems';
 

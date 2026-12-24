@@ -24,22 +24,12 @@ export function uncovered({ off, unread = '', types, turnedOff }: CoverageAnswer
   return reason === undefined ? undefined : { of: 'type', reason };
 }
 
-/** The checks of a type that did not judge every object of it, and whether none of them judged any. */
-export type Unjudged = { readonly checks: number; readonly all: boolean };
-
 /**
- * Nothing where every check of the type judged what it was given. The host counts by type and check and holds nothing of an object that no check found anything on, so that a check is said to have missed one object only
- * where it judged none.
+ * How many checks of a type are known not to judge an object: the ones that are stopped or refused, or that judged nothing of the type. `found` are the checks with a finding on the object, which did judge it.
+ *
+ * The host counts by type and check since the last full pass and holds nothing of an object that no check found anything on: an object that a check missed among others it judged is not known here.
  */
-export function unjudged({ rows }: CoverageAnswer, type: string): Unjudged | undefined {
-  let checks = 0;
-  let all = true;
-  for (const row of rows) {
-    if (row.type === type && (row.quarantined || row.refused.length > 0 || row.skipped > 0 || Object.values(row.unknown).some((count) => (count ?? 0) > 0))) {
-      checks += 1;
-      all &&= row.cleared === 0 && (row.fired ?? 0) === 0;
-    }
-  }
-
-  return checks === 0 ? undefined : { checks, all };
+export function unjudged({ rows }: CoverageAnswer, type: string, found: ReadonlySet<string>): number {
+  return rows.filter((row) => row.type === type && !found.has(row.check) && (row.quarantined || row.refused.length > 0
+    || (row.cleared === 0 && (row.fired ?? 0) === 0 && (row.skipped > 0 || Object.values(row.unknown).some((count) => (count ?? 0) > 0))))).length;
 }

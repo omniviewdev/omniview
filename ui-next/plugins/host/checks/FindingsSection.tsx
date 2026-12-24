@@ -69,11 +69,11 @@ export default function FindingsSection({ host, subject, open, showProblems }: F
 
   return (
     <>
-      {rows.length === 0 && gap === undefined && unjudged === undefined && !failed ? null : (
+      {rows.length === 0 && gap === undefined && unjudged === 0 && !failed ? null : (
         <SectionCard title={TITLE} count={rows.length === 0 ? undefined : rows.length} data-detail-section={SECTION_ID}>
           {failed ? <Notice tone="error" live="alert" actions={<Button size="compact" onClick={view.retry}>{RETRY_LABEL}</Button>}>Couldn&apos;t read the findings of this object</Notice> : null}
           {gap === undefined ? null : <Notice tone="warning" live="status">{notCheckedWords(gap)}</Notice>}
-          {unjudged === undefined ? null : (
+          {unjudged === 0 ? null : (
             <Line as="div" gap={8}>
               <Text tone="muted">{unjudgedWords(unjudged)}</Text>
               <Button size="compact" variant="ghost" onClick={showProblems}>{OPEN_PROBLEMS}</Button>

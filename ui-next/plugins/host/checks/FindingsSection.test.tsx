@@ -246,10 +246,9 @@ describe('the findings of the object on a detail page', () => {
 
   it.each([
     ['a check judged nothing of the type', [counts({ unknown: { missing: 2 } })], '1 check could not judge this resource.'],
-    ['two checks judged nothing of it', [counts({ unknown: { forbidden: 1 } }), counts({ check: 'fixture/b', refused: ['spec.size'] })], '2 checks could not judge this resource.'],
-    ['a check judged some objects of the type and not others', [counts({ cleared: 3, unknown: { missing: 1 } })], '1 check could not judge some resources of this type.'],
-    ['a check did not reach some objects', [counts({ fired: 1, skipped: 4 })], '1 check could not judge some resources of this type.'],
-    ['one check judged nothing and another some', [counts({ unknown: { missing: 1 } }), counts({ check: 'fixture/b', cleared: 1, quarantined: true })], '2 checks could not judge some resources of this type.'],
+    ['a check reached no object of it', [counts({ skipped: 3 })], '1 check could not judge this resource.'],
+    ['two checks judge nothing of it, one of them refused', [counts({ unknown: { forbidden: 1 } }), counts({ check: 'fixture/b', refused: ['spec.size'] })], '2 checks could not judge this resource.'],
+    ['a check was stopped after it judged some', [counts({ cleared: 2, quarantined: true })], '1 check could not judge this resource.'],
   ])('says so in one quiet line, with the way to Problems, where %s', async (_, rows, words) => {
     const { showProblems } = await mount([], (held) => {
       held.covers({ rows });
@@ -261,13 +260,28 @@ describe('the findings of the object on a detail page', () => {
     expect(showProblems).toHaveBeenCalledOnce();
   });
 
-  it('draws nothing where every check of the type judged what it was given', async () => {
+  it.each([
+    ['every check of the type judged what it was given', [counts({ cleared: 3 }), counts({ check: 'fixture/b', fired: 1 })]],
+    // The counts run since the last full pass: one new object that cannot be judged says nothing of the others.
+    ['a check cleared some objects and could not judge another', [counts({ cleared: 2, unknown: { missing: 1 } })]],
+    ['a check fired on some objects and did not reach others', [counts({ fired: 1, skipped: 4 })]],
+    ['only a check of another type judged nothing', [counts({ type: 'group::v1::Gadget', unknown: { missing: 1 } })]],
+  ])('draws nothing where %s', async (_, rows) => {
     const { findings } = await mount([], (held) => {
-      held.covers({ rows: [counts({ cleared: 3 }), counts({ check: 'fixture/b', fired: 1 }), counts({ type: 'group::v1::Gadget', unknown: { missing: 1 } })] });
+      held.covers({ rows });
     });
 
     expect(findings.subjects).toHaveLength(1);
     expect(section()).toBeNull();
+  });
+
+  it.each(['open', 'suppressed', 'resolving'])('does not say that a check could not judge the object it has a finding on, %s', async (state) => {
+    // A browser page is not told what fired: the finding is what says that the check judged this object.
+    await mount([row({ state, labels: { check: 'fixture/a' } })], (held) => {
+      held.covers({ rows: [counts({ unknown: { missing: 1 } })] });
+    });
+
+    expect(section()?.textContent ?? '').not.toContain('could not judge');
   });
 
   it('gives the focus back to the button that was pressed, also where a press does not focus it', async () => {
