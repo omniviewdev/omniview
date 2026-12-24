@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -205,7 +206,7 @@ func (r *deleteReview) readScope(proof, read context.Context, group []*deletePre
 	roots := group[:0]
 	for _, preview := range group {
 		if read.Err() != nil {
-			preview.limited = true
+			preview.limited, preview.Unrecorded = true, true
 			continue
 		}
 		graph, err := r.record(read, preview)
@@ -243,18 +244,17 @@ func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, erro
 	case p.loses(err):
 	case missingDeleteRead(ctx, err):
 		c.logDeleteGap(r.descriptor.Type, "root read refused or timed out", err)
-		p.limited = true
+		p.limited, p.Unrecorded = true, true
 	case err != nil:
 		return false, err
 	case record.SourceRevision == nil:
 		// A record without a revision cannot be taken for the selected resource.
-		p.limited = graph
+		p.limited, p.Unrecorded = graph, true
 		if p.limited {
 			c.logDeleteGap(r.descriptor.Type, "missing root revision", nil)
 		}
 	default:
-		c.addDerivedDeleteEvidence(r.descriptor, record.Derived, p)
-		p.addRepresentationFinalizers(record)
+		c.readDeleteRoot(r.descriptor, record, p)
 		return graph, nil
 	}
 	return false, nil
@@ -273,6 +273,14 @@ func offersRelationships(source actionCatalogSource) bool {
 	return relationships
 }
 
+// readDeleteRoot puts what a read of the root says of it into the review, in place of what an earlier read said. What the walk found of its dependents is not the record's and stays.
+func (c *controller) readDeleteRoot(descriptor resourcev2.ResourceType, record resourcev2.Record, p *deletePreview) {
+	p.Propagation, p.Finalizers, p.Warnings, p.FinalizersCut = "", nil, nil, false
+	p.PropagationDigest, p.FinalizersDigest, p.WarningsDigest = actions.Digest{}, actions.Digest{}, actions.Digest{}
+	c.addDerivedDeleteEvidence(descriptor, record.Derived, p)
+	p.addRepresentationFinalizers(record)
+}
+
 // addDerivedDeleteEvidence adds what the plugin gave with its record: its facts. The evidence is the plugin's to give for the types that declare it, and one fact that the type does not
 // declare makes all of it invalid: none of it is shown, and the review says that it is missing.
 func (c *controller) addDerivedDeleteEvidence(descriptor resourcev2.ResourceType, derived *resourcev2.DerivedFacts, preview *deletePreview) {
@@ -288,41 +296,50 @@ func (c *controller) addDerivedDeleteEvidence(descriptor resourcev2.ResourceType
 }
 
 // addRepresentationFinalizers adds the finalizers that the representation of a record names. Kubernetes already declares its versioned representation, which supplies finalizers
-// without requiring a new SDK field or copying source bodies.
+// without requiring a new SDK field or copying source bodies. What the plugin gave as facts is what is shown; these are compared all the same.
 func (p *deletePreview) addRepresentationFinalizers(record resourcev2.Record) {
-	if len(p.Finalizers) != 0 || !strings.HasPrefix(record.Representation.ID, "kubernetes.object.v1/") {
+	if !strings.HasPrefix(record.Representation.ID, "kubernetes.object.v1/") {
 		return
 	}
-	p.addFinalizers(record.Body.Map["metadata"])
+	shown := len(p.Finalizers) == 0
+	p.addFinalizers(record.Body.Map["metadata"], shown)
 	if record.Body.Map["kind"].String == "Namespace" {
-		p.addFinalizers(record.Body.Map["spec"])
+		p.addFinalizers(record.Body.Map["spec"], shown)
 	}
 }
 
 func (p *deletePreview) addFacts(facts map[string]resourcev2.FactValue) {
 	if propagation := facts[deletePropagationFact].String; propagation != nil {
+		p.PropagationDigest.Add(*propagation)
 		p.Propagation = p.publicText(*propagation)
 	}
 	for _, text := range facts[deleteFinalizersFact].Strings {
-		p.appendText(&p.Finalizers, text)
+		p.addFinalizer(text)
 	}
 	for _, text := range facts[deleteWarningsFact].Strings {
+		p.WarningsDigest.Add(text)
 		p.appendText(&p.Warnings, text)
 	}
 }
 
-func (p *deletePreview) addFinalizers(object resourcev2.Value) {
-	for i, value := range object.Map["finalizers"].List {
-		if i >= deleteEvidenceItems || len(p.Finalizers) >= deleteEvidenceItems {
+func (p *deletePreview) addFinalizers(object resourcev2.Value, shown bool) {
+	for _, value := range object.Map["finalizers"].List {
+		switch {
+		case value.Kind != valueKindString:
 			p.limited = true
-			return
+		case shown:
+			p.addFinalizer(value.String)
+		default:
+			p.FinalizersDigest.Add(value.String)
 		}
-		if value.Kind != valueKindString {
-			p.limited = true
-			continue
-		}
-		p.appendText(&p.Finalizers, value.String)
 	}
+}
+
+// addFinalizer compares every finalizer and shows as many as a question lists.
+func (p *deletePreview) addFinalizer(text string) {
+	p.FinalizersDigest.Add(text)
+	p.appendText(&p.Finalizers, text)
+	p.FinalizersCut = p.FinalizersCut || !slices.Contains(p.Finalizers, text)
 }
 
 func (p *deletePreview) appendText(values *[]string, text string) {
@@ -352,7 +369,8 @@ func (r *deleteReview) relationships(proof, read context.Context, roots []*delet
 	if live != nil && r.observation.admission.generation != nil && read.Err() == nil {
 		proof = WithObservation(proof, r.observation)
 		var err error
-		walk, err = live.ownership(proof, WithObservation(read, r.observation), r.source.plugin, r.source.route, roots[0].request.Reference, deleteEvidenceItems)
+		// The walk holds all it can, past what the review lists: the next review is compared with all of it.
+		walk, err = live.ownership(proof, WithObservation(read, r.observation), r.source.plugin, r.source.route, roots[0].request.Reference, graphquery.MaxNeighbourhoodNodes-1)
 		if err == nil {
 			defer walk.close()
 		} else {
@@ -363,7 +381,7 @@ func (r *deleteReview) relationships(proof, read context.Context, roots []*delet
 	}
 	for _, p := range roots {
 		if walk == nil || proof.Err() != nil {
-			p.limited = true
+			p.limited, p.DependentsUnread = true, true
 			continue
 		}
 		if err := r.checkRoot(proof, walk, p); err != nil {
@@ -379,7 +397,7 @@ func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deleteP
 	again, err := c.observeDeleteRecord(ctx, r.source, r.catalog, r.descriptor, *p.request)
 	if missingDeleteRead(ctx, err) || (err == nil && again.SourceRevision == nil) {
 		c.logDeleteGap(r.descriptor.Type, "root recheck unavailable", err)
-		p.limited = true
+		p.limited, p.RecheckFailed, p.DependentsUnread = true, true, true
 		return nil
 	}
 	if p.loses(err) {
@@ -388,10 +406,17 @@ func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deleteP
 	if err != nil {
 		return err
 	}
+	// What the second read says of the object replaces what the first said.
+	c.readDeleteRoot(r.descriptor, again, p)
 	owned, complete := walk.owned(ctx, again.Reference)
 	p.limited = p.limited || !complete
-	// The walk stops at the most that a review lists, so a full list that is not complete has more behind it.
-	p.DependentsCut = len(owned) > deleteEvidenceItems || (!complete && len(owned) == deleteEvidenceItems)
+	// The walk holds so many nodes, the root included: a full one that is not complete has more behind it, and any other that is not complete was not read.
+	p.DependentsCut = !complete && len(owned) >= graphquery.MaxNeighbourhoodNodes-1
+	p.DependentsUnread = !complete && !p.DependentsCut
+	p.Owned = make([]uint64, len(owned))
+	for i, reference := range owned {
+		p.Owned[i] = actions.DependentFingerprint(reference)
+	}
 	for _, reference := range owned {
 		if !c.addDeleteDependent(ctx, r.source, r.catalog, p, reference, "") {
 			break

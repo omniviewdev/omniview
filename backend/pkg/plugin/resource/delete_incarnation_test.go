@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,10 @@ type deleteWorld struct {
 	version    atomic.Int32
 	dependents atomic.Int64
 	finalizer  atomic.Bool
+	finalizers atomic.Value // the finalizers the plugin names, when a test names many
+	warnings   atomic.Value // the warnings the plugin gives
+	refused    atomic.Bool  // the plugin refuses to read the object
+	uncounted  atomic.Bool  // the graph gives no count
 	replaced   atomic.Value // the id of the object that another took the place of
 	gone       atomic.Value // the id of the object that is no longer there
 	sent       []resourcev2.MutationRequest
@@ -33,12 +38,17 @@ func newDeleteWorld(t *testing.T, answer func(w *deleteWorld, question int) bool
 	newTestActionRecorder(t, w.ctrl)
 	provider := finiteTestProvider("native")
 	catalog := canonicalTestCatalog("native", "pods")
-	catalog.Types[0].Facts = []resourcev2.FactField{{Name: "delete.finalizers", Kind: resourcev2.FactKindStrings}}
+	catalog.Types[0].Facts = []resourcev2.FactField{
+		{Name: "delete.finalizers", Kind: resourcev2.FactKindStrings}, {Name: "delete.warnings", Kind: resourcev2.FactKindStrings},
+	}
 	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		id := req.Reference.Address.ID
 		if gone, _ := w.gone.Load().(string); gone == id {
 			return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "no such object")
+		}
+		if w.refused.Load() {
+			return resourcev2.Record{}, resourcev2.NewError("FORBIDDEN", "no")
 		}
 		record := batchDeleteRecord(req)
 		record.SourceRevision = new("version-" + strconv.Itoa(int(w.version.Load())))
@@ -51,6 +61,16 @@ func newDeleteWorld(t *testing.T, answer func(w *deleteWorld, question int) bool
 				Parts: nil, Links: nil,
 			}
 		}
+		facts := map[string]resourcev2.FactValue{}
+		if names, ok := w.finalizers.Load().([]string); ok {
+			facts["delete.finalizers"] = resourcev2.StringsFact(names)
+		}
+		if said, ok := w.warnings.Load().([]string); ok {
+			facts["delete.warnings"] = resourcev2.StringsFact(said)
+		}
+		if len(facts) != 0 {
+			record.Derived = &resourcev2.DerivedFacts{Facts: facts, Parts: nil, Links: nil}
+		}
 		return record, nil
 	}
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
@@ -59,6 +79,9 @@ func newDeleteWorld(t *testing.T, answer func(w *deleteWorld, question int) bool
 	}
 	registerMockPlugin(w.ctrl, "p1", provider)
 	w.ctrl.SetDependents(dependentCounterFunc(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {
+		if w.uncounted.Load() {
+			return access.NotCounted()
+		}
 		return countedOf(int(w.dependents.Load()), false)
 	}))
 	w.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
@@ -204,4 +227,59 @@ func TestDeleteWithoutAnIncarnationIsRefusedAsBefore(t *testing.T) {
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	require.Empty(t, w.asked)
 	require.Empty(t, w.sent)
+}
+
+// numbered is n values of one list, more than a question shows.
+func numbered(prefix string, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = prefix + strconv.Itoa(i)
+	}
+	return out
+}
+
+func TestPersonsDeleteComparesWhatTheQuestionCouldNotShow(t *testing.T) {
+	for _, tc := range []struct {
+		name, said    string
+		before, after func(w *deleteWorld)
+	}{
+		{"a finalizer past the list", "Finalizers changed.",
+			func(w *deleteWorld) { w.finalizers.Store(numbered("example.org/f", 20)) },
+			func(w *deleteWorld) { w.finalizers.Store(append(numbered("example.org/f", 19), "example.org/other")) }},
+		{"the same finalizers in another order", "",
+			func(w *deleteWorld) { w.finalizers.Store(numbered("example.org/f", 20)) },
+			func(w *deleteWorld) {
+				reversed := numbered("example.org/f", 20)
+				slices.Reverse(reversed)
+				w.finalizers.Store(reversed)
+			}},
+		{"a warning past the list", "Warnings changed.",
+			func(w *deleteWorld) { w.warnings.Store(numbered("Warning ", 20)) },
+			func(w *deleteWorld) { w.warnings.Store(append(numbered("Warning ", 19), "Warning more")) }},
+		{"an object that cannot be read again", "The resource could not be read again.",
+			func(*deleteWorld) {}, func(w *deleteWorld) { w.refused.Store(true) }},
+		{"a graph that no longer counts", "The dependents could not be counted again.",
+			func(*deleteWorld) {}, func(w *deleteWorld) { w.uncounted.Store(true) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newDeleteWorld(t, func(w *deleteWorld, question int) bool {
+				if question == 1 {
+					tc.after(w)
+				}
+				return true
+			})
+			tc.before(w)
+
+			_, err := w.delete(t, "one")
+
+			require.NoError(t, err)
+			require.Len(t, w.sent, 1)
+			if tc.said == "" {
+				require.Len(t, w.asked, 1)
+				return
+			}
+			require.Len(t, w.asked, 2)
+			require.Contains(t, w.asked[1].Message, tc.said)
+		})
+	}
 }

@@ -3,6 +3,7 @@ package resource
 import (
 	"cmp"
 	"context"
+	"hash/maphash"
 	"maps"
 	"slices"
 
@@ -83,6 +84,9 @@ func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, ro
 	return linkedOf(plugin, &answer)
 }
 
+// linkSeed makes the fingerprints of the linked resources comparable between the readings of one process.
+var linkSeed = maphash.MakeSeed()
+
 // linkedOf is what a question carries of the hub's answer about the resource it starts with: the resources that an edge keys made joins to it, those of other plugins than the target's first, then by type and name, at most
 // [access.MaxLinkedEvidence] of them and the rest counted. No value of a key is carried. It is nil where the answer is whole and there is none.
 func linkedOf(plugin string, answer *graphquery.Neighbourhood) *access.LinkedEvidence {
@@ -123,6 +127,10 @@ func linkedOf(plugin string, answer *graphquery.Neighbourhood) *access.LinkedEvi
 		}
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Connection, b.Connection), cmp.Compare(a.Plugin, b.Plugin))
 	})
+	every := make([]uint64, len(items))
+	for i := range items {
+		every[i] = maphash.Comparable(linkSeed, items[i])
+	}
 	omitted := max(0, len(items)-access.MaxLinkedEvidence)
 	if omitted > 0 {
 		items = items[:access.MaxLinkedEvidence]
@@ -132,7 +140,7 @@ func linkedOf(plugin string, answer *graphquery.Neighbourhood) *access.LinkedEvi
 	if len(items) == 0 && !partial {
 		return nil
 	}
-	return &access.LinkedEvidence{Items: items, Omitted: omitted, Partial: partial, Reason: ""}
+	return &access.LinkedEvidence{Items: items, Omitted: omitted, Partial: partial, Reason: "", Every: every}
 }
 
 func boolOf(value bool) int {

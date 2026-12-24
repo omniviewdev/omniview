@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"slices"
 	"strings"
 	"sync"
@@ -126,14 +127,54 @@ type DeleteEvidence struct {
 	Propagation string                         `json:"propagation,omitempty"`
 	Finalizers  []string                       `json:"finalizers,omitempty"`
 	Dependents  []resourcev2.ResourceReference `json:"dependents,omitempty"`
-	// DependentsCut says that the resource has more dependents than Dependents lists. Which of them are listed can then change while none is new.
-	DependentsCut bool     `json:"-"`
-	Warnings      []string `json:"warnings,omitempty"`
+	Warnings    []string                       `json:"warnings,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the target, as the person who deletes it can read it. It is the graph's count and Dependents is the exact list that the
 	// provider and the host's ownership walk could verify: the list names at most a few members and the count says how many there are of each type.
 	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to the target, as the person who deletes it can read them. It is absent where all of them were read and there is none.
 	LinkedEvidence *access.LinkedEvidence `json:"linkedEvidence,omitempty"`
+
+	// The rest is no part of a question: it is what the next review of the target is compared by, of what a question does not show.
+
+	// Owned holds a [DependentFingerprint] of every dependent the ownership walk found, the ones Dependents leaves out included.
+	Owned []uint64 `json:"-"`
+	// DependentsCut says that the walk met its bound: what it holds can then change while nothing is new.
+	DependentsCut bool `json:"-"`
+	// FinalizersDigest, WarningsDigest and PropagationDigest stand for all that the record named, shown or not.
+	FinalizersDigest  Digest `json:"-"`
+	WarningsDigest    Digest `json:"-"`
+	PropagationDigest Digest `json:"-"`
+	// FinalizersCut says that Finalizers does not hold all of them.
+	FinalizersCut bool `json:"-"`
+	// Unrecorded says that no read of the object gave its record, RecheckFailed that a later one did not, and DependentsUnread that the ownership walk did not end.
+	Unrecorded       bool `json:"-"`
+	RecheckFailed    bool `json:"-"`
+	DependentsUnread bool `json:"-"`
+}
+
+// Digest stands for a whole list of which a question may show a part: the same values in any order give the same digest, and it holds none of them.
+type Digest struct {
+	Count int
+	Sum   uint64
+}
+
+// Add takes one value of the list.
+func (d *Digest) Add(value string) {
+	d.Count++
+	d.Sum += maphash.String(reviewSeed, value)
+}
+
+// reviewSeed makes the fingerprints of the reviews of one process comparable with each other, and with nothing else.
+var reviewSeed = maphash.MakeSeed()
+
+// DependentFingerprint stands for one incarnation of a dependent in the comparison of two reviews. A dependent with no address key or incarnation has one too.
+func DependentFingerprint(reference resourcev2.ResourceReference) uint64 {
+	key, _ := resourcev2.AddressKey(reference.Address)
+	var incarnation string
+	if reference.Incarnation != nil {
+		incarnation = *reference.Incarnation
+	}
+	return maphash.Comparable(reviewSeed, [2]string{key, incarnation})
 }
 
 // NativeDeletePlan is assembled by the resource controller, not decoded from a
@@ -339,10 +380,8 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 			return now.Lost, nil
 		}
 		for i, reason := range now.Lost {
-			now.Evidence[i] = &DeleteEvidence{
-				Propagation: "", Finalizers: nil, Dependents: nil, DependentsCut: false, Warnings: []string{apperror.ForResource(reason, "").Detail}, DependentCounts: nil,
-				LinkedEvidence: nil,
-			}
+			now.Evidence[i] = new(DeleteEvidence)
+			now.Evidence[i].Warnings = []string{apperror.ForResource(reason, "").Detail}
 		}
 		plan.Evidence = now.Evidence
 		caller, _ := invocation.FromContext(plan.Context)
@@ -405,10 +444,12 @@ func (n deleteNews) sentence(one, many string) string {
 }
 
 // deleteChanges says what the targets hold now that the last question did not show, and that a person has to see first: a dependent, a linked resource, a finalizer
-// that was added or removed, another propagation, a warning. Fewer dependents or links, and a graph that gave no count this time, are not such a thing. It is empty
-// when there is nothing to ask about.
+// that was added or removed, another propagation, a warning, and a read that no longer gives what it gave. Fewer dependents or links are not such a thing. It
+// compares all that was read, shown or not, and is empty when there is nothing to ask about.
 func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(string) string) string {
 	var dependents, links, finalizers, removed, propagation, warnings deleteNews
+	// What changed and cannot be named, and what was not read again.
+	var finalizersChanged, propagationChanged, warningsChanged, unread, unlisted, uncounted, unchecked bool
 	for i, before := range shown {
 		if i >= len(now.Evidence) || now.Lost[i] != nil {
 			continue
@@ -416,89 +457,173 @@ func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(str
 		after := now.Evidence[i]
 		dependents.addDependents(before, after, typeName)
 		links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
-		finalizers.addNew(before.Finalizers, after.Finalizers)
-		removed.addNew(after.Finalizers, before.Finalizers)
-		if before.Propagation != after.Propagation {
-			propagation.addNew(nil, []string{cmp.Or(after.Propagation, "not stated")})
-		}
 		warnings.addNew(before.Warnings, after.Warnings)
+		unread = unread || (after.Unrecorded && !before.Unrecorded) || (after.RecheckFailed && !before.RecheckFailed)
+		unlisted = unlisted || (after.DependentsUnread && !before.DependentsUnread)
+		uncounted = uncounted || countLost(before.DependentCounts, after.DependentCounts)
+		unchecked = unchecked || linksLost(before.LinkedEvidence, after.LinkedEvidence)
+		// An object whose record was not read says nothing of its finalizers, propagation or warnings.
+		if after.Unrecorded {
+			continue
+		}
+		warningsChanged = warningsChanged || before.WarningsDigest != after.WarningsDigest
+		if before.FinalizersDigest != after.FinalizersDigest {
+			finalizersChanged = true
+			// Of a list that was not shown whole, what moved into view is not new.
+			if !before.FinalizersCut && !after.FinalizersCut {
+				finalizers.addNew(before.Finalizers, after.Finalizers)
+				removed.addNew(after.Finalizers, before.Finalizers)
+			}
+		}
+		switch {
+		case before.Propagation != after.Propagation:
+			propagation.addNew(nil, []string{cmp.Or(after.Propagation, "not stated")})
+		case before.PropagationDigest != after.PropagationDigest:
+			propagationChanged = true
+		}
 	}
 	said := []string{
 		dependents.sentence("New dependent", "New dependents"), links.sentence("New linked resource", "New linked resources"),
 		finalizers.sentence("New finalizer", "New finalizers"), removed.sentence("Finalizer removed", "Finalizers removed"),
 		propagation.sentence("Propagation is now", "Propagation is now"), warnings.sentence("New warning", "New warnings"),
 	}
+	for _, one := range []struct {
+		say      bool
+		sentence string
+	}{
+		{finalizersChanged && len(finalizers.names)+len(removed.names) == 0, "Finalizers changed."},
+		{propagationChanged, "Propagation changed."},
+		{warningsChanged && len(warnings.names) == 0, "Warnings changed."},
+		{unread, "The resource could not be read again."},
+		{unlisted, "The dependents could not be read again."},
+		{uncounted, "The dependents could not be counted again."},
+		{unchecked && len(links.names)+links.more == 0, "Linked resources could not be checked again."},
+	} {
+		if one.say {
+			said = append(said, one.sentence)
+		}
+	}
 	return strings.Join(slices.DeleteFunc(said, func(sentence string) bool { return sentence == "" }), " ")
 }
 
-// addDependents adds what a target has more of: the listed dependents that were not listed, and those that the graph alone counts. Of a list that was cut, a member
-// that moved into it is not new, so the counts alone say.
+// countLost says whether the graph counted before and does not now, or not all that it counted then.
+func countLost(before, after *access.DependentCounts) bool {
+	return before != nil && before.Total != nil && (after == nil || after.Total == nil || (after.Partial && !before.Partial))
+}
+
+// linksLost says whether the linked resources were read before and are not now, or not all of them.
+func linksLost(before, after *access.LinkedEvidence) bool {
+	if after == nil || (before != nil && before.Reason != "") {
+		return false
+	}
+	return after.Reason != "" || (after.Partial && (before == nil || !before.Partial))
+}
+
+// addDependents adds what a target has more of: the dependents that were not known, and those that the graph alone counts. Of a walk that met its bound, what moved
+// into it is not new, so the counts alone say.
 func (n *deleteNews) addDependents(before, after *DeleteEvidence, typeName func(string) string) {
-	named := 0
+	named, unlisted := 0, 0
 	if !before.DependentsCut {
-		listed := make(map[string]struct{}, len(before.Dependents))
+		known := make(map[uint64]bool, len(before.Owned)+len(before.Dependents))
+		for _, one := range before.Owned {
+			known[one] = true
+		}
 		for _, reference := range before.Dependents {
-			listed[dependentKey(reference)] = struct{}{}
+			known[DependentFingerprint(reference)] = true
 		}
 		for _, reference := range after.Dependents {
-			if _, seen := listed[dependentKey(reference)]; !seen {
+			if one := DependentFingerprint(reference); !known[one] {
 				n.add(typeName(reference.Address.Type), reference.Address.ID)
+				known[one] = true
 				named++
 			}
 		}
+		for _, one := range after.Owned {
+			if !known[one] {
+				unlisted++
+			}
+		}
 	}
-	n.more += max(countGrown(before.DependentCounts, after.DependentCounts)-named, 0)
+	n.more += unlisted + max(countGrown(before.DependentCounts, after.DependentCounts)-named-unlisted, 0)
 }
 
-// countGrown is how many more dependents the graph counts, in all or of single types. A type that the earlier count left out of its list may have been there already.
+// countGrown is how many more dependents the graph counts, in all or of single types. Where the types an earlier count left out of its list are not held, one of
+// them may have been there already.
 func countGrown(before, after *access.DependentCounts) int {
 	if before == nil || after == nil || before.Total == nil || after.Total == nil {
 		return 0
 	}
-	counted := make(map[string]int, len(before.ByType))
-	for _, one := range before.ByType {
+	earlier, all := before.EveryType, true
+	if earlier == nil {
+		earlier, all = before.ByType, before.OmittedTypes == 0
+	}
+	later := after.EveryType
+	if later == nil {
+		later = after.ByType
+	}
+	counted := make(map[string]int, len(earlier))
+	for _, one := range earlier {
 		counted[one.Type] = one.N
 	}
 	byType := 0
-	for _, one := range after.ByType {
-		if was, listed := counted[one.Type]; one.N > was && (listed || before.OmittedTypes == 0) {
+	for _, one := range later {
+		if was, listed := counted[one.Type]; one.N > was && (listed || all) {
 			byType += one.N - was
 		}
 	}
 	return max(after.Total.N-before.Total.N, byType, 0)
 }
 
-// addLinks adds the linked resources that the question did not list. Links that were not read before say nothing of what is new. Hidden links of one plugin, type
-// and relationship are equal values: how many there are of each counts.
+// addLinks adds the linked resources that were not there before. Links that were not read before say nothing of what is new. Which are new is decided over all of
+// them, listed or not; hidden links of one plugin, type and relationship are equal values, so how many there are of each counts.
 func (n *deleteNews) addLinks(before, after *access.LinkedEvidence, typeName func(string) string) {
 	if after == nil || (before != nil && before.Reason != "") {
 		return
 	}
-	listed := make(map[access.LinkedResource]int)
-	omitted := 0
+	var earlier access.LinkedEvidence
 	if before != nil {
-		omitted = before.Omitted
-		for _, one := range before.Items {
-			listed[one]++
+		earlier = *before
+	}
+	listed := make(map[access.LinkedResource]int, len(earlier.Items))
+	for _, one := range earlier.Items {
+		listed[one]++
+	}
+	var unlisted []access.LinkedResource
+	for _, one := range after.Items {
+		if listed[one] > 0 {
+			listed[one]--
+		} else {
+			unlisted = append(unlisted, one)
 		}
 	}
-	for _, one := range after.Items {
-		switch {
-		case listed[one] > 0:
-			listed[one]--
-		case one.Name == "":
+	count := len(unlisted) + max(after.Omitted-earlier.Omitted, 0)
+	if after.Every != nil {
+		known := make(map[uint64]int, len(earlier.Every))
+		for _, one := range earlier.Every {
+			known[one]++
+		}
+		count = 0
+		for _, one := range after.Every {
+			if known[one] > 0 {
+				known[one]--
+			} else {
+				count++
+			}
+		}
+	}
+	// Of a list that was cut, what moved into view is not new: the new ones are counted and not named.
+	if earlier.Omitted > 0 {
+		unlisted = nil
+	}
+	unlisted = unlisted[:min(len(unlisted), count)]
+	for _, one := range unlisted {
+		if one.Name == "" {
 			n.add("", typeName(one.Type)+" (hidden)")
-		default:
+		} else {
 			n.add(typeName(one.Type), one.Name)
 		}
 	}
-	n.more += max(after.Omitted-omitted, 0)
-}
-
-// dependentKey names one incarnation of a dependent. The review lists none without an address key and an incarnation.
-func dependentKey(reference resourcev2.ResourceReference) string {
-	key, _ := resourcev2.AddressKey(reference.Address)
-	return key + "\x00" + *reference.Incarnation
+	n.more += count - len(unlisted)
 }
 
 func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, lost map[int]error, parent Recording, children []Recording) DeleteBatchResult {
