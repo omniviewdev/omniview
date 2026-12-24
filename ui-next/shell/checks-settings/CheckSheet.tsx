@@ -3,7 +3,7 @@ import type { Schema } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
 import type { Check } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { schemaFields } from '../../plugins/host/actions/schemaModel';
-import { chosenParams, draftParams, paramsSchema } from './params';
+import { chosenParams, describedParams, draftParams, paramsSchema } from './params';
 
 const SEVERITIES = ['info', 'warning', 'error', 'fatal'];
 const NO_ERRORS: Readonly<Record<string, string>> = {};
@@ -19,7 +19,7 @@ export function CheckSheet({ check, running, refused, onSave, onClose, openLink 
   readonly openLink: (url: string) => void;
 }) {
   const schema = useMemo(() => (check.paramsSchema === undefined ? undefined : paramsSchema(check.paramsSchema as Schema)), [check.paramsSchema]);
-  const fields = useMemo(() => (schema === undefined ? [] : schemaFields(schema, false)), [schema]);
+  const fields = useMemo(() => (schema === undefined ? [] : schemaFields(describedParams(schema, check.defaults ?? {}), false)), [schema, check.defaults]);
   // A page of a browser is told no value, and a change replaces what was set: it can change nothing of such a check here.
   const hidden = schema !== undefined && check.params === undefined;
   const [draft, setDraft] = useState<SchemaFormObject>(() => (schema === undefined ? {} : draftParams(schema, check.params ?? {})));

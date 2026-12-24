@@ -183,8 +183,9 @@ describe('why nothing is checked', () => {
     const text = said('Not checked');
     expect(text).toContain('off-type: Not checked: every check of this type is turned off.');
     expect(text).toContain('secret-type is sensitive. These checks do not judge it: fixture/a, fixture/b');
-    expect(text).toContain('fixture/a could not judge 3 of w: a value it reads is missing (2), reading it is not allowed (1)');
-    expect(text).toContain('fixture/a did not reach 4 of w: it took too much');
+    // Evaluations since the last full check, not objects: one object that changes is counted again.
+    expect(text).toContain('fixture/a could not decide 3 times on w since the last full check: a value it reads is missing (2), reading it is not allowed (1)');
+    expect(text).toContain('fixture/a did not reach 4 of w in the last full check: it took too much');
     expect(text).toContain('fixture/a cannot read load (metric): the plugin of the connection serves no signals');
     expect(text).toContain('A saved source is not connected: other p-1');
     expect(text).toContain('Some types were listed again and not checked since.');
@@ -272,6 +273,49 @@ describe('a change', () => {
     expect(host.runs).toEqual([{ action: 'omniview/checks.set_params.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed', params: { limit: 5 }, severity: '' } }]);
   });
 
+  it('shows the default and the bounds of a value, and a refusal says them', async () => {
+    const host = fakeChecksSettings();
+    host.answers({
+      listed: {
+        checks: [checkOf({
+          params: { limit: 5, ratio: 1, floor: 2 }, defaults: { limit: 3, ratio: 1 },
+          paramsSchema: {
+            type: 'object',
+            properties: { limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many.' }, ratio: { type: 'number', maximum: 2 }, floor: { type: 'integer', minimum: 0 } },
+          },
+        })],
+      },
+    });
+    const { user } = await open(host);
+    await user.click(screen.getByRole('button', { name: 'Change Widget has failed' }));
+    const sheet = screen.getByRole('dialog');
+
+    expect(sheet.textContent).toContain('How many. A whole number from 1 to 100. Default: 3.');
+    expect(sheet.textContent).toContain('A number, at most 2. Default: 1.');
+    expect(sheet.textContent).toContain('A whole number, at least 0.');
+
+    const limit = within(sheet).getByRole('textbox', { name: 'limit' });
+    await user.clear(limit);
+    await user.type(limit, '101');
+    await user.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+
+    expect(sheet.textContent).toContain('This value was not accepted. A whole number from 1 to 100.');
+    expect(host.runs).toEqual([]);
+  });
+
+  it('saves nothing of a check whose values were not told', async () => {
+    const host = fakeChecksSettings();
+    host.answers({ listed: { checks: [checkOf({ defaults: { limit: 3 }, paramsSchema: { type: 'object', properties: { limit: { type: 'integer' } } } })] } });
+    const { user } = await open(host);
+
+    await user.click(screen.getByRole('button', { name: 'Change Widget has failed' }));
+    const save = within(screen.getByRole('dialog')).getByRole('button', { name: 'Save changes' });
+    await user.click(save);
+
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(host.runs).toEqual([]);
+  });
+
   it('runs a stopped check again', async () => {
     const host = fakeChecksSettings();
     host.answers({ coverage: { quarantines: [{ check: 'fixture/widget.failed', cause: 'findings', at: '2026-12-01T10:00:00Z' }] } });
@@ -307,6 +351,47 @@ describe('suppressions', () => {
     expect(host.saved).toEqual([{ name: 'suppressions-c-1.yaml', text: 'suppressions: []\n' }]);
   });
 
+  it('names the object of what hides one object or one finding', async () => {
+    const host = fakeChecksSettings();
+    const object = { provider: 'fixture', type: 'group::v1::Widget', id: 'w-1', scope: [{ dimension: 'area', value: 'north' }] };
+    const at = { created: '2026-12-01T10:00:00Z' };
+    host.answers({
+      suppressions: [
+        { ...at, id: 's-1', scope: 'subject', object },
+        { ...at, id: 's-2', scope: 'finding', finding: 'f-1', check: 'fixture/widget.failed', object },
+        { ...at, id: 's-3', scope: 'subject' },
+        { ...at, id: 's-4', scope: 'finding', finding: 'f-4' },
+      ],
+    });
+    await open(host);
+
+    const list = said('Suppressions');
+    expect(list).toContain('Every finding on group::v1::Widget w-1 (area north)');
+    expect(list).toContain('fixture/widget.failed on group::v1::Widget w-1 (area north), this finding only');
+    expect(list).toContain('Every finding on an object with no finding now');
+    expect(list).toContain('One finding with no object now: f-4');
+  });
+
+  it('keeps the focus in the list after one is removed, and in the section after the last', async () => {
+    const host = fakeChecksSettings();
+    const two = [{ id: 's-1', scope: 'connection', created: '2026-12-01T10:00:00Z' }, { id: 's-2', scope: 'connection', created: '2026-12-01T10:00:00Z' }];
+    host.answers({ suppressions: two });
+    const { user } = await open(host);
+    const removed = async (id: string, left: typeof two): Promise<void> => {
+      host.answers({ suppressions: left });
+      await user.click(screen.getByRole('button', { name: `Remove suppression ${id}` }));
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: `Remove suppression ${id}` })).toBeNull();
+      });
+    };
+
+    await removed('s-1', two.slice(1));
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove suppression s-2');
+
+    await removed('s-2', []);
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Suppressions' }));
+  });
+
   it('says that a browser page is shown none, and offers no export', async () => {
     const host = fakeChecksSettings();
     host.answers({ suppressions: hostError('FORBIDDEN', 'The call is not allowed.') });
@@ -328,6 +413,33 @@ describe('the page', () => {
     await screen.findByText('South check');
     expect(screen.queryByText('Widget has failed')).toBeNull();
     expect(host.read.at(-1)).toBe(JSON.stringify({ plugin: 'fixture-plugin', connection: 'c-2' }));
+  });
+
+  it('does not draw a late answer of the connection that was left', async () => {
+    const host = fakeChecksSettings();
+    const { user } = await open(host);
+    const gates: Array<(title: string) => void> = [];
+    Object.assign(host.api, {
+      checks: async () => {
+        const { promise, resolve } = Promise.withResolvers<string>();
+        gates.push(resolve);
+        return { checks: [checkOf({ title: await promise })], notLoaded: [], unreadable: false };
+      },
+    });
+
+    await act(async () => {
+      host.change();
+    });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Connection' }), 'South (fixture-plugin)');
+    await act(async () => {
+      gates[0]('A late North check');
+    });
+    expect(screen.queryByText('A late North check')).toBeNull();
+
+    await act(async () => {
+      gates[1]('South check');
+    });
+    await screen.findByText('South check');
   });
 
   it('reads again when the host says findings changed, and stops when it goes', async () => {

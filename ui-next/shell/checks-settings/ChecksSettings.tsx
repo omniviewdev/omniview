@@ -1,5 +1,5 @@
 import { Button, DataTable, Field, IconButton, Notice, Select, Stack, Text, Toggle, type DataTableColumn } from '@omniviewdev/kit';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Check } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { ACTIONS, notCheckedWords, timeWords } from '../../plugins/host/checks/words';
 import type { FieldState } from '../core/fields';
@@ -152,6 +152,51 @@ function Lines({ name, lines }: { readonly name: string; readonly lines: Readonl
   );
 }
 
+function Suppressions({ store, suppressions, running }: { readonly store: ChecksStore; readonly suppressions: NonNullable<Held['suppressions']>; readonly running: boolean }) {
+  const body = useRef<HTMLDivElement>(null);
+  /** The one whose removal was asked and where it stood, until the list is without it. */
+  const leaving = useRef<{ readonly id: string; readonly at: number }>(null);
+  useLayoutEffect(() => {
+    const removed = leaving.current;
+    if (removed === null || suppressions.some(({ id }) => id === removed.id)) {
+      return;
+    }
+
+    leaving.current = null;
+    // The command that was pressed went with its line: the focus goes to the one that took its place, or to the section.
+    if (document.activeElement === document.body) {
+      const commands = body.current?.querySelectorAll<HTMLElement>('li button');
+      (commands?.[Math.min(removed.at, commands.length - 1)] ?? body.current)?.focus();
+    }
+  }, [suppressions]);
+
+  const remove = async (id: string, at: number): Promise<void> => {
+    leaving.current = { id, at };
+    if (!await store.run(ACTIONS.unsuppress, { suppression: id })) {
+      leaving.current = null;
+    }
+  };
+
+  return (
+    <div ref={body} className={styles.state} role="group" aria-label="Suppressions" tabIndex={-1}>
+      {suppressions.length === 0 ? <Text as="p">Nothing is suppressed.</Text> : (
+        <>
+          <Lines name="Suppressions" lines={suppressions.map((one, at) => ({
+            key: one.id,
+            text: suppressionWords(one),
+            command: <IconButton icon="trash" size="row" variant="ghost" label={`Remove suppression ${one.id}`} disabledReason={running ? ASKED : undefined} onClick={() => {
+              void remove(one.id, at);
+            }} />,
+          }))} />
+          <div><Button size="row" icon="download" onClick={() => {
+            void store.exportSuppressions();
+          }}>Export YAML</Button></div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Connection({ level, store, held, snapshot, background, onOpen }: {
   readonly level: Level;
   readonly store: ChecksStore;
@@ -191,20 +236,7 @@ function Connection({ level, store, held, snapshot, background, onOpen }: {
         </Section>
       )}
       <Section level={level} title="Suppressions">
-        {suppressions === undefined ? <Text as="p">Suppressions are not shown to a browser page.</Text> : suppressions.length === 0 ? <Text as="p">Nothing is suppressed.</Text> : (
-          <>
-            <Lines name="Suppressions" lines={suppressions.map((one) => ({
-              key: one.id,
-              text: suppressionWords(one),
-              command: <IconButton icon="trash" size="row" variant="ghost" label={`Remove suppression ${one.id}`} disabledReason={running ? ASKED : undefined} onClick={() => {
-                void store.run(ACTIONS.unsuppress, { suppression: one.id });
-              }} />,
-            }))} />
-            <div><Button size="row" icon="download" onClick={() => {
-              void store.exportSuppressions();
-            }}>Export YAML</Button></div>
-          </>
-        )}
+        {suppressions === undefined ? <Text as="p">Suppressions are not shown to a browser page.</Text> : <Suppressions store={store} suppressions={suppressions} running={running} />}
       </Section>
     </>
   );

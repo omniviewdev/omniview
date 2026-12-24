@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	plugins "github.com/omniviewdev/omniview/backend/pkg/plugin"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -213,5 +214,44 @@ func TestListChecksSaysWhatACheckReadsAndHowItsParametersAreTyped(t *testing.T) 
 		assert.Equal(t, "1m", one.Clock)
 		assert.JSONEq(t, `{"type":"object","properties":{"limit":{"type":"integer","minimum":1}},"additionalProperties":false}`, string(one.ParamsSchema))
 		assert.Equal(t, map[string]json.RawMessage{"limit": json.RawMessage("3")}, one.Defaults)
+	})
+}
+
+// A suppression of an object, or of one finding, says which object from a finding the host holds, and one that ended
+// hides nothing and is not listed.
+func TestSuppressionsNameTheirObjectAndLeaveOutWhatEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.connect(t, "one", 1)
+		id := r.list(t, map[string]any{}).Findings[0].ID
+		of := func(name string, scope checks.SuppressionScope, change func(*checks.Suppression)) settings.Suppression {
+			one := checks.Suppression{ID: name, Scope: scope}
+			change(&one)
+			return settings.Suppression{Suppression: one, Author: "person", Created: time.Now()}
+		}
+		r.kept.document.Suppressions = []settings.Suppression{
+			of("a", checks.SuppressByFinding, func(s *checks.Suppression) { s.Finding = id }),
+			of("b", checks.SuppressBySubject, func(s *checks.Suppression) { s.Subject = "w00000" }),
+			of("c", checks.SuppressBySubject, func(s *checks.Suppression) { s.Subject = "gone" }),
+			of("d", checks.SuppressByConnection, func(s *checks.Suppression) { s.Expires = time.Now() }),
+			of("e", checks.SuppressByConnection, func(s *checks.Suppression) { s.Expires = time.Now().Add(time.Hour) }),
+		}
+
+		answer, err := r.service.Suppressions(t.Context(), `{`+oneConnection+`}`)
+
+		require.NoError(t, err)
+		require.Len(t, answer.Suppressions, 4)
+		byID := map[string]desktop.Suppression{}
+		for _, one := range answer.Suppressions {
+			byID[one.ID] = one
+		}
+		for _, name := range []string{"a", "b"} {
+			require.NotNil(t, byID[name].Object, name)
+			assert.Equal(t, "w00000", byID[name].Object.ID)
+			assert.Equal(t, widgetType, byID[name].Object.Type)
+		}
+		assert.Equal(t, "demo/widget.failed", byID["a"].Check)
+		assert.Nil(t, byID["c"].Object)
+		assert.Contains(t, byID, "e")
 	})
 }

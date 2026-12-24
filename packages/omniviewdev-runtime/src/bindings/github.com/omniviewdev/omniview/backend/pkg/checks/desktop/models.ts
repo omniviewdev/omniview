@@ -824,6 +824,12 @@ export class Suppression {
     "created": string;
     "expires"?: string | null;
 
+    /**
+     * Object is the address of the object a suppression of an object or of one finding is on, as a finding the host
+     * holds names it. It is absent while none is held.
+     */
+    "object"?: resourcev2$0.ResourceAddress | null;
+
     /** Creates a new Suppression instance. */
     constructor($$source: Partial<Suppression> = {}) {
         if (!("id" in $$source)) {

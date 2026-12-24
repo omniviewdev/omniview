@@ -32,6 +32,33 @@ export function paramsSchema(answered: Schema): Schema {
   return { ...answered, properties: propertiesOf(answered.properties ?? {}) };
 }
 
+/** What a value must be where its type or its bounds say more than the field does. */
+function limitsOf(property: SchemaProperty | undefined): string | undefined {
+  if (property?.type === 'integer' || property?.type === 'number') {
+    const kind = property.type === 'integer' ? 'A whole number' : 'A number';
+    const { minimum, maximum } = property;
+    if (minimum !== undefined) {
+      return maximum === undefined ? `${kind}, at least ${minimum}.` : `${kind} from ${minimum} to ${maximum}.`;
+    }
+
+    return maximum === undefined ? undefined : `${kind}, at most ${maximum}.`;
+  }
+
+  return property?.type === 'string' && property.minLength !== undefined ? `Text of at least ${property.minLength} characters.` : undefined;
+}
+
+/** The schema as the form says it: each value with its limits and the default the check declares. */
+export function describedParams(schema: Schema, defaults: Readonly<Record<string, unknown>>): Schema {
+  return {
+    ...schema,
+    properties: Object.fromEntries(Object.entries(schema.properties ?? {}).map(([name, property]) => {
+      const fallback = Object.hasOwn(defaults, name) ? defaults[name] : undefined;
+      const said = [property.description, limitsOf(property), fallback === undefined ? undefined : `Default: ${typeof fallback === 'string' ? fallback : JSON.stringify(fallback)}.`].filter(Boolean).join(' ');
+      return [name, said === '' ? property : { ...property, description: said }];
+    })),
+  };
+}
+
 function draftOf(property: SchemaProperty | undefined, value: unknown): SchemaFormValue {
   if (typeof value === 'number' && (property?.type === 'integer' || property?.type === 'number')) {
     return String(value);
@@ -87,7 +114,12 @@ export type ChosenParams = { readonly params: Readonly<Record<string, unknown>> 
 export function chosenParams(schema: Schema, draft: SchemaFormObject, defaults: Readonly<Record<string, unknown>>): ChosenParams {
   const read = readParameters(schema, draft);
   if ('issues' in read) {
-    return { errors: Object.fromEntries(read.issues.map((issue) => [pointerOf(issue.path), 'This value was not accepted.'])) };
+    return {
+      errors: Object.fromEntries(read.issues.map((issue) => {
+        const limits = limitsOf(schema.properties?.[String(issue.path[0])]);
+        return [pointerOf(issue.path), limits === undefined || issue.path.length > 1 ? 'This value was not accepted.' : `This value was not accepted. ${limits}`];
+      })),
+    };
   }
 
   const all = plain(read.input);

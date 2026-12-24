@@ -1,4 +1,5 @@
 import type { Check, CoverageAnswer, Suppression } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { ResourceAddress } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { causeWords, notCheckedWords, REASONS, timeWords } from '../../plugins/host/checks/words';
 
 // The words of the Checks page. What a plugin wrote (a title, an id, a type, a refusal) is said as it is, as text.
@@ -88,11 +89,12 @@ export function leftOut({ types, turnedOff, skipped, rows, sources, stale, passe
     const unknown = Object.entries(row.unknown).filter(([, count]) => (count ?? 0) > 0);
     if (unknown.length > 0) {
       const total = unknown.reduce((sum, [, count]) => sum + (count ?? 0), 0);
-      add(`unknown:${key}`, `${row.check} could not judge ${String(total)} of ${row.type}: ${unknown.map(([cause, count]) => `${causeWords(cause)} (${String(count)})`).join(', ')}`);
+      // The host counts evaluations since the last full check, not objects: an object that changes is counted again.
+      add(`unknown:${key}`, `${row.check} could not decide ${String(total)} ${total === 1 ? 'time' : 'times'} on ${row.type} since the last full check: ${unknown.map(([cause, count]) => `${causeWords(cause)} (${String(count)})`).join(', ')}`);
     }
 
     if (row.skipped > 0) {
-      add(`over:${key}`, `${row.check} did not reach ${String(row.skipped)} of ${row.type}: it took too much`);
+      add(`over:${key}`, `${row.check} did not reach ${String(row.skipped)} of ${row.type} in the last full check: it took too much`);
     }
   }
 
@@ -105,10 +107,16 @@ export function leftOut({ types, turnedOff, skipped, rows, sources, stale, passe
   return lines;
 }
 
-function hides({ scope, check, dimension, value, finding }: Suppression): string {
+function objectWords({ type, id, scope }: ResourceAddress): string {
+  const within = (scope ?? []).map(({ dimension, value }) => `${dimension} ${value}`).join(', ');
+  return within === '' ? `${type} ${id}` : `${type} ${id} (${within})`;
+}
+
+function hides({ scope, check, dimension, value, finding, object }: Suppression): string {
+  const on = object === undefined || object === null ? undefined : objectWords(object as ResourceAddress);
   return said({
-    finding: `One finding: ${finding ?? ''}`,
-    subject: 'Every finding on one object',
+    finding: on === undefined ? `One finding with no object now: ${finding ?? ''}` : `${check ?? ''} on ${on}, this finding only`,
+    subject: `Every finding on ${on ?? 'an object with no finding now'}`,
     check: `One check: ${check ?? ''}`,
     'check-in': `One check where ${dimension ?? ''} is ${value ?? ''}: ${check ?? ''}`,
     connection: 'Every finding on the connection',
