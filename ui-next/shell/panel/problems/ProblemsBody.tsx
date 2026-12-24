@@ -1,15 +1,16 @@
-import { Button, Chip, DataView, IconButton, MissingValue, SearchField, Status, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
+import { Button, Chip, DataView, IconButton, MissingValue, SearchField, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
 import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
 import { ToolColumn } from '../ToolColumn';
+import { ConditionCell } from './ConditionCell';
 import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
-import { DETAILS_ICON, detailsLabel, leftOutLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, ROLE_OF, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import { DETAILS_ICON, detailsLabel, leftOutLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -104,21 +105,6 @@ function ProblemCommands({ condition }: { readonly condition: Condition }) {
         <IconButton icon="wrench" label={more} variant="ghost" size="row" data-ov-menu-label={more} {...tip(more)} {...menuTrigger(menu, condition.key)} />
       )}
     </div>
-  );
-}
-
-/**
- * The Condition cell: the severity's glyph and the source's own word, the kit's status, with the full sentence as its tooltip (a tip never alone carries a fact: design 13 R2, so the sentence is also in the cell, for a
- * screen reader, unless it is the word itself). The status is a direct child of the cell, where the table's own rules take it out of the line's baseline and keep the row 24 px high.
- */
-function ConditionCell({ condition }: { readonly condition: Condition }) {
-  return (
-    <>
-      <Status role={ROLE_OF[condition.severity]} {...tip(condition.title)}>
-        {condition.state === undefined ? condition.label : `${condition.label} (${condition.state})`}
-      </Status>
-      {condition.title === condition.label ? null : <span className={styles.description}>{condition.title}</span>}
-    </>
   );
 }
 

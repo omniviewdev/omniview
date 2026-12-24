@@ -1,10 +1,8 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
-import { HOST_SOURCE } from '../../../shell/panel/activity';
 import { badgeOf, NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
-import type { Condition, FacetCount, FindingRef, Fixes, Problems, ProblemsSnapshot, Severity } from '../../../shell/panel/problems/types';
-import type { Subject } from '../../../shell/panel/subject';
-import { FINDING_KEY } from '../checks/words';
+import type { Condition, FacetCount, Fixes, Problems, ProblemsSnapshot } from '../../../shell/panel/problems/types';
+import { conditionOfRow, sourceNameOf } from './condition';
 import { reading } from './reading';
 import type { HostProblems } from './store';
 
@@ -13,30 +11,6 @@ import type { HostProblems } from './store';
 
 /** The most rows read at once: the host's own largest page. */
 const PAGE = 500;
-
-function subjectOf({ subject }: Row): Subject | undefined {
-  const { kind, plugin = '', connection = '', page = '', reference } = subject;
-  switch (kind) {
-    case 'plugin':
-      return { kind, plugin };
-    case 'connection':
-      return { kind, plugin, connection };
-    case 'page':
-      return { kind: 'host', page };
-    case 'resource':
-      return reference === undefined || reference === null ? { kind: 'connection', plugin, connection } : { kind, plugin, connection, address: { ...reference.address, scope: reference.address.scope ?? [] } };
-    case undefined:
-    default:
-      return undefined;
-  }
-}
-
-/** The finding a row of the checks is of. The other rows of the checks say what was not checked. */
-function findingOf({ source, key, subject: { plugin = '', connection = '' } }: Row): FindingRef | undefined {
-  return source === 'checks' && key.startsWith(FINDING_KEY) ? { plugin, connection, id: key.slice(FINDING_KEY.length) } : undefined;
-}
-
-const STATES: Readonly<Record<string, Condition['state']>> = { resolving: 'resolving', suppressed: 'suppressed', snoozed: 'snoozed' };
 
 export function createProblemsList(host: HostProblems): Problems {
   const listeners = new Set<() => void>();
@@ -50,24 +24,9 @@ export function createProblemsList(host: HostProblems): Problems {
   /** What each row was made from and as, by its id. */
   let made = new Map<string, { readonly said: string; readonly fixes: Fixes | undefined; readonly condition: Condition }>();
 
-  function nameOf(row: Row, plugin: string): string {
-    if (plugin === '') {
-      return row.sourceName ?? host.nameOfPlugin('');
-    }
-
-    // A plugin that the window does not list is named by what the host says of it.
-    const listed = host.nameOfPlugin(plugin);
-    if (listed !== plugin) {
-      return listed;
-    }
-
-    return row.sourceName === undefined || row.sourceName === '' ? plugin : row.sourceName;
-  }
-
   function conditionOf(row: Row, next: typeof made): Condition {
-    const plugin = row.subject.plugin ?? '';
-    const name = nameOf(row, plugin);
-    const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.subject, row.source, row.key]);
+    const name = sourceNameOf(host, row);
+    const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const held = made.get(row.id);
     if (held?.said === said && sameFixes(held.fixes, fixes)) {
@@ -75,19 +34,7 @@ export function createProblemsList(host: HostProblems): Problems {
       return held.condition;
     }
 
-    const finding = findingOf(row);
-    const condition: Condition = {
-      key: row.id,
-      severity: row.severity as Severity,
-      label: row.label === undefined || row.label === '' ? row.title : row.label,
-      title: row.title,
-      source: { id: plugin === '' ? HOST_SOURCE : plugin, name },
-      target: row.targetName === undefined || row.targetName === '' ? undefined : row.targetName,
-      subject: subjectOf(row),
-      state: STATES[row.state],
-      ...(fixes === undefined ? {} : { fixes }),
-      ...(finding === undefined ? {} : { finding }),
-    };
+    const condition = conditionOfRow(row, name, fixes);
     next.set(row.id, { said, fixes, condition });
     return condition;
   }

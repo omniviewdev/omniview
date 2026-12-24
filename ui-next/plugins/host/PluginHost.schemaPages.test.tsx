@@ -14,11 +14,13 @@ import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme, answering, widgetPage, WIDGETS } from '../testing';
+import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
 import type { GraphSource } from './graphHost';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
+import { fakeProblemsService } from './problems/testing';
 import { createSourceDouble, link } from './relationships/testing';
 import { NO_ROUTE, type HostRoute, type PageLink } from './route';
 
@@ -211,12 +213,12 @@ const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acm
 /** The route of the host's page of the object `id` of `type`, in the bay `east`. */
 const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
-function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph']) {
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService']) {
   // The window mounts one host of menus, which the menu of a tree's row is drawn in.
   const view = render(
     <MenuHost>
       <QueryClientProvider client={client}>
-        <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(graph === undefined ? {} : { graph })}
+        <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(graph === undefined ? {} : { graph })} {...(problemsService === undefined ? {} : { problemsService })}
           terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
       </QueryClientProvider>
     </MenuHost>,
@@ -538,6 +540,22 @@ describe('the schema page of one object', () => {
       subject: { route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } } },
     })]);
     expect(reads()).toEqual([]);
+  });
+
+  it('lists the findings of the object it read, after its values', async () => {
+    const reference = { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } };
+    const findings = fakeFindingService();
+    findings.ofResources([{
+      id: 'r-1', source: 'checks', key: 'f:f-1', severity: 'error', label: 'Pump runs dry', title: 'pump alpha runs dry.', sourceName: 'acme', targetName: 'alpha',
+      subject: { kind: 'resource', plugin: 'acme', connection: 'north', reference }, firstSeen: '', lastSeen: '', count: 1, state: 'open',
+    }]);
+    show(objectAt('pumps'), undefined, undefined, fakeProblemsService(findings).api);
+    await object(whole('pumps', 'alpha', PUMP));
+
+    await waitFor(() => {
+      expect(section('host/findings').textContent).toContain('Pump runs dry');
+    }, LONG);
+    expect(sections().at(-1)).toBe('host/findings');
   });
 
   it('shows a status word the type gives no role with the info role, cuts a long one, and draws a dash for a wrong shape', async () => {

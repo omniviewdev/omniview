@@ -24,8 +24,8 @@ export type Condition = {
   readonly target: string | undefined;
   /** Where the row goes (`../subject`), or `undefined` when the problem has no page of its own. */
   readonly subject: Subject | undefined;
-  /** Where the problem stands when it is not simply open: clearing, silenced by a rule or snoozed. */
-  readonly state?: 'resolving' | 'suppressed' | 'snoozed' | undefined;
+  /** Where the problem stands when it is not simply open: clearing, silenced by a rule, snoozed, or what was seen before and cannot be confirmed now. */
+  readonly state?: 'resolving' | 'suppressed' | 'snoozed' | 'not confirmed' | undefined;
   /** Catalog commands offered for this problem. They never replace Open. */
   readonly fixes?: Fixes | undefined;
   /** The finding the row is of, where it is one: it has a sheet. */
