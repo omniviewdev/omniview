@@ -1797,7 +1797,7 @@ describe('a plugin held back on an installation that was cut off', () => {
   it('says that nothing was moved where a process of it may still run', async () => {
     await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: true })]);
 
-    expect(detail()).toHaveTextContent('A process of it from before may still be running, so nothing was moved.');
+    expect(detail()).toHaveTextContent('A process of it from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.');
   });
 
   it('says before removing it that its credentials are erased', async () => {
@@ -1805,7 +1805,9 @@ describe('a plugin held back on an installation that was cut off', () => {
 
     await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
 
-    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('Its connection profiles and the credentials it saved are erased and can\'t come back.');
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    expect(dialog).toHaveTextContent('The credentials it saved are erased and can\'t come back. Its connection profiles stay in the kept folder until you delete it.');
+    expect(dialog).not.toHaveTextContent('connection profiles and the credentials it saved are erased');
   });
 
   it('keeps the focus in the plugin\'s header once the old version is put back', async () => {

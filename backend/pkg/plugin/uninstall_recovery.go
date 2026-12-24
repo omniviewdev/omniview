@@ -95,8 +95,8 @@ func (pm *pluginManager) readUninstallRecovery(id string) (*uninstallRecovery, e
 	}
 	recovery.cleanupStarted = started
 	if recovery.Version != 1 || recovery.Plugin.ID != id || recovery.Plugin.Metadata.ID != id ||
-		filepath.Base(recovery.Stage) != recovery.Stage || !strings.HasPrefix(recovery.Stage, ".uninstall-"+id+"-") ||
-		recovery.OwnedIdentity == (appstate.FilesystemIdentity{}) || recovery.StageIdentity == (appstate.FilesystemIdentity{}) {
+		filepath.Base(recovery.Stage) != recovery.Stage || !stagedFor(recovery.Stage, ".uninstall-", id) ||
+		recovery.OwnedIdentity.IsZero() || recovery.StageIdentity.IsZero() {
 		return nil, errors.New("uninstall recovery ownership does not match this plugin")
 	}
 	here, err := pm.recordedHere(recovery.ProfileRoot, &recovery.ProfileIdentity, &recovery.PluginsIdentity, &recovery.StageIdentity, &recovery.OwnedIdentity)

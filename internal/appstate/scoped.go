@@ -234,6 +234,16 @@ func (s *ScopedRoot) Stat(name string) (fs.FileInfo, error) {
 	return root.Stat(name)
 }
 
+// Lstat is Stat of the entry itself: a link is not followed.
+func (s *ScopedRoot) Lstat(name string) (fs.FileInfo, error) {
+	if err := validate(name); err != nil {
+		return nil, err
+	}
+	root, done := s.acquire()
+	defer done()
+	return root.Lstat(name)
+}
+
 func (s *ScopedRoot) Rename(oldpath, newpath string) error {
 	if err := validate(oldpath); err != nil {
 		return err

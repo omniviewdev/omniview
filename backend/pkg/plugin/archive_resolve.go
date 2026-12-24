@@ -125,7 +125,7 @@ func (pm *pluginManager) takeInterrupted(id string) (*archiveRecovery, error) {
 		pm.records[id] = &held
 		pm.recordsMu.Unlock()
 	}
-	if err = pm.checkBackendRecovery(id); err != nil {
+	if err = pm.processMayRun(id); err != nil {
 		return nil, apperror.New(apperror.TypeValidation, http.StatusConflict, "The plugin may still be running",
 			"A process of it from before is still there, or could not be checked. Quit that process or restart the computer, then try again.").WithInstance(id)
 	}
@@ -278,21 +278,27 @@ type setAside struct {
 	id, directory string
 }
 
-// move keeps what is at from, if anything is there, as name.
+// move keeps what is at from, if anything is there, as name. A link or a file is moved as the entry it is, and is not followed.
 func (s *setAside) move(from, name string) error {
-	if _, err := s.pm.pluginsRoot.DirectoryIdentity(from); os.IsNotExist(err) {
+	info, err := s.pm.pluginsRoot.Lstat(from)
+	if os.IsNotExist(err) {
 		return nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return err
 	}
 	if s.directory == "" {
-		directory, err := s.pm.pluginsRoot.MkdirTemp(keptPrefix + s.id + "-")
-		if err != nil {
-			return err
+		directory, makeErr := s.pm.pluginsRoot.MkdirTemp(keptPrefix + s.id + "-")
+		if makeErr != nil {
+			return makeErr
 		}
 		s.directory = directory
 		s.pm.installLogger().Warnw(s.pm.installBaseContext(), "kept what an installation that did not commit left", "pluginID", s.id,
 			"directory", s.pm.pluginsRoot.ResolvePath(directory))
+	}
+	if !info.IsDir() {
+		// The directory it goes into was just made: nothing is there to be replaced.
+		return s.pm.pluginsRoot.Rename(from, filepath.Join(s.directory, name))
 	}
 	return s.pm.pluginsRoot.RenameDirectoryNoReplace(from, filepath.Join(s.directory, name))
 }

@@ -130,12 +130,12 @@ func TerminateOwnedProcess(record devcontract.ProcessIdentity, expected ProcessO
 	return terminateExactProcess(record)
 }
 
-// processRecordLive asks whether the recorded process lifetime still exists,
+// ProcessRecordLive asks whether the recorded process lifetime still exists,
 // not whether its executable still authorizes termination. An exec or Linux's
 // "(deleted)" executable suffix does not end that lifetime. Only disappearance
 // or a positively different start identity makes the record stale; inaccessible
 // or changing identities fail closed.
-func processRecordLive(record devcontract.ProcessIdentity) (bool, error) {
+func ProcessRecordLive(record devcontract.ProcessIdentity) (bool, error) {
 	if err := validateOwnedRecord(record, ownerOf(record)); err != nil {
 		return false, err
 	}

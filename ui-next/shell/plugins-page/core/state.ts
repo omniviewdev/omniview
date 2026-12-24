@@ -109,7 +109,7 @@ function interruptedState(name: string, process: boolean): State {
     cause: 'interrupted',
     title: `${name} is held back`,
     sentence: process
-      ? 'Its installation was cut off. A process of it from before may still be running, so nothing was moved. Quit that process or restart the computer.'
+      ? 'Its installation was cut off. A process of it from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.'
       : 'Its installation was cut off and Omniview could not tell what to keep. Nothing was deleted.',
     faulted: true,
   };

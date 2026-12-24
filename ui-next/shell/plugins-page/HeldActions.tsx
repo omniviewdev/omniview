@@ -44,7 +44,7 @@ export default function HeldActions({ row, model, onPress }: HeldActionsProps) {
             title: `Remove ${name}?`,
             confirm: 'Remove',
             intro: `${name} leaves the list. Its files and data are not deleted: they are moved to a folder whose name starts with .kept, in the plugins folder.`,
-            sections: [{ heading: 'Connection profiles and credentials', text: 'Its connection profiles and the credentials it saved are erased and can\'t come back.' }],
+            sections: [{ heading: 'Connection profiles and credentials', text: 'The credentials it saved are erased and can\'t come back. Its connection profiles stay in the kept folder until you delete it.' }],
           }}
           version={version}
           onConfirm={() => {

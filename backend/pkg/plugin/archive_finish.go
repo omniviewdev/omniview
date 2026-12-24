@@ -71,7 +71,7 @@ func (pm *pluginManager) finishArchiveRecovery(recovery *archiveRecovery) error 
 		return err
 	}
 	// Nothing moves and nothing is erased while a process of the plugin may still use it.
-	if err := pm.checkBackendRecovery(recovery.ID); err != nil {
+	if err := pm.processMayRun(recovery.ID); err != nil {
 		return err
 	}
 	canonical, err := pm.identityOf(recovery.ID)
@@ -189,6 +189,13 @@ func (pm *pluginManager) onlyAPackage(stage string) bool {
 	return true
 }
 
+// stagedFor says that the directory is one that was made for the staging of this plugin, and not for a plugin whose id begins with this one's.
+func stagedFor(name, prefix, id string) bool {
+	rest, found := strings.CutPrefix(name, prefix)
+	owner, made := idOfTemporary(rest)
+	return found && made && owner == id && !strings.HasSuffix(name, "-")
+}
+
 // idOfTemporary is the plugin's id in the name of a directory that MkdirTemp made for it, without the prefix: what follows the id has no '-'.
 func idOfTemporary(name string) (string, bool) {
 	end := strings.LastIndexByte(name, '-')
@@ -198,14 +205,17 @@ func idOfTemporary(name string) (string, bool) {
 	return name[:end], true
 }
 
-// identityOf is the identity of a directory of the plugins root, or none where nothing is there.
+// identityOf is the identity of a directory of the plugins root, or none where nothing is there, or something that is no directory: a link or a file is nothing an installation made.
 func (pm *pluginManager) identityOf(name string) (appstate.FilesystemIdentity, error) {
-	identity, err := pm.pluginsRoot.DirectoryIdentity(name)
-	if os.IsNotExist(err) {
-		var none appstate.FilesystemIdentity
+	var none appstate.FilesystemIdentity
+	info, err := pm.pluginsRoot.Lstat(name)
+	if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
 		return none, nil
 	}
-	return identity, err
+	if err != nil {
+		return none, err
+	}
+	return pm.pluginsRoot.DirectoryIdentity(name)
 }
 
 // putBackArchive moves an installation that did not commit out of the plugin's place, and the one it replaced back into it with the plugin's data and store.

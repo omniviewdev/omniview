@@ -121,7 +121,7 @@ func (pm *pluginManager) validateArchiveRecoveryRecord(recovery *archiveRecovery
 	}
 	if recovery.Version != 1 || recovery.ID != id || recovery.Candidate.ID != id ||
 		filepath.Base(recovery.Stage) != recovery.Stage ||
-		!strings.HasPrefix(recovery.Stage, ".archive-"+id+"-") || recovery.Stage == ".archive-"+id+"-" ||
+		!stagedFor(recovery.Stage, archiveStagePrefix, id) ||
 		recovery.StageIdentity == (appstate.FilesystemIdentity{}) || recovery.CandidateIdentity == (appstate.FilesystemIdentity{}) ||
 		recovery.StageIdentity == recovery.CandidateIdentity || recovery.PreviousIdentity == recovery.CandidateIdentity ||
 		(recovery.PreviousIdentity != (appstate.FilesystemIdentity{}) && recovery.StageIdentity == recovery.PreviousIdentity) {
@@ -564,7 +564,7 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 		if ownershipErr := pm.validateArchiveRecovery(recovery); ownershipErr != nil {
 			record.LastError += ": " + ownershipErr.Error()
 		}
-		if runningErr := pm.checkBackendRecovery(recovery.ID); runningErr != nil {
+		if runningErr := pm.processMayRun(recovery.ID); runningErr != nil {
 			record.InterruptedProcess = true
 			record.LastError += ": a process of this plugin may still be running: " + runningErr.Error()
 		}
