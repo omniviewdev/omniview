@@ -76,7 +76,7 @@ export class ExtensionWindow {
 
       const { name, version } = row.metadata;
       sources.push({ id: row.id, generation: extension.generation, manifest: extension.manifest ?? '', ordinaryReady: owner && ready.get(row.id) === extension.generation,
-        name: name === '' ? row.id : name, ...(version ? { version } : {}), ...(extension.error === undefined ? {} : { error: extension.error }),
+        name: name === '' ? row.id : name, ...(version ? { version } : {}), requires: row.metadata.requires, ...(extension.error === undefined ? {} : { error: extension.error }),
         ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.length > 0 } : {}), ...(row.devMode === true ? { dev: true } : {}) });
     }
 

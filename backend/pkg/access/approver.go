@@ -272,15 +272,28 @@ type Borrowed struct {
 	AsksID  string `json:"asksID"`
 	Owner   string `json:"owner"`
 	OwnerID string `json:"ownerID"`
+	// Object is the object that the host filled parameters from, nil where it filled none.
+	Object *BorrowedObject `json:"object,omitempty"`
 	// Given is everything the action was given, a parameter for each, in the order of their names. Its descriptor names no
-	// object, so this is all that the host can say of what the run is about.
+	// object, so this and Object are all that the host can say of what the run is about.
 	Given []Given `json:"given,omitempty"`
+}
+
+// BorrowedObject is the object of a borrowed run as the host holds it on the lent connection.
+type BorrowedObject struct {
+	// Kind is what the owner calls the object's type.
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	// Scope is "<dimension>=<value>" for each dimension of the object's scope.
+	Scope []string `json:"scope,omitempty"`
 }
 
 // Given is one parameter of a borrowed run as its question says it.
 type Given struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// Filled says that the host took the value from [Borrowed.Object].
+	Filled bool `json:"filled,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,
