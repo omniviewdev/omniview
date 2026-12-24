@@ -196,13 +196,16 @@ type finding struct {
 }
 
 type health struct {
-	Checked                        bool
-	Why                            string
-	Open                           *int
-	Severity                       string
-	Findings                       []finding
-	Suppressed, Snoozed, Resolving int
-	Stale, CouldNotJudge           int
+	Checked       bool      `json:"checked"`
+	Why           string    `json:"why"`
+	Open          *int      `json:"open"`
+	Severity      string    `json:"severity"`
+	Findings      []finding `json:"findings"`
+	Suppressed    int       `json:"suppressed"`
+	Snoozed       int       `json:"snoozed"`
+	Resolving     int       `json:"resolving"`
+	Stale         int       `json:"stale"`
+	CouldNotJudge int       `json:"couldNotJudge"`
 }
 
 func (r *rig) health(t *testing.T, g gate) (health, string) {
@@ -210,7 +213,9 @@ func (r *rig) health(t *testing.T, g gate) (health, string) {
 	body, err := r.view.Read(g, "", func([]byte) bool { return true })
 	require.NoError(t, err)
 	var answer struct {
-		Subject struct{ Health health }
+		Subject struct {
+			Health health `json:"health"`
+		} `json:"subject"`
 	}
 	require.NoError(t, json.Unmarshal(body, &answer), string(body))
 	return answer.Subject.Health, string(body)
@@ -271,14 +276,16 @@ func (r *rig) same(t *testing.T) health {
 	return got
 }
 
-// titles are the names of the loaded checks, which a row's label says.
-var titles = map[string]string{plugin + "/failed": "Widget has failed", plugin + "/sick": "Widget is sick"}
+// titleOf is the name of a loaded check, which a row's label says.
+func titleOf(checkID string) string {
+	return map[string]string{plugin + "/failed": "Widget has failed", plugin + "/sick": "Widget is sick"}[checkID]
+}
 
 // record is a row of the list of the checks' findings of one object, as problemsource makes one.
 func record(t *testing.T, key, checkID, id string, level severity.Severity) problems.Record {
 	t.Helper()
 	return problems.Record{
-		Key: key, Severity: level, Label: titles[checkID], Title: "sentence-canary", State: problems.StateOpen,
+		Key: key, Severity: level, Label: titleOf(checkID), Title: "sentence-canary", State: problems.StateOpen,
 		Labels:  map[string]string{"check": checkID, "type": "widget"},
 		Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: plugin, Connection: connection, AddressKey: addressKey(t, id)},
 	}

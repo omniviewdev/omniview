@@ -48,7 +48,8 @@ func New(config Config) *Source { return &Source{config: config} }
 // state, the severity and the check's id, never its sentence; a check's name is the one of the loaded check.
 func (s *Source) Findings(plugin, connection, typ, addressKey string, named func(owner string) bool) agentcontext.Findings {
 	coverage := s.config.Host.Coverage(plugin, connection)
-	out := agentcontext.Findings{Uncovered: string(coverage.Uncovered(typ))}
+	var out agentcontext.Findings
+	out.Uncovered = string(coverage.Uncovered(typ))
 	records := s.config.Registry.ForSubject(plugin, connection, addressKey)
 	// Asked after the records are read: what ended meanwhile is not said.
 	if !s.config.Host.Serves(plugin, connection) {
@@ -64,37 +65,43 @@ func (s *Source) Findings(plugin, connection, typ, addressKey string, named func
 		}
 		id := record.Labels["check"]
 		judged[id] = true
-		switch {
-		case record.State == problems.StateSuppressed:
-			out.Suppressed++
-		case record.State == problems.StateSnoozed:
-			out.Snoozed++
-		case record.State == problems.StateResolving:
-			out.Resolving++
-		case record.Stale || record.Unknown:
-			out.Stale++
-		default:
-			out.Open++
-			if record.Severity.Rank() > out.Worst.Rank() {
-				out.Worst = record.Severity
-			}
-			if len(out.Listed) == agentcontext.MaxListedFindings {
-				continue
-			}
-			if loaded == nil {
-				loaded = s.config.Checks()
-			}
-			// A check that is not loaded has no known owner, and is not named.
-			i := slices.IndexFunc(loaded, func(one checks.LoadedCheck) bool { return one.Data.ID == id })
-			if i >= 0 && named(loaded[i].Owner) {
-				out.Listed = append(out.Listed, agentcontext.Finding{Check: id, Title: loaded[i].Data.Title, Severity: record.Severity})
-			}
+		if !count(&out, record) || len(out.Listed) == agentcontext.MaxListedFindings {
+			continue
+		}
+		if loaded == nil {
+			loaded = s.config.Checks()
+		}
+		// A check that is not loaded has no known owner, and is not named.
+		i := slices.IndexFunc(loaded, func(one checks.LoadedCheck) bool { return one.Data.ID == id })
+		if i >= 0 && named(loaded[i].Owner) {
+			out.Listed = append(out.Listed, agentcontext.Finding{Check: id, Title: loaded[i].Data.Title, Severity: record.Severity})
 		}
 	}
 	if out.Uncovered == "" {
 		out.CouldNotJudge = coverage.Unjudged(typ, func(check string) bool { return judged[check] })
 	}
 	return out
+}
+
+// count counts one finding under where it stands, and says whether it is open and confirmed, which alone is listed.
+func count(out *agentcontext.Findings, record *problems.Record) bool {
+	switch {
+	case record.State == problems.StateSuppressed:
+		out.Suppressed++
+	case record.State == problems.StateSnoozed:
+		out.Snoozed++
+	case record.State == problems.StateResolving:
+		out.Resolving++
+	case record.Stale || record.Unknown:
+		out.Stale++
+	default:
+		out.Open++
+		if record.Severity.Rank() > out.Worst.Rank() {
+			out.Worst = record.Severity
+		}
+		return true
+	}
+	return false
 }
 
 // Follow tells changed of every change of the list of problems, and of every change of what the checks of a connection

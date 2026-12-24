@@ -103,7 +103,7 @@ func (h *fakeHost) Findings(plugin, connection, typ, addressKey string, named fu
 	listed := []Finding{}
 	for _, one := range out.Listed {
 		owner := plugin
-		if other, ok := h.owners[one.Check]; ok {
+		if other, held := h.owners[one.Check]; held {
 			owner = other
 		}
 		if named(owner) && len(listed) < MaxListedFindings {

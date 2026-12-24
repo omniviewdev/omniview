@@ -69,8 +69,8 @@ func TestNoFindingsNotCheckedAndCouldNotJudgeAreDifferent(t *testing.T) {
 
 	for _, why := range []string{"off", "denied", "waiting", "unsupported", "turned-off", "unavailable"} {
 		r.host.find(firstFinding, Findings{Uncovered: why})
-		body, tree := r.read(t, newGate())
-		assert.Equal(t, members{"checked": false, "why": why}, healthAt(t, tree, "subject"))
+		body, uncovered := r.read(t, newGate())
+		assert.Equal(t, members{"checked": false, "why": why}, healthAt(t, uncovered, "subject"))
 		assert.NotContains(t, body, "healthy")
 	}
 
