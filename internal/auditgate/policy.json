@@ -390,6 +390,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.RemoveBinding", "decision": "deny", "reason": "changes which plugins are told of a connection's resources; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.SaveDatasource", "decision": "deny", "reason": "changes where a credential is sent; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.SetPreference", "decision": "deny", "reason": "changes which source serves a connection's signals; the audit gateway serves no signals"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.SourceHealth", "decision": "deny", "reason": "lists which datasources work and which connections they stopped; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.Settings", "decision": "deny", "reason": "asks a plugin for the settings of its datasources; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.TestDatasource", "decision": "deny", "reason": "sends a credential to a datasource; the audit gateway serves no signals"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.UpdateSelection", "decision": "deny", "reason": "steers which sources a live signal session reads; the audit gateway serves no signals"},

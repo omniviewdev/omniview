@@ -34,8 +34,10 @@
 //	ListPreferences(request)  -> PreferencesAnswer
 //	SetPreference(request)
 //
-// The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below) and what a person saved about a connection's signals (see
-// "Saved routes"). They are the host's own screens': the runtime does not export them to plugins.
+//	SourceHealth()            -> SourceHealthAnswer
+//
+// The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below), what a person saved about a connection's signals (see
+// "Saved routes") and what was last heard of each source (see "Health"). They are the host's own screens': the runtime does not export them to plugins.
 //
 // Every time and step is in microseconds since the Unix epoch, as in a frame.
 //
@@ -285,6 +287,30 @@
 // Limits. A binding is consulted only for a connection whose own plugin serves signals, and one for any other connection is refused without a question. A source file
 // that is edited so that an id it holds points somewhere else is not noticed: the connection keeps its records. So does a removal that the host did not live to erase,
 // between the controller's commit of it and the write here.
+//
+// # Health
+//
+// SourceHealth answers what the host has heard of each source, from the reads that anyone made of it and from the tests of a saved datasource. The host reads no
+// source to learn its health, saves none of this, and holds no text of a plugin or a server in it. A source is one datasource of a provider's connection, or, with
+// an empty datasource, the connection's own.
+//
+//	SourceHealthAnswer: {sources: [{pluginId, connection, datasource, lastGood, since, class, failures, stopped: [{pluginId, connection}], stoppedCut}]}
+//
+// A source that is not listed is not read yet, which says nothing of whether it works; so is every source after a start, after its datasource is saved or deleted,
+// after a change of its connection or a sign-in, and after its plugin started, stopped or was uninstalled. lastGood is when it last answered, 0 when it has not.
+// since is the first failure after that, and is 0 while there is none, when the source works as far as the host knows. class is that of the last failure:
+//
+//	unavailable  it was not reached
+//	deadline     it did not answer in time
+//	denied       it refused the sign-in
+//	invalid      a test found that it does not take a setting
+//	failed       it, or its plugin, failed in another way
+//
+// failures counts them. stopped are the connections whose reads of the source failed since since, at most 16; stoppedCut says that there were more. A failure that
+// is the caller's is not counted: a read that was given up, one that the rules refuse, and a query that the source refuses or does not serve.
+//
+// A window is told only of a source whose connection its rules let it read, and only of the stopped connections that they do. When the answer has changed, the event
+// "signals/health" is sent, at most once a second. Its data is {} and says nothing: ask again.
 //
 // # A session and its queue
 //
