@@ -3362,7 +3362,7 @@ export type MenuSeparator = {
 // @public
 export type MenuSource = {
     readonly items: readonly MenuItem[];
-    readonly subscribe: (update: (items: readonly MenuItem[] | null) => void) => (selected?: string) => void;
+    readonly subscribe: (update: (items: readonly MenuItem[] | null) => void, upward?: boolean) => (selected?: string) => void;
 };
 
 // @public (undocumented)
@@ -5266,6 +5266,7 @@ export type TabsItem = {
     readonly label: string;
     readonly icon?: IconName | undefined;
     readonly count?: number | undefined;
+    readonly note?: string | undefined;
 };
 
 // @public (undocumented)

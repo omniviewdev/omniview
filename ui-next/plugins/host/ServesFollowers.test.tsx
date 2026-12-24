@@ -254,7 +254,7 @@ describe('the labels of a resource while the offers that ask change', () => {
 });
 
 describe('the 64 label tests of a resource', () => {
-  it('takes back the answer of a test that another pushed past them', async () => {
+  it('answers a test that another pushed past them as not known, and what it was answered no more', async () => {
     host.connected = true;
     asked.answer = 'yes';
     const line = (label: string) => JSON.stringify(['owner', 'c1', 'full', label, null]);
@@ -278,8 +278,8 @@ describe('the 64 label tests of a resource', () => {
         changed();
       });
     });
-    expect(setServed).toHaveBeenCalledWith(lines[63], undefined);
-    expect(setServed).not.toHaveBeenCalledWith(lines[62], undefined);
+    expect(setServed).toHaveBeenCalledWith(lines[63], null);
+    expect(setServed).not.toHaveBeenCalledWith(lines[62], null);
     shown.unmount();
   });
 });
