@@ -225,9 +225,6 @@ func TestNothingIsSuggestedThatWouldNotSignInAsTheConfigurationSays(t *testing.T
 		"a candidate of another type": {host: func(s *suggestFixture) {
 			s.client.candidates = candidatesOf(credential.TypeBasic, "team")
 		}},
-		"an issuer that fails to say what it offers": {host: func(s *suggestFixture) {
-			s.client.discoverErr = context.DeadlineExceeded
-		}},
 		"an issuer that does not run": {host: func(s *suggestFixture) {
 			require.NoError(s.t, s.pm.UnloadPlugin(widgetsPlugin))
 		}},
@@ -263,6 +260,14 @@ func TestNothingIsSuggestedThatWouldNotSignInAsTheConfigurationSays(t *testing.T
 			require.Empty(t, s.suggest())
 		})
 	}
+}
+
+// Nothing to suggest and an issuer that did not say what it offers are not one answer.
+func TestASlotWhoseIssuerDidNotAnswerSaysSo(t *testing.T) {
+	s := newSuggestFixture(t)
+	s.client.discoverErr = context.DeadlineExceeded
+
+	require.Equal(t, []CredentialSlotSuggestions{{Slot: api, Ways: nil, LeftOut: 0, Unanswered: true}}, s.suggest())
 }
 
 // A binding of another connection is no binding of this one.
@@ -438,7 +443,9 @@ func TestAnIssuerThatHangsDropsOnlyItsOwnSuggestion(t *testing.T) {
 		got, err := s.service.SuggestCredentials(t.Context(), acmePlugin, acmeCluster)
 
 		require.NoError(t, err)
-		require.Equal(t, forAPI(createSuggestion(widgetsPlugin, "team")), got)
+		want := forAPI(createSuggestion(widgetsPlugin, "team"))
+		want[0].Unanswered = true
+		require.Equal(t, want, got)
 		require.Equal(t, issuedDiscoverTimeout, time.Since(began), "the hanging ask ends at the host's deadline of an ask")
 	})
 }

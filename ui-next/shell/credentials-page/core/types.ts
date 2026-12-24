@@ -195,6 +195,23 @@ export type WireIssuedRequest = {
   readonly label: string;
 };
 
+/** One way the host suggests to fill a slot (`CredentialSuggestion`): ids, fixed words and settings, and no material. */
+export type WireSuggestion = {
+  readonly action: string;
+  readonly reason: string;
+  /** The credential to bind, and empty where one is to be made. */
+  readonly credential: string;
+  readonly issuerPlugin: string;
+  readonly issuer: string;
+  readonly candidate: string;
+  readonly parameters?: Readonly<Record<string, string | undefined>> | null;
+  readonly holderPlugin: string;
+  readonly holderConnection: string;
+};
+
+/** The ways the host suggests for one slot that nothing is bound to, and how many more fit it (`CredentialSlotSuggestions`). */
+export type WireSlotSuggestions = { readonly slot: string; readonly ways?: readonly WireSuggestion[] | null; readonly leftOut: number; readonly unanswered?: boolean | undefined };
+
 /**
  * The credential service as the page needs it: a seam, so that a test and the probe's fixture answer from memory (`testing.ts`). The production one is `service.ts`.
  * Every read takes the signal that ends it: a read may wait on the keychain's prompt for as long as the person takes (the host holds the store's lock meanwhile), so a person must be able to give up on one.
@@ -244,6 +261,8 @@ export type CredentialsClient = {
   readonly createIssued: (plugin: string, request: WireIssuedRequest) => Promise<string>;
   /** `ResetIssuedCredential`: makes the host ask the issuer again for a credential it stopped asking for. Answers whether it had stopped; rejects with the host's error. */
   readonly resetRecipe: (plugin: string, id: string) => Promise<{ readonly reset: boolean }>;
+  /** `SuggestCredentials`: ways to fill the unbound slots of one connection. It asks issuers what they offer, changes nothing and never prompts. */
+  readonly suggestions: (plugin: string, connection: string, signal: AbortSignal) => Promise<readonly WireSlotSuggestions[] | null>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };
