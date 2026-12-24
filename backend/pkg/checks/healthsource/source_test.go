@@ -3,6 +3,7 @@ package healthsource_test
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -96,6 +97,11 @@ func (h *host) OnChange(subscriber func(string, string)) func() {
 		h.subscribers = nil
 	}
 }
+
+// Follow and Behind make the host the list of a rig that has no publisher: one that takes up a change as it is said.
+func (h *host) Follow(rebuilt func()) func() { return h.OnChange(func(string, string) { rebuilt() }) }
+
+func (*host) Behind() bool { return false }
 
 func (h *host) set(change func()) {
 	h.mu.Lock()
@@ -210,7 +216,14 @@ func newRig(t *testing.T) *rig {
 	require.NoError(t, err)
 	r.section = section
 	t.Cleanup(func() { require.NoError(t, section.ServiceShutdown()) })
-	r.source = healthsource.New(healthsource.Config{Host: r.host, Registry: r.registry, Checks: r.engine.Checks})
+	r.follow(t, r.host)
+	return r
+}
+
+// follow makes the source and the view of the rig anew, over published.
+func (r *rig) follow(t *testing.T, published healthsource.Published) {
+	t.Helper()
+	r.source = healthsource.New(healthsource.Config{Host: r.host, Registry: r.registry, Published: published, Checks: r.engine.Checks})
 	store := agentcontext.NewStore()
 	store.SetSharing(agentcontext.SharingPage)
 	r.view = agentcontext.NewView(store, held{}, held{}, r.source, held{}, held{}, time.Now)
@@ -220,7 +233,15 @@ func newRig(t *testing.T) *rig {
 		`{"provider":"demo","authority":"authority-1","type":"widget","scope":[],"id":"one"}}}}`
 	shown := agentcontext.Window{Name: "main", Scope: invocation.NewScope(invocation.KindWindow)}
 	require.NoError(t, store.Publish(shown, record, func() bool { return true }))
-	return r
+}
+
+// watch has told called when the answer of a view that follows publisher is another.
+func (r *rig) watch(t *testing.T, publisher *problemsource.Source, told func()) {
+	t.Helper()
+	r.follow(t, publisher)
+	cancel, err := r.view.Watch(gate{}, "", told)
+	require.NoError(t, err)
+	t.Cleanup(cancel)
 }
 
 func addressKey(t *testing.T, id string) string {
@@ -470,29 +491,65 @@ func TestAChangeOfTheListOrOfTheCoverageTellsTheWatch(t *testing.T) {
 	})
 }
 
-func TestABurstOfChangesIsReadAFewTimes(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r := newRig(t)
-		told := 0
-		cancel, err := r.view.Watch(gate{}, "", func() { told++ })
-		require.NoError(t, err)
-		t.Cleanup(cancel)
-		synctest.Wait()
-		before := r.host.read()
-
-		// A second of changes, one each millisecond, the last of which shows in the answer.
-		for range 999 {
-			r.host.set(func() {})
-			time.Sleep(time.Millisecond)
-			synctest.Wait()
-		}
-		r.host.set(func() { r.host.coverage = resource.CheckConnectionCoverage{Off: true} })
-		time.Sleep(time.Second)
-		synctest.Wait()
-
-		assert.LessOrEqual(t, r.host.read()-before, 11, "at most one reading in each 100 ms")
-		assert.Equal(t, 1, told, "and the last change is told")
+// publisher is the list of problems as problemsource builds it from the changes of the host.
+func (r *rig) publisher(t *testing.T) *problemsource.Source {
+	t.Helper()
+	publisher := problemsource.New(problemsource.Config{
+		Host: r.host, Registry: r.registry, Checks: r.engine.Checks,
+		Damaged: func(string, string) bool { return false }, Background: func() bool { return true },
 	})
+	t.Cleanup(publisher.Close)
+	return publisher
+}
+
+func TestABurstOfChangesIsReadAFewTimes(t *testing.T) {
+	for name, item := range map[string]struct {
+		published bool
+		change    func(t *testing.T, r *rig, n int)
+		reads     int
+	}{
+		"of the list": {change: func(t *testing.T, r *rig, n int) {
+			row := record(t, "f:open", plugin+"/failed", "two", severity.Error)
+			row.Label = strconv.Itoa(n)
+			r.registry.Publish(checksOf(plugin, connection), []problems.Record{row}, nil)
+		}, reads: 11},
+		// The rebuild of the list reads the coverage too.
+		"of the checks": {published: true, change: func(_ *testing.T, r *rig, _ int) { r.host.set(func() {}) }, reads: 22},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				told := 0
+				if item.published {
+					publisher := r.publisher(t)
+					r.watch(t, publisher, func() { told++ })
+					r.host.OnChange(publisher.Changed)
+				} else {
+					cancel, err := r.view.Watch(gate{}, "", func() { told++ })
+					require.NoError(t, err)
+					t.Cleanup(cancel)
+				}
+				synctest.Wait()
+				before := r.host.read()
+
+				// A second of changes, one each millisecond, the last of which shows in the answer.
+				for n := range 999 {
+					item.change(t, r, n)
+					time.Sleep(time.Millisecond)
+					synctest.Wait()
+				}
+				r.host.set(func() { r.host.coverage = resource.CheckConnectionCoverage{Off: true} })
+				if !item.published {
+					r.registry.Publish(checksOf(plugin, connection), nil, []string{"f:open"})
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				assert.LessOrEqual(t, r.host.read()-before, item.reads, "at most one reading in each 100 ms")
+				assert.Equal(t, 1, told, "and the last change is told")
+			})
+		})
+	}
 }
 
 func TestNothingIsSaidOnceTheFollowingEnded(t *testing.T) {
@@ -501,8 +558,10 @@ func TestNothingIsSaidOnceTheFollowingEnded(t *testing.T) {
 		told := 0
 		stop := r.source.Follow(func() { told++ })
 
-		r.host.set(func() {})
+		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:open", plugin+"/failed", object, severity.Error)}, nil)
+		synctest.Wait()
 		stop()
+		r.host.set(func() {})
 		time.Sleep(time.Second)
 		synctest.Wait()
 
@@ -603,5 +662,89 @@ func TestAnObjectThatHasNotReachedTheChecksIsNotYet(t *testing.T) {
 		got, body := r.health(t, gate{})
 
 		assert.Equal(t, health{Why: "not-yet", Checks: 2}, got, body)
+	})
+}
+
+// The list of problems is rebuilt a moment after the engine has a finding. A watch is told of a new finding once, when
+// the list has it, and nothing of the moment in between.
+func TestANewFindingIsToldOnce(t *testing.T) {
+	for name, item := range map[string]struct {
+		// late is how long after the watch hears of the change the list does, and other that the list changes elsewhere a
+		// moment before, so that the watch looks while the rebuild is waited for.
+		late  time.Duration
+		other bool
+	}{
+		"the rebuild ends after the gathering":   {late: time.Millisecond},
+		"another change of the list comes first": {other: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				publisher := r.publisher(t)
+				told := 0
+				r.watch(t, publisher, func() { told++ })
+				r.host.OnChange(func(plugin, connection string) {
+					if item.late == 0 {
+						publisher.Changed(plugin, connection)
+						return
+					}
+					time.AfterFunc(item.late, func() { publisher.Changed(plugin, connection) })
+				})
+				synctest.Wait()
+				if item.other {
+					other := problems.Source{Name: "other", Plugin: plugin, Connection: connection}
+					row := record(t, "o:1", plugin+"/failed", "two", severity.Error)
+					r.registry.Publish(other, []problems.Record{row}, nil)
+					time.Sleep(50 * time.Millisecond)
+					synctest.Wait()
+					require.Zero(t, told)
+				}
+				r.inputs.Replace(checks.Connection{ID: engineID, Provider: plugin}, "widget", memports.Object{
+					Key: object, Durable: true, Authority: "authority-1",
+					Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact("failed")},
+				})
+				synctest.Wait()
+				r.engine.Flush()
+
+				r.host.set(func() {})
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				assert.Equal(t, 1, told)
+				got, body := r.health(t, gate{})
+				assert.Len(t, got.Findings, 2, body)
+			})
+		})
+	}
+}
+
+// An object that was made again under its name has none of the findings of the one before it, which the list and the
+// checks still hold for a moment. A page that does not say which of them it shows is told of what is there.
+func TestTheFindingsOfAnotherObjectUnderTheNameAreNotSaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		publisher := r.publisher(t)
+		r.inputs.Replace(checks.Connection{ID: engineID, Provider: plugin}, "widget", memports.Object{
+			Key: object, Durable: true, Authority: "authority-1", Incarnation: "uid-old",
+			Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact("failed")},
+		})
+		synctest.Wait()
+		r.engine.Flush()
+		publisher.Changed(plugin, connection)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// A row that says no incarnation is of whatever object is there.
+		// Under a name of its own, so that it takes the place of none of the publisher's.
+		r.registry.Publish(checksOf(plugin, "elsewhere"), []problems.Record{record(t, "f:unsaid", plugin+"/failed", object, severity.Error)}, nil)
+		found := func(incarnation string) agentcontext.Findings {
+			return r.source.Findings(plugin, connection, "widget", addressKey(t, object), incarnation, func(string) bool { return true })
+		}
+
+		for incarnation, open := range map[string]int{"uid-old": 3, "": 3, "uid-new": 1} {
+			got := found(incarnation)
+			assert.Equal(t, open, got.Open, "open for %q", incarnation)
+			assert.Len(t, got.Listed, open, "listed for %q", incarnation)
+			assert.Empty(t, got.Uncovered, "for %q: what the checks hold of another object waits for no list", incarnation)
+		}
 	})
 }

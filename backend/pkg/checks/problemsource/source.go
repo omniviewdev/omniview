@@ -75,6 +75,9 @@ type Source struct {
 	dirty  map[connection]bool
 	timer  *time.Timer
 	closed bool
+	// rebuilding is set while a rebuild runs, and followers are told when it has ended.
+	rebuilding bool
+	followers  []*func()
 
 	// flushing is held by the one rebuild that runs, and guards said.
 	flushing sync.Mutex
@@ -106,6 +109,27 @@ func (s *Source) Changed(pluginID, connectionID string) {
 	}
 }
 
+// Follow calls rebuilt after each rebuild, until the function it answers is called: the list then holds what a change
+// that was told before the rebuild began is about. rebuilt must not block.
+func (s *Source) Follow(rebuilt func()) func() {
+	added := &rebuilt
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.followers = append(s.followers, added)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.followers = slices.DeleteFunc(s.followers, func(one *func()) bool { return one == added })
+	}
+}
+
+// Behind says that a change waits for a rebuild, or that one runs: the list may lack what the checks say now.
+func (s *Source) Behind() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.timer != nil || s.rebuilding
+}
+
 // Close stops the rebuilds. It waits for one that runs.
 func (s *Source) Close() {
 	s.mu.Lock()
@@ -126,6 +150,7 @@ func (s *Source) flush() {
 	dirty := s.dirty
 	s.dirty, s.timer = map[connection]bool{}, nil
 	closed := s.closed
+	s.rebuilding = !closed
 	s.mu.Unlock()
 	if closed {
 		return
@@ -142,6 +167,13 @@ func (s *Source) flush() {
 	}
 	for of := range dirty {
 		s.rebuild(of, check)
+	}
+	s.mu.Lock()
+	s.rebuilding = false
+	followers := slices.Clone(s.followers)
+	s.mu.Unlock()
+	for _, rebuilt := range followers {
+		(*rebuilt)()
 	}
 }
 

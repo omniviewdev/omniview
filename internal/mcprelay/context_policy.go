@@ -72,7 +72,8 @@ func (c ContextPolicy) sentence() string {
 	if c.SearchText {
 		text = ", with the text you type into search fields."
 	}
-	return "Context sharing is set to " + string(c.Sharing) + ": they may be shown " + shown + text
+	return "Context sharing is set to " + string(c.Sharing) + ": they may be shown " + shown + text +
+		" This includes check results, current values and recent events of the resource on that page."
 }
 
 // What a question and a record call the two states of a switch.
