@@ -11,6 +11,7 @@ import {
   PageHeader,
   SectionCard,
   SectionGrid,
+  SegmentedControl,
   Stack,
   StackBar,
   StatStrip,
@@ -20,6 +21,7 @@ import {
   Text,
   type DataTableProps,
   type FormAction,
+  type LineChartView,
   type PageHeaderCommands,
   type PageHeaderProps,
   type PageOperation,
@@ -99,6 +101,28 @@ function SectionTable({ section, initialFit }: { readonly section: Extract<Detai
   return <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
 }
 
+const CHART_VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }] as const;
+
+/** A chart section, with the switch between its lines and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
+function ChartSection({ section, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' }>; readonly actions: ReactNode }) {
+  const [view, setView] = useState<LineChartView>('chart');
+  return (
+    <SectionCard title={section.title} count={section.count} actions={<>{actions}<SegmentedControl label={`${section.title} view`} options={CHART_VIEWS} value={view} onValueChange={setView} /></>} pad data-detail-section={section.id}>
+      <LineChart
+        label={section.label ?? section.title}
+        view={view}
+        series={section.series}
+        range={section.range}
+        format={section.format}
+        min={section.min}
+        max={section.max}
+        thresholds={section.thresholds}
+        height={section.height}
+      />
+    </SectionCard>
+  );
+}
+
 /** The fixed lines of a section the limits cut: how many rows and how many columns it left out, and no more. */
 function More({ cut }: { readonly cut: Cut | undefined }) {
   return cut === undefined ? null : (
@@ -160,20 +184,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
         </SectionCard>
       );
     case 'chart':
-      return (
-        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
-          <LineChart
-            label={section.label ?? section.title}
-            series={section.series}
-            range={section.range}
-            format={section.format}
-            min={section.min}
-            max={section.max}
-            thresholds={section.thresholds}
-            height={section.height}
-          />
-        </SectionCard>
-      );
+      return <ChartSection section={section} actions={actions} />;
     case 'donut':
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
