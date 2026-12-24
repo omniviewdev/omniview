@@ -55,6 +55,12 @@ describe('ChoiceCard', () => {
     expect([...screen.getByRole('button').querySelectorAll('[data-ov-clip]')].filter((element) => element.textContent === long)).toHaveLength(3);
   });
 
+  // WebKit leaves a button with no tabindex out of the Tab order.
+  it('is a Tab stop of its own where it stands alone', () => {
+    render(<ChoiceCard {...card()} />);
+    expect(screen.getByRole('button').getAttribute('tabindex')).toBe('0');
+  });
+
   it('shares one Tab stop with its neighbours in a group, at the chosen one', () => {
     render(
       <RovingGroup label="Type">

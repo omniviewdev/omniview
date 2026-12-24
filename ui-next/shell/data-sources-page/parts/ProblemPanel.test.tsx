@@ -30,6 +30,8 @@ describe('ProblemPanel', () => {
     render(<ProblemPanel title="Main refused the sign-in" facts={FACTS} />);
     expect(screen.queryByText('Access denied')).toBeNull();
     const details = screen.getByRole('button', { name: 'Details' });
+    // WebKit leaves a button with no tabindex out of the Tab order.
+    expect(details.getAttribute('tabindex')).toBe('0');
     fireEvent.click(details);
     expect(details.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('Reported as')).toBeTruthy();

@@ -90,10 +90,11 @@
     line-clamp: 2;
   }
 
-  /* The fill of the chosen card is lighter than the island: the muted ink of its words would fall under 4.5 to 1 in the light themes. */
+  /* On the fill of the chosen card the muted ink is under 4.5 to 1, so its words take the plain ink, those of what it gives too. */
   .root[aria-pressed='true'] .line,
-  .root[aria-pressed='true'] .note {
-    color: var(--ov-fg-secondary);
+  .root[aria-pressed='true'] .note,
+  .root[aria-pressed='true'] .text > [role='list'] {
+    color: var(--ov-fg);
   }
 
   .root > [data-ov-part='check'] {

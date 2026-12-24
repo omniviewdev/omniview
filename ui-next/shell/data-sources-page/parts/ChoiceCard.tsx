@@ -36,6 +36,7 @@ export function ChoiceCard({ title, note, description, icon, gives, chosen, disa
     <button
       {...(reason === undefined ? {} : tip(reason))}
       type="button"
+      tabIndex={0}
       className={styles.root}
       aria-labelledby={`${id}-title`}
       aria-describedby={described === '' ? undefined : described}

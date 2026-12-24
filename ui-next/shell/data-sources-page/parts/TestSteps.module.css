@@ -50,7 +50,7 @@
   }
 
   .step[data-ov-state='failed'] .detail {
-    color: var(--ov-status-error);
+    color: var(--ov-error-fg);
   }
 
   @container (width < 360px) {

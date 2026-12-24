@@ -32,7 +32,7 @@ export function ProblemPanel({ tone = 'error', title, children, actions, facts, 
         {facts === undefined || facts.length === 0 ? null : (
           <Disclosure title="Details" level={4}>
             <KeyValue
-              labelWidth={130}
+              labelWidth={96}
               rows={facts.map((fact) => ({
                 label: fact.label,
                 value: (
