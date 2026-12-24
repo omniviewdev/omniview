@@ -96,7 +96,7 @@ function overLinked({ offers, bindings }: ExtensionManifest): ReadonlyMap<Extens
   const take = (part: ExtensionOffer | Binding, reads: readonly Linked[]): void => {
     const more = new Map(taken);
     // The same types in another order are the selection already taken, as the bounds count it.
-    for (const read of reads) more.set(JSON.stringify([[...read.kinds].sort(), read.relationships && [...read.relationships].sort(), read.includeWeak === true]), read);
+    for (const read of reads) more.set(JSON.stringify([[...read.kinds].sort(), read.relationships && [...read.relationships].sort(), read.includeWeak === true, read.of]), read);
     if (more.size === taken.size) return;
     try {
       linkedBounds({ offers: [...more.values()].map(linked => ({ kind: 'view', linked })), bindings: [] } as unknown as ExtensionManifest);
@@ -117,7 +117,7 @@ function overLinked({ offers, bindings }: ExtensionManifest): ReadonlyMap<Extens
   for (const binding of bindings) {
     if (left.has(binding.offer)) continue;
     const includeWeak = links.get(binding.offer)?.includeWeak;
-    take(binding, (binding.when ?? []).flatMap(test => (test.linked === undefined ? [] : [{ kinds: [test.linked], includeWeak }])));
+    take(binding, (binding.when ?? []).flatMap(test => (test.linked === undefined ? [] : [{ kinds: [test.linked], includeWeak, ...(test.of === undefined ? {} : { of: test.of }) }])));
   }
 
   return over;

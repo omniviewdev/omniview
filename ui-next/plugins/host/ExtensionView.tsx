@@ -46,6 +46,7 @@ const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No pa
  * not tell it here, and what a press opens is what the handle names when it is pressed: a row that was taken back since it was drawn opens nothing.
  */
 function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: OfferLinkedV2, answer: LinkedAnswer | undefined, resources: ContributorLinks | undefined): LinkHandler {
+  const contributor = pluginOf(demand.binding.offer);
   return {
     ...isolatedLinks,
     trusts: resources?.trusts,
@@ -56,7 +57,8 @@ function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: 
       }
 
       const href = resources?.hrefOf(drawn);
-      return href === undefined ? 'No page shows it.' : { href, open: activation => {
+      // The address of another plugin's resource names its connection, which the contributor is not told: the link has none, and the press opens the page.
+      return href === undefined ? 'No page shows it.' : { href: drawn.plugin === contributor ? href : '#', open: activation => {
         const named = linkedTargetOf(authority.linkedOf(demand), offer, handle);
         if (named !== undefined) {
           resources!.onOpen(named, activation);

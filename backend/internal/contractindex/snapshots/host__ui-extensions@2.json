@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 7,
+  "revision": 8,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:1e1e757a974b5dd6400d01c75aed522b85c2c3adbf5f317e7cc58d0afecd218a",
+  "digest": "sha256:8e4e8af809cc6134c88797158188c2e0ddd6d5a25bb88a574f0afe19130c0f98",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -3918,6 +3918,10 @@
       "since": 0
     },
     {
+      "key": "member:LinkedConditionV2.of",
+      "since": 8
+    },
+    {
       "key": "member:LinkedMember.linked",
       "since": 0
     },
@@ -3978,6 +3982,10 @@
       "since": 0
     },
     {
+      "key": "member:LinkedV2.notLent",
+      "since": 8
+    },
+    {
       "key": "member:LinkedV2.rows",
       "since": 0
     },
@@ -4004,6 +4012,10 @@
     {
       "key": "member:Match.linked",
       "since": 0
+    },
+    {
+      "key": "member:Match.of",
+      "since": 8
     },
     {
       "key": "member:Match.serves",
@@ -4356,6 +4368,10 @@
     {
       "key": "member:OfferLinkedV2.kinds",
       "since": 0
+    },
+    {
+      "key": "member:OfferLinkedV2.of",
+      "since": 8
     },
     {
       "key": "member:OfferLinkedV2.relationships",

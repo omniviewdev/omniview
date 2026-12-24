@@ -18,10 +18,11 @@ type FactSchema = { readonly label: 'string'; readonly value: 'string' };
 type Versioned = `${string}/${string}@${number}`;
 
 /**
- * What of its own resources a view or a section reads through the links of the page's resource. `kinds` are types of the contributor's own plugin: a type of another plugin matches nothing, and one of the host is refused when the plugin loads. `relationships` keeps the links of those
+ * What a view or a section reads through the links of the page's resource. `kinds` are types of the contributor's own plugin, or, with `of`, types of the plugin of the page's connection, which lends them: the contributor's manifest requires them (`get`) and that plugin exports
+ * them. A type of another plugin than `of` or the contributor's matches nothing, and one of the host is refused when the plugin loads. `relationships` keeps the links of those
  * relationships alone. `includeWeak` asks for the links of weak keys too, which the host reads only while the person's setting allows them. The links are those that keys make: a link that only a connection's declaration makes is not among them.
  */
-export type OfferLinkedV2 = { readonly kinds: readonly [string, ...string[]]; readonly relationships?: readonly [string, ...string[]]; readonly includeWeak?: true };
+export type OfferLinkedV2 = { readonly of?: string; readonly kinds: readonly [string, ...string[]]; readonly relationships?: readonly [string, ...string[]]; readonly includeWeak?: true };
 
 // What an owner defines for the points it declares. A protocol of kind `item` is the host's alone: it is published (`PUBLISHED_PROTOCOLS`), and an owner has no `defineProtocol` of that kind.
 type OwnerDefinition =
@@ -111,8 +112,12 @@ type OneToFour<T> = readonly [T] | readonly [T, T] | readonly [T, T, T] | readon
 type Match<F extends Fields, Requested extends Key<F>> = {
   [N in Requested]: F[N] extends 'list' ? { readonly field: N; readonly includes: string } : { readonly field: N; readonly equals: Scalar<F[N]> }
 }[Requested] | LinkedConditionV2 | ServesConditionV2;
-/** Holds where the page's resource has a link to a resource of this type of the contributor's plugin, and where the index that type comes from is not yet listed: what is not known is not absent. */
-export type LinkedConditionV2 = { readonly linked: string };
+/** Holds where the page's resource has a link to a resource of this type of the contributor's plugin, or, with `of`, of that plugin's, and where the index the type comes from is not yet listed: what is not known is not absent. A type of `of` that is not shared with the contributor does not hold. */
+export type LinkedConditionV2 = {
+  readonly linked: string;
+  /** The plugin of the page's connection, when the type is one of its, which it lends; omitted for a type of the contributor's own. */
+  readonly of?: string;
+};
 /** The types of one provider that a test is about: an exact type, `<prefix>/*` for every type that begins with the prefix and a slash, or `*`. */
 export type SelectorV2 = Selector;
 /** One selector, or a list of 1 to 16 of one provider: a test holds where one of them does. */
@@ -160,14 +165,15 @@ type Options<P extends Protocol> = {
 
 type CheckedPoint<T extends PointRef> = ConcretePoint<T>
   & Declaration<T, 'id' | 'owner' | 'protocol' | keyof PointOptions<T['protocol']>>;
-type Condition<C> = C extends { readonly linked: unknown } ? Declaration<C, 'linked'>
+type Condition<C> = C extends { readonly linked: unknown } ? Declaration<C, 'linked' | 'of'>
   : C extends { readonly type: unknown } ? Declaration<C, 'type'>
   : C extends { readonly serves: unknown } ? Declaration<C, 'serves'>
   : C extends { readonly label: unknown } ? Declaration<C, 'label' | 'equals'>
   : C extends { readonly includes: unknown } ? Declaration<C, 'field' | 'includes'> : Declaration<C, 'field' | 'equals'>;
 type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Condition<W[I]> };
 type MatchFields<W extends readonly unknown[]> = {
-  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}`
+  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string; readonly of: infer O extends string } ? `lent:${O}/${K}`
+    : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}`
     : W[I] extends { readonly label: infer K extends string } ? `label:${K}` : W[I] extends { readonly type: unknown } ? ':type' : W[I] extends { readonly serves: unknown } ? ':serves' : never
 };
 type BoundPoint<P extends Protocol, T extends PointRef> = P extends T['protocol'] ? CheckedPoint<T> : never;
@@ -334,7 +340,7 @@ export type CommandContextV1 = {
 /** How a command ended. The host tells the person: `message` (else "<label> finished.") or `reason`, each at most 512 characters, as a notice in the contributor's name. */
 export type CommandResultV1 = { readonly ok: true; readonly message?: string } | { readonly ok: false; readonly reason: string };
 
-/** One resource of the contributor's plugin that the page's resource is linked to. It carries the handle that opens it, and no address. */
+/** One resource that the page's resource is linked to: of the contributor's plugin, or of a type that the page's plugin lends it. It carries the handle that opens it, and no address. */
 export type LinkedRowV2 = {
   readonly relationship: string;
   /** Which way the relationship reads: `outgoing` from the page's resource to this one, `incoming` from this one to it. */
@@ -343,6 +349,7 @@ export type LinkedRowV2 = {
   readonly via?: { readonly kind: string; readonly rule: string; readonly strength: string; readonly value?: string };
   readonly plugin: string;
   readonly type: string;
+  /** The name of the connection of a resource of the contributor's own plugin, and empty for one of another plugin's. */
   readonly connectionLabel: string;
   readonly name: string;
   readonly displayName: string;
@@ -355,6 +362,8 @@ export type LinkedV2 = { readonly state: 'unavailable' | 'loading' | 'failed' | 
   readonly rows: readonly LinkedRowV2[];
   readonly coverage: GraphCoverage;
   readonly truncated: boolean;
+  /** The types of an offer that names `of` which are not shared with the contributor. The rows are of the others. */
+  readonly notLent?: readonly string[];
 };
 type LinkedMember<O> = O extends { readonly linked: OfferLinkedV2 } ? { readonly linked: LinkedV2 } : unknown;
 /** What a mounted Body reads the graph through: `graph` is `ctx.graph` for its plugin, and on the page of a resource `anchor` names that resource as the target of `graph.linked`, which answers the plugin's own resources that a key links to it. */

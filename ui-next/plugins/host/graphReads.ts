@@ -100,7 +100,13 @@ export function graphReadsOf(plugin: string, { reads, authority }: PageGraphSour
 
       const handle = (value as { readonly handle?: string } | undefined)?.handle;
       if (handle !== undefined) {
-        opened[member] = await ended(() => reads.open(plugin, handle), options);
+        const target = await ended(() => reads.open(plugin, handle), options);
+        // A row of a type that another plugin lends opens for the person: the contributor's code reads nothing with it, and nothing is asked of its owner in the contributor's name.
+        if (target.pluginID !== plugin) {
+          throw refusal();
+        }
+
+        opened[member] = target;
       }
     }
 
