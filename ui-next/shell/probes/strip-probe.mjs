@@ -585,13 +585,14 @@ async function keepAlive(browser, engine, viewportName, viewport, origin) {
   await page.waitForSelector('[role=region][aria-label="Widgets"] tbody tr');
   const log = {};
   const slots = () => page.evaluate(() => [...document.querySelectorAll('[data-page-slot]')].map((el) => ({ id: el.dataset.tabId, display: getComputedStyle(el).display, size: el.getBoundingClientRect().height, nodes: el.querySelectorAll('*').length })));
-  // Tab 1 is Widgets, with 500 rows. Scroll its list and type in its search; open a second tab on Gadgets by Control or Command click (a background tab), then Clock.
+  // Tab 1 is Widgets, with 500 rows. Type in its search and scroll what it leaves (the search narrows the list, which clamps an offset); open a second tab on Gadgets by Control or Command click (a background tab), then Clock.
   const region = page.locator('[role=region][aria-label="Widgets"]').first();
-  await region.evaluate((el) => { el.scrollTop = 4000; });
-  await sleep(200);
-  const scrolledTo = await region.evaluate((el) => el.scrollTop);
   await page.getByRole('searchbox', { name: 'Search Widgets' }).first().fill('widget-04');
   await sleep(300);
+  await region.evaluate((el) => { el.scrollTop = 1000; });
+  await sleep(200);
+  const scrolledTo = await region.evaluate((el) => el.scrollTop);
+  if (scrolledTo !== 1000) fail(where, `the list cannot be scrolled to 1000 px (it is at ${scrolledTo}): the premise of the offset check does not hold`);
   await page.getByRole('treeitem', { name: 'Gadgets' }).click({ modifiers: ['ControlOrMeta'] });
   await page.getByRole('treeitem', { name: 'Clock' }).click({ modifiers: ['ControlOrMeta'] });
   await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 3, STRIP_TABS);
