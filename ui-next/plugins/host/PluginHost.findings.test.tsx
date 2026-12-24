@@ -1,5 +1,5 @@
 import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { useFindings, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,8 +33,17 @@ const page: DetailPageV1 = {
   }),
 };
 
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { ...acme().pages, sprocket: page } }) }];
-const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
+/** What the page itself reads of the findings of the object it shows. */
+function Reads({ context }: { readonly context: ContextV1 }) {
+  const answer = useFindings(context.findings, { pluginID: context.plugin, route: { connection: context.route.connection ?? '' }, reference: REFERENCE });
+  return <p>own: {answer.state === 'ready' ? answer.findings.map((finding) => finding.sentence).join() || 'none' : answer.state}</p>;
+}
+
+const reading: DetailPageV1 = {
+  ...page,
+  usePage: (context: ContextV1) => ({ ...page.usePage(context), source: { state: { kind: 'ready' }, view: { ...view, tabs: { overview: { kind: 'custom', content: <Reads context={context} /> } } }, refreshing: false, refresh: async () => undefined } }),
+};
+
 const noShells = Object.freeze([]);
 
 const row: Row = {
@@ -52,7 +61,9 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-function mount(findings: ReturnType<typeof fakeFindingService>) {
+function mount(findings: ReturnType<typeof fakeFindingService>, sprocket: DetailPageV1 = page) {
+  const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { ...acme().pages, sprocket } }) }];
+  const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
   const props: PluginHostProps = {
     plugins, inventory: 'ready', link: { plugin: 'acme', page: 'sprocket', connection: 'north', params: { name: 'alpha', bay: 'east' } }, onRetry: vi.fn(), onRetryInventory: vi.fn(),
     terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }, problemsService: fakeProblemsService(findings).api,
@@ -74,6 +85,15 @@ describe('the Findings section of a detail page', () => {
     }, { timeout: 8000 });
     expect(section.textContent).toContain('Sprocket without teeth');
     expect(document.querySelector('[data-detail-section="details"]')?.compareDocumentPosition(section)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('gives the page the findings of its own checks to read', async () => {
+    const findings = fakeFindingService();
+    findings.runsChecks([{ id: 'fixture/a', type: 'sprockets' }]);
+    findings.ofResources([{ ...row, labels: { check: 'fixture/a' } }]);
+    mount(findings, reading);
+
+    expect(await screen.findByText('own: sprocket alpha has no tooth.', undefined, { timeout: 8000 })).toBeInTheDocument();
   });
 
   it('opens the Problems tool from the line that says a check could not judge', async () => {
