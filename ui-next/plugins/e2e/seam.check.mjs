@@ -17689,8 +17689,18 @@ try {
     failedRequests.length = 0;
     // Every page of the engine's run, whoever opens it, has its failed requests recorded (`watchRequests`).
     const openPage = browser.newPage.bind(browser);
+    // The script that opens a served page's events socket is answered by the check, outside the browser's six connections to the host: the host holds a page's first calls until that socket is up, and behind them the script waits
+    // until the window has given up its saved session and starts empty. The app's own windows have no such socket; a page served to a browser can still lose this race.
+    const socketScriptFirst = async (context) => context.route('**/wails/custom.js', async (route) => route.fulfill({ response: await route.fetch() }));
+    const openContext = browser.newContext.bind(browser);
+    browser.newContext = async (...options) => {
+      const context = await openContext(...options);
+      await socketScriptFirst(context);
+      return context;
+    };
     browser.newPage = async (...options) => {
       const page = await openPage(...options);
+      await socketScriptFirst(page.context());
       watchRequests(page);
       return page;
     };
