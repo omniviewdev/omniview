@@ -1907,6 +1907,26 @@ describe('a plugin held back on an installation that was cut off', () => {
     expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
     expect(document.activeElement?.closest('[data-pl-part="head"]')).not.toBeNull();
   });
+
+  it('keeps the focus at the actions when the removal fails and there is nothing left to put back', async () => {
+    const { h, user } = await opened(held);
+    const resolved = Promise.withResolvers<undefined>();
+    h.actions.resolve.mockReturnValueOnce(resolved.promise);
+    const read = Promise.withResolvers<readonly InventoryEntry[]>();
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: 'Remove', hidden: true }));
+    await flush();
+    h.read.mockReturnValueOnce(read.promise);
+    resolved.reject(new Error('the files could not be moved'));
+    await flush();
+    // The host's removal is under way and no longer offers the version before.
+    read.resolve([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'remove' })]);
+    await flush();
+
+    expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
+    expect(document.activeElement?.closest('[data-pl-part="held-actions"]')).not.toBeNull();
+  });
 });
 
 describe('the files a recovery kept', () => {
@@ -1953,6 +1973,18 @@ describe('the files a recovery kept', () => {
     expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-gone');
   });
 
+  it('are not said to be deleted where the uninstall under way leaves them', async () => {
+    const kept = keptFiles();
+    kept.read.mockResolvedValue([{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA', '/profile/plugins/.kept-alpha-STAY'], stays: ['/profile/plugins/.kept-alpha-STAY'] }]);
+    await opened({ kept });
+    await screen.findByText('/profile/plugins/.kept-alpha-STAY');
+
+    await choose('Uninstall…');
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('are deleted too: /profile/plugins/.kept-alpha-AAAA');
+    expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-alpha-STAY');
+  });
+
   it.each([
     ['has not answered', async () => Promise.race<never>([])],
     ['failed to answer', async () => Promise.reject(new Error('unreadable'))],
@@ -1964,6 +1996,18 @@ describe('the files a recovery kept', () => {
     await choose('Uninstall…');
 
     expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('Any that are kept for it are deleted too.');
+  });
+
+  it('may be there, the uninstall says, once a later read fails, whatever was read before', async () => {
+    const kept = keptFiles();
+    kept.read.mockResolvedValueOnce([]).mockRejectedValue(new Error('unreadable'));
+    await opened({ kept });
+
+    await choose('Uninstall…');
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('Any that are kept for it are deleted too.');
+    });
   });
 });
 

@@ -108,6 +108,8 @@ type Lease = {
   readonly demands: Map<ExtensionBinding, Demand>;
   outlet: ExtensionOutlet;
   version: number;
+  /** The offers a place of cards of a resource shows, in the order they are drawn: each keeps its place while it applies (`#view`). */
+  kept?: readonly string[];
 };
 /** Host-only lookup of independently eligible menu destinations. Never a callback supplied by an extension. */
 type MenuScreen = (binding: ExtensionBinding) => boolean;
@@ -932,6 +934,10 @@ export class ExtensionAuthority {
     const version = lease.version;
     const current = () => this.#leases.get(token) === lease && lease.version === version && this.#cache.get(token.point) === snapshot;
     const shown = this.#select(lease, snapshot, menuScreen, current);
+    if (shown && lease.outlet.placement === 'resource-section') {
+      lease.kept = shown.map(row => row.binding.offer);
+    }
+
     return shown?.length ? Object.freeze(shown.map(row => row.binding)) : NO_BINDINGS;
   }
 
@@ -1314,7 +1320,8 @@ export class ExtensionAuthority {
         const uses = { contributor, load: row.binding.contributorGeneration, linked: linkedOfferOf(row.binding.declaration), when: row.rule.when };
         const asks = wantsOf([uses]).flatMap(want => want.asks);
         const refused = asks.map(ask => answered(ask)?.refused).find(kind => kind !== undefined);
-        const owner = lease.outlet.owner;
+        // The plugin of the page. A point of the host at a resource is owned by the host and is about the page's plugin.
+        const owner = lease.outlet.owner === HOST_OWNER ? lease.outlet.subject : lease.outlet.owner;
         const none = asks.find(ask => ask.of === owner && ask.kinds.every(kind => answered(ask)?.notLent?.includes(kind)));
         const unshared = none?.kinds[0];
         const why = refused !== undefined ? `${refused} is no type of ${contributor}: nothing is linked through it.`
@@ -1733,6 +1740,12 @@ export class ExtensionAuthority {
   #view(lease: Lease, snapshot: PointSnapshot): readonly Row[] {
     const { place, placement } = lease.outlet;
     const held = place === undefined ? undefined : this.#arrangements.get(place);
+    // A card on screen is not replaced while it applies: what is shown comes first, then what may come, in the host's order.
+    if (lease.kept?.length) {
+      const kept = lease.kept.flatMap(offer => snapshot.rows.get(offer) ?? []);
+      return [...kept, ...snapshot.list.filter(row => !kept.includes(row))];
+    }
+
     if (!held) {
       return snapshot.list;
     }
@@ -1920,6 +1933,8 @@ export class ExtensionAuthority {
       const where = `${owner} › ${said(declaration.label)}`;
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       const considered = new Map<Source, LimitOffered[]>();
+      // The cards of a resource are many plugins' at one place, so the limit of the whole place is said of them too.
+      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' ? [] : undefined;
       const entries: CatalogueEntry[] = [];
       // The host's order and no one person's: the catalogue is made for no one place.
       for (const name of this.#inHostOrder(edges)) {
@@ -1943,11 +1958,6 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
-        } else if (declaration.placement === 'resource-section') {
-          // A card of a resource is in the catalogue before any page places it.
-          state = 'waiting';
-          sentence = `${who} is listed, and Omniview places nothing at ${said(declaration.label)} yet.`;
-          brief = { problem: 'Nothing places it yet.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           const { edgeWindow } = PLACEMENTS[declaration.placement].caps;
@@ -1968,18 +1978,35 @@ export class ExtensionAuthority {
 
           const crowd = crowdOf(limit, earlier, here);
           earlier.push(here);
+          // A card that its plugin's limit always leaves out takes no place from another's.
+          const { surface } = PLACEMENTS[declaration.placement].caps;
+          const full = placed && !crowd?.always ? crowdOf(surface, placed, here) : undefined;
+          if (!crowd?.always) {
+            placed?.push(here);
+          }
+
           const failure = failures.get(recordKey({ point, offer: name }))?.failure;
           if (crowd?.always) {
             const first = namesOf(crowd.among);
             state = 'over';
             sentence = `${who} is not shown in ${where}: ${contributor} can show at most ${String(limit)} of its offers there at a time, and ${first} come before it and apply wherever it does.`;
             brief = { problem: `It is not shown: it can show at most ${String(limit)} of its offers there at a time, and ${first} come before it and apply wherever it does.` };
+          } else if (full?.always) {
+            const first = namesOf(full.among);
+            state = 'over';
+            sentence = `${who} is not shown in ${where}: a page shows at most ${String(surface)} there, and ${first} come before it and apply wherever it does.`;
+            brief = { problem: `It is not shown: a page shows at most ${String(surface)} there, and ${first} come before it and apply wherever it does.` };
           } else if (failure) {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
+          } else if (placed && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
+            // It can come to apply once the page is full, and a card on screen keeps its place.
+            limited = `the page has room when it comes to apply: a page shows at most ${String(surface)} cards, ${String(limit)} of one plugin, and keeps those on screen`;
           } else if (crowd) {
             limited = `fewer than ${String(limit)} of the offers of its plugin before it apply`;
+          } else if (full) {
+            limited = `fewer than ${String(surface)} of the offers before it apply`;
           }
         }
 

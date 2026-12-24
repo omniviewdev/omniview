@@ -1,9 +1,9 @@
-import { Button, GroupHeader, Notice, NumberInput, SettingsRow, Stack, Text, Toggle } from '@omniviewdev/kit';
+import { Button, GroupHeader, Notice, NumberInput, Select, SettingsRow, Stack, Text, Toggle } from '@omniviewdev/kit';
 import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { hostAgentServer } from '../agentServerService';
 import { SettingsWindowShown } from '../context';
 import { failureText } from '../model/failureText';
-import { claudeCommand, clientConfig, MAX_PORT, MIN_PORT, type AgentClientSetup, type AgentServerClient, type AgentServerState } from '../model/agentServer';
+import { claudeCommand, clientConfig, MAX_PORT, MIN_PORT, type AgentClientSetup, type AgentServerClient, type AgentServerState, type ContextSharing } from '../model/agentServer';
 import styles from './AgentAccess.module.css';
 
 // The agent server, on the Agent access page around the connections: above them on or off, its port and whether connections are blocked by default; below them how a client is set up and what decides the tools, so that what is closed
@@ -18,7 +18,7 @@ export type AgentServerProps = {
 };
 
 /** Which control a change belongs to: it alone is held while its question is open. */
-type Control = 'enabled' | 'port' | 'block' | 'copy' | 'token' | 'tools' | 'graph';
+type Control = 'enabled' | 'port' | 'block' | 'copy' | 'token' | 'tools' | 'graph' | 'context';
 
 type Message = { readonly kind: 'error' | 'info'; readonly text: string };
 
@@ -29,6 +29,16 @@ const WAITING = 'Waiting for your answer.';
 const BAD_PORT = `A port is a number from ${MIN_PORT} to ${MAX_PORT}.`;
 // One line of the row holds it: why to rotate is in the host's question.
 const PORT_CHANGED = 'Port changed. Rotate the token, then set up every client again.';
+
+const LEVELS: ReadonlyArray<{ readonly value: ContextSharing; readonly label: string }> = [
+  { value: 'off', label: 'Nothing' },
+  { value: 'page', label: 'The page' },
+  { value: 'selection', label: 'The page and the selection' },
+];
+
+// While the person has not answered, nothing is shared and "Nothing" is still an answer to give, so it cannot be what the row shows.
+const UNANSWERED = 'unanswered';
+const WAITING_LEVELS = [{ value: UNANSWERED, label: 'Waiting for your answer' }, ...LEVELS];
 
 const COMMANDS: ReadonlyArray<{ readonly kind: AgentClientSetup; readonly label: string }> = [
   { kind: 'claude', label: 'Copy command' },
@@ -224,6 +234,16 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
             checked={state.blockByDefault}
             onCheckedChange={(block) => {
               void change('block', async () => client.setBlockByDefault(block), 'Couldn’t change the default');
+            }}
+          />
+        </SettingsRow>
+        <SettingsRow label="Shared with agents" help={state.contextUnanswered ? 'A choice is waiting: nothing is shared until you make it.' : 'What agents may be told you have open.'} disabledReason={held('context')} message={said.get('context')}>
+          <Select
+            options={state.contextUnanswered ? WAITING_LEVELS : LEVELS}
+            value={state.contextUnanswered ? UNANSWERED : state.contextSharing}
+            width="normal"
+            onValueChange={(next) => {
+              void change('context', async () => client.setContextSharing(next as ContextSharing), 'Couldn’t change what is shared', undefined, 'Not changed.');
             }}
           />
         </SettingsRow>

@@ -287,7 +287,7 @@ func TestRunOriginPersistsGrantAndHashWithoutBroadcastingThem(t *testing.T) {
 				Version: activityDiskVersion, Revision: bad.Record.Revision, Records: map[string]storedRecord{started.ID: bad},
 			})
 			require.NoError(t, marshalErr)
-			_, decodeErr := decodePersistedState(data)
+			_, _, decodeErr := decodePersistedState(data)
 			require.ErrorContains(t, decodeErr, tc.want)
 		})
 	}
@@ -339,7 +339,7 @@ func TestAgentActorIsDurableAndRequiresNativeHostProvenance(t *testing.T) {
 				Version: activityDiskVersion, Revision: bad.Record.Revision, Records: map[string]storedRecord{started.ID: bad},
 			})
 			require.NoError(t, marshalErr)
-			_, decodeErr := decodePersistedState(data)
+			_, _, decodeErr := decodePersistedState(data)
 			require.ErrorContains(t, decodeErr, tc.want)
 		})
 	}

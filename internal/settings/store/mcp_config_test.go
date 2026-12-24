@@ -46,7 +46,7 @@ func TestMCPRelayConfig_RoundTrip(t *testing.T) {
 			},
 		},
 	}
-	require.NoError(t, first.SaveMCPRelayConfig(want))
+	require.NoError(t, first.SaveMCPRelayConfig(want, want))
 	require.NoError(t, first.Close())
 	first = nil
 

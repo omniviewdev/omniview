@@ -33,11 +33,30 @@ type ContextPolicy struct {
 	Sharing ContextSharing `json:"sharing"`
 	// SearchText says whether the text that the person typed into a search field may be part of what Sharing lets through.
 	SearchText bool `json:"searchText"`
+	// Seen says that the person was shown what sharing shows: they were asked it when they switched the server on, or they
+	// chose a level. A document from before the key does not have it.
+	Seen bool `json:"seen"`
 }
 
 // defaultContext is what a document says of the two global keys until a person changes them: the page is shared, and the text of a
 // search is not. A document that does not have the keys takes it (see [configBase]).
-func defaultContext() ContextPolicy { return ContextPolicy{Sharing: SharingPage, SearchText: false} }
+func defaultContext() ContextPolicy {
+	return ContextPolicy{Sharing: SharingPage, SearchText: false, Seen: false}
+}
+
+// unanswered says that the server was switched on before the person was shown what sharing shows, and that the saved level
+// would show something: nothing is shared until they choose (see [Config.sharing]).
+func (c *Config) unanswered() bool {
+	return c.Enabled && !c.Context.Seen && c.Context.Sharing != SharingOff
+}
+
+// sharing is the level in force: the saved one, and off while it waits for the person's answer.
+func (c *Config) sharing() ContextSharing {
+	if c.unanswered() {
+		return SharingOff
+	}
+	return c.Context.Sharing
+}
 
 // sentence says what a client may be shown of what the person has open under the two keys. It is part of the question that the person
 // is asked when they switch the relay on, which is where they learn what the default shares.

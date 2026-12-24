@@ -31,9 +31,17 @@ export default function HeldActions({ row, model, onPress }: HeldActionsProps) {
   return (
     <Line gap={8} data-pl-part="held-actions">
       {interrupted === 'restore' ? (
-        <Button variant="primary" icon="history" onClick={() => {
-          resolve(true);
-        }}>Put back</Button>
+        // The host stops offering this while the plugin stays held, as a removal that failed leaves it: the button's focus goes to the one that remains.
+        <span ref={(wrapper) => () => {
+          const focused = document.activeElement;
+          if (focused !== null && wrapper?.contains(focused) === true) {
+            handFocusOn(focused);
+          }
+        }}>
+          <Button variant="primary" icon="history" onClick={() => {
+            resolve(true);
+          }}>Put back</Button>
+        </span>
       ) : null}
       <Button onClick={() => {
         setConfirming(true);

@@ -1,12 +1,13 @@
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
-import type { DetailIdentity, DetailSource } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContributionV1, DetailIdentity, DetailSource } from '@omniviewdev/runtime/ui/pages/v1';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
 import type { Route, TabId, TabsStore } from '../../shell';
 import type { ConnectionsStore } from './connections';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import type { PluginEntry } from './pluginStore';
+import { SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { sidebarScope } from './sidebarMount';
 
 /** What a scope is made of: the page of a plugin shown in a tab, and what the window knows of its connections. */
@@ -94,6 +95,19 @@ export function ownData(object: unknown, key: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * How the parameters of a route name the object of a page of one object: as the plugin's detail page declares it, or, on the host's own page, as its route does (`schemaPages/routes.ts`): the id, the type and one parameter for each dimension. Nothing
+ * for a page of no object.
+ */
+export function detailIdentityOf(pages: ContributionV1['pages'], page: string, params: Readonly<Record<string, unknown>>): DetailIdentity | undefined {
+  if (page === SCHEMA_OBJECT_PAGE) {
+    return { name: 'id', facets: Object.keys(params).filter((key) => key === 'type' || key.startsWith('scope.')) };
+  }
+
+  const found = Object.hasOwn(pages, page) ? pages[page] : undefined;
+  return found?.kind === 'detail' ? found.definition.identity : undefined;
 }
 
 /** Only declared identity belongs to a resource locator. Extra launch parameters stay private to that launch. */

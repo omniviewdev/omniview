@@ -154,6 +154,8 @@ func neededFiles() map[string]string {
 	return map[string]string{
 		"plugin_state.json":                       `[{"id":"p1"}]`,
 		"activities.json":                         `{"version":1,"records":[]}`,
+		"activity-history.json":                   `{"version":2,"records":{}}`,
+		"plugin_origins.json":                     `{}`,
 		"plugins/p1/plugin.yaml":                  "id: p1\n",
 		"plugins/p1/bin/plugin":                   "binary",
 		"plugins/p1/assets/a.js":                  "export {}",

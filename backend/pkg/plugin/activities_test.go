@@ -188,7 +188,7 @@ func newWiredActivityAction(t *testing.T, outcomeErr error, stopRequests chan<- 
 	f.retire = retire
 	t.Cleanup(retire)
 	provider := wiredActivityProvider{invoke: func(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {
-		file, readErr := f.root.ReadFile("activities.json")
+		file, readErr := f.root.ReadFile("activity-history.json")
 		f.dispatched <- activityDispatch{request: req, file: file, err: readErr}
 		select {
 		case <-f.release:
