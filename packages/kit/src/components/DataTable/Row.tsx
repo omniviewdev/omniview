@@ -80,7 +80,7 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
       })}
       {menu === undefined || menuLabel === undefined ? null : (
         <td className={styles.cell} data-ov-kind="menu" data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}>
-          <button type="button" className={styles.menu} aria-label={menuLabel} data-ov-tip="Actions" {...menuTrigger(menu, rowKey)}>
+          <button type="button" tabIndex={0} className={styles.menu} aria-label={menuLabel} data-ov-tip="Actions" {...menuTrigger(menu, rowKey)}>
             <Icon name="ellipsis" />
           </button>
         </td>
