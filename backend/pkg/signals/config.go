@@ -37,8 +37,11 @@ type configOp struct {
 	// ctx is the caller's, and ends too when the plugin or the connection is retired.
 	ctx    context.Context //nolint:containedctx // The life of one operation, which a retirement ends.
 	cancel context.CancelFunc
-	// retired is guarded by the hub's lock.
+	// retired, caller and setsUp are guarded by the hub's lock.
 	retired bool
+	// caller is the window of a source that is tried or set up, and setsUp the datasource that is being set up.
+	caller invocation.Principal
+	setsUp string
 }
 
 func (op *configOp) retire() {
@@ -133,12 +136,25 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		return none, err
 	}
 	target.cross = cross
+	h.settle(target)
+	// What a set-up left and its plugin could not remove is no datasource.
+	if h.unfinished(key.Plugin, namedDatasource(request)) {
+		return none, NewError(ClassNotFound)
+	}
 	if asked {
 		if err = h.askFirst(target, request, fresh); err != nil {
 			return none, err
 		}
 	}
 	response, err := h.send(target, request)
+	if err == nil && request.Test != nil {
+		response.Test, err = h.vettedByHub(target, *request.Test, response.Test)
+	}
+	if err == nil && request.List != nil {
+		response.List = &signals.DatasourceList{Datasources: slices.DeleteFunc(slices.Clone(response.List.Datasources), func(d signals.Datasource) bool {
+			return h.unfinished(key.Plugin, d.ID)
+		})}
+	}
 	if err == nil {
 		err = h.mayAnswer(target)
 	}
@@ -152,6 +168,23 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		cross.restore(response.Preview)
 	}
 	return response, nil
+}
+
+// namedDatasource is the datasource that a request names, and empty for none.
+func namedDatasource(request signals.ConfigureRequest) string {
+	switch {
+	case request.Save != nil:
+		return request.Save.ID
+	case request.Delete != nil:
+		return request.Delete.ID
+	case request.Test != nil:
+		return request.Test.ID
+	case request.Discover != nil:
+		return request.Discover.Datasource
+	case request.Preview != nil:
+		return request.Preview.Datasource
+	}
+	return ""
 }
 
 // previewable reports whether a preview may be asked about: a cursor is the provider's own text, which a person cannot be told the meaning of.
@@ -203,7 +236,7 @@ func (h *Hub) beginConfig(ctx context.Context, key access.Key, also ...access.Ke
 		return nil, &Error{Class: ClassUnavailable, cause: ErrBusy}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false}
+	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false, caller: invocation.Principal{}, setsUp: ""}
 	h.configuring[key] = op
 	for _, held := range also {
 		h.configuring[held] = op
@@ -320,6 +353,15 @@ func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signa
 	response = response.Redacted()
 	if response.Validate(request) != nil {
 		return none, NewError(ClassFailed)
+	}
+	if response.Settings != nil && !h.lends(target.op.key.Plugin) {
+		// No plugin process is given a lease for one datasource: what it says of trying a sign-in is not believed.
+		form := *response.Settings
+		form.Types = slices.Clone(form.Types)
+		for i := range form.Types {
+			form.Types[i].TriesSignIn = false
+		}
+		response.Settings = &form
 	}
 	h.recordTest(target.op, request.Test, testVerdict(response.Test))
 	if request.Preview != nil {

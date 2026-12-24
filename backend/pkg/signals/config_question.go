@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 )
 
 // ConfigOperation is an operation that a person is asked about.
@@ -25,7 +26,19 @@ const (
 	ConfigPreview  ConfigOperation = "preview"
 	// ConfigBind lets another plugin be told of a connection's resources ([ConfigQuestion.Binding]).
 	ConfigBind ConfigOperation = "bind"
+	// ConfigSendSignIn sends a saved sign-in to an address for a test of a source that is not saved.
+	ConfigSendSignIn ConfigOperation = "send sign-in"
+	// ConfigSetUp saves a source, binds its sign-in and shares it with connections ([ConfigQuestion.Shares]).
+	ConfigSetUp ConfigOperation = "set up"
 )
+
+// QuestionSignIn is the sign-in of a source that is tried or set up.
+type QuestionSignIn struct {
+	// Name is the name that the person gave the saved sign-in, or gives the typed one.
+	Name string
+	// Typed says that it was typed now, and is not a saved one.
+	Typed bool
+}
 
 // NamedConnection is a connection with the names that a person knows it and its plugin by.
 type NamedConnection struct {
@@ -126,6 +139,12 @@ type ConfigQuestion struct {
 	Details []QuestionDetail
 	// Binding is set for [ConfigBind] alone. DatasourceID and Datasource are then the datasource that is recorded with the binding, and both empty for none.
 	Binding *BindingQuestion
+	// PluginName is the name that a person knows the plugin by, for a source that is tried or set up.
+	PluginName string
+	// SignIn is the sign-in that a source is tried or set up with, and nil for none.
+	SignIn *QuestionSignIn
+	// Shares are the connections that are told of their resources to a source that is set up.
+	Shares []BindingQuestion
 	// Subject is set for a preview of a subject of another plugin's connection, and names it. Receiver is then set too,
 	// and names the provider and its connection.
 	Subject, Receiver *NamedConnection
@@ -158,6 +177,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 	question := ConfigQuestion{
 		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "",
 		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
+		PluginName: "", SignIn: nil, Shares: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource
@@ -191,7 +211,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 		if request.Delete != nil {
 			refusal = ""
 		}
-	case form.Check(*sending) != nil:
+	case !holds(form, request, *sending):
 		return question, NewError(ClassInvalid)
 	// Every later use of a saved datasource with a slot needs a URL where the form takes one, so none is saved without.
 	case request.Save != nil && sending.CredentialSlot != "" && lacksURL(form, sending):
@@ -326,10 +346,22 @@ func (h *Hub) storedDestination(target configTarget, form *signals.Form, id stri
 	if err != nil || removing {
 		return held, err
 	}
-	if dropped != 0 || form.Check(held) != nil || (held.CredentialSlot != "" && lacksURL(form, &held)) {
+	if dropped != 0 || form.CheckSave(held) != nil || signalsplugin.CheckPins(*form, held) != nil || (held.CredentialSlot != "" && lacksURL(form, &held)) {
 		return held, NewError(ClassFailed)
 	}
 	return held, nil
+}
+
+// holds is the host's own run of the form's rules on the values that a save or a test sends: the plugin's run of them is not believed. A form with
+// types takes no datasource with none.
+func holds(form *signals.Form, request signals.ConfigureRequest, sending signals.Datasource) bool {
+	if len(form.Types) != 0 && sending.Type == "" {
+		return false
+	}
+	if request.Save == nil {
+		return form.CheckTest(sending) == nil
+	}
+	return form.CheckSave(sending) == nil && signalsplugin.CheckPins(*form, sending) == nil
 }
 
 // lacksURL reports whether the form has settings that take a URL and the datasource has a value for none of them.

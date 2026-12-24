@@ -120,10 +120,29 @@ func (e erasure) names(key access.Key) bool {
 type routeSet struct {
 	bindings    []Binding
 	preferences []Preference
+	setups      []setup
+}
+
+// setup is a set-up of a datasource that is not finished: what is to be undone. It is kept with the routes, so that the write that saves what a
+// set-up shares is the write that says it is finished.
+type setup struct {
+	// provider is the connection that the datasource is made on.
+	provider   access.Key
+	datasource string
+	// credential is the typed sign-in that the set-up keeps, and empty for none.
+	credential string
+}
+
+// maxSetups is the most set-ups that are not finished at once.
+const maxSetups = 64
+
+func (s setup) valid() bool {
+	return savedKey(s.provider) && savedID(s.datasource, signals.MaxDatasourceIDBytes) &&
+		(s.credential == "" || savedID(s.credential, signals.MaxIDBytes))
 }
 
 func (s routeSet) clone() routeSet {
-	return routeSet{bindings: slices.Clone(s.bindings), preferences: slices.Clone(s.preferences)}
+	return routeSet{bindings: slices.Clone(s.bindings), preferences: slices.Clone(s.preferences), setups: slices.Clone(s.setups)}
 }
 
 // without is the set with every record that names what is erased, on either side, left out, and the connections that lost one.
@@ -168,6 +187,14 @@ type routesJSON struct {
 	Version     int                  `json:"version"`
 	Bindings    []documentBinding    `json:"bindings"`
 	Preferences []documentPreference `json:"preferences"`
+	// Setups is left out when there are none, so that a document of before them reads as it was written.
+	Setups []documentSetup `json:"setups,omitempty"`
+}
+
+type documentSetup struct {
+	At         documentKey `json:"at"`
+	Datasource string      `json:"datasource"`
+	Credential string      `json:"credential,omitempty"`
 }
 
 type erasedJSON struct {
@@ -179,7 +206,7 @@ type erasedJSON struct {
 // saved, and is the host's to report.
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
-		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
+		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil, setups: nil}, damaged: false,
 		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{}, adding: map[pairOfConnections]int{},
 	}
 	set, err := s.loadRoutes()
@@ -237,16 +264,26 @@ func (s *Saved) loadRoutes() (routeSet, error) {
 	for _, b := range in.Bindings {
 		binding := Binding{Subject: access.Key(b.About), Provider: access.Key(b.Told), Datasource: b.Datasource, Values: b.Values}
 		if !binding.valid() || slices.ContainsFunc(set.bindings, binding.sameRoute) || boundTo(set.bindings, binding.Subject) == MaxBindingsPerConnection {
-			return routeSet{bindings: nil, preferences: nil}, errSavedUnreadable
+			return routeSet{bindings: nil, preferences: nil, setups: nil}, errSavedUnreadable
 		}
 		set.bindings = append(set.bindings, binding)
 	}
 	for _, p := range in.Preferences {
 		preference := Preference{Subject: access.Key(p.About), Signal: p.Signal, Source: access.Key(p.Source), Datasource: p.Datasource}
 		if !preference.valid() || slices.ContainsFunc(set.preferences, preference.sameSignal) {
-			return routeSet{bindings: nil, preferences: nil}, errSavedUnreadable
+			return routeSet{bindings: nil, preferences: nil, setups: nil}, errSavedUnreadable
 		}
 		set.preferences = append(set.preferences, preference)
+	}
+	if len(in.Setups) > maxSetups {
+		return routeSet{bindings: nil, preferences: nil, setups: nil}, errSavedUnreadable
+	}
+	for _, s := range in.Setups {
+		owed := setup{provider: access.Key(s.At), datasource: s.Datasource, credential: s.Credential}
+		if !owed.valid() {
+			return routeSet{bindings: nil, preferences: nil, setups: nil}, errSavedUnreadable
+		}
+		set.setups = append(set.setups, owed)
 	}
 	return set, nil
 }
@@ -271,7 +308,7 @@ func (s *Saved) saveErased(erased []erasure) error {
 }
 
 func (s *Saved) save(set routeSet) error {
-	out := routesJSON{Version: savedVersion, Bindings: nil, Preferences: nil}
+	out := routesJSON{Version: savedVersion, Bindings: nil, Preferences: nil, Setups: nil}
 	for _, b := range set.bindings {
 		out.Bindings = append(out.Bindings, documentBinding{
 			About: documentKey(b.Subject), Datasource: b.Datasource, Told: documentKey(b.Provider), Values: b.Values,
@@ -281,6 +318,9 @@ func (s *Saved) save(set routeSet) error {
 		out.Preferences = append(out.Preferences, documentPreference{
 			About: documentKey(p.Subject), Signal: p.Signal, Datasource: p.Datasource, Source: documentKey(p.Source),
 		})
+	}
+	for _, owed := range set.setups {
+		out.Setups = append(out.Setups, documentSetup{At: documentKey(owed.provider), Datasource: owed.datasource, Credential: owed.credential})
 	}
 	return s.write1(routesDocument, out)
 }
@@ -625,6 +665,85 @@ func (s routeSet) holds(binding Binding) (bool, error) {
 	return false, nil
 }
 
+// setups are the set-ups that are not finished.
+func (s *Saved) setups() []setup {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.set.setups)
+}
+
+func (s *Saved) setupsOf(provider access.Key) []setup {
+	return slices.DeleteFunc(s.setups(), func(owed setup) bool { return owed.provider != provider })
+}
+
+func (s *Saved) unfinished(plugin, datasource string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return datasource != "" && slices.ContainsFunc(s.set.setups, func(owed setup) bool {
+		return owed.provider.Plugin == plugin && owed.datasource == datasource
+	})
+}
+
+// begin writes down what a set-up is about to make.
+func (s *Saved) begin(fence uint64, owed setup) error {
+	defer s.lockWriting()()
+	return s.commit(fence, []access.Key{owed.provider}, nil, func(set routeSet) (routeSet, bool, error) {
+		if !owed.valid() || len(set.setups) >= maxSetups {
+			return set, false, NewError(ClassTooLarge)
+		}
+		next := set.clone()
+		next.setups = append(next.setups, owed)
+		return next, true, nil
+	})
+}
+
+// finish saves what a set-up shares and takes it off what is owed, in one write.
+func (s *Saved) finish(fence uint64, owed setup, bindings []Binding) error {
+	defer s.lockWriting()()
+	keys := []access.Key{owed.provider}
+	for _, binding := range bindings {
+		keys = append(keys, binding.Subject)
+	}
+	return s.commit(fence, keys, nil, func(set routeSet) (routeSet, bool, error) {
+		next := set.clone()
+		for _, binding := range bindings {
+			if _, err := next.holds(binding); err != nil {
+				return set, false, err
+			}
+			next.put(binding)
+		}
+		next.setups = slices.DeleteFunc(next.setups, func(other setup) bool { return other == owed })
+		return next, true, nil
+	})
+}
+
+// drop takes a set-up of which nothing is left off what is owed.
+func (s *Saved) drop(owed setup) error {
+	defer s.lockWriting()()
+	return s.commit(s.fence(), nil, nil, func(set routeSet) (routeSet, bool, error) {
+		if !slices.Contains(set.setups, owed) {
+			return set, false, nil
+		}
+		next := set.clone()
+		next.setups = slices.DeleteFunc(next.setups, func(other setup) bool { return other == owed })
+		return next, true, nil
+	})
+}
+
+// put places a binding in the set: in the place of the one of its datasource, and for a binding of one datasource without that of every one.
+func (s *routeSet) put(binding Binding) {
+	if binding.Datasource != "" {
+		s.bindings = slices.DeleteFunc(s.bindings, func(other Binding) bool {
+			return other.Datasource == "" && other.Subject == binding.Subject && other.Provider == binding.Provider
+		})
+	}
+	if at := slices.IndexFunc(s.bindings, binding.sameRoute); at >= 0 {
+		s.bindings[at] = binding
+	} else {
+		s.bindings = append(s.bindings, binding)
+	}
+}
+
 // add saves a binding and then has it serve. still is asked with the write held, so that a retirement that the question's answer did not see is seen.
 func (s *Saved) add(fence uint64, binding Binding, still func() error) error {
 	defer s.lockWriting()()
@@ -639,16 +758,7 @@ func (s *Saved) add(fence uint64, binding Binding, still func() error) error {
 			return set, false, err
 		}
 		next := set.clone()
-		if binding.Datasource != "" {
-			next.bindings = slices.DeleteFunc(next.bindings, func(other Binding) bool {
-				return other.Datasource == "" && other.Subject == binding.Subject && other.Provider == binding.Provider
-			})
-		}
-		if at := slices.IndexFunc(next.bindings, binding.sameRoute); at >= 0 {
-			next.bindings[at] = binding
-		} else {
-			next.bindings = append(next.bindings, binding)
-		}
+		next.put(binding)
 		return next, true, nil
 	})
 }
@@ -833,6 +943,7 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 	question := ConfigQuestion{
 		Operation: ConfigBind, Plugin: binding.Provider.Plugin, Connection: binding.Provider.Connection, DatasourceID: binding.Datasource, Datasource: "",
 		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
+		PluginName: "", SignIn: nil, Shares: nil,
 	}
 	target := configTarget{op: op, caller: caller, current: call.Current, provider: nil, settings: nil}
 	named := func(key access.Key) (NamedConnection, error) {
@@ -873,6 +984,9 @@ func (h *Hub) bindingQuestion(op *configOp, caller invocation.Principal, call Bi
 	}
 	if !ok {
 		return target, question, NewError(ClassUnsupported)
+	}
+	if h.unfinished(binding.Provider.Plugin, binding.Datasource) {
+		return target, question, NewError(ClassNotFound)
 	}
 	held, _, err := h.listed(target, binding.Datasource)
 	question.Datasource = held.Name
