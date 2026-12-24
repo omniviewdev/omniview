@@ -46,7 +46,9 @@ func defaultContext() ContextPolicy {
 
 // unanswered says that the server was switched on before the person was shown what sharing shows, and that the saved level
 // would show something: nothing is shared until they choose (see [Config.sharing]).
-func (c *Config) unanswered() bool { return c.Enabled && !c.Context.Seen && c.Context.Sharing != SharingOff }
+func (c *Config) unanswered() bool {
+	return c.Enabled && !c.Context.Seen && c.Context.Sharing != SharingOff
+}
 
 // sharing is the level in force: the saved one, and off while it waits for the person's answer.
 func (c *Config) sharing() ContextSharing {

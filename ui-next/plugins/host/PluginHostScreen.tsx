@@ -34,7 +34,6 @@ import { refreshLinks } from './graphLinksClient';
 import { type CrashNoticeHost } from './crashNotice';
 import { CrashNoticeBinding } from './hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
-import { hostAgentServer } from '../../shell/settings/agentServerService';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
@@ -238,7 +237,7 @@ export function PluginHostScreen() {
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
   const [openReportWindow] = useState(() => (isNativeWindow() ? showReportWindow : undefined));
   // The host takes the page on screen from a window it made, and from no browser.
-  const [pageSharing] = useState(() => (isNativeWindow() ? { host: pageSharingHost, server: hostAgentServer } : undefined));
+  const [pageSharing] = useState(() => (isNativeWindow() ? { host: pageSharingHost } : undefined));
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
   // What each person arranged (the columns of the lists, the tabs and sections of the detail pages, the bars' order): ONE store for the window, over the host's `layout` document, started with the window and before any page of any plugin

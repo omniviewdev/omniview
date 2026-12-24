@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { NoticesStore } from '../../../shell';
+import { hostAgentServer } from '../../../shell/settings/agentServerService';
 import { AGENT_ACCESS_SETTINGS_TARGET } from '../../../shell/settings/model/target';
 import type { PageContextSource } from '../context';
 import { publishPageContext, type PageShared, type PageSharingHost } from './publisher';
@@ -8,8 +9,8 @@ import { watchSharingNotice, type SharingServer } from './sharingNotice';
 
 // The window's part of page context for agents: it sends the record of the page on screen, says on the status bar that it does, and in the main window asks a person who has not been asked.
 
-/** The host's two services of it, which only a window the host made has. */
-export type PageSharingClient = { readonly host: PageSharingHost; readonly server: SharingServer };
+/** The host's services of it, which only a window the host made has. `server` is the agent server's settings: the host's own where none is given, fetched with this code and not with the window's first. */
+export type PageSharingClient = { readonly host: PageSharingHost; readonly server?: SharingServer | undefined };
 
 export type PageSharingProps = {
   readonly source: Pick<PageContextSource, 'get' | 'subscribe'>;
@@ -42,6 +43,7 @@ function createSharedStore(): SharedStore & { readonly set: (next: PageShared | 
 
 export default function PageSharing({ source, client, notices, openSettings, isMain }: PageSharingProps) {
   const [store] = useState(createSharedStore);
+  const server: SharingServer = client.server ?? hostAgentServer;
   useEffect(() => publishPageContext(source, client.host, { told: store.set }), [source, client, store]);
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -50,7 +52,7 @@ export default function PageSharing({ source, client, notices, openSettings, isM
     Promise.resolve(isMain()).then(
       (main) => {
         if (main && !gone) {
-          stop = watchSharingNotice(client.server, notices);
+          stop = watchSharingNotice(server, notices);
         }
       },
       () => undefined,
@@ -59,8 +61,8 @@ export default function PageSharing({ source, client, notices, openSettings, isM
       gone = true;
       stop?.();
     };
-  }, [client, notices, isMain]);
-  const stop = useCallback(async () => client.server.setContextSharing('off'), [client]);
+  }, [server, notices, isMain]);
+  const stop = useCallback(async () => server.setContextSharing('off'), [server]);
   const change = useCallback(() => {
     openSettings(AGENT_ACCESS_SETTINGS_TARGET);
   }, [openSettings]);
