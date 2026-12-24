@@ -146,7 +146,7 @@ func (g *GraphIngest) BindActionRun(ctx context.Context, start actions.RunStart)
 	// or exclude a new one after clear.
 	run := graphhistory.ActionRun{
 		Environment: bound.environment, RunID: start.RunID, PluginID: bound.held.key.pluginID, ActionID: request.Action,
-		DescriptorDigest: start.DescriptorDigest, ParamsHash: start.ParamsHash, ActorKind: start.ActorKind, SessionLabel: start.SessionLabel,
+		DescriptorDigest: start.DescriptorDigest, ActorKind: start.ActorKind, SessionLabel: start.SessionLabel,
 		RetryOf: start.RetryOf, ParentID: start.ParentID, Started: graphhistory.InstantOf(start.Started), Admitted: g.sink.Clock(),
 		Outcome: "", Finished: "", Links: nil, Origin: nil,
 		Incomplete: request.TypeTarget == nil && request.Reference.Incarnation != nil && intended.Role == "",
