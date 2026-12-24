@@ -116,6 +116,8 @@ type hostSink struct {
 	events  chan hostFrame
 	// ruleSets are the sets of rules that join keys that the ingest gave the history, in order.
 	ruleSets [][]graphhistory.KeyLinkRule
+	// written is every member that a listing gave the history, in order.
+	written []graphhistory.Upsert
 	// beginErr is what the next listing that begins is answered, once; ensureErr is what every request for an environment is answered.
 	beginErr  error
 	ensureErr error
@@ -134,6 +136,13 @@ func (s *hostSink) EnsureEnvironment(ctx context.Context, spec graphhistory.Envi
 		return "", refused
 	}
 	return s.Reference.EnsureEnvironment(ctx, spec)
+}
+
+func (s *hostSink) SnapshotPart(population graphhistory.Population, upserts []graphhistory.Upsert) error {
+	s.mu.Lock()
+	s.written = append(s.written, upserts...)
+	s.mu.Unlock()
+	return s.Reference.SnapshotPart(population, upserts)
 }
 
 func (s *hostSink) BeginSnapshot(population graphhistory.Population) error {
