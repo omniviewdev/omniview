@@ -36,6 +36,10 @@ const LEVELS: ReadonlyArray<{ readonly value: ContextSharing; readonly label: st
   { value: 'selection', label: 'The page and the selection' },
 ];
 
+// While the person has not answered, nothing is shared and "Nothing" is still an answer to give, so it cannot be what the row shows.
+const UNANSWERED = 'unanswered';
+const WAITING_LEVELS = [{ value: UNANSWERED, label: 'Waiting for your answer' }, ...LEVELS];
+
 const COMMANDS: ReadonlyArray<{ readonly kind: AgentClientSetup; readonly label: string }> = [
   { kind: 'claude', label: 'Copy command' },
   { kind: 'json', label: 'Copy JSON' },
@@ -235,8 +239,8 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
         </SettingsRow>
         <SettingsRow label="Shared with agents" help="What agents may be told you have open." disabledReason={held('context')} message={said.get('context')}>
           <Select
-            options={LEVELS}
-            value={state.contextSharing}
+            options={state.contextUnanswered ? WAITING_LEVELS : LEVELS}
+            value={state.contextUnanswered ? UNANSWERED : state.contextSharing}
             width="normal"
             onValueChange={(next) => {
               void change('context', async () => client.setContextSharing(next as ContextSharing), 'Couldn’t change what is shared', undefined, 'Not changed.');

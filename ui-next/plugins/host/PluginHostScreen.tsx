@@ -160,8 +160,8 @@ const crashNoticeHost: CrashNoticeHost = {
 const pageSharingHost: PageSharingHost = {
   wants: async (document) => PageContextBinding.Wants(document),
   publish: async (document, record) => PageContextBinding.Publish(document, record),
-  onWants: (listener) => Events.On('agentcontext:wants', ({ data }) => {
-    listener(data);
+  onWants: (listener) => Events.On('agentcontext:wants', () => {
+    listener();
   }),
 };
 

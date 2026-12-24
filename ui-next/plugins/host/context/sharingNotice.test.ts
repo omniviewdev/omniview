@@ -14,7 +14,7 @@ function server(unanswered: boolean) {
   const listeners = new Set<() => void>();
   let held = unanswered;
   const client = {
-    read: vi.fn(async () => ({ contextUnanswered: held })),
+    read: vi.fn(async () => ({ contextUnanswered: held, running: true })),
     setContextSharing: vi.fn(async (_level: string) => undefined),
     onChanged: (listener: () => void) => {
       listeners.add(listener);

@@ -177,7 +177,7 @@ describe('the page context through the host', () => {
           };
         },
       },
-      server: { read: async () => ({ contextUnanswered: false }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
+      server: { read: async () => ({ contextUnanswered: false, running: true }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
     } });
     open('widgets');
     await vi.waitFor(() => {

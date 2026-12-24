@@ -49,7 +49,8 @@ describe('the popover of what is shared', () => {
     expect(screen.getByText('Sprocket C')).toBeInTheDocument();
     expect(screen.getByText('40 selected')).toBeInTheDocument();
     expect(container.querySelector('img, b')).toBeNull();
-    expect(screen.getByText('This is what this window sent, not what an agent may see.')).toBeInTheDocument();
+    expect(screen.getByText('Among other details, this is what this window sent, not what an agent may see.')).toBeInTheDocument();
+    expect(screen.getByText('Stopping does not take back what an agent has already read.')).toBeInTheDocument();
   });
 
   it('says that nothing was sent', () => {

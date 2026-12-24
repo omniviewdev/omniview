@@ -43,7 +43,7 @@ function sourceOf(initial: PageContextV1 | undefined) {
 function hostOf() {
   const calls: Call[] = [];
   const order: string[] = [];
-  let listener: ((data: unknown) => void) | undefined;
+  let listener: (() => void) | undefined;
   const call = async <T>(method: Call['method'], document: string, record?: string): Promise<T> => {
     order.push(method);
     const { promise, resolve, reject } = Promise.withResolvers<T>();
@@ -80,8 +80,9 @@ function hostOf() {
     calls,
     order,
     listening: () => listener !== undefined,
-    say: async (sharing: string) => {
-      listener?.(JSON.stringify({ sharing }));
+    /** The host's word that it wants another amount. */
+    say: async () => {
+      listener?.();
       await settle();
     },
     /** The call that was made last. */
@@ -196,11 +197,13 @@ describe('the publisher of the page context', () => {
   it('sends the current record once when sharing is turned on, and stops listening to the window when it is turned off', async () => {
     const { source, host } = await started('off');
 
-    await host.say('page');
+    await host.say();
+    await host.last().answer('page');
     await host.last().answer();
     expect(host.records()).toEqual([sent(page('one'))]);
 
-    await host.say('off');
+    await host.say();
+    await host.last().answer('off');
     await source.show(page('two'));
     expect(host.records()).toHaveLength(1);
     expect(source.listeners.size).toBe(0);
@@ -209,7 +212,8 @@ describe('the publisher of the page context', () => {
   it('sends again on every word of the host, though nothing changed', async () => {
     const { host } = await started('page');
 
-    await host.say('page');
+    await host.say();
+    await host.last().answer('page');
     await host.last().answer();
     expect(host.records()).toEqual([sent(page('one')), sent(page('one'))]);
   });
@@ -218,18 +222,32 @@ describe('the publisher of the page context', () => {
     const { source, host } = await started('page');
     await source.show(page('two'));
 
-    await host.say('page');
+    await host.say();
     await host.last().answer();
+    await host.last().answer('page');
     expect(host.records()).toEqual([sent(page('one')), sent(page('two')), sent(page('two'))]);
   });
 
-  it('keeps the level that the host said while the question was open', async () => {
+  it('asks again for the level that changed while the question was open', async () => {
     const { host } = start();
     await settle();
 
-    await host.say('page');
+    await host.say();
     await host.last().answer('off');
+    expect(host.last().method).toBe('wants');
+    await host.last().answer('page');
     expect(host.records()).toEqual([sent(page('one'))]);
+  });
+
+  // Any code of the window can raise an event of that name, so it only makes the publisher ask.
+  it('takes the level from the host’s answer, never from the event', async () => {
+    const { host, told } = await started('page');
+
+    await host.say();
+    expect(host.last()).toMatchObject({ method: 'wants', document: 'document-1' });
+    await host.last().answer('page');
+    expect(told.at(-1)?.sharing).toBe('page');
+    expect(host.last().method).toBe('publish');
   });
 
   it('leaves the selection out while only the page is shared', async () => {
@@ -238,8 +256,8 @@ describe('the publisher of the page context', () => {
     const { host } = await started('page', selected);
     expect(host.records()).toEqual([sent(page('one'))]);
 
-    await host.say('selection');
-    await host.last().answer();
+    await host.say();
+    await host.last().answer('selection');
     expect(host.last().record).toBe(sent(selected));
   });
 
@@ -293,13 +311,15 @@ describe('the publisher of the page context', () => {
     expect(source.listeners.size).toBe(0);
   });
 
-  it('does not ask again for a send that is refused after sharing was turned off', async () => {
+  it('sends nothing again for a send that is refused after sharing was turned off', async () => {
     const { source, host } = await started();
     await source.show(page('two'));
 
-    await host.say('off');
+    await host.say();
     await host.last().refuse();
-    expect(host.calls).toHaveLength(3);
+    await host.last().answer('off');
+    expect(host.calls).toHaveLength(4);
+    expect(source.listeners.size).toBe(0);
   });
 
   it('clears the record when it is stopped, and then sends nothing more and listens to nothing', async () => {
@@ -314,7 +334,7 @@ describe('the publisher of the page context', () => {
     await host.last().answer();
     expect(host.last()).toMatchObject({ method: 'publish', document: 'document-1', record: '' });
     await host.last().answer();
-    await host.say('page');
+    await host.say();
     expect(host.records()).toEqual([sent(page('one')), sent(page('two')), '']);
     expect(source.listeners.size).toBe(0);
     expect(host.listening()).toBe(false);
@@ -342,7 +362,10 @@ describe('the publisher of the page context', () => {
     await host.last().refuse();
     expect(told.at(-1)).toEqual({ sharing: 'page', sent: undefined });
 
-    await host.say('off');
+    await host.say();
+    // The question asked after the refusal was older than the word, so it is asked again.
+    await host.last().answer('page');
+    await host.last().answer('off');
     expect(told.at(-1)).toBeUndefined();
   });
 

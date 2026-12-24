@@ -5,7 +5,7 @@ import type { AgentServerClient, ContextSharing } from '../../../shell/settings/
 
 /** What the notice and the item ask of the host's settings of the agent server. */
 export type SharingServer = {
-  readonly read: () => Promise<{ readonly contextUnanswered: boolean }>;
+  readonly read: () => Promise<{ readonly contextUnanswered: boolean; readonly running: boolean }>;
   readonly setContextSharing: AgentServerClient['setContextSharing'];
   readonly onChanged: (listener: () => void) => () => void;
 };

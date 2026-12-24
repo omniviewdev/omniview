@@ -108,6 +108,20 @@ describe('the agent server on the Agent access page', () => {
     expect(level).toHaveValue('selection');
   });
 
+  // While the answer is open the host shares nothing, and choosing "Nothing" has to be a choice.
+  it('says that an answer is waited for, and takes "Nothing" as one', async () => {
+    const made = await page({ ...OFF, enabled: true, running: true, contextSharing: 'off', contextUnanswered: true });
+    const level = screen.getByRole('combobox', { name: 'Shared with agents' });
+    expect(level).toHaveDisplayValue('Waiting for your answer');
+
+    await act(async () => {
+      fireEvent.change(level, { target: { value: 'off' } });
+    });
+    expect(made.client.setContextSharing.mock.calls).toEqual([['off']]);
+    await made.change({ ...OFF, enabled: true, running: true, contextSharing: 'off' });
+    expect(level).toHaveDisplayValue('Nothing');
+  });
+
   it('says why a server that is on does not listen', async () => {
     await page({ ...OFF, enabled: true, error: 'the port is in use' });
 

@@ -1,8 +1,9 @@
 import { Button, Notice, Stack, Text } from '@omniviewdev/kit';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { PageContextV1 } from '../../../shell/core/context';
 import { useHostBarItem, type HostBarSpec } from '../placements/hostItems';
 import type { PageShared } from './publisher';
+import type { SharingServer } from './sharingNotice';
 
 // The status item of what is shared with agents, there only while something is: what this window sent, one press to stop, and the way to the setting. It says what was sent, not what an agent may see.
 
@@ -44,7 +45,7 @@ function Sent({ sent }: { readonly sent: NonNullable<PageShared['sent']> }) {
   );
 }
 
-export function SharingPanel({ shared, stop, change }: Actions & { readonly shared: PageShared }) {
+export function SharingPanel({ shared, listening = true, stop, change }: Actions & { readonly shared: PageShared; readonly listening?: boolean }) {
   const [stopping, setStopping] = useState(false);
   const [failed, setFailed] = useState(false);
   const press = async (): Promise<void> => {
@@ -62,8 +63,10 @@ export function SharingPanel({ shared, stop, change }: Actions & { readonly shar
   return (
     <Stack gap={8}>
       <Text as="p">{shared.sharing === 'selection' ? 'Agents can be told the page you have open and what you have selected on it.' : 'Agents can be told the page you have open.'}</Text>
+      {listening ? null : <Notice tone="warning">The agent server is not listening, so nothing can be read now.</Notice>}
       {shared.sent === undefined ? <Text as="p" variant="caption" tone="muted">This window has sent nothing yet.</Text> : <Sent sent={shared.sent} />}
-      <Text as="p" variant="caption" tone="muted">This is what this window sent, not what an agent may see.</Text>
+      <Text as="p" variant="caption" tone="muted">Among other details, this is what this window sent, not what an agent may see.</Text>
+      <Text as="p" variant="caption" tone="muted">Stopping does not take back what an agent has already read.</Text>
       {failed ? <Notice tone="error" live="alert">Couldn’t stop sharing.</Notice> : null}
       <Button size="row" disabledReason={stopping ? 'Stopping.' : undefined} onClick={() => {
         void press();
@@ -73,15 +76,46 @@ export function SharingPanel({ shared, stop, change }: Actions & { readonly shar
   );
 }
 
-function Popover({ store, ...actions }: Actions & { readonly store: SharedStore }) {
-  const shared = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  return shared === undefined ? null : <SharingPanel shared={shared} {...actions} />;
+type Server = Pick<SharingServer, 'read' | 'onChanged'>;
+
+/** Whether the agent server listens: true until the host has said otherwise. */
+function useListening(server: Server): boolean {
+  const [listening, setListening] = useState(true);
+  useEffect(() => {
+    let reads = 0;
+    const look = (): void => {
+      const read = ++reads;
+      server.read().then(
+        ({ running }) => {
+          // Only the latest read speaks.
+          if (read === reads) {
+            setListening(running);
+          }
+        },
+        () => undefined,
+      );
+    };
+
+    const stop = server.onChanged(look);
+    look();
+    return () => {
+      reads += 1;
+      stop();
+    };
+  }, [server]);
+  return listening;
 }
 
-/** The item itself. `stop` and `change` are stable for the life of the window. */
-export function SharingItem({ store, stop, change }: Actions & { readonly store: SharedStore }) {
+function Popover({ store, server, ...actions }: Actions & { readonly store: SharedStore; readonly server: Server }) {
+  const shared = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const listening = useListening(server);
+  return shared === undefined ? null : <SharingPanel shared={shared} listening={listening} {...actions} />;
+}
+
+/** The item itself. `server`, `stop` and `change` are stable for the life of the window. */
+export function SharingItem({ store, server, stop, change }: Actions & { readonly store: SharedStore; readonly server: Server }) {
   const sharing = useSyncExternalStore(store.subscribe, store.getSnapshot)?.sharing;
-  const content = useMemo(() => <Popover store={store} stop={stop} change={change} />, [store, stop, change]);
+  const content = useMemo(() => <Popover store={store} server={server} stop={stop} change={change} />, [store, server, stop, change]);
   const spec = useMemo((): HostBarSpec | undefined => (sharing === undefined ? undefined : {
     id: 'host/agent-context',
     point: 'status-bar',

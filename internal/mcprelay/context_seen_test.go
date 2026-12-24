@@ -67,6 +67,8 @@ func TestTheAnswerToWhatSharingShowsIsKept(t *testing.T) {
 		apply(ctx, t, service, sharingLevel(SharingPage))
 
 		require.Len(t, person.questions(), 1, "more is shown: the person is asked")
+		// Any window can raise this question: it says what is shown, as the switch-on does.
+		require.Contains(t, person.questions()[0].Message, "they may be shown the page you have open")
 		require.Equal(t, SharingPage, gateSharing(relay))
 		again, restarted, _ := keysRelayWith(t, store, nil)
 		require.Equal(t, SharingPage, gateSharing(again))

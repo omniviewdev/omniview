@@ -135,7 +135,14 @@ func TestWhatIsTakenAwayHoldsAlsoWhenItCannotBeSaved(t *testing.T) {
 	store := &documentStore{}
 	store.failing.Store(true)
 	h.relay.store = store
+	h.relay.mu.Lock()
+	h.relay.cfg.Context.Sharing, h.relay.cfg.Context.Seen = SharingSelection, true
+	h.relay.mu.Unlock()
 
+	require.ErrorContains(t, h.service.SetContextSharing(h.settingsCtx, SharingPage), "could not be saved")
+	require.Equal(t, SharingPage, h.service.configView().ContextSharing)
+	require.ErrorContains(t, h.service.SetContextSharing(h.settingsCtx, SharingOff), "could not be saved")
+	require.Equal(t, SharingOff, h.service.configView().ContextSharing)
 	require.ErrorContains(t, h.service.SetBlockConnectionsByDefault(h.settingsCtx, true), "could not be saved")
 	require.True(t, h.service.configView().BlockConnectionsByDefault)
 	require.ErrorContains(t, h.service.SetPluginEnabled(h.settingsCtx, "kubernetes", false), "could not be saved")

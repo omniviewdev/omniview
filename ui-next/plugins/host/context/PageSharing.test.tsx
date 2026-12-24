@@ -23,8 +23,9 @@ const ITEM = /Shared with agents/;
 const record = { v: 1, visit: 1, page: { plugin: 'acme', contribution: 'widgets', kind: 'list', title: 'Widgets of the north', crumbs: [] }, unsaved: false } as const;
 const source = { get: () => record, subscribe: () => () => undefined };
 
-function mount(level: string) {
-  let heard: ((data: unknown) => void) | undefined;
+function mount(initial: string, { running = true }: { readonly running?: boolean } = {}) {
+  let level = initial;
+  let heard: (() => void) | undefined;
   const publish = vi.fn(async (_document: string, _record: string) => undefined);
   const setContextSharing = vi.fn(async () => undefined);
   const openSettings = vi.fn();
@@ -32,14 +33,14 @@ function mount(level: string) {
     host: {
       wants: async () => level,
       publish,
-      onWants: (listener: (data: unknown) => void) => {
+      onWants: (listener: () => void) => {
         heard = listener;
         return () => {
           heard = undefined;
         };
       },
     },
-    server: { read: async () => ({ contextUnanswered: false }), setContextSharing, onChanged: () => () => undefined },
+    server: { read: async () => ({ contextUnanswered: false, running }), setContextSharing, onChanged: () => () => undefined },
   };
   const notices = createNoticesStore();
   const authority = new ExtensionAuthority();
@@ -51,12 +52,13 @@ function mount(level: string) {
     </ChromeItemsProvider>,
   );
   const say = async (sharing: string) => {
+    level = sharing;
     await act(async () => {
-      heard?.(JSON.stringify({ sharing }));
+      heard?.();
     });
   };
 
-  return { publish, setContextSharing, openSettings, say };
+  return { publish, setContextSharing, openSettings, say, notices };
 }
 
 const item = () => screen.queryByRole('button', { name: ITEM });
@@ -87,5 +89,31 @@ describe('the status item of what is shared', () => {
     expect(item()).not.toBeNull();
     await say('off');
     await arrive(() => item() === null, 'the item is gone');
+  });
+
+  // A disk that cannot be written: the host has stopped, and the item leaves with its popover.
+  it('says in a notice that sharing is stopped but not saved', async () => {
+    const { say, setContextSharing, notices } = mount('page');
+    setContextSharing.mockRejectedValue(new Error('the change is in force, but it could not be saved: a restart would undo it'));
+    const user = userEvent.setup();
+    await arrive(() => item() !== null, 'the item');
+
+    await user.click(screen.getByRole('button', { name: ITEM }));
+    await user.click(screen.getByText('Stop sharing'));
+    expect(screen.queryByText(/Couldn’t stop sharing/)).toBeNull();
+    await say('off');
+    await arrive(() => item() === null, 'the item is gone');
+
+    expect(notices.getSnapshot().recent).toEqual([expect.objectContaining({ title: 'Sharing is stopped, but not saved', text: 'A restart would undo it.' })]);
+  });
+
+  it('says that nothing can be read while the server does not listen', async () => {
+    mount('page', { running: false });
+    const user = userEvent.setup();
+    await arrive(() => item() !== null, 'the item');
+
+    await user.click(screen.getByRole('button', { name: ITEM }));
+
+    expect(await screen.findByText('The agent server is not listening, so nothing can be read now.')).toBeInTheDocument();
   });
 });

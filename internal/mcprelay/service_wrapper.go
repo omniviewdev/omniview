@@ -632,9 +632,9 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 }
 
 // SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
-// lowering it applies at once.
+// lowering it applies at once, also when it cannot be saved.
 func (s *ServiceWrapper) SetContextSharing(ctx context.Context, level ContextSharing) error {
-	return s.updateKey(ctx, keyChange{
+	return s.updateKey(revoking(ctx, true), keyChange{
 		operation: "context-sharing", plugin: "",
 		value: func(c *Config) string {
 			if c.unanswered() {
@@ -648,7 +648,7 @@ func (s *ServiceWrapper) SetContextSharing(ctx context.Context, level ContextSha
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("context-sharing", "Share more of what is open with agents",
-				"Clients with the agent server credential may be shown more of what you have open in Omniview.",
+				"Clients with the agent server credential may be shown more of what you have open in Omniview. "+next.Context.sentence(),
 				"Share more", globalPolicyScope(), map[string]string{
 					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.sharing()), settingsAfterKey: string(level),
 				}), nil

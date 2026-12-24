@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { NoticesStore } from '../../../shell';
 import { hostAgentServer } from '../../../shell/settings/agentServerService';
+import { isNotSaved } from '../../../shell/settings/model/failureText';
 import { AGENT_ACCESS_SETTINGS_TARGET } from '../../../shell/settings/model/target';
 import type { PageContextSource } from '../context';
 import { publishPageContext, type PageShared, type PageSharingHost } from './publisher';
@@ -62,9 +63,20 @@ export default function PageSharing({ source, client, notices, openSettings, isM
       stop?.();
     };
   }, [server, notices, isMain]);
-  const stop = useCallback(async () => server.setContextSharing('off'), [server]);
+  const stop = useCallback(async () => {
+    try {
+      await server.setContextSharing('off');
+    } catch (error) {
+      if (!isNotSaved(error)) {
+        throw error;
+      }
+
+      // It is stopped, and the item leaves with its popover: the notice is what stays.
+      notices.notify({ title: 'Sharing is stopped, but not saved', detail: 'A restart would undo it.', severity: 'warning', initiator: 'user', key: 'agent-context/unsaved' });
+    }
+  }, [server, notices]);
   const change = useCallback(() => {
     openSettings(AGENT_ACCESS_SETTINGS_TARGET);
   }, [openSettings]);
-  return <SharingItem store={store} stop={stop} change={change} />;
+  return <SharingItem store={store} server={server} stop={stop} change={change} />;
 }

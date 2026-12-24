@@ -10,8 +10,8 @@ export type PageSharingHost = {
   readonly wants: (document: string) => Promise<string>;
   /** Takes the record of the page on screen as JSON; the empty string says that there is none. */
   readonly publish: (document: string, record: string) => Promise<void>;
-  /** The host's word that it wants another amount, or the record again: the event's data, `{"sharing": …}` as JSON. */
-  readonly onWants: (listener: (data: unknown) => void) => () => void;
+  /** The host's word that what it wants may have changed, or that it wants the record again. Any code of the window can raise an event of that name, so it carries no level: `wants` is asked. */
+  readonly onWants: (listener: () => void) => () => void;
 };
 
 type Sharing = 'off' | 'page' | 'selection';
@@ -27,15 +27,6 @@ export type PublishOptions = {
 };
 
 const sharingOf = (value: unknown): Sharing | undefined => (value === 'off' || value === 'page' || value === 'selection' ? value : undefined);
-
-function heardOf(data: unknown): Sharing | undefined {
-  try {
-    const said: unknown = typeof data === 'string' ? JSON.parse(data) : undefined;
-    return typeof said === 'object' && said !== null && 'sharing' in said ? sharingOf(said.sharing) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** The texts of a record that a person reads can be cut inside a character; the host refuses a record with half of one. */
 function wellFormed(key: string, value: unknown): unknown {
@@ -100,12 +91,13 @@ export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subs
     if (!asked) {
       const before = heard;
       const answer = sharingOf(await host.wants(name));
-      if (stopped) {
+      // A word that came during the question asks it again.
+      if (stopped || heard !== before) {
         return;
       }
 
       asked = true;
-      if (heard === before && answer !== undefined) {
+      if (answer !== undefined) {
         take(answer);
       }
     }
@@ -144,7 +136,7 @@ export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subs
     busy = true;
     while (due && !stopped) {
       due = false;
-      if (sharing === 'off') {
+      if (asked && sharing === 'off') {
         continue;
       }
 
@@ -160,7 +152,7 @@ export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subs
         sent = undefined;
         tell();
         // A refused question leaves the level unknown: the next change asks again.
-        if (sharing === undefined && !stopped) {
+        if ((sharing === undefined || sharing === 'off') && !stopped) {
           listen(true);
         }
 
@@ -182,16 +174,15 @@ export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subs
     void drain();
   }
 
-  const unlisten = host.onWants((data) => {
-    const next = heardOf(data);
-    if (next === undefined || stopped) {
+  const unlisten = host.onWants(() => {
+    if (stopped) {
       return;
     }
 
     heard += 1;
+    asked = false;
     // The host holds nothing while it wants nothing, and may have dropped what it held: the record is sent again whatever it says.
     accepted = undefined;
-    take(next);
     changed();
   });
   void drain();
