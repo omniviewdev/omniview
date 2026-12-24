@@ -1027,6 +1027,23 @@ describe('registry', () => {
     expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
+  it('says which Omniview a release needs, in the host’s words, with no Retry', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/needs-newer-omniview', 'Update Omniview, then install it again, or install an earlier version of Alpha.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('Update Omniview, then install it again, or install an earlier version of Alpha.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   it('does not start a disabled plugin through a package change', async () => {
     const plugin = catalogEntry('alpha', { latest_version: '2.0.0' });
     const install = vi.fn<RegistryClient['install']>().mockResolvedValue(undefined);

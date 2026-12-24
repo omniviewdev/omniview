@@ -145,6 +145,25 @@ describe('ListPage: the button of a row and copying from it', () => {
     expect(onRowMenuNotice).toHaveBeenCalledExactlyOnceWith('beta changed, so nothing was done.');
   });
 
+  it('runs on the newest row the item of its own submenu, where another submenu has the same id', async () => {
+    const run = vi.fn<(what: string) => void>();
+    const rowMenu = (row: Item): readonly MenuItem[] => ['Logs', 'Shell'].map(of => ({
+      kind: 'submenu', id: of, label: of, items: [{ kind: 'action', id: 'app', label: `${of} app`, onSelect: () => {
+        run(`${of} ${row.address}`);
+      } }],
+    }));
+    const user = userEvent.setup();
+    const shown = { ...definition, rowMenu };
+    const { rerender } = render(page({}, undefined, shown));
+    await user.click(button('beta'));
+    screen.getByRole('menuitem', { name: 'Shell' }).focus();
+    await user.keyboard('{ArrowRight}');
+    rerender(page({}, [ITEMS[0], { ...ITEMS[1], address: '10.0.0.9' }, ITEMS[2]], shown));
+    expect(labels()).toEqual(['Shell app']);
+    await user.click(screen.getByRole('menuitem', { name: 'Shell app' }));
+    expect(run.mock.calls).toEqual([['Shell 10.0.0.9']]);
+  });
+
   it('says in the open menu what the newest row allows', async () => {
     const chosen = vi.fn();
     const rowMenu = (row: Item): readonly MenuItem[] => [{ kind: 'group', id: 'tools', items: [

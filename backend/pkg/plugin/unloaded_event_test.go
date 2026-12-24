@@ -300,6 +300,7 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 		if kind.Kind() == reflect.Int || kind.Kind() == reflect.Bool {
 			return true
 		}
+		// MinOmniview is three integers (HostVersion), walked as any struct is.
 		if kind.Kind() != reflect.Struct {
 			return false
 		}

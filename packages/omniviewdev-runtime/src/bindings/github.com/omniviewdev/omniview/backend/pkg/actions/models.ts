@@ -96,6 +96,12 @@ export class ActionSnapshot {
 export class CatalogRoute {
     "connection": string;
 
+    /**
+     * Owner, when set, is the plugin whose connection this is: the catalog is then of the actions that run on it for a window,
+     * by a grant.
+     */
+    "owner"?: string;
+
     /** Creates a new CatalogRoute instance. */
     constructor($$source: Partial<CatalogRoute> = {}) {
         if (!("connection" in $$source)) {

@@ -645,8 +645,11 @@ func (pm *pluginManager) ownerUpdateNeeded(cause error, owner, title string) *ap
 		name = shownName(record.Metadata.Name, owner)
 	}
 	pm.recordsMu.RUnlock()
-	return apperror.WrapWithDetail(cause, apperror.TypePluginOwnerUpdateNeeded, http.StatusUnprocessableEntity, title,
-		fmt.Sprintf("This plugin needs the “%s” update first.", name))
+	detail := fmt.Sprintf("This plugin needs the “%s” update first.", name)
+	if facts, refused := plugintypes.IncompatibilityOf(cause); refused && facts.MinOmniview != nil {
+		detail = fmt.Sprintf("This plugin needs “%s”, which needs a newer Omniview.", name)
+	}
+	return apperror.WrapWithDetail(cause, apperror.TypePluginOwnerUpdateNeeded, http.StatusUnprocessableEntity, title, detail)
 }
 
 // unreviewedCodeUpdate is the refusal of an update that was not chosen in a release

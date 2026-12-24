@@ -141,6 +141,19 @@ describe('incompatibleFailure', () => {
     expect(incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 3 } }).message).toBe(`${SENTENCE} It uses plugin protocol 1; this Omniview accepts protocols 2 to 3.`);
   });
 
+  it('says the Omniview that a plugin needs and what to do, where the host refused it for that, and no protocol', () => {
+    const facts = readIncompatibility({ ...PROTOCOL_TWO, minOmniview: { major: 0, minor: 37, patch: 0 } });
+    expect(facts).toBeDefined();
+    expect(incompatibleFailure(facts ?? PROTOCOL_TWO).message).toBe('Needs Omniview 0.37 or newer. Update Omniview, or install an earlier version of this plugin.');
+    expect(incompatibleFailure({ ...PROTOCOL_TWO, minOmniview: { major: 1, minor: 2, patch: 3 } }).message).toContain('Omniview 1.2.3 ');
+    expect(readIncompatibility({ ...PROTOCOL_TWO, minOmniview: { major: 0, minor: 'a newer one', patch: 0 } })).toEqual(PROTOCOL_TWO);
+  });
+
+  it('says that the plugin it waits for needs a newer Omniview, not an update', () => {
+    const facts = readIncompatibility({ ...PROTOCOL_TWO, waitsFor: 'alpha', minOmniview: { major: 0, minor: 37, patch: 0 } });
+    expect(incompatibleFailure(facts ?? PROTOCOL_TWO).message).toBe('Waits for alpha, which needs a newer Omniview.');
+  });
+
   it('offers no action and no word the window cannot stand behind: no update is promised, no retry is named', () => {
     const { message } = incompatibleFailure(PROTOCOL_TWO);
 

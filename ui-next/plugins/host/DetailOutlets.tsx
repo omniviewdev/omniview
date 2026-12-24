@@ -1,6 +1,6 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
-import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -14,7 +14,7 @@ import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetai
 import { ownData, useOwnerScope, useRecordShown, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import type { LinkedWant } from './extensionLinked';
-import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
+import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensionMenuNavigation';
 import { contributorName, contributorSignature } from './notices';
@@ -124,6 +124,23 @@ function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[], page: stri
 }
 
 /**
+ * The object of a header's menu, the same for as long as it is the same object: a page names it anew with every version, and an open menu is of the object. Its reference is the newest one.
+ */
+function useSameObject(object: LinkedObject | undefined): LinkedObject | undefined {
+  // What is written of the object is what tells it from another: functions are not written.
+  const key = object && JSON.stringify([object, object.reference()]);
+  const newest = useRef(object);
+  useLayoutEffect(() => {
+    newest.current = object;
+  });
+  return useMemo(
+    () => object && { ...object, reference: () => newest.current?.reference() },
+    // A version of the same object is not another object.
+    [key], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+}
+
+/**
  * A page's header menu, extended with what contributors offer for the point the owner placed there (`adapter` is the owner's outlet member: a detail view's, an overview's or a list's `headerMenuOutlet`). The kit's overflow takes `present` while it renders, so that a header with no
  * item of its own still draws its trigger for these alone, and `items` each time the menu opens: one registration for the page and nothing registered for an item. `present` follows the point (a contributor that comes or goes, a fact that changes, a destination that can or
  * cannot be reached) through one placement of the page and is not computed in a render. One opening at a time: a menu opened again ends the one before, unless a command it chose is running, which holds it until it ends; a scope that ends and a page that goes end every one, and the owner's facts, when they change, are placed again in the ones that live.
@@ -135,6 +152,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
   const actions = useActionHost();
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
   const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
+  const linked = useSameObject(object);
   const acts = useMemo<MenuActs | undefined>(() => {
     if (!scope || !notices) {
       return undefined;
@@ -147,7 +165,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 
     return {
       ...sidebar,
-      linked: object,
+      linked,
       destination: binding => {
         const { declaration } = binding;
         const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), tabPlacementOf(binding)) : undefined;
@@ -167,10 +185,10 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
         }
       },
     };
-  }, [scope, navigation, notices, entries, actions, object]);
+  }, [scope, navigation, notices, entries, actions, linked]);
   // Destinations on the strip and backend catalogs can change independently of this point.
   const requests = useMemo(() => scope && outlet && acts
-    ? [{ ...outlet, accept: menuScreen(acts), watch: (rescan: () => void) => {
+    ? [{ ...outlet, accept: menuScreen(acts, undefined, lentTo(scope.resource, scope.owner, scope.connection)), watch: (rescan: () => void) => {
       const stopTarget = subscribeDetailTarget(scope.authority, rescan);
       const stopCatalog = acts.action?.subscribe(rescan);
       return () => {
@@ -202,7 +220,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     }
 
     openings.clear();
-  }, [openings, scope, menuScope, actions, object?.reference]);
+  }, [openings, scope, menuScope, actions, linked]);
   useLayoutEffect(() => {
     for (const open of openings) {
       if (!open.menu.live()) {

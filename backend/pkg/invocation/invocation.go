@@ -307,6 +307,11 @@ func (b *Boundary) RegisterDelegation(ctx context.Context, grant Delegation) (fu
 		request.Target().Provider != grant.Consumer || request.Target().Connection != grant.Connection {
 		return nil, apperror.Forbidden("Access denied", "A matching admitted tool call is required.")
 	}
+	// A window's run of an action on a borrowed connection: every call it leads to is the window's own, which the policy admits
+	// whatever it asks, so there is no authority to widen and nothing to register. What it borrows is held to its grant.
+	if request.Principal().Kind() == KindWindow && request.Operation() == "resource.Action" {
+		return func() {}, nil
+	}
 	if b == nil {
 		return nil, apperror.Forbidden("Access denied", "Delegated access is unavailable.")
 	}

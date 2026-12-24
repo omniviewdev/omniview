@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -84,12 +85,12 @@ func requireNativeActionScope(ctx context.Context) error {
 // admitScopedKind decides, from the descriptor the registry resolved and never from the request, who may run an action. A
 // connection or plugin action runs for the host and a window. An agent runs one only when its plugin opted in to agents
 // with an explicit true (MCPConnectionActionEligible); every other kind is refused as it always was. An action that
-// borrows a connection runs for an agent's call alone, and only on a borrowed route: the route and the descriptor must
-// agree in both directions, so that the mark of WithBorrowedRoute neither hides a catalog nor lends a connection.
+// borrows a connection runs for an agent's call and for a window's, and only on a borrowed route: the route and the descriptor
+// must agree in both directions, so that the mark of WithBorrowedRoute neither hides a catalog nor lends a connection.
 func admitScopedKind(ctx context.Context, request resourcev2.ActionRequest) error {
 	descriptor := request.ExpectedDescriptor
 	if borrows(descriptor) != borrowedRoute(ctx) {
-		return resourcev2.NewError("UNSUPPORTED", "This action runs only as an AI tool's call.")
+		return errBorrowedCaller
 	}
 	if scope := request.Scope(); scope != sdkaction.ScopeConnection && scope != sdkaction.ScopePlugin {
 		return nil
@@ -103,15 +104,35 @@ func admitScopedKind(ctx context.Context, request resourcev2.ActionRequest) erro
 	if err := requireNativeActionScope(ctx); err != nil {
 		return err
 	}
-	if borrows(descriptor) {
-		return resourcev2.NewError("UNSUPPORTED", "This action runs only as an AI tool's call.")
+	// The host's own call is never asked a question, so it borrows nothing.
+	if request, _ := invocation.FromContext(ctx); borrows(descriptor) && request.Principal().Kind() != invocation.KindWindow {
+		return errBorrowedCaller
 	}
 	return nil
 }
 
+var errBorrowedCaller = resourcev2.NewError("UNSUPPORTED", "An action on another plugin's connection runs from a window or as an AI tool's call.")
+
 func (h *Hub) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	list, _, err := h.ObserveActions(ctx, pluginID, route, typ)
 	return list, err
+}
+
+// GetBorrowedActions lists, for a window, the actions of pluginID that run on route, a connection of owner, as far as a grant
+// allows them now. Where it allows none the plugin is not asked, and so is not told of the connection.
+func (h *Hub) GetBorrowedActions(ctx context.Context, pluginID, owner string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, error) {
+	may := func(effect sdkaction.Effect) bool {
+		var asked sdkaction.Descriptor
+		asked.ConnectionOwner, asked.Effect = owner, effect
+		return h.mayBorrow(pluginID, asked) == nil
+	}
+	if route.Connection == "" || !may(sdkaction.EffectRead) {
+		return []sdkaction.Descriptor{}, nil
+	}
+	list, _, err := h.listBorrowing(ctx, pluginID, route)
+	return slices.DeleteFunc(list, func(d sdkaction.Descriptor) bool {
+		return d.ConnectionOwner != owner || d.Effect != sdkaction.EffectRead && !may(d.Effect)
+	}), err
 }
 
 // listBorrowing reads the connection and plugin actions of a plugin for the lane that delegates, the actions that borrow a
@@ -219,6 +240,14 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	if err != nil {
 		return preparedAction{}, nil, err
 	}
+	// Resolve asks the plugin for its actions on the route, which tells it the connection's id: a plugin that no grant lets
+	// borrow is not told. The descriptor here is the caller's; the loan below is taken for the registry's own.
+	if pinned := request.ExpectedDescriptor; borrows(pinned) && borrowedRoute(ctx) && !agentCall(ctx) {
+		if err = h.mayBorrow(pluginID, *pinned); err != nil {
+			cleanup()
+			return preparedAction{}, nil, err
+		}
+	}
 	plan, err := h.registry.Resolve(source.Context, source, pluginID, request, streaming)
 	if err == nil {
 		err = validateRunOrigin(ctx, &plan.Request)
@@ -231,6 +260,9 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	}
 	if err == nil {
 		err = requirePageLane(ctx, plan.Request.ExpectedDescriptor)
+	}
+	if err == nil && borrows(plan.Request.ExpectedDescriptor) && !agentCall(ctx) {
+		plan.Context, err = h.borrow(plan.Context, pluginID, *plan.Request.ExpectedDescriptor, plan.Request.Route.Connection)
 	}
 	if err != nil {
 		cleanup()

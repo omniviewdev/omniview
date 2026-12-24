@@ -40,6 +40,8 @@ type answer struct {
 	Withheld     *withheld         `json:"withheld,omitempty"`
 	Truncated    *truncated        `json:"truncated,omitempty"`
 	Note         string            `json:"note"`
+	// record is the one that the answer is of.
+	record *Record
 }
 
 type answerPage struct {
@@ -69,6 +71,10 @@ type answerSubject struct {
 	ValuesHidden *bool `json:"valuesHidden,omitempty"`
 	// Health is said of the resource that is the subject or the focus: an [answerHealth], or why there is none.
 	Health any `json:"health,omitempty"`
+	// Signals is what the sources of signals say of that resource, on a read and never to a watch.
+	Signals *answerSignals `json:"signals,omitempty"`
+	// read is the subject whose signals are to be read, and nil where none are.
+	read *Subject
 	// plugin is the one plugin that the subject is of, and empty where it is not known which of two it is.
 	plugin string
 }
@@ -102,6 +108,8 @@ type withheld struct {
 type truncated struct {
 	Subjects    int `json:"subjects"`
 	Findings    int `json:"findings,omitempty"`
+	Events      int `json:"events,omitempty"`
+	Signals     int `json:"signals,omitempty"`
 	ScopeValues int `json:"scopeValues,omitempty"`
 	Crumbs      int `json:"crumbs,omitempty"`
 	// Dimensions are the dimensions of the scope that are left out, with what they counted.
@@ -129,7 +137,7 @@ func (a *answer) render(fits func([]byte) bool) ([]byte, error) {
 }
 
 // cut takes one more thing out of the answer and counts it: the selected subjects from the end, then the listed
-// findings, the values of the scope, the crumbs and the panel's subject, and after them what the answer can still be read without: at the last the
+// findings, the events and the signal values, the values of the scope, the crumbs and the panel's subject, and after them what the answer can still be read without: at the last the
 // names, and then the identifiers, which are left out whole and never shortened. It answers false when there is nothing
 // left to take.
 func (a *answer) cut() bool {
@@ -138,6 +146,7 @@ func (a *answer) cut() bool {
 		a.Selection.Subjects = a.Selection.Subjects[:len(a.Selection.Subjects)-1]
 		a.Truncated.Subjects++
 	case a.cutFinding():
+	case a.cutSignal():
 	case a.cutScopeValue():
 	case a.Page != nil && len(a.Page.Crumbs) > 0:
 		a.Page.Crumbs = a.Page.Crumbs[:len(a.Page.Crumbs)-1]

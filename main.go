@@ -65,6 +65,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
@@ -1101,7 +1102,8 @@ func main() {
 		os.Exit(1)
 	}
 	pageHealth := healthsource.New(healthsource.Config{Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks})
-	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageWindows{&windowService}, time.Now)
+	pageSignals := contextsource.New(contextsource.Config{Hub: signals.hub, Serves: signals.checks.Serves})
+	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageSignals, pageWindows{&windowService}, time.Now)
 	app.OnShutdown(pageView.Close)
 	pageHost.Observe(pageView.Changed)
 	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })

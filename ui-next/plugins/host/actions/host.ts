@@ -205,6 +205,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   });
   const pluginLeases = new Map<string, Lease>();
   const contributorLeases = new Map<string, ContributorLease>();
+  /** What each contributor runs on the connection of the page on screen by a grant: it is told of that connection and no other. */
+  const borrowedLeases = new Map<ContributorLease, { readonly on: Lease; readonly release: () => void }>();
   const connectionLeases = new Map<string, Lease>();
   const pageLeases = new Map<string, () => void>();
   const blocked = new Set<string>();
@@ -349,7 +351,30 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     projected = [];
     items = EMPTY;
     releasePage();
+    syncBorrowed();
     changed();
+  }
+
+  function syncBorrowed() {
+    const on = foreground?.connection;
+    for (const [contributor, lease] of borrowedLeases) {
+      if (lease.on !== on || contributorLeases.get(contributor.provider.pluginID) !== contributor) {
+        borrowedLeases.delete(contributor);
+        lease.release();
+      }
+    }
+
+    // A plugin with no resource provider has no connection to lend.
+    if (on === undefined || on.owner.resourceProvider === false) {
+      return;
+    }
+
+    for (const contributor of contributorLeases.values()) {
+      const { pluginID } = contributor.provider;
+      if (pluginID !== on.owner.id && !borrowedLeases.has(contributor)) {
+        borrowedLeases.set(contributor, { on, release: runtime.store.retain({ pluginID, route: on.target.route, owner: on.owner.id }) });
+      }
+    }
   }
 
   /** What a publication says of its page, the same frozen object while it says the same. It does not ask whether the page is current. */
@@ -488,6 +513,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     contributorLeases.delete(pluginID);
     lease.stop();
     lease.release?.();
+    syncBorrowed();
     if (attached) {
       runtime.store.invalidate(pluginID, '');
     }
@@ -539,6 +565,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         release();
       }
     }
+
+    syncBorrowed();
   }
 
   function syncPageLeases(type: ActionTargetV1 | undefined, instance: ActionTargetV1 | undefined) {
