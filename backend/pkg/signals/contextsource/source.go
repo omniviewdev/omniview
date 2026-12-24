@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
@@ -55,10 +56,12 @@ func (s *Source) Facts(ctx context.Context, request agentcontext.SignalRequest) 
 		return out
 	}
 	subject := signals.QuerySubject{PluginID: request.Plugin, Subject: request.Subject}
+	// The hub asks nothing of a source that the caller may not be shown, so that none of it is chosen, counted or waited for.
+	allows := func(key access.Key) bool { return request.Source(key.Plugin, key.Connection) }
 	current := signals.ReadWindow{Current: new(signals.CurrentRead), Range: nil, Rows: nil}
 	// The catalog of a current read names the claim of each signal that the read takes.
 	catalog, err := s.config.Hub.Catalog(ctx, request.Caller, hub.CatalogRequest{
-		Subject: subject, Current: request.Current, Window: &current, Live: false,
+		Subject: subject, Current: request.Current, Allows: allows, Window: &current, Live: false,
 	})
 	if err != nil {
 		if class := classOf(ctx, err); class != string(hub.ClassDenied) {
@@ -66,25 +69,18 @@ func (s *Source) Facts(ctx context.Context, request agentcontext.SignalRequest) 
 		}
 		return out
 	}
-	for _, failure := range catalog.Failures {
-		if request.Source(failure.Provider.Plugin, failure.Provider.Connection) {
-			out.SourcesNotRead++
-		}
-	}
-	chosen := pick(catalog.Descriptors, request.Source, &out)
-	s.values(ctx, request, subject, current, chosen.values, &out)
-	s.events(ctx, request, subject, chosen.events, &out)
+	out.SourcesNotRead = len(catalog.Failures)
+	chosen := pick(catalog.Descriptors, &out)
+	s.values(ctx, request, allows, subject, current, chosen.values, &out)
+	s.events(ctx, request, allows, subject, chosen.events, &out)
 	return out
 }
 
-// pick keeps the claims whose source the caller may be shown. What it may not is left out before anything is counted.
-func pick(choices []hub.Choice, shown func(plugin, connection string) bool, out *agentcontext.SignalFacts) picked {
+// pick keeps the claims that are read, in the order of the catalog, and counts the value signals beyond them.
+func pick(choices []hub.Choice, out *agentcontext.SignalFacts) picked {
 	var chosen picked
 	for i := range choices {
 		claim := choices[i].Selected
-		if !readable(&choices[i], shown) {
-			continue
-		}
 		switch claim.Descriptor.Kind {
 		case signals.KindNumeric, signals.KindSeries:
 			if len(chosen.values) == agentcontext.MaxSignalValues {
@@ -102,20 +98,10 @@ func pick(choices []hub.Choice, shown func(plugin, connection string) bool, out 
 	return chosen
 }
 
-// readable says whether the claim that the hub selected may be shown. The frames of a read say their source and not the
-// connection that served them, so that every claim of the same source must be one that may be shown: a choice that is
-// made again while the read runs then gives nothing that may not be.
-func readable(choice *hub.Choice, shown func(plugin, connection string) bool) bool {
-	allowed := func(claim *hub.Claim) bool { return shown(claim.Provider.Plugin, claim.Provider.Connection) }
-	return allowed(&choice.Selected) && !slices.ContainsFunc(choice.Alternatives, func(other hub.Claim) bool {
-		return other.Descriptor.Source == choice.Selected.Descriptor.Source && !allowed(&other)
-	})
-}
-
 // values adds the current value of each claim, in the order of the catalog, with one read for those that can be read.
 func (s *Source) values(
-	ctx context.Context, request agentcontext.SignalRequest, subject signals.QuerySubject, window signals.ReadWindow,
-	claims []hub.Claim, out *agentcontext.SignalFacts,
+	ctx context.Context, request agentcontext.SignalRequest, allows func(access.Key) bool, subject signals.QuerySubject,
+	window signals.ReadWindow, claims []hub.Claim, out *agentcontext.SignalFacts,
 ) {
 	if len(claims) == 0 {
 		return
@@ -137,7 +123,8 @@ func (s *Source) values(
 	}
 	if len(ids) != 0 {
 		var read hub.ReadRequest
-		read.Subjects, read.Signals, read.Window, read.Current = []signals.QuerySubject{subject}, ids, window, request.Current
+		read.Subjects, read.Signals, read.Window = []signals.QuerySubject{subject}, ids, window
+		read.Current, read.Allows = request.Current, allows
 		answer, err := s.config.Hub.Read(ctx, request.Caller, read)
 		denied := fill(held, claims, asked, &answer, classOrNone(ctx, err))
 		// What the hub refuses is left out as if it were not there.
@@ -178,7 +165,7 @@ func fill(held []agentcontext.SignalValue, claims []hub.Claim, asked []int, answ
 			continue
 		}
 		i := slices.IndexFunc(claims, func(claim hub.Claim) bool { return claim.Descriptor.ID == frame.Fields[numericValue].Name })
-		// A frame of another source than the one that was looked at is not shown: nothing says that it may be.
+		// A frame of another source than the claim's is not shown under it: the claim says whose words its name is.
 		if i < 0 || frame.Meta.Source != claims[i].Descriptor.Source {
 			continue
 		}
@@ -215,7 +202,8 @@ const (
 
 // events adds the newest events of severity warning or worse.
 func (s *Source) events(
-	ctx context.Context, request agentcontext.SignalRequest, subject signals.QuerySubject, claim *hub.Claim, out *agentcontext.SignalFacts,
+	ctx context.Context, request agentcontext.SignalRequest, allows func(access.Key) bool, subject signals.QuerySubject,
+	claim *hub.Claim, out *agentcontext.SignalFacts,
 ) {
 	if claim == nil {
 		return
@@ -225,7 +213,8 @@ func (s *Source) events(
 		return
 	}
 	var read hub.ReadRequest
-	read.Subjects, read.Signals, read.Current = []signals.QuerySubject{subject}, []string{claim.Descriptor.ID}, request.Current
+	read.Subjects, read.Signals = []signals.QuerySubject{subject}, []string{claim.Descriptor.ID}
+	read.Current, read.Allows = request.Current, allows
 	read.Window.Rows = &signals.RowsRead{Since: 0, Until: 0, Limit: eventRows, Cursor: "", Order: signals.OrderNewestFirst}
 	answer, err := s.config.Hub.Read(ctx, request.Caller, read)
 	if failed := classOrNone(ctx, err); failed != "" {

@@ -51,7 +51,7 @@ type SignalRequest struct {
 	Plugin  string
 	Subject resourcev2.Subject
 	// Source says whether the agent may be shown what a connection serves. It is asked of every source of a signal, and
-	// what it refuses is neither read nor counted.
+	// nothing is asked of one that it refuses, nor is anything of it counted.
 	Source func(plugin, connection string) bool
 	// Current says whether what admitted the request is still there.
 	Current func() error

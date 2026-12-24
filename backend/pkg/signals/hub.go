@@ -320,7 +320,7 @@ func (h *Hub) reach(r *reader, key access.Key) (signals.Provider, error) {
 }
 
 func (h *Hub) providerFor(r *reader, key access.Key) (signals.Provider, error) {
-	if !h.policy.Permits(r.caller, key) {
+	if !h.policy.Permits(r.caller, key) || r.allows != nil && !r.allows(key) {
 		return nil, denied()
 	}
 	// Register the authorized key before calling the registry. Retire can then fence a lookup in

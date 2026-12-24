@@ -25,6 +25,10 @@ type QueryRequest struct {
 	// providers of the call and before it sends them anything about a subject, and on each read of an observation. An error ends the call as unavailable, which the caller may
 	// try again: it admits the subjects anew. It is a port, asked under no lock.
 	Current func() error
+	// Allows, when not nil, narrows what the rules let the caller read for this call: a connection that it refuses is as one
+	// that the rules refuse, so that nothing is asked of it, not even which signals it serves. It is a port, asked under no
+	// lock.
+	Allows func(access.Key) bool
 	// Background says that no one waits for the answer: the host reads on a schedule of its own. No other caller may say so;
 	// the reads of agents and automations are background ones whatever they ask. What only such reads asked for is cached in
 	// the share of the cache that theirs is, at most half of it, and takes no ordinary entry for room in the pair cache. It
@@ -66,7 +70,7 @@ func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, reques
 	if request.Background && caller.Kind() != invocation.KindHost {
 		return nil, NewError(ClassDenied)
 	}
-	r, err := h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals))
+	r, err := h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals), request.Allows)
 	if err != nil {
 		return nil, err
 	}

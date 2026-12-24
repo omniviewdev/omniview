@@ -16,7 +16,7 @@ import (
 func (h *Hub) ConnectionCatalog(ctx context.Context, caller invocation.Principal, connection access.Key, current func() error) (Catalog, error) {
 	ctx, end := startOp(ctx, "signals.catalog")
 	subject := signals.QuerySubject{PluginID: connection.Plugin, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: connection.Connection}, Reference: nil, Part: nil}}
-	r, err := h.authorize(ctx, caller, []signals.QuerySubject{subject}, 0)
+	r, err := h.authorize(ctx, caller, []signals.QuerySubject{subject}, 0, nil)
 	defer end(&err)
 	if err != nil {
 		return Catalog{}, err

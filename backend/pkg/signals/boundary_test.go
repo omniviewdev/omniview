@@ -63,6 +63,19 @@ func desktopAllowed() []string {
 	}
 }
 
+// contextSourceAllowed is what the reader of signals for page context imports: the hub and its frames, the port that it
+// implements, and the identity of a caller and of a connection.
+func contextSourceAllowed() []string {
+	return []string{
+		sdkPkg + "signals",
+		sdkPkg + "severity",
+		backend + "access",
+		backend + "agentcontext",
+		backend + "invocation",
+		backend + "signals",
+	}
+}
+
 // outsideTheBoundary returns the imports of source that are neither the standard library nor in allowed.
 func outsideTheBoundary(t *testing.T, name string, source any, allowed []string) []string {
 	t.Helper()
@@ -101,6 +114,8 @@ func outsideDirectory(t *testing.T, dir string) []string {
 			allowed = doubles
 		case filepath.Join(dir, "desktop"):
 			allowed = desktop
+		case filepath.Join(dir, "contextsource"):
+			allowed = contextSourceAllowed()
 		}
 		if imports := outsideTheBoundary(t, file, nil, allowed); len(imports) != 0 {
 			t.Logf("%s imports %q outside the boundary", file, imports)

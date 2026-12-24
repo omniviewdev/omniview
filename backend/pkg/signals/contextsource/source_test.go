@@ -413,6 +413,26 @@ func TestAnAgentGetsWhatThePageShowsLessWhatItMayNotRead(t *testing.T) {
 	})
 }
 
+// A source whose telemetry the agent may not read is not even asked to describe its signals, also where the hub's own
+// rule would let it be read: one that does not answer then takes nothing of the time of the others.
+func TestASourceWithoutTelemetryIsNotAskedToDescribe(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own(), bound())
+		f.differential()
+		release := f.beta.Hold()
+		defer release()
+		gate := newGate()
+		gate.untold[bound()] = true
+
+		body, got := f.agent(t, gate)
+
+		values, events := told(t, got)
+		assert.Equal(t, "0.25", values["cpu"], "%s", body)
+		assert.Len(t, events, 2)
+		assert.Empty(t, f.beta.Calls())
+	})
+}
+
 // A connection that the relay blocks is one that the hub's own rule refuses: nothing is asked of it at all.
 func TestABlockedSourceIsAskedNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

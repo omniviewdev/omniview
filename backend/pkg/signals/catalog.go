@@ -18,6 +18,8 @@ type CatalogRequest struct {
 	Subject signals.QuerySubject
 	// Current has the meaning of [QueryRequest.Current].
 	Current func() error
+	// Allows has the meaning of [QueryRequest.Allows].
+	Allows func(access.Key) bool
 	// Window, when set, has each signal select the claim that a read of the window takes, which may be another than the
 	// one that is selected for no window: a claim that cannot answer the window is selected only when none can.
 	Window *signals.ReadWindow
@@ -72,7 +74,7 @@ type CatalogFailure struct {
 // settings, permissions and preferences are not cached. Discovery never changes the sample selection.
 func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request CatalogRequest) (Catalog, error) {
 	ctx, end := startOp(ctx, "signals.catalog")
-	r, err := h.authorize(ctx, caller, []signals.QuerySubject{request.Subject}, 0)
+	r, err := h.authorize(ctx, caller, []signals.QuerySubject{request.Subject}, 0, request.Allows)
 	defer end(&err)
 	if err != nil {
 		return Catalog{}, err
@@ -316,7 +318,9 @@ type reader struct {
 	share  *share
 	// background is the request's (QueryRequest.Background).
 	background bool
-	routes     map[access.Key]routes
+	// allows is the request's (QueryRequest.Allows).
+	allows func(access.Key) bool
+	routes map[access.Key]routes
 	// preferences are those of this read, taken once.
 	preferences Preferences
 	serving     map[access.Key]signals.Provider
@@ -345,8 +349,11 @@ func newReader(ctx context.Context, caller invocation.Principal, count int) *rea
 	return r
 }
 
-func (h *Hub) authorize(ctx context.Context, caller invocation.Principal, subjects []signals.QuerySubject, count int) (*reader, error) {
+func (h *Hub) authorize(
+	ctx context.Context, caller invocation.Principal, subjects []signals.QuerySubject, count int, allows func(access.Key) bool,
+) (*reader, error) {
 	r := newReader(ctx, caller, count)
+	r.allows = allows
 	if err := h.subjects(r, subjects); err != nil {
 		h.release(r)
 		return nil, err
