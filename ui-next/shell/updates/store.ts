@@ -229,9 +229,18 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
     }
 
     publish({ updating: true, step: undefined, updated: 0, refused: [], unstarted: false });
+    // A chunk of its own, loaded at the press.
+    const chunk = await import('./updateEach').catch((error: unknown) => {
+      console.warn('[updates] the update of the plugins could not be loaded', error);
+      return undefined;
+    });
+    if (chunk === undefined) {
+      publish({ updating: false, unstarted: true });
+      return;
+    }
+
     try {
-      const { updateEach } = await import('./updateEach');
-      const { installed, ...pass } = await updateEach(snapshot.plugins.available, {
+      const { installed, ...pass } = await chunk.updateEach(snapshot.plugins.available, {
         install: client.install,
         read: async () => readPlugins('check'),
         offers: () => snapshot.plugins.available,
@@ -243,7 +252,6 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
       publish({ ...pass, plugins: { ...snapshot.plugins, available: snapshot.plugins.available.filter((offer) => !installed.has(offer)) } });
     } catch (error) {
       console.warn('[updates] the plugins could not be updated', error);
-      publish({ unstarted: true });
     } finally {
       publish({ updating: false, step: undefined });
     }

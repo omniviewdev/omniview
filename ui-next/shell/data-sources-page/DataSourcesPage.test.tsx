@@ -16,7 +16,7 @@ const FORM: Form = {
 const SAVED: Datasource = { id: 'ds-1', name: 'Main', credentialSlot: 'token', settings: [{ name: 'url', value: 'https://a.example' }] };
 const FIXED: Provider = { pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] };
 
-function world(over: { saved?: Datasource[]; providers?: Provider[]; stopped?: string[]; save?: () => Promise<void>; droppedValues?: number; name?: string } = {}) {
+function world(over: { saved?: Datasource[]; providers?: Provider[]; notRunning?: string[]; save?: () => Promise<void>; droppedValues?: number; name?: string } = {}) {
   let saved = over.saved ?? [];
   const calls: string[] = [];
   const client = {
@@ -27,7 +27,7 @@ function world(over: { saved?: Datasource[]; providers?: Provider[]; stopped?: s
     setPreference: async () => undefined,
     signals: async () => [],
     providers: async () => over.providers ?? [over.name === undefined ? FIXED : { ...FIXED, name: over.name }],
-    stopped: async () => over.stopped ?? [],
+    notRunning: async () => over.notRunning ?? [],
     settings: async (_target: { readonly plugin: string }) => FORM,
     list: async (_target: { readonly plugin: string }) => {
       calls.push('list');
@@ -102,12 +102,13 @@ beforeAll(() => {
 afterEach(cleanup);
 
 describe('the Data sources page', () => {
-  it('says that the plugin with data sources is stopped, and where to start it', async () => {
+  // Off, failed, still starting: the page says only what holds of each.
+  it('says that the plugin with data sources is not running, and where to look', async () => {
     // A start without plugins: no plugin serves, and none lists a connection.
-    await open(world({ providers: [], stopped: ['Grafana'] }).client, undefined, []);
+    await open(world({ providers: [], notRunning: ['Grafana'] }).client, undefined, []);
 
-    expect(screen.getByText('Grafana is stopped')).toBeInTheDocument();
-    expect(screen.getByText('Start it on the Plugins page to set up its data sources.')).toBeInTheDocument();
+    expect(screen.getByText('Grafana is not running')).toBeInTheDocument();
+    expect(screen.getByText('Its data sources can be set up once it runs. See the Plugins page.')).toBeInTheDocument();
     expect(screen.queryByText('No data sources to set up')).not.toBeInTheDocument();
   });
 

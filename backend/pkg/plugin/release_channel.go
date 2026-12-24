@@ -213,7 +213,9 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 	}
 	pm.recordsMu.RLock()
 	var candidates []hostChannelCandidate
+	borrows := make(map[string][]string)
 	for id, record := range pm.records {
+		borrows[id] = ownersOf(record.Metadata)
 		if followsHostChannel(record) {
 			candidates = append(candidates, hostChannelCandidate{id: id, version: record.Metadata.Version, revision: record.Revision})
 		}
@@ -222,6 +224,9 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 	if len(candidates) == 0 {
 		return
 	}
+	// The order of the offered updates: a borrower's new version may need its owner's.
+	slices.SortFunc(candidates, func(a, b hostChannelCandidate) int { return strings.Compare(a.id, b.id) })
+	candidates = ownersFirst(candidates, func(plugin hostChannelCandidate) string { return plugin.id }, borrows)
 
 	// Bound discovery across the whole pass, not per plugin. A signed install
 	// uses the manager lifetime and normal transaction limits.

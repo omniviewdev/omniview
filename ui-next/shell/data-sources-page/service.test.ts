@@ -22,7 +22,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
 
 describe('the plugins that serve signals and do not run', () => {
   it('are named', async () => {
-    expect(await datasourcesClient.stopped()).toEqual(['Asleep']);
+    expect(await datasourcesClient.notRunning()).toEqual(['Asleep']);
   });
 });
 

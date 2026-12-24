@@ -275,6 +275,24 @@ describe('one press for all plugins', () => {
   const cog = { ...gadgetUpdate, pluginID: 'cog', name: 'Cog', release: { version: '1.2.0', previousRevision: 'c1', artifactChecksum: 'cog-bytes' } };
   const gadget = { ...gadgetUpdate, release: { ...gadgetUpdate.release, artifactChecksum: 'listed-bytes' } };
 
+  it('does not say that a pass could not start where it did, and ended on an error', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const host = fakeHost();
+    host.held.plugins = { available: [cog, gadget] };
+    const updates = await started(host);
+    await updates.check();
+    updates.subscribe(() => {
+      if (updates.getSnapshot().step !== undefined) {
+        throw new Error('a listener failed');
+      }
+    });
+
+    await updates.updateAll();
+
+    expect(updates.getSnapshot()).toMatchObject({ updating: false, step: undefined, unstarted: false });
+    warned.mockRestore();
+  });
+
   it('does not install a release whose package is not the one that was listed', async () => {
     const host = fakeHost();
     host.held.plugins = { available: [cog, gadget] };

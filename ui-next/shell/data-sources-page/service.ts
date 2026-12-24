@@ -24,7 +24,7 @@ export const datasourcesClient: DatasourcesClient = {
   },
   signals: async (target) => (await SignalService.ConnectionCatalog(request(target)))?.signals ?? [],
   providers: async () => (await SignalService.Providers())?.providers ?? [],
-  stopped: async () => ((await PluginManager.ListPlugins()) ?? [])
+  notRunning: async () => ((await PluginManager.ListPlugins()) ?? [])
     .filter(({ phase, metadata }) => phase !== 'Running' && (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Signals) === true)
     .map(({ metadata }) => metadata.name),
   settings: async (target) => await SignalService.Settings(request(target)) ?? { fields: [], credentialSlots: [] },

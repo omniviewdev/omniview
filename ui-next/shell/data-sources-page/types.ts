@@ -34,7 +34,7 @@ export type DatasourcesClient = {
   readonly signals: (about: Target) => Promise<readonly CatalogSignal[]>;
   readonly providers: () => Promise<readonly Provider[]>;
   /** The names of the installed plugins that serve signals and do not run: `providers` answers only for those that do. */
-  readonly stopped: () => Promise<readonly string[]>;
+  readonly notRunning: () => Promise<readonly string[]>;
   readonly settings: (target: Target) => Promise<Form>;
   readonly list: (target: Target) => Promise<{ readonly datasources: readonly Datasource[]; readonly droppedValues: number }>;
   readonly save: (target: Target, datasource: Datasource) => Promise<void>;

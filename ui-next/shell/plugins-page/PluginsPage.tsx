@@ -19,7 +19,7 @@ import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPreview } from './core/types';
 import { ConfirmUninstall } from './ConfirmUninstall';
 import { Detail, type ReleaseFailure } from './Detail';
-import { RELEASE_REFUSALS } from './releaseRefusals';
+import { releaseRefusal } from './releaseRefusals';
 import type { OfferedRelease } from './registry';
 import type { DevelopmentClient } from './Development';
 import { reportFailure } from './failureReport';
@@ -142,8 +142,7 @@ function releaseOperations(client: RegistryClient) {
         (error: unknown) => {
           const problem = parseAppError(error);
           const { type } = problem;
-          const refusal = manifestRefusal(problem, change.from !== undefined) ??
-            (Object.hasOwn(RELEASE_REFUSALS, type) ? RELEASE_REFUSALS[type] : undefined);
+          const refusal = manifestRefusal(problem, change.from !== undefined) ?? releaseRefusal(problem);
           const failure = refusal ?? { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };
           publish({ running: null, failed: { change, failure, settings: type === 'omniview:settings/invalid-config', retryable: refusal === undefined } });
         },

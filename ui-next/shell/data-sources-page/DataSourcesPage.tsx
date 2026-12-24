@@ -523,18 +523,18 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
   const [providers, setProviders] = useState<readonly Provider[] | 'failed' | undefined>(undefined);
   const [turn, setTurn] = useState(0);
   const [hidden, setHidden] = useState(NOTHING);
-  const [stopped, setStopped] = useState<readonly string[]>([]);
+  const [idle, setIdle] = useState<readonly string[]>([]);
   useEffect(() => {
     let live = true;
-    // What is stopped only words the empty page: a list that cannot be read leaves the plain words.
-    const asleep = deps.client.stopped().catch((error: unknown) => {
-      console.warn('[data-sources] the stopped plugins could not be read', error);
+    // What does not run only words the empty page: a list that cannot be read leaves the plain words.
+    const asked = deps.client.notRunning().catch((error: unknown) => {
+      console.warn('[data-sources] the plugins that do not run could not be read', error);
       return [];
     });
-    Promise.all([deps.client.providers(), asleep]).then(
+    Promise.all([deps.client.providers(), asked]).then(
       ([answer, names]) => {
         if (live) {
-          setStopped(names.map(nameOf));
+          setIdle(names.map(nameOf));
           setProviders(answer);
         }
       },
@@ -590,10 +590,11 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
     void credentials.refresh();
   };
 
-  const one = stopped.length === 1;
-  const none = stopped.length === 0
+  // Off, failed or still starting: the words hold of each.
+  const one = idle.length === 1;
+  const none = idle.length === 0
     ? <EmptyState icon="database" title="No data sources to set up" hint="No connection of a plugin takes one." />
-    : <EmptyState icon="database" title={`${stopped.join(' and ')} ${one ? 'is' : 'are'} stopped`} hint={`Start ${one ? 'it' : 'them'} on the Plugins page to set up ${one ? 'its' : 'their'} data sources.`} />;
+    : <EmptyState icon="database" title={`${idle.join(' and ')} ${one ? 'is' : 'are'} not running`} hint={`${one ? 'Its' : 'Their'} data sources can be set up once ${one ? 'it runs' : 'they run'}. See the Plugins page.`} />;
   let body;
   if (providers === undefined) {
     body = <LoadingBody label="Loading data sources" columns={1} />;
