@@ -6,6 +6,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -13,6 +15,10 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 )
+
+// quiet is the least time between two words that something changed. What follows computes its answers again at each
+// word, which reads the coverage of a connection and the whole list.
+const quiet = 100 * time.Millisecond
 
 // Host is what the source asks about connections. [resource.CheckHost] implements it.
 type Host interface {
@@ -105,12 +111,40 @@ func count(out *agentcontext.Findings, record *problems.Record) bool {
 }
 
 // Follow tells changed of every change of the list of problems, and of every change of what the checks of a connection
-// hold, which can change what is covered without changing the list.
+// hold, which can change what is covered without changing the list. A burst of them is told once: changed is called at
+// most once in each [quiet], and not after the function that Follow answers has returned.
 func (s *Source) Follow(changed func()) func() {
-	list := s.config.Registry.Subscribe(func(uint64) { changed() })
-	host := s.config.Host.OnChange(func(string, string) { changed() })
+	var (
+		mu     sync.Mutex
+		timer  *time.Timer
+		closed bool
+	)
+	tell := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		timer = nil
+		// changed does not block ([agentcontext.Health]), so that it is called under the lock that stop takes.
+		if !closed {
+			changed()
+		}
+	}
+	gather := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !closed && timer == nil {
+			timer = time.AfterFunc(quiet, tell)
+		}
+	}
+	list := s.config.Registry.Subscribe(func(uint64) { gather() })
+	host := s.config.Host.OnChange(func(string, string) { gather() })
 	return func() {
 		list()
 		host()
+		mu.Lock()
+		defer mu.Unlock()
+		closed = true
+		if timer != nil {
+			timer.Stop()
+		}
 	}
 }

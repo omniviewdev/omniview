@@ -38,9 +38,11 @@ const (
 type host struct {
 	engine *checks.Engine
 
-	mu          sync.Mutex
-	serving     bool
-	coverage    resource.CheckConnectionCoverage
+	mu       sync.Mutex
+	serving  bool
+	coverage resource.CheckConnectionCoverage
+	// reads counts the readings of the coverage: one for each computation of an answer that asks for findings.
+	reads       int
 	subscribers []func(string, string)
 }
 
@@ -55,7 +57,14 @@ func (h *host) Serves(p, c string) bool {
 func (h *host) Coverage(string, string) resource.CheckConnectionCoverage {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.reads++
 	return h.coverage
+}
+
+func (h *host) read() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.reads
 }
 
 func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
@@ -415,14 +424,56 @@ func TestAChangeOfTheListOrOfTheCoverageTellsTheWatch(t *testing.T) {
 		synctest.Wait()
 
 		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:open", plugin+"/failed", object, severity.Error)}, nil)
+		time.Sleep(time.Second)
 		synctest.Wait()
 		assert.Equal(t, 1, told)
 
 		r.host.set(func() { r.host.coverage = resource.CheckConnectionCoverage{Off: true} })
+		time.Sleep(time.Second)
 		synctest.Wait()
 		assert.Equal(t, 2, told)
 
 		r.view.Close()
 		assert.Empty(t, r.host.subscribers)
+	})
+}
+
+func TestABurstOfChangesIsReadAFewTimes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		told := 0
+		cancel, err := r.view.Watch(gate{}, "", func() { told++ })
+		require.NoError(t, err)
+		t.Cleanup(cancel)
+		synctest.Wait()
+		before := r.host.read()
+
+		// A second of changes, one each millisecond, the last of which shows in the answer.
+		for range 999 {
+			r.host.set(func() {})
+			time.Sleep(time.Millisecond)
+			synctest.Wait()
+		}
+		r.host.set(func() { r.host.coverage = resource.CheckConnectionCoverage{Off: true} })
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		assert.LessOrEqual(t, r.host.read()-before, 11, "at most one reading in each 100 ms")
+		assert.Equal(t, 1, told, "and the last change is told")
+	})
+}
+
+func TestNothingIsSaidOnceTheFollowingEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		told := 0
+		stop := r.source.Follow(func() { told++ })
+
+		r.host.set(func() {})
+		stop()
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		assert.Zero(t, told, "also of a change that was waiting")
 	})
 }
