@@ -31,9 +31,9 @@ An agent that subscribes is told when its own answer changes, at most once a sec
 | All of it, now | Press the **Sharing page** or **Sharing selection** item on the status bar, then **Stop sharing** |
 | All of it, or only the selection | Settings, Agent access, **Shared with agents**: Nothing, The page, or The page and the selection |
 | One connection | Set the connection to **Blocked** under Settings, Agent access |
-| Signals of one connection | Turn off the telemetry tools of that connection |
-| One plugin | Switch the plugin off for agents |
-| Everything an agent can do | Switch the agent server off |
+| Everything an agent can do | Switch the **Agent server** off |
+
+The policy also has switches that the new interface does not show: the tools of one connection, such as its telemetry tools, and each plugin. What you set of them in the current interface's AI tools settings holds here too. With a connection's telemetry tools off, the answer has no signals of it. Check results stay: they are not telemetry.
 
 With sharing off the answer is `{"sharing":"off","note":"Context sharing is off."}` and nothing else, and Omniview holds no record of your page. Turning it back on shows only what you have open from then on. Stopping does not take back what an agent has already read.
 
@@ -62,7 +62,7 @@ Omniview keeps the record in memory, one per window. It is not written to disk, 
 There is nothing to implement, and Omniview sends a plugin nothing for this. What your plugin already declares decides what an agent sees.
 
 - **Hide a type's values.** Set `AgentValues` to hidden on the resource type, or mark its history sensitive and leave `AgentValues` unset. Agents then get the address of an object and nothing else of it. A type that Omniview holds no declaration of is treated the same way.
-- **Titles, breadcrumbs, labels and part names** of your pages are shown to agents that may read the connection. Do not put values of a resource in them. A person who switches off your plugin's agent content hides the title, the breadcrumbs, the names of your signals and checks, and the reason and message of your events.
+- **Titles, breadcrumbs, labels and part names** of your pages are shown to agents that may read the connection. Do not put values of a resource in them. Where your plugin's agent content is off, an agent gets neither the title, the breadcrumbs, the names of your signals, the titles of your checks, or the reason and message of your events.
 - **Check titles** are shown, so keep them static. Finding sentences and evidence are not.
 - **Signals** come from the providers that your plugin or the person has bound, as your pages read them. For agents, the events of one object are read once in 15 seconds at most.
 - **A custom page** has no subject: an agent is told its title and connection only.
