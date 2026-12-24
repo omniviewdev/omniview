@@ -242,7 +242,7 @@ func (pm *pluginManager) syncDiscovered(ctx, install context.Context, host strin
 	for _, plugin := range plugins {
 		if semver.IsValid("v" + strings.TrimPrefix(plugin.version, "v")) {
 			candidates = append(candidates, pluginUpdateCandidate{
-				id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: "",
+				id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: "", revision: plugin.revision, dataOnly: false,
 			})
 		}
 	}
@@ -323,7 +323,7 @@ func (pm *pluginManager) installDiscoveredRelease(
 	ctx context.Context, host string, plugin hostChannelCandidate, group *pluginUpdateGroup, update regclient.PluginUpdate,
 ) error {
 	target, offered := offeredTarget(group.client, pluginUpdateCandidate{
-		id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: host,
+		id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: host, revision: plugin.revision, dataOnly: false,
 	}, update)
 	if !offered || !update.ChannelActive || target.Channel != host {
 		return nil

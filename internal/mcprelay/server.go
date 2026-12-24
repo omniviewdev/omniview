@@ -127,6 +127,8 @@ type Relay struct {
 	after func(time.Duration, func()) (stop func())
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
 	stopCopied, removeCopied func()
+	// copied is the last credential that was put on the clipboard.
+	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
 	unsaved              bool
 	log                  logging.Logger

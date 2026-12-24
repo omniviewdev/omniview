@@ -34,7 +34,11 @@ type PluginUpdate struct {
 	Name             string `json:"name"`
 	InstalledVersion string `json:"installedVersion"`
 	Version          string `json:"version"`
-	Channel          string `json:"channel"` // "stable" or the feature channel of Version.
+	Channel          string `json:"channel"`  // "stable" or the feature channel of Version.
+	Registry         string `json:"registry"` // The name of the registry that offers it.
+	// Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
+	// offered for.
+	Release RegistryRelease `json:"release"`
 }
 
 // PluginAutoUpdate is an update the start-up sync installed.
@@ -147,12 +151,27 @@ func pluginUpdateMessage(err error) string {
 	}
 }
 
-type pluginUpdateCandidate struct{ id, name, version, pinned, channel string }
+type pluginUpdateCandidate struct {
+	id, name, version, pinned, channel string
+	// What an install binds to: the installation that was asked about.
+	revision string
+	dataOnly bool
+}
+
+// release is the selection of one offered release for this installation. A pinned plugin stays pinned.
+func (plugin pluginUpdateCandidate) release(version, channel, source, checksum string) RegistryRelease {
+	return RegistryRelease{
+		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: plugin.pinned,
+		PinChannel: plugin.pinned != "", RequireDataOnly: plugin.dataOnly,
+		Version: version, Channel: channel, RegistrySource: source, ArtifactChecksum: checksum, Unreviewed: true,
+	}
+}
 
 // pluginUpdateGroup is the plugins installed from one registry snapshot.
 type pluginUpdateGroup struct {
 	client  *registry.Client
 	source  string
+	name    string // The registry's.
 	plugins []pluginUpdateCandidate
 }
 
@@ -178,7 +197,7 @@ func (pm *pluginManager) groupByRegistry(
 		}
 		group := bySource[origin.Source]
 		if group == nil {
-			group = &pluginUpdateGroup{client: client, source: origin.Source, plugins: nil}
+			group = &pluginUpdateGroup{client: client, source: origin.Source, name: origin.Name, plugins: nil}
 			bySource[origin.Source] = group
 			groups = append(groups, group)
 		}
@@ -284,15 +303,22 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	}
 
 	names := make(map[string]string)
+	borrows := make(map[string][]string)
 	var candidates []pluginUpdateCandidate
 	pm.recordsMu.RLock()
 	for id, record := range pm.records {
 		names[id] = cmp.Or(record.Metadata.Name, id)
+		if requires := record.Metadata.Requires; requires != nil {
+			for _, connection := range requires.Connections {
+				borrows[id] = append(borrows[id], connection.Plugin)
+			}
+		}
 		// The same installations the Plugins page offers a release change for.
 		if record.Enabled && record.Origin != builtinPluginOrigin && !devLinked(record.DevMode, record.DevPath) &&
 			record.ArchiveProvenance.Kind != plugintypes.ArchiveLocal && record.Revision != "" && record.Metadata.Version != "" {
 			candidates = append(candidates, pluginUpdateCandidate{
 				id: id, name: names[id], version: record.Metadata.Version, pinned: record.ReleaseChannel, channel: "",
+				revision: record.Revision, dataOnly: record.Metadata.IsDataOnly(),
 			})
 		}
 	}
@@ -321,12 +347,40 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 		return cmp.Or(strings.Compare(strings.ToLower(aName), strings.ToLower(bName)), strings.Compare(aID, bID))
 	}
 	slices.SortFunc(result.Available, func(a, b PluginUpdate) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
+	result.Available = ownersFirst(result.Available, borrows)
 	slices.SortFunc(result.Applied, func(a, b PluginAutoUpdate) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
 	slices.SortFunc(result.Failed, func(a, b PluginUpdateFailure) int { return byName(a.Name, a.PluginID, b.Name, b.PluginID) })
 	slices.SortFunc(result.Blocked, func(a, b PluginUpdateBlocked) int {
 		return cmp.Or(byName(a.Name, a.PluginID, b.Name, b.PluginID), strings.Compare(a.Version, b.Version))
 	})
 	return result
+}
+
+// ownersFirst orders the offered updates so that a plugin comes after those it borrows connections from: a borrower that
+// is updated first may need what the old owner does not give. It keeps the order otherwise; of plugins that borrow from
+// each other, one comes first.
+func ownersFirst(updates []PluginUpdate, borrows map[string][]string) []PluginUpdate {
+	waiting := make(map[string]PluginUpdate, len(updates))
+	for _, update := range updates {
+		waiting[update.PluginID] = update
+	}
+	ordered := make([]PluginUpdate, 0, len(updates))
+	var place func(id string)
+	place = func(id string) {
+		update, ok := waiting[id]
+		if !ok {
+			return
+		}
+		delete(waiting, id)
+		for _, owner := range borrows[id] {
+			place(owner)
+		}
+		ordered = append(ordered, update)
+	}
+	for _, update := range updates {
+		place(update.PluginID)
+	}
+	return ordered
 }
 
 // pluginLookup gathers the answers of the registry requests of one listing.
@@ -401,7 +455,7 @@ func (l *pluginLookup) group(ctx context.Context, group *pluginUpdateGroup) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		for _, plugin := range group.plugins {
-			l.result.add(group.client, plugin, answers[plugin.id])
+			l.result.add(group, plugin, answers[plugin.id])
 		}
 	}
 }
@@ -423,15 +477,17 @@ func (l *pluginLookup) plugin(ctx context.Context, plugin pluginUpdateCandidate)
 }
 
 // add lists what one batch answer says about a plugin.
-func (result *PluginUpdates) add(client *registry.Client, plugin pluginUpdateCandidate, update regclient.PluginUpdate) {
+func (result *PluginUpdates) add(group *pluginUpdateGroup, plugin pluginUpdateCandidate, update regclient.PluginUpdate) {
 	if update.Status == regclient.UpdateNotFound {
 		return
 	}
-	target, offered := offeredTarget(client, plugin, update)
+	target, offered := offeredTarget(group.client, plugin, update)
 	offered = offered && registry.IsArtifactChecksum(target.Checksum)
 	if offered {
 		result.Available = append(result.Available, PluginUpdate{
 			PluginID: plugin.id, Name: plugin.name, InstalledVersion: plugin.version, Version: target.Version, Channel: target.Channel,
+			Registry: group.name,
+			Release:  plugin.release(target.Version, target.Channel, group.source, target.Checksum),
 		})
 	}
 	block := func(version, message string) {
@@ -504,5 +560,7 @@ func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpda
 	}
 	return PluginUpdate{
 		PluginID: plugin.id, Name: plugin.name, InstalledVersion: plugin.version, Version: version.Version, Channel: releaseChannel,
+		Registry: origin.Name,
+		Release:  plugin.release(version.Version, releaseChannel, version.RegistrySource, version.ArtifactChecksum),
 	}, true, nil
 }
