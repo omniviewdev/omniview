@@ -308,7 +308,8 @@ it('lists ordered rich tabs without code, avoids owner IDs and mounts only on se
   fireEvent.click(activity);
   const ownerState = tabs.getSnapshot().tabs.T;
   fireEvent.keyDown(activity, { key: 'End' });
-  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+  // Nothing will read links for this page (it names no resource, in a window with no graph): the contributor is told so and does not wait.
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
   fireEvent.keyDown(faces[4], { key: 'ArrowLeft' });
   const button = await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{}}' });
   expect(within(screen.getByRole('tabpanel', { name: 'Peer panel (peer/inspect)' })).getByRole('button')).toBe(button);
@@ -627,7 +628,7 @@ it('leaves out what a person turned off and draws it again when they turn it on:
 it('takes a mounted tab away when its offer is turned off, and does not select it again when it is turned on', async () => {
   const { authority } = await mount();
   fireEvent.click(tab('Peer panel (peer/notes)'));
-  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
   act(() => {
     authority.setSwitches({ enabled: true, disabled: new Set(['peer/notes']) });
   });

@@ -12,7 +12,8 @@ import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, useRecordShown, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
-import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
+import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
+import type { LinkedWant } from './extensionLinked';
 import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensionMenuNavigation';
@@ -23,6 +24,19 @@ import type { DetailPlacesProps } from './resourcePlaces';
 import type { LinkedPage } from './LinkedFollower';
 
 const LinkedFollower = lazy(async () => import('./LinkedFollower'));
+const NO_LINKS = Object.freeze({ state: 'unavailable' as const });
+
+/** A page that is shown and has nothing to read links from (it names no resource, or its window reads none): nothing else would answer its contributors, so they are told and do not wait. */
+function UnlinkedPage({ authority, visit }: { readonly authority: ExtensionAuthority; readonly visit: Record<string, unknown> }): null {
+  const subscribe = useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]);
+  const wanted = useSyncExternalStore(subscribe, () => JSON.stringify(authority.linkedWants(visit)));
+  useLayoutEffect(() => {
+    for (const { contributor, load } of JSON.parse(wanted) as LinkedWant[]) {
+      authority.setLinked(visit, contributor, load, NO_LINKS);
+    }
+  }, [authority, visit, wanted]);
+  return null;
+}
 
 /** [viewReads], the same object for as long as the contributor and the page's resource are: a view follows its graph, and would read again for each new one. */
 function useViewReads(graphOf: Graphs['page'], contributor: string | undefined, subject: string | undefined, shown: (() => boolean) | undefined) {
@@ -280,7 +294,7 @@ function DetailOutlets({ strip, owner, hosted, awaited, linked, graphOf, ...host
   const reads = useViewReads(graphOf, contributor, subject, selected?.scope.current);
   const slot = [requests[0]?.point, hosted?.scope && 'host/resource-tab'].filter(Boolean).join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
-    {linked && scope && <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense>}
+    {scope && (linked ? <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense> : <UnlinkedPage authority={scope.authority} visit={scope.visit} />)}
     <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={faces.length ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
       const peer = faces.find(face => face.id === id);
       if (peer) {

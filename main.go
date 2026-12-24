@@ -1135,6 +1135,8 @@ func main() {
 	activityService.OnAlertsChange(alerts.Changed)
 	alertProblems.Store(alerts)
 	alerts.Changed()
+	// A row names its plugin as the manager knows it, and a plugin that is not loaded is named by its id: what was read meanwhile is worded again once it runs.
+	app.Event.On(plugin.EventStateChange, func(*application.CustomEvent) { alerts.Changed() })
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
 		Emit: func(topic, payload string) { app.Event.Emit(topic, payload) },
