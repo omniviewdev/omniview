@@ -176,7 +176,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-icon);
-    cursor: pointer;
+    cursor: default;
     transform: translateY(-50%);
   }
 
@@ -317,7 +317,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-icon);
-    cursor: pointer;
+    cursor: default;
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
     font-weight: 600;

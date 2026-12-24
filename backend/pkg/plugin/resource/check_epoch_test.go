@@ -799,3 +799,40 @@ func TestAnEndedFollowerHoldsNothing(t *testing.T) {
 		require.False(t, rig.host.hold(f))
 	})
 }
+
+func TestATypeEveryCheckOfWhichIsTurnedOffIsSaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		// Two checks on nodes, the second by a wildcard, which also reaches the other types.
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "nodes")
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{
+			{
+				ID: "p1/phase", Version: "1.0.0", Title: "Running resource", Category: check.CategoryReliability,
+				Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: "nodes"},
+				When: `self.facts.phase == "Running"`, Message: "Resource is running",
+			},
+			{
+				ID: "p1/all", Version: "1.0.0", Title: "Any resource", Category: check.CategoryReliability,
+				Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: "*"},
+				When: `self.facts.phase == "Running"`, Message: "Resource is running",
+			},
+		}}}))
+		rig.start(t, "p1", checkRigConnection)
+		turnedOff := func() []string {
+			synctest.Wait()
+			return rig.host.Coverage("p1", checkRigConnection).TurnedOff
+		}
+		off := false
+		require.Empty(t, turnedOff())
+
+		require.NoError(t, rig.host.store.SetCheck("p1", checkRigConnection, "p1/phase", settings.Check{Enabled: &off}))
+		require.Empty(t, turnedOff(), "another check still judges the type")
+
+		require.NoError(t, rig.host.store.SetCheck("p1", checkRigConnection, "p1/all", settings.Check{Enabled: &off}))
+		require.Contains(t, turnedOff(), "nodes")
+		require.Contains(t, turnedOff(), "pods", "which only the wildcard reached")
+
+		require.NoError(t, rig.host.store.SetCheck("p1", checkRigConnection, "p1/phase", settings.Check{}))
+		require.NotContains(t, turnedOff(), "nodes")
+	})
+}

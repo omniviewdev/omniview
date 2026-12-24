@@ -112,6 +112,32 @@ func (pm *pluginManager) leftOnACycle(consumer string, requirement config.Connec
 	return false
 }
 
+// LendingOf says what the manifests of two plugins give the windows' lending, as the two are now: nothing unless both run.
+func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
+	var lending resource.PluginLending
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		return lending
+	}
+	pm.recordsMu.RLock()
+	borrower, lender := pm.records[consumer], pm.records[owner]
+	if borrower == nil || lender == nil || borrower.Phase != lifecycle.PhaseRunning || lender.Phase != lifecycle.PhaseRunning {
+		pm.recordsMu.RUnlock()
+		return lending
+	}
+	borrowing, lends := borrower.Metadata, lender.Metadata
+	pm.recordsMu.RUnlock()
+	lending.Running = true
+	if requires := borrowing.Requires; requires != nil {
+		if at := slices.IndexFunc(requires.Connections, func(one config.ConnectionRequirement) bool { return one.Plugin == owner }); at >= 0 {
+			lending.Requirement = requires.Connections[at]
+		}
+	}
+	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
+	lending.Grant, _ = grantConnections(borrowing, lends)
+	return lending
+}
+
 // validateDependencies detects cycles before starting any owner. It never starts a connection. An optional requirement
 // that cannot be met is left out: the plugin starts, and its borrowing of that owner is refused when it asks.
 func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
@@ -176,7 +202,12 @@ func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.Co
 	if !requirement.Optional {
 		return ""
 	}
-	if pm.leftOnACycle(meta.ID, requirement) {
+	pm.recordsMu.RLock()
+	record := pm.records[requirement.Plugin]
+	running := record != nil && record.Phase == lifecycle.PhaseRunning
+	pm.recordsMu.RUnlock()
+	// The plugins of a cycle that both run borrow from each other: the cycle only keeps one from starting the other.
+	if !running && pm.leftOnACycle(meta.ID, requirement) {
 		return codeDependencyCycle
 	}
 	owner, err := pm.ownerManifest(requirement.Plugin)
@@ -186,9 +217,7 @@ func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.Co
 	if _, err = grantConnections(meta, owner); err != nil {
 		return v2.ErrorCode(grantDenied())
 	}
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	if record := pm.records[requirement.Plugin]; record == nil || record.Phase != lifecycle.PhaseRunning {
+	if !running {
 		return v2.ErrorCode(ownerUnavailable())
 	}
 	return ""

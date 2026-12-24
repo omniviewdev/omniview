@@ -33,6 +33,8 @@ type fakeFamily struct {
 	writes    int
 	wipeFails bool
 	gate      func(pluginID string) bool
+	// running is called with the context of a call of the echo tool.
+	running func(context.Context)
 }
 
 func (f *fakeFamily) ID() string   { return ident.HostPlugin }
@@ -57,7 +59,13 @@ func (f *fakeFamily) Tools() []toolcatalog.HostTool {
 				ID: fakeEchoID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
 				ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"word": {Type: sdkaction.SchemaString, MinLength: new(uint64(1))}}, "word"),
 			},
-			Handler: func(_ context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
+			Handler: func(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
+				f.mu.Lock()
+				running := f.running
+				f.mu.Unlock()
+				if running != nil {
+					running(ctx)
+				}
 				var request struct {
 					Word string `json:"word"`
 				}
@@ -93,6 +101,12 @@ func (f *fakeFamily) Subscribe(changed func()) func() {
 	f.listener = changed
 	f.mu.Unlock()
 	return func() {}
+}
+
+func (f *fakeFamily) during(running func(context.Context)) {
+	f.mu.Lock()
+	f.running = running
+	f.mu.Unlock()
 }
 
 func (f *fakeFamily) offer(on bool) {

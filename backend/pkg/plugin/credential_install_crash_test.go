@@ -51,6 +51,8 @@ func (h *rollbackHost) restart(before ...func()) {
 	pm.pidTracker = NewPIDTracker(pm.stateRoot)
 	pm.logger = h.pm.logger
 	pm.backendFactory = h.pm.backendFactory
+	// The process of the host that died may still be ending: the start waits for it, however long that takes, and so does the test.
+	pm.leftoverBound = context.WithCancel
 	h.mu.Lock()
 	h.front = &hookedStore{Store: h.f.open(t, h.custody)}
 	h.mu.Unlock()
@@ -62,6 +64,7 @@ func (h *rollbackHost) restart(before ...func()) {
 		arrange()
 	}
 	require.NoError(t, pm.Initialize(context.Background()))
+	pm.leftoverWaits.Wait()
 }
 
 // recoverByHand is what a person does to an installation that the host died in, once they have decided that it is not to be

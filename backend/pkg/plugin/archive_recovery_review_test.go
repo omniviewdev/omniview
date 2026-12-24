@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -206,7 +208,7 @@ func TestNothingMovesWhileAProcessOfThePluginMayRun(t *testing.T) {
 	}
 	untouched()
 	assert.Contains(t, h.pm.ListPlugins()[0].LastError, "may still be running")
-	assert.True(t, h.pm.ListPlugins()[0].InterruptedProcess)
+	require.NotNil(t, h.pm.ListPlugins()[0].InterruptedProcess)
 	_, restoreErr := h.pm.ResolveInterruptedInstall(cutPlugin, true)
 	_, removeErr := h.pm.ResolveInterruptedInstall(cutPlugin, false)
 	require.Error(t, restoreErr)
@@ -385,4 +387,58 @@ func TestTheStartRemovesWhatACutUnpackingLeft(t *testing.T) {
 	assert.False(t, h.exists(empty))
 	assert.True(t, h.exists(replaced), "an installation that was replaced is a person's")
 	assert.True(t, h.exists(wrote), "and so is what a plugin wrote")
+}
+
+func TestAMarkerThatNamesAStagingOfAnotherPluginIsNotBelieved(t *testing.T) {
+	other := cutPlugin + "-extra"
+	h, recovery := updateWithDataMoved(t)
+	h.rewriteMarker(archiveRecoveryName(cutPlugin), func(record map[string]any) {
+		record["stage"] = strings.Replace(recovery.Stage, cutPlugin, other, 1)
+	})
+	_, err := h.pm.readArchiveRecovery(cutPlugin)
+	require.Error(t, err)
+
+	uninstalling := cutUninstall(t)
+	staged, err := uninstalling.pm.readUninstallRecovery(cutPlugin)
+	require.NoError(t, err)
+	uninstalling.rewriteMarker(uninstallRecoveryName(cutPlugin), func(record map[string]any) {
+		record["stage"] = strings.Replace(staged.Stage, cutPlugin, other, 1)
+	})
+	_, err = uninstalling.pm.readUninstallRecovery(cutPlugin)
+	require.Error(t, err)
+}
+
+// A link or a file where the plugin's directory belongs is moved aside as it is, and nothing follows it.
+func TestALinkOrAFileInThePluginsPlaceIsMovedAsideByEitherChoice(t *testing.T) {
+	for _, occupant := range []string{"link", "file"} {
+		for name, restore := range map[string]bool{"put back": true, "remove": false} {
+			t.Run(occupant+"/"+name, func(t *testing.T) {
+				h, _ := cutWhere(t, "1.0.0", "2.0.0", func(h *cutHost, recovery *archiveRecovery) bool {
+					return h.exists(recovery.Stage, "previous", theirs()[0]) && h.exists(cutPlugin)
+				})
+				outside := t.TempDir()
+				require.NoError(t, os.WriteFile(filepath.Join(outside, "outside"), []byte("outside"), 0o600))
+				require.NoError(t, h.pm.pluginsRoot.Rename(cutPlugin, "moved-away"))
+				if occupant == "link" {
+					if runtime.GOOS == "windows" {
+						t.Skip("directory symlink creation requires additional Windows privileges")
+					}
+					require.NoError(t, os.Symlink(outside, h.pm.pluginsRoot.ResolvePath(cutPlugin)))
+				} else {
+					require.NoError(t, h.pm.pluginsRoot.WriteFile(cutPlugin, []byte("a file"), 0o600))
+				}
+				h.heldBack(plugintypes.InterruptedRestorable)
+
+				_, err := h.pm.ResolveInterruptedInstall(cutPlugin, restore)
+
+				require.NoError(t, err)
+				assert.FileExists(t, filepath.Join(outside, "outside"), "the link was not followed")
+				if restore {
+					h.requireWhole("1.0.0", true)
+				} else {
+					require.NoError(t, h.install("3.0.0"))
+				}
+			})
+		}
+	}
 }

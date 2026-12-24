@@ -12,7 +12,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
-	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -106,6 +105,7 @@ func (c *controller) currentGenerationLocked(ctx context.Context, pluginID strin
 }
 
 func (c *controller) admitOperationCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, route resourcev2.AccessRoute, authority, canonicalProvider string, request any) (context.Context, resourcev2.ResourceType, error) {
+	defer c.beginCatalogRead()()
 	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
@@ -128,6 +128,7 @@ func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID st
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
+	c.observeReadCatalog(ctx, pluginID, route, captureCatalogAdmission(ctx, generation), catalog, read)
 	// A changed catalog need not support the old plan's operation. Observe
 	// it under the plan's stamp, then require replanning instead of dispatch.
 	changed := expected.revision != nil && catalog.Revision != expected.revision.revision
@@ -722,6 +723,7 @@ func (c *controller) admitMutation(ctx context.Context, source actionCatalogSour
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
+	defer c.beginCatalogRead()()
 	catalog, read, err := c.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
@@ -730,10 +732,6 @@ func (c *controller) admitMutation(ctx context.Context, source actionCatalogSour
 	ctx, descriptor, err := c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, read, address.Authority, address.Provider, request, expected, stamp)
 	if batch := admissionBatchFrom(ctx); batch != nil && err == nil {
 		admitted := captureCatalogAdmission(ctx, source.admission.generation)
-		// The schema that is read under this catalog is judged against it, so it is the route's as any other read's is.
-		if graphextract.AdmitKeys(source.plugin, catalog) == nil {
-			c.observeHintCatalog(source.plugin, request.Route, admitted, catalog, read)
-		}
 		key := admissionBatchKey{plugin: source.plugin, route: request.Route, generation: source.admission.generation, epoch: admitted.epoch, typ: address.Type}
 		batch.store(key, ancillaryCatalogAdmission{catalog: catalog, authority: address.Authority, read: read})
 	}
@@ -772,13 +770,15 @@ func currentDeleteCatalog(ctx context.Context, source actionCatalogSource, stamp
 	if err := source.checkStamp(ctx, stamp); err != nil {
 		return resourcev2.Catalog{}, err
 	}
-	catalog, _, err := source.ctrl.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
+	defer source.ctrl.beginCatalogRead()()
+	catalog, read, err := source.ctrl.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
 	if err != nil {
 		return resourcev2.Catalog{}, err
 	}
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
 		return resourcev2.Catalog{}, err
 	}
+	source.ctrl.observeReadCatalog(ctx, source.plugin, source.route, source.admission, catalog, read)
 	if err = checkObservedCatalog(ctx, source.plugin, source.route, catalog); err != nil {
 		return resourcev2.Catalog{}, err
 	}

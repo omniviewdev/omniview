@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -37,13 +38,31 @@ func (pm *pluginManager) ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, e
 	}
 	kept := make([]plugintypes.KeptPluginFiles, 0, len(folders))
 	for id, names := range folders {
-		for i, name := range names {
-			names[i] = pm.pluginsRoot.ResolvePath(name)
+		files := plugintypes.KeptPluginFiles{PluginID: id, Name: "", Folders: names}
+		for i, folder := range names {
+			if files.Name == "" {
+				files.Name = pm.keptName(folder)
+			}
+			names[i] = pm.pluginsRoot.ResolvePath(folder)
 		}
-		kept = append(kept, plugintypes.KeptPluginFiles{PluginID: id, Folders: names})
+		kept = append(kept, files)
 	}
 	slices.SortFunc(kept, func(a, b plugintypes.KeptPluginFiles) int { return strings.Compare(a.PluginID, b.PluginID) })
 	return kept, nil
+}
+
+// keptName is the plugin's name as a package that was set aside says it, or "" where the folder holds none that reads.
+func (pm *pluginManager) keptName(folder string) string {
+	for _, place := range []string{"installed", filepath.Join("transaction", "previous"), filepath.Join("transaction", "candidate")} {
+		manifest, err := pm.pluginsRoot.ReadFile(filepath.Join(folder, place, pluginMetaFile))
+		if err != nil {
+			continue // What was set aside may hold no package: only the data a plugin wrote.
+		}
+		if metadata, decodeErr := decodePluginManifest(manifest); decodeErr == nil {
+			return metadata.Name
+		}
+	}
+	return ""
 }
 
 // DeleteKeptPluginFiles deletes what was set aside of the plugin.

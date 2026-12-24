@@ -52,8 +52,8 @@ export function Changes(caller: $models.PluginGraphCaller, request: graphquery$0
 }
 
 /**
- * Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources alone, each with
- * the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
+ * Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources, or of the types
+ * that the page's plugin lends it, each row with the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
  * none.
  */
 export function Contribution(caller: $models.PluginGraphCaller, request: graphquery$0.ContributionRequest): $CancellablePromise<graphquery$0.Contribution> {

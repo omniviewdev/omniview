@@ -1,6 +1,6 @@
 import { Button, Text } from '@omniviewdev/kit';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { useNotices } from '../notices/context';
 import { ConfirmUninstall } from './ConfirmUninstall';
@@ -14,11 +14,33 @@ export type { KeptSource };
 export type KeptFilesProps = {
   readonly source: KeptSource;
   readonly events: EventSource;
-  readonly nameOf: (id: string) => string;
+  /** The name of a plugin that is listed; one that is not is called as its kept package says, or by its id. */
+  readonly nameOf: (id: string) => string | undefined;
 };
 
 // The host's events after which what a recovery kept may be other than it was.
 const CHANGES = ['plugin/inventory_changed', 'plugin/unloaded'] as const;
+
+// One plugin's folders. They go when they are deleted, and the button that had the focus with them: the focus goes to the list.
+function KeptPlugin({ children }: { readonly children: ReactNode }) {
+  const entry = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = entry.current;
+    return () => {
+      if (element === null || !element.contains(element.ownerDocument.activeElement)) {
+        return;
+      }
+
+      const list = element.closest<HTMLElement>('[data-pl-part="list"]');
+      queueMicrotask(() => {
+        if (list?.isConnected === true && list.ownerDocument.activeElement === list.ownerDocument.body) {
+          (list.querySelector<HTMLElement>('[data-pl-part="row"][aria-current="true"]') ?? list.querySelector<HTMLElement>('[data-pl-part="row"], button'))?.focus();
+        }
+      });
+    };
+  }, []);
+  return <div ref={entry} className={styles.plugin}>{children}</div>;
+}
 
 export default function KeptFiles({ source, events, nameOf }: KeptFilesProps) {
   const files = useKeptFiles(source);
@@ -43,6 +65,8 @@ export default function KeptFiles({ source, events, nameOf }: KeptFilesProps) {
     },
   });
 
+  const called = (id: string): string => nameOf(id) ?? (files.find((kept) => kept.pluginID === id)?.name ?? id);
+
   if (files.length === 0) {
     return null;
   }
@@ -51,16 +75,16 @@ export default function KeptFiles({ source, events, nameOf }: KeptFilesProps) {
     <section className={styles.kept} aria-label="Kept files" data-pl-part="kept">
       <Text as="p">Files were kept after an interrupted install. Omniview does not use them.</Text>
       {files.map(({ pluginID, folders }) => (
-        <div key={pluginID} className={styles.plugin}>
+        <KeptPlugin key={pluginID}>
           {folders?.map((folder) => <p key={folder} className={styles.folder}>{folder}</p>)}
           <Button onClick={() => {
             setAsked(pluginID);
-          }}>{`Delete the files kept for ${nameOf(pluginID)}…`}</Button>
-        </div>
+          }}>{`Delete the files kept for ${called(pluginID)}…`}</Button>
+        </KeptPlugin>
       ))}
       {asked === null ? null : (
         <ConfirmUninstall
-          words={{ title: `Delete the files kept for ${nameOf(asked)}?`, confirm: 'Delete', intro: 'They are removed from this computer and can\'t come back.', sections: [] }}
+          words={{ title: `Delete the files kept for ${called(asked)}?`, confirm: 'Delete', intro: 'They are removed from this computer and can\'t come back.', sections: [] }}
           version=""
           onConfirm={() => {
             setAsked(null);

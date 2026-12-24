@@ -1,3 +1,5 @@
+import { PluginManager } from '@omniviewdev/runtime/api';
+import { PluginCapability } from '@omniviewdev/runtime/models';
 import * as SignalService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import type { Datasource, DatasourcesClient, Target } from './types';
 
@@ -22,6 +24,9 @@ export const datasourcesClient: DatasourcesClient = {
   },
   signals: async (target) => (await SignalService.ConnectionCatalog(request(target)))?.signals ?? [],
   providers: async () => (await SignalService.Providers())?.providers ?? [],
+  notRunning: async () => ((await PluginManager.ListPlugins()) ?? [])
+    .filter(({ phase, metadata }) => phase !== 'Running' && (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Signals) === true)
+    .map(({ metadata }) => metadata.name),
   settings: async (target) => await SignalService.Settings(request(target)) ?? { fields: [], credentialSlots: [] },
   list: async (target) => await SignalService.ListDatasources(request(target)) ?? { datasources: [], droppedValues: 0 },
   save: async (target, datasource: Datasource) => {

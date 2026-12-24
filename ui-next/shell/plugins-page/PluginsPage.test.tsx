@@ -987,6 +987,23 @@ describe('registry', () => {
     expect(install).toHaveBeenCalledTimes(1);
   });
 
+  it('says the host’s words for an update that needs another plugin’s first, with no Retry', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/owner-update-needed', 'This plugin needs the “Cedar” update first.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('This plugin needs the “Cedar” update first.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   it('does not start a disabled plugin through a package change', async () => {
     const plugin = catalogEntry('alpha', { latest_version: '2.0.0' });
     const install = vi.fn<RegistryClient['install']>().mockResolvedValue(undefined);
@@ -1849,7 +1866,13 @@ describe('a plugin held back on an installation that was cut off', () => {
   });
 
   it('says that nothing was moved where a process of it may still run', async () => {
-    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: true })]);
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: { pid: 4242, path: '/profile/plugins/alpha/bin/plugin' } })]);
+
+    expect(detail()).toHaveTextContent('Process 4242 (/profile/plugins/alpha/bin/plugin) from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.');
+  });
+
+  it('says so without naming a process where the host could not read which', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: {} })]);
 
     expect(detail()).toHaveTextContent('A process of it from before may still be running, so nothing was moved.');
   });
@@ -1859,7 +1882,9 @@ describe('a plugin held back on an installation that was cut off', () => {
 
     await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
 
-    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('Its connection profiles and the credentials it saved are erased and can\'t come back.');
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    expect(dialog).toHaveTextContent('The credentials it saved are erased and can\'t come back. Its connection profiles stay in the kept folder until you delete it.');
+    expect(dialog).not.toHaveTextContent('connection profiles and the credentials it saved are erased');
   });
 
   it('keeps the focus in the plugin\'s header once the old version is put back', async () => {
@@ -1889,7 +1914,7 @@ describe('the files a recovery kept', () => {
     return mounted;
   };
 
-  const files = [{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA'] }, { pluginID: 'gone', folders: ['/profile/plugins/.kept-gone-BBBB'] }];
+  const files = [{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA'] }, { pluginID: 'gone', name: 'Gone Plugin', folders: ['/profile/plugins/.kept-gone-BBBB'] }];
   const keptFiles = () => ({
     read: vi.fn<NonNullable<PluginsPageDeps['kept']>['read']>().mockResolvedValue(files),
     remove: vi.fn<NonNullable<PluginsPageDeps['kept']>['remove']>().mockResolvedValue(undefined),
@@ -1900,7 +1925,7 @@ describe('the files a recovery kept', () => {
     const { user } = await opened({ kept });
 
     expect(await screen.findByText('/profile/plugins/.kept-gone-BBBB')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Delete the files kept for gone…' }));
+    await user.click(screen.getByRole('button', { name: 'Delete the files kept for Gone Plugin…' }));
     expect(kept.remove).not.toHaveBeenCalled();
     kept.read.mockResolvedValue(files.slice(0, 1));
     await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: 'Delete', hidden: true }));
@@ -1911,6 +1936,7 @@ describe('the files a recovery kept', () => {
       expect(screen.queryByText('/profile/plugins/.kept-gone-BBBB')).toBeNull();
     });
     expect(screen.getByText('/profile/plugins/.kept-alpha-AAAA')).toBeVisible();
+    expect(document.activeElement?.closest('[data-pl-part="row"]')).not.toBeNull();
   });
 
   it('are named by the uninstall of their plugin, which deletes them', async () => {

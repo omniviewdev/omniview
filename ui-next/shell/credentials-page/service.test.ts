@@ -190,6 +190,24 @@ describe('the bindings of every plugin, all at once', () => {
   });
 });
 
+describe('the plugins that take a credential', () => {
+  it('are those that declare the capability, and a built-in that the host answers slots for, which declares none', async () => {
+    listPlugins.mockResolvedValue([
+      { id: 'atlas', enabled: true, phase: 'Running', metadata: { name: 'Atlas', capabilities: ['credential'] } },
+      { id: 'plain', enabled: true, phase: 'Running', metadata: { name: 'Plain', capabilities: ['resource'] } },
+      { id: 'taker', origin: 'builtin', enabled: true, phase: 'Running', metadata: { name: 'Taker', capabilities: ['signals', 'ui'] } },
+      { id: 'asleep', origin: 'builtin', enabled: false, phase: 'Installed', metadata: { name: 'Asleep', capabilities: ['signals', 'ui'] } },
+      { id: 'takes-none', origin: 'builtin', enabled: true, phase: 'Running', metadata: { name: 'Takes none', capabilities: ['ui'] } },
+    ]);
+    declared.mockClear();
+    declared.mockImplementation(async (plugin: string) => ({ plugin, reason: { taker: '', asleep: 'not-loaded' }[plugin] ?? 'declares-nothing', types: [], slots: [] }));
+    const listed = await credentialsClient.plugins(new AbortController().signal);
+    expect(listed?.map(({ id, running }) => [id, running])).toEqual([['atlas', true], ['taker', true], ['asleep', false]]);
+    expect(declared.mock.calls).toEqual([['taker'], ['asleep'], ['takes-none']]);
+    declared.mockReset();
+  });
+});
+
 describe('the leases of the issuers that revoke', () => {
   it('are asked of the host\'s journal and answered as the host answered, and a signal that has ended starts no call', async () => {
     const answer = [{ id: 'op-1', state: 'owed' }];

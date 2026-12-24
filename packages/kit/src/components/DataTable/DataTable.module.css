@@ -226,7 +226,7 @@
     border-radius: var(--ov-radius-control);
     background: transparent;
     color: inherit;
-    cursor: pointer;
+    cursor: default;
     font: inherit;
     text-align: inherit;
   }
@@ -341,7 +341,7 @@
     border: 0;
     border-radius: var(--ov-radius-control);
     background: transparent;
-    cursor: pointer;
+    cursor: default;
     vertical-align: middle;
   }
 
@@ -427,7 +427,7 @@
 
   /* Hover is the pointer's, never React's: a row under the pointer paints only when a click on it does something. */
   .table[data-ov-activatable] .row {
-    cursor: pointer;
+    cursor: default;
   }
 
   .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell {

@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -394,6 +395,42 @@ func TestAnOwnerStartedForABorrowerStartsTheOthersThatWaitedForIt(t *testing.T) 
 	}
 }
 
+// An install of a borrower whose owner is not updated says whose update comes first, by the name that the owner is installed with, and what was not done.
+func TestAnUpdateOfABorrowerNamesTheOwnerThatIsToBeUpdatedFirst(t *testing.T) {
+	for title, installed := range map[string]bool{"Update not installed": true, "Plugin not installed": false} {
+		t.Run(title, func(t *testing.T) {
+			refused := map[string]bool{}
+			pm := borrowingManager(t, "supported", refused)
+			// A name is the plugin's own text: what would turn the sentence around is left out.
+			installManifest(t, pm, "owner", strings.Replace(exportingOwner, "name: owner", "name: \"Ce\\u202Edar\"", 1))
+			if installed {
+				waitingBorrower(t, pm, refused)
+			} else {
+				require.NoError(t, os.RemoveAll(pm.pluginsRoot.ResolvePath(borrowerID)))
+			}
+			refused["owner"] = true
+			if !installed {
+				_, err := pm.LoadPlugin("owner", nil)
+				require.Error(t, err)
+			}
+			archive := writeTestTarball(t, []tarEntry{
+				{name: "plugin.yaml", mode: 0o644, body: requiringManifest(borrowerID, "owner")},
+				{name: "bin/", mode: 0o755, dir: true},
+				{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
+			})
+
+			_, err := pm.InstallPluginFromPath(archive)
+
+			var answer *apperror.AppError
+			require.ErrorAs(t, err, &answer)
+			assert.Equal(t, "omniview:plugin/owner-update-needed", answer.Type)
+			assert.Equal(t, title, answer.Title)
+			assert.Equal(t, "This plugin needs the “Cedar” update first.", answer.Detail)
+			assert.Equal(t, answer.Detail, pluginUpdateMessage(err), "the automatic pass says the same")
+		})
+	}
+}
+
 func TestALoadThatStartsNoOwnerStartsNoBorrowerOfIt(t *testing.T) {
 	rows := map[string]func(pm *pluginManager, refused map[string]bool){
 		"the owner fails": func(_ *pluginManager, refused map[string]bool) { refused["owner"] = true },
@@ -466,4 +503,27 @@ func TestABorrowerOfAWaitingOwnerWaitsForTheSamePlugin(t *testing.T) {
 	facts, waits := plugintypes.IncompatibilityOf(err)
 	require.True(t, waits, "%v", err)
 	assert.Equal(t, "first", facts.WaitsFor)
+}
+
+// A borrower that is started again for its owner stays in the inventory: an update offered for it is still there while it
+// starts, which is when one press for all reaches it.
+func TestABorrowerThatIsStartedAgainStaysListed(t *testing.T) {
+	refused := map[string]bool{}
+	pm := borrowingManager(t, "supported", refused)
+	waitingBorrower(t, pm, refused)
+	stuck := &stuckController{idRefusingController: &idRefusingController{refused: refused}, stuck: borrowerID, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	pm.connfullControllers[capability.Resource] = stuck
+	t.Cleanup(func() {
+		close(stuck.release)
+		pm.borrowerStarts.Wait()
+	})
+	revision := pm.records[borrowerID].Revision
+
+	_, err := pm.LoadPlugin("owner", nil)
+	require.NoError(t, err)
+	<-stuck.entered
+
+	listed, err := pm.GetPlugin(borrowerID)
+	require.NoError(t, err)
+	assert.Equal(t, revision, listed.Revision)
 }

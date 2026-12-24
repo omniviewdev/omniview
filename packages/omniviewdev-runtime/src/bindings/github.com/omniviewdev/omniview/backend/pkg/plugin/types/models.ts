@@ -146,10 +146,37 @@ export class Incompatibility {
 }
 
 /**
+ * InterruptedProcess is the process that may still use what an interrupted installation left. Every plugin's program has the same file name, so both are what tells it apart; they are empty where the record of it cannot be read.
+ */
+export class InterruptedProcess {
+    "pid"?: number;
+    "path"?: string;
+
+    /** Creates a new InterruptedProcess instance. */
+    constructor($$source: Partial<InterruptedProcess> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InterruptedProcess instance from a string or object.
+     */
+    static createFrom($$source: any = {}): InterruptedProcess {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new InterruptedProcess($$parsedSource as Partial<InterruptedProcess>);
+    }
+}
+
+/**
  * KeptPluginFiles are the folders under the plugins directory that hold what recoveries of one plugin's interrupted installations set aside.
  */
 export class KeptPluginFiles {
     "pluginID": string;
+
+    /**
+     * Name is the plugin's name as a package that was kept says it, for one that is no longer listed; empty where none was kept.
+     */
+    "name"?: string;
     "folders": string[];
 
     /** Creates a new KeptPluginFiles instance. */
@@ -168,10 +195,10 @@ export class KeptPluginFiles {
      * Creates a new KeptPluginFiles instance from a string or object.
      */
     static createFrom($$source: any = {}): KeptPluginFiles {
-        const $$createField1_0 = $$createType1;
+        const $$createField2_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("folders" in $$parsedSource) {
-            $$parsedSource["folders"] = $$createField1_0($$parsedSource["folders"]);
+            $$parsedSource["folders"] = $$createField2_0($$parsedSource["folders"]);
         }
         return new KeptPluginFiles($$parsedSource as Partial<KeptPluginFiles>);
     }
@@ -243,7 +270,7 @@ export class PluginInfo {
     /**
      * InterruptedProcess says that it is held back, or also held back, because a process of it may still run: nothing of it moves while one may.
      */
-    "interruptedProcess"?: boolean;
+    "interruptedProcess"?: InterruptedProcess | null;
 
     /**
      * ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
@@ -302,6 +329,7 @@ export class PluginInfo {
         const $$createField19_0 = $$createType3;
         const $$createField20_0 = $$createType10;
         const $$createField21_0 = $$createType12;
+        const $$createField23_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -326,6 +354,9 @@ export class PluginInfo {
         }
         if ("idRefused" in $$parsedSource) {
             $$parsedSource["idRefused"] = $$createField21_0($$parsedSource["idRefused"]);
+        }
+        if ("interruptedProcess" in $$parsedSource) {
+            $$parsedSource["interruptedProcess"] = $$createField23_0($$parsedSource["interruptedProcess"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -401,3 +432,5 @@ const $$createType9 = RefusedRequirement.createFrom;
 const $$createType10 = $Create.Array($$createType9);
 const $$createType11 = IDRefusal.createFrom;
 const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = InterruptedProcess.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);

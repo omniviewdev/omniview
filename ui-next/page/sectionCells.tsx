@@ -403,6 +403,11 @@ function runsOf(cell: Cell | undefined): string | readonly TextRun[] {
     return formatUnit(cell.value, cell.unit);
   }
 
+  // The first chip whole, with its edge, its glyph and the room of the `+N` that stands for the others.
+  if (cell.kind === 'tags') {
+    return cell.items.slice(0, 1).map((tag) => ({ text: tag.value === undefined ? tag.text : `${tag.text}: ${tag.value}`, extra: 14 + (tag.icon === undefined ? 0 : 16) + (cell.items.length > 1 ? 28 : 0) }));
+  }
+
   return cell.kind === 'age' ? '99d' : '';
 }
 

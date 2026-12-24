@@ -288,6 +288,8 @@ func (r *Relay) takeView(ids idView) {
 	r.cfg = next
 	if altered {
 		r.authority.narrow(next)
+		// The watch of a subscription holds a bound read: one admitted before the view took something away is admitted again.
+		r.projectProvidersLocked()
 	} else {
 		r.authority.relist(ids)
 	}
@@ -325,6 +327,9 @@ func (a *Authority) narrow(next Config) {
 	a.mu.Lock()
 	before := a.cfg
 	a.cfg = next.clone()
+	if before.narrowsAny(&a.cfg) {
+		a.narrowed++
+	}
 	for _, call := range a.calls {
 		if call.bound && a.narrowedLocked(call, &before) {
 			call.cancel()
@@ -339,7 +344,8 @@ func (a *Authority) narrow(next Config) {
 
 // narrowedLocked says whether the answer of the call c, admitted under before, is now another: its tool is no longer allowed
 // on its connection, or must be confirmed and did not have to be. A read of a provider's content, the list of the connections
-// and a tool that reads the graph may answer of any connection, so they end when any listed connection has lost something.
+// and a tool that reads the graph or is the host's own may answer of any connection, so they end when any listed connection
+// has lost something.
 func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 	if c.read != nil {
 		return before.narrowsAny(&a.cfg)
@@ -347,8 +353,9 @@ func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 	if !a.allowedLocked(c) {
 		return true
 	}
-	// The list of the connections and a tool that reads the graph answer for every connection.
-	if (c.tool.BuiltIn || len(c.tool.nativeOperations) > 0) && before.narrowsAny(&a.cfg) {
+	// The list of the connections and a tool that reads the graph answer for every connection, and a host tool holds the
+	// gate of the view it was admitted under (callGate), which may answer of any.
+	if (c.tool.BuiltIn || c.tool.Host || len(c.tool.nativeOperations) > 0) && before.narrowsAny(&a.cfg) {
 		return true
 	}
 	if c.connection == "" || c.confirm {

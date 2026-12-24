@@ -1,8 +1,11 @@
 package resource
 
 import (
+	"slices"
+
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // HeldType is the declaration of a type of a plugin's connection, in the catalog that the host holds for it now. It
@@ -15,17 +18,35 @@ import (
 //
 // The declaration is the host's own copy and must not be changed.
 func (c *controller) HeldType(pluginID, connection, typ string) (resourcev2.ResourceType, bool) {
+	declared, listed, _ := c.heldDeclaration(pluginID, connection, typ)
+	return declared, listed
+}
+
+// heldRevision is the revision of the last catalog that was read of a connection, and false while none is held.
+func (c *controller) heldRevision(pluginID, connection string) (string, bool) {
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
+	if record == nil {
+		return "", false
+	}
+	return record.catalog.Revision, true
+}
+
+// heldDeclaration is [controller.HeldType]: the declaration and whether the catalog lists the type. It says besides whether that catalog says what the type is: it lists it, or it does not and
+// could read every type that the name could be, so that the connection has none of it.
+func (c *controller) heldDeclaration(pluginID, connection, typ string) (resourcev2.ResourceType, bool, bool) {
 	var none resourcev2.ResourceType
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	generation := c.plugins[pluginID]
 	if generation == nil || generation.provider == nil || generation.ctx.Err() != nil || generation.sourceTransitioning(connection) {
-		return none, false
+		return none, false, false
 	}
 	// What the connection's catalog reads have committed. A read can commit a catalog that no record holds.
 	bound, ok := generation.catalogBindings[connection]
 	if !ok {
-		return none, false
+		return none, false, false
 	}
 	current := resourcecatalog.ConnectionKey{
 		PluginID: pluginID, Generation: generation.generationID, Connection: connection, Epoch: generation.sourceEpoch[connection],
@@ -36,11 +57,11 @@ func (c *controller) HeldType(pluginID, connection, typ string) (resourcev2.Reso
 	defer c.presentationMu.Unlock()
 	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
 	if record == nil || record.connection != current || record.catalog.Revision != bound.revision {
-		return none, false
+		return none, false, false
 	}
 	i := typeIndex(&record.catalog, typ)
 	if i < 0 {
-		return none, false
+		return none, false, !slices.ContainsFunc(record.catalog.Unread, func(selector string) bool { return typeselect.Matches(selector, typ) })
 	}
-	return record.catalog.Types[i], true
+	return record.catalog.Types[i], true, true
 }

@@ -160,6 +160,9 @@ type Manager interface {
 	GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error)
 	InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error)
 	ListPluginUpdates(ctx context.Context) PluginUpdates
+	TakeUnreadSetups() map[string]string
+	// WindowLoadRefusal says why a window may not load the plugin by itself; nil when it may.
+	WindowLoadRefusal(id string) error
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
 	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
@@ -345,11 +348,14 @@ type pluginManager struct {
 	syncLedgerDir        func() error        // syncs the directory that holds the ledger after it is renamed into place; nil: the state root
 	pidTracker           *PIDTracker
 	healthChecker        *HealthChecker
-	pluginLogMgr         *pluginlog.Manager
-	stderrRings          sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
-	pluginStateRelease   func(pluginID string) // set by SetPluginStateReleaser
-	startupEraseBudget   time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
-	uninstallObservers   []UninstallObserver
+	// leftoverBound bounds the wait of a start for a plugin process that a host which died left (recoverOnceGone); nil is leftoverProcessGrace. leftoverWaits counts those waits.
+	leftoverBound      func(context.Context) (context.Context, context.CancelFunc)
+	leftoverWaits      sync.WaitGroup
+	pluginLogMgr       *pluginlog.Manager
+	stderrRings        sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
+	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
+	startupEraseBudget time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
+	uninstallObservers []UninstallObserver
 	// builtinBindingChanged is told of each saved change of a built-in's credential bindings; see OnBuiltinBindingChange.
 	builtinBindingChanged func(pluginID string)
 	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
@@ -920,6 +926,8 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	if err = pm.mergeAndWritePluginState(states); err != nil {
 		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "failed to merge and persist plugin state", err)
 	}
+
+	pm.awaitLeftovers(ctx, blockedArchives)
 
 	pm.railSettled.Store(true)
 	pm.emitter.Emit(EventInitComplete)
