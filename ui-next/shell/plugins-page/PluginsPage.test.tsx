@@ -224,6 +224,10 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
 let popoverRule: HTMLStyleElement;
 
 beforeAll(loadMarkdown);
+// The page loads it at the first press: a slow load would take the time that a test waits for the notice.
+beforeAll(async () => {
+  await import('./installFromFile');
+});
 
 beforeAll(() => {
   // jsdom has no `showModal` or `close`: stand-ins that set and remove the attribute, as the markup would. Local to this file, never in the shared setup.

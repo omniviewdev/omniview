@@ -2,7 +2,10 @@ package actions
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"time"
 
@@ -288,7 +291,17 @@ func (r *Registry) previewRequestHash(request resourcev2.ActionRequest) (string,
 	if err != nil {
 		return "", err
 	}
-	return r.previewKey().hash(encoded), nil
+	mac := hmac.New(sha256.New, r.previewKey())
+	_, _ = mac.Write(encoded)
+	var sum [sha256.Size]byte
+	return hex.EncodeToString(mac.Sum(sum[:0])), nil
+}
+
+func newPreviewKey() []byte {
+	key := make([]byte, sha256.Size)
+	// crypto/rand.Read fills the key or terminates the process.
+	_, _ = rand.Read(key)
+	return key
 }
 
 func (o ActionObservation) checkRequest(input resourcev2.ActionRequest) error {

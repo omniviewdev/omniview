@@ -28,7 +28,7 @@ func (f *fixture) recordRun(id string, pods ...string) {
 		links[i] = graphhistory.ActionLink{Node: podRef(f.env, name), Incarnation: "uid-" + name, Role: graphhistory.ActionRoleTarget, Disposition: ""}
 	}
 	require.NoError(f.t, f.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: f.env, RunID: id, PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", Outcome: "succeeded",
+		Environment: f.env, RunID: id, PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "person", Outcome: "succeeded",
 		Started: stamp, Finished: stamp, Links: links,
 	}))
 }
@@ -366,7 +366,7 @@ func TestAgentChangesTellOnlyTrimmedRunsWithProvenTargets(t *testing.T) {
 		f.ref.Advance(time.Second)
 		stamp, digest := f.ref.Clock(), strings.Repeat("b", 64)
 		require.NoError(t, f.ref.RecordActionRun(f.ctx, graphhistory.ActionRun{
-			Environment: f.env, RunID: "hidden-" + target.Name, PluginID: "kubernetes", ActionID: "drain", DescriptorDigest: digest, ParamsHash: digest,
+			Environment: f.env, RunID: "hidden-" + target.Name, PluginID: "kubernetes", ActionID: "drain", DescriptorDigest: digest,
 			ActorKind: "person", Started: stamp, Finished: stamp, Outcome: "succeeded",
 			Links: []graphhistory.ActionLink{
 				{Node: target, Incarnation: "uid-" + target.Name, Role: graphhistory.ActionRoleTarget},
@@ -384,7 +384,6 @@ func TestAgentChangesTellOnlyTrimmedRunsWithProvenTargets(t *testing.T) {
 		require.Len(t, page.Runs, 1)
 		require.Equal(t, want, page.Runs[0].RunID)
 		require.Empty(t, page.Runs[0].SessionLabel)
-		require.Empty(t, page.Runs[0].ParamsHash)
 		require.Nil(t, page.RunTruncation)
 	}
 	for name, form := range windowForms() {
@@ -403,7 +402,7 @@ func TestARunThatTouchedAResourceOutsideTheReachTellsNothingOfIt(t *testing.T) {
 	stamp, digest := f.ref.Clock(), strings.Repeat("a", 64)
 	secret := graphhistory.Ref{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}
 	require.NoError(t, f.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: f.env, RunID: "run-both", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", Outcome: "succeeded",
+		Environment: f.env, RunID: "run-both", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "person", Outcome: "succeeded",
 		Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{
 			{Node: podRef(f.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""},
 			{Node: secret, Incarnation: "uid-token", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},
