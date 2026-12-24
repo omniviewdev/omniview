@@ -90,3 +90,45 @@ test('an old-UI package is tried on the last host that shipped the old shell, un
   assert.ok(names.indexOf(old.name) < names.findIndex((name) => name === 'Verify production archive exports and launch'));
   assert.ok(names.indexOf(old.name) < names.findIndex((name) => name.startsWith('pnpm/setup@')), 'the host is chosen before anything is installed from it');
 });
+
+// The Windows step reads archives only: a binary built for another machine than its archive name, or a file set that differs between architectures, must fail it.
+function pe(machine) {
+  const exe = Buffer.alloc(0x100);
+  exe.write('MZ', 0, 'latin1');
+  exe.writeUInt32LE(0x80, 0x3c);
+  exe.write('PE\0\0', 0x80, 'latin1');
+  exe.writeUInt16LE(machine, 0x84);
+  return exe;
+}
+
+function windowsStep(t, archives) {
+  const temp = mkdtempSync(path.join(tmpdir(), 'archive-windows-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  for (const [arch, { machine, extra }] of Object.entries(archives)) {
+    const source = path.join(temp, `src-${arch}`);
+    mkdirSync(path.join(source, 'bin'), { recursive: true });
+    mkdirSync(path.join(source, 'assets'));
+    writeFileSync(path.join(source, 'plugin.yaml'), 'id: kubernetes\n');
+    writeFileSync(path.join(source, 'assets/entry.js'), 'entry');
+    writeFileSync(path.join(source, 'bin/plugin.exe'), pe(machine));
+    if (extra) writeFileSync(path.join(source, 'extra.txt'), 'x');
+    const members = ['plugin.yaml', 'assets', 'bin', ...(extra ? ['extra.txt'] : [])];
+    assert.equal(spawnSync('tar', ['-czf', path.join(temp, `kubernetes-windows_${arch}.tar.gz`), '-C', source, ...members]).status, 0);
+  }
+  return spawnSync('bash', ['-eo', 'pipefail', '-c', stepNamed('Verify Windows archives hold a binary for their architecture').run], { cwd: temp, encoding: 'utf8' });
+}
+
+test('the Windows step accepts an amd64 and an arm64 archive whose binaries match their names', (t) => {
+  const child = windowsStep(t, { amd64: { machine: 0x8664 }, arm64: { machine: 0xaa64 } });
+  assert.equal(child.status, 0, child.stderr);
+  assert.match(child.stdout, /kubernetes-windows_arm64\.tar\.gz: PE machine 0xaa64/);
+});
+
+test('the Windows step refuses an arm64 archive that holds an amd64 binary, and archives with different files', (t) => {
+  const wrong = windowsStep(t, { amd64: { machine: 0x8664 }, arm64: { machine: 0x8664 } });
+  assert.notEqual(wrong.status, 0);
+  assert.match(wrong.stderr, /PE machine 0x8664, expected 0xaa64/);
+  const differs = windowsStep(t, { amd64: { machine: 0x8664 }, arm64: { machine: 0xaa64, extra: true } });
+  assert.notEqual(differs.status, 0);
+  assert.match(differs.stderr, /differ in file set/);
+});
