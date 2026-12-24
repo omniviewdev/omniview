@@ -6347,7 +6347,8 @@ async function checkSession(browser, getHost, restart, engine) {
     await again.getByText('No tabs are open.').waitFor({ timeout: 30_000 });
     assert.equal(await strip(again).getByRole('tab').count(), 0, `${engine}: a session that cannot be used opens an empty window`);
     const aside = await until('the text kept aside', kept, (entries) => entries.length === count);
-    assert.ok(notes.some((note) => note.includes('kept aside')), `${engine}: the console says so (${notes.join(' | ')})`);
+    // The page says it when the host's answer to the keeping has reached it, which is after the host holds the text.
+    await waitUntil('the console to say that the text was kept aside', () => notes.some((note) => note.includes('kept aside')), 10_000);
     // The slot holds the record as a JSON string: the record is JSON text inside it.
     const record = JSON.parse(JSON.parse(aside.at(-1)[1]));
     assert.equal(record.text, text, `${engine}: the text is kept exactly as it was`);
