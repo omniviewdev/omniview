@@ -29,9 +29,11 @@ const (
 	commandFactItemLimit   = 256
 )
 
-// resourceReading is the host's own reading of a resource a window shows, and each label test of it.
+// resourceReading is the host's own reading of a resource a window shows, each label test of it, and the declaration of
+// its type in the catalog held.
 type resourceReading interface {
 	ReadShown(ctx context.Context, pluginID, connectionID, key string, tests []resource.LabelTest) (resource.ShownAnswers, error)
+	HeldType(pluginID, connection, typ string) (resourcev2.ResourceType, bool)
 }
 
 // commandDefinition is what a point and an offer both say that a command's question depends on.
@@ -181,6 +183,7 @@ func (pm *pluginManager) resolveHostCommand(ctx context.Context, request actions
 	}
 	contract := commandContract(offer, question, pm.records[contributorID].Metadata.Name)
 	contract.TargetLabel, contract.TargetPlugin, contract.TargetType, contract.TargetScope = on.name, on.plugin, on.typ, on.scope
+	contract.TargetKind = on.kind
 	contract.ManifestDigest = [2][sha256.Size]byte{sha256.Sum256([]byte(extplace.HostGeneration)), digest}
 	contract.OwnerLife, contract.ContributorLife = life, contributor.life
 	return contract, true
@@ -435,8 +438,8 @@ func extensionEndpoint(name string) (string, string, bool) {
 
 // commandSubject is what the host read of the resource a command is chosen on, as the question says it.
 type commandSubject struct {
-	plugin, name, typ string
-	scope             []string
+	plugin, name, typ, kind string
+	scope                   []string
 }
 
 // commandResource holds a command of a resource's menu to what the host itself reads of the resource: the window names
@@ -475,7 +478,8 @@ func (pm *pluginManager) commandResource(ctx context.Context, binding *extmanife
 	if apperror.CleanDisplayText(name) == "" {
 		name = held.Reference.Address.ID
 	}
-	return commandSubject{plugin: at.Plugin, name: name, typ: held.Reference.Address.Type, scope: held.Scope}, true
+	declared, _ := pm.resources.HeldType(at.Plugin, request.Target.Connection, held.Reference.Address.Type)
+	return commandSubject{plugin: at.Plugin, name: name, typ: held.Reference.Address.Type, kind: declared.DisplayName, scope: held.Scope}, true
 }
 
 // commandLabelTests are the label tests of a binding, as the host is asked them.

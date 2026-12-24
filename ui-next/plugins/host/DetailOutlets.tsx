@@ -199,7 +199,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   // Awaited until the published answer is for the record the page shows NOW: a record that comes after the page is one render ahead of it.
   const awaited = hosted !== undefined && (hosted.pending || hosted.at !== recordShown(places?.record));
   return {
-    follower: wanted ? <Suspense fallback={null}><DetailPlaces {...places} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
+    follower: wanted ? <Suspense fallback={null}><DetailPlaces {...places} answers={source.state.kind === 'ready' || source.state.kind === 'loading'} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
     extendMenu: hosted?.menu ? hosted.menu(extendMenu) : extendMenu,
     renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} hosted={hosted} awaited={awaited} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };

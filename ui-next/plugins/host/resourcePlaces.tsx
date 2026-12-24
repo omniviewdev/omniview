@@ -10,7 +10,7 @@ import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { useHeaderMenu, type Hosted } from './DetailOutlets';
 import { detailTabPoint, useDetailPoints } from './detailPlacements';
-import { detailResourceParams, heldOf, namedBy, placeNow, recordShown, useScopeAt, type DetailScope, type PlaceHost } from './detailScope';
+import { detailResourceParams, heldOf, namedBy, placeNow, recordShown, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, type Contributed, type LinkedObject } from './extensionMenu';
@@ -78,10 +78,31 @@ function joined(first: Menu, second: Menu, between: readonly MenuItem[]): Menu {
   };
 }
 
+/**
+ * What the page's record names, and what it named last while it has nothing current to say: a record answers nothing while the page takes in a change of its object, and a page leaves it out while it reads again. Neither is a no. `answers` is false where the page says
+ * there is nothing of the object to read (refused, gone, failed), and a record that names another connection or no incarnation is an answer too. What the host holds of the object decides everything else.
+ */
+function useNamed(record: (() => HostRecord | undefined) | undefined, route: PlaceHost['route'], answers: boolean): Named | undefined {
+  const given = namedBy(record);
+  const silent = given === undefined && answers && (record === undefined || recordShown(record) === undefined);
+  const [last, setLast] = useState<{ readonly route: PlaceHost['route']; readonly named: Named }>();
+  if (given !== undefined) {
+    if (last?.route !== route || last.named.key !== given.key || last.named.incarnation !== given.incarnation || last.named.connection !== given.connection) {
+      setLast({ route, named: given });
+    }
+  } else if (last !== undefined && !silent) {
+    setLast(undefined);
+  }
+
+  return given ?? (silent && last?.route === route ? last.named : undefined);
+}
+
 export type DetailPlacesProps = {
   readonly host: PlaceHost;
   readonly entries: readonly PluginEntry[];
   readonly record?: (() => HostRecord | undefined) | undefined;
+  /** Whether the page's source still shows its object or reads it: it has not said that there is nothing to read. */
+  readonly answers: boolean;
   readonly layout: DetailLayoutBinding | undefined;
   readonly relationships?: RelationshipsSource | undefined;
   readonly names?: ConnectionNames | undefined;
@@ -89,13 +110,13 @@ export type DetailPlacesProps = {
 };
 
 /** The host's points of an object's page: its tabs and the items of the header's menu, published to the page's strip and header. */
-export function DetailPlaces({ host, entries, record, layout, relationships, names, publish }: DetailPlacesProps) {
+export function DetailPlaces({ host, entries, record, answers, layout, relationships, names, publish }: DetailPlacesProps) {
   const authority = useContext(ExtensionAuthorityContext)!;
   const { entry, route, tabId } = host;
   const page = entry.contribution.pages[route.contribution];
   const identity = page?.kind === 'detail' ? page.definition.identity : undefined;
   const params = useMemo(() => (identity ? detailResourceParams(identity, route.params) : undefined), [identity, route.params]);
-  const named = namedBy(record);
+  const named = useNamed(record, route, answers);
   const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined);
   // Asked while the page is on screen and the record is of the connection it is read in.
   const need = placed && named?.connection === placed.connection ? needOf(entry.id, placed.connection, named.key) : undefined;

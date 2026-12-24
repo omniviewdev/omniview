@@ -47,8 +47,11 @@ export type PlaceTerms = Pick<DetailScope, 'visit' | 'current' | 'watch'>;
 /** What the window knows of an owner's scope: the scope while it stands, and whether the connection it waits for is still being looked up. */
 export type OwnerScope = { readonly scope: DetailScope | undefined; readonly pending: boolean };
 
-/** What a page's record names: the key the host is asked about, the object's incarnation and the connection it was read in. A record with no incarnation names none, and neither does one that the page's code fails to give. */
-export function namedBy(record: (() => HostRecord | undefined) | undefined): { readonly key: string; readonly incarnation: string; readonly connection: string } | undefined {
+/** What a page's record names: the key the host is asked about, the object's incarnation and the connection it was read in. */
+export type Named = { readonly key: string; readonly incarnation: string; readonly connection: string };
+
+/** The object a page's record names. A record with no incarnation names none, and neither does one that the page's code fails to give. */
+export function namedBy(record: (() => HostRecord | undefined) | undefined): Named | undefined {
   try {
     const shown = record?.();
     const key: unknown = shown?.addressKey;
