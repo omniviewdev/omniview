@@ -1,4 +1,5 @@
 import { PluginGraphClient } from '@omniviewdev/runtime/api';
+import { Events } from '@wailsio/runtime';
 import type { ConnectionNames } from './connectionName';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { LinkedObject } from './extensionMenu';
@@ -21,6 +22,9 @@ export default function LinkedFollower({ authority, visit, page: { subject, rela
     // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
     read: (contributor, target, request) => PluginGraphClient.Contribution(contributor, target, request),
     labelOf: (plugin, connection) => names.listed(plugin, connection) ?? connection,
+    connections: changed => Events.On('connection/status', () => {
+      changed();
+    }),
   });
   return null;
 }

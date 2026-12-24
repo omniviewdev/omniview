@@ -17,8 +17,19 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   useGraphBinding: (binding: unknown) => hub.use(binding),
 }));
 
+/** The revision of the catalog of the page's connection, and whether it is being read; `asked` holds what was last asked for. */
+const catalog = vi.hoisted(() => ({ revision: 'r1' as string | undefined, fetching: false, asked: undefined as unknown }));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', () => ({
+  useResourceCatalog: ({ pluginID, route, enabled }: { pluginID: string; route: unknown; enabled: boolean }) => {
+    catalog.asked = { pluginID, route, enabled };
+    return { data: enabled ? catalog.revision : undefined, isFetching: enabled && catalog.fetching };
+  },
+}));
+
 afterEach(() => {
   cleanup();
+  catalog.revision = 'r1';
+  catalog.fetching = false;
 });
 
 const point = 'owner/tabs';
@@ -56,6 +67,14 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
 
   const asked: Array<readonly [string, unknown, unknown]> = [];
   const port = createPortDouble();
+  const listeners = new Set<() => void>();
+  /** The host says that a connection started, stopped or changed. */
+  const connectionChanged = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
   const linked: LinkedSource = {
     port: async () => port.port,
     weakLinks: port.port.weakLinks,
@@ -64,13 +83,19 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
       return read(contributor, subject, request);
     },
     labelOf: (_plugin, connection) => connection,
+    connections: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   };
   const view = renderHook((subject: typeof REQUEST | undefined) => {
     useLinkedContributions(authority, visit, subject, linked);
   }, { initialProps: REQUEST });
   await act(async () => undefined);
   await act(async () => undefined);
-  return { authority, visit, binding, port, asked, view, placement, watched };
+  return { authority, visit, binding, port, asked, view, placement, watched, connectionChanged, listeners };
 }
 
 const placements = new WeakMap<ExtensionAuthority, ReturnType<ExtensionAuthority['eligible']>>();
@@ -294,6 +319,72 @@ describe('the reads of what a subject is linked to', () => {
     const { authority, visit } = await page(() => Object.assign(Promise.reject<PluginGraphClient.ContributionAnswer>(coded('NOT_FOUND')), { cancel: () => undefined }));
     expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toBeUndefined();
     expect(authority.linkedAnswer(visit, bindingOf(authority, 'other/volumes'))).toBeUndefined();
+  });
+
+  it('asks again when the catalog of the page\'s connection has another revision, and takes what is lent no longer', async () => {
+    let hidden = false;
+    // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve(hidden
+      ? { asks: request.asks.map(({ id }) => ({ id, linked: 'no', truncated: false, notLent: ['groups'], nodes: [], edges: [], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] } })) } as unknown as PluginGraphClient.ContributionAnswer
+      : answering(request.asks, 'yes', 'h1')), { cancel: () => undefined });
+    const { authority, visit, asked, view } = await page(read);
+    expect(catalog.asked).toEqual({ pluginID: 'acme', route: { connection: 'north' }, enabled: true });
+    asked.length = 0;
+
+    // The neighbourhood is as it was.
+    hidden = true;
+    catalog.revision = 'r2';
+    await act(async () => {
+      view.rerender({ ...REQUEST });
+    });
+    await act(async () => undefined);
+
+    expect(asked.map(([contributor]) => contributor)).toEqual(['other', 'peer']);
+    expect(groupsOf(authority, visit)).toEqual(['no', []]);
+  });
+
+  it('asks an answer that was not known again once the catalog is read', async () => {
+    catalog.revision = undefined;
+    catalog.fetching = true;
+    const { asked, view } = await page();
+    // The catalog on its way is waited for, so that a page that opens asks once.
+    expect(asked).toEqual([]);
+
+    catalog.revision = 'r1';
+    catalog.fetching = false;
+    await act(async () => {
+      view.rerender({ ...REQUEST });
+    });
+
+    expect(asked.map(([contributor]) => contributor)).toEqual(['other', 'peer']);
+  });
+
+  it('asks again when a connection changes, and takes the row of the one that closed', async () => {
+    let closed = false;
+    // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve(answering(request.asks, closed ? 'no' : 'yes', 'h1')), { cancel: () => undefined });
+    const { authority, visit, asked, connectionChanged } = await page(read);
+    expect(groupsOf(authority, visit)).toEqual(['yes', ['web h1']]);
+    asked.length = 0;
+
+    closed = true;
+    await act(async () => {
+      connectionChanged();
+    });
+    await act(async () => undefined);
+
+    expect(asked.map(([contributor]) => contributor)).toEqual(['other', 'peer']);
+    expect(groupsOf(authority, visit)).toEqual(['no', []]);
+  });
+
+  it('follows no connection and reads no catalog for a page that nothing reads links of', async () => {
+    const { authority, listeners } = await page();
+    expect(listeners.size).toBe(1);
+    await act(async () => {
+      await authority.replaceSources([source('owner', [tabs], [])]);
+    });
+    expect(listeners.size).toBe(0);
+    expect(catalog.asked).toMatchObject({ enabled: false });
   });
 
   it('watches no neighbourhood once no offer of the page reads links', async () => {

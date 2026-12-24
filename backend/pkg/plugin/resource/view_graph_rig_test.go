@@ -180,7 +180,7 @@ func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphI
 	policy := rig.policy
 	if host != nil {
 		policy = historyWindowPolicy(admission, access.WithLending(rig))
-		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, nil)
+		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, NewGraphLive(ctrl, boundary))
 	}
 	rig.queries = NewGraphQueryService(admission, rig.hub, policy, nil)
 	// The delivery asks the arm what the controller's coordinator asks it (view_owner_hooks.go).

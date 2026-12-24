@@ -48,6 +48,8 @@ type LiveRequest struct {
 	CountBy    string
 	// Keys asks a linked walk for the keys of its roots, which the hub joins with the live key index: a neighbourhood walk reads them whatever it says.
 	Keys bool
+	// Exact asks a linked walk for the edges whose declarations name their other end: no selector chooses one.
+	Exact bool
 	// Admit says whether the caller may be shown a resource of the answer, as the hub admits every resource of it again: nil when it may, an error when not. The walk asks it of every
 	// resource it would count toward MaxNodes and its other bounds, and leaves out what it refuses, so that what bounds the walk, and what its truncation says, is only what the caller
 	// may see. The resource the call names is not asked. A nil Admit admits every resource.

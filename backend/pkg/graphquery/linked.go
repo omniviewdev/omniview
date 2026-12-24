@@ -31,6 +31,10 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 	if live {
 		return c.liveLinked(ctx, &request)
 	}
+	if request.exact != nil && !request.exact.narrow(c.reach, &request) {
+		var nothing Linked
+		return nothing, nil
+	}
 	if err = c.followLinked(ctx, &request); err != nil {
 		return Linked{}, err
 	}

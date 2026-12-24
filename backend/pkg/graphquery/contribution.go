@@ -21,8 +21,8 @@ import (
 // page's connection alone. Nothing is bounded before that restriction, so that what a verdict says does not change with a resource the contributor does not ask about: not with how many others
 // share a value, nor with another ask of the same read.
 //
-// The index holds what the open connections list now, of the types that declare keys, recorded or not, so the join reads no history for links: a link that only a declaration of one connection
-// makes is no part of a contribution.
+// The index holds what the open connections list now, of the types that declare keys, recorded or not, so the join of keys reads no history. What the page's plugin declares between its own
+// types is read besides, for an ask of those (see contribution_declared.go).
 //
 // Every end is held to the reach of the call, as the far end of a link of a window's read is: the index keeps the keys of what a connection listed once, which says nothing of whether it is
 // still read.
@@ -109,7 +109,7 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	}
 	rests := &answerSet{
 		request: request, kinds: kinds, of: h.subjectKeys(subject), lent: nil, states: nil,
-		have: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false}, admitted: nil,
+		have: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false}, admitted: nil, declared: nil,
 	}
 	rests.lent = h.lendings(ctx, contributor, rests)
 	rests.states = h.statesOf(contributor, rests)
@@ -126,6 +126,9 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	}
 	if !h.asksForLinks(ctx, principal, LinksStrong) {
 		return answer, nil
+	}
+	if rests.declared, err = h.declaredOf(ctx, principal, contributor, subject, rests); err != nil {
+		return answer, err
 	}
 	answer, err = h.joinContribution(ctx, contributor, rests)
 	answer.rests = rests
@@ -144,6 +147,8 @@ type answerSet struct {
 	states   []heldState
 	have     ownTypes
 	admitted map[links.Resource]namedEnd
+	// declared is what the declared relationships of the subject gave each ask, by its identifier.
+	declared map[string]*declaredEnds
 }
 
 // heldState is what an answer read of the listing of a type.
@@ -272,6 +277,12 @@ func (h *Hub) Readmit(ctx context.Context, contributor invocation.Principal, ans
 	for i := range answer.Asks {
 		for k := range answer.Asks[i].Nodes {
 			node := &answer.Asks[i].Nodes[k].Resource
+			if answer.Asks[i].Edges[k].Origin != OriginKeys {
+				if !ends.referenced(ctx, node) {
+					return false, ctx.Err()
+				}
+				continue
+			}
 			address := &node.Reference.Address
 			far := links.Resource{Plugin: node.PluginID, Connection: node.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID}
 			if _, state := ends.of(ctx, far, incarnationOf(node.Reference)); state != endRead {
@@ -328,7 +339,7 @@ func validateAsks(request *ContributionRequest) error {
 // present reads the subject as the window reads it: it fails when the subject is not there, or is not the incarnation that is named, recorded or live.
 func (h *Hub) present(ctx context.Context, principal invocation.Principal, subject Target) error {
 	answer, err := h.Linked(ctx, principal, LinkedRequest{
-		Target: subject, Roots: nil, omitted: 0, At: "", Types: []string{subject.Reference.Address.Type}, Relationships: nil, Attributes: nil, PerRoot: 1, Links: LinksOff,
+		Target: subject, Roots: nil, omitted: 0, exact: nil, At: "", Types: []string{subject.Reference.Address.Type}, Relationships: nil, Attributes: nil, PerRoot: 1, Links: LinksOff,
 	})
 	if err == nil && (len(answer.Roots) != 1 || !answer.Roots[0].Found) {
 		return notFound()
@@ -662,7 +673,7 @@ func (h *Hub) joinAsks(contributor invocation.Principal, set *answerSet, of *sub
 	join := askJoin{
 		reached: nil, key: nil, of: of, have: &set.have, own: joinedEnds{ends: nil, found: nil}, lentEnds: joinedEnds{ends: nil, found: nil},
 		page: set.page(), lent: set.lent, listed: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false},
-		admitted: set.admitted, probable: set.request.Links == LinksAll,
+		admitted: set.admitted, probable: set.request.Links == LinksAll, declared: set.declared,
 	}
 	// The rules of the subject's connection and of what is asked about, never of every plugin (see [LinkSource.RulesFor]).
 	ends := func(of *subjectKeys, connections []access.Key, wanted func(links.Resource) bool) (joinedEnds, bool) {
@@ -734,6 +745,7 @@ type askJoin struct {
 	listed   ownTypes
 	admitted map[links.Resource]namedEnd
 	probable bool
+	declared map[string]*declaredEnds
 }
 
 func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) error {
@@ -746,13 +758,15 @@ func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) er
 			return nil
 		}
 	}
-	unread, err := j.rows(ctx, ask, j.own, out)
+	declared := j.declared[ask.ID]
+	unread, err := j.rows(ctx, ask, j.own, declared, out)
 	if err != nil {
 		return err
 	}
 	out.Coverage.Indexing = j.have.pending(ask.Kinds)
 	out.Coverage.Skipped = append(out.Coverage.Skipped, j.have.unplanned...)
 	out.Coverage.Partial = unread || !j.of.known || len(out.Coverage.Indexing) > 0 || len(j.have.unplanned) > 0
+	declared.cover(j.page.Plugin, j.page.Connection, out)
 	out.Linked = verdictOf(out)
 	return nil
 }
@@ -779,7 +793,8 @@ func (j *askJoin) answerLent(ctx context.Context, ask *LinkedAsk, out *AskAnswer
 	}
 	out.Coverage.Partial = unknown
 	if len(lent) > 0 {
-		unread, err := j.rows(ctx, &LinkedAsk{ID: ask.ID, Of: ask.Of, Kinds: lent, Relationships: ask.Relationships, Weak: ask.Weak}, j.lentEnds, out)
+		declared := j.declared[ask.ID]
+		unread, err := j.rows(ctx, &LinkedAsk{ID: ask.ID, Of: ask.Of, Kinds: lent, Relationships: ask.Relationships, Weak: ask.Weak}, j.lentEnds, declared, out)
 		if err != nil {
 			return err
 		}
@@ -792,6 +807,7 @@ func (j *askJoin) answerLent(ctx context.Context, ask *LinkedAsk, out *AskAnswer
 			out.Coverage.Skipped = append(out.Coverage.Skipped, skipped)
 		}
 		out.Coverage.Partial = unknown || unread || !j.of.known || len(out.Coverage.Indexing) > 0 || len(out.Coverage.Skipped) > 0
+		declared.cover(j.page.Plugin, "", out)
 	}
 	out.Linked = verdictOf(out)
 	return nil
@@ -807,31 +823,57 @@ func verdictOf(answer *AskAnswer) LinkedVerdict {
 	return LinkedNo
 }
 
-// rows adds the first matches of an ask among the ends of a join, and reports that an end of it cannot be read now.
-func (j *askJoin) rows(ctx context.Context, ask *LinkedAsk, of joinedEnds, out *AskAnswer) (bool, error) {
+// rows adds the first matches of an ask among the ends of a join and those that declared relationships give it, and reports that an end of it cannot be read now. An end that both give is one row,
+// the declared one.
+func (j *askJoin) rows(ctx context.Context, ask *LinkedAsk, of joinedEnds, declared *declaredEnds, out *AskAnswer) (bool, error) {
 	unread := false
-	for _, far := range of.found {
-		by, asked := j.ruleOf(ask, far.Type, of.ends[far])
-		if !asked {
-			continue
-		}
-		end, err := j.end(ctx, far, of.ends[far].incarnation)
+	for _, far := range declared.beside(of.found) {
+		resource, edge, state, err := j.row(ctx, ask, of, declared, far)
 		if err != nil {
 			return false, err
 		}
-		if end.state != endRead {
-			unread = unread || end.state == endUnread
+		if state != endRead {
+			unread = unread || state == endUnread
 			continue
 		}
 		if len(out.Nodes) == DefaultLinkedPerRoot {
 			out.Truncated = true
 			break
 		}
-		edge := askEdge(len(out.Nodes)+1, j.of.self, far, by)
-		out.Nodes = append(out.Nodes, Node{Resource: end.resource, Depth: depthOfFar(&edge), State: NodeLive, Unresolved: false, Stub: nil, Attributes: nil, Findings: nil})
+		position := len(out.Nodes) + 1
+		edge.Source, edge.Target = edge.Source*position, edge.Target*position
+		out.Nodes = append(out.Nodes, Node{Resource: resource, Depth: depthOfFar(&edge), State: NodeLive, Unresolved: false, Stub: nil, Attributes: nil, Findings: nil})
 		out.Edges = append(out.Edges, edge)
 	}
 	return unread, nil
+}
+
+// row names what joins one resource to the subject for an ask: the declared relationship where one does, and else a key. The ends of its edge are the positions 0 for the subject and 1 for the
+// resource. One that the ask does not take is answered as one that is refused.
+func (j *askJoin) row(ctx context.Context, ask *LinkedAsk, of joinedEnds, declared *declaredEnds, far links.Resource) (Resource, Edge, endState, error) {
+	var none Resource
+	var noEdge Edge
+	if declared != nil {
+		if end, named := declared.ends[far]; named {
+			resource := end.resource
+			// The join that only compares answers seals nothing: a handle is no part of what it compares.
+			if j.key == nil {
+				return resource, end.edge, endRead, nil
+			}
+			handle, err := j.key.seal(&Target{PluginID: resource.PluginID, Route: resource.Route, Reference: resource.Reference, page: nil}, false)
+			resource.Handle = handle
+			return resource, end.edge, endRead, err
+		}
+	}
+	by, asked := j.ruleOf(ask, far.Type, of.ends[far])
+	if !asked {
+		return none, noEdge, endRefused, nil
+	}
+	end, err := j.end(ctx, far, of.ends[far].incarnation)
+	if err != nil || end.state != endRead {
+		return none, noEdge, end.state, err
+	}
+	return end.resource, askEdge(1, j.of.self, far, by), endRead, nil
 }
 
 // ruleOf is the rule by which an end answers an ask, if it does: a strong one where one does, whichever of the keys each joins by, and else the first weak one.

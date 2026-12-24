@@ -30,8 +30,9 @@ func TestThePlanKeepsWhatEveryTypeDeclaresThatCanLinkIt(t *testing.T) {
 	plan := planIngest(catalog, declared, maxGraphIngestTypes)
 
 	assert.Equal(t, []graphquery.TypeDeclaration{
-		{Type: "widgets", Holds: []string{"serial"}, Refers: []graphquery.TypeReference{{Kind: "arn", Relationship: "uses"}}, Targets: []string{"gears"}},
-		{Type: "gears", Holds: nil, Refers: nil, Targets: nil},
+		{Type: "widgets", Holds: []string{"serial"}, Refers: []graphquery.TypeReference{{Kind: "arn", Relationship: "uses"}}, Targets: []string{"gears"},
+			Relations: []graphquery.TypeRelation{{Target: "gears", Relationship: "uses", Label: "label of uses", Selects: false}}},
+		{Type: "gears", Holds: nil, Refers: nil, Targets: nil, Relations: nil},
 	}, plan.declares)
 }
 

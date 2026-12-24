@@ -224,7 +224,7 @@ func TestAReadDoesNotSayWhyATypeIsNotLent(t *testing.T) {
 	notExported := read(t, "p1", func(lentPage) {})
 	sensitive := read(t, "p1", func(page lentPage) {
 		page.manifests.exports(lentBoth()...)
-		require.Equal(t, []string{"held-node"}, rowNames(page.one(t, lentAsk("p1", "nodes"))), "lent until the catalog marks it")
+		require.Equal(t, []string{"held-node", "node-1"}, rowNames(page.one(t, lentAsk("p1", "nodes"))), "lent until the catalog marks it: a key joins one, and the pod declares the other")
 		provider := page.rig.provider
 		provider.declare("nodes", nil, &resourcev2.HistoryPolicy{Sensitive: true})
 		provider.mu.Lock()
@@ -319,22 +319,24 @@ func TestALentResourceThatThePersonsWindowMayNotReachIsNoRow(t *testing.T) {
 	})
 }
 
-// With the recording of the page's connection off, a read of a lent type says what a read of the contributor's own says: nothing is recorded of the subject. It gives no row and no verdict.
-func TestALentReadWhereRecordingIsOffSaysThatNothingIsRecorded(t *testing.T) {
+// With the recording of the page's connection off, the relationships that the page's plugin declares are read live, as the Relationships section reads them.
+func TestALentReadWhereRecordingIsOffReadsTheDeclaredRelationshipsLive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		page := newLentPage(t)
-		require.Equal(t, []string{"held"}, rowNames(page.one(t, lentAsk("p1", "pods"))), "while it is recorded")
+		page.manifests.exports("nodes")
+		page.manifests.asks([]string{"get"}, "nodes")
+		require.Equal(t, []string{"held-node", "node-1"}, rowNames(page.one(t, lentAsk("p1", "nodes"))), "while it is recorded")
 		page.rig.settings.silence("p1", "busy", true)
 		page.rig.ingest.SettingsChanged()
 		page.rig.settleState()
 
-		got, err := page.ask(lentAsk("p1", "pods"))
+		got, err := page.ask(lentAsk("p1", "nodes"))
 
 		require.NoError(t, err)
-		assert.True(t, got.Unrecorded)
+		assert.False(t, got.Unrecorded)
 		require.Len(t, got.Asks, 1)
-		assert.Equal(t, graphquery.LinkedUnknown, got.Asks[0].Linked)
-		assert.Empty(t, got.Asks[0].Nodes)
+		assert.Equal(t, graphquery.LinkedYes, got.Asks[0].Linked)
+		assert.Contains(t, rowNames(got.Asks[0]), "node-1")
 	})
 }
 
@@ -589,6 +591,13 @@ func TestATypeWithASensitiveHistoryIsNotLentThoughAgentsMayReadIt(t *testing.T) 
 	})
 }
 
+// keyedNodes asks of the nodes that a key joins the pod to, and of none that it declares.
+func keyedNodes() graphquery.LinkedAsk {
+	ask := lentAsk("p1", "nodes")
+	ask.Relationships = []string{"uses"}
+	return ask
+}
+
 // lentNodes is the source that the index follows the nodes of busy from.
 func lentNodes() graphextract.KeySource {
 	return graphextract.KeySource{Plugin: "p1", Connection: "busy", Type: "nodes", Session: 2, Polled: false}
@@ -616,7 +625,7 @@ func TestALentTypeThatIsStillBeingListedIsNotKnown(t *testing.T) {
 		page.manifests.asks([]string{"get"}, "nodes")
 		page.listNodes()
 
-		answer := page.one(t, lentAsk("p1", "nodes"))
+		answer := page.one(t, keyedNodes())
 
 		assert.Equal(t, graphquery.LinkedUnknown, answer.Linked)
 		require.Len(t, answer.Coverage.Indexing, 1)
@@ -633,7 +642,7 @@ func TestALentAnswerRestsOnTheListingOfTheLentType(t *testing.T) {
 		index.End(lentNodes(), "", true, time.Unix(2, 0))
 	}
 	read := func(t *testing.T, at int) (graphquery.AskAnswer, int) {
-		return readWhile(t, at, lentAsk("p1", "nodes"), func(page lentPage) {
+		return readWhile(t, at, keyedNodes(), func(page lentPage) {
 			page.manifests.exports("nodes")
 			page.manifests.asks([]string{"get"}, "nodes")
 			page.listNodes()

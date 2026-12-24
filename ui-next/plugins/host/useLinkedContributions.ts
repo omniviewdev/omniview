@@ -3,6 +3,8 @@ import { useGraphBinding, type Cancellable, type PluginGraphClient } from '@omni
 import type { DataPhase } from '@omniviewdev/runtime/ui/v2';
 import type { GraphTarget } from '@omniviewdev/runtime/models';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
+import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { LinkedAnswer, LinkedWant } from './extensionLinked';
 import { linkedAnswerOf } from './extensionLinkedRows';
@@ -10,7 +12,8 @@ import type { NeighbourhoodBinding, RelationshipsPort } from './relationships/po
 import type { RelationshipsRequest } from './relationships/read';
 
 // Who reads what a page's subject is linked to, for the contributors to the page. It follows the subject as the Relationships section does, by the one watch of its neighbourhood that the host keeps for every reader, and asks the host once for each contributor
-// however many offers it has. It holds no timer and no follower of its own.
+// however many offers it has. It reads again besides when the catalog of the page's connection has another revision, over the query the window shares, and when a connection starts, stops or changes: what is lent, what was not known and whose rows there are
+// follow from them. It holds no timer and no follower of its own.
 
 export type LinkedSource = {
   /** The port whose binding of the subject's neighbourhood is the Relationships section's. It comes with the section's code, which the entry of the window holds none of. */
@@ -20,9 +23,13 @@ export type LinkedSource = {
   /** The host's read for one contributor (`PluginGraphService.Contribution`). */
   readonly read: (contributor: string, subject: GraphTarget, request: PluginGraphClient.ContributionRequest) => Cancellable<PluginGraphClient.ContributionAnswer>;
   readonly labelOf: (plugin: string, connection: string) => string;
+  /** Calls `changed` each time a connection of any plugin starts, stops or changes, until what it answers is called. */
+  readonly connections: (changed: () => void) => () => void;
 };
 
-type Read = { readonly of: unknown; readonly ask: string; readonly links: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer>; readonly handles: Map<string, string>; shown?: LinkedAnswer | undefined };
+type Read = { readonly of: unknown; readonly revision: string | undefined; readonly changes: number; readonly ask: string; readonly links: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer>; readonly handles: Map<string, string>; shown?: LinkedAnswer | undefined };
+
+const revisionOf = (catalog: Catalog) => catalog.revision;
 
 const NONE = '[]';
 const idle = () => () => undefined;
@@ -53,6 +60,14 @@ export function useLinkedContributions(
   useLayoutEffect(() => {
     latest.current = source;
   });
+
+  const { data: revision, isFetching } = useResourceCatalog({ pluginID: held?.plugin ?? '', route: { connection: held?.connection ?? '' }, enabled: needed && held !== undefined, refresh: 'whenStale', select: revisionOf });
+  // The first read of the catalog is waited for, so that a page that opens asks once. A catalog that cannot be read keeps nothing waiting.
+  const reading = revision === undefined && isFetching;
+  const [changes, setChanges] = useState(0);
+  useEffect(() => (needed ? latest.current!.connections(() => {
+    setChanges(count => count + 1);
+  }) : undefined), [needed]);
 
   useEffect(() => {
     if (!needed || !held || !authority || !visit) {
@@ -142,7 +157,7 @@ export function useLinkedContributions(
   }, [gone, withdraw]);
 
   useEffect(() => {
-    if (!authority || !visit || !binding || !answered) {
+    if (!authority || !visit || !binding || !answered || reading) {
       return;
     }
 
@@ -152,7 +167,7 @@ export function useLinkedContributions(
       const request = { asks, links: weak && asks.some(one => one.weak) ? 'all' as const : 'strong' as const };
       const ask = JSON.stringify(request);
       const before = reads.current.get(key);
-      if (before && before.of === data && before.ask === ask) {
+      if (before && before.of === data && before.revision === revision && before.changes === changes && before.ask === ask) {
         continue;
       }
 
@@ -160,7 +175,7 @@ export function useLinkedContributions(
       const { read, labelOf } = latest.current!;
       const call = read(contributor, binding.request.target, request);
       // What a read of other links showed says nothing of these.
-      const current: Read = { of: data, ask, links: request.links, call, handles: before?.handles ?? new Map<string, string>(), shown: before?.links === request.links ? before.shown : undefined };
+      const current: Read = { of: data, revision, changes, ask, links: request.links, call, handles: before?.handles ?? new Map<string, string>(), shown: before?.links === request.links ? before.shown : undefined };
       reads.current.set(key, current);
       Promise.resolve(call).then((result) => {
         if (reads.current.get(key) === current) {
@@ -182,5 +197,5 @@ export function useLinkedContributions(
         }
       });
     }
-  }, [authority, visit, binding, answered, data, wanted, weak, withdraw]);
+  }, [authority, visit, binding, answered, data, reading, revision, changes, wanted, weak, withdraw]);
 }
