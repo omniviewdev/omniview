@@ -38,6 +38,8 @@ type Object struct {
 	Sensitive bool
 	// Created is when the object was made, and zero for one that does not say.
 	Created time.Time
+	// Incarnation tells the object from another under its name, and is empty for one that does not say.
+	Incarnation string
 }
 
 // stored is an object as Inputs holds it: a copy that no call hands out, and the version of its facts.
@@ -425,6 +427,10 @@ func (*Inputs) subject(pop *population, held *stored, copied *Object) checks.Sub
 		Created:      copied.Created,
 		Facts:        factReader(copied.Facts),
 		Body:         nil,
+	}
+	if copied.Incarnation != "" {
+		incarnation := copied.Incarnation
+		subject.Reference.Incarnation = &incarnation
 	}
 	if copied.Body != nil {
 		body := copied.Body

@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // quiet is the least time between two words that something changed. What follows computes its answers again at each
@@ -74,6 +75,9 @@ func New(config Config) *Source { return &Source{config: config} }
 // No open finding is said only of an object that was checked: one that was held and is gone, one of a type that no check
 // looks at or that none could judge, and one that has not reached the checks, of which a check has not finished or the
 // list has not caught up, each say so.
+//
+// A finding of another object under the same address, one that was there before the object that the page knows by
+// incarnation, is not said, nor waited for.
 func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation string, named func(owner string) bool) agentcontext.Findings {
 	coverage := s.config.Host.Coverage(plugin, connection)
 	var out agentcontext.Findings
@@ -100,7 +104,8 @@ func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation strin
 	judged, listed := map[string]bool{}, map[string]bool{}
 	var loaded []checks.LoadedCheck
 	for _, record := range records {
-		if record.Source.Name != problemsource.Name || !strings.HasPrefix(record.Key, problemsource.FindingKey) {
+		if record.Source.Name != problemsource.Name || !strings.HasPrefix(record.Key, problemsource.FindingKey) ||
+			ofAnother(record.Subject.Reference, incarnation) {
 			continue
 		}
 		id := record.Labels["check"]
@@ -118,16 +123,22 @@ func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation strin
 		}
 	}
 	if out.Uncovered == "" {
-		behind := presence == resource.CheckObjectUnseen || unlisted(live, listed)
+		behind := presence == resource.CheckObjectUnseen || unlisted(live, listed, incarnation)
 		verdict(&out, &coverage, typ, func(check string) bool { return judged[check] }, behind)
 	}
 	return out
 }
 
-// unlisted says that the list, which is rebuilt once in a while, lacks a finding that the engine has.
-func unlisted(live checks.Snapshot, listed map[string]bool) bool {
+// ofAnother says that a finding of reference is known to be of another object than the one of incarnation.
+func ofAnother(reference *resourcev2.ResourceReference, incarnation string) bool {
+	return incarnation != "" && reference != nil && reference.Incarnation != nil && *reference.Incarnation != "" &&
+		*reference.Incarnation != incarnation
+}
+
+// unlisted says that the list, which is rebuilt once in a while, lacks a finding that the engine has of the object.
+func unlisted(live checks.Snapshot, listed map[string]bool, incarnation string) bool {
 	for f := range live.All() {
-		if !listed[problemsource.FindingKey+f.ID] {
+		if !listed[problemsource.FindingKey+f.ID] && !ofAnother(&f.Reference, incarnation) {
 			return true
 		}
 	}

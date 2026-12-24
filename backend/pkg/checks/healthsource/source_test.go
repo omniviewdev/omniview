@@ -717,3 +717,34 @@ func TestANewFindingIsToldOnce(t *testing.T) {
 		})
 	}
 }
+
+// An object that was made again under its name has none of the findings of the one before it, which the list and the
+// checks still hold for a moment. A page that does not say which of them it shows is told of what is there.
+func TestTheFindingsOfAnotherObjectUnderTheNameAreNotSaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		publisher := r.publisher(t)
+		r.inputs.Replace(checks.Connection{ID: engineID, Provider: plugin}, "widget", memports.Object{
+			Key: object, Durable: true, Authority: "authority-1", Incarnation: "uid-old",
+			Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact("failed")},
+		})
+		synctest.Wait()
+		r.engine.Flush()
+		publisher.Changed(plugin, connection)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// A row that says no incarnation is of whatever object is there.
+		// Under a name of its own, so that it takes the place of none of the publisher's.
+		r.registry.Publish(checksOf(plugin, "elsewhere"), []problems.Record{record(t, "f:unsaid", plugin+"/failed", object, severity.Error)}, nil)
+		found := func(incarnation string) agentcontext.Findings {
+			return r.source.Findings(plugin, connection, "widget", addressKey(t, object), incarnation, func(string) bool { return true })
+		}
+
+		for incarnation, open := range map[string]int{"uid-old": 3, "": 3, "uid-new": 1} {
+			got := found(incarnation)
+			assert.Equal(t, open, got.Open, "open for %q", incarnation)
+			assert.Len(t, got.Listed, open, "listed for %q", incarnation)
+			assert.Empty(t, got.Uncovered, "for %q: what the checks hold of another object waits for no list", incarnation)
+		}
+	})
+}
