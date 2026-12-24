@@ -21,6 +21,8 @@ const noteFields = ['text', 'source'] as const;
 const MAX_NOTES = 4;
 const MAX_WARNINGS = 8;
 const MAX_NOTE_LENGTH = 256;
+// access.Borrowed, as Go encodes it.
+const borrowedFields = ['asks', 'owner', 'ownerID'] as const;
 const evidenceFields = ['label', 'value'] as const;
 const changeFields = ['path', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
@@ -93,6 +95,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly origin?: Origin;
   /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
   readonly pageOf?: string;
+  /** The action runs on a connection of another plugin than its own: the host names the two, each as its name and id. Only a window's question has one. */
+  readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>>;
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
   readonly dependentCounts?: DependentCounts;
@@ -177,6 +181,10 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
   }
 
   return rows;
+}
+
+function isBorrowed(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, borrowedFields) && borrowedFields.every(field => isText(value[field]) && value[field] !== '');
 }
 
 function decodeChanges(value: unknown): readonly Change[] | undefined {
@@ -279,6 +287,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (data.context !== undefined && context === undefined)
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
+    // So is a borrowed connection: a window's question, with both plugins named.
+    || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window'))
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
     || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {
     return undefined;

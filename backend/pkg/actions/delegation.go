@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -12,7 +13,8 @@ import (
 // A connection action whose descriptor names a ConnectionOwner runs on a connection that the plugin borrows from the owner.
 // The host plans such an action with no token, as the SDK allows, and mints the grant for one call only after the question
 // that its caller was asked for that exact call. The plugin's handler never holds the token: the SDK binds it to the call
-// and clears it first. The hub runs the action for an agent's call and for no other caller (see admitScopedKind).
+// and clears it first. The hub runs the action for an agent's call, which the relay asked, and for a person's press in a
+// window, which the hub asks itself (see admitScopedKind and Borrowing), and for no other caller.
 //
 // The token is a bearer credential. The messages that carry it are protobuf messages, and Go's protobuf prints every byte
 // of them (it ignores debug_redact): never format, log, trace or wrap one of the request messages in an error. The host
@@ -27,6 +29,76 @@ type Delegator func(ctx context.Context, consumer string, descriptor sdkaction.D
 
 // SetDelegator installs the delegator during native composition, before the hub serves a request.
 func (h *Hub) SetDelegator(delegator Delegator) { h.delegator = delegator }
+
+// Borrowing is the host's side of a window's run on a borrowed connection. A person presses the item; the hub asks them every time,
+// and the grant for the one call is made after their yes, as for an agent.
+type Borrowing interface {
+	// MayBorrow refuses what no grant of consumer on descriptor.ConnectionOwner allows as the two plugins are now: a write needs
+	// the grant of `update`. It reads what the host holds and asks no plugin.
+	MayBorrow(consumer string, descriptor sdkaction.Descriptor) error
+	// Borrow pins connection, a started connection of descriptor.ConnectionOwner, for one run, before the person is asked.
+	Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string) (Loan, error)
+}
+
+// Loan is one window's run on a borrowed connection, as it was when the person was asked.
+type Loan struct {
+	// Context carries the pin of the owner's connection (connshare.WithOwnerPin) and ends when that connection, the owner or the
+	// sharing does. The grant is made on the pinned instance or not at all.
+	Context context.Context
+	// PluginName and OwnerName are what the manifests call the plugin that acts and the plugin whose connection it is.
+	PluginName, OwnerName string
+	// Check refuses a loan whose grant ended. It is asked again as the grant for the call is made.
+	Check func() error
+}
+
+// SetBorrowing installs what lends a window's run during native composition, before the hub serves a request. Without it no
+// window runs an action that borrows a connection.
+func (h *Hub) SetBorrowing(borrowing Borrowing) { h.borrowing = borrowing }
+
+type loanKey struct{}
+
+// lentRun is what a window's run keeps of its loan: the check of it, and the two plugins as a person is told of them. It
+// travels in the run's context, which every lane keeps as far as the call.
+type lentRun struct {
+	check       func() error
+	asks, owner string
+	ownerID     string
+}
+
+func loanOf(ctx context.Context) *lentRun {
+	lent, _ := ctx.Value(loanKey{}).(*lentRun)
+	return lent
+}
+
+// borrow takes the loan of a window's run, before anything is asked, recorded or dispatched.
+func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string) (context.Context, error) {
+	if h.borrowing == nil {
+		return ctx, resourcev2.DelegationNotActive()
+	}
+	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(loan.Context, loanKey{}, &lentRun{
+		check: loan.Check, ownerID: descriptor.ConnectionOwner,
+		asks: namedPlugin(loan.PluginName, consumer), owner: namedPlugin(loan.OwnerName, descriptor.ConnectionOwner),
+	}), nil
+}
+
+// namedPlugin is a plugin as a question and a record say it: what its manifest calls it, cleaned, and its id, which no other
+// plugin can claim.
+func namedPlugin(name, id string) string {
+	if text := consentText(name, subjectLabelRunes); text != "" && text != id {
+		return text + " (" + id + ")"
+	}
+	return id
+}
+
+// agentCall says that the admitted caller is an agent, which the relay asked before the call reached the hub.
+func agentCall(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	return ok && request.OwnedBy(ctx) && request.Principal().Kind() == invocation.KindAgent
+}
 
 type borrowedRouteKey struct{}
 
@@ -184,6 +256,12 @@ func (h *Hub) callDelegated(ctx context.Context, plugin string, a preparedAction
 // reply, the registry's verification of the source or the terminal record. A grant made once shutdown began is retired unsent, and
 // shutdown retires one that was sent.
 func (h *Hub) callGranted(ctx context.Context, plugin string, a preparedAction, prepared preparedActioner, onDispatch func()) (resourcev2.Value, bool, error) {
+	// The person said yes to this loan some time ago: the grant under it is looked at again as the call's own is made.
+	if lent := loanOf(ctx); lent != nil {
+		if err := lent.check(); err != nil {
+			return resourcev2.Value{}, false, err
+		}
+	}
 	token, release, err := h.delegator(ctx, plugin, *a.Request.ExpectedDescriptor, a.Request.Route.Connection)
 	if err != nil {
 		return resourcev2.Value{}, false, err

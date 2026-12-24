@@ -768,6 +768,21 @@ describe('next consent window', () => {
     expect(prompt.getByLabelText('Target')).toBeVisible();
   });
 
+  it('names both plugins of a question on a borrowed connection, and shows what the action was given', async () => {
+    const borrowed = { asks: 'Acme\u202E (acme)', owner: 'Widgets (widgets)', ownerID: 'widgets' };
+    const { prompt } = await show({ borrowed, argumentsJSON: '{"input":{"name":"node-1"}}' });
+    expect(prompt.getByRole('group', { name: 'Plugins' })).toHaveTextContent('Acme⟦U+202E⟧ (acme) changes a connection of Widgets (widgets).');
+    // Ahead of Details: what the action was given is all that says which object it changes.
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(prompt.getByText('Omniview does not check which object the action changes. This is all that it was given:')).toBeVisible();
+    expect(prompt.getByRole('region', { name: 'Parameters given' })).toHaveTextContent('"name":"node-1"');
+    cleanup();
+
+    privateChannel(Response.json({ request: { ...userRequest, effect: 'read', borrowed }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(within(await findPrompt()).getByRole('group', { name: 'Plugins' })).toHaveTextContent('reads a connection of Widgets (widgets).');
+  });
+
   it('falls back to the action and to Allow when the action declares no wording', async () => {
     const { prompt } = await show({ title: '', message: '', label: undefined });
     expect(prompt.getByRole('heading', { level: 1, name: 'Run remove?' })).toBeVisible();
@@ -1954,6 +1969,9 @@ it.each([
   { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
   { problem: 'an empty page origin', overrides: { pageOf: '' } },
   { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },
+  { problem: 'a borrowed connection on an agent\'s question', overrides: { kind: 'agent', borrowed: { asks: 'a', owner: 'b', ownerID: 'b' } } },
+  { problem: 'a borrowed connection with no owner', overrides: { borrowed: { asks: 'a', owner: '', ownerID: 'b' } } },
+  { problem: 'a borrowed connection with a member of its own', overrides: { borrowed: { asks: 'a', owner: 'b', ownerID: 'b', note: 'c' } } },
   { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
 ])('offers no approval for a question with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));

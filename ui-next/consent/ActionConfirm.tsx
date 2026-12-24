@@ -204,6 +204,18 @@ function LinkedRollup({ text }: { readonly text: string }) {
   );
 }
 
+// What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
+function Given({ verb, parameters }: { readonly verb: string; readonly parameters: string }) {
+  const headingId = useId();
+  return (
+    <section className={styles.why} aria-labelledby={headingId}>
+      <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
+      <Text as="p">{`Omniview does not check which object the action ${verb}. This is all that it was given:`}</Text>
+      <Quote text={parameters} label="Parameters given" />
+    </section>
+  );
+}
+
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
 export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
@@ -268,7 +280,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     };
   }, []);
 
-  const { subject, origin, context, pageOf } = request;
+  const { subject, origin, context, pageOf, borrowed } = request;
+  const verb = request.effect === 'read' ? 'reads' : 'changes';
   // The plugin whose page asked, as text: its id is the host's, and still shown escaped and cut.
   const page = pageOf === undefined ? undefined : cut(pageOf, KIND_LIMIT);
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
@@ -327,6 +340,11 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           <Text as="p"><bdi>{message}</bdi></Text>
           <Cutoff hidden={messaged.hidden} />
           {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
+          {borrowed !== undefined && (
+            <div role="group" aria-label="Plugins">
+              <Text as="p"><bdi>{visibleText(borrowed.asks)}</bdi> {verb} a connection of <bdi>{visibleText(borrowed.owner)}</bdi>.</Text>
+            </div>
+          )}
           {page !== undefined && (
             <div role="group" aria-label="Asked by">
               <Text as="p" variant="caption" tone="muted">A page of <bdi>{visibleText(page.text)}</bdi> asks.</Text>
@@ -335,7 +353,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           )}
         </div>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || context !== undefined || dependentCounts !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined || rolled !== undefined ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || borrowed !== undefined || context !== undefined || dependentCounts !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined || rolled !== undefined ? 0 : undefined}>
+        {borrowed !== undefined && <Given verb={verb} parameters={request.argumentsJSON} />}
         {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
         {rolled !== undefined && <DependentsRollup counts={rolled} />}
         {linkedEvidence !== undefined && <Linked evidence={linkedEvidence} />}

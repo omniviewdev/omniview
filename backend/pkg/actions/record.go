@@ -72,6 +72,12 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	if presentation == nil {
 		presentation = new(actionRecordPresentation(&input))
 	}
+	// The record of a run on a borrowed connection names both plugins: its source can name one.
+	var note string
+	if lent := loanOf(ctx); lent != nil {
+		note = lent.asks + " on a connection of " + lent.owner + "."
+		presentation = noted(presentation, note)
+	}
 	owner := nativeActionOwnerPrefix + plugin
 	spec := sdkactivity.Spec{
 		Presentation: *presentation,
@@ -119,7 +125,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		return nil, err
 	}
 	recording := r.recording(ctx, owner, started)
-	recording.diagnostic = diagnostic
+	recording.diagnostic, recording.note = diagnostic, note
 	if (user || automation) && r.history != nil {
 		var evidence RunStart
 		evidence.PluginID, evidence.Request, evidence.Origin = plugin, input, origin
@@ -294,6 +300,7 @@ func (r *nativeRecorder) recording(ctx context.Context, owner string, started sd
 		presentation:   started.Presentation,
 		contextual:     started.Presentation.Actions,
 		running:        false,
+		note:           "",
 	}
 }
 
@@ -370,6 +377,8 @@ type nativeRecording struct {
 	presentation resourcev2.ActivityPresentation // Last accepted presentation, even if progress is queued.
 	contextual   []resourcev2.ActivityAction
 	running      bool
+	// note names the two plugins of a run on a borrowed connection: what a plugin reports never takes it from the record.
+	note string
 }
 
 func (r *nativeRecording) Observe(snapshot ActionSnapshot) {
@@ -456,12 +465,18 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 		if update == nil && r.running {
 			return false, nil // Data-only progress does not affect activity presentation.
 		}
+		if update != nil && r.note != "" {
+			update = noted(update, r.note)
+		}
 		return r.progress(mergeActivityPresentation(r.presentation, update, r.contextual))
 	}
 
 	// Without a terminal presentation change, let the store fold in queued progress.
 	if update == nil && snapshot.Event.Error == nil && !snapshot.ResultUnavailable {
 		return r.finish(r.outcome, nil)
+	}
+	if update != nil && r.note != "" {
+		update = noted(update, r.note)
 	}
 	presentation := mergeActivityPresentation(r.presentation, update, r.contextual)
 	if snapshot.Event.Error != nil {
@@ -537,6 +552,16 @@ func (r *nativeRecording) progress(presentation resourcev2.ActivityPresentation)
 	_, fallbackErr := r.service.ReportActionProgress(r.owner, report)
 	r.running = fallbackErr == nil
 	return fallbackErr != nil, errors.Join(err, fallbackErr)
+}
+
+// noted is a presentation whose message begins with the host's own line, ahead of what was said there.
+func noted(presentation *resourcev2.ActivityPresentation, note string) *resourcev2.ActivityPresentation {
+	out := *presentation
+	if out.Message != "" {
+		note += " " + out.Message
+	}
+	out.Message = note
+	return &out
 }
 
 func mergeActivityPresentation(current resourcev2.ActivityPresentation, update *resourcev2.ActivityPresentation, contextual []resourcev2.ActivityAction) resourcev2.ActivityPresentation {

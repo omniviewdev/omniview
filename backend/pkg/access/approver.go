@@ -248,13 +248,25 @@ type Confirmation struct {
 	Origin  *Origin  `json:"origin,omitempty"`
 	// PageOf is the plugin whose page asked the question, when a page started the run (a page's apply). The host sets it from the lane the call came
 	// on, never from the request; empty for every other question.
-	PageOf  string      `json:"pageOf,omitempty"`
-	Context *RunContext `json:"context,omitempty"`
+	PageOf string `json:"pageOf,omitempty"`
+	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.
+	// The host sets it from the manifests, never from the request.
+	Borrowed *Borrowed   `json:"borrowed,omitempty"`
+	Context  *RunContext `json:"context,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
 	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
 	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to that one target, set on the same questions as DependentCounts and no others. A batch carries it for each target with the target.
 	LinkedEvidence *LinkedEvidence `json:"linkedEvidence,omitempty"`
+}
+
+// Borrowed names the two plugins of a question about an action on a borrowed connection.
+type Borrowed struct {
+	// Asks is the plugin whose action runs, and Owner the plugin whose connection it runs on, each as its name and id.
+	Asks  string `json:"asks"`
+	Owner string `json:"owner"`
+	// OwnerID is the id of the owner: the connection of the question is one of its own.
+	OwnerID string `json:"ownerID"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

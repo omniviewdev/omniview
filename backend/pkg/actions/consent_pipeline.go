@@ -72,7 +72,8 @@ func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 	}
 	switch request.Principal().Kind() {
 	case invocation.KindWindow:
-		return originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
+		// A borrowed connection is asked for every time: no descriptor turns that off, and no yes is kept.
+		return borrows(descriptor) || originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
 	case invocation.KindAutomation:
 		return true
 	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
@@ -377,7 +378,11 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
 	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
 	if confirmation.Stage != "command" {
-		subject.Meta = h.namedConnection(confirmation.PluginID, confirmation.ConnectionID, subject.Meta)
+		plugin := confirmation.PluginID
+		if confirmation.Borrowed != nil {
+			plugin = confirmation.Borrowed.OwnerID
+		}
+		subject.Meta = h.namedConnection(plugin, confirmation.ConnectionID, subject.Meta)
 	}
 	return nil
 }
@@ -567,6 +572,9 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
 	if err != nil {
 		return err
+	}
+	if lent := loanOf(ctx); lent != nil {
+		confirmation.Borrowed = &access.Borrowed{Asks: lent.asks, Owner: lent.owner, OwnerID: lent.ownerID}
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))
