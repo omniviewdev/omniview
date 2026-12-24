@@ -1,4 +1,4 @@
-import { BrandMark, Button, Icon, Line, Pending, ResourceGlyph, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import styles from './Home.module.css';
@@ -360,9 +360,7 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
       data-ov-entry-pending={connections === 'loading' ? '' : undefined}
       header={(
         <Stack gap={12}>
-          <Text as="h1" variant="heading">
-            Home
-          </Text>
+          <PageHeader title="Home" tile={{ icon: 'house' }} />
           {empty ? (
             <Text as="p" tone="muted">
               No tabs are open.

@@ -46,6 +46,8 @@ export type ResourceGlyphProps = {
   readonly size?: KindTileSize | undefined;
   /** The words already beside the glyph (the name, the kind). A resolved identity is announced only when they do not say it. */
   readonly label?: string | undefined;
+  /** The glyph only decorates the words beside it: no resolved identity is announced. */
+  readonly decorative?: boolean | undefined;
   /** Another object's visual in the corner: the resource a tool's session belongs to. */
   readonly badge?: ResourceGlyphBadge | undefined;
 } & DataAttributes;
@@ -100,10 +102,10 @@ function Badged({ source, badge, ...tile }: Omit<KindTileProps, 'badge'> & { rea
   return <KindTile {...dataAttributes(tile)} icon={tile.icon} tone={tile.tone} size={tile.size} visual={tile.visual} visualLabel={tile.visualLabel} badge={{ ...resolved, fallback: badge.fallback }} />;
 }
 
-function Glyph({ visual, type, fallback, brand, tone, size, label, badge, ...rest }: ResourceGlyphProps) {
+function Glyph({ visual, type, fallback, brand, tone, size, label, decorative, badge, ...rest }: ResourceGlyphProps) {
   const source = useContext(VisualSourceContext);
   const resolved = useResolved(source, visual, type);
-  const visualLabel = spoken(resolved?.identity, label);
+  const visualLabel = decorative ? undefined : spoken(resolved?.identity, label);
   if (resolved === undefined && badge === undefined && size !== 32 && isBrandMarkId(brand)) {
     return <BrandMark {...dataAttributes(rest)} brand={brand} icon={fallback} tone={tone} size={size} />;
   }
