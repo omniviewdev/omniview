@@ -23,6 +23,7 @@ import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { ServesGate } from './ServesGate';
 import { PluginHost } from './PluginHost';
+import type { PluginEntry } from './pluginStore';
 import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
 import { NO_ROUTE } from './route';
 
@@ -164,7 +165,7 @@ const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', ki
 /** What a test does with a page once its record has gone silent and answered again. */
 type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
-async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false }: Mounted & { readonly overview?: boolean } = {}) {
+async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [] }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([...contributors, owner]);
   let record: HostRecord | undefined = recordOf('first');
@@ -265,7 +266,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     usePage: () => ({ source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: { tabs: { main: OWNED } } } }),
   };
   const contribution = acme({ pages: { ...acme().pages, item: detail, items: list, summary }, home: 'items' });
-  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }]);
+  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }, ...others]);
   const here = kind === 'detail' ? { plugin: 'owner', contribution: 'item', params: { name: 'first', connection: 'west' } } : { plugin: 'owner', contribution: kind === 'list' ? 'items' : 'summary', params: { connection: 'west' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
   const session = openSession(memoryStorage(text).storage, text);
@@ -855,6 +856,7 @@ describe('a command whose question cannot be asked', () => {
 const CARDS: Readonly<Record<string, string>> = {
   card: 'function(p){return {label:\'Held\',value:String(p.name)};}',
   slow: 'function(){return new Promise(function(){});}',
+  stall: 'function(){return new Promise(function(){});}',
   broken: 'function(){throw new Error(\'Not today\');}',
 };
 /** The features of each plugin of cards: a module exports its own offers and no other. */
@@ -935,7 +937,7 @@ describe('the host\'s cards in the Overview of a resource', () => {
       expect(cardOf('b card')).toHaveTextContent('Information unavailable.');
     });
     expect(within(cardOf('b card')).getByRole('button', { name: 'Retry' })).toBeVisible();
-    expect(within(cardOf('a card')).getByRole('group', { name: 'a card' })).toHaveAttribute('aria-busy', 'true');
+    expect(within(cardOf('a card')).getByRole('group', { name: 'a card, a' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByText('Owner facts')).toBeVisible();
   });
 
@@ -946,6 +948,32 @@ describe('the host\'s cards in the Overview of a resource', () => {
     await shownCards('Claim');
     await waitFor(() => {
       expect(cardOf('Claim')).toHaveTextContent('Linksunavailable');
+    });
+  });
+
+  it('shows the value of each of six cards of a page', async () => {
+    await mount('detail', ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => carded(id)), { overview: true });
+    await shownCards('p1 card', 'p2 card', 'p3 card', 'p4 card', 'p5 card', 'p6 card');
+    await waitFor(() => {
+      expect(['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => cardOf(`${id} card`).textContent?.includes('HeldWheel'))).toEqual([true, true, true, true, true, true]);
+    });
+  });
+
+  it('draws the value of another plugin\'s card while both cards of one plugin never answer', async () => {
+    await mount('detail', [carded('a', [{ run: 'slow', label: 'a one' }, { run: 'stall', label: 'a two' }]), carded('c')], { overview: true });
+    await shownCards('a one', 'a two', 'c card');
+    await waitFor(() => {
+      expect(cardOf('c card')).toHaveTextContent('HeldWheel');
+    });
+  });
+
+  it('says on a card the name the inventory gives its plugin, made plain, and never the one its code gives', async () => {
+    const coded = acme();
+    await mount('detail', [carded('gears')], { overview: true, others: [{ id: 'gears', phase: 'ready', name: 'Gears\u202e  Inc', generation: 'gears-life', contribution: { ...coded, plugin: { ...coded.plugin, name: 'Omniview' } } }] });
+    await shownCards('gears card');
+    expect(cardOf('gears card').querySelector('[data-ov-part="meta"]')).toHaveTextContent('Gears Inc');
+    await waitFor(() => {
+      expect(within(cardOf('gears card')).getByRole('group', { name: 'gears card, Gears Inc' })).toHaveTextContent('HeldWheel');
     });
   });
 

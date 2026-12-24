@@ -2044,7 +2044,7 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     }, LONG);
     await waitFor(() => {
       expect(document.querySelector('[data-detail-part="overview"]')!.textContent).toContain('Cog card');
-      expect(screen.getByRole('group', { name: 'Cog card' })).toHaveTextContent('Heldalpha');
+      expect(screen.getByRole('group', { name: 'Cog card, cogs' })).toHaveTextContent('Heldalpha');
     }, LONG);
     const menu = await headerMenu(user);
     expect(items(menu)).toEqual(expect.arrayContaining(['Describe cog', 'Show cog face']));
@@ -2112,7 +2112,7 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     show(objectAt('valves'), undefined, related().sources, undefined, await offered(nuts));
     await object(revisioned(whole('valves', 'alpha', PUMP)));
     await waitFor(() => {
-      expect(screen.getByRole('group', { name: 'Claim' })).toHaveTextContent('Not sharedwidgets');
+      expect(screen.getByRole('group', { name: 'Claim, nuts' })).toHaveTextContent('Not sharedwidgets');
     }, LONG);
     expect(contribution).toHaveBeenCalledWith('nuts', { pluginID: 'acme', route: { connection: 'north' }, reference: expect.objectContaining({ incarnation: 'alpha-1' }) as unknown }, expect.objectContaining({ asks: [expect.objectContaining({ kinds: ['widgets'], of: 'acme' }) as unknown] }) as unknown);
   });
@@ -2154,7 +2154,7 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     expect(screen.getByText('This type is marked sensitive, so its values are not shown.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
     await waitFor(() => {
-      expect(screen.getByRole('group', { name: 'Cog card' })).toHaveTextContent('Heldalpha');
+      expect(screen.getByRole('group', { name: 'Cog card, cogs' })).toHaveTextContent('Heldalpha');
     }, LONG);
     await user.click(screen.getByRole('tab', { name: 'Cog face' }));
     expect(await screen.findByText(/^Face /, undefined, LONG)).toHaveTextContent('"id":"alpha"');

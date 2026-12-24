@@ -5,6 +5,7 @@ import { typeVisualKey, type HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
+import { line } from '../../shell/core/notices/text';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
@@ -115,6 +116,9 @@ export type DetailPlacesProps = {
   readonly publish: (hosted: Hosted) => void;
 };
 
+/** The most of a plugin's name a card says. */
+const NAME_LIMIT = 80;
+
 type CardsProps = {
   readonly scope: DetailScope;
   readonly context: unknown;
@@ -140,7 +144,10 @@ function ResourceCards({ scope, context, entries, strip }: CardsProps) {
   return <DetailFocus id={strip.id} selected={strip.selected}>
     {order.map((offer) => {
       const row = rows.find((candidate) => candidate.offer === offer)!;
-      return <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, rows)} by={contributorName(entries, scope.authority, pluginOf(row.offer))} />;
+      const plugin = pluginOf(row.offer);
+      // The inventory's name of the plugin and not the one its code gives itself, so that no card signs itself as another.
+      const by = line(entries.find((entry) => entry.id === plugin)?.name ?? scope.authority.sourceName(plugin) ?? plugin, NAME_LIMIT);
+      return <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, rows)} by={by} />;
     })}
   </DetailFocus>;
 }
