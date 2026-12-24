@@ -303,7 +303,7 @@ Removed from the detail contract (`@omniviewdev/runtime/ui/pages/v1`), by sectio
 { id: 'parts', kind: 'table', title: 'Parts', columns: [{ id: 'image', header: 'Image', keepEnd: () => 20, cell: (r) => ({ kind: 'text', text: r.image, mono: true }) }], rows, getRowKey }
 ```
 
-Added: `DetailView.layer`, a node mounted once for the page, whichever tab is shown, inside the page's focus tracking and in a boundary of its own: a sheet or a dialog that a section opens goes there instead of being carried inside the first row of a card. The host reads it as an own data member, so a view whose `layer` is a getter has none.
+Added: `DetailView.layer`, a node mounted once for the page, whichever tab is shown, inside the page's focus tracking and in a boundary of its own: a sheet or a dialog that a section opens goes there instead of being carried inside the first row of a card. The host reads it as an own data member, so a view whose `layer` is a getter has none. A list page has the same member, `ListPageViewV1.layer`, for the dialogs its row menus open.
 
 The text of a `text` or `ref` cell may be up to 512 units (it was 128, a word's length: `CELL_LIMITS.text`; labels, status words and tags stay at 128 and tips at 512). A section value is a value that is read, not a word: an image reference (`registry/org/app@sha256:<64 hex>` is 110 to 160 units), a path, an object's name or an annotation is drawn, cut by its box with its whole in the tip, and is not refused for its length.
 
