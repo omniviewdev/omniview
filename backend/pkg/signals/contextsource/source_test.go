@@ -624,11 +624,19 @@ func TestTheRowsOfEventsAreReadOnceInAStep(t *testing.T) {
 			return count
 		}
 
+		// The budget of one read, as calls: each source is asked once which signals it serves, once for its values, and the
+		// source of the events once for its rows.
+		calls := func() [4]int {
+			return [4]int{len(f.alpha.Describes()), len(f.beta.Describes()), len(f.alpha.Queries()), len(f.beta.Queries())}
+		}
+
 		_, first := f.agent(t, newGate())
+		assert.Equal(t, [4]int{1, 1, 2, 1}, calls())
 		synctest.Wait()
 		time.Sleep(time.Second)
 		_, again := f.agent(t, newGate())
 
+		assert.Equal(t, [4]int{1, 1, 2, 1}, calls(), "a read again in the step asks no source")
 		assert.Equal(t, 1, rowReads(), "one read of rows for one object in one step")
 		_, warnings := told(t, first)
 		_, reused := told(t, again)
