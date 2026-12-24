@@ -1088,7 +1088,7 @@ describe('the charts of an Overview (kit wave B)', () => {
       expect(card).toHaveTextContent('Not drawn: it stacks 26 series, and a chart holds 24.');
       expect(card.querySelector('[data-ov-part="bar"]')).toBeNull();
       expect(section('trend')).toHaveTextContent('2 more series not shown');
-      expect(section('long')).toHaveTextContent('Only the latest 10,000 readings of each series are shown');
+      expect(section('long')).toHaveTextContent('Earlier readings not shown');
     });
   });
 

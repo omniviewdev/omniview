@@ -139,10 +139,13 @@ function ChartSection({ section, cut, actions }: { readonly section: Extract<Det
   const [view, setView] = useState<LineChartView>('chart');
   const { range, format, max, thresholds, height } = section;
   const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height };
-  if (cut?.unstackable !== undefined) {
+  const refused = cut?.spent === true
+    ? 'Not drawn: the charts above it hold as many readings as a page draws.'
+    : cut?.unstackable === undefined ? undefined : `Not drawn: it stacks ${String(cut.unstackable)} series, and a chart holds ${String(SECTION_LIMITS.series)}.`;
+  if (refused !== undefined) {
     return (
       <SectionCard title={section.title} count={section.count} actions={actions} pad data-detail-section={section.id}>
-        <Text tone="muted">{`Not drawn: it stacks ${String(cut.unstackable)} series, and a chart holds ${String(SECTION_LIMITS.series)}.`}</Text>
+        <Text tone="muted">{refused}</Text>
       </SectionCard>
     );
   }
@@ -162,7 +165,7 @@ function More({ cut }: { readonly cut: Cut | undefined }) {
       {cut.hiddenRows === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenRows)} more not shown`}</Text>}
       {cut.hiddenColumns === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenColumns)} more columns not shown`}</Text>}
       {cut.hiddenSeries === undefined ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenSeries)} more series not shown`}</Text>}
-      {cut.latest === undefined ? null : <Text tone="muted" variant="caption">{`Only the latest ${cut.latest.toLocaleString('en-US')} readings of each series are shown`}</Text>}
+      {cut.earlier === true ? <Text tone="muted" variant="caption">Earlier readings not shown</Text> : null}
     </div>
   );
 }

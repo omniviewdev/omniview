@@ -639,11 +639,14 @@ function containerExisted(key: string, history: ReadonlyMap<string, number>): bo
 
 /**
  * Whether only branches that the union did not have require this member of the union as a whole. A plugin built before
- * builds none of them. A branch that the union had is held to its own item, `State[kind=ready].message`.
+ * builds none of them. A branch that the union had is held to its own item, `State[kind=ready].message`, and a type that
+ * had no branches by the same field was one shape, which such a plugin still builds.
  */
 function onlyInNewBranches(key: string, required: ReadonlySet<string>, history: ReadonlyMap<string, number>): boolean {
   const inBranches = [...required].filter((other) => other !== key && other.replace(branchTags, '') === key);
-  return inBranches.length > 0 && inBranches.every((other) => !history.has(other) && !containerExisted(other, history));
+  const known = [...history.keys()];
+  return inBranches.length > 0 && inBranches.every((other) =>
+    !history.has(other) && !containerExisted(other, history) && known.some((item) => item.startsWith(other.slice(0, other.lastIndexOf('=') + 1))));
 }
 
 /**

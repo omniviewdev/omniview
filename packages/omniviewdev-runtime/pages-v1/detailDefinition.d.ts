@@ -222,7 +222,7 @@ export type DetailStatsSection = DetailSectionBase & {
 /**
  * Values over time, with their key (the mock's `H.line`): egress, utilization against an alarm, desired against in service. Drawn with the kit's `LineChart`, an image named by `label` and each series' latest, lowest and highest
  * value. The page adds the switch to the same readings as a table, and one inspected time that every chart of the Overview shares. A series' points are the runtime's prepared metric points as they are (a range result's `points`): a `null` is a gap, drawn as one and never as a zero.
- * The page draws the first 24 series and the latest 10,000 points of each, and says what it left out; the charts of one view share 250,000 points.
+ * The page draws the first 24 series and the latest 10,000 points of each, and says what it left out; the charts of one view share 250,000 points, and one with none left says that it is not drawn.
  */
 export type DetailChartSection = DetailSectionBase & {
   readonly kind: 'chart';
@@ -257,7 +257,7 @@ export type DetailBucketsSection = DetailSectionBase & {
   readonly bucketMs: number;
   /**
    * One series, or the parts of one amount, stacked in this order from the bottom. A point's `timeMs` is the start of its bucket and its `value` the amount, zero or more; `null` is a bucket that was not recorded, drawn as such and never as a zero.
-   * At most 24: a stack without some of its parts would say less than the amount, so one with more is not drawn and its card says why. The points are bounded as those of a `chart` section.
+   * At most 24: a stack without some of its parts would say less than the amount, so one with more is not drawn and its card says why. The points are bounded as those of a `chart` section, and every part is cut at the same time.
    */
   readonly series: readonly BarChartSeries[];
   /** The span of the time axis in epoch milliseconds: the window the page asked for, so that buckets missing at its ends show as missing. Default: the first bucket to the end of the last. */

@@ -30,10 +30,12 @@ export type Cut = {
   readonly hiddenColumns: number;
   /** The lines of a chart that were left out. */
   readonly hiddenSeries?: number | undefined;
-  /** How many points each series of a chart was cut to, its latest ones. */
-  readonly latest?: number | undefined;
+  /** The first points of a chart were left out. */
+  readonly earlier?: boolean | undefined;
   /** The series of a stack that has too many to be drawn: without some of them its bars would be shorter than the amounts. */
   readonly unstackable?: number | undefined;
+  /** The charts before this one used up the points of the view, so it is not drawn. */
+  readonly spent?: boolean | undefined;
 };
 
 export type LimitedSections = {
@@ -109,54 +111,80 @@ function firstOf(value: unknown, limit: number): readonly unknown[] | undefined 
 /** The members the page reads of a series that it cuts, besides its points. */
 const OF_SERIES = ['id', 'label', 'tone', 'area', 'dashed'] as const;
 
-/** The series already cut, by the list they were cut from: a chart is prepared again only for a new list. */
-const cutSeries = new WeakMap<readonly unknown[], { readonly latest: number; readonly list: readonly unknown[] }>();
+/** The series already cut, by the list they were cut from and how: a chart is prepared again only for a new list. */
+const cutSeries = new WeakMap<readonly unknown[], Map<string, readonly unknown[]>>();
 
 function pointsOf(series: unknown): readonly unknown[] {
   const points = own(series, 'points');
   return Array.isArray(points) ? points : [];
 }
 
-/** The series of a chart with the latest `latest` points of each: the plugin's own list when nothing is cut. A list that cannot be cut is no series, which the section's card says. */
-function latestOf(series: readonly unknown[], latest: number): readonly unknown[] | undefined {
-  const kept = cutSeries.get(series);
-  if (kept?.latest === latest) {
-    return kept.list;
+const timeOf = (point: unknown): number => Number(own(point, 'timeMs'));
+
+/**
+ * The series of a chart with the latest `latest` points of each. The parts of a stack, whose buckets are `bucketMs` long, all start where the most cut one does: a bar with a part missing would be shorter than its amount. Half a bucket is what
+ * the kit allows between the starts of one bucket.
+ */
+function latestOf(series: readonly unknown[], latest: number, bucketMs: number | undefined): readonly unknown[] {
+  const how = `${String(latest)}/${String(bucketMs)}`;
+  const kept = cutSeries.get(series) ?? new Map<string, readonly unknown[]>();
+  const known = kept.get(how);
+  if (known !== undefined) {
+    return known;
   }
 
-  try {
-    const list = series.map((one) => {
+  let since = -Infinity;
+  if (bucketMs !== undefined) {
+    for (const one of series) {
       const points = pointsOf(one);
-      return points.length <= latest
-        ? one
-        : Object.fromEntries([...OF_SERIES.map((name) => [name, own(one, name)]), ['points', Array.prototype.slice.call(points, -latest)]].filter(([, member]) => member !== undefined));
-    });
-    cutSeries.set(series, { latest, list });
-    return list;
-  } catch {
-    return undefined;
+      since = points.length > latest ? Math.max(since, timeOf(points[points.length - latest]) - bucketMs / 2) : since;
+    }
   }
+
+  const list = Array.prototype.map.call(series, (one: unknown) => {
+    const points = pointsOf(one);
+    let first = Math.max(0, points.length - latest);
+    while (first < points.length && timeOf(points[first]) <= since) {
+      first += 1;
+    }
+
+    return first === 0
+      ? one
+      : Object.fromEntries([...OF_SERIES.map((name) => [name, own(one, name)]), ['points', Array.prototype.slice.call(points, first)]].filter(([, member]) => member !== undefined));
+  });
+  cutSeries.set(series, kept.set(how, list));
+  return list;
 }
 
-/** What the page draws of the series of a chart, with `budget` points left for the view: `undefined` when none is left for it. */
-function boundSeries(given: readonly unknown[], stacked: boolean, budget: number): { readonly series: readonly unknown[] | undefined; readonly points: number; readonly cut: Partial<Cut> } | undefined {
+/** What the page draws of the series of a chart, with `budget` points left for the view. `bucketMs`: they are the parts of a stack. */
+function boundSeries(given: readonly unknown[], stacked: boolean, bucketMs: unknown, budget: number): { readonly series: readonly unknown[] | undefined; readonly points: number; readonly cut: Partial<Cut> } {
   const hidden = given.length - SECTION_LIMITS.series;
+  if (hidden > 0 && stacked) {
+    return { series: undefined, points: 0, cut: { unstackable: given.length } };
+  }
+
   const series = hidden > 0 ? firstOf(given, SECTION_LIMITS.series) : given;
-  if (series === undefined || (hidden > 0 && stacked)) {
-    return { series, points: 0, cut: stacked && hidden > 0 ? { unstackable: given.length } : {} };
+  if (series === undefined) {
+    return { series, points: 0, cut: {} };
   }
 
-  const lengths = series.map((one) => pointsOf(one).length);
-  const latest = Math.min(SECTION_LIMITS.points, Math.floor(budget / Math.max(1, series.length)));
-  const long = lengths.some((length) => length > latest);
-  if (long && latest === 0) {
-    return undefined;
+  const lengths: number[] = [];
+  for (const one of series) {
+    lengths.push(pointsOf(one).length);
   }
 
+  const totalOf = (latest: number) => lengths.reduce((sum, length) => sum + Math.min(length, latest), 0);
+  const fits = totalOf(SECTION_LIMITS.points) <= budget;
+  const latest = fits ? SECTION_LIMITS.points : Math.floor(budget / series.length);
+  if (latest === 0) {
+    return { series: undefined, points: 0, cut: { spent: true } };
+  }
+
+  const earlier = lengths.some((length) => length > latest);
   return {
-    series: long ? latestOf(series, latest) : series,
-    points: lengths.reduce((sum, length) => sum + Math.min(length, latest), 0),
-    cut: { ...(hidden > 0 ? { hiddenSeries: hidden } : {}), ...(long ? { latest } : {}) },
+    series: earlier ? latestOf(series, latest, stacked && typeof bucketMs === 'number' ? bucketMs : undefined) : series,
+    points: totalOf(latest),
+    cut: { ...(hidden > 0 ? { hiddenSeries: hidden } : {}), ...(earlier ? { earlier } : {}) },
   };
 }
 
@@ -187,15 +215,16 @@ export function limitSections(view: unknown): LimitedSections {
       // A kind that holds no rows: the page's own value of it, member by member.
       const mine = Object.fromEntries([...names.map((name) => [name, own(section, name)]), ['kind', kind]].filter(([, member]) => member !== undefined)) as Record<string, unknown>;
       if ((kind === 'chart' || kind === 'buckets') && Array.isArray(mine.series)) {
-        const bound = boundSeries(mine.series, kind === 'buckets', pointsLeft);
-        if (bound === undefined) {
-          continue;
-        }
-
-        pointsLeft -= bound.points;
-        mine.series = bound.series;
-        if (Object.keys(bound.cut).length > 0) {
-          cuts.set(mine as unknown as DetailSection, { hiddenRows: 0, hiddenColumns: 0, ...bound.cut });
+        try {
+          const { series, points, cut } = boundSeries(mine.series, kind === 'buckets', mine.bucketMs, pointsLeft);
+          pointsLeft -= points;
+          mine.series = series;
+          if (Object.keys(cut).length > 0) {
+            cuts.set(mine as unknown as DetailSection, { hiddenRows: 0, hiddenColumns: 0, ...cut });
+          }
+        } catch {
+          // A list that cannot be read is no series, which the section's own card says.
+          mine.series = undefined;
         }
       }
 
