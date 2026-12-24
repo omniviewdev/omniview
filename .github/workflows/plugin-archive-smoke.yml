@@ -42,6 +42,39 @@ jobs:
           sha256sum --check --strict checksums_sha256.txt
           mkdir "$RUNNER_TEMP/kubernetes-archive"
           tar -xzf kubernetes-linux_amd64.tar.gz -C "$RUNNER_TEMP/kubernetes-archive"
+      # No Windows runner is used: the archives are only read. This proves the file set and that each
+      # plugin.exe is a PE file for the machine in its archive name, not that the plugin starts on Windows.
+      - name: Verify Windows archives hold a binary for their architecture
+        shell: bash
+        working-directory: ${{ runner.temp }}/candidate-archives
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { readdirSync } from 'node:fs';
+
+          const machines = { amd64: 0x8664, arm64: 0xaa64 };
+          const archives = readdirSync('.').filter((name) => /-windows_[a-z0-9]+\.tar\.gz$/.test(name)).sort();
+          const tar = (...args) => execFileSync('tar', args, { maxBuffer: 1 << 30 });
+          const sets = new Map();
+          for (const archive of archives) {
+            const arch = archive.match(/-windows_([a-z0-9]+)\.tar\.gz$/)[1];
+            if (!(arch in machines)) throw new Error(`${archive}: unknown Windows architecture ${arch}`);
+            const files = tar('-tzf', archive).toString().split('\n').filter((name) => name !== '' && !name.endsWith('/')).map((name) => name.replace(/^\.\//, '')).sort();
+            if (!files.includes('bin/plugin.exe')) throw new Error(`${archive}: bin/plugin.exe is missing`);
+            const exe = tar('-xzOf', archive, 'bin/plugin.exe');
+            const peOffset = exe.readUInt32LE(0x3c);
+            if (exe.toString('latin1', 0, 2) !== 'MZ' || exe.toString('latin1', peOffset, peOffset + 4) !== 'PE\0\0') throw new Error(`${archive}: bin/plugin.exe is not a PE file`);
+            const machine = exe.readUInt16LE(peOffset + 4);
+            if (machine !== machines[arch]) throw new Error(`${archive}: PE machine 0x${machine.toString(16)}, expected 0x${machines[arch].toString(16)}`);
+            sets.set(arch, files);
+            console.log(`${archive}: PE machine 0x${machine.toString(16)}, ${files.length} files`);
+          }
+          const [first, ...rest] = [...sets.values()];
+          for (const files of rest) {
+            if (files.join('\n') !== first.join('\n')) throw new Error(`Windows archives differ in file set:\n${first.join(' ')}\n${files.join(' ')}`);
+          }
+          JS
       - name: Read which UI the package was built for
         id: package
         if: inputs.host-ref == 'main'
