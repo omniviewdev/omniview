@@ -483,14 +483,21 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         return undefined;
       }
 
-      const { pluginID, id, fill, filledFrom } = action;
+      const { pluginID, id, fill, filler } = action;
       // The host fills only an action on a lent connection: its question says where each value came from.
       const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
         : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
-      return item && fill ? filledFrom?.(item, fill, lent, object) : item && { item };
+      return item && (fill ? filler?.(item, fill, lent, object) : { item });
     },
     retained: store.current,
-    subscribe: store.subscribe,
+    // The authority too: an item that fills can be offered once its chunk has come.
+    subscribe: (listener) => {
+      const stop = store.subscribe(listener), heard = authority.subscribeCatalogue(listener);
+      return () => {
+        stop();
+        heard();
+      };
+    },
     async run(binding, demand, { item, filling }) {
       const release = () => {
         authority.endDemand(demand); 
@@ -509,7 +516,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, filling,
+          current: allowed, signal: demand.signal, release, ...filling,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {

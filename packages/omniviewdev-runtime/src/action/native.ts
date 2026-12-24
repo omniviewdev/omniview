@@ -28,8 +28,8 @@ export type ActionLane = 'unary' | 'read' | 'run';
 
 export const Action = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary', chosen?: ChosenObject) => {
   // A window's run with a chosen object has a lane of its own: the request and the object beside it.
-  const { encoded, resourceType } = !chosen ? encodeAction(pluginID, lane, request, resourceOnly)
-    : { encoded: encodeActionEnvelopeJSON({ request, ...{ chosen } }, [pluginID, 'chosen']), resourceType: undefined };
+  const { encoded, resourceType }: { encoded: string; resourceType?: string | undefined } = !chosen ? encodeAction(pluginID, lane, request, resourceOnly)
+    : { encoded: encodeActionEnvelopeJSON({ request, ...{ chosen } }, [pluginID, 'chosen']) };
   beforeSend?.();
   const call = runAction(pluginID, chosen ? 'chosen' : lane, encoded).then(({ value }) => value);
   return observeResourceCall('action', pluginID, call, resourceType);

@@ -509,7 +509,13 @@ func (s *Service) runTracked(ctx context.Context, caller invocation.Principal, p
 	if err != nil {
 		return RunResult{}, err
 	}
-	return recordRun(s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input))
+	record, err := s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input)
+	// A run is recorded before anything of it is sent: a filled one that was refused with no record sent nothing, and its
+	// window says why only of such a refusal.
+	if chosen != nil && record.ID == "" {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	return recordRun(record, err)
 }
 
 func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {

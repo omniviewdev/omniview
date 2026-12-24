@@ -291,14 +291,6 @@ function confirmation(value: unknown, offerId: string): asserts value is Confirm
   if (value.destructive !== undefined && value.destructive !== true) fail(`destructive of ${of}`, 'true, or to be omitted');
 }
 
-/** The facts an action's parameters are filled with: a closed list, and at most 8 parameters. */
-function filled(value: unknown, at: string): void {
-  record(value, at);
-  const entries = Object.entries(value);
-  if (entries.length === 0 || entries.length > BOUNDS.action.fill || !entries.every(([name, fact]) => name && name.length <= BOUNDS.action.fillName && !unsafeKey(name)
-    && typeof fact === 'string' && /^(id|key|incarnation|scope\..{1,128})$/u.test(fact))) fail(at, 'facts');
-}
-
 /** What an offer does when it is chosen: the kind of action and what that kind carries. Which kinds a placement takes is the catalogue's, and is checked where the offer is bound. */
 function action(value: unknown, at: string, offerId: string): asserts value is Action {
   record(value, at);
@@ -321,7 +313,15 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
       record(value, at, ['kind', 'id', 'fill']);
       // The resource SDK accepts nonempty UTF-8 action tokens. The JSON reader already checks Unicode.
       if (typeof value.id !== 'string' || value.id.length === 0) fail(`${at}.id`, 'a nonempty SDK action ID');
-      if (value.fill !== undefined) filled(value.fill, `${at}.fill`);
+      // The facts an action's parameters are filled with: a closed list, and at most 8 parameters.
+      if (value.fill !== undefined) {
+        const member = `${at}.fill`;
+        record(value.fill, member);
+        const entries = Object.entries(value.fill);
+        // A name that could be a member of every object never gets this far: the JSON reader refuses it.
+        if (!entries.length || entries.length > BOUNDS.action.fill || !entries.every(([name, fact]) => name && name.length <= BOUNDS.action.fillName
+          && typeof fact === 'string' && /^(id|key|incarnation|scope\..{1,128})$/u.test(fact))) fail(member, 'facts');
+      }
       break;
     default:
       fail(`${at}.kind`, 'info, openView, openLinked, command or action');

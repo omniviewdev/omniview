@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ActivityRecord } from '@omniviewdev/runtime';
 import { ErrorTypes, parseAppError, type ActionDescriptor, type Value } from '@omniviewdev/runtime/ui/v2';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
@@ -455,20 +458,20 @@ describe('window action runner', () => {
   });
 
   it('says why the host refused an object that changed, in the window’s own words', async () => {
-    const sentence = 'The object you chose is gone, or another one is in its place. Choose it again.';
-    const conflict = (detail: string, notDispatched?: boolean) => JSON.stringify({ type: 'omniview:resource/conflict', title: 'Conflict', status: 409, detail, code: 'CONFLICT', requestId: 'request-1', notDispatched });
+    // What the host answers on the tracked lane, which its Go test holds it to.
+    const refused = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/testdata/object_changed_refusal.json'), 'utf8');
+    const answer = (changed: Readonly<Record<string, unknown>>) => JSON.stringify({ ...JSON.parse(refused) as Record<string, unknown>, requestId: 'request-1', ...changed });
     const { runner } = setup();
-    const action = item();
+    const action = item({ effect: 'write', paramsSchema: { type: 'object', additionalProperties: false, properties: { node: { type: 'string' } } } });
     const object = { plugin: 'owner', connection: 'west', reference: () => ({ address: { provider: 'p', authority: 'a', type: 'nodes', scope: [], id: 'one' } }) };
-    const filling = filledFrom({ requires: { connections: [{ plugin: 'owner', resource_types: ['nodes'] }] } }, { ...action, descriptor: { ...action.descriptor, paramsSchema: { type: 'object', additionalProperties: false, properties: { node: { type: 'string' } } } } },
-      { node: 'id' }, { owner: 'owner', connection: 'west' }, object);
-    const options = filling && { filling: filling.filling };
-    native.callHostAction.mockRejectedValueOnce(conflict(sentence, true));
+    const filled = filledFrom({ requires: { connections: [{ plugin: 'owner', resource_types: ['nodes'] }] } }, action, { node: 'id' }, { owner: 'owner', connection: 'west' }, object);
+    const options = filled?.filling;
+    native.startResourceAction.mockRejectedValueOnce(answer({}));
     await expect(runner.runAction(action, options)).rejects.toThrow();
-    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: sentence });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The object you chose is gone, or another one is in its place. Choose it again.' });
     // A conflict of the plugin's own, before or after it was called, keeps the fixed words.
-    for (const other of [conflict('Changed.', true), conflict(sentence)]) {
-      native.callHostAction.mockRejectedValueOnce(other);
+    for (const other of [{ detail: 'Changed.' }, { notDispatched: undefined }]) {
+      native.startResourceAction.mockRejectedValueOnce(answer(other));
       await expect(runner.runAction(action, options)).rejects.toThrow('The action could not be completed.');
     }
 

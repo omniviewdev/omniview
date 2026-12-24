@@ -20,9 +20,7 @@ type LiveOptions = {
   readonly current?: () => boolean;
   readonly watch?: Watch;
   readonly signal?: AbortSignal;
-  /** What the host fills, for an action on a borrowed connection: the form does not ask for those parameters. */
-  readonly filling?: Filling | undefined;
-};
+} & Partial<Filling>;
 type BulkOptions = LiveOptions & { readonly input?: Value };
 /** The newest version of the object an action was chosen on, or why that object can no longer take it. */
 export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn' | 'elsewhere';
@@ -777,7 +775,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw error;
       }
 
-      const said = options?.filling?.refusal(error);
+      const said = options?.refusal?.(error);
       const reported = said ? new RunIssue(said) : publicIssue(error, owner);
       const issue = signal.aborted ? publicIssue(signal.reason, owner) : reported;
       if (dispatched && catalogItem !== undefined && reported instanceof CatalogResetIssue) {
@@ -928,8 +926,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw new RunIssue(stale);
       }
 
-      const chosen = options?.filling?.chosen;
-      const drawn = options?.filling?.drawn;
+      const { chosen, drawn }: Partial<Filling> = options ?? {};
       const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(drawn ?? descriptor) || previewFirst);
       let refused: Refused | undefined;
       // What the form showed when it was submitted is what runs.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -224,7 +226,9 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 			}, {
 				ID: "poke", Label: "Poke", Description: "Writes one object of the connection.", Scope: sdkaction.ScopeConnection,
 				Effect: sdkaction.EffectWrite, ConnectionOwner: "widgets", Presentation: &sdkaction.Presentation{Agent: new(true)},
-				ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{}, AdditionalProperties: new(false)},
+				ParamsSchema: &sdkaction.Schema{
+					Properties: map[string]sdkaction.SchemaProperty{"node": {Type: sdkaction.SchemaString}}, AdditionalProperties: new(false),
+				},
 			}},
 			Action: func(ctx context.Context, _ *string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 				if request.Action == "poke" {
@@ -420,6 +424,37 @@ func TestTheHostFillsAParameterFromTheChosenObject(t *testing.T) {
 	require.Equal(t, "CONFLICT", refused.Code)
 	require.Equal(t, "The object you chose is gone, or another one is in its place. Choose it again.", refused.Detail)
 	require.True(t, refused.NotDispatched)
+}
+
+// The tracked lane is the one that every write of a window takes. The window says the host's sentence only of a refusal that
+// the host marks as nothing sent, and its own test reads the envelope that this one holds the lane to.
+func TestAChangedObjectIsRefusedOnTheTrackedLaneAsNothingSent(t *testing.T) {
+	rig := newBorrowedRun(t)
+	service, owner, offered := rig.person(t)
+	descriptor := offered["poke"]
+	node := rig.holds(t, "opaque/items", "ip-10-0-1-7", "uid-1")
+	node.Address.ID = "ip-10-0-9-9"
+	encoded, err := json.Marshal(map[string]any{
+		"pluginID": "gadgets", "presentation": resourcev2.ActivityPresentation{Title: "Poke"},
+		"request": resourcev2.ActionRequest{
+			Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Action: "poke", ExpectedDescriptor: &descriptor, Input: noInput(),
+		},
+		"chosen": actions.Chosen{Reference: node, Fill: map[string]string{"node": "id"}},
+	})
+	require.NoError(t, err)
+
+	_, err = service.Run(owner, "gadgets", "tracked", string(encoded))
+	require.Error(t, err)
+	var envelope map[string]any
+	require.NoError(t, json.Unmarshal([]byte(err.Error()), &envelope))
+	delete(envelope, "requestId")
+	answered, err := json.Marshal(envelope)
+	require.NoError(t, err)
+	held, err := os.ReadFile(filepath.Join("testdata", "object_changed_refusal.json"))
+	require.NoError(t, err)
+	require.JSONEq(t, string(held), string(answered))
+	require.Empty(t, rig.asked)
+	require.Empty(t, rig.sent)
 }
 
 // The object is held to the incarnation it had when the person was asked: another one in its place at the answer is not acted on.

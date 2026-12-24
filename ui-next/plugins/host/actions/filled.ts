@@ -8,7 +8,7 @@ import type { ActionItemV1 } from './types';
 
 // What a menu item that fills a parameter needs. It is a module of its own, loaded with the first source that has such an item, so that the window's entry does not carry it.
 
-/** The object the host fills from, the descriptor as the form draws it (without the parameters that the host fills), and what the window says of a refusal. */
+/** What a run takes: the object the host fills from, the descriptor as the form draws it (without the parameters that the host fills), and what the window says of a refusal. */
 export type Filling = { readonly chosen: ChosenObject; readonly drawn: ActionDescriptor; readonly refusal: (error: unknown) => string | undefined };
 
 /** The host's refusal of an object that changed, which it also words so (`holdsChosen`). */
