@@ -39,8 +39,8 @@ type ListMenus<TRow> = {
    * Host-only: puts the text a person chose in a row's menu on the clipboard and says how that went. With it every row has a menu, which offers what each column of the row says and, from a selected row among several, their names.
    */
   readonly onCopyValue?: ((text: string) => void) | undefined;
-  /** Host-only: the object whose row menu was open is no longer listed, so the menu was closed. It is told what the row was called. */
-  readonly onRowMenuGone?: ((label: string) => void) | undefined;
+  /** Host-only: an open row menu was closed because its row changed under it, or (`gone`) is no longer listed. It is told what the row was called. */
+  readonly onRowMenuClosed?: ((label: string, gone: boolean) => void) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   /** Host-only: changing the revision dismisses an open header menu even if the list scope is unchanged. */
@@ -698,7 +698,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuGone,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuClosed,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -856,14 +856,15 @@ function ListCollection<TRow>({
     const actionUnavailable = target.selectionScope !== undefined
       && (!ready || rowItems === undefined || target.selectionScope !== selectionScope || (actionRows !== rows && !rows.includes(target.row)));
     const replaced = actionRows?.includes(target.row) !== true;
-    // A changed row has the same key: only an object that is not listed any more is gone.
-    if (replaced && actionRows !== undefined && !actionRows.some(row => getRowKey(row) === target.key)) {
-      onRowMenuGone?.(rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one);
+    // A changed row has the same key: only an object that is not listed any more is gone. A menu that is bound to its row object ends at a change too.
+    const gone = replaced && actionRows !== undefined && !actionRows.some(row => getRowKey(row) === target.key);
+    if (gone || (replaced && actionRows !== undefined && target.bound)) {
+      onRowMenuClosed?.(rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one, gone);
       target.dismiss();
     } else if (target.bound && (replaced || actionUnavailable)) {
       target.dismiss();
     }
-  }, [actionRows, definition, getRowKey, nameColumn, onRowMenuGone, ready, rowItems, rows, selectionScope]);
+  }, [actionRows, definition, getRowKey, nameColumn, onRowMenuClosed, ready, rowItems, rows, selectionScope]);
   useLayoutEffect(() => () => opening.current?.dismiss(), []);
 
   const rowMenu = useMenu((key, trigger) => {
@@ -897,7 +898,7 @@ function ListCollection<TRow>({
     const actionScope = added === undefined || added.length === 0 ? undefined : selectionScope;
     const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
     const bound = compact === true || actionScope !== undefined;
-    if (!bound && onRowMenuGone === undefined) {
+    if (!bound && onRowMenuClosed === undefined) {
       return menu;
     }
 

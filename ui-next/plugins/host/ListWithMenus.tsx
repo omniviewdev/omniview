@@ -35,7 +35,7 @@ type Props<TRow> = {
   /** The installed plugins, by which a contributor is named. */
   readonly entries: readonly PluginEntry[];
   readonly view: ListPageViewV1<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'onCopyValue' | 'onRowMenuGone' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'onCopyValue' | 'onRowMenuClosed' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -127,7 +127,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
   const notices = useMaybeNotices();
   const announcer = notices?.announcer.polite;
-  // A copy that worked is only said. One that did not, and a menu that closed because its row went, are notices: the person sees why nothing happened.
+  // A copy that worked is only said. One that did not, and a menu that closed under the person, are notices: they see why nothing happened.
   const copyValue = useCallback((text: string) => {
     void copyToClipboard(text).then((copied) => {
       if (copied) {
@@ -137,8 +137,8 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       }
     });
   }, [announcer, notices]);
-  const rowMenuGone = useCallback((label: string) => {
-    notices?.store.notify({ severity: 'info', title: `${label} is no longer in the list`, initiator: 'user' });
+  const rowMenuClosed = useCallback((label: string, gone: boolean) => {
+    notices?.store.notify({ severity: 'info', title: gone ? `${label} is no longer in the list` : `${label} changed, so its menu closed`, initiator: 'user' });
   }, [notices]);
   const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
   // The host's own points of a row's resource, where something is offered at them and the list vouches for its rows with a record.
@@ -287,7 +287,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, extendMenu, tableData, onCopyValue: copyValue, onRowMenuGone: rowMenuGone })}
+    {children({ commands, extendRowMenu, extendMenu, tableData, onCopyValue: copyValue, onRowMenuClosed: rowMenuClosed })}
     {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
   </>;
 }

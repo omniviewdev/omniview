@@ -31,7 +31,7 @@ const definition = {
 } satisfies ListPageDefinition<Item>;
 
 const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({ state: { kind: 'ready' }, rows, complete: true, refreshing: false, refresh: async () => undefined });
-type Extra = Pick<ListPageProps<Item>, 'onCopyValue' | 'onRowMenuGone' | 'selection'>;
+type Extra = Pick<ListPageProps<Item>, 'onCopyValue' | 'onRowMenuClosed' | 'selection'>;
 const page = (extra: Extra = {}, rows?: readonly Item[], shown: ListPageDefinition<Item> = definition) => (
   <MenuHost>
     <ListPage definition={shown} source={source(rows)} {...extra} />
@@ -87,15 +87,25 @@ describe('ListPage: the button of a row and copying from it', () => {
   });
 
   it('says which row went while its menu was open, and says nothing of a row that only changed', async () => {
-    const onRowMenuGone = vi.fn();
+    const onRowMenuClosed = vi.fn();
     const onCopyValue = vi.fn();
-    const props = { onCopyValue, onRowMenuGone };
+    const props = { onCopyValue, onRowMenuClosed };
     const { rerender } = render(page(props));
     await userEvent.setup().click(button('beta'));
     rerender(page(props, [ITEMS[0], { ...ITEMS[1], address: '10.0.0.9' }, ITEMS[2]]));
-    expect(onRowMenuGone).not.toHaveBeenCalled();
+    expect(onRowMenuClosed).not.toHaveBeenCalled();
     rerender(page(props, [ITEMS[0], ITEMS[2]]));
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(onRowMenuGone).toHaveBeenCalledExactlyOnceWith('beta');
+    expect(onRowMenuClosed).toHaveBeenCalledExactlyOnceWith('beta', true);
+  });
+
+  it('says that a menu bound to its row closed because the row changed', async () => {
+    const onRowMenuClosed = vi.fn();
+    const selection = { actions: [], rowItems: (row: Item): readonly MenuItem[] => [{ kind: 'action', id: 'remove', label: `Remove ${row.name}`, onSelect: () => undefined }] };
+    const { rerender } = render(page({ onRowMenuClosed, selection }));
+    await userEvent.setup().click(button('beta'));
+    rerender(page({ onRowMenuClosed, selection }, [ITEMS[0], { ...ITEMS[1], address: '10.0.0.9' }, ITEMS[2]]));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onRowMenuClosed).toHaveBeenCalledExactlyOnceWith('beta', false);
   });
 });
