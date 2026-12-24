@@ -705,7 +705,7 @@ describe('a command requiring native consent', () => {
   // A question that could not be asked is not a no of the person's: they are told that nothing ran.
   it.each([
     ['denies', async () => Promise.resolve(false), []],
-    ['rejects', async () => Promise.reject(new Error('Native consent unavailable')), ['Omniview could not ask you to confirm this, so it did not run.']],
+    ['rejects', async () => Promise.reject(new Error('Native consent unavailable')), ['This was not confirmed, so it did not run.']],
     ['returns a truthy value other than true', async () => Promise.resolve({ approved: true }), []],
   ] as const)('runs no code and releases the item when native consent %s', async (_what, reply, said) => {
     const h = await host();

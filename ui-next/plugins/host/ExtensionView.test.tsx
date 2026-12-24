@@ -460,7 +460,8 @@ describe('selected owner sidebar Body', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS - 1000);
     });
-    expect(screen.queryByRole('status')).toBeNull();
+    // The wait is over: the one thing said now is that the view is not there.
+    expect(screen.getByRole('status')).toHaveTextContent('View unavailable');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
     bytes.resolve(code);
     await act(async () => {

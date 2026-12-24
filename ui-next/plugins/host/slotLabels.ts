@@ -1,7 +1,7 @@
 import { isPlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionCatalogue, LiveSlot } from './extensionAuthority';
 import { pluginOf } from './extensionDeclarations';
-import { PLACEMENT_WORD } from './extensionWords';
+import { couldNotRead, DOES_NOT_APPLY, NOT_KNOWN_YET, PLACEMENT_WORD, waitingToHear } from './extensionWords';
 
 // What the slot overlay says of a place (EX5b): which point it is (`<owner>/<point>`), what kind of place, and who fills it, in the names of the plugins, or that nobody does. Pure: the layer reads the authority and gives this the facts.
 
@@ -18,11 +18,12 @@ export type SlotLabel = {
   readonly state: 'filled' | 'empty' | 'undeclared';
 };
 
-/** What the layer knows when it labels a place: what the live pages place now, every point and who could fill it, and how a plugin is called. */
+/** What the layer knows when it labels a place: what the live pages place now, every point and who could fill it, and how a plugin and a connection are called. */
 export type SlotFacts = {
   readonly live: ReadonlyMap<string, LiveSlot>;
   readonly catalogue: ExtensionCatalogue;
   readonly name: (plugin: string) => string;
+  readonly connection: (plugin: string, connection: string) => string;
 };
 
 const NOT_DECLARED = (point: string): SlotLabel => ({ point, what: 'Not declared', fill: 'No running plugin declares this point.', state: 'undeclared' });
@@ -41,10 +42,22 @@ function said(point: string, what: string, names: readonly string[]): SlotLabel 
  * The label of a point. A place a live page placed is said by that placement: what it shows now, conditions applied. A declared point nobody placed (the menu of a row is placed when it opens) is said by who could fill it: the extensions active at it, with the condition of one
  * that has one. A point no running plugin declares is said so.
  */
-export function labelOf(point: string, { live, catalogue, name }: SlotFacts): SlotLabel {
+export function labelOf(point: string, { live, catalogue, name, connection }: SlotFacts): SlotLabel {
   const slot = live.get(point);
   if (slot !== undefined) {
-    return said(point, `${PLACEMENT_WORD[slot.placement]} · ${slot.label}`, slot.filledBy.map((filler) => `${filler.contributor} › ${filler.label}`));
+    const label = said(point, `${PLACEMENT_WORD[slot.placement]} · ${slot.label}`, slot.filledBy.map((filler) => `${filler.contributor} › ${filler.label}`));
+    const { unfilled } = slot;
+    if (unfilled === undefined) {
+      return label;
+    }
+
+    if (unfilled === 'away' || unfilled === 'unknown') {
+      return { ...label, fill: unfilled === 'away' ? DOES_NOT_APPLY : NOT_KNOWN_YET };
+    }
+
+    const failed = unfilled.startsWith('!');
+    const named = connection(...JSON.parse(failed ? unfilled.slice(1) : unfilled) as [string, string]);
+    return { ...label, fill: failed ? couldNotRead(named) : waitingToHear(named) };
   }
 
   const declared = catalogue.points.find((candidate) => candidate.point === point);
