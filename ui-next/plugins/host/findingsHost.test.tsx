@@ -133,16 +133,28 @@ describe('what a page reads of the findings of its own objects', () => {
   });
 
   it.each<[string, string, Prepare]>([
-    ['checks are off for the connection', 'off', (held) => held.covers({ off: true, unread: 'waiting' })],
+    ['checks are off for the connection', 'off', (held) => {
+      held.covers({ off: true, unread: 'waiting' });
+    }],
     ['every check of the type is turned off', 'turned-off', (held) => {
       held.runsChecks([{ id: 'fixture/check', enabled: false }]);
       held.covers({ turnedOff: [TYPE] });
     }],
-    ['the type was refused', 'denied', (held) => held.covers({ types: [{ type: TYPE, reason: 'denied' }] })],
-    ['no check of the plugin targets the type', 'no-check', (held) => held.runsChecks([{ id: 'fixture/check', type: 'group::v1::Gadget' }])],
-    ['the only check of the type is another provider\'s', 'no-check', (held) => held.runsChecks([{ id: 'fixture/check', refusals: ['provider'] }])],
-    ['no check has judged the type yet', 'not-yet', (held) => held.covers({})],
-    ['no check could judge the object', 'could-not-judge', (held) => held.covers({ rows: [judged({ cleared: 0, unknown: { missing: 1 } })] })],
+    ['the type was refused', 'denied', (held) => {
+      held.covers({ types: [{ type: TYPE, reason: 'denied' }] });
+    }],
+    ['no check of the plugin targets the type', 'no-check', (held) => {
+      held.runsChecks([{ id: 'fixture/check', type: 'group::v1::Gadget' }]);
+    }],
+    ['the only check of the type is another provider\'s', 'no-check', (held) => {
+      held.runsChecks([{ id: 'fixture/check', refusals: ['provider'] }]);
+    }],
+    ['no check has judged the type yet', 'not-yet', (held) => {
+      held.covers({});
+    }],
+    ['no check could judge the object', 'could-not-judge', (held) => {
+      held.covers({ rows: [judged({ cleared: 0, unknown: { missing: 1 } })] });
+    }],
     ['the values a person set for the only check are refused', 'could-not-judge', (held) => {
       held.runsChecks([{ id: 'fixture/check', refusals: ['params'] }]);
       held.covers({});
@@ -160,7 +172,7 @@ describe('what a page reads of the findings of its own objects', () => {
     const widgets: ReadonlyArray<Partial<Check>> = [{ id: 'fixture/check' }, { id: 'fixture/stopped', type: '*' }, { id: 'fixture/skips', type: '*' }];
     const { handle } = host((held) => {
       held.runsChecks(widgets);
-      held.covers({ rows: [judged()], quarantines: [{ check: 'fixture/stopped' } as never], skipped: [{ type: TYPE, checks: ['fixture/skips'] }] });
+      held.covers({ rows: [judged()], quarantines: [{ check: 'fixture/stopped', cause: 'over-budget', at: '2026-12-01T10:00:00Z' }], skipped: [{ type: TYPE, checks: ['fixture/skips'] }] });
     });
 
     const { answer } = await reading(handle);

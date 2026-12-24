@@ -1,4 +1,5 @@
 import type { FindingsHostV1, FindingsV1 } from '@omniviewdev/runtime/ui/v2';
+import type * as ObjectFindings from './checks/objectFindings';
 import type { HostProblems } from './problems/store';
 
 // `ctx.findings`: what each plugin's pages read the findings of their own objects through. The handle answers for its own plugin alone. What reads them (`checks/objectFindings.ts`) is loaded by the first reader: the entry of the window holds none of it.
@@ -9,7 +10,7 @@ const UNAVAILABLE: FindingsV1 = Object.freeze({ state: 'unavailable' });
 /** The window's handles, one for each plugin, made on the first ask and given again as it was. */
 export function pageFindingsOf(problems: HostProblems): (plugin: string) => FindingsHostV1 {
   const made = new Map<string, FindingsHostV1>();
-  let reader: typeof import('./checks/objectFindings') | undefined;
+  let reader: typeof ObjectFindings | undefined;
   let failed = false;
   return (plugin) => {
     let handle = made.get(plugin);
