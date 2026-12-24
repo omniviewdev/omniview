@@ -32,6 +32,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	agentcontextdesktop "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop"
+	contexttools "github.com/omniviewdev/omniview/backend/pkg/agentcontext/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
@@ -916,8 +917,8 @@ func main() {
 	}
 	if failure := activityService.LoadFailure(); failure != nil {
 		// Class only: the decoder error can describe file content.
-		log.Errorw(context.Background(), "activity history unreadable; moved aside and starting empty",
-			"file", "activities.json", "quarantine", failure.Quarantine,
+		log.Errorw(context.Background(), "activity history unreadable; starting empty",
+			"file", failure.File, "quarantine", failure.Quarantine,
 			"errorClass", telemetryutil.ErrorClass(failure.Cause), "errorType", fmt.Sprintf("%T", failure.Cause))
 	}
 
@@ -1135,6 +1136,11 @@ func main() {
 	activityService.OnAlertsChange(alerts.Changed)
 	alertProblems.Store(alerts)
 	alerts.Changed()
+	// A row names its plugin as the manager knows it, and a plugin that is not loaded is named by its id: what was read meanwhile is worded again once it runs, and once
+	// its load has failed, which sends no state change.
+	for _, event := range []string{plugin.EventStateChange, plugin.EventUnloaded} {
+		app.Event.On(event, func(*application.CustomEvent) { alerts.Changed() })
+	}
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
 		Emit: func(topic, payload string) { app.Event.Emit(topic, payload) },
@@ -1490,7 +1496,7 @@ func main() {
 	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: graphReads, Boundary: resourceBoundary})
 	// One list holds the host's own entries: the delete the hub runs and every tool of the families below. The relay serves the same families to agents; a window reads the list through
 	// the action service.
-	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools}
+	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView)}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
 	defer hostCatalog.Close()
 	// A window reads the list again when it changes: the event carries nothing.
@@ -1542,6 +1548,7 @@ func main() {
 		Access:              graphAccess,
 		Notifier:            mcprelay.NewWailsNotifier(),
 		ContextWants:        pageEvents.SetSharing,
+		Resources:           []mcprelay.ResourceProvider{mcprelay.NewContextResources(pageView)},
 		RefusedPluginIDs:    pluginManager.RefusedPluginIDs,
 		QuarantineSettled:   pluginManager.SettleRefusedIDs,
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).

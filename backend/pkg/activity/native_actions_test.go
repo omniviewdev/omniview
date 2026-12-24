@@ -657,9 +657,9 @@ func TestNativeActionStopProjectsOnlyToItsAuthenticatedWindow(t *testing.T) {
 
 			assertNoDurableStop := func() {
 				t.Helper()
-				data, readErr := root.ReadFile("activities.json")
+				data, readErr := root.ReadFile("activity-history.json")
 				require.NoError(t, readErr)
-				disk, decodeErr := decodePersistedState(data)
+				disk, _, decodeErr := decodePersistedState(data)
 				require.NoError(t, decodeErr)
 				require.Contains(t, disk.Records, attempt.ID)
 				task := disk.Records[attempt.ID].Record.Task
@@ -1149,7 +1149,7 @@ func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 	require.NoError(t, err)
 	parent, children, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), []sdk.Spec{taskSpec("Child")}, nil)
 	require.NoError(t, err)
-	data, err := root.ReadFile("activities.json")
+	data, err := root.ReadFile("activity-history.json")
 	require.NoError(t, err)
 
 	for name, spoof := range map[string]func(*diskState){
@@ -1191,12 +1191,12 @@ func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			state, decodeErr := decodePersistedState(data)
+			state, _, decodeErr := decodePersistedState(data)
 			require.NoError(t, decodeErr)
 			spoof(&state)
 			bad, marshalErr := json.Marshal(state)
 			require.NoError(t, marshalErr)
-			_, reloadErr := decodePersistedState(bad)
+			_, _, reloadErr := decodePersistedState(bad)
 			require.Error(t, reloadErr)
 		})
 	}

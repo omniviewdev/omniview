@@ -699,6 +699,36 @@ func TestCloseAsksNoPluginAgain(t *testing.T) {
 	})
 }
 
+// A plugin that is not loaded has no name, so its row says its id: the host says Changed once the plugin has one.
+func TestAlertsAreWordedAgainWithAPluginNameThatCameLater(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := list(t)
+		var loaded atomic.Bool
+		source := sources.NewAlerts(sources.AlertsConfig{
+			Registry: r,
+			PluginName: func(id string) string {
+				if loaded.Load() {
+					return "Demo Plugin"
+				}
+				return id
+			},
+			ConnectionName: func(string, string) (string, bool) { return "", false },
+			Records:        func() []sdkactivity.Record { return []sdkactivity.Record{alert("1", "unknown", "Disk")} },
+		})
+		t.Cleanup(source.Close)
+		settle()
+		require.Equal(t, "Disk. demo is not reporting, so it is not known whether this is still true.", r.Snapshot().Records[0].Title)
+
+		loaded.Store(true)
+		source.Changed()
+		settle()
+
+		require.Len(t, r.Snapshot().Records, 1)
+		assert.Equal(t, "Disk. Demo Plugin is not reporting, so it is not known whether this is still true.", r.Snapshot().Records[0].Title)
+		assert.Equal(t, "Demo Plugin", r.Snapshot().Records[0].SourceName)
+	})
+}
+
 func TestAlertsAreWordedAgainWithTheNamesThatWereRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host := hostOf(map[string][]resource.ConnectionState{})

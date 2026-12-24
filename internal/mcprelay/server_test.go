@@ -39,7 +39,7 @@ type memoryStore struct {
 	data []byte
 }
 
-func (m *memoryStore) SaveMCPRelayConfig(cfg any) error {
+func (m *memoryStore) SaveMCPRelayConfig(cfg, _ any) error {
 	data, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -49,6 +49,9 @@ func (m *memoryStore) SaveMCPRelayConfig(cfg any) error {
 	m.mu.Unlock()
 	return nil
 }
+
+// Nothing but the relay under test writes this document.
+func (m *memoryStore) LoadEarlierMCPRelayConfig(any, any) (bool, error) { return false, nil }
 
 func (m *memoryStore) LoadMCPRelayConfig(out any) (bool, error) {
 	m.mu.Lock()

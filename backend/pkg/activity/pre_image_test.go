@@ -108,7 +108,7 @@ func TestFixRunRejectsForgedPreImageOnReload(t *testing.T) {
 	data, err := json.Marshal(s.state)
 	require.NoError(t, err)
 	forged := bytes.Replace(data, []byte(`"record":`), []byte(`"preImage":{"entries":[],"truncated":false,"previewedAt":"2026-01-01T00:00:00Z"},"record":`), 1)
-	_, err = decodePersistedState(forged)
+	_, _, err = decodePersistedState(forged)
 	require.ErrorContains(t, err, "requires a run origin")
 	_, present := s.PreImageOf(run.ID)
 	require.False(t, present)

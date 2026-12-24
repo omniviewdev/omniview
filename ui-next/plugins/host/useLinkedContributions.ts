@@ -22,7 +22,7 @@ export type LinkedSource = {
   readonly labelOf: (plugin: string, connection: string) => string;
 };
 
-type Read = { readonly of: unknown; readonly ask: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer>; readonly handles: Map<string, string> };
+type Read = { readonly of: unknown; readonly ask: string; readonly links: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer>; readonly handles: Map<string, string>; shown?: LinkedAnswer | undefined };
 
 const NONE = '[]';
 const idle = () => () => undefined;
@@ -159,17 +159,22 @@ export function useLinkedContributions(
       before?.call.cancel();
       const { read, labelOf } = latest.current!;
       const call = read(contributor, binding.request.target, request);
-      const current: Read = { of: data, ask, call, handles: before?.handles ?? new Map<string, string>() };
+      // What a read of other links showed says nothing of these.
+      const current: Read = { of: data, ask, links: request.links, call, handles: before?.handles ?? new Map<string, string>(), shown: before?.links === request.links ? before.shown : undefined };
       reads.current.set(key, current);
       Promise.resolve(call).then((result) => {
         if (reads.current.get(key) === current) {
-          authority.setLinked(visit, contributor, load, linkedAnswerOf(result, labelOf, current.handles));
+          // A contributor is told the name of a connection of its own plugin alone: that of the page's plugin, which lends it rows, it has not been told.
+          current.shown = linkedAnswerOf(result, (plugin, connection) => (plugin === contributor ? labelOf(plugin, connection) : ''), current.handles, current.shown);
+          authority.setLinked(visit, contributor, load, current.shown);
         }
       }, (error: unknown) => {
         if (reads.current.get(key) !== current) {
           return;
         }
 
+        // A read that failed shows no rows: none of them comes back with a later answer that cannot say.
+        current.shown = undefined;
         if (parseAppError(error).code === 'NOT_FOUND') {
           withdraw();
         } else {

@@ -106,7 +106,7 @@ func TestConfigureActivitiesRecordsNativeOutcomes(t *testing.T) {
 			require.Len(t, records, 1)
 			require.Equal(t, finished, records[0].Record)
 			require.Nil(t, records[0].Actor, "native maintenance does not imply a user actor")
-			file, err := f.root.ReadFile("activities.json")
+			file, err := f.root.ReadFile("activity-history.json")
 			require.NoError(t, err)
 			require.False(t, holdsActivityHostileText(string(file)), "activity retained private provider diagnostics")
 			require.NotContains(t, string(file), wiredActivityArgument)
@@ -118,9 +118,9 @@ func TestConfigureActivitiesRecordsNativeOutcomes(t *testing.T) {
 func TestConfiguredActivityDoesNotDispatchWhenBeginCannotPersist(t *testing.T) {
 	f := newWiredActivityAction(t, nil, nil)
 	// The activity store cannot replace a directory with its commit file.
-	require.NoError(t, f.root.Remove("activities.json"))
-	require.NoError(t, f.root.MkdirAll("activities.json", 0700))
-	t.Cleanup(func() { require.NoError(t, f.root.Remove("activities.json")) })
+	require.NoError(t, f.root.Remove("activity-history.json"))
+	require.NoError(t, f.root.MkdirAll("activity-history.json", 0700))
+	t.Cleanup(func() { require.NoError(t, f.root.Remove("activity-history.json")) })
 
 	accepted, err := f.start(t)
 	require.Error(t, err)
@@ -152,9 +152,9 @@ func TestTheActivityObservationNoticeIsTheHostsFixedText(t *testing.T) {
 	dispatch := activityTestReceive(t, f.dispatched)
 	require.NoError(t, dispatch.err)
 	// Fail the terminal commit, not the initial task registration.
-	require.NoError(t, f.root.Remove("activities.json"))
-	require.NoError(t, f.root.MkdirAll("activities.json", 0700))
-	t.Cleanup(func() { require.NoError(t, f.root.Remove("activities.json")) })
+	require.NoError(t, f.root.Remove("activity-history.json"))
+	require.NoError(t, f.root.MkdirAll("activity-history.json", 0700))
+	t.Cleanup(func() { require.NoError(t, f.root.Remove("activity-history.json")) })
 	close(f.release)
 
 	event := activityTestReceive(t, emitter)

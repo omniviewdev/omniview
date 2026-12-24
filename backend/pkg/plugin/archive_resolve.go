@@ -40,8 +40,8 @@ func (pm *pluginManager) restoreInterrupted(id string) (info plugintypes.PluginI
 		return info, err
 	}
 	if recovery.removing {
-		return info, apperror.New(apperror.TypeValidation, http.StatusConflict, "You chose to remove this plugin",
-			"Its removal is not finished. Choose Remove again to finish it.").WithInstance(id)
+		return info, apperror.New(apperror.TypeValidation, http.StatusConflict, "This plugin is being removed",
+			"Its removal was chosen and is not finished. Choose Remove to finish it.").WithInstance(id)
 	}
 	// Also after a failure: files may have moved, and the window lists what was kept.
 	defer pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: id})
@@ -75,8 +75,7 @@ func (pm *pluginManager) removeInterrupted(id string) (info plugintypes.PluginIn
 	installMu := pm.installOpsLock(id)
 	installMu.Lock()
 	defer installMu.Unlock()
-	recovery, err := pm.takeInterrupted(id)
-	if err != nil {
+	if _, err = pm.takeInterrupted(id); err != nil {
 		return info, err
 	}
 	if info, err = pm.GetPlugin(id); err != nil {
@@ -85,7 +84,8 @@ func (pm *pluginManager) removeInterrupted(id string) (info plugintypes.PluginIn
 	// Also after a failure: files may have moved, and the window lists what was kept.
 	defer pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: id})
 	// The choice is durable before the erase, which cannot be taken back: a start after a cut finishes the removal and puts nothing back.
-	if err = pm.markArchiveRemoving(recovery); err != nil {
+	recovery, err := pm.markArchiveRemoving(id)
+	if err != nil {
 		return info, apperror.Internal(err, "The plugin could not be removed").WithInstance(id)
 	}
 	if err = pm.finishRemoval(ctx, recovery); err != nil {
@@ -265,7 +265,7 @@ func (pm *pluginManager) putBackPrevious(recovery *archiveRecovery, from string,
 
 // quarantineArchiveRecovery moves the marker aside, which ends the cut-off installation.
 func (pm *pluginManager) quarantineArchiveRecovery(id string) error {
-	if _, err := pm.stateRoot.Quarantine(archiveRecoveryName(id)); err != nil {
+	if _, err := pm.setAsideMarker(archiveRecoveryName(id)); err != nil {
 		return err
 	}
 	return syncUninstallDirectory(pm.stateRoot, ".")
@@ -362,10 +362,18 @@ func (s *setAside) move(from, name string) error {
 		s.directory = directory
 		s.pm.installLogger().Warnw(s.pm.installBaseContext(), "kept what an installation that did not commit left", "pluginID", s.id,
 			"directory", s.pm.pluginsRoot.ResolvePath(directory))
+	} else if err = s.pm.pluginsRoot.MkdirAll(s.directory, keptDirMode); err != nil {
+		return err // One that was named before its first move.
 	}
-	if !info.IsDir() {
+	if info.IsDir() {
+		err = s.pm.pluginsRoot.RenameDirectoryNoReplace(from, filepath.Join(s.directory, name))
+	} else {
 		// The directory it goes into was just made: nothing is there to be replaced.
-		return s.pm.pluginsRoot.Rename(from, filepath.Join(s.directory, name))
+		err = s.pm.pluginsRoot.Rename(from, filepath.Join(s.directory, name))
 	}
-	return s.pm.pluginsRoot.RenameDirectoryNoReplace(from, filepath.Join(s.directory, name))
+	if err != nil {
+		// Where nothing went in, the folder holds nothing and would be listed as kept. One that holds something is not removed.
+		_ = s.pm.pluginsRoot.Remove(s.directory)
+	}
+	return err
 }

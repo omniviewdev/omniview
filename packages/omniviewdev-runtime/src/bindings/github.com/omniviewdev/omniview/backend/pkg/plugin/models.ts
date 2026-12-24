@@ -1606,6 +1606,12 @@ export class CredentialSlotSuggestions {
      */
     "leftOut": number;
 
+    /**
+     * Unanswered says that an issuer that could have had a way for the slot did not say what it offers, so that Ways may
+     * lack one. A slot with no way and no such issuer is not listed.
+     */
+    "unanswered": boolean;
+
     /** Creates a new CredentialSlotSuggestions instance. */
     constructor($$source: Partial<CredentialSlotSuggestions> = {}) {
         if (!("slot" in $$source)) {
@@ -1616,6 +1622,9 @@ export class CredentialSlotSuggestions {
         }
         if (!("leftOut" in $$source)) {
             this["leftOut"] = 0;
+        }
+        if (!("unanswered" in $$source)) {
+            this["unanswered"] = false;
         }
 
         Object.assign(this, $$source);

@@ -164,7 +164,7 @@ export function SetContextSearchText(include: boolean): $CancellablePromise<void
 
 /**
  * SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
- * lowering it applies at once.
+ * lowering it applies at once, also when it cannot be saved.
  */
 export function SetContextSharing(level: $models.ContextSharing): $CancellablePromise<void> {
     return $Call.ByID(1283610385, level);

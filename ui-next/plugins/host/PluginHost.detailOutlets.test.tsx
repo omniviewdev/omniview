@@ -104,7 +104,7 @@ const ready = (v: DetailView): DetailSource => ({ state: { kind: 'ready' }, refr
 const noShells: readonly never[] = [];
 const OBJECT = { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: 'first' } };
 
-async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: DetailPageViewV1['scope'] = [], graph?: GraphSource) {
+async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: DetailPageViewV1['scope'] = [], graph?: GraphSource, named = graph !== undefined) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([contributor, owner]);
   let source = ready(initial);
@@ -127,7 +127,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
   // The page's hook runs in the window, so it can hand the test the window's own notices.
   const usePage = () => {
     notices = useNotices().store;
-    return { scope: lane, source: useSyncExternalStore(subscribe, () => source), ...(graph ? { resourceReference: OBJECT } : {}) };
+    return { scope: lane, source: useSyncExternalStore(subscribe, () => source), ...(named ? { resourceReference: OBJECT } : {}) };
   };
 
   const page: DetailPageV1 = { kind: 'detail', resourceType: 'type:acme/items', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
@@ -164,7 +164,13 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>);
   await (kind === 'detail' ? screen.findByRole('tab', { name: 'Peer panel (peer/inspect)' }) : screen.findByRole('heading', { name: 'Usage' }));
-  return { tabs, set, authority, changeConnection, notices: () => notices, plugins };
+  // The page says which object it is, or stops saying it, while it stays ready.
+  const name = (next: boolean) => {
+    named = next;
+    set({ ...source });
+  };
+
+  return { tabs, set, name, authority, changeConnection, notices: () => notices, plugins };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -290,8 +296,37 @@ it('draws a row of a contributed view as a link once the plugin that shows it is
     mounted.plugins.set([owned, { ...owned, id: 'widgetry', name: 'Widgetry' }]);
   });
 
-  // Its address is the window's own for that resource: a press opens it as any link to it does.
-  expect((await screen.findByRole('link', { name: 'second' })).getAttribute('href')).toContain('widgetry');
+  // The row is of a plugin other than the view's own: it is a link with no address, so that the view's document names no connection, and a press opens its page.
+  expect(await screen.findByRole('link', { name: 'second' })).toHaveAttribute('href', '#');
+});
+
+/** A window that reads links and whose reads never answer: a contributor that is being read for stays loading. */
+function silentGraph(): GraphSource {
+  // oxlint-disable-next-line typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own
+  const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+  const recorded = { phase: 'loading', weakLinks: false } satisfies Partial<ReturnType<GraphSource['recorded']['getSnapshot']>>;
+  return { reads: new Proxy({}, { get: () => never }) as GraphSource['reads'], authority: { resolve: never }, catalog: never, refreshLinks: never,
+    recorded: { subscribe: () => () => undefined, getSnapshot: () => recorded as ReturnType<GraphSource['recorded']['getSnapshot']>, markNoticed: never }, offered: () => true };
+}
+
+it('tells a contributor that nothing will answer once a page that stays ready names its resource no longer', async () => {
+  const mounted = await mount(view(), 'detail', peer, [], silentGraph());
+  fireEvent.click(tab('Peer panel (peer/notes)'));
+  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+
+  mounted.name(false);
+
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
+});
+
+it('reads for a contributor once a page that stays ready names a resource it had not', async () => {
+  const mounted = await mount(view(), 'detail', peer, [], silentGraph(), false);
+  fireEvent.click(tab('Peer panel (peer/notes)'));
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
+
+  mounted.name(true);
+
+  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
 });
 
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {
@@ -308,7 +343,8 @@ it('lists ordered rich tabs without code, avoids owner IDs and mounts only on se
   fireEvent.click(activity);
   const ownerState = tabs.getSnapshot().tabs.T;
   fireEvent.keyDown(activity, { key: 'End' });
-  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+  // Nothing will read links for this page (it names no resource, in a window with no graph): the contributor is told so and does not wait.
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
   fireEvent.keyDown(faces[4], { key: 'ArrowLeft' });
   const button = await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{}}' });
   expect(within(screen.getByRole('tabpanel', { name: 'Peer panel (peer/inspect)' })).getByRole('button')).toBe(button);
@@ -627,7 +663,7 @@ it('leaves out what a person turned off and draws it again when they turn it on:
 it('takes a mounted tab away when its offer is turned off, and does not select it again when it is turned on', async () => {
   const { authority } = await mount();
   fireEvent.click(tab('Peer panel (peer/notes)'));
-  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
   act(() => {
     authority.setSwitches({ enabled: true, disabled: new Set(['peer/notes']) });
   });

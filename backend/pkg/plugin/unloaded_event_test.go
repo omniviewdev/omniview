@@ -93,6 +93,51 @@ func loadedPlugin(t *testing.T, id string) (*pluginManager, *testRecordingEmitte
 	return pm, recorder
 }
 
+// nameAtEachEvent records what GetPluginMeta answers when each event is told: the host words its own rows again on these events.
+type nameAtEachEvent struct {
+	testRecordingEmitter
+	pm    *pluginManager
+	names []string
+}
+
+func (e *nameAtEachEvent) Emit(event string, data ...any) {
+	meta, err := e.pm.GetPluginMeta("acme")
+	said := event
+	switch payload := data[0].(type) {
+	case StateChangePayload:
+		said += " " + string(payload.To)
+	case UnloadedPayload:
+		said += " " + string(payload.Cause)
+	}
+	if err != nil {
+		meta.Name = err.Error()
+	}
+	e.mu.Lock()
+	e.names = append(e.names, said+": "+meta.Name)
+	e.mu.Unlock()
+}
+
+func TestAPluginIsNamedWhenItRunsAndWhenItsLoadFailed(t *testing.T) {
+	pm, _ := loadedPlugin(t, "acme")
+	recorder := &nameAtEachEvent{pm: pm}
+	pm.emitter = recorder
+	meta, err := pm.GetPluginMeta("acme")
+	require.NoError(t, err)
+	require.NotEmpty(t, meta.Name)
+
+	_, err = pm.ReloadPlugin("acme")
+	require.NoError(t, err)
+	assert.Contains(t, recorder.names, "plugin/state_change "+string(lifecycle.PhaseRunning)+": "+meta.Name)
+
+	require.NoError(t, os.RemoveAll(pm.pluginsRoot.ResolvePath("acme/assets")))
+	recorder.names = nil
+	_, err = pm.ReloadPlugin("acme")
+	require.Error(t, err)
+	// A failed load sends no state change, so this event is what says the failed plugin has its name again.
+	assert.Contains(t, recorder.names, "plugin/unloaded "+string(UnloadFailed)+": "+meta.Name)
+	assert.NotContains(t, recorder.names, "plugin/state_change "+string(lifecycle.PhaseRunning)+": "+meta.Name)
+}
+
 func TestAReloadTellsTheWindowTheInterfaceIsGoneBeforeThePluginIsBack(t *testing.T) {
 	pm, recorder := loadedPlugin(t, "acme")
 

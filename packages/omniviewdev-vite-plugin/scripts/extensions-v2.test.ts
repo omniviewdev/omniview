@@ -587,3 +587,33 @@ test('offers at the host\'s points of a resource test its type, and a menu item 
   assert.deepEqual(manifest.bindings.map((binding: { target: string }) => binding.target), ['host/resource-tab', 'host/resource-item', 'host/resource-section']);
   assert.deepEqual(manifest.bindings[0].when, [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }, { label: 'tier' }]);
 });
+
+test('the feature of a section that reads links is given what was read as its second argument, of its own types and of those the page\'s plugin lends', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), featureFile = path.join(src, 'features.ts');
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer, hostPoints, types} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{
+      own: defineOffer(hostPoints.resourceSection,{label:'Own',requests:['name'],linked:{kinds:['widgets']}}),
+      lent: defineOffer(hostPoints.resourceSection,{label:'Lent',requests:[],linked:{of:'acme',kinds:['widgets:/cogs']},when:[{linked:'widgets:/cogs',of:'acme'}]}),
+      plain: defineOffer(hostPoints.resourceSection,{label:'Plain',requests:[]}),
+    }});`);
+  const card = (name: string, second: string) => `export const ${name} = (_input: OfferInput<Offers['${name}']>, ${second}) => ({label: 'a', value: String(${second.split(':')[0]})});`;
+  const written = (own: string, lent: string, plain: string) => `import type {LinkedV2, OfferInput} from '${SDK}';
+    import type descriptor from './extension.js';
+    type Offers = typeof descriptor.offers;
+    ${card('own', own)}
+    ${card('lent', lent)}
+    ${card('plain', plain)}`;
+  write(path.join(src, 'views.tsx'), '');
+  rmSync(path.join(src, 'views.tsx'));
+  write(featureFile, written('linked: LinkedV2', 'linked: LinkedV2', 'signal: AbortSignal'));
+  await compile(root);
+  write(featureFile, `export const own = (_input: unknown, linked: {state: string}) => ({label: 'a', value: linked.state});
+    export const lent = () => ({label: 'a', value: 'b'});
+    export const plain = () => ({label: 'a', value: 'b'});`);
+  await compile(root); // A feature may read less than it is given.
+  for (const [change, what] of [
+    [written('signal: AbortSignal', 'linked: LinkedV2', 'signal: AbortSignal'), 'a signal where what was read is given, for an own type'],
+    [written('linked: LinkedV2', 'signal: AbortSignal', 'signal: AbortSignal'), 'a signal where what was read is given, for a lent type'],
+    [written('linked: LinkedV2', 'linked: LinkedV2', 'linked: LinkedV2'), 'what was read, by a section that reads no links'],
+  ] as const) { write(featureFile, change); await assert.rejects(compile(root), /TS2344/, what); }
+});

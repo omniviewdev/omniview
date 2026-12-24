@@ -18,7 +18,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 )
@@ -67,36 +69,47 @@ type archiveRecovery struct {
 
 var errForeignRecovery = errors.New("this installation was recorded in another copy of Omniview's folder")
 
+// homeIdentity is what a marker records of the home that it is written in.
+type homeIdentity struct {
+	root             string
+	profile, plugins appstate.FilesystemIdentity
+}
+
+func (pm *pluginManager) thisHome() (homeIdentity, error) {
+	var home homeIdentity
+	var err error
+	if home.root, err = filepath.EvalSymlinks(pm.stateRoot.ResolvePath("")); err != nil {
+		return home, err
+	}
+	if home.profile, err = pm.stateRoot.DirectoryIdentity("."); err != nil {
+		return home, err
+	}
+	home.plugins, err = pm.pluginsRoot.DirectoryIdentity(".")
+	return home, err
+}
+
 // recordedHere says whether a marker was written over this host's own directories. Where it was, what it recorded is given the volume numbers of
 // today: a filesystem may be numbered otherwise after a reboot (macOS numbers a volume as it mounts it), while the number of a file in it stays.
 // owned are the identities of what is under the plugins directory.
 func (pm *pluginManager) recordedHere(root string, profileIdentity, pluginsIdentity *appstate.FilesystemIdentity, owned ...*appstate.FilesystemIdentity) (bool, error) {
-	profile, err := filepath.EvalSymlinks(pm.stateRoot.ResolvePath(""))
+	home, err := pm.thisHome()
 	if err != nil {
 		return false, err
 	}
-	profileNow, err := pm.stateRoot.DirectoryIdentity(".")
-	if err != nil {
-		return false, err
-	}
-	pluginsNow, err := pm.pluginsRoot.DirectoryIdentity(".")
-	if err != nil {
-		return false, err
-	}
-	if root != profile || profileIdentity.File != profileNow.File || pluginsIdentity.File != pluginsNow.File {
+	if root != home.root || profileIdentity.File != home.profile.File || pluginsIdentity.File != home.plugins.File {
 		return false, nil
 	}
 	profileThen, pluginsThen := *profileIdentity, *pluginsIdentity
-	profileThen.Volume, pluginsThen.Volume = profileNow.Volume, pluginsNow.Volume
-	if !profileThen.Same(profileNow) || !pluginsThen.Same(pluginsNow) {
+	profileThen.Volume, pluginsThen.Volume = home.profile.Volume, home.plugins.Volume
+	if !profileThen.Same(home.profile) || !pluginsThen.Same(home.plugins) {
 		return false, nil
 	}
 	for _, identity := range owned {
 		if !identity.IsZero() && identity.Volume == pluginsIdentity.Volume {
-			identity.Volume = pluginsNow.Volume
+			identity.Volume = home.plugins.Volume
 		}
 	}
-	*profileIdentity, *pluginsIdentity = profileNow, pluginsNow
+	*profileIdentity, *pluginsIdentity = home.profile, home.plugins
 	return true, nil
 }
 
@@ -284,42 +297,11 @@ func (pm *pluginManager) prepareArchiveRecovery(id, stage string, previous *plug
 		return nil, err
 	}
 	// The caller holds the plugin's lifecycle lock and found no marker (guardArchiveRecovery): the rename replaces none.
-	writing := archiveRecoveryName(id) + unpublished
-	file, err := pm.stateRoot.OpenFile(writing, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, recoveryMarkerPerm)
+	createdInfo, err := pm.publishMarker(archiveRecoveryName(id), archiveMarker(recordJSON, archiveUncommitted))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("publish the archive recovery marker: %w", err)
 	}
-	closed := false
-	defer func() {
-		if !closed {
-			err = errors.Join(err, file.Close())
-		}
-	}()
-	createdInfo, statErr := file.Stat()
-	if statErr != nil {
-		return nil, statErr
-	}
-	_, encodeErr := file.WriteString(archiveRecoveryHeader)
-	if encodeErr == nil {
-		_, encodeErr = file.Write(recordJSON)
-	}
-	if encodeErr == nil {
-		_, encodeErr = file.WriteString("}\n")
-	}
-	if encodeErr == nil {
-		encodeErr = file.Sync()
-	}
-	// Closed before it is renamed: Windows moves no file that is open.
-	closed = true
-	if err = errors.Join(encodeErr, file.Close()); err == nil {
-		err = pm.stateRoot.Rename(writing, archiveRecoveryName(id))
-	}
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("publish the archive recovery marker: %w", err), pm.stateRoot.Remove(writing))
-	}
-	// Reuse the existing platform-specific directory-fsync convention, not the
-	// uninstall transaction's intent, proof, or cleanup behavior.
-	if err = errors.Join(syncUninstallDirectory(pm.stateRoot, "."), syncUninstallDirectory(pm.pluginsRoot, stage), syncUninstallDirectory(pm.pluginsRoot, ".")); err != nil {
+	if err = errors.Join(syncUninstallDirectory(pm.pluginsRoot, stage), syncUninstallDirectory(pm.pluginsRoot, ".")); err != nil {
 		return nil, err
 	}
 	marker, identity, err := pm.stateRoot.OpenPrivateFile(archiveRecoveryName(id), os.O_RDONLY)
@@ -342,6 +324,38 @@ func (pm *pluginManager) prepareArchiveRecovery(id, stage string, previous *plug
 		return nil, err
 	}
 	return prepared, nil
+}
+
+// archiveMarker is the marker of record in a phase.
+func archiveMarker(record []byte, phase byte) []byte {
+	data := append(append([]byte(archiveRecoveryHeader), record...), "}\n"...)
+	data[archivePhaseOffset] = phase
+	return data
+}
+
+// publishMarker puts a recovery marker in its place, whole or not at all, and answers the file that it wrote.
+func (pm *pluginManager) publishMarker(name string, data []byte) (os.FileInfo, error) {
+	writing := name + unpublished
+	file, err := pm.stateRoot.OpenFile(writing, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, recoveryMarkerPerm)
+	if err != nil {
+		return nil, err
+	}
+	created, err := file.Stat()
+	if err == nil {
+		_, err = file.Write(data)
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	// Closed before it is renamed: Windows moves no file that is open.
+	if err = errors.Join(err, file.Close()); err == nil {
+		err = pm.stateRoot.Rename(writing, name)
+	}
+	if err != nil {
+		return nil, errors.Join(err, pm.stateRoot.Remove(writing))
+	}
+	// Reuse the existing platform-specific directory-fsync convention.
+	return created, syncUninstallDirectory(pm.stateRoot, ".")
 }
 
 func (pm *pluginManager) validateArchiveRecoveryDirectories(recovery *archiveRecovery) error {
@@ -457,22 +471,27 @@ func (pm *pluginManager) markArchiveCommitted(recovery *archiveRecovery) (err er
 	return nil
 }
 
-// markArchiveRemoving makes a person's choice to remove the plugin durable, before the first step of it that cannot be taken back. The marker may be of another copy of the home, or of directories that are not the
-// ones it names, and the choice stands all the same: only the marker itself is proved here.
-func (pm *pluginManager) markArchiveRemoving(recovery *archiveRecovery) (err error) {
-	file, identity, err := pm.stateRoot.OpenPrivateFile(archiveRecoveryName(recovery.ID), os.O_RDWR)
+// markArchiveRemoving makes a person's choice to remove the plugin durable, before the first step of it that cannot be taken back, and answers the marker that says so. A marker of this home takes the place of the one
+// that is there: a choice made in one copy of the home is not one of another, so only the home it was made in finishes it by itself. A removal goes by the names alone, and what was recorded of the directories is
+// carried over as it is.
+func (pm *pluginManager) markArchiveRemoving(id string) (*archiveRecovery, error) {
+	recovery, err := pm.readArchiveRecovery(id)
+	if err != nil || recovery == nil {
+		return nil, errors.Join(err, errors.New("the archive recovery marker is gone"))
+	}
+	home, err := pm.thisHome()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	if identity != recovery.markerIdentity {
-		return errors.New("archive recovery marker was replaced")
+	recovery.ProfileRoot, recovery.ProfileIdentity, recovery.PluginsIdentity = home.root, home.profile, home.plugins
+	record, err := json.Marshal(recovery)
+	if err != nil {
+		return nil, err
 	}
-	if err = writeArchivePhase(file, archiveRemoving); err != nil {
-		return err
+	if _, err = pm.publishMarker(archiveRecoveryName(id), archiveMarker(record, archiveRemoving)); err != nil {
+		return nil, err
 	}
-	recovery.committed, recovery.removing = false, true
-	return nil
+	return pm.readArchiveRecovery(id)
 }
 
 // removeArchiveRecoveryMarker never disposes of plugin or stage directories.
@@ -517,8 +536,8 @@ func (pm *pluginManager) describeHeld(record *plugintypes.PluginRecord, recovery
 	default:
 		record.LastError = "pending archive replacement; recovery files at " + stage
 	}
-	// A removal goes by the names alone, so what the marker proves of the directories says nothing about it.
-	if !recovery.removing {
+	// A removal goes by the names alone, so what the marker proves of the directories says nothing about it, but for one chosen in another copy of the home.
+	if !recovery.removing || recovery.foreign {
 		if ownershipErr := pm.validateArchiveRecovery(recovery); ownershipErr != nil {
 			record.LastError += ": " + ownershipErr.Error()
 		}
@@ -565,6 +584,10 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 			continue
 		}
 		if appstate.IsQuarantineName(entry.Name()) {
+			// An earlier build of this line kept it under the marker's name.
+			if _, moveErr := pm.setAsideMarker(entry.Name()); moveErr != nil {
+				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "a recovery marker that was moved aside keeps its earlier name", moveErr)
+			}
 			continue
 		}
 		if !strings.HasSuffix(entry.Name(), ".json") {
