@@ -645,7 +645,7 @@ export function createActionStore(
 
       return entry.declared === undefined ? UNREAD : { state: 'ready', declared: entry.declared };
     },
-    typeLoad(pluginID, connection, type) {
+    typeLoad(pluginID, connection, type): Promise<void> | undefined {
       const observation = catalogs.get(catalogKey(pluginID, connection, type))?.observation;
       return observation?.loading === true ? (observation.loaded ??= Promise.withResolvers()).promise : undefined;
     },

@@ -272,8 +272,12 @@ describe('the titles of the runs a page reads', () => {
     const { graph, actionRuns } = handle('acme', actions);
     const outcome: { page?: Awaited<ReturnType<GraphHostV1['actionRuns']>>; error?: unknown } = {};
     const read = graph.actionRuns({ target: own }, options).then(
-      (page) => { outcome.page = page; },
-      (error: unknown) => { outcome.error = error; },
+      (page) => {
+        outcome.page = page;
+      },
+      (error: unknown) => {
+        outcome.error = error;
+      },
     );
     await vi.dynamicImportSettled();
     await delivered();
@@ -293,8 +297,12 @@ describe('the titles of the runs a page reads', () => {
   });
 
   it.each([
-    ['the load fails', ({ load }: Awaited<ReturnType<typeof duringALoad>>) => load.reject(new Error('no catalog'))],
-    ['the window drops the catalog', ({ release }: Awaited<ReturnType<typeof duringALoad>>) => release()],
+    ['the load fails', ({ load }: Awaited<ReturnType<typeof duringALoad>>) => {
+      load.reject(new Error('no catalog'));
+    }],
+    ['the window drops the catalog', ({ release }: Awaited<ReturnType<typeof duringALoad>>) => {
+      release();
+    }],
   ])('answers with the ids once %s', async (_name, end) => {
     const waiting = await duringALoad();
 

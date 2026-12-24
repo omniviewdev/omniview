@@ -158,6 +158,7 @@ export function graphReadsOf(plugin: string, { reads, authority }: PageGraphSour
 
     const loading = page.runs.some((run) => run.role === 'target' && !isHostActionID(run.actionID)) ? actions.typeLoad(plugin, connection, type) : undefined;
     if (loading !== undefined) {
+      // oxlint-disable-next-line typescript/promise-function-async -- `ended` takes a promise with a `cancel` of its own, which an async function would wrap away
       await ended(() => Object.assign(loading.then(() => undefined), { cancel: () => undefined }), options);
     }
 
