@@ -43,7 +43,8 @@ func TestAWindowRunsABorrowedActionThroughTheController(t *testing.T) {
 		ID: "mark", Label: "Mark", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectWrite, ConnectionOwner: "widgets",
 	}
 	f := newActionBaselineWailsFixture(t.Context(), t, makeActionBaselineCatalog(), descriptor)
-	ctrl := f.resource.Ctrl.(*controller)
+	ctrl, ok := f.resource.Ctrl.(*controller)
+	require.True(t, ok)
 	client, ok := ctrl.plugins[actionBaselinePlugin].provider.(*grpcplugin.Client)
 	require.True(t, ok)
 	plugin := answeringPlugin{Client: client, ran: make(chan sdkresource.ActionRequest, 2)}
