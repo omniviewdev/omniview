@@ -320,6 +320,17 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
   return null;
 }
 
+/** What a page's hook mounts beside it for its sheets and dialogs: in a box that takes no room of its own and a boundary of its own, so that a layer that cannot be drawn is not drawn and the page stays. */
+export function PageLayer({ name, layer, ...rest }: { readonly name: string; readonly layer: ReactNode } & Readonly<Record<`data-${string}`, string>>) {
+  return (
+    <div {...rest} className={styles.layer}>
+      <PlacementBoundary placement={name} resetKey={layer} fallback={() => null}>
+        {layer}
+      </PlacementBoundary>
+    </div>
+  );
+}
+
 /**
  * The detail page of one object (design 12 PH1 to PH3, FS1; design 13 OVW1): the page header (kind tile, the one h1, the state chip, the facts, the commands in the one order the
  * design allows, the operation slot), the in-page tabs, and the tab's panel. It is a pure function of its definition, its route's parameters and its source: it reads no data layer
@@ -422,13 +433,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       <span className={styles.live} role="status">
         {feedback.announcement}
       </span>
-      {model.layer === undefined ? null : (
-        <div className={styles.layer} data-detail-layer="">
-          <PlacementBoundary placement="detail layer" resetKey={model.layer} fallback={() => null}>
-            {model.layer}
-          </PlacementBoundary>
-        </div>
-      )}
+      {model.layer === undefined ? null : <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />}
     </div>
   );
 }

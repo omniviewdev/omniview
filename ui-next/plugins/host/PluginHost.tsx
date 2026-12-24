@@ -5,7 +5,7 @@ import { useRecordingActivity } from '../../graph/recordingActivity';
 import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../textSizeFailures';
-import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
+import { DetailPage, headingOf, ListPage, PageLayer, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore, type DetailLayoutBinding } from '../../page/columnLayout';
 import { ListStatusPage } from '../../page/ListPage';
@@ -1393,11 +1393,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
           </ListActionHeader>
         )}
       </ListWithMenus>
-      {view.layer === undefined ? null : (
-        <PlacementBoundary placement="list layer" resetKey={view.layer} fallback={() => null}>
-          {view.layer}
-        </PlacementBoundary>
-      )}
+      {view.layer === undefined ? null : <PageLayer name="list layer" layer={view.layer} data-list-layer="" />}
     </>
   );
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing. What the page is about is read off the `typeTarget` of its view, and stays what it was while the view gives none:
