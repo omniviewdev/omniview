@@ -366,7 +366,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
 
 /**
  * A table of relations: each cell holds one or more named marks, or a dash for none. Row names stay in view in a keyboard-scrollable region. The default layout fits its
- * content; a column name longer than twelve characters turns the column names upright and cuts them in the middle at 96 px, with a tip for the full name. The expanded
+ * content; a column name longer than twelve characters turns the column names upright and cuts them in the middle at 160 px, with a tip for the full name. The expanded
  * layout fills the available width and keeps the full column names horizontal, with stretched or content-sized columns. Headers may have links and glyphs. Rows may share a group; a mark may open a preview of its own values.
  * `viewport` bounds the mounted rows and `groupDisclosure` folds named groups by id. `pending` can show a quiet placeholder under the real controls. An empty view otherwise keeps only its scope control, if any. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists

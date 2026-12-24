@@ -1,4 +1,4 @@
-/* The tab strip (ch16 S4, S17, S17a, S17b, S53; the mock's shell-tabs.css). 28 px faces centred in the 40 px top row; equal widths, 208 px at most, shrinking together to 96 px, then the
+/* The tab strip (ch16 S4, S17, S17a, S17b, S53; the mock's shell-tabs.css). 32 px faces centred in the 40 px top row, 4 px of air above and below as between them; equal widths, 208 px at most, shrinking together to 96 px, then the
    scroller scrolls; no scroll buttons and no edge shadows. A face is a 1 px ring (an inset shadow, so the face keeps its box), radius 6, 8 px to its text, a 16 px glyph, a 4 px gap and
    a close control that is always drawn: 24 px, 8 px in from the face's right edge. */
 @layer ov.shell {
@@ -13,7 +13,7 @@
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
     max-inline-size: 100%;
-    block-size: 28px;
+    block-size: 32px;
   }
   /* stylelint-enable property-disallowed-list */
 
@@ -24,7 +24,7 @@
     align-items: center;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
-    block-size: 28px;
+    block-size: 32px;
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -46,7 +46,7 @@
     inline-size: 208px;
     min-inline-size: 96px;
     max-inline-size: 208px;
-    block-size: 28px;
+    block-size: 32px;
     border-radius: var(--ov-radius-tab);
     /* The ring is always there and transparent unless the tab is on screen, so a face never changes its box or its paint's shape. */
     box-shadow: inset 0 0 0 1px transparent;
@@ -58,11 +58,11 @@
     background-color: var(--ov-hover-toolbar);
   }
 
-  /* The tab on screen keeps its colours under the pointer. */
+  /* The tab on screen is a neutral raised face, and keeps its colours under the pointer. */
   .item[data-active],
   .item[data-active]:hover {
-    background-color: var(--ov-tab-bg);
-    box-shadow: inset 0 0 0 1px var(--ov-tab-border);
+    background-color: var(--ov-surface-content);
+    box-shadow: inset 0 0 0 1px var(--ov-border-popup);
   }
 
   /* The tab being dragged keeps its place, painted as a tab that is not on screen with its text muted (S56). Its ghost (S57), which `stripDrag.ts` places at the pointer, is the face again on the popup's plane, with no close control. */
@@ -85,7 +85,7 @@
   .item:not([data-active], [data-dragging], :hover) + .item:not([data-active], [data-dragging], :hover)::before {
     content: '';
     position: absolute;
-    inset-block-start: 6px;
+    inset-block-start: 8px;
     inset-inline-start: -2px;
     inline-size: 1px;
     block-size: 16px;
@@ -102,7 +102,7 @@
   .item[data-pinned] + .item:not([data-pinned])::before {
     content: '';
     position: absolute;
-    inset-block-start: 6px;
+    inset-block-start: 8px;
     inset-inline-start: -5px;
     inline-size: 1px;
     block-size: 16px;
@@ -223,7 +223,7 @@
 
   .close {
     position: absolute;
-    inset-block-start: 2px;
+    inset-block-start: 4px;
     inset-inline-end: 8px;
     display: grid;
     place-items: center;
@@ -270,7 +270,7 @@
     inset-inline-end: var(--ov-spacing-4);
   }
 
-  /* The new-tab control, 4 px after the last face. */
+  /* The new-tab control, 4 px after the last face, on its centre line: a 28 px control as the scope faces are. */
   .new {
     display: grid;
     flex: 0 0 28px;

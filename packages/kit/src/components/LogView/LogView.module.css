@@ -94,7 +94,7 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   .seg > button + button {

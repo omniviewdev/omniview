@@ -292,7 +292,7 @@
   }
 
   button.same {
-    cursor: pointer;
+    cursor: default;
   }
 
   button.same[aria-expanded='true'] {

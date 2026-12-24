@@ -1,5 +1,5 @@
-import { useId, type ReactNode } from 'react';
-import { Button } from '@omniviewdev/kit';
+import type { ReactNode } from 'react';
+import { Button, KeyValue, SectionCard, Stack } from '@omniviewdev/kit';
 import { capabilityWord } from './capabilityWords';
 import { channelOf, dateLabel, type CatalogPlugin, type Release } from './core/catalog';
 import { pluginWebAddress } from './core/inventory';
@@ -55,7 +55,6 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
   readonly update?: Release | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
 }) {
-  const heading = useId();
   const published = 'latest_version' in plugin ? plugin : undefined;
   const installed = 'versionIdentity' in plugin ? plugin : undefined;
   const version = installed?.version ?? release?.version ?? published?.latest_version ?? '';
@@ -81,19 +80,17 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
   ];
 
   return (
-    <section className={styles.card} aria-labelledby={heading} data-pl-part="card">
-      <h3 id={heading} className={styles.title}>
-        Details
-      </h3>
-      <dl className={styles.list}>
-        {facts.filter(({ value }) => value !== '').map((fact) => (
-          <div key={fact.label} className={styles.row} data-pl-part="card-row">
-            <dt className={styles.term}>{fact.label}</dt>
-            <dd className={fact.mono ? styles.code : styles.value} data-ov-selectable>{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {onOpenSettings === undefined ? null : <Button icon="settings" onClick={onOpenSettings}>Open plugin settings</Button>}
+    <section aria-label="Details">
+      <SectionCard title="Details" level={3} pad data-pl-part="card">
+        <Stack gap={12}>
+          <KeyValue rows={facts.filter(({ value }) => value !== '')} labelWidth={96} />
+          {onOpenSettings === undefined ? null : (
+            <Stack direction="row">
+              <Button icon="settings" onClick={onOpenSettings}>Open plugin settings</Button>
+            </Stack>
+          )}
+        </Stack>
+      </SectionCard>
     </section>
   );
 }

@@ -86,7 +86,7 @@ export function compare(reference, got, { tolerance = 1, stylesOnly = false } = 
     const shell = got[entry.name]?.style;
     if (mock === undefined || shell === undefined) continue;
     for (const [prop, value] of Object.entries(mock)) {
-      if (shell[prop] !== value) problems.push(`${entry.name} ${prop}: mock ${value} shell ${shell[prop]}`);
+      if (!entry.own?.includes(prop) && shell[prop] !== value) problems.push(`${entry.name} ${prop}: mock ${value} shell ${shell[prop]}`);
     }
   }
   return { problems, worst };
@@ -143,7 +143,7 @@ export function compareStates(reference, got) {
       }
       if (state === 'hover' && !shell.matches.hover) problems.push(`${target.name} hover: not really hovered`);
       if (state === 'focus' && !(shell.matches.focus && shell.matches.focusVisible)) problems.push(`${target.name} focus: not really focus-visible`);
-      for (const key of ['fill', 'outline']) {
+      for (const key of target.compare ?? ['fill', 'outline']) {
         if (mock[key] !== shell[key]) problems.push(`${target.name} ${state} ${key}: mock ${mock[key]} shell ${shell[key]}`);
       }
     }

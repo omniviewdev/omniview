@@ -105,11 +105,6 @@
     flex-direction: column;
   }
 
-  .body:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   /* A mounted body that is not on screen is not laid out and not painted. `hidden` is `display: none` from the user agent, restated so that no rule of a plugin's body can undo it. */
   .slot {
     display: flex;

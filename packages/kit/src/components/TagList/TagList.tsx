@@ -91,7 +91,7 @@ function Tag({ item }: { readonly item: TagItem }) {
 
 /**
  * A group of tags: a key and its value as one chip, wrapping in rows, 8 px apart (the mock's Labels and Annotations). A chip gives way
- * in a fixed order: the value clamps first (one line, an ellipsis), the key keeps its end (`MiddleEllipsis`), and a key of more than 38
+ * in a fixed order: the value first (it wraps, four lines and then an ellipsis), the key keeps its end (`MiddleEllipsis`), and a key of more than 38
  * characters gets its value as a chip of its own beside it, or under it when the line is full. A tag with no value shows its key alone. The
  * whole pair is in the tip. More than `visible` items fold behind a native "Show all N" button, which says whether the rest is shown
  * (`aria-expanded`) and reads "Show fewer" once open; the state is the part's own, `defaultExpanded` seeds it. The group is a
