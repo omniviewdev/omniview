@@ -29,6 +29,8 @@ type Props = {
   readonly why?: string | undefined;
   /** What Retry does where the reason is one that the host can try again. */
   readonly onReread?: (() => void) | undefined;
+  /** The view is away because its connection does not serve what it asks: no one withdrew it, so it starts again when the connection does. */
+  readonly unserved?: boolean | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
@@ -211,6 +213,10 @@ export class ExtensionView extends Component<Props, State> {
     }
 
     this.recoverFocus = false;
+    if (this.props.unserved) {
+      this.attempted = false;
+    }
+
     if (this.live && !this.current(this.live.demand)) {
       this.withdraw();
     } else if (!this.attempted) {

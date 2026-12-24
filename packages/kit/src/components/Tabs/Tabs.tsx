@@ -12,6 +12,8 @@ export type TabsItem = {
   readonly icon?: IconName | undefined;
   /** A number after the label, in the count box of the kit: how many things the section holds. Zero is a value. */
   readonly count?: number | undefined;
+  /** What the name of the tab does not say of it (whose it is): its tip, and its description for assistive technology. */
+  readonly note?: string | undefined;
 };
 
 /**
@@ -199,6 +201,8 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
             tabIndex={tab.id === stop ? 0 : -1}
             data-ov-part="tab"
             data-ov-selected={isSelected ? 'true' : undefined}
+            aria-description={tab.note}
+            data-ov-tip={tab.note}
             onClick={(event) => {
               const face = event.currentTarget;
               face.focus({ preventScroll: true });

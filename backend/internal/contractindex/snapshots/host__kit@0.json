@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 8,
+  "revision": 9,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:12e8054e7f808e546bd4ccea903e27135680282427fbe28f170718ec8457174e",
+  "digest": "sha256:c16334edcb3b336912c480c3608cadb1ce16ad03adaad184d2dc4a727942e44f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2363,7 +2363,7 @@
     },
     {
       "key": "export:RowCell",
-      "since": 8
+      "since": 9
     },
     {
       "key": "export:RunChordScope",
@@ -3531,7 +3531,7 @@
     },
     {
       "key": "export:rowCells",
-      "since": 8
+      "since": 9
     },
     {
       "key": "export:runChord",
@@ -5279,7 +5279,7 @@
     },
     {
       "key": "member:DataTableProps.rowMenuLabel",
-      "since": 8
+      "since": 9
     },
     {
       "key": "member:DataTableProps.rows",
@@ -5467,7 +5467,7 @@
     },
     {
       "key": "member:DataViewProps.table.rowMenuLabel",
-      "since": 8
+      "since": 9
     },
     {
       "key": "member:DataViewProps.table.rows",
@@ -12655,11 +12655,11 @@
     },
     {
       "key": "member:RowCell.header",
-      "since": 8
+      "since": 9
     },
     {
       "key": "member:RowCell.text",
-      "since": 8
+      "since": 9
     },
     {
       "key": "member:RunChordScope.maxTouchPoints",
@@ -14528,6 +14528,10 @@
     {
       "key": "member:TabsItem.label",
       "since": 0
+    },
+    {
+      "key": "member:TabsItem.note",
+      "since": 8
     },
     {
       "key": "member:TabsProps.id",

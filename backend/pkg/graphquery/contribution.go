@@ -139,8 +139,11 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	}
 	answer, err = h.joinContribution(ctx, contributor, rests)
 	answer.rests = rests
-	// With no key followed and nothing declared, nothing is known of the subject, which is said of the answer. What is not lent is said even so, ask by ask.
-	answer.Unrecorded = err == nil && rests.unfollowed && !slices.ContainsFunc(answer.Asks, func(one AskAnswer) bool { return len(one.Nodes) > 0 || len(one.NotLent) > 0 })
+	// With no key followed and nothing declared, nothing is known of the subject, which is said of the answer. What is not lent is said even so, ask by ask. What is on its way or was not read may
+	// be linked, and then it is not said.
+	answer.Unrecorded = err == nil && rests.unfollowed && !rests.declaredUnread() && !slices.ContainsFunc(answer.Asks, func(one AskAnswer) bool {
+		return len(one.Nodes) > 0 || len(one.NotLent) > 0 || len(one.Coverage.Indexing) > 0
+	})
 	return answer, err
 }
 
@@ -159,6 +162,16 @@ type answerSet struct {
 	// declared is what the declared relationships of the subject gave each ask, by its identifier, and unfollowed says that no key is followed beside them.
 	declared   map[string]*declaredEnds
 	unfollowed bool
+}
+
+// declaredUnread says that a declared read of an ask could not be made.
+func (s *answerSet) declaredUnread() bool {
+	for _, declared := range s.declared {
+		if declared.unread {
+			return true
+		}
+	}
+	return false
 }
 
 // unfollow takes from what the index holds of the subject what an answer that follows no key may not rest on: nothing is then joined by one, and nothing is known to be without.

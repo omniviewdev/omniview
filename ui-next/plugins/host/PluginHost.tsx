@@ -2032,7 +2032,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     <ViewFrame label="View content">
       <div hidden={entry?.phase !== 'ready'}>
         {loading ? <LoadingRegion label={label ?? 'view'} /> : (
-          <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} onReread={unread ? () => {
+          <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
             authority?.retryServed();
           } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} onBack={tabs.canBack(tabId) ? () => {
             tabs.back(tabId, { origin: visit });

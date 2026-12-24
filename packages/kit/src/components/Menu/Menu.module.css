@@ -64,6 +64,11 @@
     scroll-padding-block: var(--ov-spacing-4);
   }
 
+  /* The panel keeps the rows of a menu that opened upward where they are itself; an engine that does it too would move them twice. */
+  .root[data-ov-side='top'] .body {
+    overflow-anchor: none;
+  }
+
   .root[data-ov-menu-profile='context'] .body {
     padding-block: var(--ov-spacing-4);
   }
