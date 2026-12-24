@@ -308,6 +308,14 @@ func TestAChangeLeavesOnlyWhatItDidNotTouch(t *testing.T) {
 		_, memory := h.of(t, "ds-memory")
 		assert.True(t, cpu && memory, "another datasource was saved")
 
+		h.alpha.Datasources(signals.Datasource{ID: "ds-cpu", Name: "main", Values: settings("url", mainURL), CredentialSlot: "pinned"})
+		_, err = h.do(t, signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-cpu"}})
+		require.NoError(t, err)
+		_, cpu = h.of(t, "ds-cpu")
+		_, memory = h.of(t, "ds-memory")
+		assert.False(t, cpu, "a deleted source leaves nothing")
+		assert.True(t, memory)
+
 		require.NoError(t, h.hub.EraseSaved(hubtest.Alpha))
 		all, err := h.hub.SourceHealth(window())
 		require.NoError(t, err)
