@@ -544,7 +544,8 @@ it.each([false, true])('extends a row menu with the row’s facts only at openin
   openRow('alpha');
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
   const rule = within(screen.getByRole('menu')).getByRole('separator');
-  expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy name', 'Always item']);
+  // The host's Copy closes the page's own group.
+  expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy', 'Always item']);
   expect(screen.getByRole('menuitem', { name: 'Gated item' })).toHaveAttribute('aria-description', 'peer');
   expect(rowOutlet.mock.calls.map(([row]) => row.key)).toEqual(['a']);
   expect(rowLabel.mock.calls.map(([row]) => row.key)).toEqual(['a']);

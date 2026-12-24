@@ -5,9 +5,9 @@ const SHOWN = 40;
 
 /**
  * What a row's menu offers to copy: "Copy", with what each column of the row on screen says (`trigger` is the row's, or a control of it), and, when the row is one of several selected, their names, a line each. Nothing where the row says
- * nothing. `after` is whether items stand before these, which a separator then parts them from.
+ * nothing.
  */
-export function rowCopyItems(trigger: Element, names: readonly string[] | undefined, copy: (text: string) => void, after: boolean): readonly MenuItem[] {
+export function rowCopyItems(trigger: Element, names: readonly string[] | undefined, copy: (text: string) => void): readonly MenuItem[] {
   const values = rowCells(trigger).map(({ header, text }, index): MenuItem => ({
     kind: 'action',
     id: `omniview.copy:${String(index)}`,
@@ -30,5 +30,5 @@ export function rowCopyItems(trigger: Element, names: readonly string[] | undefi
     });
   }
 
-  return after && items.length !== 0 ? [{ kind: 'separator', id: 'omniview.copy-separator' }, ...items] : items;
+  return items;
 }

@@ -867,7 +867,7 @@ function ListCollection<TRow>({
 
   const rowMenu = useMenu((key, trigger) => {
     // Copying reads what is on screen, so rows that nothing may be done to offer it too.
-    const copying = (of: string, after: boolean) => onCopyValue === undefined ? NO_ITEMS : rowCopyItems(trigger, selectedNames(of), onCopyValue, after);
+    const copying = (of: string) => onCopyValue === undefined ? NO_ITEMS : rowCopyItems(trigger, selectedNames(of), onCopyValue);
     if (heldReason !== undefined || actionRows === undefined) {
       const held = key === undefined ? undefined : rows.find((candidate) => getRowKey(candidate) === key);
       if (key === undefined || held === undefined) {
@@ -875,7 +875,7 @@ function ListCollection<TRow>({
       }
 
       const own = heldReason === undefined ? NO_ITEMS : withheldItems(ownItems(definition, held), heldReason);
-      const items = [...own, ...copying(key, own.length !== 0)];
+      const items = [...own, ...copying(key)];
       return items.length === 0 ? null : items;
     }
 
@@ -891,7 +891,7 @@ function ListCollection<TRow>({
 
     const added = rowAction?.(row, guardBatch(selected.rowBatch(row, key), authority, selectionScope));
     const own = ownItems(definition, row);
-    const copy = copying(key, own.length !== 0);
+    const copy = copying(key);
     const items = copy.length === 0 && (added === undefined || added.length === 0) ? own : [...own, ...copy, ...added ?? NO_ITEMS];
     const actionScope = added === undefined || added.length === 0 ? undefined : selectionScope;
     const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
